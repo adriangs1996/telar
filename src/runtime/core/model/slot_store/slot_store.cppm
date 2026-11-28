@@ -176,6 +176,7 @@ export {
         ClientRequest<ConfigureFrameInterval>,
         ClientRequest<CompleteClipboardDesktop>,
         ClientRequest<ReadRuntimeClipboard>,
+        ClientRequest<StageAttachment>,
         ClientRequest<PastePaneClipboard>,
         ClientRequest<ConfigurePaneDesktop>,
         ClientRequest<ConfigureTerminalColors>,

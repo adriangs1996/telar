@@ -302,10 +302,10 @@ namespace telar::runtime::cli {
       return installed;
     }
 
-    // The private directory where the connections `ssh` shares keep their sockets: the runtime's
-    // own directory beside a managed socket, one named after an explicit socket beside it. None
-    // when it cannot be a directory only the user may enter, and ssh then shares nothing.
-    tbc::val_a<ds::String<ConcurrentMemory>> sshControlDirectory(tbc::mut_a<ConcurrentMemory> memory, const RuntimePaths<ConcurrentMemory>& paths, bool wanted) {
+    // A private directory of the runtime's, `name` in its own directory beside a managed socket,
+    // or named after an explicit socket and `name` beside it. Empty unless `wanted`, or when it
+    // cannot be a directory only the user may enter, in which case what `disabled` names is off.
+    tbc::val_a<ds::String<ConcurrentMemory>> privateRuntimeDirectory(tbc::mut_a<ConcurrentMemory> memory, const RuntimePaths<ConcurrentMemory>& paths, std::string_view name, std::string_view disabled, bool wanted) {
       ds::String<ConcurrentMemory> directory{memory};
       const auto socket = paths.socket.view();
       if (!wanted || !socket.starts_with('/')) {
@@ -314,20 +314,27 @@ namespace telar::runtime::cli {
 
       if (paths.socket_managed) {
         directory.assign(socket.substr(0, socket.rfind('/')));
-        directory.append("/ssh");
+        directory.append("/");
       } else {
         directory.assign(socket);
-        directory.append(".ssh");
+        directory.append(".");
       }
 
+      directory.append(name);
       try {
         createPrivateDirectory(directory.view());
       } catch (const SystemError& error) {
-        std::println(stderr, "telar runtime: ssh connection sharing disabled: {}", error.what());
+        std::println(stderr, "telar runtime: {} disabled: {}", disabled, error.what());
         directory.clear();
       }
 
       return directory;
+    }
+
+    // Where the connections `ssh` shares keep their sockets; none, and ssh shares nothing, when
+    // it cannot be private.
+    tbc::val_a<ds::String<ConcurrentMemory>> sshControlDirectory(tbc::mut_a<ConcurrentMemory> memory, const RuntimePaths<ConcurrentMemory>& paths, bool wanted) {
+      return privateRuntimeDirectory(memory, paths, "ssh", "ssh connection sharing", wanted);
     }
 
     // Where the editor's Neovim reads its configuration, whatever file configured telar; empty
@@ -357,6 +364,7 @@ namespace telar::runtime::cli {
 
     const auto shell_integration = installShellIntegration(memory, paths, configuration.shell_integration);
     const auto ssh_control = sshControlDirectory(memory, paths, configuration.ssh_integration && !shell_integration.empty());
+    const auto attachments = privateRuntimeDirectory(memory, paths, "attachments", "image staging", true);
     const SqliteAllocator sqlite_memory{memory};
     ds::Option<traffic::Service> traffic_service;
 
@@ -433,6 +441,7 @@ namespace telar::runtime::cli {
         .data_home = paths.data_home,
         .ssh_integration = configuration.ssh_integration,
         .ssh_control = ssh_control.view(),
+        .attachments = attachments.view(),
         .agent_plans = configuration.agent_plans,
         .shell_completion = configuration.shell_completion,
         .shell_completion_configuration = configuration.shell_completion_rc,

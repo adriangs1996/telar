@@ -111,7 +111,9 @@ export namespace telar::gui::features::terminal::attachments {
     [[nodiscard]] static bool cursorAt(AttachmentMarkerScreen screen, CellPosition point) noexcept;
 
   private:
-    static constexpr std::string_view prefix = "pi-clipboard-";
+    // The names of the files that hold a pasted image: the ones Pi makes, and the ones the
+    // runtime of another machine stages for the window (AttachmentStaging in the runtime).
+    static constexpr ds::Array<std::string_view, 2> prefixes{"pi-clipboard-", "telar-clipboard-"};
     static constexpr ds::Array<std::string_view, 4> extensions{"png", "jpg", "webp", "gif"};
     static constexpr ds::Array<std::size_t, 4> dash_positions{8, 13, 18, 23};
 

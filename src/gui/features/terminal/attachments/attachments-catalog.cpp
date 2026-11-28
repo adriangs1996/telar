@@ -329,13 +329,27 @@ namespace telar::gui::features::terminal::attachments {
       return ds::none;
     }
 
-    Scan scan{screen, start};
+    ds::Option<Scan> named;
 
-    for (const auto byte : prefix) {
-      if (!scan.expect(static_cast<std::uint8_t>(byte))) {
-        return ds::none;
+    for (const auto prefix : prefixes) {
+      Scan attempt{screen, start};
+      bool matched = true;
+
+      for (const auto byte : prefix) {
+        matched = matched && attempt.expect(static_cast<std::uint8_t>(byte));
+      }
+
+      if (matched) {
+        named = attempt;
+        break;
       }
     }
+
+    if (!named) {
+      return ds::none;
+    }
+
+    auto scan = *named;
 
     AttachmentPathUuid uuid{};
 

@@ -16,6 +16,8 @@ namespace telar::gui::qt {
     // An inline document the pane shows takes its scroll keys before the terminal.
     if (!terminal.composing() && documents_.key(pane_id, event)) {
       terminal.wakeCursor();
+    } else if (!terminal.composing() && attachments_.takeKey(pane_id, event)) {
+      terminal.wakeCursor();
     } else if (const auto typed = terminal.type(event)) {
       attachments_.key(pane_id, *typed);
     }

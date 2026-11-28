@@ -885,6 +885,10 @@ namespace telar::gui::application {
     return terminal::links::receive(*this, message);
   }
 
+  Change Session::apply(const AttachmentStaged& message) {
+    return terminal::attachments::receive(*this, message);
+  }
+
   Change Session::apply(const ResyncRequired& message) {
     if (message.workspace_closed) {
       const auto active_closed = active_tab && sameWorkspace(active_tab->workspace, message.workspace);
