@@ -182,23 +182,7 @@ namespace {
             return report_error("scope expects <check>=<file>, got '" + arg.str() + "'");
           }
 
-          auto listed = llvm::MemoryBuffer::getFile(file, /*IsText=*/true);
-          if (!listed) {
-            // A scope file may not exist yet during early probe compiles; treat as empty scope.
-            scoped_.at(static_cast<std::size_t>(*check)).emplace();
-            continue;
-          }
-
-          llvm::SmallVector<llvm::StringRef, 256> lines;
-          auto& set = scoped_.at(static_cast<std::size_t>(*check)).emplace();
-
-          (*listed)->getBuffer().split(lines, '\n', -1, false);
-          for (const auto line : lines) {
-            if (!line.empty()) {
-              set.insert(line);
-            }
-          }
-
+          scope_files_.at(static_cast<std::size_t>(*check)) = file.str();
           continue;
         }
 
@@ -234,9 +218,41 @@ namespace {
       }
 
       const auto applies = [&](plugin_checker check) {
-        const auto& scope = scoped_.at(static_cast<std::size_t>(check));
+        const auto& scope_file = scope_files_.at(static_cast<std::size_t>(check));
+        if (!scope_file) {
+          return true;
+        }
 
-        return !scope || scope->contains(canonical_file) || scope->contains(file);
+        auto listed = llvm::MemoryBuffer::getFile(*scope_file, /*IsText=*/true);
+        if (!listed) {
+          return false;
+        }
+
+        // A unit checks a few scopes once: finding its path among the lines costs less than
+        // hashing every line of each scope file.
+        const auto buf = (*listed)->getBuffer();
+        const auto contains_line = [&](llvm::StringRef needle) {
+          if (needle.empty()) {
+            return false;
+          }
+
+          std::size_t pos = buf.find(needle);
+
+          while (pos != llvm::StringRef::npos) {
+            const bool start_ok = pos == 0 || buf[pos - 1] == '\n';
+            const std::size_t end = pos + needle.size();
+            const bool end_ok = end == buf.size() || buf[end] == '\n' || buf[end] == '\r';
+            if (start_ok && end_ok) {
+              return true;
+            }
+
+            pos = buf.find(needle, pos + 1);
+          }
+
+          return false;
+        };
+
+        return contains_line(canonical_file) || (canonical_file != file && contains_line(file));
       };
 
       const tbc_lint::pipeline_settings settings{
@@ -266,7 +282,7 @@ namespace {
     std::string header_filter_;
     llvm::StringSet<> allowed_modules_;
     std::vector<std::string> allowed_folders_;
-    std::array<std::optional<llvm::StringSet<>>, 5> scoped_;
+    std::array<std::optional<std::string>, 5> scope_files_;
   };
 
   // NOLINTNEXTLINE(bugprone-throwing-static-initialization)

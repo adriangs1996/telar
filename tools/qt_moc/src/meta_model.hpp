@@ -104,6 +104,8 @@ namespace telar::qt_moc {
   std::string primaryModuleName(const std::string& module_name);
   std::string escapeString(std::string_view text);
   std::string emitMocCpp(const UnitMeta& unit, const std::string& qt_module, bool fragment);
+  std::string emitMocPart(const UnitMeta& unit);
+  std::string mergeMocParts(const std::vector<std::string>& parts, const std::string& qt_module);
   std::string emitMetatypesJson(const UnitMeta& unit);
   std::string mergeMetatypesJson(const std::vector<std::string>& json_texts);
   std::string emitQmlMeta(const UnitMeta& unit);

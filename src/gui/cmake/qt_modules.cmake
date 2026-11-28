@@ -22,8 +22,9 @@ set(TELAR_QT_FOREIGN_METATYPES core gui concurrent quick qml network opengl quic
 # in SOURCES that declares [[qt::object]] or [[qt::ns]], and optionally generates the QML
 # type registration unit and .qmltypes file for a QML module.
 #
-# MODULES_TARGET must be the target that compiles SOURCES as CXX_MODULES so that all BMIs
-# and .modmap files exist before telar-moc runs, avoiding any Ninja dependency cycle.
+# MODULES_TARGET must be the target that compiles SOURCES as CXX_MODULES: telar-qt-plugin writes
+# each interface's metadata into <build>/qt_meta as it compiles it, and telar-moc --merge-batch
+# joins those files, once per primary module, after MODULES_TARGET is built.
 function(telar_add_qt_moc target)
   cmake_parse_arguments(PARSE_ARGV 1 qt_moc ""
     "MODULES_TARGET;QML_URI;QML_MAJOR;QML_MINOR;QML_OUTPUT_DIR;QML_TYPEINFO"
@@ -36,11 +37,15 @@ function(telar_add_qt_moc target)
   endif()
 
   set(gen_dir "${CMAKE_CURRENT_BINARY_DIR}/qt_moc/${target}")
-  file(MAKE_DIRECTORY "${gen_dir}")
+  set(plugin_meta_dir "${CMAKE_BINARY_DIR}/qt_meta")
+  file(MAKE_DIRECTORY "${gen_dir}" "${plugin_meta_dir}")
+  file(REAL_PATH "${CMAKE_SOURCE_DIR}" telar_source_real)
 
   set(moc_sources)
   set(meta_jsons)
   set(qml_metas)
+  set(all_qt_sources)
+  set(module_groups)
 
   foreach(source IN LISTS qt_moc_SOURCES)
     cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" NORMALIZE OUTPUT_VARIABLE abs_source)
@@ -49,46 +54,52 @@ function(telar_add_qt_moc target)
       continue()
     endif()
 
-    file(RELATIVE_PATH rel_source "${CMAKE_CURRENT_SOURCE_DIR}" "${abs_source}")
-    string(REGEX REPLACE "[^A-Za-z0-9_]" "_" stem "${rel_source}")
-    set(moc_cpp "${gen_dir}/${stem}_moc.cpp")
-
-    set(outputs "${moc_cpp}")
-    set(extra_args)
-    if(qt_moc_QML_URI)
-      set(meta_json "${gen_dir}/${stem}.metatypes.json")
-      set(qml_meta "${gen_dir}/${stem}.qmlmeta")
-      list(APPEND outputs "${meta_json}" "${qml_meta}")
-      list(APPEND extra_args "--json-out=${meta_json}" "--qml-meta-out=${qml_meta}")
-      list(APPEND meta_jsons "${meta_json}")
-      list(APPEND qml_metas "${qml_meta}")
+    file(STRINGS "${abs_source}" mod_decl REGEX "^export[ \t]+module[ \t]+[A-Za-z0-9_.:]+")
+    if(NOT mod_decl)
+      message(FATAL_ERROR "telar_add_qt_moc(${target}): cannot find 'export module' declaration in ${abs_source}")
     endif()
+    list(GET mod_decl 0 mod_line)
+    string(REGEX MATCH "module[ \t]+([A-Za-z0-9_.]+)" _ "${mod_line}")
+    set(primary_mod "${CMAKE_MATCH_1}")
+    string(REGEX REPLACE "[^A-Za-z0-9_]" "_" group_key "${primary_mod}")
 
-    add_custom_command(
-      OUTPUT ${outputs}
-      COMMAND "${TELAR_QT_MOC}"
-        -p "${CMAKE_BINARY_DIR}"
-        --qt-module=telar.gui.qt
-        "--moc-out=${moc_cpp}"
-        ${extra_args}
-        "${abs_source}"
-      DEPENDS "${abs_source}" ${qt_moc_MODULES_TARGET} "${TELAR_QT_MOC}"
-      COMMENT "telar-moc ${rel_source}"
-      VERBATIM)
+    file(REAL_PATH "${abs_source}" abs_source_real)
+    file(RELATIVE_PATH rel_from_root "${telar_source_real}" "${abs_source_real}")
+    string(REGEX REPLACE "[^A-Za-z0-9_]" "_" plugin_stem "${rel_from_root}")
+
+    if(NOT group_key IN_LIST module_groups)
+      list(APPEND module_groups "${group_key}")
+      set(group_primary_${group_key} "${primary_mod}")
+      set(group_parts_${group_key})
+      set(group_sources_${group_key})
+    endif()
+    list(APPEND group_parts_${group_key} "${plugin_meta_dir}/${plugin_stem}.moc.part")
+    list(APPEND group_sources_${group_key} "${abs_source}")
+    list(APPEND all_qt_sources "${abs_source}")
+
+    if(qt_moc_QML_URI)
+      list(APPEND meta_jsons "${plugin_meta_dir}/${plugin_stem}.metatypes.json")
+      list(APPEND qml_metas "${plugin_meta_dir}/${plugin_stem}.qmlmeta")
+    endif()
+  endforeach()
+
+  set(batch_outputs)
+  set(manifest_lines)
+  foreach(group_key IN LISTS module_groups)
+    set(moc_cpp "${gen_dir}/${group_key}_moc.cpp")
+    list(APPEND batch_outputs "${moc_cpp}")
+    list(APPEND manifest_lines "moc_out ${moc_cpp}")
+    foreach(part IN LISTS group_parts_${group_key})
+      list(APPEND manifest_lines "part ${part}")
+    endforeach()
 
     set_source_files_properties("${moc_cpp}" PROPERTIES GENERATED TRUE CXX_SCAN_FOR_MODULES ON SKIP_AUTOMOC ON)
     list(APPEND moc_sources "${moc_cpp}")
   endforeach()
 
-  if(moc_sources)
-    target_sources(${target} PRIVATE ${moc_sources})
-    # The interfaces' vtables name the meta-object and the member functions that ${target}
-    # defines, and ${target} imports the interfaces: two archives that need each other. A
-    # cycle of static libraries makes CMake repeat them on the link line, which GNU ld needs
-    # and ld64 does without.
-    target_link_libraries(${qt_moc_MODULES_TARGET} INTERFACE ${target})
-  endif()
-
+  set(batch_extra_args)
+  set(merged_json)
+  set(reg_cpp)
   if(qt_moc_QML_URI AND meta_jsons)
     if(NOT DEFINED qt_moc_QML_MAJOR)
       set(qt_moc_QML_MAJOR 1)
@@ -102,24 +113,50 @@ function(telar_add_qt_moc target)
 
     set(merged_json "${gen_dir}/${target}_metatypes.json")
     set(reg_cpp "${gen_dir}/${target}_qmltyperegistrations.cpp")
-    set(qmltypes_file "${qt_moc_QML_OUTPUT_DIR}/${qt_moc_QML_TYPEINFO}")
-    set(unused_reg_cpp "${gen_dir}/${target}_unused_qmlreg.cpp")
+    list(APPEND batch_outputs "${merged_json}" "${reg_cpp}")
+    list(APPEND batch_extra_args
+      "--uri=${qt_moc_QML_URI}"
+      "--major=${qt_moc_QML_MAJOR}"
+      "--minor=${qt_moc_QML_MINOR}"
+      "--merge-json=${merged_json}"
+      "--reg-out=${reg_cpp}")
+    foreach(qml IN LISTS qml_metas)
+      list(APPEND manifest_lines "qml ${qml}")
+    endforeach()
+    foreach(json IN LISTS meta_jsons)
+      list(APPEND manifest_lines "json ${json}")
+    endforeach()
+  endif()
+
+  if(batch_outputs)
+    set(manifest_file "${gen_dir}/${target}_moc_manifest.txt")
+    list(JOIN manifest_lines "\n" manifest_content)
+    file(CONFIGURE OUTPUT "${manifest_file}" CONTENT "${manifest_content}\n" @ONLY)
 
     add_custom_command(
-      OUTPUT "${merged_json}" "${reg_cpp}"
+      OUTPUT ${batch_outputs}
       COMMAND "${TELAR_QT_MOC}"
-        --collect
+        "--merge-batch=${manifest_file}"
         --qt-module=telar.gui.qt
-        "--uri=${qt_moc_QML_URI}"
-        "--major=${qt_moc_QML_MAJOR}"
-        "--minor=${qt_moc_QML_MINOR}"
-        "--merge-json=${merged_json}"
-        "--reg-out=${reg_cpp}"
-        ${qml_metas}
-        ${meta_jsons}
-      DEPENDS ${qml_metas} ${meta_jsons} "${TELAR_QT_MOC}"
-      COMMENT "telar-moc collect QML metadata for ${target}"
+        ${batch_extra_args}
+      DEPENDS ${all_qt_sources} "${manifest_file}" ${qt_moc_MODULES_TARGET} "${TELAR_QT_MOC}"
+      COMMENT "telar-moc merge metadata for ${target}"
       VERBATIM)
+  endif()
+
+  if(moc_sources)
+    target_sources(${target} PRIVATE ${moc_sources})
+    # The interfaces' vtables name the meta-object and the member functions that ${target}
+    # defines, and ${target} imports the interfaces: two archives that need each other. A
+    # cycle of static libraries makes CMake repeat them on the link line, which GNU ld needs
+    # and ld64 does without. $<LINK_ONLY:...> keeps the link cycle without blocking
+    # importers' compilation on ${target}'s generated moc / qmltypes outputs.
+    target_link_libraries(${qt_moc_MODULES_TARGET} INTERFACE $<LINK_ONLY:${target}>)
+  endif()
+
+  if(qt_moc_QML_URI AND meta_jsons)
+    set(qmltypes_file "${qt_moc_QML_OUTPUT_DIR}/${qt_moc_QML_TYPEINFO}")
+    set(unused_reg_cpp "${gen_dir}/${target}_unused_qmlreg.cpp")
 
     set_source_files_properties("${reg_cpp}" PROPERTIES GENERATED TRUE CXX_SCAN_FOR_MODULES ON SKIP_AUTOMOC ON)
     target_sources(${target} PRIVATE "${reg_cpp}")

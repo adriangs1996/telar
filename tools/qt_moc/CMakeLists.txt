@@ -44,6 +44,10 @@ endif()
 
 add_library(telar-qt-plugin MODULE
   src/attributes.cpp
+  src/ast_extractor.cpp
+  src/emit_moc.cpp
+  src/emit_json.cpp
+  src/emit_qmlreg.cpp
   src/plugin.cpp)
 set_target_properties(telar-qt-plugin PROPERTIES PREFIX "" SUFFIX ".so" POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(telar-qt-plugin PRIVATE qt_moc_options)

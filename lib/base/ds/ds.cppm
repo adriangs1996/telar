@@ -192,13 +192,13 @@ export {
     [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
       Word word = 0;
 
-      std::ranges::copy(std::as_bytes(bytes.first(sizeof(Word))), std::as_writable_bytes(std::span{&word, 1}).begin());
+      std::memcpy(&word, bytes.data(), sizeof(Word));
       return word;
     }
 
     template <std::unsigned_integral Word>
     [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
-      std::ranges::copy(std::as_bytes(std::span{&word, 1}), std::as_writable_bytes(target.first(sizeof(Word))).begin());
+      std::memcpy(target.data(), &word, sizeof(Word));
     }
 
     [[tbc::hot_path]] inline std::uint64_t read64(std::span<const char> bytes) noexcept {
@@ -376,9 +376,11 @@ export {
         // Storage goes back to the allocator it came from, so values move between allocators one by one.
         clear();
         reserve(other.size_);
+#pragma clang unsafe_buffer_usage begin
         for (std::size_t index = 0; index < other.size_; ++index) {
-          std::construct_at(&storageSpan()[index], std::move(other.viewMut()[index]));
+          std::construct_at(items_ + index, std::move(tbc::raw(other.items_)[index]));
         }
+#pragma clang unsafe_buffer_usage end
 
         size_ = other.size_;
         other.release();
@@ -398,18 +400,19 @@ export {
           { value.clone() } -> std::same_as<Value>;
         }
       {
-        Vec copy{*memory_};
+        Vec result{*memory_};
 
-        copy.reserve(size_);
+        result.reserve(size_);
         if constexpr (std::is_copy_constructible_v<Value>) {
-          copy.extend(view());
+          copy(items_, size_, result.items_);
+          result.size_ = size_;
         } else {
           for (std::size_t index = 0; index < size_; ++index) {
-            copy.push(view()[index].clone());
+            result.push((*this)[index].clone());
           }
         }
 
-        return copy;
+        return result;
       }
 
       [[nodiscard]] std::size_t size() const noexcept {
@@ -426,12 +429,16 @@ export {
 
       [[nodiscard]] const Value& operator[](std::size_t index) const noexcept {
         TELAR_ASSERT(index < size_);
-        return view()[index];
+#pragma clang unsafe_buffer_usage begin
+        return tbc::raw(items_)[index];
+#pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] Value& atMut(std::size_t index) noexcept {
         TELAR_ASSERT(index < size_);
-        return viewMut()[index];
+#pragma clang unsafe_buffer_usage begin
+        return tbc::raw(items_)[index];
+#pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] const Value& front() const noexcept {
@@ -444,12 +451,16 @@ export {
 
       [[nodiscard]] const Value& back() const noexcept {
         TELAR_ASSERT(size_ != 0);
-        return view().back();
+#pragma clang unsafe_buffer_usage begin
+        return tbc::raw(items_)[size_ - 1];
+#pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] Value& backMut() noexcept {
         TELAR_ASSERT(size_ != 0);
-        return viewMut().back();
+#pragma clang unsafe_buffer_usage begin
+        return tbc::raw(items_)[size_ - 1];
+#pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] const Value* data() const noexcept {
@@ -474,7 +485,9 @@ export {
       }
 
       [[nodiscard]] const Value* end() const noexcept {
-        return std::to_address(view().end());
+#pragma clang unsafe_buffer_usage begin
+        return items_ + size_;
+#pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
@@ -499,7 +512,9 @@ export {
       template <typename... Arguments>
       Value& emplace(Arguments&&... arguments) {
         if (size_ < capacity_) [[likely]] {
-          auto* slot = std::construct_at(&storageSpan()[size_], std::forward<Arguments>(arguments)...);
+#pragma clang unsafe_buffer_usage begin
+          auto* slot = std::construct_at(items_ + size_, std::forward<Arguments>(arguments)...);
+#pragma clang unsafe_buffer_usage end
 
           ++size_;
           return *slot;
@@ -509,13 +524,15 @@ export {
         auto* storage = allocate(capacity);
 
         try {
-          std::construct_at(&spanOver(storage, capacity)[size_], std::forward<Arguments>(arguments)...);
+#pragma clang unsafe_buffer_usage begin
+          std::construct_at(storage + size_, std::forward<Arguments>(arguments)...);
+#pragma clang unsafe_buffer_usage end
         } catch (...) {
           deallocate(storage, capacity);
           throw;
         }
 
-        relocate(spanOver(storage, capacity));
+        relocate(items_, size_, tbc::raw(storage));
         deallocate(items_, capacity_);
         items_ = tbc::raw(storage);
         capacity_ = capacity;
@@ -534,9 +551,10 @@ export {
         // Emplaced, so that the value moves once rather than through Option's by-value constructor.
         Option<Value> last;
 
-        last.emplace(std::move(storageSpan()[size_]));
-
-        std::destroy_at(&storageSpan()[size_]);
+#pragma clang unsafe_buffer_usage begin
+        last.emplace(std::move(tbc::raw(items_)[size_]));
+        std::destroy_at(items_ + size_);
+#pragma clang unsafe_buffer_usage end
         return last;
       }
 
@@ -546,7 +564,12 @@ export {
           return;
         }
 
-        std::ranges::destroy(viewMut().subspan(count));
+        if constexpr (!std::is_trivially_destructible_v<Value>) {
+#pragma clang unsafe_buffer_usage begin
+          std::destroy_n(items_ + count, size_ - count);
+#pragma clang unsafe_buffer_usage end
+        }
+
         size_ = count;
       }
 
@@ -564,7 +587,9 @@ export {
         }
 
         reserve(count);
-        std::ranges::uninitialized_value_construct(storageSpan().subspan(size_, count - size_));
+#pragma clang unsafe_buffer_usage begin
+        std::uninitialized_value_construct_n(items_ + size_, count - size_);
+#pragma clang unsafe_buffer_usage end
         size_ = count;
       }
 
@@ -578,7 +603,9 @@ export {
         }
 
         reserve(count);
-        std::ranges::uninitialized_fill(storageSpan().subspan(size_, count - size_), value);
+#pragma clang unsafe_buffer_usage begin
+        std::uninitialized_fill_n(items_ + size_, count - size_, value);
+#pragma clang unsafe_buffer_usage end
         size_ = count;
       }
 
@@ -594,9 +621,11 @@ export {
           const auto capacity = grownCapacity(size_ + 1);
           auto* storage = tbc::raw(allocate(capacity));
 
-          std::construct_at(&spanOver(storage, capacity)[index], std::move(value));
-          relocate(viewMut().first(index), spanOver(storage, capacity));
-          relocate(viewMut().subspan(index), spanOver(storage, capacity).subspan(index + 1));
+#pragma clang unsafe_buffer_usage begin
+          std::construct_at(storage + index, std::move(value));
+          relocate(items_, index, storage);
+          relocate(items_ + index, size_ - index, storage + index + 1);
+#pragma clang unsafe_buffer_usage end
           deallocate(items_, capacity_);
           items_ = tbc::raw(storage);
           capacity_ = capacity;
@@ -605,14 +634,16 @@ export {
         }
 
         // The later values move up one slot each: as bytes when they can, as std::vector does.
+#pragma clang unsafe_buffer_usage begin
         if constexpr (relocatable<Value>) {
-          std::ranges::copy_backward(std::as_bytes(viewMut().subspan(index)), std::as_writable_bytes(storageSpan().first(size_ + 1)).end());
-          std::construct_at(&storageSpan()[index], std::move(value));
+          std::memmove(static_cast<void*>(items_ + index + 1), static_cast<const void*>(items_ + index), (size_ - index) * sizeof(Value));
+          std::construct_at(items_ + index, std::move(value));
         } else {
-          std::construct_at(&storageSpan()[size_], std::move(viewMut().back()));
-          std::ranges::move_backward(viewMut().subspan(index, size_ - index - 1), viewMut().end());
-          viewMut()[index] = std::move(value);
+          std::construct_at(items_ + size_, std::move(tbc::raw(items_)[size_ - 1]));
+          std::move_backward(items_ + index, items_ + size_ - 1, items_ + size_);
+          tbc::raw(items_)[index] = std::move(value);
         }
+#pragma clang unsafe_buffer_usage end
 
         ++size_;
         return atMut(index);
@@ -622,11 +653,13 @@ export {
       // it leaves with what it borrows, region `a`, and none of this Vec's storage.
       tbc::val_a<Value> remove(std::size_t index) {
         TELAR_ASSERT(index < size_);
-        Value removed = std::move(viewMut()[index]);
+#pragma clang unsafe_buffer_usage begin
+        Value removed = std::move(tbc::raw(items_)[index]);
 
-        std::ranges::move(viewMut().subspan(index + 1), viewMut().subspan(index).begin());
+        std::move(items_ + index + 1, items_ + size_, items_ + index);
         --size_;
-        std::destroy_at(&storageSpan()[size_]);
+        std::destroy_at(items_ + size_);
+#pragma clang unsafe_buffer_usage end
         return removed;
       }
 
@@ -684,18 +717,22 @@ export {
           auto* storage = allocate(capacity);
 
           try {
-            copy(values, spanOver(storage, capacity).subspan(size_));
+#pragma clang unsafe_buffer_usage begin
+            copy(values.data(), values.size(), storage + size_);
+#pragma clang unsafe_buffer_usage end
           } catch (...) {
             deallocate(storage, capacity);
             throw;
           }
 
-          relocate(spanOver(storage, capacity));
+          relocate(items_, size_, tbc::raw(storage));
           deallocate(items_, capacity_);
           items_ = tbc::raw(storage);
           capacity_ = capacity;
         } else {
-          copy(values, storageSpan().subspan(size_));
+#pragma clang unsafe_buffer_usage begin
+          copy(values.data(), values.size(), items_ + size_);
+#pragma clang unsafe_buffer_usage end
         }
 
         size_ = count;
@@ -704,7 +741,13 @@ export {
       friend inline bool operator==(const Vec& left, const Vec& right)
         requires std::equality_comparable<Value>
       {
-        return std::ranges::equal(left.view(), right.view());
+        if (left.size_ != right.size_) {
+          return false;
+        }
+
+#pragma clang unsafe_buffer_usage begin
+        return std::equal(left.items_, left.items_ + left.size_, right.items_);
+#pragma clang unsafe_buffer_usage end
       }
 
     private:
@@ -736,44 +779,48 @@ export {
       void reallocate(std::size_t capacity) {
         auto* storage = allocate(capacity);
 
-        relocate(spanOver(storage, capacity));
+        relocate(items_, size_, tbc::raw(storage));
         deallocate(items_, capacity_);
         items_ = tbc::raw(storage);
         capacity_ = capacity;
       }
 
-      // The storage, whose first `size_` slots hold the values.
-      [[nodiscard]] std::span<Value> storageSpan() noexcept {
-        return spanOver(items_, capacity_);
-      }
+      // Moves `count` values from `source` to `target`, which has room for them, and ends their
+      // lifetimes in `source`.
+      static void relocate(Value* source, std::size_t count, Value* target) noexcept {
+        if (count == 0) {
+          return;
+        }
 
-      // Moves the values into new storage and ends their lifetimes in the old one.
-      void relocate(std::span<Value> storage) noexcept {
-        relocate(viewMut(), storage);
-      }
-
-      // Moves the values of `source` to the start of `target`, which has room for them.
-      static void relocate(std::span<Value> source, std::span<Value> target) noexcept {
         if constexpr (relocatable<Value>) {
-          std::ranges::copy(std::as_bytes(source), std::as_writable_bytes(target).begin());
+          std::memcpy(static_cast<void*>(target), static_cast<const void*>(source), count * sizeof(Value));
         } else {
-          std::uninitialized_move(source.begin(), source.end(), target.begin());
-          std::ranges::destroy(source);
+          std::uninitialized_move_n(source, count, target);
+          if constexpr (!std::is_trivially_destructible_v<Value>) {
+            std::destroy_n(source, count);
+          }
         }
       }
 
-      // Copies values into uninitialized storage: as bytes when they are trivially copyable, which
-      // std::uninitialized_copy leaves to a loop.
-      static void copy(std::span<const Value> values, std::span<Value> target) {
+      // Copies `count` values into uninitialized storage: as bytes when they are trivially copyable,
+      // which std::uninitialized_copy_n leaves to a loop.
+      static void copy(const Value* values, std::size_t count, Value* target) {
+        if (count == 0) {
+          return;
+        }
+
         if constexpr (std::is_trivially_copyable_v<Value>) {
-          std::ranges::copy(std::as_bytes(values), std::as_writable_bytes(target).begin());
+          std::memcpy(static_cast<void*>(target), static_cast<const void*>(values), count * sizeof(Value));
         } else {
-          std::uninitialized_copy(values.begin(), values.end(), target.begin());
+          std::uninitialized_copy_n(values, count, target);
         }
       }
 
       void release() noexcept {
-        std::ranges::destroy(viewMut());
+        if constexpr (!std::is_trivially_destructible_v<Value>) {
+          std::destroy_n(items_, size_);
+        }
+
         deallocate(items_, capacity_);
         items_ = nullptr;
         size_ = 0;
@@ -940,9 +987,11 @@ export {
           auto& heap = representation_.heap;
 
           if (count <= (heap.capacity & ~heap_flag) - heap.size) [[likely]] {
-            std::ranges::copy(text, storageOf(heap).subspan(heap.size).begin());
+#pragma clang unsafe_buffer_usage begin
+            std::memcpy(heap.data + heap.size, text.data(), count);
             heap.size += count;
-            storageOf(heap)[heap.size] = '\0';
+            heap.data[heap.size] = '\0';
+#pragma clang unsafe_buffer_usage end
             return;
           }
         } else if (const auto size = inline_capacity - tag(); count <= inline_capacity - size) [[likely]] {
@@ -1009,7 +1058,9 @@ export {
         }
 
         reserve(count);
-        std::ranges::fill(storageMut().subspan(size, count - size), fill);
+#pragma clang unsafe_buffer_usage begin
+        std::memset(storageMut().data() + size, static_cast<unsigned char>(fill), count - size);
+#pragma clang unsafe_buffer_usage end
         setSize(count);
       }
 
@@ -1068,13 +1119,29 @@ export {
         if (result > capacity() || overlapsStorage(text)) {
           // New storage, so the text and the old bytes stay intact while they are copied.
           const auto capacity = roundedCapacity(std::max(result, size));
-          const std::span<const char> old = view();
+          const std::string_view old = view();
           auto* storage = static_cast<char*>(allocateBytes(*memory_, capacity + 1, 1));
-          auto* end = std::ranges::copy(old.first(index), storage).out;
+#pragma clang unsafe_buffer_usage begin
+          char* end = storage;
 
-          end = std::ranges::copy(text, end).out;
-          end = std::ranges::copy(old.subspan(index + count), end).out;
+          if (index != 0) {
+            std::memcpy(end, old.data(), index);
+            end += index;
+          }
+
+          if (!text.empty()) {
+            std::memcpy(end, text.data(), text.size());
+            end += text.size();
+          }
+
+          const auto tail = old.size() - (index + count);
+          if (tail != 0) {
+            std::memcpy(end, old.data() + index + count, tail);
+            end += tail;
+          }
+
           *end = '\0';
+#pragma clang unsafe_buffer_usage end
           release();
           representation_.heap = {
               .data = tbc::raw(storage),
@@ -1086,7 +1153,12 @@ export {
         }
 
         moveBytes(storageMut(), {.from = index + count, .to = index + text.size(), .count = size - index - count});
-        std::ranges::copy(text, storageMut().subspan(index).begin());
+        if (!text.empty()) {
+#pragma clang unsafe_buffer_usage begin
+          std::memcpy(storageMut().data() + index, text.data(), text.size());
+#pragma clang unsafe_buffer_usage end
+        }
+
         setSize(result);
       }
 
@@ -1174,12 +1246,10 @@ export {
 
       // Moves bytes within `storage`, the source and target overlapping or not, as memmove does.
       static void moveBytes(std::span<char> storage, Move move) noexcept {
-        const std::span<const char> source = storage.subspan(move.from, move.count);
-
-        if (move.to > move.from) {
-          std::ranges::copy_backward(source, storage.subspan(move.to, move.count).end());
-        } else {
-          std::ranges::copy(source, storage.subspan(move.to, move.count).begin());
+        if (move.count != 0) {
+#pragma clang unsafe_buffer_usage begin
+          std::memmove(storage.data() + move.to, storage.data() + move.from, move.count);
+#pragma clang unsafe_buffer_usage end
         }
       }
 
@@ -1225,10 +1295,21 @@ export {
         auto* storage = static_cast<char*>(allocateBytes(*memory_, capacity + 1, 1));
         const auto current = view();
         const auto size = current.size() + text.size();
-        auto* end = std::ranges::copy(current, storage).out;
+#pragma clang unsafe_buffer_usage begin
+        char* end = storage;
 
-        end = std::ranges::copy(text, end).out;
+        if (!current.empty()) {
+          std::memcpy(end, current.data(), current.size());
+          end += current.size();
+        }
+
+        if (!text.empty()) {
+          std::memcpy(end, text.data(), text.size());
+          end += text.size();
+        }
+
         *end = '\0';
+#pragma clang unsafe_buffer_usage end
         release();
         representation_.heap = {
             .data = tbc::raw(storage),
@@ -1248,41 +1329,21 @@ export {
       Representation representation_;
     };
 
-    // An output iterator that appends to a String, so that std::format_to writes into one in a single
-    // pass, growing it as std::back_inserter grows a std::string.
-    template <Allocator Memory>
-    class [[tbc::generic]] StringAppender {
-    public:
-      using difference_type = std::ptrdiff_t;
-
-      explicit StringAppender(String<Memory>& text) noexcept
-          : text_(&text) {}
-
-      StringAppender& operator=(char character) {
-        text_->push(character);
-        return *this;
-      }
-
-      StringAppender& operator*() noexcept {
-        return *this;
-      }
-
-      StringAppender& operator++() noexcept {
-        return *this;
-      }
-
-      StringAppender operator++(int) noexcept {
-        return *this;
-      }
-
-    private:
-      String<Memory>* text_;
-    };
+    // Formats into chunks it hands to `append` with `target`: std::vformat_to is instantiated once,
+    // in ds.cpp, rather than in every unit that formats into a String.
+    void vformatTo(void* target, void (*append)(void*, std::string_view), std::string_view format, std::format_args arguments);
 
     // Appends the formatted arguments to `text`, as std::format_to through a back inserter.
     template <Allocator Memory, typename... Arguments>
     [[tbc::generic]] void formatTo(String<Memory>& text, std::format_string<Arguments...> format, Arguments&&... arguments) {
-      std::format_to(StringAppender<Memory>{text}, format, std::forward<Arguments>(arguments)...);
+      vformatTo(
+          &text,
+          [](void* destination, std::string_view chunk) {
+            static_cast<String<Memory>*>(destination)->append(chunk);
+          },
+          format.get(),
+          std::make_format_args(arguments...)
+      );
     }
 
     // The formatted arguments in a String from `memory`, as std::format returns a std::string.
@@ -1771,7 +1832,7 @@ export {
 
       // Marks every slot empty, and the sentinel after them.
       static void resetControl(std::span<std::int8_t> control) noexcept {
-        std::ranges::fill(control, Group::empty);
+        std::memset(control.data(), static_cast<unsigned char>(Group::empty), control.size());
         control[control.size() - Group::width] = Group::sentinel;
       }
 
@@ -1868,7 +1929,7 @@ export {
 
       static void relocate(Entry* target, Entry* source) noexcept {
         if constexpr (relocatable<Entry>) {
-          std::ranges::copy(std::as_bytes(spanOver(source, 1)), std::as_writable_bytes(spanOver(target, 1)).begin());
+          std::memcpy(static_cast<void*>(target), static_cast<const void*>(source), sizeof(Entry));
         } else {
           std::construct_at(target, std::move(*source));
           std::destroy_at(source);

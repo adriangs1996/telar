@@ -5,7 +5,7 @@ set(gui_position_independent)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(gui_position_independent -fPIC)
 endif()
-telar_process(gui OPTIONS ${TELAR_WARNINGS} -ffp-contract=off ${gui_position_independent} QML ui)
+telar_process(gui OPTIONS ${TELAR_WARNINGS} ${gui_position_independent} QML ui)
 
 option(TELAR_GUI_NATIVE "Build the native window" ON)
 
@@ -205,15 +205,32 @@ if(TELAR_GUI_NATIVE)
   set_target_properties(gui-quick-modules PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_sources(gui-quick-modules PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/ui" FILES ${gui_quick_interfaces})
   target_link_libraries(gui-quick-modules PUBLIC ${gui_quick_module_targets}
-    gui-clipboard-images gui-platform-native gui-keyboard gui-fonts-native gui-machine-profiles gui-surface-command
+    gui-clipboard-images-modules gui-platform-native gui-keyboard gui-fonts-native gui-machine-profiles-modules gui-surface-command
     Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Concurrent Qt6::Svg
     PRIVATE Qt6::GuiPrivate)
 
-  qt_add_library(gui-quick STATIC)
+  add_library(gui-quick STATIC)
   set_target_properties(gui-quick PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(gui-quick PRIVATE Qt6::GuiPrivate)
-  target_link_libraries(gui-quick PUBLIC gui-quick-modules)
+  target_link_libraries(gui-quick PUBLIC gui-quick-modules gui-clipboard-images gui-machine-profiles)
   set_source_files_properties(ui/app/panes/attachments/clipboard/attachment_preview.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+
+  # Separate static target for generated Qt meta-objects and QML type registrations so gui-quick's
+  # hand-written implementation units compile in parallel instead of waiting on moc collection.
+  add_library(gui-quick-moc STATIC)
+  set_target_properties(gui-quick-moc PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_link_libraries(gui-quick-moc PUBLIC gui-quick-modules PRIVATE Qt6::GuiPrivate)
+
+  # Separate static target for QML resources, qmlcache AOT units, shaders, fonts and icons:
+  # no C++23 module imports, so no clang-scan-deps, no compiler plugins, and generated qmlcache
+  # files batch via Unity build (parsing QtQml headers once per batch instead of once per QML file).
+  qt_add_library(gui-quick-qml STATIC)
+  set_target_properties(gui-quick-qml PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_SCAN_FOR_MODULES OFF
+    UNITY_BUILD ON
+    UNITY_BUILD_BATCH_SIZE 16)
+  target_link_libraries(gui-quick-qml PRIVATE Qt6::Quick)
 
   # Qt adapters import C++23 modules that import `std`; Clang does not merge stdlib types
   # such as std::string_view across a precompiled header (-include-pch) and the `std` BMI,
@@ -242,40 +259,60 @@ if(TELAR_GUI_NATIVE)
       gui-features-history gui-platform gui-application deps::ghostty_vt
       Qt6::Core Qt6::Gui)
 
-  qt_add_shaders(gui-quick gui-curve-shaders
+  # The targets Qt's helpers add for shaders, QML and resources compile generated C++ that
+  # imports no module, so none of them is scanned. ON after each is the project's default, which
+  # cmake/TelarBuild.cmake sets.
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+  qt_add_shaders(gui-quick-qml gui-curve-shaders
     PREFIX "/telar/shaders"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/ui/kit/scene/shaders"
     BATCHABLE
     FILES ui/kit/scene/shaders/alpha_mask.vert ui/kit/scene/shaders/alpha_mask.frag ui/kit/scene/shaders/nearest_alpha_mask.frag ui/kit/scene/shaders/filtered_alpha_mask.frag ui/kit/scene/shaders/tab_caption.frag)
 
-  qt_add_shaders(gui-quick gui-shape-shaders
+  qt_add_shaders(gui-quick-qml gui-shape-shaders
     PREFIX "/telar/shaders"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/ui/kit/scene/shaders"
     BATCHABLE
     PERTARGETCOMPILE
     FILES ui/kit/scene/shaders/rounded_rectangle.vert ui/kit/scene/shaders/rounded_rectangle.frag)
 
-  qt_add_shaders(gui-quick gui-straight-mask-shaders
+  qt_add_shaders(gui-quick-qml gui-straight-mask-shaders
     PREFIX "/telar/shaders"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/ui/kit/scene/shaders"
     BATCHABLE
     DEFINES TELAR_STRAIGHT_ALPHA=1
     OUTPUTS straight/alpha_mask.frag.qsb straight/nearest_alpha_mask.frag.qsb straight/filtered_alpha_mask.frag.qsb
     FILES ui/kit/scene/shaders/alpha_mask.frag ui/kit/scene/shaders/nearest_alpha_mask.frag ui/kit/scene/shaders/filtered_alpha_mask.frag)
+  set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
   # Each folder of ui/ adds its sources and hands its QML files up (telar_add_qml_sources).
   add_subdirectory(ui)
   get_target_property(gui_quick_qml_files gui-quick TELAR_QML_FILES)
-  qt_add_qml_module(gui-quick
+  # Debug builds skip QML AOT compilation (qmlcachegen) and load the bundled QML directly from
+  # resources; Release and RelWithDebInfo keep full AOT compilation, batched via gui-quick-qml's
+  # unity build.
+  set(gui_quick_qml_cachegen)
+  if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(gui_quick_qml_cachegen NO_CACHEGEN)
+  endif()
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+  qt_add_qml_module(gui-quick-qml
     URI Telar.Gui
     VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/Telar/Gui"
     NO_GENERATE_QMLTYPES
     NO_PLUGIN
+    ${gui_quick_qml_cachegen}
     TYPEINFO gui-quick.qmltypes
     QML_FILES ${gui_quick_qml_files})
+  set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
-  telar_add_qt_moc(gui-quick
+  set_target_properties(gui-quick-qml PROPERTIES
+    QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${TELAR_PROCESS_QML_DIR}"
+    QT_QML_IMPORT_PATH "${TELAR_PROCESS_BINARY_DIR}")
+  qt_import_qml_plugins(gui-quick-qml)
+
+  telar_add_qt_moc(gui-quick-moc
     MODULES_TARGET gui-quick-modules
     SOURCES ${gui_quick_interfaces}
     QML_URI Telar.Gui
@@ -283,16 +320,26 @@ if(TELAR_GUI_NATIVE)
     QML_MINOR 0
     QML_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/Telar/Gui"
     QML_TYPEINFO gui-quick.qmltypes)
+  # Only Release/RelWithDebInfo run qmlcachegen, which reads gui-quick.qmltypes; in Debug
+  # (NO_CACHEGEN), gui-quick-qml compiles shaders, fonts, icons and raw QML at t=0.
+  if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_dependencies(gui-quick-qml gui-quick-moc_telar_qmltypes)
+  endif()
 
   add_library(gui-quick-init OBJECT qt/gui_quick_init.cpp)
   target_link_libraries(gui-quick-init PRIVATE Qt6::Core)
-  set_target_properties(gui-quick-init PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_definitions(gui-quick-init PRIVATE TELAR_QML_NO_CACHEGEN=1)
+  endif()
+  set_target_properties(gui-quick-init PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_SCAN_FOR_MODULES OFF)
   add_library(gui-quickplugin INTERFACE)
   target_sources(gui-quickplugin INTERFACE $<TARGET_OBJECTS:gui-quick-init>)
-  target_link_libraries(gui-quickplugin INTERFACE gui-quick)
+  target_link_libraries(gui-quickplugin INTERFACE gui-quick gui-quick-moc gui-quick-qml)
 
   qt_add_executable(telar-gui main.cpp)
-  set_target_properties(telar-gui PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  set_target_properties(telar-gui PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
   if(APPLE)
     target_link_options(telar-gui PRIVATE -Wl,-headerpad_max_install_names)
     add_executable(telar-gui-launcher tools/macos_launcher.cpp foundation/system/system-login_shell.cpp)
@@ -310,20 +357,22 @@ if(TELAR_GUI_NATIVE)
   # Shows a QML file of the ignored playground/ and shows it again when it changes.
   telar_add_test(gui-playground QT PROBE SOURCES tools/playground.cpp LIBRARIES ${gui_quick_module_targets} gui-quick gui-quickplugin)
 
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
   set(gui_font_directory "${TELAR_ROOT}/assets")
-  qt_add_resources(gui-quick gui-fonts
+  qt_add_resources(gui-quick-qml gui-fonts
     PREFIX "/telar/fonts"
     BASE "${gui_font_directory}"
     FILES "${gui_font_directory}/JetBrainsMono-Regular.ttf" "${gui_font_directory}/SymbolsNerdFontMono-Regular.ttf" "${gui_font_directory}/IBMPlexSans-Regular.ttf" "${gui_font_directory}/IBMPlexSans-SemiBold.ttf" "${gui_font_directory}/TelarForma-Regular.ttf" "${gui_font_directory}/provider-symbols-384x64.rgba" "${gui_font_directory}/telar-mark-mono.svg" "${gui_font_directory}/telar-mark.svg" "${gui_font_directory}/telar-mark-shade.svg" "${gui_font_directory}/telar-mark-vesper.svg" "${gui_font_directory}/telar-mark-catppuccin.svg" "${gui_font_directory}/telar-mark-tokyo-night.svg" "${gui_font_directory}/telar-mark-pierre-dark.svg" "${gui_font_directory}/telar-mark-pierre-dark-soft.svg" "${gui_font_directory}/telar-mark-kanagawa.svg" "${gui_font_directory}/telar-mark-kanagawa-dragon.svg" "${gui_font_directory}/telar-mark-terminal.svg" "${gui_font_directory}/telar-mark-cybervenom.svg" "${gui_font_directory}/telar-mark-zenburn.svg" "${gui_font_directory}/telar-mark-gruvbox.svg" "${gui_font_directory}/telar-mark-gruvbox-hard.svg" "${gui_font_directory}/telar-mark-dracula.svg" "${gui_font_directory}/telar-mark-transylvania.svg" "${gui_font_directory}/telar-mark-transylvania-vela.svg" "${gui_font_directory}/telar-mark-transylvania-sangre.svg" "${gui_font_directory}/telar-mark-transylvania-conde.svg")
 
   # Lucide line icons (ISC), which the mark item tints.
   set(gui_icon_directory "${TELAR_ROOT}/assets/icons")
-  qt_add_resources(gui-quick gui-icons
+  qt_add_resources(gui-quick-qml gui-icons
     PREFIX "/telar/icons"
     BASE "${gui_icon_directory}"
     FILES "${gui_icon_directory}/bot.svg" "${gui_icon_directory}/check.svg" "${gui_icon_directory}/chevron-down.svg" "${gui_icon_directory}/chevron-right.svg" "${gui_icon_directory}/git-branch.svg" "${gui_icon_directory}/plus.svg" "${gui_icon_directory}/search.svg" "${gui_icon_directory}/server.svg" "${gui_icon_directory}/square-terminal.svg")
+  set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
-  add_dependencies(gui-editor gui-quick)
+  add_dependencies(gui-editor gui-quick gui-quick-moc gui-quick-qml)
 
   telar_verify_qt_packages()
   install(TARGETS telar-gui BUNDLE DESTINATION . RUNTIME DESTINATION bin)

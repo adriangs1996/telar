@@ -99,7 +99,7 @@ export {
       }
 
       constexpr void fill(const Value& value) {
-        std::ranges::fill(values, value);
+        std::fill_n(values, Count, value);
       }
 
       // Spelled out rather than defaulted, as the comparison a default synthesizes over the C array
@@ -107,7 +107,9 @@ export {
       friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
         requires std::equality_comparable<Value>
       {
-        return std::ranges::equal(left.view(), right.view());
+#pragma clang unsafe_buffer_usage begin
+        return std::equal(left.values, left.values + Count, right.values);
+#pragma clang unsafe_buffer_usage end
       }
 
       friend constexpr auto operator<=>(const Array&, const Array&)
