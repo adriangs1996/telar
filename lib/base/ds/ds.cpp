@@ -4,62 +4,47 @@ import std;
 
 namespace telar::ds {
   namespace {
-    struct FormatChunkBuffer {
-      void* target;
-      void (*append)(void*, std::string_view);
-      Array<char, 256> bytes{};
-      std::size_t used = 0;
+    // Holds what std::vformat_to writes and hands it to `append` a chunk at a time, so that
+    // formatting into a String neither allocates nor appends a byte at a time.
+    class FormatChunks {
+    public:
+      using value_type = char;
 
-      void push(char character) {
-        if (used == bytes.size()) {
+      FormatChunks(void* target, void (*append)(void*, std::string_view)) noexcept
+          : target_(target),
+            append_(append) {}
+
+      // NOLINTNEXTLINE(readability-identifier-naming): the name std::back_insert_iterator calls.
+      void push_back(char character) {
+        if (used_ == bytes_.size()) {
           flush();
         }
 
-        bytes.atMut(used) = character;
-        ++used;
+        bytes_.atMut(used_) = character;
+        ++used_;
       }
 
       void flush() {
-        if (used != 0) {
-          append(target, {bytes.data(), used});
-          used = 0;
+        if (used_ != 0) {
+          append_(target_, {bytes_.data(), used_});
+          used_ = 0;
         }
-      }
-    };
-
-    class FormatChunkAppender {
-    public:
-      using difference_type = std::ptrdiff_t;
-
-      explicit FormatChunkAppender(FormatChunkBuffer* buffer) noexcept
-          : buffer_(buffer) {}
-
-      FormatChunkAppender& operator=(char character) {
-        buffer_->push(character);
-        return *this;
-      }
-
-      FormatChunkAppender& operator*() noexcept {
-        return *this;
-      }
-
-      FormatChunkAppender& operator++() noexcept {
-        return *this;
-      }
-
-      FormatChunkAppender operator++(int) noexcept {
-        return *this;
       }
 
     private:
-      FormatChunkBuffer* buffer_;
+      static constexpr std::size_t chunk_size = 256;
+
+      void* target_;
+      void (*append_)(void*, std::string_view);
+      Array<char, chunk_size> bytes_{};
+      std::size_t used_ = 0;
     };
   }
 
   void vformatTo(void* target, void (*append)(void*, std::string_view), std::string_view format, std::format_args arguments) {
-    FormatChunkBuffer buffer{.target = target, .append = append};
+    FormatChunks chunks{target, append};
 
-    std::vformat_to(FormatChunkAppender{&buffer}, format, arguments);
-    buffer.flush();
+    std::vformat_to(std::back_inserter(chunks), format, arguments);
+    chunks.flush();
   }
 }

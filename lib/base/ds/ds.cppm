@@ -192,13 +192,13 @@ export {
     [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
       Word word = 0;
 
-      std::memcpy(&word, bytes.data(), sizeof(Word));
+      std::ranges::copy(std::as_bytes(bytes.first(sizeof(Word))), std::as_writable_bytes(std::span{&word, 1}).begin());
       return word;
     }
 
     template <std::unsigned_integral Word>
     [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
-      std::memcpy(target.data(), &word, sizeof(Word));
+      std::ranges::copy(std::as_bytes(std::span{&word, 1}), std::as_writable_bytes(target.first(sizeof(Word))).begin());
     }
 
     [[tbc::hot_path]] inline std::uint64_t read64(std::span<const char> bytes) noexcept {
@@ -1335,6 +1335,7 @@ export {
 
     // Appends the formatted arguments to `text`, as std::format_to through a back inserter.
     template <Allocator Memory, typename... Arguments>
+    // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): std::make_format_args takes its arguments as lvalues, as std::format_to does.
     [[tbc::generic]] void formatTo(String<Memory>& text, std::format_string<Arguments...> format, Arguments&&... arguments) {
       vformatTo(
           &text,
