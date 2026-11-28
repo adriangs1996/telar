@@ -324,18 +324,34 @@ namespace telar::gui::features::terminal::attachments {
     return ds::none;
   }
 
+  ds::Option<PathAttachmentMarkers::Scan> PathAttachmentMarkers::matchPrefix(AttachmentMarkerScreen screen, CellPosition start) noexcept {
+    for (const auto prefix : prefixes) {
+      Scan attempt{screen, start};
+      bool matched = true;
+
+      for (const auto byte : prefix) {
+        matched = matched && attempt.expect(static_cast<std::uint8_t>(byte));
+      }
+
+      if (matched) {
+        return attempt;
+      }
+    }
+
+    return ds::none;
+  }
+
   ds::Option<PathAttachmentMarker> PathAttachmentMarkers::parseHead(AttachmentMarkerScreen screen, CellPosition start) noexcept {
     if (start.y >= screen.rows || start.x >= screen.columns || screen.columns < 2) {
       return ds::none;
     }
 
-    Scan scan{screen, start};
-
-    for (const auto byte : prefix) {
-      if (!scan.expect(static_cast<std::uint8_t>(byte))) {
-        return ds::none;
-      }
+    const auto named = matchPrefix(screen, start);
+    if (!named) {
+      return ds::none;
     }
+
+    auto scan = *named;
 
     AttachmentPathUuid uuid{};
 

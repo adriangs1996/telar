@@ -15,6 +15,7 @@ import telar.gui.features.workbench;
 import telar.gui.features.notifications;
 import telar.gui.foundation.model;
 import telar.gui.features.terminal.links;
+import telar.gui.features.terminal.attachments;
 import telar.gui.features.paths;
 import telar.gui.features.peek;
 import telar.gui.features.monitor;
@@ -756,6 +757,8 @@ export {
 
       Change apply(const EditorOpened& message);
 
+      Change apply(const AttachmentStaged& message);
+
       Change apply(const RequestCompleted& message);
 
       Change apply(const PaneText& message);
@@ -964,6 +967,8 @@ export {
       // The filter of a command's output, on one block at a time.
       tbc::val_a<features::terminal::filter::State> block_filter;
       features::terminal::links::State links;
+      // The clipboard image the session stages on its machine for an agent's pane there.
+      tbc::val_a<features::terminal::attachments::AttachmentStaging> attachment_staging;
       features::status_bar::State status_bar;
 
     private:

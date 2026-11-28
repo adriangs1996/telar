@@ -92,9 +92,9 @@ namespace telar::gui::qt {
     }
   }
 
-  void AttachmentShelf::requestCapture() {
+  bool AttachmentShelf::requestCapture() {
     if (!prompt_) {
-      return;
+      return false;
     }
 
     try {
@@ -102,6 +102,8 @@ namespace telar::gui::qt {
       if (capture) {
         worker_.capture({.source = prompt_->source, .runtime_generation = prompt_->runtime_generation, .attachment_generation = prompt_->attachment_generation, .request = {.capture = *capture, .marker_policy = prompt_->policy}});
       }
+
+      return capture.hasValue();
     } catch (const std::exception& error) {
       if (captures_.current()) {
         static_cast<void>(captures_.finish(captures_.current()->id));
@@ -109,6 +111,8 @@ namespace telar::gui::qt {
 
       failed(QString::fromUtf8(error.what()));
     }
+
+    return false;
   }
 
   bool AttachmentShelf::current(const ClipboardImageJob& job) const noexcept {
@@ -117,43 +121,62 @@ namespace telar::gui::qt {
 
   void AttachmentShelf::complete() {
     auto result = worker_.takeResult();
-    if (!result || !captures_.finish(result->job.request.capture.id) || !source_ || source_->source != result->job.source || source_->runtime_generation != result->job.runtime_generation) {
+    if (!result) {
       return;
     }
 
-    if (result->failure) {
-      switch (*result->failure) {
+    const auto target = result->job.request.capture.target;
+    const bool image = result->capture && !result->failure && result->error.isEmpty();
+
+    if (image) {
+      const auto png = result->capture->png.view();
+
+      captured(target.pane_id, target.pane_generation, QByteArrayView{png.data(), static_cast<qsizetype>(png.size())});
+    } else {
+      missed(target.pane_id, target.pane_generation);
+    }
+
+    settle(result.getMut());
+  }
+
+  void AttachmentShelf::settle(ClipboardImageResult& result) {
+    if (!captures_.finish(result.job.request.capture.id) || !source_ || source_->source != result.job.source || source_->runtime_generation != result.job.runtime_generation) {
+      return;
+    }
+
+    if (result.failure) {
+      switch (*result.failure) {
       case platform::ClipboardImageError::no_image:
         return;
       case platform::ClipboardImageError::source_bytes:
       case platform::ClipboardImageError::png_bytes:
       case platform::ClipboardImageError::pixels:
-        quotaReached(*result->failure);
+        quotaReached(*result.failure);
         return;
       case platform::ClipboardImageError::changed:
       case platform::ClipboardImageError::invalid_image:
       case platform::ClipboardImageError::read_failed:
-        failed(result->error);
+        failed(result.error);
         return;
       }
 
       // An error outside the enum reports the worker's message.
-      failed(result->error);
+      failed(result.error);
       return;
     }
 
-    if (!result->error.isEmpty()) {
-      failed(result->error);
+    if (!result.error.isEmpty()) {
+      failed(result.error);
 
       return;
     }
 
-    if (!current(result->job)) {
+    if (!current(result.job)) {
       return;
     }
 
     try {
-      adopt(result.getMut());
+      adopt(result);
     } catch (const std::exception& error) {
       delivery_.landing.reset();
       failed(QString::fromUtf8(error.what()));

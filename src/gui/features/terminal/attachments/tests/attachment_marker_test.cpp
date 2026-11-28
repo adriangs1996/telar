@@ -91,8 +91,23 @@ namespace {
     check(PathAttachmentMarkers::find(screen, found[0].uuid).hasValue() && PathAttachmentMarkers::cursorAt(screen, found[0].end), "path identity and cursor boundary must agree");
   }
 
+  // The file another machine's runtime stages for a pasted image is a path marker as Pi's is.
+  void stagedPathsAreMarkers() {
+    Cells cells;
+    constexpr std::string_view path = "/run/t/telar-clipboard-12345678-1234-4bcd-9234-123456789abc.png";
+
+    text(cells, origin, path);
+    constexpr std::size_t capacity = 8;
+    telar::ds::Array<PathAttachmentMarker, capacity> found{};
+    const AttachmentMarkerScreen screen{.cells = cells, .columns = columns, .rows = rows, .cursor = {.visible = true, .x = static_cast<std::uint16_t>(path.size())}};
+
+    check(PathAttachmentMarkers::collect(screen, found.viewMut()) == 1, "a staged image path must be recognized");
+    check(found[0].start == CellPosition{} && PathAttachmentMarkers::find(screen, found[0].uuid).hasValue(), "the marker must start at the path and keep its identity");
+  }
+
   const telar::testing::Case case_wrapped_placeholders_and_nearest_prompt{"attachment_marker.wrapped_placeholders_and_nearest_prompt", wrappedPlaceholdersAndNearestPrompt};
   const telar::testing::Case case_malformed_numbers_and_atomic_editor_steps{"attachment_marker.malformed_numbers_and_atomic_editor_steps", malformedNumbersAndAtomicEditorSteps};
   const telar::testing::Case case_path_markers_retain_exact_identity_and_start_at_the_path{"attachment_marker.path_markers_retain_exact_identity_and_start_at_the_path", pathMarkersRetainExactIdentityAndStartAtThePath};
+  const telar::testing::Case case_staged_paths_are_markers{"attachment_marker.staged_paths_are_markers", stagedPathsAreMarkers};
 
 }

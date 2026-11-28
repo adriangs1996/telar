@@ -3,6 +3,7 @@ telar_add_domain(gui features/terminal/attachments
     attachments-capture.cpp
     attachments-catalog.cpp
     attachments-presentation.cpp
+    attachments-staging.cpp
   DEPS foundation/core foundation/terminal foundation/actions foundation/keys foundation/forms)
 
 if(BUILD_TESTING)

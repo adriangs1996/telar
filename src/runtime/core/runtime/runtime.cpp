@@ -1927,6 +1927,7 @@ namespace telar::runtime {
         listener_(setAsideBeforeListening(memory, options)),
         model_(memory, options.graphics),
         clients_(memory),
+        attachments_(options.attachments),
         admissions_(poller_, limits_),
         client_layouts_(memory),
         panes_(memory, poller_, limits_, PaneLaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
@@ -3198,6 +3199,12 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const StageAttachment& message) {
+    attachments_.stage(clients_, identity, message);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
     if (const auto pane = ClipboardService::complete(model_.panes, requireClient(clients_, identity), message)) {
       panes_.flushInput(*pane);
@@ -3966,6 +3973,7 @@ namespace telar::runtime {
     TELAR_TRACE("runtime.publish");
     admissions_.expire(now);
     runtime_clipboard_.expire(clients_, now);
+    attachments_.expire(clients_, now);
     media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};

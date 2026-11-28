@@ -70,8 +70,9 @@ export {
       // WatchHistory, HistoryChanged, ChooseHistoryEntry and RewriteHistory, which passes stored
       // entries through today's filters, adds QueryHistoryCommandStats and HistoryCommandStats,
       // how one command's runs went, and adds RunPaneCommand, a PaneCommand the runtime
-      // answers. Peers without them reject the messages.
-      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '1', '5'};
+      // answers; cqp00016 adds StageAttachment and AttachmentStaged, the image a window pastes
+      // into an agent's pane of another machine. Peers without them reject the messages.
+      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '1', '6'};
 
       // The schemas a client of this build can speak with a runtime, oldest first. Each added
       // messages to the one before it and left the layouts of the others alone, so a client that
@@ -93,9 +94,10 @@ export {
         cqp00013,
         cqp00014,
         cqp00015,
+        cqp00016,
       };
 
-      inline constexpr Dialect current_dialect = Dialect::cqp00015;
+      inline constexpr Dialect current_dialect = Dialect::cqp00016;
 
       // The first dialect whose runtime completes from one directory, CompleteWords' path,
       // directory and executable providers; an older one is asked with FindPaths.
@@ -113,7 +115,7 @@ export {
       // providers there. An older one answers them with no words.
       inline constexpr Dialect remote_words = Dialect::cqp00015;
 
-      inline constexpr ds::Array<SchemaId, 15> dialect_schemas{
+      inline constexpr ds::Array<SchemaId, 16> dialect_schemas{
           SchemaId{'8', '7', '6', 'b', '4', '8', '0', 'd'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '2'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '3'},
@@ -128,6 +130,7 @@ export {
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '2'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '3'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '4'},
+          SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '5'},
           schema_id,
       };
 
@@ -211,6 +214,7 @@ export {
           Addition{.tag = ClientTag::import_history, .dialect = Dialect::cqp00015},
           Addition{.tag = ClientTag::rewrite_history, .dialect = Dialect::cqp00015},
           Addition{.tag = ClientTag::query_history_command_stats, .dialect = Dialect::cqp00015},
+          Addition{.tag = ClientTag::stage_attachment, .dialect = Dialect::cqp00016},
       };
 
       // The first dialect whose runtime understands `tag`.

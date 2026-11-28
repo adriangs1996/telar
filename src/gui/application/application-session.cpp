@@ -81,6 +81,7 @@ namespace telar::gui::application {
         prompt_lines(allocator),
         copy_mode(allocator),
         block_filter(allocator),
+        attachment_staging(allocator),
         memory(allocator),
         link(transport),
         effects_(effects),
@@ -269,6 +270,8 @@ namespace telar::gui::application {
     features::palette::discard(palette);
     link.forgetRequests();
     features::terminal::links::suspend(links);
+    // The runtime that kept the image's chunks went with the connection.
+    attachment_staging.reset();
     features::prompt::failAll(prompt, prompt_lines);
     for (auto& pane : panes.viewMut()) {
       pane.getMut().attached = false;
@@ -362,6 +365,7 @@ namespace telar::gui::application {
         std::type_identity<GraphicsDeletePlacement>{},
         std::type_identity<PaneOpened>{},
         std::type_identity<EditorOpened>{},
+        std::type_identity<AttachmentStaged>{},
         std::type_identity<TabCreated>{},
         std::type_identity<TabSnapshot>{},
         std::type_identity<WorkspaceSnapshot>{},
@@ -855,6 +859,10 @@ namespace telar::gui::application {
       return *change;
     }
 
+    if (const auto change = terminal::attachments::fail(*this, message)) {
+      return *change;
+    }
+
     if (const auto request = link.complete(message.request_id)) {
       if (const auto change = failPending(*request, message)) {
         return *change;
@@ -958,6 +966,7 @@ namespace telar::gui::application {
   template ds::Option<std::uint64_t> Session::Link::ask<WatchHistory>(WatchHistory request);
   template ds::Option<std::uint64_t> Session::Link::ask<ChooseHistoryEntry>(ChooseHistoryEntry request);
   template ds::Option<std::uint64_t> Session::Link::ask<FindPaths>(FindPaths request);
+  template ds::Option<std::uint64_t> Session::Link::ask<StageAttachment>(StageAttachment request);
   template ds::Option<std::uint64_t> Session::Link::ask<ListDirectory>(ListDirectory request);
   template ds::Option<std::uint64_t> Session::Link::ask<MeasureDirectory>(MeasureDirectory request);
   template ds::Option<std::uint64_t> Session::Link::ask<QueryChanges>(QueryChanges request);

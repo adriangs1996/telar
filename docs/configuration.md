@@ -692,7 +692,9 @@ runtime = {
 markers after a deletion (Codex), `stable_number` keeps numbers stable (Claude
 Code) and `pasted_path` inserts a temporary file path (Pi). The shipped
 defaults are `stable_number` for `claude`, `ordered` for `codex` and
-`pasted_path` for `pi`.
+`pasted_path` for `pi`. An agent on another machine is given the image's path
+instead of reading the clipboard; see
+[Paste images into an agent there](remote.md#paste-images-into-an-agent-there).
 
 `command_tools` maps a hook's exact tool name to the string field that contains
 the shell command in `tool_input`. It lets a custom harness participate in

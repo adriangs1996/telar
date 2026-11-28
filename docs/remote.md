@@ -144,6 +144,24 @@ The local window's appearance follows its client configuration. Runtime
 settings such as history and proxy belong to the runtime on the machine.
 Changing local runtime settings does not reconfigure a running remote one.
 
+## Paste images into an agent there
+
+An agent reads the clipboard of the machine it runs on, and the machine's
+clipboard does not hold the image you copied here. When the focused pane runs
+an agent that takes images (Claude Code, Codex and Pi by default; see
+`attachments` in [configuration](configuration.md#agents)), Ctrl+V in it takes
+the image from this machine's clipboard instead. The window sends it to the
+machine's runtime and pastes its path into the prompt. Claude Code attaches a
+pasted image path as `[Image #N]`; Pi keeps the path in the prompt, as it does
+with the images it pastes itself. A clipboard without an image gives the agent
+its Ctrl+V, as before.
+
+The runtime keeps each image as a file only your account can read, `0600` in
+a `0700` directory beside its socket (`$XDG_RUNTIME_DIR/telar/attachments`,
+else `$TMPDIR/telar-<uid>/attachments`). It keeps the last 16 and removes them
+when it stops. A runtime older than schema `cqp00016` keeps no image, and
+Ctrl+V reaches its agents as before.
+
 ## Run a command on a saved machine
 
 Prefix each remote CLI command explicitly:

@@ -21,6 +21,7 @@ import telar.runtime.core.persistence.session_store;
 import telar.config.runtime;
 
 import telar.runtime.plugins.service;
+import telar.runtime.core.attachment_staging;
 import telar.runtime.core.client_control;
 
 import telar.runtime.host.local_listener;
@@ -262,6 +263,9 @@ export {
       // The runtime's private directory for the sockets of the connections `ssh` shares, through
       // which a pane `ssh` reached completes on its host; empty shares none.
       std::string_view ssh_control;
+      // The runtime's private directory for the images windows paste into its agents' panes;
+      // empty stages none.
+      std::string_view attachments;
       // Panes turn on the plan tools an agent keeps off by default.
       bool agent_plans = true;
       // Completion asks the pane's own shell for a command no spec describes, and that shell
@@ -806,6 +810,8 @@ export {
 
       void handle(std::uint64_t identity, const ReadRuntimeClipboard& message);
 
+      void handle(std::uint64_t identity, const StageAttachment& message);
+
       void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
 
       void handle(std::uint64_t identity, const PastePaneClipboard& message);
@@ -955,6 +961,7 @@ export {
       ClientStore clients_;
       LimitService limits_;
       RuntimeClipboardService<> runtime_clipboard_;
+      AttachmentStaging attachments_;
       ClientAdmission<Poller> admissions_;
       ClientLayouts client_layouts_;
       Panes panes_;

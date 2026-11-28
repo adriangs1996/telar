@@ -1,6 +1,7 @@
 telar_add_domain(runtime core
   EXCLUDE model persistence
   SOURCES
+    attachment_staging/attachment_staging.cpp
     client_control/client_control.cpp
     delivery/client_delivery/client_delivery.cpp
     execution_service/execution_service-execution.cpp
