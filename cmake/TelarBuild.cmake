@@ -145,6 +145,14 @@ if(EXISTS "${TELAR_QT_PLUGIN}")
     "$<$<COMPILE_LANGUAGE:CXX>:-fplugin-arg-telar_qt-source-root=${CMAKE_SOURCE_DIR}>")
 endif()
 
+# Linux links with the pinned toolchain's lld in every configuration. Like ld64, it resolves a
+# symbol from an archive read earlier on the line, so the window's interfaces and the units that
+# define their members link in any order, where GNU ld needs each archive after the ones that use
+# it. It also links faster, and ThinLTO needs it.
+if(NOT APPLE)
+  set(CMAKE_LINKER_TYPE LLD)
+endif()
+
 # Optimized builds link with ThinLTO, so a function body can inline into
 # callers in other translation units and modules. CMake's IPO compiles with
 # -flto=thin and archives with the toolchain's llvm-ar, which indexes the
@@ -159,7 +167,6 @@ if(TELAR_THIN_LTO)
     # Clang passes ld64 its own libLTO, which reads the bitcode it writes.
     add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-Wl,-cache_path_lto,${telar_lto_cache}>")
   else()
-    # GNU ld needs a gold plugin the pinned toolchain does not ship; lld is part of it.
-    add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-fuse-ld=lld;-Wl,--thinlto-cache-dir=${telar_lto_cache}>")
+    add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-Wl,--thinlto-cache-dir=${telar_lto_cache}>")
   endif()
 endif()
