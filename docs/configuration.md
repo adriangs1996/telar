@@ -287,12 +287,14 @@ with `#ebdbb2` text and `#fe8019` accents. `gruvbox` paints panes `#282828`;
 weight: functions bold, strings and comments italic.
 Dracula takes the Dracula Classic palette and ANSI colors from the
 [Dracula specification](https://draculatheme.com/spec), on `#282a36` with
-`#f8f8f2` text and `#bd93f9` accents. Its syntax follows the spec's reference
-implementation, [dracula/cursor](https://github.com/dracula/cursor): keywords
-and operators pink, functions green, types, namespaces and builtins cyan
-italic, parameters orange italic, numbers and constants purple, strings
-yellow, comments `#6272a4`. Muted chrome text uses the comment color too, as
-the reference does, so it reads at 3:1 against the background.
+`#f8f8f2` text and `#bd93f9` accents. Its code colors are Dracula's with less
+chroma and a little less light, so they glow less than the spec's: keywords and
+operators pink `#d182ac`, functions green `#82d890`, types cyan `#9bcfda`,
+builtins the same cyan in italic, parameters orange `#d7ad83` in italic and
+namespaces the same orange upright, numbers, constants and properties purple
+`#a58eca`, strings yellow `#dae0a3`, text `#e1e1de` and comments `#6272a4`.
+Muted chrome text uses the comment color too, so it reads at 3:1 against the
+background.
 The Transylvania presets share one syntax: the keyword color belongs to keywords
 alone, operators and punctuation recede to one muted tone, and comments, types,
 builtins and parameters are italic. Every syntax role clears 4.5:1 against its
