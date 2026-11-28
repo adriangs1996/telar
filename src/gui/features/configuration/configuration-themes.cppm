@@ -19,7 +19,7 @@ export {
       ThemeValues values;
     };
 
-    inline constexpr ds::Array<ThemePreset, 17> theme_presets{
+    inline constexpr ds::Array<ThemePreset, 18> theme_presets{
         ThemePreset{
             .name = "shade",
             .values = {
@@ -1125,7 +1125,71 @@ export {
                 },
             },
         },
-
+        ThemePreset{
+            .name = "transylvania-conde",
+            .values = {
+                .base = ThemeName::transylvania_conde,
+                .palette = {
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {181, 164, 215}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {33, 34, 44}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {40, 42, 54}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {59, 62, 80}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {25, 26, 33}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {46, 48, 62}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {159, 159, 171}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {218, 218, 224}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {159, 159, 171}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {212, 149, 178}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {170, 200, 163}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {223, 200, 146}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {223, 127, 120}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {181, 164, 215}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {150, 187, 202}},
+                    CellColor{.kind = CellColor::Kind::rgb, .channels = {217, 174, 138}},
+                },
+                .terminal = {
+                    .foreground = {218, 218, 224},
+                    .background = {33, 34, 44},
+                    .cursor_color = ThemeRgb{181, 164, 215},
+                    .cursor_text_color = ThemeRgb{33, 34, 44},
+                    .palette = {
+                        ThemeRgb{40, 42, 54},
+                        ThemeRgb{223, 127, 120},
+                        ThemeRgb{170, 200, 163},
+                        ThemeRgb{223, 200, 146},
+                        ThemeRgb{181, 164, 215},
+                        ThemeRgb{212, 149, 178},
+                        ThemeRgb{150, 187, 202},
+                        ThemeRgb{218, 218, 224},
+                        ThemeRgb{132, 132, 152},
+                        ThemeRgb{229, 153, 147},
+                        ThemeRgb{187, 211, 181},
+                        ThemeRgb{229, 211, 168},
+                        ThemeRgb{196, 182, 223},
+                        ThemeRgb{221, 170, 193},
+                        ThemeRgb{171, 201, 213},
+                        ThemeRgb{241, 241, 244},
+                    },
+                },
+                .syntax_styles = {
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {218, 218, 224}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {212, 149, 178}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {223, 200, 146}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {181, 164, 215}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {132, 132, 152}}, .italic = true},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {181, 164, 215}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {181, 164, 215}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {150, 187, 202}}, .italic = true},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {170, 200, 163}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {150, 187, 202}}, .italic = true},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {217, 174, 138}}, .italic = true},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {195, 195, 201}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {192, 163, 162}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {148, 148, 160}}, .italic = false},
+                    SyntaxStyleValues{.color = {.kind = CellColor::Kind::rgb, .channels = {148, 148, 160}}, .italic = false},
+                },
+            },
+        },
     };
 
     // Transylvania is Telar's default theme.
