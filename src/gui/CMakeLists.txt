@@ -213,6 +213,10 @@ if(TELAR_GUI_NATIVE)
   set_target_properties(gui-quick PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(gui-quick PRIVATE Qt6::GuiPrivate)
   target_link_libraries(gui-quick PUBLIC gui-quick-modules gui-clipboard-images gui-machine-profiles)
+  # The interfaces' vtables name member functions gui-quick defines, and gui-quick imports the
+  # interfaces: two archives that need each other, which CMake repeats on the link line for GNU ld.
+  # $<LINK_ONLY:...> keeps the cycle out of the interfaces' compilation.
+  target_link_libraries(gui-quick-modules INTERFACE $<LINK_ONLY:gui-quick>)
   set_source_files_properties(ui/app/panes/attachments/clipboard/attachment_preview.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 
   # Separate static target for generated Qt meta-objects and QML type registrations so gui-quick's
