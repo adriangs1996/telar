@@ -118,6 +118,15 @@ function(_telar_checks_define)
     set_tests_properties(tbc.certify PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
   endif()
 
+  # The units the migration has brought into the safe subset stay in it (lib/tbc/docs/rust-parity.md,
+  # phase 8).
+  if(scope_lifetime AND BUILD_TESTING)
+    add_test(NAME tbc.safety
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DJOBS=${TELAR_CHECK_JOBS}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/safety.cmake")
+    set_tests_properties(tbc.safety PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
+  endif()
+
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/check.cmake")
   foreach(check IN LISTS TELAR_CHECKS)
     if(NOT scope_${check})

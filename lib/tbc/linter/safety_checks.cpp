@@ -812,17 +812,22 @@ namespace tbc_lint {
         return std::nullopt;
       }
 
-      // C and builtin functions that take and return values only, or report the caller's own state.
+      // C and builtin functions that take and return values only, or report the caller's own state,
+      // defined for every argument. A trap stops the program, as Rust's panic does. abs is not one:
+      // the absolute value of the minimum is undefined, and -fwrapv does not reach libc.
       static bool harmlessForeignFunction(llvm::StringRef name) {
         if (name.starts_with("__builtin_")) {
-          return llvm::StringSwitch<bool>(name).Cases({"__builtin_expect", "__builtin_expect_with_probability", "__builtin_constant_p", "__builtin_isnan", "__builtin_isinf", "__builtin_huge_val", "__builtin_huge_valf", "__builtin_nan", "__builtin_nanf"}, true).Default(false);
+          return llvm::StringSwitch<bool>(name)
+              .Cases({"__builtin_expect", "__builtin_expect_with_probability", "__builtin_constant_p", "__builtin_isnan", "__builtin_isinf", "__builtin_huge_val", "__builtin_huge_valf", "__builtin_nan", "__builtin_nanf"}, true)
+              .Cases({"__builtin_trap", "__builtin_verbose_trap", "__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll"}, true)
+              .Default(false);
         }
 
         return llvm::StringSwitch<bool>(name)
             .Cases({"sqrt", "sqrtf", "cbrt", "pow", "powf", "exp", "expf", "log", "logf", "log2", "log10"}, true)
             .Cases({"sin", "cos", "tan", "atan", "atan2", "sinf", "cosf", "hypot", "fmod", "fmodf"}, true)
             .Cases({"floor", "floorf", "ceil", "ceilf", "round", "roundf", "trunc", "truncf", "lround", "llround"}, true)
-            .Cases({"abs", "labs", "llabs", "fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf", "copysign"}, true)
+            .Cases({"fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf", "copysign"}, true)
             .Cases({"__error", "__errno_location", "__assert_rtn", "__assert_fail", "getpid", "getppid", "getuid", "geteuid"}, true)
             .Default(false);
       }
