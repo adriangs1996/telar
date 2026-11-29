@@ -1,12 +1,15 @@
 name = "tbc-formal"
 version = "0.1.0"
-defaultTargets = ["TbcCore", "TbcDs", "tbc-verify"]
+defaultTargets = ["TbcCore", "TbcDs", "TbcConc", "tbc-verify"]
 
 [[lean_lib]]
 name = "TbcCore"
 
 [[lean_lib]]
 name = "TbcDs"
+
+[[lean_lib]]
+name = "TbcConc"
 
 [[lean_exe]]
 name = "tbc-verify"
