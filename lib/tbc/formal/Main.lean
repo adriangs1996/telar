@@ -33,17 +33,32 @@ def check (paths : List String) : IO UInt32 := do
       | .unsupported name display reason => IO.println s!"unsupported {name} {display}: {reason}"
   pure (if rejected then 1 else 0)
 
+/-- Calls as the functions of the file run them, `depth` calls deep; a function the file does not
+have traps, and a `&mut` argument is left 0. -/
+def callsOf (fs : List Func) : Nat → Calls
+  | 0 => ⟨fun _ _ => none, fun _ _ => 0⟩
+  | depth + 1 =>
+    ⟨fun g ns =>
+      match fs.find? (·.name == g) with
+      | some callee =>
+        match (callee.run 1000000 (callee.start ns (callsOf fs depth))).status with
+        | .done n => some n
+        | _ => none
+      | none => none,
+     fun _ _ => 0⟩
+
 def run (path name : String) (args : List String) : IO UInt32 := do
-  let some f := (← load path).findSome? fun
-      | .func f => if f.name == name then some f else none
-      | .unsupported .. => none
+  let fs := (← load path).filterMap fun
+    | .func f => some f
+    | .unsupported .. => none
+  let some f := fs.find? (·.name == name)
     | throw (IO.userError s!"{path}: no function {name}")
   let args ← args.mapM fun a => match a.toInt? with
     | some n => pure n
     | none => throw (IO.userError s!"not an integer: {a}")
   if args.length != f.params then
     throw (IO.userError s!"{f.display} takes {f.params} arguments, not {args.length}")
-  let final := f.run 1000000 (f.start args)
+  let final := f.run 1000000 (f.start args (callsOf fs 16))
   match final.status with
   | .done n => IO.println s!"done {n}"
   | .trap => IO.println "trap"

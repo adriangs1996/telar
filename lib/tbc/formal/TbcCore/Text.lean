@@ -12,6 +12,8 @@ STMT     := (assign PLACE RVALUE) | (live X) | (dead X)
 PLACE    := (var X) | (deref X)
 OPERAND  := (const N) | (copy PLACE)
 RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (borrow KIND X) | (cast INT OPERAND)
+          | (call ID INT ARG ...)
+ARG      := OPERAND | (shared X) | (unique X)
 OP       := add | sub | mul | div | rem | lt | le | eq | ne
 TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (unreachable)
 ```
@@ -127,11 +129,17 @@ def binOp : Sexp → Except String BinOp
   | .atom "ne" => .ok .ne
   | s => .error s!"expected an operation, not {repr s}"
 
+def callArg : Sexp → Except String CallArg
+  | .list [.atom "shared", x] => do pure (.shared (← nat x))
+  | .list [.atom "unique", x] => do pure (.unique (← nat x))
+  | s => do pure (.value (← operand s))
+
 def rvalue : Sexp → Except String Rvalue
   | .list [.atom "use", o] => do pure (.use (← operand o))
   | .list [.atom "binop", op, t, a, b] => do pure (.binop (← binOp op) (← intTy t) (← operand a) (← operand b))
   | .list [.atom "borrow", k, x] => do pure (.borrow (← kind k) (← nat x))
   | .list [.atom "cast", t, o] => do pure (.cast (← intTy t) (← operand o))
+  | .list (.atom "call" :: .atom g :: t :: args) => do pure (.call g (← intTy t) (← args.mapM callArg))
   | s => .error s!"expected an rvalue, not {repr s}"
 
 def stmt : Sexp → Except String Stmt

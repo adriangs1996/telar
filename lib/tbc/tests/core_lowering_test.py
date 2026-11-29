@@ -38,9 +38,9 @@ class CoreLoweringTest(unittest.TestCase):
         cls.scratch = tempfile.TemporaryDirectory()
         scratch = Path(cls.scratch.name)
         text = FIXTURE.read_text()
-        cls.expected = dict(re.findall(r"^// EXPECT: (\S+) (\S+)$", text, re.MULTILINE))
-        cls.runs = [line.split() for line in re.findall(r"^// RUN: (.+)$", text, re.MULTILINE)]
-        cls.undefined = [line.split() for line in re.findall(r"^// UB: (.+)$", text, re.MULTILINE)]
+        cls.expected = dict(re.findall(r"^\s*// EXPECT: (\S+) (\S+)$", text, re.MULTILINE))
+        cls.runs = [line.split() for line in re.findall(r"^\s*// RUN: (.+)$", text, re.MULTILINE)]
+        cls.undefined = [line.split() for line in re.findall(r"^\s*// UB: (.+)$", text, re.MULTILINE)]
         subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={scratch}", str(FIXTURE), "--", "-std=c++23", *sysroot()], capture_output=True, text=True, timeout=60)
         cores = list(scratch.glob("*.core"))
         assert len(cores) == 1, cores

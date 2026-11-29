@@ -3,7 +3,9 @@
 
 tbc-core is the language `tbc` lowers checked C++ into: a function is a list of locals and a
 control-flow graph of basic blocks, as Rust's MIR is. A local holds an integer or a reference to an
-integer local; a place is a local or the referent of a reference local.
+integer local; a place is a local or the referent of a reference local. A function may call others
+with integers and references; what they do is theirs, and the soundness theorem holds whatever they
+return and write through the `&mut` they are given.
 -/
 
 namespace TbcCore
@@ -56,6 +58,14 @@ inductive BinOp where
   | ne
   deriving DecidableEq, Repr, Inhabited
 
+/-- An argument of a call: an integer passed by value, or the referent of a reference local passed
+as `&` or `&mut`. -/
+inductive CallArg where
+  | value (o : Operand)
+  | shared (r : Local)
+  | unique (r : Local)
+  deriving DecidableEq, Repr, Inhabited
+
 inductive Rvalue where
   | use (o : Operand)
   /-- An operation on integers of type `ty`. -/
@@ -64,6 +74,8 @@ inductive Rvalue where
   | borrow (kind : Kind) (x : Local)
   /-- An integer converted to `ty`, wrapping, as C++'s integral conversions do. -/
   | cast (ty : IntTy) (o : Operand)
+  /-- A call of another function, named by its identifier; its result is an integer of `ty`. -/
+  | call (callee : String) (ty : IntTy) (args : List CallArg)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Stmt where

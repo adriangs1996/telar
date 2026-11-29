@@ -59,10 +59,20 @@ structure Alloc where
   cell : Option Value
   perms : Tag → Option Perm
 
+/-- What the functions a function calls do: what each returns for the integers it is given, or
+`none` when it traps, and what it writes through the `&mut` it is given at each position. A callee
+reaches its own undefined behavior or none, which is its own soundness. It reaches the caller's
+memory only through the references it is given: a `&` it reads, a `&mut` it may write, which the
+semantics makes it do. The caller's soundness holds for every `Calls`. -/
+structure Calls where
+  result : String → List Int → Option Int
+  writes : String → Nat → Int
+
 structure Mem where
   allocs : Nat → Alloc
   /-- The next fresh tag: every tag in use is below it. -/
   next : Tag
+  calls : Calls
 
 /-- `f` with `x` mapped to `v`. -/
 def update {α : Type} (f : Nat → α) (x : Nat) (v : α) : Nat → α :=
@@ -204,7 +214,24 @@ def Kind.perm : Kind → Perm
 def Mem.borrow (m : Mem) (k : Kind) (x : Local) : Res (Mem × Value) := do
   let a ← Res.ofOption ((m.allocs x).access 0 .read)
   let a := { a with perms := update a.perms m.next (some k.perm) }
-  pure ({ allocs := update m.allocs x a, next := m.next + 1 }, .ptr x m.next)
+  pure ({ m with allocs := update m.allocs x a, next := m.next + 1 }, .ptr x m.next)
+
+/-- The arguments of a call of `g`, left to right, and the integers it is given. A `&` argument is
+read through, and its referent's value is given; a `&mut` argument is written through with the value
+the callee leaves in it, as the strongest access it may make. -/
+def Mem.callArgs (m : Mem) (g : String) : Nat → List CallArg → Res (Mem × List Int)
+  | _, [] => pure (m, [])
+  | i, .value o :: rest => do
+    let (m, n) ← m.int o
+    let (m, ns) ← m.callArgs g (i + 1) rest
+    pure (m, n :: ns)
+  | i, .shared r :: rest => do
+    let (m, n) ← m.int (.copy (.deref r))
+    let (m, ns) ← m.callArgs g (i + 1) rest
+    pure (m, n :: ns)
+  | i, .unique r :: rest => do
+    let m ← m.writePlace (.deref r) (.int (m.calls.writes g i))
+    m.callArgs g (i + 1) rest
 
 def Mem.rvalue (m : Mem) : Rvalue → Res (Mem × Value)
   | .use o => m.operand o
@@ -217,6 +244,11 @@ def Mem.rvalue (m : Mem) : Rvalue → Res (Mem × Value)
   | .cast ty o => do
     let (m, n) ← m.int o
     pure (m, .int (ty.wrap n))
+  | .call g ty args => do
+    let (m, ns) ← m.callArgs g 0 args
+    match m.calls.result g ns with
+    | some n => pure (m, .int (ty.wrap n))
+    | none => .trap
 
 def Mem.exec (m : Mem) : Stmt → Res Mem
   | .assign p rv => do
@@ -280,16 +312,18 @@ def Func.argument (f : Func) (x : Local) (n : Int) : Value :=
   | .ref _ => .int n
 
 /-- The memory on entry: every local's storage live, the parameters holding the arguments, and
-every other allocation dead. -/
-def Func.entry (f : Func) (args : List Int) : Mem :=
+every other allocation dead; `calls` is what the functions it calls return. -/
+def Func.entry (f : Func) (args : List Int) (calls : Calls) : Mem :=
   { allocs := fun x =>
       if x < f.locals.length then
         { Alloc.fresh with cell := if x < f.params then (args[x]?).map (f.argument x) else none }
       else
         { Alloc.fresh with alive := false }
-    next := 1 }
+    next := 1
+    calls }
 
-def Func.start (f : Func) (args : List Int) : State :=
-  { mem := f.entry args, status := .running 0 0 }
+/-- A run from the entry; by default every call traps. -/
+def Func.start (f : Func) (args : List Int) (calls : Calls := ⟨fun _ _ => none, fun _ _ => 0⟩) : State :=
+  { mem := f.entry args calls, status := .running 0 0 }
 
 end TbcCore

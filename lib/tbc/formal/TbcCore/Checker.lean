@@ -104,6 +104,32 @@ def intOperand (a : AState) (o : Operand) : Option AState :=
   | some (a, .int _, _) => some a
   | _ => none
 
+/-- A write of an integer through reference local `r`: it must be a valid `&mut` to a live integer
+local, and every other reference to that local becomes invalid. -/
+def writeDeref (a : AState) (r : Local) : Option AState :=
+  if f.inRange r ∧ a.live r ∧ a.init r ∧ f.ty r = .ref .unique then
+    match a.refs r with
+    | .valid .unique t =>
+      if f.inRange t ∧ f.isInt t ∧ a.live t then
+        some ((a.invalidate t AState.every (some r)).setInit t true)
+      else none
+    | _ => none
+  else none
+
+/-- The arguments of a call, left to right: an integer, a read through a `&`, a write through a
+`&mut`. -/
+def callArgs (a : AState) : List CallArg → Option AState
+  | [] => some a
+  | .value o :: rest => do
+    let a ← f.intOperand a o
+    callArgs a rest
+  | .shared r :: rest => do
+    let a ← f.intOperand a (.copy (.deref r))
+    callArgs a rest
+  | .unique r :: rest => do
+    let a ← f.writeDeref a r
+    callArgs a rest
+
 /-- An operand of an operation on `ty`: a constant within its range, or a place of that type. -/
 def operandOf (a : AState) (o : Operand) (ty : IntTy) : Option AState :=
   match o with
@@ -137,6 +163,9 @@ def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
     if f.inRange x ∧ f.isInt x ∧ a.live x ∧ a.init x then
       some (a.invalidate x AState.uniques none, .ref k, .valid k x)
     else none
+  | .call _ ty args => do
+    let a ← f.callArgs a args
+    pure (a, .int ty, .invalid)
 
 /-- Whether a value of type `src` may be stored in a local of type `dst`: the same type, so every
 value a local holds is in its type's range. -/

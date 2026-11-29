@@ -210,7 +210,47 @@ int uninitialized(int flag) {
   return value;
 }
 
-// EXPECT: calls unsupported
+// A call of another function of the unit, which the interpreter runs too.
+// EXPECT: calls accepted
+// RUN: calls 3
+// RUN: calls 2147483647
 int calls(int a) {
   return sum(a, a);
 }
+
+// A reference parameter is its referent, passed in and borrowed on entry.
+// EXPECT: increments accepted
+void increments(int& value) {
+  value = value + 1;
+}
+
+// A method reaches its object through the integer fields it names, each borrowed on entry: `&mut`
+// in a method that may write them, `&` in a const one.
+struct Tally {
+  int count = 0;
+  int total = 0;
+
+  // EXPECT: Tally::add accepted
+  void add(int value) {
+    ++count;
+    total = total + value;
+  }
+
+  // EXPECT: Tally::sum accepted
+  [[nodiscard]] int sum() const {
+    return total;
+  }
+
+  // A signed division by a field: -1 is a count it may hold.
+  // EXPECT: Tally::mean rejected
+  // UB: Tally::mean -1 -2147483648
+  [[nodiscard]] int mean() const {
+    return count == 0 ? 0 : total / count;
+  }
+
+  // EXPECT: Tally::addTwice accepted
+  void addTwice(int value) {
+    add(value);
+    add(value);
+  }
+};

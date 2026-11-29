@@ -107,6 +107,17 @@ function(_telar_checks_define)
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/lint-profiles.txt" CONTENT "${content}\n" @ONLY)
   endif()
 
+  # Where Lean is installed, the tests certify the lifetime check's scope with the checker
+  # lib/tbc/formal proves sound, and fail when it rejects a function (lib/tbc/docs/rust-parity.md,
+  # phase 4).
+  find_program(TELAR_LAKE lake HINTS "$ENV{HOME}/.elan/bin")
+  if(TELAR_LAKE AND scope_lifetime AND BUILD_TESTING)
+    add_test(NAME tbc.certify
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DLAKE=${TELAR_LAKE}" "-DJOBS=${TELAR_CHECK_JOBS}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/certify.cmake")
+    set_tests_properties(tbc.certify PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
+  endif()
+
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/check.cmake")
   foreach(check IN LISTS TELAR_CHECKS)
     if(NOT scope_${check})

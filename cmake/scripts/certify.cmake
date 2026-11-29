@@ -1,15 +1,29 @@
-# cmake -DBUILD_DIRECTORY=<build> -DTBC_LINTER=<tbc-lint> -DTBC_VERIFY=<tbc-verify> [-DJOBS=<n>]
-#       -P cmake/scripts/certify.cmake
+# cmake -DBUILD_DIRECTORY=<build> [-DTBC_LINTER=<tbc-lint>] [-DTBC_VERIFY=<tbc-verify> | -DLAKE=<lake>]
+#       [-DJOBS=<n>] -P cmake/scripts/certify.cmake
+#
+# tbc-lint is found as the other checks find it (.tbc.json); tbc-verify is built with LAKE when it is
+# given one, which the tree's test tbc.certify does.
 #
 # Lowers every source of the lifetime check's scope to tbc-core (lib/tbc/docs/rust-parity.md) and
 # checks each function with tbc-verify, the checker lib/tbc/formal proves sound. A function the
 # checker rejects fails the run: what tbc-core cannot express yet is reported as unsupported, with
 # the first construct it lacks, and does not.
-foreach(variable IN ITEMS BUILD_DIRECTORY TBC_LINTER TBC_VERIFY)
-  if(NOT ${variable})
-    message(FATAL_ERROR "certify.cmake needs -D${variable}=")
+cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH cmake_directory)
+cmake_path(GET cmake_directory PARENT_PATH project)
+include("${project}/lib/tbc/cmake/tbcLifetimeCheck.cmake")
+if(NOT BUILD_DIRECTORY)
+  message(FATAL_ERROR "certify.cmake needs -DBUILD_DIRECTORY=")
+endif()
+if(NOT TBC_LINTER)
+  tbc_find_linter("${project}" TBC_LINTER)
+endif()
+if(NOT TBC_VERIFY)
+  if(NOT LAKE)
+    message(FATAL_ERROR "certify.cmake needs -DTBC_VERIFY= or -DLAKE=")
   endif()
-endforeach()
+  execute_process(COMMAND "${LAKE}" build tbc-verify WORKING_DIRECTORY "${project}/lib/tbc/formal" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+  set(TBC_VERIFY "${project}/lib/tbc/formal/.lake/build/bin/tbc-verify")
+endif()
 
 set(scope "${BUILD_DIRECTORY}/checks/lifetime.txt")
 if(NOT EXISTS "${scope}")
