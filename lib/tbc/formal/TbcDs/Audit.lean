@@ -1,5 +1,6 @@
 import TbcDs.Vec
 import TbcDs.Option
+import TbcDs.String
 
 /-!
 # What the proofs of `ds` rest on
@@ -103,3 +104,23 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.Vec.retain_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcDs.Vec.retain_rep
+
+/-- info: 'TbcDs.Str.push_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.push_rep
+
+/-- info: 'TbcDs.Str.append_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.append_rep
+
+/-- info: 'TbcDs.Str.remove_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.remove_rep
+
+/-- info: 'TbcDs.Str.replace_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.replace_rep
+
+/-- info: 'TbcDs.Str.get_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.get_rep
