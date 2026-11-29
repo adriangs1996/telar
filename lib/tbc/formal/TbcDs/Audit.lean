@@ -1,4 +1,5 @@
 import TbcDs.Vec
+import TbcDs.Option
 
 /-!
 # What the proofs of `ds` rest on
@@ -34,3 +35,43 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.Vec.reserve_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcDs.Vec.reserve_rep
+
+/-- info: 'TbcDs.Opt.reset_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.reset_rep
+
+/-- info: 'TbcDs.Opt.emplace_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.emplace_rep
+
+/-- info: 'TbcDs.Opt.get_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.get_rep
+
+/-- info: 'TbcDs.Opt.take_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.take_rep
+
+/-- info: 'TbcDs.Opt.assignFrom_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.assignFrom_rep
+
+/-- info: 'TbcDs.Opt.assignValue_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.assignValue_rep
+
+/-- info: 'TbcDs.BoxM.make_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.make_rep
+
+/-- info: 'TbcDs.BoxM.drop_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.drop_rep
+
+/-- info: 'TbcDs.BoxM.get_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.get_rep
+
+/-- info: 'TbcDs.BoxM.moveFrom_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.moveFrom_rep
