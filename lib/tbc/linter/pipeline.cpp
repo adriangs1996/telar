@@ -203,6 +203,7 @@ namespace tbc_lint {
         finder_.addMatcher(parmVarDecl(hasDefaultArgument(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
         finder_.addMatcher(objcMethodDecl(isDefinition(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
       }
+
       has_matchers_ = true;
     }
 

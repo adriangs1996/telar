@@ -353,6 +353,7 @@ namespace tbc_lint {
 
           const auto* negative = wanted == trait::send ? "tbc::not_send" : "tbc::not_sync";
           const auto* positive = wanted == trait::send ? "tbc::send" : "tbc::sync";
+
           if (annotated(*record, negative)) {
             return false;
           }
@@ -648,6 +649,7 @@ namespace tbc_lint {
         if (unary->getOpcode() == clang::UO_AddrOf) {
           if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(unary->getSubExpr()->IgnoreParens())) {
             const auto* field = llvm::dyn_cast<clang::FieldDecl>(reference->getDecl());
+
             if (const auto* indirect = llvm::dyn_cast<clang::IndirectFieldDecl>(reference->getDecl())) {
               field = indirect->getAnonField();
             }

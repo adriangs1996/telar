@@ -504,6 +504,7 @@ namespace tbc_lint {
       }
 
       const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression);
+
       return member != nullptr && !member->isArrow() && llvm::isa<clang::FieldDecl>(member->getMemberDecl()) && designates(member->getBase(), variable);
     }
 
@@ -527,6 +528,7 @@ namespace tbc_lint {
         // method may be bound to a mutable reference.
         const auto* method = llvm::dyn_cast_or_null<clang::MemberExpr>(parent);
         const auto* call = llvm::dyn_cast_or_null<clang::CXXMemberCallExpr>(grandparent);
+
         return method == nullptr || call == nullptr || call->getCallee()->IgnoreParens() != method || call->getMethodDecl() == nullptr || !call->getMethodDecl()->isConst();
       }
 

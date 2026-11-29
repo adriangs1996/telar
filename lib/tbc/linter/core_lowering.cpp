@@ -257,6 +257,7 @@ namespace tbc_lint {
                 return field->getFieldIndex();
               });
         });
+
         return fields;
       }
 
@@ -266,6 +267,7 @@ namespace tbc_lint {
         const bool constant = llvm::any_of(path, [](const clang::FieldDecl* field) {
           return field->getType().isConstQualified();
         });
+
         const bool mutable_field = llvm::any_of(path, [](const clang::FieldDecl* field) {
           return field->isMutable();
         });
@@ -326,6 +328,7 @@ namespace tbc_lint {
           }
 
           const auto local = addLocal(*type);
+
           if (kind) {
             referents.emplace_back(parameter, local, *kind);
           } else {
@@ -435,6 +438,7 @@ namespace tbc_lint {
           }
 
           const auto* nested = type->getAsCXXRecordDecl();
+
           return nested != nullptr && plainRecord(*nested, depth + 1);
         };
 
@@ -754,6 +758,7 @@ namespace tbc_lint {
           }
 
           const auto parameter = callee.getParamDecl(static_cast<unsigned>(index))->getType();
+
           expressions.push_back(passed[index]);
           kinds.push_back(referenceKind(parameter));
           if (!kinds.back() && !valueType(parameter)) {
@@ -911,6 +916,7 @@ namespace tbc_lint {
 
       static bool leavesIndeterminate(const clang::CXXConstructExpr& construct) {
         const auto* constructor = construct.getConstructor();
+
         return constructor != nullptr && constructor->isDefaultConstructor() && constructor->isTrivial() && !construct.requiresZeroInitialization();
       }
 
@@ -999,6 +1005,7 @@ namespace tbc_lint {
         case clang::CK_IntegralCast: {
           const auto value = operand(source);
           const auto type = intType(cast.getType());
+
           if (!value) {
             return std::nullopt;
           }
@@ -1012,6 +1019,7 @@ namespace tbc_lint {
         case clang::CK_IntegralToBoolean: {
           const auto value = operand(source);
           const auto type = intType(source->getType());
+
           if (!value) {
             return std::nullopt;
           }
@@ -1047,6 +1055,7 @@ namespace tbc_lint {
         const auto type = intType(comparison ? binary.getLHS()->getType() : binary.getType());
         const auto left = operand(binary.getLHS());
         const auto right = left ? operand(binary.getRHS()) : std::nullopt;
+
         if (!type) {
           return missing("a value that is not an integer");
         }
@@ -1067,6 +1076,7 @@ namespace tbc_lint {
         case clang::UO_Minus: {
           const auto value = operand(source);
           const auto type = intType(unary.getType());
+
           if (!value) {
             return std::nullopt;
           }
@@ -1080,6 +1090,7 @@ namespace tbc_lint {
         case clang::UO_LNot: {
           const auto value = operand(source);
           const auto type = intType(source->getType());
+
           if (!value) {
             return std::nullopt;
           }
@@ -1228,6 +1239,7 @@ namespace tbc_lint {
         }
 
         const auto* init = variable.getInit();
+
         if (type->isReferenceType() && kind) {
           const auto designated = place(init);
 
@@ -1378,10 +1390,12 @@ namespace tbc_lint {
         if (const auto* returned = llvm::dyn_cast<clang::ReturnStmt>(statement)) {
           const auto* result = returned->getRetValue();
           std::optional<std::string> value;
+
           if (result == nullptr) {
             value = "(const 0)";
           } else if (objectType(result->getType())) {
             const auto made = object(result);
+
             value = made ? std::optional<std::string>("(copy " + var(*made) + ")") : std::nullopt;
           } else {
             value = operand(result);
