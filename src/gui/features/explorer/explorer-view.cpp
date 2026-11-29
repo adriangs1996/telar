@@ -3971,7 +3971,8 @@ namespace telar::gui::features::explorer {
         found.directory = entry.directory;
 
         // What they share shrinks to what this one shares with the ones before it.
-        const auto same = std::ranges::mismatch(found.shared, name).in1 - found.shared.begin();
+        const std::span shared{found.shared};
+        const auto same = std::ranges::mismatch(shared, name).in1 - shared.begin();
 
         found.shared = found.count == 0 ? name : found.shared.substr(0, static_cast<std::size_t>(same));
         if (found.count++ < ViewLimits::candidates && length + name.size() + 3 <= text.size()) {
@@ -4005,7 +4006,8 @@ namespace telar::gui::features::explorer {
           continue;
         }
 
-        const auto same = std::ranges::mismatch(shared, machine.label).in1 - shared.begin();
+        const std::span common{shared};
+        const auto same = std::ranges::mismatch(common, machine.label).in1 - common.begin();
 
         shared = count++ == 0 ? machine.label : shared.substr(0, static_cast<std::size_t>(same));
         ds::formatTo(listed, "{}:  ", machine.label);

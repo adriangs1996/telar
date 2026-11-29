@@ -92,7 +92,7 @@ namespace telar::runtime::plugins {
     } else if (kind == ActionTag::move_tab) {
       index = static_cast<Byte>(direction == "next");
     } else {
-      index = static_cast<Byte>(std::ranges::find(directions, direction) - directions.begin());
+      index = static_cast<Byte>(std::distance(directions.begin(), std::ranges::find(directions, direction)));
     }
 
     tag(kind, output);
@@ -178,7 +178,7 @@ namespace telar::runtime::plugins {
     const auto level = value.field("level");
     constexpr ds::Array levels{"info", "success", "warning", "failure"};
 
-    u8::encode(level.present() ? static_cast<Byte>(std::ranges::find(levels, level.string()) - levels.begin()) : Byte{0}, output);
+    u8::encode(level.present() ? static_cast<Byte>(std::distance(levels.begin(), std::ranges::find(levels, level.string()))) : Byte{0}, output);
     u32::encode(static_cast<std::uint32_t>(value.field("duration_ms").boundedInteger(default_notification_duration_ms, {.minimum = min_notification_duration_ms, .maximum = max_notification_duration_ms})), output);
     constexpr ds::Array targets{"pane_id", "tab_id", "workspace_id"};
     Byte target_kind = 0;
@@ -229,8 +229,12 @@ namespace telar::runtime::plugins {
       throw std::length_error{"Plugin package index exceeds its limit"};
     }
 
-    view[static_cast<std::size_t>(suffix.ptr - view.data())] = '\0';
-    if (::mkdirat(directory_->descriptor(), name.data(), snapshot_mode) != 0) {
+    [[tbc::unsafe("to_chars returns a pointer within digits, a subspan of view, at or past its start")]] {
+      view[static_cast<std::size_t>(suffix.ptr - view.data())] = '\0';
+    }
+
+    [[tbc::unsafe("name ends in the NUL written after its digits")]] const int created = ::mkdirat(directory_->descriptor(), name.data(), snapshot_mode);
+    if (created != 0) {
       throw SystemError{"Create plugin snapshot"};
     }
 

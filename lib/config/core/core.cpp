@@ -28,7 +28,7 @@ namespace telar::runtime::config {
         ds::Array<char, digits_capacity> digits{};
         auto view = digits.viewMut();
         const auto written = std::to_chars(std::to_address(view.begin()), std::to_address(view.end()), value);
-        const auto length = static_cast<std::size_t>(written.ptr - std::to_address(view.begin()));
+        [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const auto length = static_cast<std::size_t>(written.ptr - std::to_address(view.begin()));
 
         text(std::string_view{digits.data(), length});
       }
@@ -95,7 +95,9 @@ namespace telar::runtime::config {
 
       const auto bytes = line.bytes();
 
-      static_cast<void>(::write(STDERR_FILENO, bytes.data(), bytes.size()));
+      [[tbc::unsafe("bytes views the line's own bytes, and write reads only their size from it")]] {
+        static_cast<void>(::write(STDERR_FILENO, bytes.data(), bytes.size()));
+      }
     }
   }
 

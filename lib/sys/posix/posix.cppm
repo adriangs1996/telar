@@ -286,7 +286,7 @@ namespace telar::sys::captured {
   }
 
   // An integer cast to a pointer, which no constant expression can hold.
-  inline void* const map_failed = MAP_FAILED; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): mmap's C signature returns this sentinel as void*, and nothing writes through it
+  [[tbc::unsafe("MAP_FAILED is the address mmap's contract returns on failure, compared and never dereferenced")]] inline void* const map_failed = MAP_FAILED; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): mmap's C signature returns this sentinel as void*, and nothing writes through it
 
 }
 

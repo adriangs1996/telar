@@ -28,9 +28,10 @@ namespace telar::runtime {
     }
 
     // Without following a link, and without waiting on a pipe that took the file's name.
-    const FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and open passes no mode without O_CREAT")]] const FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat status{};
-    if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode)) {
+    [[tbc::unsafe("fstat writes one stat into status")]] const bool regular = file && ::fstat(file.get(), &status) == 0 && S_ISREG(status.st_mode);
+    if (!regular) {
       throw RequestError{FailureCode::invalid_request, "The path is no file this account may read"};
     }
 
@@ -50,7 +51,7 @@ namespace telar::runtime {
     chunk_.resize(static_cast<std::size_t>(wanted));
     while (held < chunk_.size()) {
       const auto rest = chunk_.viewMut().subspan(held);
-      const auto count = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(request.offset + held));
+      [[tbc::unsafe("pread writes at most rest.size() bytes into rest, a span of chunk_'s storage")]] const auto count = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(request.offset + held));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -77,7 +78,9 @@ namespace telar::runtime {
 
   void FileContent::readLink(const ReadFile& request, EncodedReply<ConcurrentMemory>& reply) {
     struct stat status{};
-    if (::lstat(path_.data(), &status) != 0 || kindOf(status.st_mode) != FileKind::link) {
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and lstat writes one stat into status")]] const auto listed = ::lstat(path_.data(), &status);
+
+    if (listed != 0 || kindOf(status.st_mode) != FileKind::link) {
       throw RequestError{FailureCode::invalid_request, "The path is no link this account may read"};
     }
 
@@ -87,7 +90,7 @@ namespace telar::runtime {
 
     chunk_.resize(FileLimits::path_bytes);
 
-    const auto length = ::readlink(path_.data(), reinterpret_cast<char*>(chunk_.dataMut()), chunk_.size()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): readlink writes the link's text as char, which may alias the bytes
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and readlink writes at most chunk_.size() bytes into chunk_'s storage, which char may alias")]] const auto length = ::readlink(path_.data(), reinterpret_cast<char*>(chunk_.dataMut()), chunk_.size()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): readlink writes the link's text as char, which may alias the bytes
     // One that fills the room may be longer than it: a text cut short is another link.
     if (length <= 0 || static_cast<std::size_t>(length) >= chunk_.size()) {
       throw RequestError{FailureCode::invalid_request, "The link says more than a path holds"};

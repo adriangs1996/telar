@@ -9,7 +9,8 @@ import telar.base.ds;
 namespace telar::runtime {
 
   std::string_view ProcessEnvironment::lookup(const char* name) const noexcept {
-    const auto* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+    [[tbc::unsafe("getenv reads name, a C string as lookup's contract requires, and returns null or a NUL-terminated value of the environment")]] const auto* value = std::getenv(name);
 
     return value == nullptr ? std::string_view{} : std::string_view{value};
   }
@@ -211,10 +212,11 @@ namespace telar::runtime::cli {
       std::ranges::copy(prefix, name.viewMut().begin());
       auto digits = name.viewMut().subspan(prefix.size());
       const auto converted = std::to_chars(digits.data(), std::to_address(digits.end()), user);
+      [[tbc::unsafe("to_chars returns a pointer within digits, a subspan of name, so it is at or past name's start")]] const auto length = static_cast<std::size_t>(converted.ptr - name.data());
 
       location.managed({
           .base = temporary_directory.empty() ? "/tmp" : temporary_directory,
-          .name = {name.data(), static_cast<std::size_t>(converted.ptr - name.data())},
+          .name = {name.data(), length},
       });
     }
 

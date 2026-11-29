@@ -126,7 +126,8 @@ namespace telar::runtime {
     try {
       const ds::String<ConcurrentMemory> path{memory_, request.path.view()};
       struct stat filesystem_status{};
-      if (::stat(path.data(), &filesystem_status) != 0 || !S_ISDIR(filesystem_status.st_mode)) {
+      [[tbc::unsafe("path is a String, whose bytes end in a NUL, and stat writes one stat into filesystem_status")]] const int found = ::stat(path.data(), &filesystem_status);
+      if (found != 0 || !S_ISDIR(filesystem_status.st_mode)) {
         return result;
       }
 

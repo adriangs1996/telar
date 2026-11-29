@@ -269,7 +269,7 @@ namespace telar::render::terminal {
         case Marker::footnote: {
           const auto digits = text.viewMut().subspan(length, text.size() - 2 - length);
           const char* const end = std::to_chars(digits.data(), std::to_address(digits.end()), block.number).ptr;
-          const auto written = static_cast<std::size_t>(end - digits.data());
+          [[tbc::unsafe("to_chars returns a pointer within digits, at or past its first byte")]] const auto written = static_cast<std::size_t>(end - digits.data());
 
           shown += written;
           length += written;

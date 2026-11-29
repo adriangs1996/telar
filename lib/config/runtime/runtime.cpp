@@ -662,7 +662,10 @@ namespace telar::runtime {
     ds::Array<char, INET6_ADDRSTRLEN> numeric{};
 
     if (const auto address = ProxyHostname::ipv6(pattern)) {
-      ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
+      [[tbc::unsafe("inet_ntop reads the in6_addr address holds and writes at most numeric's size, its text terminated")]] {
+        ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
+      }
+
       pattern = numeric.data();
     }
 
@@ -703,7 +706,10 @@ namespace telar::runtime {
     if (const auto address = ProxyHostname::ipv6(hostname)) {
       ds::Array<char, INET6_ADDRSTRLEN> numeric{};
 
-      ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
+      [[tbc::unsafe("inet_ntop reads the in6_addr address holds and writes at most numeric's size, its text terminated")]] {
+        ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
+      }
+
       return find(numeric.data());
     }
 

@@ -13,7 +13,7 @@ namespace telar::sys {
     // glibc's strerror_r returns the message, POSIX's writes it into the buffer and returns 0. Each
     // branch returns what the call gives, so the message borrows only the buffer it was handed.
     template <auto strerror>
-    const char* textOf(int code, char* buffer, std::size_t size) noexcept {
+    [[tbc::unsafe("strerror_r writes at most size bytes into buffer, the size errorText's caller gives for it")]] const char* textOf(int code, char* buffer, std::size_t size) noexcept {
       // strerror_r writes at most the size it is given.
 #pragma clang unsafe_buffer_usage begin
       if constexpr (std::is_pointer_v<decltype(strerror(code, buffer, size))>) {
@@ -35,7 +35,9 @@ namespace telar::sys {
   }
 
   const char* errorText(int code, char* buffer, std::size_t size) noexcept {
-    return textOf<::strerror_r>(code, buffer, size);
+    [[tbc::unsafe("textOf writes at most size bytes into buffer, which errorText's contract says holds them")]] {
+      return textOf<::strerror_r>(code, buffer, size);
+    }
   }
 
   const char* errorName(int code, const char* fallback) noexcept {

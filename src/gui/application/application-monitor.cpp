@@ -34,8 +34,9 @@ namespace telar::gui::application::monitor {
 
       std::ranges::copy(prefix, output.begin());
       const auto converted = std::to_chars(digits.data(), std::to_address(digits.end()), tab.position + 1U);
+      [[tbc::unsafe("to_chars returns a pointer within the digits it is given, which lie within output")]] const auto length = static_cast<std::size_t>(converted.ptr - output.data());
 
-      return named(std::string_view{output.data(), static_cast<std::size_t>(converted.ptr - output.data())});
+      return named(std::string_view{output.data(), length});
     }
 
     // The title of the agent the pane runs, else its name or its provider's; empty when it runs none.

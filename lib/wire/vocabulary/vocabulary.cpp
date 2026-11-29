@@ -65,11 +65,11 @@ namespace telar {
       }
     }
 
-    void printText(const char* text, std::size_t width, std::FILE* output, const char* separator) {
+    void printText(const char* text, std::size_t width, std::FILE* output, std::string_view separator) {
       const std::string_view shown{text};
 
       std::print(output, "{}", shown);
-      if (separator[0] != '\0') {
+      if (!separator.empty()) {
         std::print(output, "{:{}}{}", "", width - shown.size(), separator);
       }
     }

@@ -86,9 +86,10 @@ namespace telar::runtime {
     read_ = ds::none;
     path_.assign(path);
 
-    FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and open passes no mode without O_CREAT")]] FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat opened{};
-    if (!directory || ::fstat(directory.get(), &opened) != 0) {
+    [[tbc::unsafe("fstat writes one stat into opened")]] const bool stated = directory && ::fstat(directory.get(), &opened) == 0;
+    if (!stated) {
       refuse(sys::lastError());
     }
 
@@ -116,7 +117,12 @@ namespace telar::runtime {
       }
 
       ++total_;
-      if (name.size() > FileLimits::name_bytes || items_.size() == kept_entries || ::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (name.size() > FileLimits::name_bytes || items_.size() == kept_entries) {
+        continue;
+      }
+
+      [[tbc::unsafe("terminated is the entry's NUL-terminated d_name, and fstatat writes one stat into status")]] const auto listed = ::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW);
+      if (listed != 0) {
         continue;
       }
 
@@ -124,8 +130,13 @@ namespace telar::runtime {
       bool lists_as_directory = kind == FileKind::directory;
 
       // A link lists as what it points to; one that points nowhere lists as a file.
-      if (struct stat target{}; kind == FileKind::link && ::fstatat(descriptor, terminated, &target, 0) == 0) {
-        lists_as_directory = S_ISDIR(target.st_mode);
+      if (kind == FileKind::link) {
+        struct stat target{};
+        [[tbc::unsafe("terminated is the entry's NUL-terminated d_name, and fstatat writes one stat into target")]] const auto followed = ::fstatat(descriptor, terminated, &target, 0);
+
+        if (followed == 0) {
+          lists_as_directory = S_ISDIR(target.st_mode);
+        }
       }
 
       items_.push({
@@ -164,7 +175,8 @@ namespace telar::runtime {
     reply.send(DirectoryContents{.request_id = request.request_id, .path = request.path, .skip = static_cast<std::uint32_t>(first), .total = total_, .entries = entries.view().first(count)});
   }
 
-  void DirectoryReader::add(int parent, const char* name, std::size_t depth, Measure& measure) {                  // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+  void DirectoryReader::add(int parent, const char* name, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+    [[tbc::unsafe("add's precondition: name is NUL-terminated; openat passes no mode without O_CREAT")]]
     FileDescriptor directory{::openat(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!directory) {
       // One this account may not open is counted as what its entry takes, which its parent added.
@@ -189,7 +201,8 @@ namespace telar::runtime {
 
       const auto* const terminated = std::data(entry->d_name);
       struct stat status{};
-      if (::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      [[tbc::unsafe("terminated is the entry's NUL-terminated d_name, and fstatat writes one stat into status")]] const auto listed = ::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW);
+      if (listed != 0) {
         continue;
       }
 
@@ -209,7 +222,9 @@ namespace telar::runtime {
 
       measure.bytes += static_cast<std::uint64_t>(std::max<std::int64_t>(0, status.st_blocks)) * block_bytes;
       if (S_ISDIR(status.st_mode)) {
-        addSized(descriptor, terminated, seenAs<Seen>(status), depth + 1, measure);
+        [[tbc::unsafe("terminated is the entry's NUL-terminated d_name")]] {
+          addSized(descriptor, terminated, seenAs<Seen>(status), depth + 1, measure);
+        }
       }
     }
   }
@@ -225,7 +240,10 @@ namespace telar::runtime {
     const auto before = measure.bytes;
     const auto flaws = measure.flaws;
 
-    add(parent, name, depth, measure);
+    [[tbc::unsafe("addSized's precondition: name is NUL-terminated")]] {
+      add(parent, name, depth, measure);
+    }
+
     if (measure.flaws != flaws) {
       return;
     }
@@ -247,7 +265,7 @@ namespace telar::runtime {
 
     read(request.path, true);
 
-    const FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and open passes no mode without O_CREAT")]] const FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!directory) {
       refuse(sys::lastError());
     }
@@ -272,10 +290,14 @@ namespace telar::runtime {
       Measure measure{.deadline = deadline, .cancelled = cancelled};
 
       counted_.clear();
-      if (struct stat status{}; cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
+      if (cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
         measure.complete = false;
-      } else if (::fstatat(directory.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
-        addSized(directory.get(), terminated.data(), seenAs<Seen>(status), 0, measure);
+      } else {
+        [[tbc::unsafe("a listed name is name_bytes long at most, so terminated, zeroed and one byte longer, holds it followed by a NUL; fstatat writes one stat into status")]] {
+          if (struct stat status{}; ::fstatat(directory.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
+            addSized(directory.get(), terminated.data(), seenAs<Seen>(status), 0, measure);
+          }
+        }
       }
 
       sizes.atMut(measured++) = {.name = name, .bytes = measure.bytes, .complete = measure.complete};

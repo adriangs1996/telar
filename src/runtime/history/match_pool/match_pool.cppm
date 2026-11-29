@@ -31,7 +31,9 @@ export namespace telar::runtime {
     template <typename Work>
     [[tbc::generic]] inline void run(std::size_t chunks, Work& work) {
       const Call call = [](void* context, std::size_t worker, std::size_t chunk) {
-        (*static_cast<Work*>(context))(worker, chunk);
+        [[tbc::unsafe("dispatch hands call only the context run gave it, &work, which lives until dispatch returns")]] {
+          (*static_cast<Work*>(context))(worker, chunk);
+        }
       };
 
       dispatch(chunks, call, &work);

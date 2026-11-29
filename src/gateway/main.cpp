@@ -72,7 +72,7 @@ namespace telar::remote {
 
     void print(int descriptor, std::string_view text) noexcept {
       while (!text.empty()) {
-        const auto written = ::write(descriptor, text.data(), text.size());
+        [[tbc::unsafe("write reads text.size() bytes, the view's own")]] const auto written = ::write(descriptor, text.data(), text.size());
         if (written <= 0) {
           return;
         }
@@ -103,12 +103,15 @@ namespace telar::remote {
         }
       });
 
-      if (::signal(SIGTERM, &onSignal) == SIG_ERR || ::signal(SIGINT, &onSignal) == SIG_ERR) {
+      [[tbc::unsafe("onSignal is noexcept, and the stop it reaches stores an atomic and writes a wake byte, both async-signal-safe")]] const bool handled = ::signal(SIGTERM, &onSignal) != SIG_ERR && ::signal(SIGINT, &onSignal) != SIG_ERR;
+      if (!handled) {
         throw runtime::SystemError{"Handle the signals that stop the gateway"};
       }
 
       service.run();
-      ::_exit(0);
+      [[tbc::unsafe("_exit takes a status and does not return")]] {
+        ::_exit(0);
+      }
     }
 
     int serve(ConcurrentMemory& memory, const State& state, std::span<char* const> arguments) {
@@ -144,7 +147,10 @@ namespace telar::remote {
       ds::Array<char, Endpoint::host_bytes + 1> name{};
       Endpoint endpoint;
 
-      static_cast<void>(::gethostname(name.dataMut(), name.size() - 1));
+      [[tbc::unsafe("gethostname writes at most name.size() - 1 bytes, so the zeroed last byte still ends the name")]] {
+        static_cast<void>(::gethostname(name.dataMut(), name.size() - 1));
+      }
+
       std::string_view host{name.data()};
 
       ds::Option<std::uint16_t> port = state.port();
@@ -196,7 +202,10 @@ namespace telar::remote {
       ds::Array<char, AuthorizedClients::name_bytes + 1> host{};
       std::string_view address;
 
-      static_cast<void>(::gethostname(host.dataMut(), host.size() - 1));
+      [[tbc::unsafe("gethostname writes at most host.size() - 1 bytes, so the zeroed last byte still ends the name")]] {
+        static_cast<void>(::gethostname(host.dataMut(), host.size() - 1));
+      }
+
       std::string_view name{host.data()};
 
       for (std::size_t index = 0; index < arguments.size(); ++index) {
@@ -441,7 +450,8 @@ auto main(int argc, char** argv) -> int {
     const runtime::TlsLibrary library{memory};
 
     // A peer that closes its connection must fail the write that finds out, not end the process.
-    if (::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+    [[tbc::unsafe("SIG_IGN installs no handler")]] const bool ignored = ::signal(SIGPIPE, SIG_IGN) != SIG_ERR;
+    if (!ignored) {
       throw runtime::SystemError{"Ignore the signal of a closed connection"};
     }
 

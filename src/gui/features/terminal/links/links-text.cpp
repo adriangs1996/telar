@@ -665,8 +665,9 @@ namespace telar::gui::features::terminal::links {
   }
 
   std::size_t PathRecognizer::numberLength(std::string_view text) noexcept {
-    const auto* const end = std::ranges::find_if_not(text, LinkText::digit);
-    const auto length = static_cast<std::size_t>(end - text.begin());
+    const std::span digits{text};
+    const auto end = std::ranges::find_if_not(digits, LinkText::digit);
+    const auto length = static_cast<std::size_t>(end - digits.begin());
 
     return length > maximum_number_digits ? 0 : length;
   }

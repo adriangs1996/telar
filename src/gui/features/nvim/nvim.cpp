@@ -1125,7 +1125,7 @@ namespace telar::gui::features::nvim {
     };
 
     const bool folded = std::ranges::none_of(query, capital);
-    const auto rest = line.substr(from);
+    const std::span rest{line.substr(from)};
     const auto found = std::ranges::search(rest, query, [&](char left, char right) {
       return folded ? lower(left) == lower(right) : left == right;
     });

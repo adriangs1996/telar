@@ -62,13 +62,13 @@ namespace telar::gui::application::nvim {
 
   void type(Session& session, std::uint64_t pane_id, std::string_view keys) {
     if (!keys.empty() && keys.size() <= max_nvim_input_bytes && reaches(session, pane_id)) {
-      session.link.send(NvimInput{.pane_id = pane_id, .keys = {reinterpret_cast<const Byte*>(keys.data()), keys.size()}}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the wire carries the text as bytes
+      session.link.send(NvimInput{.pane_id = pane_id, .keys = byteView(keys)});
     }
   }
 
   void paste(Session& session, std::uint64_t pane_id, std::string_view text) {
     if (!text.empty() && text.size() <= max_nvim_paste_bytes && reaches(session, pane_id)) {
-      session.link.send(NvimPaste{.pane_id = pane_id, .text = {reinterpret_cast<const Byte*>(text.data()), text.size()}}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the wire carries the text as bytes
+      session.link.send(NvimPaste{.pane_id = pane_id, .text = byteView(text)});
     }
   }
 

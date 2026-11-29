@@ -28,13 +28,17 @@ export {
     // The same bytes as text and as wire bytes, for the field codecs below, which call them per
     // field and per byte.
     [[tbc::hot_path]] [[nodiscard]] inline std::span<const Byte> byteView(std::string_view text) noexcept {
+      [[tbc::unsafe("Byte, unsigned char, may alias char, and the view covers the text's size bytes")]] {
 #pragma clang unsafe_buffer_usage begin
-      return {reinterpret_cast<const Byte*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): Byte may alias char, and no cast-free view reads text as bytes
+        return {reinterpret_cast<const Byte*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): Byte may alias char, and no cast-free view reads text as bytes
 #pragma clang unsafe_buffer_usage end
+      }
     }
 
     [[tbc::hot_path]] [[nodiscard]] inline std::string_view textView(std::span<const Byte> bytes) noexcept {
-      return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias Byte, and no cast-free view reads bytes as text
+      [[tbc::unsafe("char may alias Byte, and the view covers the bytes' size")]] {
+        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias Byte, and no cast-free view reads bytes as text
+      }
     }
 
     inline constexpr std::size_t max_payload_size = std::size_t{4} * 1024 * 1024;
@@ -135,7 +139,7 @@ export {
 
       std::size_t columnWidth(std::size_t byte_count, const char* name, const char* value);
       void printBytes(std::span<const Byte> bytes, const char* name, const char* value, std::FILE* output, bool more);
-      void printText(const char* text, std::size_t width, std::FILE* output, const char* separator);
+      void printText(const char* text, std::size_t width, std::FILE* output, std::string_view separator);
       void printLabel(std::size_t byte_count, const char* name, const char* value, std::FILE* output, bool more);
       void printValue(std::size_t byte_count, const char* name, const char* value, std::FILE* output, bool more);
 
@@ -173,15 +177,17 @@ export {
           throw EncodingError{"Decode storage is too small after alignment"};
         }
 
-        auto* elements = static_cast<T*>(pointer);
-        auto* next = static_cast<Byte*>(pointer) + bytes;
+        [[tbc::unsafe("pointer starts available bytes of remaining, aligned for T, and count values of T take the first bytes of them")]] {
+          auto* elements = static_cast<T*>(pointer);
+          auto* next = static_cast<Byte*>(pointer) + bytes;
 
-        remaining = {next, available - bytes};
-        for (std::size_t i = 0; i < count; ++i) {
-          std::construct_at(elements + i);
+          remaining = {next, available - bytes};
+          for (std::size_t i = 0; i < count; ++i) {
+            std::construct_at(elements + i);
+          }
+
+          return {elements, count};
         }
-
-        return {elements, count};
       }
     };
 

@@ -36,7 +36,24 @@ export {
 export {
   namespace telar::runtime {
 
-    void setThreadName(const char* name) noexcept;
+    // A thread's name: a constant text, which the compiler reads up to its NUL, so one that has
+    // none does not compile.
+    class ThreadName {
+    public:
+      consteval ThreadName(const char* text) // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor,google-explicit-constructor,hicpp-explicit-conversions): a literal converts to it
+          : text_(text) {
+        static_cast<void>(std::string_view{text});
+      }
+
+      [[nodiscard]] constexpr const char* text() const noexcept {
+        return text_;
+      }
+
+    private:
+      const char* text_;
+    };
+
+    void setThreadName(ThreadName name) noexcept;
 
   }
 }

@@ -28,14 +28,16 @@ namespace telar::runtime {
 
   void FileDescriptor::reset(int descriptor) noexcept {
     if (descriptor_ >= 0) {
-      ::close(descriptor_);
+      [[tbc::unsafe("descriptor_ is a descriptor this object owns, closed once as it is replaced")]] {
+        ::close(descriptor_);
+      }
     }
 
     descriptor_ = descriptor;
   }
 
   FileDescriptor duplicateCloseOnExec(int descriptor, int minimum) {
-    const int copied = ::fcntl(descriptor, F_DUPFD_CLOEXEC, minimum); // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    [[tbc::unsafe("F_DUPFD_CLOEXEC takes the int passed and touches no memory; the kernel checks the descriptor")]] const int copied = ::fcntl(descriptor, F_DUPFD_CLOEXEC, minimum); // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
     if (copied < 0) {
       throw SystemError{"duplicate close-on-exec descriptor"};
     }
@@ -44,16 +46,20 @@ namespace telar::runtime {
   }
 
   void setNonblocking(int descriptor) {
-    const int flags = fcntl(descriptor, F_GETFL);                                       // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-    if (flags < 0 || fcntl(descriptor, F_SETFL, combineFlags(flags, O_NONBLOCK)) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-      throw SystemError{"set nonblocking descriptor"};
+    [[tbc::unsafe("F_GETFL and F_SETFL take and return ints and touch no memory; the kernel checks the descriptor")]] {
+      const int flags = fcntl(descriptor, F_GETFL);                                       // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+      if (flags < 0 || fcntl(descriptor, F_SETFL, combineFlags(flags, O_NONBLOCK)) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+        throw SystemError{"set nonblocking descriptor"};
+      }
     }
   }
 
   void setCloseOnExec(int descriptor) {
-    const int flags = fcntl(descriptor, F_GETFD);                                       // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-    if (flags < 0 || fcntl(descriptor, F_SETFD, combineFlags(flags, FD_CLOEXEC)) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-      throw SystemError{"set close-on-exec descriptor"};
+    [[tbc::unsafe("F_GETFD and F_SETFD take and return ints and touch no memory; the kernel checks the descriptor")]] {
+      const int flags = fcntl(descriptor, F_GETFD);                                       // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+      if (flags < 0 || fcntl(descriptor, F_SETFD, combineFlags(flags, FD_CLOEXEC)) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+        throw SystemError{"set close-on-exec descriptor"};
+      }
     }
   }
 
@@ -88,12 +94,14 @@ namespace telar::runtime {
 namespace telar::runtime {
 
   MappedRegion::MappedRegion(int descriptor, std::size_t length, int protection) noexcept {
-    void* address = ::mmap(nullptr, length, protection, MAP_SHARED, descriptor, 0);
+    [[tbc::unsafe("mmap given a null hint maps fresh pages and changes no memory of this process")]] void* address = ::mmap(nullptr, length, protection, MAP_SHARED, descriptor, 0);
     if (address != MAP_FAILED) {
       // mmap returns the `length` bytes it mapped as a bare pointer.
+      [[tbc::unsafe("a successful mmap maps length bytes at address, which this object owns until it unmaps them")]] {
 #pragma clang unsafe_buffer_usage begin
-      bytes_ = {static_cast<std::uint8_t*>(address), length};
+        bytes_ = {static_cast<std::uint8_t*>(address), length};
 #pragma clang unsafe_buffer_usage end
+      }
     }
   }
 
@@ -111,12 +119,17 @@ namespace telar::runtime {
   }
 
   bool MappedRegion::protect(int protection) noexcept {
-    return ::mprotect(bytes_.data(), bytes_.size(), protection) == 0;
+    [[tbc::unsafe("bytes_ is this object's own mapping, or empty, and mprotect changes the access to those pages only")]] {
+      return ::mprotect(bytes_.data(), bytes_.size(), protection) == 0;
+    }
   }
 
   void MappedRegion::reset() noexcept {
     if (!bytes_.empty()) {
-      ::munmap(bytes_.data(), bytes_.size());
+      [[tbc::unsafe("bytes_ is the mapping this object made and owns, unmapped once and cleared after")]] {
+        ::munmap(bytes_.data(), bytes_.size());
+      }
+
       bytes_ = {};
     }
   }
@@ -128,7 +141,10 @@ namespace telar::runtime {
 
     std::ranges::copy(decoded, destination.begin());
     destination[decoded.size()] = 0;
-    return reinterpret_cast<const char*>(destination.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+
+    [[tbc::unsafe("char may alias the bytes of destination, which hold the name and its NUL")]] {
+      return reinterpret_cast<const char*>(destination.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+    }
   }
 
   tbc::val_a<const char*> decodeGraphicsName(std::string_view encoded, tbc::val_a<std::span<std::uint8_t>> destination) noexcept {
@@ -146,14 +162,20 @@ namespace telar::runtime {
     }
 
     destination[*length] = 0;
-    return reinterpret_cast<const char*>(destination.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+
+    [[tbc::unsafe("char may alias the bytes of destination, which hold the name and its NUL")]] {
+      return reinterpret_cast<const char*>(destination.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+    }
   }
 
   FileDescriptor GraphicsChildSharedMemory::open(std::string_view encoded_name, std::span<std::uint8_t> name) noexcept {
     const auto* decoded = decodeGraphicsName(encoded_name, name);
-    FileDescriptor descriptor{decoded == nullptr ? -1 : ::shm_open(decoded, O_RDONLY, 0)};
-    if (descriptor && ::fcntl(descriptor.get(), F_SETFD, FD_CLOEXEC) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-      descriptor.reset();
+    [[tbc::unsafe("decoded is null, or a name terminated within name's bytes, which shm_open reads")]] FileDescriptor descriptor{decoded == nullptr ? -1 : ::shm_open(decoded, O_RDONLY, 0)};
+
+    [[tbc::unsafe("F_SETFD takes an int and touches no memory, on the descriptor this object owns")]] {
+      if (descriptor && ::fcntl(descriptor.get(), F_SETFD, FD_CLOEXEC) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+        descriptor.reset();
+      }
     }
 
     return descriptor;
@@ -161,9 +183,12 @@ namespace telar::runtime {
 
   FileDescriptor GraphicsChildSharedMemory::openDecoded(std::span<const std::uint8_t> decoded_name, std::span<std::uint8_t> name) noexcept {
     const auto* decoded = copyGraphicsName(decoded_name, name);
-    FileDescriptor descriptor{decoded == nullptr ? -1 : ::shm_open(decoded, O_RDONLY, 0)};
-    if (descriptor && ::fcntl(descriptor.get(), F_SETFD, FD_CLOEXEC) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-      descriptor.reset();
+    [[tbc::unsafe("decoded is null, or a name terminated within name's bytes, which shm_open reads")]] FileDescriptor descriptor{decoded == nullptr ? -1 : ::shm_open(decoded, O_RDONLY, 0)};
+
+    [[tbc::unsafe("F_SETFD takes an int and touches no memory, on the descriptor this object owns")]] {
+      if (descriptor && ::fcntl(descriptor.get(), F_SETFD, FD_CLOEXEC) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+        descriptor.reset();
+      }
     }
 
     return descriptor;
@@ -178,7 +203,7 @@ namespace telar::runtime {
     // Darwin POSIX shared-memory descriptors do not support pread. Copy via
     // the kernel so invalid backing pages return an error instead of delivering
     // SIGBUS while the runtime dereferences a peer-controlled mapping.
-    const auto page = ::sysconf(_SC_PAGESIZE);
+    [[tbc::unsafe("sysconf takes a constant and returns a value")]] const auto page = ::sysconf(_SC_PAGESIZE);
     if (page <= 0) {
       return false;
     }
@@ -191,15 +216,18 @@ namespace telar::runtime {
     }
 
     const auto length = output.size() + delta;
-    void* mapping = ::mmap(nullptr, length, PROT_READ, MAP_SHARED, descriptor, static_cast<off_t>(aligned));
+    [[tbc::unsafe("mmap given a null hint maps fresh pages and changes no memory of this process")]] void* mapping = ::mmap(nullptr, length, PROT_READ, MAP_SHARED, descriptor, static_cast<off_t>(aligned));
     if (mapping == MAP_FAILED) {
       return false;
     }
 
     mach_vm_size_t copied = 0;
-    const auto result = ::mach_vm_read_overwrite(::mach_task_self(), std::bit_cast<mach_vm_address_t>(mapping) + delta, output.size(), std::bit_cast<mach_vm_address_t>(output.data()), &copied);
+    [[tbc::unsafe("the source, delta bytes into the length bytes mapped, holds output.size() bytes, as output does")]] const auto result = ::mach_vm_read_overwrite(::mach_task_self(), std::bit_cast<mach_vm_address_t>(mapping) + delta, output.size(), std::bit_cast<mach_vm_address_t>(output.data()), &copied);
 
-    ::munmap(mapping, length);
+    [[tbc::unsafe("mapping is the length bytes mapped above, unmapped once, and nothing points into it")]] {
+      ::munmap(mapping, length);
+    }
+
     return result == KERN_SUCCESS && copied == output.size();
 #else
     std::size_t filled = 0;
@@ -229,7 +257,9 @@ namespace telar::runtime {
     ds::Array<std::uint8_t, PATH_MAX + 1> name{};
     const auto descriptor = open(encoded_name, name.viewMut());
     if (descriptor) {
-      ::shm_unlink(reinterpret_cast<const char*>(name.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+      [[tbc::unsafe("open succeeded, so name holds the decoded name and its NUL, which char may alias")]] {
+        ::shm_unlink(reinterpret_cast<const char*>(name.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_open takes the name as char, which may alias its bytes
+      }
     }
   }
 

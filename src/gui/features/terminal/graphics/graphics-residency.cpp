@@ -155,7 +155,9 @@ namespace telar::gui::features::terminal::graphics {
 
   void ImageResidencyTable::sweep(std::span<const bool, capacity> retained) noexcept {
     sweepRows(&retained, [](const void* context, std::uint16_t row, ImageTextureIdentity) -> bool {
-      return (*static_cast<const std::span<const bool, capacity>*>(context))[row];
+      [[tbc::unsafe("sweepRows hands back the context it is given, the address of retained")]] const auto& rows = *static_cast<const std::span<const bool, capacity>*>(context);
+
+      return rows[row];
     });
   }
 

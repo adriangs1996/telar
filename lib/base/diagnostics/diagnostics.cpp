@@ -30,27 +30,32 @@ namespace telar::runtime {
   }
 
   LimitLedger::Recorded LimitLedger::record(const LimitReach& reach, std::uint32_t hits) {
-    Row* row = nullptr;
+    std::size_t slot = 0;
 
-    for (auto& candidate : rows_.viewMut().first(count_)) {
-      if (candidate.name.view() == reach.name) {
-        row = &candidate;
-        break;
-      }
+    while (slot < count_ && rows_[slot].name.view() != reach.name) {
+      ++slot;
     }
 
-    if (row == nullptr) {
+    if (slot == count_) {
       if (count_ < capacity) {
-        row = &rows_.atMut(count_++);
+        ++count_;
       } else {
-        // Every row is taken: the one recorded longest ago makes room.
-        row = &*std::ranges::min_element(rows_.viewMut().first(count_), {}, &Row::last_ms);
+        // Every row is taken: the one recorded longest ago makes room, the first of them on a tie.
+        slot = 0;
+        for (std::size_t index = 1; index < count_; ++index) {
+          if (rows_[index].last_ms < rows_[slot].last_ms) {
+            slot = index;
+          }
+        }
+
         evicted_ = saturatedAdd(evicted_, 1);
       }
 
-      *row = {};
-      row->name.assign(reach.name);
+      rows_.atMut(slot) = {};
+      rows_.atMut(slot).name.assign(reach.name);
     }
+
+    auto* const row = &rows_.atMut(slot);
 
     row->noun.assign(reach.noun);
     row->route.assign(reach.route);
@@ -67,7 +72,7 @@ namespace telar::runtime {
       row->shown = now;
     }
 
-    return {.row = *row, .show = show, .slot = static_cast<std::size_t>(row - rows_.data())};
+    return {.row = *row, .show = show, .slot = slot};
   }
 
   std::span<const LimitLedger::Row> LimitLedger::rows() const noexcept {

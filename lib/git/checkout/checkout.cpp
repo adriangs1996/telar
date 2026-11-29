@@ -281,7 +281,8 @@ namespace telar::runtime {
       }
 
       struct stat status{};
-      if (::stat(dot_git->data(), &status) == 0) {
+      [[tbc::unsafe("join ends the path it returns with a NUL in path_, and stat writes only status, this iteration's own")]] const auto stated = ::stat(dot_git->data(), &status);
+      if (stated == 0) {
         if (S_ISDIR(status.st_mode)) {
           return ds::none;
         }

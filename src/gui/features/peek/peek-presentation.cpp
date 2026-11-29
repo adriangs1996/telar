@@ -60,7 +60,7 @@ namespace telar::gui::features::peek {
     ds::Array<char, capacity> digits{};
     const auto result = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
 
-    append(storage, {digits.data(), static_cast<std::size_t>(result.ptr - digits.data())});
+    append(storage, std::string_view{digits.data(), result.ptr});
   }
 
   template tbc::val_a<std::string_view> PeekLabels::title<Memory>(tbc::ref_a<Agent<Memory>> agent, tbc::val_a<const Worktree<Memory>*> task) noexcept;

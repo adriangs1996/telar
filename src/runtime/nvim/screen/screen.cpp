@@ -463,7 +463,8 @@ namespace telar::runtime {
       return false;
     }
 
-    if (scroll.rows == 0 || std::abs(scroll.rows) >= height) {
+    // Compared without std::abs, which a peer's INT32_MIN would overflow: height is positive here.
+    if (scroll.rows == 0 || scroll.rows >= height || scroll.rows <= -height) {
       return true;
     }
 

@@ -508,7 +508,8 @@ export {
         descriptors.atMut(1) = {.fd = cancellation.descriptor(), .events = POLLIN, .revents = 0};
         descriptors.atMut(2) = {.fd = session ? session->outputDescriptor() : -1, .events = POLLIN, .revents = 0};
         watchConnections(descriptors.viewMut().subspan(fixed_watches), identities.viewMut());
-        if (::poll(descriptors.dataMut(), descriptors.size(), immediate ? 0 : poll_timeout_ms) < 0) {
+        [[tbc::unsafe("poll reads and writes the descriptors.size() pollfds of descriptors")]] const auto polled = ::poll(descriptors.dataMut(), descriptors.size(), immediate ? 0 : poll_timeout_ms);
+        if (polled < 0) {
           if (sys::lastError() == EINTR) {
             return;
           }
@@ -727,7 +728,7 @@ export {
           return;
         }
 
-        const auto offset = static_cast<std::size_t>(effects.data() - response.bytes().data());
+        [[tbc::unsafe("effects is not empty and is a subspan of response.bytes(), as the reply's FrameReader hands out its input's bytes")]] const auto offset = static_cast<std::size_t>(effects.data() - response.bytes().data());
         auto result = ds::makeBox<Result<ConcurrentMemory>>(memory_, specification_, std::move(response), offset, effects.size(), true);
         if (result->event_id != event_id) {
           throw EncodingError{"Stale traffic notification"};

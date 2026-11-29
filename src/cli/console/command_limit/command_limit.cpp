@@ -114,17 +114,18 @@ namespace telar::runtime::cli {
 
   template <typename Enum, std::size_t Size>
   Enum choice(std::string_view text, const char* error, const ds::Array<std::string_view, Size>& names) {
-    const auto found = std::ranges::find(names, text);
-    if (found == names.end()) {
+    const auto view = names.view();
+    const auto found = std::ranges::find(view, text);
+    if (found == view.end()) {
       usage(error);
     }
 
-    return static_cast<Enum>(found - names.begin());
+    return static_cast<Enum>(found - view.begin());
   }
 
   void writeBytes(int descriptor, std::span<const Byte> bytes) {
     while (!bytes.empty()) {
-      const auto count = ::write(descriptor, bytes.data(), bytes.size());
+      [[tbc::unsafe("write reads bytes.size() bytes, the span's own")]] const auto count = ::write(descriptor, bytes.data(), bytes.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

@@ -111,7 +111,7 @@ namespace telar::gui::features::monitor {
       ds::Array<char, std::numeric_limits<std::uint64_t>::digits10 + 1> digits{};
       const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
 
-      builder.append(std::string_view{digits.view().first(static_cast<std::size_t>(converted.ptr - digits.data()))});
+      builder.append(std::string_view{digits.data(), converted.ptr});
     }
 
     // A value in tenths, as a number with one decimal.

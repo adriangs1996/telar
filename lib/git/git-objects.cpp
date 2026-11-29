@@ -116,7 +116,7 @@ namespace telar::git {
 
     // Continues `stream` until `output` is full or the stream ends.
     template <typename Source>
-    Inflated pump(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
+    [[tbc::unchecked("stream is started, and its unread input, when any, lies in bytes of source that still live")]] Inflated pump(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
       if (output.size() > std::numeric_limits<unsigned>::max()) {
         return Inflated::failed;
       }
@@ -134,7 +134,7 @@ namespace telar::git {
           stream.avail_in = static_cast<uInt>(chunk.size());
         }
 
-        const auto result = ::inflate(&stream, Z_NO_FLUSH);
+        [[tbc::unsafe("next_out and avail_out describe output, set above, and the precondition and the chunk read above, which lives until source's next call, bound the input")]] const auto result = ::inflate(&stream, Z_NO_FLUSH);
         if (result == Z_STREAM_END) {
           return Inflated::ended;
         }
@@ -155,47 +155,53 @@ namespace telar::git {
 
     // After `output` filled, the stream must end without producing another byte.
     template <typename Source>
-    bool endsHere(z_stream& stream, Source& source) noexcept {
+    [[tbc::unchecked("stream is started, and its unread input, when any, lies in bytes of source that still live")]] bool endsHere(z_stream& stream, Source& source) noexcept {
       ds::Array<std::uint8_t, 1> sink{};
 
-      return pump(stream, source, sink.viewMut()) == Inflated::ended && stream.avail_out == sink.size();
+      [[tbc::unsafe("this function's precondition is pump's")]] {
+        return pump(stream, source, sink.viewMut()) == Inflated::ended && stream.avail_out == sink.size();
+      }
     }
 
     // Inflates the first output.size() bytes of a stream at least that long.
     template <typename Source>
-    bool inflatePrefix(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
+    [[tbc::unchecked("stream is started, and its unread input, when any, lies in bytes of source that still live")]] bool inflatePrefix(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
       if (output.empty()) {
         return true;
       }
 
-      const auto result = pump(stream, source, output);
+      [[tbc::unsafe("this function's precondition is pump's")]] const auto result = pump(stream, source, output);
 
       return result == Inflated::full || (result == Inflated::ended && stream.avail_out == 0);
     }
 
     // Inflates the whole stream, which must hold exactly output.size() bytes.
     template <typename Source>
-    bool inflateExactly(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
-      if (output.empty()) {
-        return endsHere(stream, source);
-      }
+    [[tbc::unchecked("stream is started, and its unread input, when any, lies in bytes of source that still live")]] bool inflateExactly(z_stream& stream, Source& source, std::span<std::uint8_t> output) noexcept {
+      [[tbc::unsafe("this function's precondition is pump's and endsHere's, and pump leaves the input in source")]] {
+        if (output.empty()) {
+          return endsHere(stream, source);
+        }
 
-      switch (pump(stream, source, output)) {
-      case Inflated::ended:
-        return stream.avail_out == 0;
-      case Inflated::full:
-        return endsHere(stream, source);
-      case Inflated::failed:
-        return false;
+        switch (pump(stream, source, output)) {
+        case Inflated::ended:
+          return stream.avail_out == 0;
+        case Inflated::full:
+          return endsHere(stream, source);
+        case Inflated::failed:
+          return false;
+        }
       }
 
       return false;
     }
 
     std::span<std::uint8_t> writable(auto& string) noexcept {
+      [[tbc::unsafe("dataMut() points to the string's size() chars, which bytes may alias")]] {
 #pragma clang unsafe_buffer_usage begin
-      return {reinterpret_cast<std::uint8_t*>(string.dataMut()), string.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view writes text as bytes
+        return {reinterpret_cast<std::uint8_t*>(string.dataMut()), string.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view writes text as bytes
 #pragma clang unsafe_buffer_usage end
+      }
     }
 
     // Little-endian base-128 size of a delta header; none when it runs past the delta or 64 bits.
@@ -370,7 +376,9 @@ namespace telar::git {
 
   Inflater::~Inflater() {
     if (ready_) {
-      ::inflateEnd(&stream_);
+      [[tbc::unsafe("ready_ says inflateInit set stream_ up, and inflateEnd frees its state once, as the Inflater goes")]] {
+        ::inflateEnd(&stream_);
+      }
     }
   }
 
@@ -386,7 +394,10 @@ namespace telar::git {
 
     stream_.next_in = nullptr;
     stream_.avail_in = 0;
-    return ::inflateReset(&stream_) == Z_OK;
+
+    [[tbc::unsafe("ready_ says inflateInit set stream_ up, and the input is cleared above")]] {
+      return ::inflateReset(&stream_) == Z_OK;
+    }
   }
 
   z_stream& Inflater::stream() noexcept {
@@ -394,11 +405,15 @@ namespace telar::git {
   }
 
   voidpf Inflater::allocate(voidpf opaque, uInt items, uInt size) noexcept {
-    return static_cast<CAllocationBlocks<Memory>*>(opaque)->allocateZeroed(items, size);
+    [[tbc::unsafe("zlib passes back stream_.opaque, which start sets to blocks_, a CAllocationBlocks<Memory> that outlives the stream")]] {
+      return static_cast<CAllocationBlocks<Memory>*>(opaque)->allocateZeroed(items, size);
+    }
   }
 
   void Inflater::release(voidpf opaque, voidpf address) noexcept {
-    static_cast<CAllocationBlocks<Memory>*>(opaque)->release(address);
+    [[tbc::unsafe("zlib passes back stream_.opaque, which start sets to blocks_, and frees only a block its zalloc, blocks_'s allocateZeroed, returned and not yet freed")]] {
+      static_cast<CAllocationBlocks<Memory>*>(opaque)->release(address);
+    }
   }
 
   void resizeForOverwrite(ds::String<Memory>& string, std::size_t size) {
@@ -633,7 +648,8 @@ namespace telar::git {
     }
 
     struct stat status{};
-    if (::fstat(directory.get(), &status) != 0) {
+    [[tbc::unsafe("fstat writes only status, this function's own")]] const auto stated = ::fstat(directory.get(), &status);
+    if (stated != 0) {
       packs_.clear();
       return;
     }
@@ -826,7 +842,8 @@ namespace telar::git {
     }
 
     struct stat status{};
-    if (::fstatat(objects_.get(), name.cString(), &status, AT_SYMLINK_NOFOLLOW) != 0) {
+    [[tbc::unsafe("PathName keeps its name NUL-terminated, and fstatat writes only status, this function's own")]] const auto stated = ::fstatat(objects_.get(), name.cString(), &status, AT_SYMLINK_NOFOLLOW);
+    if (stated != 0) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? Lookup::missing : Lookup::invalid;
     }
 
@@ -911,11 +928,13 @@ namespace telar::git {
 
     PackSource source{.descriptor = inflation.pack.data.get(), .offset = inflation.data_offset, .end = inflation.pack.data_size - hashSize(format), .buffer = chunk};
 
-    if (inflation.whole) {
-      return inflateExactly(inflater.stream(), source, inflation.output);
-    }
+    [[tbc::unsafe("start() above set the stream up with no input, and pump reads it only from source")]] {
+      if (inflation.whole) {
+        return inflateExactly(inflater.stream(), source, inflation.output);
+      }
 
-    return inflatePrefix(inflater.stream(), source, inflation.output);
+      return inflatePrefix(inflater.stream(), source, inflation.output);
+    }
   }
 
   Lookup ObjectDatabase::readPacked(Location location, ObjectType& type, ds::String<Memory>& output, std::size_t prefix) {
@@ -1056,7 +1075,7 @@ namespace telar::git {
     constexpr std::size_t head_bytes = 64;
 
     ds::Array<std::uint8_t, head_bytes> head{};
-    const auto first = pump(stream, source, head.viewMut());
+    [[tbc::unsafe("start() above set the stream up with no input, and pump reads it only from source")]] const auto first = pump(stream, source, head.viewMut());
     if (first == Inflated::failed) {
       return Lookup::invalid;
     }
@@ -1093,15 +1112,17 @@ namespace telar::git {
       return ready == size ? Lookup::found : Lookup::invalid;
     }
 
-    if (wanted < size) {
-      return inflatePrefix(stream, source, rest) ? Lookup::found : Lookup::invalid;
-    }
+    [[tbc::unsafe("the stream's input still lies in source, over compressed_, which nothing changed since the first pump")]] {
+      if (wanted < size) {
+        return inflatePrefix(stream, source, rest) ? Lookup::found : Lookup::invalid;
+      }
 
-    if (rest.empty()) {
-      return ready == size && endsHere(stream, source) ? Lookup::found : Lookup::invalid;
-    }
+      if (rest.empty()) {
+        return ready == size && endsHere(stream, source) ? Lookup::found : Lookup::invalid;
+      }
 
-    return inflateExactly(stream, source, rest) ? Lookup::found : Lookup::invalid;
+      return inflateExactly(stream, source, rest) ? Lookup::found : Lookup::invalid;
+    }
   }
 
   bool ObjectDatabase::charge(std::uint64_t& inflated, std::uint64_t limit, std::uint64_t bytes) noexcept {

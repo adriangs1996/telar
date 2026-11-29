@@ -144,10 +144,7 @@ namespace telar::git {
     }
 
     std::int64_t currentSeconds() noexcept {
-      timespec now{};
-
-      ::clock_gettime(CLOCK_REALTIME, &now);
-      return static_cast<std::int64_t>(now.tv_sec);
+      return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
 
     // The stat data an index entry keeps of a file, truncated to 32 bits as git stores it.
@@ -898,7 +895,8 @@ namespace telar::git {
     }
 
     struct stat status{};
-    if (::fstatat(parent, file.cString(), &status, AT_SYMLINK_NOFOLLOW) != 0) {
+    [[tbc::unsafe("PathName keeps its name NUL-terminated, and fstatat writes only status, this function's own")]] const auto stated = ::fstatat(parent, file.cString(), &status, AT_SYMLINK_NOFOLLOW);
+    if (stated != 0) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? Verdict::deleted : Verdict::unknown;
     }
 
@@ -1088,7 +1086,7 @@ namespace telar::git {
     constexpr std::size_t target_capacity = 4096;
 
     ds::Array<char, target_capacity> target{};
-    const auto length = ::readlinkat(file.parent, file.name, target.dataMut(), target.size());
+    [[tbc::unsafe("file.name is the NUL-terminated name of the PathName check holds while it examines the file, and readlinkat writes at most target.size() bytes into target")]] const auto length = ::readlinkat(file.parent, file.name, target.dataMut(), target.size());
     if (length < 0 || static_cast<std::size_t>(length) >= target.size() || length != file.status.st_size) {
       return ds::none;
     }
@@ -1128,7 +1126,7 @@ namespace telar::git {
     std::uint64_t remaining = size;
 
     while (remaining != 0) {
-      const auto count = ::read(descriptor.get(), buffer_.dataMut(), static_cast<std::size_t>(std::min<std::uint64_t>(remaining, chunk)));
+      [[tbc::unsafe("buffer_ holds at least chunk bytes, resized above, and read writes at most the count passed, no more than chunk")]] const auto count = ::read(descriptor.get(), buffer_.dataMut(), static_cast<std::size_t>(std::min<std::uint64_t>(remaining, chunk)));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

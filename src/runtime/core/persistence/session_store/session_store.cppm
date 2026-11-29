@@ -308,7 +308,7 @@ export {
       bool accepted(const WorktreeRecord& record);
 
       std::span<const Byte> input_;
-      std::uint16_t version_;
+      std::uint16_t version_ = 0;
       std::size_t skipped_worktrees_ = 0;
       std::size_t pane_count_ = 0;
     };

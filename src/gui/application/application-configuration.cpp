@@ -686,8 +686,9 @@ namespace telar::gui::application {
 
   template <Allocator Memory>
   void ConfigurationGeneration<Memory>::forgetElements(std::uint64_t instance) noexcept {
-    const auto found = std::ranges::find(element_handlers_, instance, &ElementHandlers::instance);
-    if (found == element_handlers_.end()) {
+    const auto handlers = element_handlers_.view();
+    const auto found = std::ranges::find(handlers, instance, &ElementHandlers::instance);
+    if (found == handlers.end()) {
       return;
     }
 
@@ -695,7 +696,7 @@ namespace telar::gui::application {
       luaL_unref(machine_.state(), LUA_REGISTRYINDEX, reference);
     }
 
-    static_cast<void>(element_handlers_.remove(static_cast<std::size_t>(found - element_handlers_.begin())));
+    static_cast<void>(element_handlers_.remove(static_cast<std::size_t>(found - handlers.begin())));
   }
 
   template <Allocator Memory>

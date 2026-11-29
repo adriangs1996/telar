@@ -2,6 +2,7 @@ module telar.runtime.files.entry;
 
 import std;
 import telar.sys.posix;
+import telar.platform.paths;
 import telar.wire.files;
 
 namespace telar::runtime {
@@ -51,9 +52,9 @@ namespace telar::runtime {
   }
 
   std::string_view accountHome() noexcept {
-    const char* value = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
+    const auto home = process_environment.lookup("HOME");
 
-    return value == nullptr || value[0] != '/' ? std::string_view{} : std::string_view{value};
+    return home.starts_with('/') ? home : std::string_view{};
   }
 
 }

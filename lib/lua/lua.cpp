@@ -78,7 +78,7 @@ namespace telar::runtime::lua {
 
     // The block Lua sees follows its allocation's header, which records the block's capacity.
     template <typename Header>
-    void* pastHeader(Header* header) noexcept {
+    [[tbc::unchecked("header points to a live Header at the start of its allocation")]] [[tbc::unsafe("given its precondition, one past the Header is within its allocation")]] void* pastHeader(Header* header) noexcept {
       // lua_Alloc trades raw blocks, each right after its header.
 #pragma clang unsafe_buffer_usage begin
       return header + 1;
@@ -86,7 +86,7 @@ namespace telar::runtime::lua {
     }
 
     template <typename Header>
-    Header* headerOf(void* block) noexcept {
+    [[tbc::unchecked("block is one that pastHeader returned for a Header")]] [[tbc::unsafe("given its precondition, a Header precedes the block")]] Header* headerOf(void* block) noexcept {
       // lua_Alloc trades raw blocks, each right after its header.
 #pragma clang unsafe_buffer_usage begin
       return static_cast<Header*>(block) - 1;
@@ -105,13 +105,17 @@ namespace telar::runtime::lua {
         return raiseError(state, "os.time accepts no arguments");
       }
 
-      lua_pushinteger(state, static_cast<lua_Integer>(std::time(nullptr)));
+      [[tbc::unsafe("time accepts a null pointer and then only returns the time")]] const auto now = std::time(nullptr);
+
+      lua_pushinteger(state, static_cast<lua_Integer>(now));
 
       return 1;
     }
 
     int osClock(lua_State* state) {
-      lua_pushnumber(state, static_cast<lua_Number>(std::clock()) / static_cast<lua_Number>(CLOCKS_PER_SEC));
+      [[tbc::unsafe("clock takes no argument and returns the processor time")]] const auto ticks = std::clock();
+
+      lua_pushnumber(state, static_cast<lua_Number>(ticks) / static_cast<lua_Number>(CLOCKS_PER_SEC));
 
       return 1;
     }
@@ -123,7 +127,8 @@ namespace telar::runtime::lua {
       std::size_t size = 0;
       const char* bytes = luaL_optlstring(state, 1, "%c", &size);
       std::string_view format{bytes, size};
-      const auto when = static_cast<std::time_t>(luaL_optinteger(state, 2, static_cast<lua_Integer>(std::time(nullptr))));
+      [[tbc::unsafe("time accepts a null pointer and then only returns the time")]] const auto now = std::time(nullptr);
+      const auto when = static_cast<std::time_t>(luaL_optinteger(state, 2, static_cast<lua_Integer>(now)));
       const bool utc = format.starts_with('!');
       if (utc) {
         format.remove_prefix(1);
@@ -145,7 +150,8 @@ namespace telar::runtime::lua {
       }
 
       std::tm calendar{};
-      if ((utc ? ::gmtime_r(&when, &calendar) : ::localtime_r(&when, &calendar)) == nullptr) {
+      [[tbc::unsafe("gmtime_r and localtime_r read when and write calendar, both locals")]] const auto* const converted = utc ? ::gmtime_r(&when, &calendar) : ::localtime_r(&when, &calendar);
+      if (converted == nullptr) {
         return raiseError(state, "os.date time is out of range");
       }
 
@@ -153,7 +159,7 @@ namespace telar::runtime::lua {
 
       std::ranges::copy(format, pattern.viewMut().begin());
       ds::Array<char, maximum_output_bytes> output{};
-      const auto written = format.empty() ? 0 : std::strftime(output.dataMut(), output.size(), pattern.data(), &calendar);
+      [[tbc::unsafe("strftime writes at most output.size() bytes to output, and pattern ends in a NUL past the format of at most 64 bytes")]] const auto written = format.empty() ? 0 : std::strftime(output.dataMut(), output.size(), pattern.data(), &calendar);
 
       lua_pushlstring(state, output.data(), written);
 
@@ -185,7 +191,8 @@ namespace telar::runtime::lua {
 
         std::ranges::copy(ending, tail.begin());
         tail[ending.size()] = '\0';
-        if (::realpath(path.data(), canonical.dataMut()) != nullptr) {
+        [[tbc::unsafe("path is terminated above, and canonical holds the PATH_MAX bytes realpath writes at most")]] const auto* const resolved = ::realpath(path.data(), canonical.dataMut());
+        if (resolved != nullptr) {
           return true;
         }
       }
@@ -194,7 +201,7 @@ namespace telar::runtime::lua {
     }
 
     int openSandbox(lua_State* state) {
-      constexpr ds::Array libraries{
+      [[tbc::unsafe("each luaopen_ function is a lua_CFunction that luaL_requiref calls on this state")]] constexpr ds::Array libraries{
           luaL_Reg{.name = "_G", .func = luaopen_base},
           luaL_Reg{.name = LUA_COLIBNAME, .func = luaopen_coroutine},
           luaL_Reg{.name = LUA_MATHLIBNAME, .func = luaopen_math},
@@ -303,12 +310,14 @@ namespace telar::runtime::lua {
     void* context = nullptr;
 
     lua_getallocf(state, &context);
-    return *static_cast<Vm*>(context);
+    [[tbc::unsafe("the constructor gave lua_newstate its Vm, which cannot move and closes the state when it goes, as the allocator's context")]] auto& machine = *static_cast<Vm*>(context);
+
+    return machine;
   }
 
   template <Allocator Memory>
   void* Vm<Memory>::allocate(void* context, void* pointer, std::size_t old_size, std::size_t new_size) noexcept { // NOLINT(bugprone-easily-swappable-parameters): lua_Alloc's C signature
-    auto& machine = *static_cast<Vm*>(context);
+    [[tbc::unsafe("the constructor gave lua_newstate its Vm, which cannot move and closes the state when it goes, as the allocator's context")]] auto& machine = *static_cast<Vm*>(context);
     const auto previous = pointer == nullptr ? 0 : old_size;
     const auto retained = machine.used_bytes_ - previous;
 
@@ -327,19 +336,22 @@ namespace telar::runtime::lua {
       return pointer;
     }
 
-    auto* allocation = static_cast<Allocation*>(machine.memory_.allocate(sizeof(Allocation) + new_size, alignof(Allocation)));
+    [[tbc::unsafe("the allocator returns null or sizeof(Allocation) + new_size bytes aligned for an Allocation")]] auto* allocation = static_cast<Allocation*>(machine.memory_.allocate(sizeof(Allocation) + new_size, alignof(Allocation)));
     if (allocation == nullptr) {
       return nullptr;
     }
 
     allocation->capacity = new_size;
-    void* const block = pastHeader(allocation);
+    [[tbc::unsafe("allocation is the non-null Allocation just allocated")]] void* const block = pastHeader(allocation);
 
     if (pointer != nullptr) {
       // lua_Alloc trades raw blocks; `previous` bytes fit both.
+      [[tbc::unsafe("pointer, Lua's block, holds old_size bytes, which is previous, and block new_size bytes, more than previous here")]] {
 #pragma clang unsafe_buffer_usage begin
-      std::memcpy(block, pointer, previous);
+        std::memcpy(block, pointer, previous);
 #pragma clang unsafe_buffer_usage end
+      }
+
       machine.release(pointer);
     }
 
@@ -350,7 +362,7 @@ namespace telar::runtime::lua {
   template <Allocator Memory>
   void Vm<Memory>::release(void* pointer) noexcept {
     if (pointer != nullptr) {
-      auto* allocation = headerOf<Allocation>(pointer);
+      [[tbc::unsafe("release is given only the blocks Lua holds, each one that allocate returned from pastHeader")]] auto* allocation = headerOf<Allocation>(pointer);
 
       memory_.deallocate(allocation, sizeof(Allocation) + allocation->capacity, alignof(Allocation));
     }
@@ -414,7 +426,7 @@ namespace telar::runtime::lua {
 
       validateUtf8(input);
       const auto document = JsonValue::parse(input, maximum_depth - 1);
-      auto& memory = *static_cast<Memory*>(lua_touserdata(state, lua_upvalueindex(1)));
+      [[tbc::unsafe("decode runs only as the closure install made, whose upvalue 1 is the Memory install was given")]] auto& memory = *static_cast<Memory*>(lua_touserdata(state, lua_upvalueindex(1)));
       JsonDecoder decoder{memory};
 
       decoder.push(state, document, 0);
@@ -565,7 +577,7 @@ namespace telar::runtime::lua {
 
   template <ModuleDomain domain>
   int LocalModules<domain>::require(lua_State* state) {
-    auto& modules = *static_cast<LocalModules*>(lua_touserdata(state, lua_upvalueindex(1)));
+    [[tbc::unsafe("require runs only as the closure the constructor made, whose upvalue 1 is the LocalModules it made it for, which cannot move")]] auto& modules = *static_cast<LocalModules*>(lua_touserdata(state, lua_upvalueindex(1)));
 
     if (domain == ModuleDomain::configuration && lua_type(state, 1) != LUA_TSTRING) {
       return raiseError(state, "require expects a module name");
@@ -622,7 +634,8 @@ namespace telar::runtime::lua {
     }
 
     struct stat metadata{};
-    if (::stat(canonical.data(), &metadata) != 0 || !S_ISREG(metadata.st_mode)) {
+    [[tbc::unsafe("realpath terminated canonical, and stat writes only metadata")]] const auto status = ::stat(canonical.data(), &metadata);
+    if (status != 0 || !S_ISREG(metadata.st_mode)) {
       return raiseError(state, "Local configuration module must be a regular file");
     }
 
@@ -673,7 +686,7 @@ namespace telar::runtime::lua {
     const auto output = text.viewMut();
     const auto result = std::to_chars(output.data(), std::to_address(output.end()), value);
 
-    setField(state, name, std::string_view{text.data(), static_cast<std::size_t>(result.ptr - text.data())});
+    setField(state, name, std::string_view{text.data(), result.ptr});
   }
 
   void pushReadOnly(lua_State* state, const char* message) {

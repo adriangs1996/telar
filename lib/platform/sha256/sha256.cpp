@@ -17,17 +17,24 @@ namespace telar::runtime {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
   Sha256::Sha256() noexcept { // NOLINT(cppcoreguidelines-pro-type-member-init): SHA256_Init sets the whole context, which every hashed file builds anew
-    SHA256_Init(&context_);
+    [[tbc::unsafe("context_ is this hash's own SHA256_CTX, which SHA256_Init fills whole")]] {
+      SHA256_Init(&context_);
+    }
   }
 
   void Sha256::update(std::string_view bytes) noexcept {
-    SHA256_Update(&context_, bytes.data(), bytes.size());
+    [[tbc::unsafe("SHA256_Update reads the view's bytes.size() bytes into this hash's own context")]] {
+      SHA256_Update(&context_, bytes.data(), bytes.size());
+    }
   }
 
   ds::Array<std::uint8_t, SHA256_DIGEST_LENGTH> Sha256::finish() noexcept {
     ds::Array<std::uint8_t, SHA256_DIGEST_LENGTH> digest{};
 
-    SHA256_Final(digest.dataMut(), &context_);
+    [[tbc::unsafe("digest holds SHA256_DIGEST_LENGTH bytes, the length SHA256_Final writes from this hash's own context")]] {
+      SHA256_Final(digest.dataMut(), &context_);
+    }
+
     return digest;
   }
 
@@ -36,7 +43,8 @@ namespace telar::runtime {
   ds::Option<ds::Array<std::uint8_t, MD5_DIGEST_LENGTH>> md5(std::string_view bytes) noexcept {
     ds::Array<std::uint8_t, MD5_DIGEST_LENGTH> digest{};
     std::size_t length = 0;
-    if (EVP_Q_digest(nullptr, "MD5", nullptr, bytes.data(), bytes.size(), digest.dataMut(), &length) != 1 || length != digest.size()) {
+    [[tbc::unsafe("EVP_Q_digest reads the view's bytes.size() bytes and writes an MD5 digest, MD5_DIGEST_LENGTH bytes as digest holds, and its length")]] const auto digested = EVP_Q_digest(nullptr, "MD5", nullptr, bytes.data(), bytes.size(), digest.dataMut(), &length);
+    if (digested != 1 || length != digest.size()) {
       return ds::none;
     }
 

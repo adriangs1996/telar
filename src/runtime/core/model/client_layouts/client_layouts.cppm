@@ -326,7 +326,9 @@ export {
             return write_responses(process->descriptor(), std::span<const iovec>{vectors}.first(batch.count));
           }
 
-          return ::write(process->descriptor(), bytes.data(), bytes.size());
+          [[tbc::unsafe("bytes is the input queue's readable span, and write reads at most bytes.size() bytes of it")]] {
+            return ::write(process->descriptor(), bytes.data(), bytes.size());
+          }
         }();
         if (count > 0) {
           if (response) {

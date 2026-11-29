@@ -168,7 +168,7 @@ namespace telar::gui::features::components {
 
     const auto sorted = order.viewMut().first(count);
 
-    std::ranges::sort(sorted, [&](auto left, auto right) {
+    std::ranges::sort(sorted, [&](std::uint8_t left, std::uint8_t right) {
       return ranks[left] == ranks[right] ? left < right : ranks[left] > ranks[right];
     });
 

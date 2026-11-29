@@ -185,7 +185,9 @@ namespace telar::runtime {
     // stops the runtime as the throw out of this noexcept function did.
     const auto* filters = std::get_if<HistoryFilters>(&history_);
     if (filters == nullptr) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
 
     return event.kind != HistoryEventKind::command_finished || filters->recordsPane(event.command.command, event.command.directory);

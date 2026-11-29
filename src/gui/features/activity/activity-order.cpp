@@ -123,7 +123,7 @@ namespace telar::gui::features::activity {
 
         entry = {.source = source_index, .agent = index, .project = projectOf(source.workspaces, agent)};
         if (row != nullptr) {
-          const auto row_index = static_cast<std::size_t>(row - worktrees.data());
+          [[tbc::unsafe("taskRow returns null or a row of the Vec worktrees refers to, so the difference is that row's index")]] const auto row_index = static_cast<std::size_t>(row - worktrees.data());
 
           entry.worktree = row_index;
           represented.atMut(row_index) = true;

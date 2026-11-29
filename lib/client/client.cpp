@@ -186,11 +186,17 @@ namespace telar {
     *std::ranges::copy(path, std::span{client.address_.sun_path}.begin()).out = '\0';
 
 #ifdef __linux__
-    client.fd_ = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    [[tbc::unsafe("socket takes only values, and client owns the descriptor it returns")]] {
+      client.fd_ = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    }
 #else
     // Darwin has no SOCK_CLOEXEC: a fork between these two calls can still inherit it.
-    client.fd_ = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (client.fd_ >= 0 && fcntl(client.fd_, F_SETFD, FD_CLOEXEC) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    [[tbc::unsafe("socket takes only values, and client owns the descriptor it returns")]] {
+      client.fd_ = socket(AF_UNIX, SOCK_STREAM, 0);
+    }
+
+    [[tbc::unsafe("fcntl sets FD_CLOEXEC, an int, on the descriptor client owns")]] const bool close_on_exec = client.fd_ < 0 || fcntl(client.fd_, F_SETFD, FD_CLOEXEC) >= 0; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    if (!close_on_exec) {
       client.deinit();
       throw SocketError{"Error configuring socket"};
     }
@@ -200,28 +206,32 @@ namespace telar {
       throw SocketError{"Error opening socket"};
     }
 
-    if (setsockopt(client.fd_, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof(io_timeout)) < 0) {
+    [[tbc::unsafe("setsockopt reads sizeof(io_timeout) bytes of io_timeout, a timeval")]] const auto send_timeout = setsockopt(client.fd_, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof(io_timeout));
+    if (send_timeout < 0) {
       client.deinit();
       throw SocketError{"Error configuring runtime I/O timeout"};
     }
 
 #ifdef __APPLE__
     const int enabled = 1;
-    if (setsockopt(client.fd_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) < 0) {
+    [[tbc::unsafe("setsockopt reads sizeof(enabled) bytes of enabled, an int")]] const auto no_sigpipe = setsockopt(client.fd_, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
+    if (no_sigpipe < 0) {
       client.deinit();
       throw SocketError{"Error configuring socket"};
     }
 #endif
 
-    auto* address_ptr = reinterpret_cast<sockaddr*>(&client.address_); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    [[tbc::unsafe("the socket API takes a sockaddr_un as a sockaddr, and connect reads sizeof(client.address_) bytes of it")]] {
+      auto* address_ptr = reinterpret_cast<sockaddr*>(&client.address_); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
 
-    while (connect(client.fd_, address_ptr, sizeof(client.address_)) < 0) {
-      if (sys::lastError() == EINTR) {
-        continue;
+      while (connect(client.fd_, address_ptr, sizeof(client.address_)) < 0) {
+        if (sys::lastError() == EINTR) {
+          continue;
+        }
+
+        client.deinit();
+        throw SocketError{"Error connecting"};
       }
-
-      client.deinit();
-      throw SocketError{"Error connecting"};
     }
 
     return client;
@@ -234,7 +244,8 @@ namespace telar {
         .tv_usec = 0,
     };
 
-    if (setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+    [[tbc::unsafe("setsockopt reads sizeof(timeout) bytes of timeout, a timeval")]] const auto receive_timeout = setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    if (receive_timeout < 0) {
       throw SocketError{"Error enabling runtime receive timeout for handshake"};
     }
 
@@ -252,7 +263,9 @@ namespace telar {
         }
 
         timeout.tv_sec = 0;
-        if (setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+
+        [[tbc::unsafe("setsockopt reads sizeof(timeout) bytes of timeout, a timeval")]] const auto cleared = setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        if (cleared < 0) {
           throw SocketError{"Error disabling runtime receive timeout"};
         }
 
@@ -273,7 +286,10 @@ namespace telar {
 
   void Client::deinit() {
     if (fd_ >= 0) {
-      close(fd_);
+      [[tbc::unsafe("fd_ is the descriptor this client owns, closed once and cleared after")]] {
+        close(fd_);
+      }
+
       fd_ = -1;
     }
   }
@@ -299,17 +315,19 @@ namespace telar {
 
   void Client::interrupt() const noexcept {
     if (fd_ >= 0) {
-      ::shutdown(fd_, SHUT_RDWR);
+      [[tbc::unsafe("shutdown takes only values, on the descriptor this client owns")]] {
+        ::shutdown(fd_, SHUT_RDWR);
+      }
     }
   }
 
   void Client::writeAll(std::span<const std::uint8_t> bytes) const {
     while (!bytes.empty()) {
 #ifdef __linux__
-      const auto count = ::send(fd_, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+      [[tbc::unsafe("send reads at most bytes.size() bytes of bytes")]] const auto count = ::send(fd_, bytes.data(), bytes.size(), MSG_NOSIGNAL);
 #else
       // SO_NOSIGPIPE already keeps a closed peer from raising SIGPIPE.
-      const auto count = ::send(fd_, bytes.data(), bytes.size(), 0);
+      [[tbc::unsafe("send reads at most bytes.size() bytes of bytes")]] const auto count = ::send(fd_, bytes.data(), bytes.size(), 0);
 #endif
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
@@ -329,7 +347,7 @@ namespace telar {
 
   void Client::readAll(std::span<std::uint8_t> bytes) const {
     while (!bytes.empty()) {
-      const auto count = recv(fd_, bytes.data(), bytes.size(), 0);
+      [[tbc::unsafe("recv writes at most bytes.size() bytes into bytes")]] const auto count = recv(fd_, bytes.data(), bytes.size(), 0);
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

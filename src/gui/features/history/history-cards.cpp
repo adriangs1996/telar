@@ -128,7 +128,9 @@ namespace telar::gui::features::history {
       }
 
       if (total < result.line_limit) {
-        result.lines.atMut(total) = {.offset = static_cast<std::uint32_t>(line->data() - command.data()), .length = static_cast<std::uint32_t>(line->size())};
+        [[tbc::unsafe("WrappedLines yields views into command, so a line starts within it")]] {
+          result.lines.atMut(total) = {.offset = static_cast<std::uint32_t>(line->data() - command.data()), .length = static_cast<std::uint32_t>(line->size())};
+        }
       }
 
       ++total;

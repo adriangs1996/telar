@@ -108,7 +108,7 @@ export {
 // SQLITE_TRANSIENT casts -1 to a destructor pointer, which no constant expression can do.
 namespace telar::native::sqlite::captured {
 
-  inline const auto SQLITE_TRANSIENT_ = SQLITE_TRANSIENT; // NOLINT(readability-identifier-naming): the capture of SQLite's macro, named after it
+  [[tbc::unsafe("SQLite documents -1 as a destructor sentinel it compares against and never calls")]] inline const auto SQLITE_TRANSIENT_ = SQLITE_TRANSIENT; // NOLINT(readability-identifier-naming): the capture of SQLite's macro, named after it
 
 }
 

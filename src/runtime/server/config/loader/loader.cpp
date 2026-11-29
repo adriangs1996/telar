@@ -31,7 +31,8 @@ namespace telar::runtime::config {
     }
 
     ds::Array<char, PATH_MAX> canonical{};
-    if (::realpath(path.data(), canonical.dataMut()) == nullptr) {
+    [[tbc::unsafe("path is a String, whose bytes end in a NUL, and realpath writes at most PATH_MAX bytes, canonical's size")]] const auto* const found = ::realpath(path.data(), canonical.dataMut());
+    if (found == nullptr) {
       if (sys::lastError() == ENOENT && options.config.empty() && options.profile.empty()) {
         return;
       }

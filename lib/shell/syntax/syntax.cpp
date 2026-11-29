@@ -730,7 +730,9 @@ namespace telar::shell {
           stalled = p_ == before ? stalled + 1 : 0;
           if (stalled > 2) {
 #if TELAR_DEBUG
-            std::abort();
+            [[tbc::unsafe("abort takes nothing and ends the process, as a panic does")]] {
+              std::abort();
+            }
 #else
             fail();
 #endif

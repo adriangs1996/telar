@@ -179,7 +179,9 @@ namespace telar::runtime {
     }
 
     struct stat status{};
-    if (::lstat(path_.data(), &status) != 0 || kindOf(status.st_mode) != FileKind::file) {
+    [[tbc::unsafe("path_ holds a NUL-terminated text, and lstat writes one stat into status")]] const auto listed = ::lstat(path_.data(), &status);
+
+    if (listed != 0 || kindOf(status.st_mode) != FileKind::file) {
       return false;
     }
 

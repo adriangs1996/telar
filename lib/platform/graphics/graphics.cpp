@@ -24,13 +24,14 @@ namespace telar::runtime {
     randomBytes(nonce.dataMut(), nonce.size());
     std::ranges::copy(prefix, name.begin());
     encodeLowerHex(nonce.view(), name.subspan(prefix.size()));
-    const FileDescriptor descriptor{::shm_open(storage.name_.data(), combineFlags(O_CREAT, O_EXCL, O_RDWR), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): shm_open's C signature is variadic
+    [[tbc::unsafe("name_ holds the 28 bytes of the name, terminated in its 32 zeroed bytes, and the mode is the variadic argument O_CREAT makes shm_open read")]] const FileDescriptor descriptor{::shm_open(storage.name_.data(), combineFlags(O_CREAT, O_EXCL, O_RDWR), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): shm_open's C signature is variadic
     if (!descriptor) {
       storage.name_.atMut(0) = '\0';
       return ds::none;
     }
 
-    if (::ftruncate(descriptor.get(), static_cast<off_t>(length)) != 0) {
+    [[tbc::unsafe("descriptor is the object shm_open just opened, and length is checked to fit off_t above")]] const auto truncated = ::ftruncate(descriptor.get(), static_cast<off_t>(length));
+    if (truncated != 0) {
       return ds::none;
     }
 
@@ -44,7 +45,9 @@ namespace telar::runtime {
 
   SharedImageStorage::~SharedImageStorage() {
     if (name_[0] != '\0') {
-      ::shm_unlink(name_.data());
+      [[tbc::unsafe("a name not taken is the one create wrote and opened, terminated in name_'s zeroed bytes")]] {
+        ::shm_unlink(name_.data());
+      }
     }
   }
 

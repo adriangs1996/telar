@@ -50,15 +50,16 @@ namespace telar::gui::application {
     }
 
     const auto key = blockKey(*pane, index);
-    const auto* const found = std::ranges::find(pane->folded, key);
-    if (fold == (found != pane->folded.end())) {
+    const auto folded = pane->folded.view();
+    const auto found = std::ranges::find(folded, key);
+    if (fold == (found != folded.end())) {
       return;
     }
 
     if (fold) {
       pane->folded.push(key);
     } else {
-      static_cast<void>(pane->folded.remove(static_cast<std::size_t>(found - pane->folded.begin())));
+      static_cast<void>(pane->folded.remove(static_cast<std::size_t>(found - folded.begin())));
     }
 
     refreshFolds(*pane);

@@ -60,7 +60,10 @@ namespace telar::remote {
 
       *end++ = ':';
       std::ranges::copy(rest, end);
-      static_cast<void>(::setenv("PATH", path.data(), 1)); // NOLINT(concurrency-mt-unsafe): set once, before the gateway starts a thread
+      // NOLINTNEXTLINE(concurrency-mt-unsafe): set once, before the gateway starts a thread
+      [[tbc::unsafe("path is zeroed and its text is checked to leave a byte, so it is a C string, and the Server's constructor sets it before the gateway starts a thread")]] {
+        static_cast<void>(::setenv("PATH", path.data(), 1));
+      }
     }
 
     // Says no, and waits for the client to read it before the connection goes.
@@ -85,9 +88,11 @@ namespace telar::remote {
 
         // The environment block ends at its null entry.
 #pragma clang unsafe_buffer_usage begin
-        for (char* const* entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
-          named = named || std::string_view{*entry}.starts_with("TERM=");
-          entries_.push(*entry);
+        [[tbc::unsafe("environ is an array of C strings that ends at a null entry, where the walk stops")]] {
+          for (char* const* entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+            named = named || std::string_view{*entry}.starts_with("TERM=");
+            entries_.push(*entry);
+          }
         }
 #pragma clang unsafe_buffer_usage end
 
@@ -116,7 +121,8 @@ namespace telar::remote {
         listener_(listenTcp(options.host, options.port)),
         explicit_runtime_socket_(!options.runtime_socket.empty()) {
     runtime_socket_.assign(runtime::cli::SocketLocation::resolve(options.runtime_socket, runtime::process_environment, ::geteuid()).path());
-    if (::pipe(wake_.dataMut()) != 0) {
+    [[tbc::unsafe("pipe writes two descriptors into wake_, an array of two")]] const int piped = ::pipe(wake_.dataMut());
+    if (piped != 0) {
       throw SystemError{"Create the gateway's wake pipe"};
     }
 
@@ -148,7 +154,9 @@ namespace telar::remote {
     }
 
     for (const auto end : wake_) {
-      ::close(end);
+      [[tbc::unsafe("the wake pipe's descriptors are this server's, closed only here")]] {
+        ::close(end);
+      }
     }
   }
 
@@ -168,7 +176,8 @@ namespace telar::remote {
           pollfd{.fd = sharing_.get(), .events = POLLIN, .revents = 0},
       };
 
-      if (::poll(entries.dataMut(), entries.size(), -1) < 0 && sys::lastError() != EINTR) {
+      [[tbc::unsafe("poll reads and writes the entries.size() pollfds of entries")]] const auto polled = ::poll(entries.dataMut(), entries.size(), -1);
+      if (polled < 0 && sys::lastError() != EINTR) {
         return;
       }
 
@@ -217,7 +226,9 @@ namespace telar::remote {
     const char byte = 0;
 
     stopping_.store(true);
-    static_cast<void>(::write(wake_[1], &byte, 1));
+    [[tbc::unsafe("write reads the one byte of byte")]] {
+      static_cast<void>(::write(wake_[1], &byte, 1));
+    }
   }
 
   void Server::answer(FileDescriptor socket) noexcept {
@@ -416,7 +427,10 @@ namespace telar::remote {
       const StateLock lock{state_.directory()};
       auto clients = AuthorizedClients::load(state_.directory());
 
-      clients.admit(channel.peer(), {reinterpret_cast<const char*>(name.data()), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the name's bytes are read as text
+      [[tbc::unsafe("char may alias the name's bytes, and length is checked within name's size above")]] {
+        clients.admit(channel.peer(), {reinterpret_cast<const char*>(name.data()), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the name's bytes are read as text
+      }
+
       clients.save(state_.directory());
     }
 

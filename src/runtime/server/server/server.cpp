@@ -220,8 +220,9 @@ namespace telar::runtime::cli {
       // Only its owner may reach the runtime's socket.
       constexpr mode_t shared_access = 0077;
       struct stat metadata{};
+      [[tbc::unsafe("endpoint is a String, whose bytes end in a NUL, and lstat writes one stat into metadata")]] const int found = ::lstat(endpoint.data(), &metadata);
 
-      if (::lstat(endpoint.data(), &metadata) != 0 || !S_ISSOCK(metadata.st_mode) || (metadata.st_mode & shared_access) != 0 || (::geteuid() != 0 && metadata.st_uid != ::geteuid())) {
+      if (found != 0 || !S_ISSOCK(metadata.st_mode) || (metadata.st_mode & shared_access) != 0 || (::geteuid() != 0 && metadata.st_uid != ::geteuid())) {
         throw SystemError{"Enable runtime.proxy.transparent_redirect on an owned runtime first", EACCES};
       }
 
@@ -462,7 +463,10 @@ namespace telar::runtime::cli {
 
   void runServer(ConcurrentMemory& memory, const ServerOptions& options) {
     if (options.action == ServerAction::help) {
-      std::puts("Usage: telar-runtime server [--socket PATH] [--no-config] [--fresh]\n       telar-runtime --socket PATH [--history PATH] [--session PATH | --no-session] [--no-resume]\n\n`telar server stop|endpoint` talks to a running runtime.");
+      [[tbc::unsafe("puts reads a string literal up to its NUL")]] {
+        std::puts("Usage: telar-runtime server [--socket PATH] [--no-config] [--fresh]\n       telar-runtime --socket PATH [--history PATH] [--session PATH | --no-session] [--no-resume]\n\n`telar server stop|endpoint` talks to a running runtime.");
+      }
+
       return;
     }
 
@@ -504,7 +508,10 @@ namespace telar::runtime::cli {
 
   void runTraffic(Memory& memory, std::span<char* const> arguments) {
     if (arguments.size() == 1 && std::string_view{arguments[0]} == "--help") {
-      std::puts("Usage: telar-runtime traffic capture --socket RUNTIME_SOCKET\n       telar-runtime traffic import --socket RUNTIME_SOCKET --file CAPTURE.pcap\n       telar-runtime traffic redirect --socket RUNTIME_SOCKET --target IP:PORT [--target [IPv6]:PORT] [--direction outbound|inbound|both] [--process PID] [--dry-run]\n       telar-runtime traffic redirect-cleanup --socket RUNTIME_SOCKET\n\nCapture/import require runtime.proxy.network_capture. Capture needs root; import is unprivileged.\nRedirect requires runtime.proxy.enabled and transparent_redirect. It selects local TCP connections\nfrom the runtime's user to numeric destinations, using a private PF anchor. Repeat --process to\nselect explicit account-owned PIDs; descendants are not implicit. --dry-run validates rules\nwithout applying them. Only capture/redirect/redirect-cleanup need root. TLS inspection is opt-in.");
+      [[tbc::unsafe("puts reads a string literal up to its NUL")]] {
+        std::puts("Usage: telar-runtime traffic capture --socket RUNTIME_SOCKET\n       telar-runtime traffic import --socket RUNTIME_SOCKET --file CAPTURE.pcap\n       telar-runtime traffic redirect --socket RUNTIME_SOCKET --target IP:PORT [--target [IPv6]:PORT] [--direction outbound|inbound|both] [--process PID] [--dry-run]\n       telar-runtime traffic redirect-cleanup --socket RUNTIME_SOCKET\n\nCapture/import require runtime.proxy.network_capture. Capture needs root; import is unprivileged.\nRedirect requires runtime.proxy.enabled and transparent_redirect. It selects local TCP connections\nfrom the runtime's user to numeric destinations, using a private PF anchor. Repeat --process to\nselect explicit account-owned PIDs; descendants are not implicit. --dry-run validates rules\nwithout applying them. Only capture/redirect/redirect-cleanup need root. TLS inspection is opt-in.");
+      }
+
       return;
     }
 

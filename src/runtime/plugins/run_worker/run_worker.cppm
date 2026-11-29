@@ -262,7 +262,7 @@ export {
         bool encoding_failed = false;
       };
 
-      static tbc::mut_static<Host> context(lua_State* state) noexcept;
+      [[tbc::unchecked("state's call was handed a Host")]] static tbc::mut_static<Host> context(lua_State* state) noexcept;
 
       static std::string_view errorMessage(lua_State* state);
 

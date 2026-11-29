@@ -757,8 +757,7 @@ namespace telar::gui::application::explorer {
       }
       case TransferAsk::link: {
         // What the link says is the chunk that was read of it, as text.
-        const auto said = transfer.chunk.view();
-        const std::string_view text{reinterpret_cast<const char*>(said.data()), said.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads them as text
+        const auto text = textView(transfer.chunk.view());
         const ds::Array<FileOperation, 1> linked{{{.kind = FileOperationKind::link, .source = text, .target = path.view()}}};
 
         return session.link.ask(ChangeFiles{.operations = linked.view(), .joins = joined});

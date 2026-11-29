@@ -25,7 +25,7 @@ namespace telar::runtime {
       std::size_t offset = 0;
 
       while (offset < bytes.size()) {
-        const auto count = ::read(descriptor, bytes.subspan(offset).data(), bytes.size() - offset);
+        [[tbc::unsafe("read writes at most bytes.size() - offset bytes, what the span holds past offset")]] const auto count = ::read(descriptor, bytes.subspan(offset).data(), bytes.size() - offset);
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -40,7 +40,7 @@ namespace telar::runtime {
       char extra = 0;
 
       for (;;) {
-        const auto count = ::read(descriptor, &extra, 1);
+        [[tbc::unsafe("read writes at most one byte, to extra, a local char")]] const auto count = ::read(descriptor, &extra, 1);
         if (count >= 0 || sys::lastError() != EINTR) {
           return count == 0;
         }
@@ -62,6 +62,13 @@ namespace telar::runtime {
       const auto digits = encodeLowerHex(nonce.view(), output.subspan(prefix.size()));
 
       std::ranges::copy(suffix, output.subspan(prefix.size() + digits.size()).begin());
+    }
+
+    // A descriptor of `directory` itself, which a DirectoryStream reads.
+    FileDescriptor openCurrentDirectory(int directory) noexcept {
+      [[tbc::unsafe("the path is a literal, and openat reads no third argument without O_CREAT")]] FileDescriptor current{::openat(directory, ".", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+
+      return current;
     }
 
     // Copies `text` into `buffer` and ends it with a NUL; the caller checked that both fit.
@@ -89,16 +96,19 @@ namespace telar::runtime {
       const auto separator = name[index];
 
       name.atMut(index) = '\0';
-      if (::mkdir(name.data(), private_directory_mode) != 0 && sys::lastError() != EEXIST) {
+      [[tbc::unsafe("name holds a NUL at index, written above")]] const auto created = ::mkdir(name.data(), private_directory_mode);
+      if (created != 0 && sys::lastError() != EEXIST) {
         throw SystemError{"Create private directory"};
       }
 
       name.atMut(index) = separator;
     }
 
-    const FileDescriptor directory{::open(name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    // The array is zeroed past the path, shorter than PATH_MAX, so a NUL ends it.
+    [[tbc::unsafe("name holds the path and a NUL after it, and open reads no third argument without O_CREAT")]] const FileDescriptor directory{::open(name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat state{};
-    if (!directory || ::fstat(directory.get(), &state) != 0) {
+    [[tbc::unsafe("fstat fills state, a local struct stat, from directory, which is checked open first")]] const bool opened = directory && ::fstat(directory.get(), &state) == 0;
+    if (!opened) {
       throw SystemError{"Open private directory"};
     }
 
@@ -106,7 +116,8 @@ namespace telar::runtime {
       throw SystemError{"Private directory belongs to another user", EACCES};
     }
 
-    if (::fchmod(directory.get(), private_directory_mode) != 0) {
+    [[tbc::unsafe("directory is the descriptor this function owns, checked open above")]] const auto restricted = ::fchmod(directory.get(), private_directory_mode);
+    if (restricted != 0) {
       throw SystemError{"Restrict private directory permissions"};
     }
   }
@@ -120,9 +131,11 @@ namespace telar::runtime {
     ds::Array<char, PATH_MAX> directory{};
 
     std::copy_n(file_path.data(), std::max<std::size_t>(separator, 1), directory.dataMut());
-    FileDescriptor parent{::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    // The array is zeroed past the separator, shorter than PATH_MAX, so a NUL ends the copy.
+    [[tbc::unsafe("directory holds the parent's path and a NUL after it, and open reads no third argument without O_CREAT")]] FileDescriptor parent{::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat state{};
-    if (!parent || ::fstat(parent.get(), &state) != 0) {
+    [[tbc::unsafe("fstat fills state, a local struct stat, from parent, which is checked open first")]] const bool opened = parent && ::fstat(parent.get(), &state) == 0;
+    if (!opened) {
       throw SystemError{"open runtime file directory"};
     }
 
@@ -135,14 +148,18 @@ namespace telar::runtime {
   }
 
   DirectoryStream::DirectoryStream(int directory)
-      : DirectoryStream(FileDescriptor{::openat(directory, ".", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}) {} // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      : DirectoryStream(openCurrentDirectory(directory)) {}
 
-  DirectoryStream::DirectoryStream(FileDescriptor iterator) {
+  DirectoryStream::DirectoryStream(FileDescriptor iterator)
+      : stream_(nullptr) {
     if (!iterator) {
       throw SystemError{"Open directory iterator"};
     }
 
-    stream_ = ::fdopendir(iterator.get());
+    [[tbc::unsafe("iterator is an open descriptor, checked above, which the stream takes when fdopendir succeeds")]] {
+      stream_ = ::fdopendir(iterator.get());
+    }
+
     if (stream_ == nullptr) {
       throw SystemError{"Create directory iterator"};
     }
@@ -151,17 +168,21 @@ namespace telar::runtime {
   }
 
   DirectoryStream::~DirectoryStream() {
-    ::closedir(stream_);
+    [[tbc::unsafe("stream_ is the open stream the constructor checked non-null, and only this object closes it")]] {
+      ::closedir(stream_);
+    }
   }
 
   int DirectoryStream::descriptor() const noexcept {
-    return ::dirfd(stream_);
+    [[tbc::unsafe("stream_ is the open stream the constructor checked non-null, closed only by the destructor")]] {
+      return ::dirfd(stream_);
+    }
   }
 
   const dirent* DirectoryStream::next() {
     for (;;) {
       sys::setLastError(0);
-      const auto* entry = ::readdir(stream_); // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the object's own
+      [[tbc::unsafe("stream_ is the open stream the constructor checked non-null, closed only by the destructor")]] const auto* entry = ::readdir(stream_); // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the object's own
       if (entry == nullptr) {
         if (sys::lastError() != 0) {
           throw SystemError{"Read directory entry"};
@@ -184,16 +205,17 @@ namespace telar::runtime {
     }
 
     copyTerminated(path, terminated);
-    const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("copyTerminated ended terminated with a NUL, and open reads no third argument without O_CREAT")]] const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat status{};
-    if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode)) {
+    [[tbc::unsafe("fstat fills status, a local struct stat, from file, which is checked open first")]] const bool opened = file && ::fstat(file.get(), &status) == 0;
+    if (!opened || !S_ISREG(status.st_mode)) {
       return ds::none;
     }
 
     std::size_t length = 0;
 
     while (length < buffer.size()) {
-      const auto count = ::read(file.get(), buffer.subspan(length).data(), buffer.size() - length);
+      [[tbc::unsafe("read writes at most buffer.size() - length bytes, what the buffer holds past length")]] const auto count = ::read(file.get(), buffer.subspan(length).data(), buffer.size() - length);
       if (count > 0) {
         length += static_cast<std::size_t>(count);
       } else if (count == 0) {
@@ -224,7 +246,7 @@ namespace telar::runtime {
       copyTerminated(component, name);
 
       const auto selected_flags = separator == std::string_view::npos ? mode.flags : combineFlags(O_RDONLY, O_DIRECTORY);
-      FileDescriptor selected{::openat(parent ? parent.get() : root, name.data(), combineFlags(selected_flags, O_NOFOLLOW, O_NONBLOCK, O_NOCTTY, O_CLOEXEC), mode.permissions)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      [[tbc::unsafe("copyTerminated ended name with a NUL, and openat's third argument is the mode_t O_CREAT reads")]] FileDescriptor selected{::openat(parent ? parent.get() : root, name.data(), combineFlags(selected_flags, O_NOFOLLOW, O_NONBLOCK, O_NOCTTY, O_CLOEXEC), mode.permissions)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
       if (!selected) {
         throw SystemError{"Open package-relative file"};
       }
@@ -246,7 +268,7 @@ namespace telar::runtime {
     ds::Array<char, PATH_MAX> terminated{};
 
     copyTerminated(name, terminated);
-    FileDescriptor file{::openat(directory, terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("copyTerminated ended terminated with a NUL, and openat reads no third argument without O_CREAT")]] FileDescriptor file{::openat(directory, terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!file) {
       if (sys::lastError() == ENOENT) {
         return PrivateFile{.file = FileDescriptor{}};
@@ -257,7 +279,8 @@ namespace telar::runtime {
 
     constexpr mode_t shared_permissions = 0077;
     struct stat state{};
-    if (::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || (state.st_mode & shared_permissions) != 0) {
+    [[tbc::unsafe("fstat fills state, a local struct stat, from file, checked open above")]] const auto examined = ::fstat(file.get(), &state);
+    if (examined != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || (state.st_mode & shared_permissions) != 0) {
       throw SystemError{"Validate private file", EACCES};
     }
 
@@ -306,7 +329,8 @@ namespace telar::runtime {
 
   std::size_t boundedFileSize(int descriptor, std::size_t maximum_bytes) {
     struct stat metadata{};
-    if (::fstat(descriptor, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_size < 0 || std::cmp_greater(metadata.st_size, maximum_bytes)) {
+    [[tbc::unsafe("fstat fills metadata, a local struct stat")]] const auto examined = ::fstat(descriptor, &metadata);
+    if (examined != 0 || !S_ISREG(metadata.st_mode) || metadata.st_size < 0 || std::cmp_greater(metadata.st_size, maximum_bytes)) {
       throw FileReadError{FileReadFailure::invalid_size};
     }
 
@@ -320,7 +344,7 @@ namespace telar::runtime {
   }
 
   FileDescriptor openSourceFile(const char* path) {
-    FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOFOLLOW, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path is the C string this function takes, and open reads no third argument without O_CREAT")]] FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOFOLLOW, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!file) {
       throw SystemError{"Open source file"};
     }
@@ -360,12 +384,16 @@ namespace telar::runtime {
 #ifdef __APPLE__
     const auto flags = mode == RenameMode::create_only ? static_cast<unsigned>(RENAME_EXCL) : 0U;
 
-    return ::renameatx_np(source_directory, source, destination_directory, destination, flags);
+    [[tbc::unsafe("source and destination are the C strings this function takes")]] {
+      return ::renameatx_np(source_directory, source, destination_directory, destination, flags);
+    }
 #else
     // glibc's renameat2 and musl, which declares none, both reach this kernel call. No libc
     // header reaches this unit, so __GLIBC__ cannot tell them apart here.
     const unsigned flags = mode == RenameMode::create_only ? RENAME_NOREPLACE : 0;
-    return static_cast<int>(::syscall(SYS_renameat2, source_directory, source, destination_directory, destination, flags));
+    [[tbc::unsafe("source and destination are the C strings this function takes, and renameat2 takes the five arguments passed")]] {
+      return static_cast<int>(::syscall(SYS_renameat2, source_directory, source, destination_directory, destination, flags));
+    }
 #endif
   }
 
@@ -402,7 +430,8 @@ namespace telar::runtime {
   }
 
   std::string_view workingDirectory(std::span<char, PATH_MAX> buffer) {
-    if (::getcwd(buffer.data(), buffer.size()) == nullptr) {
+    [[tbc::unsafe("getcwd writes at most buffer.size() bytes, a NUL among them, to the buffer")]] const auto* const resolved = ::getcwd(buffer.data(), buffer.size());
+    if (resolved == nullptr) {
       throw SystemError{"Resolve working directory"};
     }
 
@@ -448,16 +477,19 @@ namespace telar::runtime {
     }
 
     copyTerminated(pattern, path_);
-    if (::mkdtemp(path_.dataMut()) == nullptr) {
+    [[tbc::unsafe("copyTerminated ended path_ with a NUL, and mkdtemp rewrites only the XXXXXX checked before it")]] const auto* const created = ::mkdtemp(path_.dataMut());
+    if (created == nullptr) {
       throw SystemError{"Create temporary directory"};
     }
 
-    directory_.reset(::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-    if (!directory_ || ::fstat(directory_.get(), &identity_) != 0 || ::fchmod(directory_.get(), private_directory_mode) != 0) {
-      const auto error = sys::lastError();
+    [[tbc::unsafe("path_ ends with a NUL; fstat fills identity_, this object's struct stat, and fstat and fchmod act on directory_, checked open first")]] {
+      directory_.reset(::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      if (!directory_ || ::fstat(directory_.get(), &identity_) != 0 || ::fchmod(directory_.get(), private_directory_mode) != 0) {
+        const auto error = sys::lastError();
 
-      ::rmdir(path_.data());
-      throw SystemError{"Open temporary directory", error};
+        ::rmdir(path_.data());
+        throw SystemError{"Open temporary directory", error};
+      }
     }
 
     length_ = pattern.size();
@@ -466,8 +498,11 @@ namespace telar::runtime {
   TemporaryDirectory::~TemporaryDirectory() {
     removeContents(directory_.get());
     struct stat current{};
-    if (::lstat(path_.data(), &current) == 0 && current.st_dev == identity_.st_dev && current.st_ino == identity_.st_ino) {
-      ::rmdir(path_.data());
+
+    [[tbc::unsafe("path_ ends with the NUL the constructor wrote, and lstat fills current, a local struct stat")]] {
+      if (::lstat(path_.data(), &current) == 0 && current.st_dev == identity_.st_dev && current.st_ino == identity_.st_ino) {
+        ::rmdir(path_.data());
+      }
     }
   }
 
@@ -485,12 +520,13 @@ namespace telar::runtime {
 
       while (const auto* entry = iterator.next()) {
         const char* const name = std::data(entry->d_name);
-        const FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        [[tbc::unsafe("readdir ends d_name with a NUL, and openat reads no third argument without O_CREAT")]] const FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
         if (child) {
           removeContents(child.get());
-          ::unlinkat(directory, name, AT_REMOVEDIR);
-        } else {
-          ::unlinkat(directory, name, 0);
+        }
+
+        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the next read of the stream")]] {
+          ::unlinkat(directory, name, child ? AT_REMOVEDIR : 0);
         }
       }
     } catch (...) { // NOLINT(bugprone-empty-catch): removal is best effort, and the destructor that calls it cannot fail
@@ -499,7 +535,7 @@ namespace telar::runtime {
 
   int writeDescriptor(int descriptor, std::span<const std::uint8_t> bytes) noexcept {
     while (!bytes.empty()) {
-      const auto count = ::write(descriptor, bytes.data(), bytes.size());
+      [[tbc::unsafe("write reads bytes.size() bytes, the span's own")]] const auto count = ::write(descriptor, bytes.data(), bytes.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -528,7 +564,7 @@ namespace telar::runtime {
       ds::Array<char, temporary_name_bytes> temporary{};
 
       randomTemporaryName(temporary);
-      FileDescriptor file{::openat(directory, temporary.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      [[tbc::unsafe("randomTemporaryName leaves temporary's last bytes zeroed, so a NUL ends it, and openat's third argument is the mode_t O_CREAT reads")]] FileDescriptor file{::openat(directory, temporary.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
       if (!file) {
         if (sys::lastError() == EEXIST) {
           continue;
@@ -538,11 +574,15 @@ namespace telar::runtime {
       }
 
       const int written = writeDescriptor(file.get(), bytes);
-      if (written != 0 || ::fsync(file.get()) != 0) {
+      [[tbc::unsafe("file is the descriptor this loop owns, checked open above")]] const bool synced = written == 0 && ::fsync(file.get()) == 0;
+      if (!synced) {
         const int failure = written != 0 ? written : sys::lastError();
 
         file.reset();
-        ::unlinkat(directory, temporary.data(), 0);
+        [[tbc::unsafe("a NUL ends temporary, the name openat created")]] {
+          ::unlinkat(directory, temporary.data(), 0);
+        }
+
         return failure;
       }
 
@@ -551,7 +591,10 @@ namespace telar::runtime {
       if (renameAt(directory, temporary.data(), directory, destination.data(), mode) != 0) {
         const int failure = sys::lastError();
 
-        ::unlinkat(directory, temporary.data(), 0);
+        [[tbc::unsafe("a NUL ends temporary, the name openat created")]] {
+          ::unlinkat(directory, temporary.data(), 0);
+        }
+
         return failure;
       }
 
@@ -568,7 +611,10 @@ namespace telar::runtime {
     FileDescriptor file;
 
     for (unsigned attempt = 0; attempt < maximum_attempts && !file; ++attempt) {
-      file.reset(::openat(directory, name, combineFlags(O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC), private_file_mode)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      [[tbc::unsafe("name is the C string this function takes, and openat's third argument is the mode_t O_CREAT reads")]] {
+        file.reset(::openat(directory, name, combineFlags(O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC), private_file_mode)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      }
+
       if (!file && sys::lastError() != ENOENT && sys::lastError() != EINTR) {
         break;
       }

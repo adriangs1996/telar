@@ -75,7 +75,7 @@ namespace telar::runtime::cli::render_command {
 
     bool writeAll(int descriptor, std::string_view bytes) noexcept {
       while (!bytes.empty()) {
-        const auto written = ::write(descriptor, bytes.data(), bytes.size());
+        [[tbc::unsafe("write reads bytes.size() bytes, the view's own")]] const auto written = ::write(descriptor, bytes.data(), bytes.size());
         if (written < 0) {
           if (sys::lastError() == EINTR) {
             continue;
@@ -102,7 +102,7 @@ namespace telar::runtime::cli::render_command {
 
         source.resize(std::min(offset + chunk, limit));
         const auto free = source.viewMut().subspan(offset);
-        const auto got = ::read(descriptor, free.data(), free.size());
+        [[tbc::unsafe("read writes at most free.size() bytes, the span's own")]] const auto got = ::read(descriptor, free.data(), free.size());
         if (got < 0) {
           source.resize(offset);
           if (sys::lastError() == EINTR) {
@@ -124,7 +124,8 @@ namespace telar::runtime::cli::render_command {
     std::uint16_t terminalWidth(int descriptor) noexcept {
       constexpr std::uint16_t default_width = 80;
       winsize size{};
-      if (::ioctl(descriptor, TIOCGWINSZ, &size) == 0 && size.ws_col != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      [[tbc::unsafe("TIOCGWINSZ writes one winsize, the one passed")]] const bool known = ::ioctl(descriptor, TIOCGWINSZ, &size) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      if (known && size.ws_col != 0) {
         return size.ws_col;
       }
 
@@ -152,22 +153,29 @@ namespace telar::runtime::cli::render_command {
       ~Viewer() {
         if (entered_) {
           static_cast<void>(writeAll(descriptor_, "\x1b[?25h\x1b[?1049l"));
-          ::tcsetattr(descriptor_, TCSAFLUSH, &saved_);
+          [[tbc::unsafe("entered_ says saved_ holds the attributes tcgetattr read from descriptor_")]] {
+            ::tcsetattr(descriptor_, TCSAFLUSH, &saved_);
+          }
         }
 
-        ::close(descriptor_);
+        [[tbc::unsafe("descriptor_ is the terminal this viewer owns, closed only here")]] {
+          ::close(descriptor_);
+        }
       }
 
       bool enter() noexcept {
-        if (::tcgetattr(descriptor_, &saved_) != 0) {
+        [[tbc::unsafe("tcgetattr writes one termios, saved_")]] const bool saved = ::tcgetattr(descriptor_, &saved_) == 0;
+        if (!saved) {
           return false;
         }
 
         termios raw = saved_;
 
-        ::cfmakeraw(&raw);
-        if (::tcsetattr(descriptor_, TCSAFLUSH, &raw) != 0) {
-          return false;
+        [[tbc::unsafe("cfmakeraw and tcsetattr take one termios, raw")]] {
+          ::cfmakeraw(&raw);
+          if (::tcsetattr(descriptor_, TCSAFLUSH, &raw) != 0) {
+            return false;
+          }
         }
 
         entered_ = true;
@@ -182,7 +190,7 @@ namespace telar::runtime::cli::render_command {
         ds::Array<char, key_bytes> keys{};
 
         while (stop_signal.load(std::memory_order_relaxed) == 0) {
-          const auto got = ::read(descriptor_, keys.dataMut(), keys.size());
+          [[tbc::unsafe("read writes at most keys.size() bytes, the array's own")]] const auto got = ::read(descriptor_, keys.dataMut(), keys.size());
           if (got < 0 && (sys::lastError() == EINTR || sys::lastError() == EAGAIN)) {
             continue;
           }
@@ -233,7 +241,7 @@ namespace telar::runtime::cli::render_command {
     }
 
     bool insidePane() noexcept {
-      const char* pane = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      [[tbc::unsafe("the render command changes no environment variable, so the string getenv returns stays valid while it is read")]] const char* pane = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
 
       return pane != nullptr && *pane != '\0';
     }
@@ -242,7 +250,7 @@ namespace telar::runtime::cli::render_command {
     int showPager(Memory& memory, const render::Document<Memory>& document, std::string_view name) {
       constexpr unsigned char first_printable = 0x20;
       constexpr char delete_character = 0x7f;
-      const auto descriptor = ::open("/dev/tty", combineFlags(O_RDWR, O_CLOEXEC, O_NOCTTY)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("open reads a NUL-terminated literal")]] const auto descriptor = ::open("/dev/tty", combineFlags(O_RDWR, O_CLOEXEC, O_NOCTTY)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (descriptor < 0) {
         report(memory, "native rendering needs a controlling terminal; use --format ansi");
         return 1;
@@ -260,7 +268,10 @@ namespace telar::runtime::cli::render_command {
 
       output.append(" \xc2\xb7 q to quit\x1b[0m");
       if (!render::appendSequence(document, output)) {
-        ::close(descriptor);
+        [[tbc::unsafe("descriptor is the terminal opened above, not yet handed to a viewer")]] {
+          ::close(descriptor);
+        }
+
         reportDocumentLimit(memory);
         return 1;
       }
@@ -269,9 +280,11 @@ namespace telar::runtime::cli::render_command {
       struct sigaction action{};
 
       sys::signalHandler(action) = onStopSignal;
-      sigemptyset(&action.sa_mask);
-      for (const int signal : {SIGTERM, SIGHUP, SIGINT, SIGQUIT}) {
-        ::sigaction(signal, &action, nullptr);
+      [[tbc::unsafe("sigemptyset writes the mask of action, a sigaction of this frame, and sigaction copies it")]] {
+        sigemptyset(&action.sa_mask);
+        for (const int signal : {SIGTERM, SIGHUP, SIGINT, SIGQUIT}) {
+          ::sigaction(signal, &action, nullptr);
+        }
       }
 
       if (!viewer.enter() || !writeAll(descriptor, output)) {
@@ -287,7 +300,8 @@ namespace telar::runtime::cli::render_command {
 
   int run(Memory& memory, const RenderOptions& options) {
     const bool from_stdin = options.path.empty() || options.path == "-";
-    if (from_stdin && ::isatty(STDIN_FILENO) == 1) {
+    [[tbc::unsafe("isatty takes a descriptor number and reads no memory")]] const bool terminal_input = from_stdin && ::isatty(STDIN_FILENO) == 1;
+    if (terminal_input) {
       report(memory, "give a FILE or pipe the content to standard input");
       return 1;
     }
@@ -302,7 +316,7 @@ namespace telar::runtime::cli::render_command {
       }
 
       std::ranges::copy(options.path, path.dataMut());
-      const auto descriptor = from_stdin ? STDIN_FILENO : ::open(path.data(), combineFlags(O_RDONLY, O_CLOEXEC)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("path holds options.path, checked shorter than PATH_MAX when it is opened, and the zeroes after it end it")]] const auto descriptor = from_stdin ? STDIN_FILENO : ::open(path.data(), combineFlags(O_RDONLY, O_CLOEXEC)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (descriptor < 0) {
         reportError(memory, options.path, sys::lastError());
         return 1;
@@ -312,7 +326,9 @@ namespace telar::runtime::cli::render_command {
       const auto error = sys::lastError();
 
       if (!from_stdin) {
-        ::close(descriptor);
+        [[tbc::unsafe("descriptor is the file opened above, which only this block uses")]] {
+          ::close(descriptor);
+        }
       }
 
       if (!read) {
@@ -337,8 +353,9 @@ namespace telar::runtime::cli::render_command {
       return 1;
     }
 
-    const bool native = options.format == RenderOptions::Format::native ||
-                        (options.format == RenderOptions::Format::automatic && insidePane() && ::isatty(STDOUT_FILENO) == 1);
+    [[tbc::unsafe("isatty takes a descriptor number and reads no memory")]] const bool native =
+        options.format == RenderOptions::Format::native ||
+        (options.format == RenderOptions::Format::automatic && insidePane() && ::isatty(STDOUT_FILENO) == 1);
     if (native && options.pager) {
       return showPager(memory, document, from_stdin ? std::string_view{"stdin"} : options.path);
     }

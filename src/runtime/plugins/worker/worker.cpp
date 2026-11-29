@@ -113,7 +113,7 @@ namespace telar::runtime::plugins {
         return false;
       }
 
-      const auto count = ::poll(watches.dataMut(), watches.size(), timeout);
+      [[tbc::unsafe("poll reads and writes the watches.size() pollfds of watches")]] const auto count = ::poll(watches.dataMut(), watches.size(), timeout);
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -146,7 +146,7 @@ namespace telar::runtime::plugins {
     std::size_t drained = 0;
 
     while (process_.error() >= 0 && drained < maximum_error_drain_bytes) {
-      const auto count = ::read(process_.error(), bytes.dataMut(), bytes.size());
+      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(process_.error(), bytes.dataMut(), bytes.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -166,7 +166,9 @@ namespace telar::runtime::plugins {
       try {
         error_.append({bytes.data(), retained});
       } catch (...) {
-        std::abort();
+        [[tbc::unsafe("abort ends the process without returning")]] {
+          std::abort();
+        }
       }
 
       drained += received;
@@ -783,7 +785,7 @@ namespace telar::runtime::plugins {
 
   void TrafficBridge::write(Connection& connection) {
     const auto bytes = connection.output.readable();
-    const auto count = ::send(connection.socket.get(), bytes.data(), bytes.size(), 0);
+    [[tbc::unsafe("send reads at most bytes.size() bytes of bytes, the readable part of the output queue")]] const auto count = ::send(connection.socket.get(), bytes.data(), bytes.size(), 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       return;
     }
@@ -799,7 +801,7 @@ namespace telar::runtime::plugins {
     if (!connection.input) {
       const auto prefix_bytes = connection.registration.stage == TrafficStage::control ? traffic::control::Protocol::prefix_bytes : traffic::Protocol::prefix_bytes;
       const auto pending = connection.prefix.viewMut().subspan(connection.prefix_bytes, prefix_bytes - connection.prefix_bytes);
-      const auto count = ::recv(connection.socket.get(), pending.data(), pending.size(), 0);
+      [[tbc::unsafe("recv writes at most pending.size() bytes into pending, a subspan of the prefix")]] const auto count = ::recv(connection.socket.get(), pending.data(), pending.size(), 0);
       if (count < 0 && socketWouldBlock(sys::lastError())) {
         return ds::none;
       }
@@ -830,7 +832,7 @@ namespace telar::runtime::plugins {
 
     const auto bytes = connection.input.getMut().bytesMut();
     const auto rest = bytes.subspan(connection.received);
-    const auto count = ::recv(connection.socket.get(), rest.data(), rest.size(), 0);
+    [[tbc::unsafe("recv writes at most rest.size() bytes into rest, a subspan of the frame's bytes")]] const auto count = ::recv(connection.socket.get(), rest.data(), rest.size(), 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       return ds::none;
     }
@@ -992,7 +994,9 @@ namespace telar::runtime::plugins {
   bool Worker<Clock>::awaitCancellation() noexcept {
     ds::Array watches{pollfd{.fd = cancellation_.descriptor(), .events = POLLIN, .revents = 0}, pollfd{.fd = launch_.cancellation.descriptor(), .events = POLLIN, .revents = 0}};
 
-    return ::poll(watches.dataMut(), watches.size(), -1) >= 0 || sys::lastError() == EINTR;
+    [[tbc::unsafe("poll reads and writes the watches.size() pollfds of watches")]] {
+      return ::poll(watches.dataMut(), watches.size(), -1) >= 0 || sys::lastError() == EINTR;
+    }
   }
 
   template <WorkerClock Clock>

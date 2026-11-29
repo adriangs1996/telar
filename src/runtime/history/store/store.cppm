@@ -56,7 +56,7 @@ export {
 
       // Ends the statement that runs while `cancelled` is set, as a newer query takes its place;
       // nothing ends one while it is null.
-      void interruptWhen(const std::atomic<bool>* cancelled) noexcept;
+      [[tbc::unchecked("cancelled is null, or outlives the handler: until the next call or the connection closes")]] void interruptWhen(const std::atomic<bool>* cancelled) noexcept;
 
       // A statement this connection keeps prepared, by its SQL, for a read that runs again with
       // other values; `kept` is false for one prepared for this call alone, as when the kept one

@@ -23,7 +23,8 @@ namespace telar::runtime {
       explicit EnvironmentPath(const char* name) noexcept {
         // Asked for before the lookup, which any later call into the project may replace.
         const auto destination = text_.viewMut();
-        const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+        [[tbc::unsafe("every EnvironmentPath of this file names a string literal, and getenv returns null or a NUL-terminated value")]] const char* value = std::getenv(name);
         if (value == nullptr) {
           return;
         }
@@ -63,8 +64,9 @@ namespace telar::runtime {
     editor_.assign(request.editor);
     struct stat status{};
     EditorOpened result{.request_id = request.request_id, .outcome = EditorOutcome::unavailable};
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and stat writes one stat into status")]] const int found = ::stat(path_.data(), &status);
 
-    if (::stat(path_.data(), &status) != 0 || !S_ISREG(status.st_mode)) {
+    if (found != 0 || !S_ISREG(status.st_mode)) {
       result.outcome = EditorOutcome::missing;
       reply.send(result);
       return;
@@ -119,7 +121,9 @@ namespace telar::runtime {
     constexpr mode_t shared_write = 0022;
     struct stat status{};
 
-    return path[0] == '/' && ::lstat(path, &status) == 0 && status.st_uid == ::geteuid() && (status.st_mode & shared_write) == 0 && (directory ? S_ISDIR(status.st_mode) : S_ISSOCK(status.st_mode));
+    [[tbc::unsafe("path is a C string by the precondition, so its first byte exists, and lstat writes one stat into status")]] {
+      return path[0] == '/' && ::lstat(path, &status) == 0 && status.st_uid == ::geteuid() && (status.st_mode & shared_write) == 0 && (directory ? S_ISDIR(status.st_mode) : S_ISSOCK(status.st_mode));
+    }
   }
 
   void RemoteEditor::scan(Session& session, std::string_view root, bool descend) { // NOLINT(misc-no-recursion): a scan descends one level at most, as the nested one does not descend
@@ -130,23 +134,25 @@ namespace telar::runtime {
     ds::Array<char, PATH_MAX> directory{};
 
     std::ranges::copy(root, directory.viewMut().begin());
-    if (!ownedPath(directory.data(), true)) {
+    [[tbc::unsafe("directory is a C string, as root is checked shorter than it and its other bytes stay zero")]] const bool owned = ownedPath(directory.data(), true);
+    if (!owned) {
       return;
     }
 
-    FileDescriptor descriptor{::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("directory is a C string, as root is checked shorter than it and its other bytes stay zero")]] FileDescriptor descriptor{::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!descriptor) {
       return;
     }
 
-    std::unique_ptr<DIR, decltype(&::closedir)> stream{::fdopendir(descriptor.get()), ::closedir};
+    [[tbc::unsafe("descriptor is open, checked above, and the stream closes it with closedir once fdopendir takes it")]] std::unique_ptr<DIR, decltype(&::closedir)> stream{::fdopendir(descriptor.get()), ::closedir};
     if (!stream) {
       return;
     }
 
     descriptor.release();
     while (session.entries_left != 0 && session.endpoints_left != 0 && session.opened == nullptr) {
-      const auto* entry = ::readdir(stream.get()); // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+      // NOLINTNEXTLINE(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+      [[tbc::unsafe("stream is the open directory stream this call owns, checked non-null above")]] const auto* entry = ::readdir(stream.get());
       if (entry == nullptr) {
         break;
       }
@@ -164,14 +170,16 @@ namespace telar::runtime {
         continue;
       }
 
-      if (descend && ownedPath(path.data(), true)) {
-        scan(session, path.data(), false);
-      } else if (ownedPath(path.data(), false)) {
-        --session.endpoints_left;
-        if (session.kind == EditorKind::emacs) {
-          emacsEndpoint(session, path.data());
-        } else if (name.starts_with("nvim.")) {
-          vimEndpoint(session, path.data());
+      [[tbc::unsafe("path is a C string, as its text is checked to fit before its last byte and its other bytes stay zero")]] {
+        if (descend && ownedPath(path.data(), true)) {
+          scan(session, path.data(), false);
+        } else if (ownedPath(path.data(), false)) {
+          --session.endpoints_left;
+          if (session.kind == EditorKind::emacs) {
+            emacsEndpoint(session, path.data());
+          } else if (name.starts_with("nvim.")) {
+            vimEndpoint(session, path.data());
+          }
         }
       }
     }
@@ -268,7 +276,9 @@ namespace telar::runtime {
     ds::Array<char, decimal_digits> bytes{};
     const auto result = std::to_chars(bytes.dataMut(), std::to_address(bytes.viewMut().end()), value);
 
-    expression_.append(std::string_view{bytes.data(), static_cast<std::size_t>(result.ptr - bytes.data())});
+    [[tbc::unsafe("to_chars returns a pointer within bytes, at or past its start")]] const auto length = static_cast<std::size_t>(result.ptr - bytes.data());
+
+    expression_.append(std::string_view{bytes.data(), length});
   }
 
   void RemoteEditor::vimEndpoint(Session& session, std::string_view endpoint) {
@@ -297,7 +307,8 @@ namespace telar::runtime {
     }
 
     ds::Array<char, host_name_bytes> host{};
-    if (::gethostname(host.dataMut(), host.size() - 1) != 0 || trimText(identity.substr(split), " \r\n\t") != host.data()) {
+    [[tbc::unsafe("gethostname writes at most host.size() - 1 bytes, so host's last byte stays the NUL that ends it")]] const int named = ::gethostname(host.dataMut(), host.size() - 1);
+    if (named != 0 || trimText(identity.substr(split), " \r\n\t") != host.data()) {
       return;
     }
 
@@ -331,8 +342,10 @@ namespace telar::runtime {
   }
 
   void RemoteEditor::discoverEmacs(Session& session) {
-    if (const EnvironmentPath socket{"EMACS_SOCKET_NAME"}; socket.get() != nullptr && ownedPath(socket.get(), false)) {
-      emacsEndpoint(session, socket.get());
+    [[tbc::unsafe("socket.get() is null or the NUL-terminated copy socket holds, checked non-null first")]] {
+      if (const EnvironmentPath socket{"EMACS_SOCKET_NAME"}; socket.get() != nullptr && ownedPath(socket.get(), false)) {
+        emacsEndpoint(session, socket.get());
+      }
     }
 
     if (const EnvironmentPath root{"XDG_RUNTIME_DIR"}; root.get() != nullptr) {
@@ -383,7 +396,8 @@ namespace telar::runtime {
 
     const auto pid = *parsed;
     ds::Array<char, host_name_bytes> host{};
-    if (::gethostname(host.dataMut(), host.size() - 1) != 0) {
+    [[tbc::unsafe("gethostname writes at most host.size() - 1 bytes, so host's last byte stays the NUL that ends it")]] const int named = ::gethostname(host.dataMut(), host.size() - 1);
+    if (named != 0) {
       return;
     }
 

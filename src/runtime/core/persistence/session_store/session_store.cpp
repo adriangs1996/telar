@@ -85,7 +85,8 @@ namespace telar::runtime::checkpoint {
 
     auto file = openLockFile(parent_.get(), name.data());
     struct stat state{};
-    if (!file || ::fstat(file.get(), &state) != 0) {
+    [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
+    if (!described) {
       throw SystemError{"Open session lock"};
     }
 
@@ -93,9 +94,11 @@ namespace telar::runtime::checkpoint {
       throw SystemError{"Unsafe session lock", EACCES};
     }
 
-    while (::flock(file.get(), LOCK_EX) != 0) {
-      if (sys::lastError() != EINTR) {
-        throw SystemError{"Lock session"};
+    [[tbc::unsafe("flock takes the descriptor file owns and a flag, and reads no memory")]] {
+      while (::flock(file.get(), LOCK_EX) != 0) {
+        if (sys::lastError() != EINTR) {
+          throw SystemError{"Lock session"};
+        }
       }
     }
 
@@ -111,7 +114,9 @@ namespace telar::runtime::checkpoint {
   void FileStore<Memory>::quarantine() noexcept {
     ds::Array<char, NAME_MAX + 1> destination{};
     if (suffixedName(destination.viewMut(), name_.view(), ".corrupt")) {
-      ::renameat(parent_.get(), name_.data(), parent_.get(), destination.data());
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and suffixedName ends destination with one")]] {
+        ::renameat(parent_.get(), name_.data(), parent_.get(), destination.data());
+      }
     }
   }
 
@@ -125,7 +130,8 @@ namespace telar::runtime::checkpoint {
     ds::String<Memory> previous{memory, name};
 
     previous.append(".previous");
-    if (::renameat(parent.get(), name.data(), parent.get(), previous.data()) != 0 && sys::lastError() != ENOENT) {
+    [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool renamed = ::renameat(parent.get(), name.data(), parent.get(), previous.data()) == 0;
+    if (!renamed && sys::lastError() != ENOENT) {
       throw SystemError{"Set previous session aside"};
     }
   }

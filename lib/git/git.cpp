@@ -84,15 +84,18 @@ namespace telar::git {
     // HEAD and either commondir or objects/ and refs/, before anything is read.
     bool looksLikeGitDirectory(int directory) noexcept {
       struct stat status{};
-      if (::fstatat(directory, "HEAD", &status, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(status.st_mode)) {
-        return false;
-      }
 
-      if (::fstatat(directory, "commondir", &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(status.st_mode)) {
-        return true;
-      }
+      [[tbc::unsafe("each fstatat reads a NUL-terminated literal name and writes only status, this function's own")]] {
+        if (::fstatat(directory, "HEAD", &status, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(status.st_mode)) {
+          return false;
+        }
 
-      return ::fstatat(directory, "objects", &status, 0) == 0 && S_ISDIR(status.st_mode) && ::fstatat(directory, "refs", &status, 0) == 0 && S_ISDIR(status.st_mode);
+        if (::fstatat(directory, "commondir", &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(status.st_mode)) {
+          return true;
+        }
+
+        return ::fstatat(directory, "objects", &status, 0) == 0 && S_ISDIR(status.st_mode) && ::fstatat(directory, "refs", &status, 0) == 0 && S_ISDIR(status.st_mode);
+      }
     }
 
     // A remote's HEAD names its default branch: it is no branch of its own.
@@ -137,7 +140,8 @@ namespace telar::git {
         }
 
         struct stat state{};
-        if (::fstatat(directory, child_name, &state, AT_SYMLINK_NOFOLLOW) != 0) {
+        [[tbc::unsafe("readdir terminates d_name with a NUL, and fstatat writes only state, this iteration's own")]] const auto stated = ::fstatat(directory, child_name, &state, AT_SYMLINK_NOFOLLOW);
+        if (stated != 0) {
           continue;
         }
 
@@ -397,7 +401,8 @@ namespace telar::git {
 
     struct stat gitdir_status{};
     struct stat common_status{};
-    if (::fstat(found.gitdir.get(), &gitdir_status) != 0 || ::fstat(found.common.get(), &common_status) != 0) {
+    [[tbc::unsafe("each fstat writes only the stat this function passes it")]] const bool stated = ::fstat(found.gitdir.get(), &gitdir_status) == 0 && ::fstat(found.common.get(), &common_status) == 0;
+    if (!stated) {
       forget();
       reset(RepositoryState::unknown);
       return;
@@ -475,7 +480,8 @@ namespace telar::git {
     }
 
     struct stat current_status{};
-    if (::fstat(current.get(), &current_status) != 0) {
+    [[tbc::unsafe("fstat writes only current_status, this function's own")]] const auto stated = ::fstat(current.get(), &current_status);
+    if (stated != 0) {
       return Discovered::error;
     }
 
@@ -497,7 +503,8 @@ namespace telar::git {
 
       auto parent = openDirectory(current.get(), "..");
       struct stat parent_status{};
-      if (!parent || ::fstat(parent.get(), &parent_status) != 0) {
+      [[tbc::unsafe("fstat writes only parent_status, this iteration's own")]] const bool stated = parent && ::fstat(parent.get(), &parent_status) == 0;
+      if (!stated) {
         return Discovered::error;
       }
 
@@ -514,7 +521,8 @@ namespace telar::git {
 
   ds::Option<Discovered> StatusReader::discoverDotGit(FileDescriptor& current, const struct stat& current_status, Discovery& found) const {
     struct stat dot{};
-    if (::fstatat(current.get(), ".git", &dot, 0) != 0) {
+    [[tbc::unsafe("fstatat reads a NUL-terminated literal name and writes only dot, this function's own")]] const auto stated = ::fstatat(current.get(), ".git", &dot, 0);
+    if (stated != 0) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? ds::none : ds::Option{Discovered::error};
     }
 
@@ -587,7 +595,8 @@ namespace telar::git {
 
   Discovered StatusReader::checkGitDirectory(int directory, FileDescriptor& common) const {
     struct stat status{};
-    if (::fstat(directory, &status) != 0) {
+    [[tbc::unsafe("fstat writes only status, this function's own")]] const auto stated = ::fstat(directory, &status);
+    if (stated != 0) {
       return Discovered::error;
     }
 
@@ -617,7 +626,8 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    if (::fstat(common.get(), &status) != 0) {
+    [[tbc::unsafe("fstat writes only status, this function's own")]] const auto common_stated = ::fstat(common.get(), &status);
+    if (common_stated != 0) {
       return Discovered::error;
     }
 
@@ -635,7 +645,8 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    if (::fstatat(common.get(), "objects", &status, 0) != 0 || !S_ISDIR(status.st_mode) || ::fstatat(common.get(), "refs", &status, 0) != 0 || !S_ISDIR(status.st_mode)) {
+    [[tbc::unsafe("each fstatat reads a NUL-terminated literal name and writes only status, this function's own")]] const bool directories = ::fstatat(common.get(), "objects", &status, 0) == 0 && S_ISDIR(status.st_mode) && ::fstatat(common.get(), "refs", &status, 0) == 0 && S_ISDIR(status.st_mode);
+    if (!directories) {
       return Discovered::invalid;
     }
 
@@ -650,7 +661,8 @@ namespace telar::git {
 
     auto directory = openDirectory(gitdir_.get(), path.cString());
     struct stat status{};
-    if (!directory || ::fstat(directory.get(), &status) != 0) {
+    [[tbc::unsafe("fstat writes only status, this function's own")]] const bool stated = directory && ::fstat(directory.get(), &status) == 0;
+    if (!stated) {
       return RepositoryState::invalid;
     }
 

@@ -27,18 +27,23 @@ namespace telar::runtime {
       }
 
       const auto parent = openPrivateParent(path);
-      const FileDescriptor file{::open(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("path is the C string the view above read, and O_CREAT's mode is the third argument")]] const FileDescriptor file{::open(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (!file) {
         throw SystemError{"open history database"};
       }
 
       struct stat state{};
-      if (::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || state.st_nlink != 1) {
-        throw RequestError{FailureCode::permission_denied, "History database must be an owned regular file"};
+
+      [[tbc::unsafe("file is the descriptor opened above, and fstat fills the struct stat it is given")]] {
+        if (::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || state.st_nlink != 1) {
+          throw RequestError{FailureCode::permission_denied, "History database must be an owned regular file"};
+        }
       }
 
-      if (::fchmod(file.get(), private_file_mode) != 0) {
-        throw SystemError{"restrict history database permissions"};
+      [[tbc::unsafe("file is the descriptor opened above")]] {
+        if (::fchmod(file.get(), private_file_mode) != 0) {
+          throw SystemError{"restrict history database permissions"};
+        }
       }
 
       canonical = descriptorPath(parent.get());
@@ -56,6 +61,15 @@ namespace telar::runtime {
       return canonical;
     }
 
+    // SQLite takes a length as an int, and reads to a terminator when it is negative.
+    int sqliteLength(std::size_t size) {
+      if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw RequestError{FailureCode::internal, "string or blob too big"};
+      }
+
+      return static_cast<int>(size);
+    }
+
   }
 
   void checkSqlite(int result) {
@@ -70,7 +84,9 @@ namespace telar::runtime {
       throw std::bad_alloc{};
     }
 
-    throw RequestError{FailureCode::internal, sqlite3_errstr(result)};
+    [[tbc::unsafe("sqlite3_errstr takes any result code and returns a static string")]] {
+      throw RequestError{FailureCode::internal, sqlite3_errstr(result)};
+    }
   }
 
   Database::Database(const char* path, DatabaseAccess access) {
@@ -79,33 +95,46 @@ namespace telar::runtime {
     const bool read_only = access == DatabaseAccess::read_only;
     const auto canonical = read_only ? ds::Array<char, PATH_MAX>{} : prepareDatabaseFile(path);
     const int flags = read_only ? combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOMUTEX) : combineFlags(SQLITE_OPEN_READWRITE, SQLITE_OPEN_CREATE, SQLITE_OPEN_NOMUTEX, SQLITE_OPEN_NOFOLLOW);
-    const int result = sqlite3_open_v2(read_only ? path : canonical.data(), &database_, flags, nullptr);
+    [[tbc::unsafe("path and canonical are C strings, and sqlite3_open_v2 writes the handle to database_")]] const int result = sqlite3_open_v2(read_only ? path : canonical.data(), &database_, flags, nullptr);
     if (result != SQLITE_OK) {
-      sqlite3_close(database_);
+      [[tbc::unsafe("a failed sqlite3_open_v2 leaves a handle to close, or null, which sqlite3_close accepts")]] {
+        sqlite3_close(database_);
+      }
+
       database_ = nullptr;
       checkSqlite(result);
     }
 
-    sqlite3_extended_result_codes(database_, 1);
-    sqlite3_limit(database_, SQLITE_LIMIT_LENGTH, static_cast<int>(max_payload_size));
-    sqlite3_busy_timeout(database_, read_only ? reader_busy_timeout_ms : writer_busy_timeout_ms);
+    [[tbc::unsafe("database_ is the connection opened above")]] {
+      sqlite3_extended_result_codes(database_, 1);
+      sqlite3_limit(database_, SQLITE_LIMIT_LENGTH, static_cast<int>(max_payload_size));
+      sqlite3_busy_timeout(database_, read_only ? reader_busy_timeout_ms : writer_busy_timeout_ms);
+    }
   }
 
   Database::~Database() {
     // A connection with a statement left closes as a zombie that is never freed.
-    for (const auto& kept : kept_.view()) {
-      sqlite3_finalize(kept.statement);
+    [[tbc::unsafe("kept_ holds this connection's statements or null, which sqlite3_finalize accepts; no Statement, which borrows the database, holds one now")]] {
+      for (const auto& kept : kept_.view()) {
+        sqlite3_finalize(kept.statement);
+      }
     }
 
-    sqlite3_close(database_);
+    [[tbc::unsafe("database_ is the connection the constructor opened, closed only here")]] {
+      sqlite3_close(database_);
+    }
   }
 
   void Database::execute(const char* sql) {
-    checkSqlite(sqlite3_exec(database_, sql, nullptr, nullptr, nullptr));
+    [[tbc::unsafe("database_ is this open connection, and sql a C string")]] {
+      checkSqlite(sqlite3_exec(database_, sql, nullptr, nullptr, nullptr));
+    }
   }
 
   bool Database::tryExecute(const char* sql) noexcept {
-    return sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    [[tbc::unsafe("database_ is this open connection, and sql a C string")]] {
+      return sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    }
   }
 
   sqlite3* Database::handle() const noexcept {
@@ -113,7 +142,9 @@ namespace telar::runtime {
   }
 
   std::int64_t Database::changes() const noexcept {
-    return sqlite3_changes64(database_);
+    [[tbc::unsafe("database_ is this open connection")]] {
+      return sqlite3_changes64(database_);
+    }
   }
 
   void Database::interruptWhen(const std::atomic<bool>* cancelled) noexcept {
@@ -121,17 +152,24 @@ namespace telar::runtime {
     constexpr int steps = 4096;
 
     if (cancelled == nullptr) {
-      sqlite3_progress_handler(database_, 0, nullptr, nullptr);
+      [[tbc::unsafe("database_ is this open connection, and a null handler removes the one installed")]] {
+        sqlite3_progress_handler(database_, 0, nullptr, nullptr);
+      }
+
       return;
     }
 
     // SQLite's context is a void*, which the handler only reads through.
     void* flag = tbc::raw(const_cast<std::atomic<bool>*>(cancelled)); // NOLINT(cppcoreguidelines-pro-type-const-cast): as above
 
-    sqlite3_progress_handler(database_, steps, [](void* context) noexcept -> int {
-      return static_cast<const std::atomic<bool>*>(context)->load(std::memory_order_relaxed) ? 1 : 0;
-    },
-        flag);
+    [[tbc::unsafe("database_ is this open connection; the handler only reads the flag, which the precondition keeps alive while it is installed")]] {
+      sqlite3_progress_handler(database_, steps, [](void* context) noexcept -> int {
+        [[tbc::unsafe("SQLite hands the handler back flag, a const std::atomic<bool>*")]] {
+          return static_cast<const std::atomic<bool>*>(context)->load(std::memory_order_relaxed) ? 1 : 0;
+        }
+      },
+          flag);
+    }
   }
 
   Database::Prepared Database::prepared(std::string_view sql) {
@@ -144,7 +182,9 @@ namespace telar::runtime {
     }
 
     const auto same = [&](const Kept& kept) noexcept {
-      return kept.statement != nullptr && kept.hash == hash && std::string_view{sqlite3_sql(kept.statement)} == sql;
+      [[tbc::unsafe("kept.statement, checked non-null first, is this connection's, and sqlite3_sql returns the C string it was prepared from")]] {
+        return kept.statement != nullptr && kept.hash == hash && std::string_view{sqlite3_sql(kept.statement)} == sql;
+      }
     };
 
     Kept* room = nullptr;
@@ -172,20 +212,30 @@ namespace telar::runtime {
     // Without SQLITE_PREPARE_PERSISTENT: that hint keeps a statement out of the connection's
     // lookaside memory, and a run then reads a row of the history 13 us slower (35 us to 48 us
     // for an entry, history-store-bench's inspect.entry), more than preparing it again costs.
-    checkSqlite(sqlite3_prepare_v3(database_, sql.data(), static_cast<int>(sql.size()), 0, &statement, nullptr));
+    const int length = sqliteLength(sql.size());
+
+    [[tbc::unsafe("database_ is this open connection, sql holds length bytes, and the statement is written to statement")]] {
+      checkSqlite(sqlite3_prepare_v3(database_, sql.data(), length, 0, &statement, nullptr));
+    }
+
     if (!keep) {
       return {.statement = statement, .kept = false};
     }
 
-    sqlite3_finalize(room->statement);
+    [[tbc::unsafe("room is not busy, so no Statement holds its statement, a statement of this connection or null")]] {
+      sqlite3_finalize(room->statement);
+    }
+
     *room = {.hash = hash, .used = ++kept_clock_, .statement = statement, .busy = true};
     return {.statement = statement, .kept = true};
   }
 
   void Database::release(sqlite3_stmt* statement) noexcept {
     // A failed step left its error with the statement, which its caller already had.
-    static_cast<void>(sqlite3_reset(statement));
-    static_cast<void>(sqlite3_clear_bindings(statement));
+    [[tbc::unsafe("statement is a kept one this connection handed out, which its Statement hands back once")]] {
+      static_cast<void>(sqlite3_reset(statement));
+      static_cast<void>(sqlite3_clear_bindings(statement));
+    }
 
     for (auto& kept : kept_.viewMut()) {
       if (kept.statement == statement) {
@@ -230,7 +280,12 @@ namespace telar::runtime {
 
   Statement::Statement(Database& database, std::string_view sql, Preparation preparation) {
     if (preparation == Preparation::once) {
-      checkSqlite(sqlite3_prepare_v3(database.handle(), sql.data(), static_cast<int>(sql.size()), 0, &statement_, nullptr));
+      const int length = sqliteLength(sql.size());
+
+      [[tbc::unsafe("the database's handle is its open connection, sql holds length bytes, and the statement is written to statement_")]] {
+        checkSqlite(sqlite3_prepare_v3(database.handle(), sql.data(), length, 0, &statement_, nullptr));
+      }
+
       return;
     }
 
@@ -244,20 +299,32 @@ namespace telar::runtime {
     if (keeper_ != nullptr) {
       keeper_->release(statement_);
     } else {
-      sqlite3_finalize(statement_);
+      [[tbc::unsafe("statement_ was prepared for this Statement alone, and is finalized once, here")]] {
+        sqlite3_finalize(statement_);
+      }
     }
   }
 
   void Statement::bind(int index, std::int64_t value) {
-    checkSqlite(sqlite3_bind_int64(statement_, index, value));
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite refuses an index out of range")]] {
+      checkSqlite(sqlite3_bind_int64(statement_, index, value));
+    }
   }
 
   void Statement::bind(int index, std::string_view value) {
-    checkSqlite(sqlite3_bind_text(statement_, index, value.empty() ? "" : value.data(), static_cast<int>(value.size()), SQLITE_TRANSIENT));
+    const int length = sqliteLength(value.size());
+
+    [[tbc::unsafe("statement_ is the statement this object holds; the text holds length bytes, which SQLITE_TRANSIENT copies before the call returns")]] {
+      checkSqlite(sqlite3_bind_text(statement_, index, value.empty() ? "" : value.data(), length, SQLITE_TRANSIENT));
+    }
   }
 
   void Statement::bind(int index, std::span<const Byte> value) {
-    checkSqlite(sqlite3_bind_blob(statement_, index, value.data(), static_cast<int>(value.size()), SQLITE_TRANSIENT));
+    const int length = sqliteLength(value.size());
+
+    [[tbc::unsafe("statement_ is the statement this object holds; the blob holds length bytes, which SQLITE_TRANSIENT copies before the call returns")]] {
+      checkSqlite(sqlite3_bind_blob(statement_, index, value.data(), length, SQLITE_TRANSIENT));
+    }
   }
 
   void Statement::bind(int index, ds::Option<std::int32_t> value) {
@@ -269,11 +336,13 @@ namespace telar::runtime {
   }
 
   void Statement::bindNull(int index) {
-    checkSqlite(sqlite3_bind_null(statement_, index));
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite refuses an index out of range")]] {
+      checkSqlite(sqlite3_bind_null(statement_, index));
+    }
   }
 
   bool Statement::next() {
-    const int result = sqlite3_step(statement_);
+    [[tbc::unsafe("statement_ is the statement this object holds")]] const int result = sqlite3_step(statement_);
     if (result == SQLITE_ROW) {
       return true;
     }
@@ -293,31 +362,42 @@ namespace telar::runtime {
   }
 
   void Statement::reset() {
-    checkSqlite(sqlite3_reset(statement_));
-    checkSqlite(sqlite3_clear_bindings(statement_));
+    [[tbc::unsafe("statement_ is the statement this object holds")]] {
+      checkSqlite(sqlite3_reset(statement_));
+      checkSqlite(sqlite3_clear_bindings(statement_));
+    }
   }
 
   std::int64_t Statement::integer(int column) const noexcept {
-    return sqlite3_column_int64(statement_, column);
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] {
+      return sqlite3_column_int64(statement_, column);
+    }
   }
 
   std::string_view Statement::text(int column) const {
-    const auto* bytes = sqlite3_column_text(statement_, column);
-    const auto length = sqlite3_column_bytes(statement_, column);
+    // The text is read before its length, as SQLite asks, so the length is the converted text's.
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] const auto* bytes = sqlite3_column_text(statement_, column);
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] const auto length = sqlite3_column_bytes(statement_, column);
 
     if (bytes == nullptr) {
-      if (sqlite3_errcode(sqlite3_db_handle(statement_)) == SQLITE_NOMEM) {
-        throw std::bad_alloc{};
+      [[tbc::unsafe("statement_ belongs to an open connection, which sqlite3_db_handle returns")]] {
+        if (sqlite3_errcode(sqlite3_db_handle(statement_)) == SQLITE_NOMEM) {
+          throw std::bad_alloc{};
+        }
       }
 
       return {};
     }
 
-    return {reinterpret_cast<const char*>(bytes), static_cast<std::size_t>(length)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite hands text as unsigned char, which char may alias
+    [[tbc::unsafe("SQLite's text holds length bytes until the statement steps, resets or finalizes, which needs the Statement mutably; char may alias its unsigned char")]] {
+      return {reinterpret_cast<const char*>(bytes), static_cast<std::size_t>(length)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite hands text as unsigned char, which char may alias
+    }
   }
 
   bool Statement::isNull(int column) const noexcept {
-    return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] {
+      return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+    }
   }
 
 }

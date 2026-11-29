@@ -14,7 +14,7 @@ namespace telar::runtime {
   void ClientHandshake::read() {
     for (unsigned attempt = 0; attempt < 2 && (stage_ == Stage::prefix || stage_ == Stage::hello); ++attempt) {
       const auto unread = bytes_.viewMut().subspan(used_bytes_, expected_bytes_ - used_bytes_);
-      const auto count = ::read(descriptor_.get(), unread.data(), unread.size());
+      [[tbc::unsafe("read writes at most unread.size() bytes into unread, a subspan of bytes_")]] const auto count = ::read(descriptor_.get(), unread.data(), unread.size());
       if (count < 0 && socketWouldBlock(sys::lastError())) {
         return;
       }
@@ -48,7 +48,7 @@ namespace telar::runtime {
     }
 
     const auto unsent = bytes_.view().subspan(used_bytes_, expected_bytes_ - used_bytes_);
-    const auto count = ::write(descriptor_.get(), unsent.data(), unsent.size());
+    [[tbc::unsafe("write reads at most unsent.size() bytes of unsent, a subspan of bytes_")]] const auto count = ::write(descriptor_.get(), unsent.data(), unsent.size());
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       return;
     }
@@ -331,7 +331,7 @@ namespace telar::runtime {
   template <Allocator Memory>
   bool Connection<Memory>::read() {
     ds::Array<Byte, read_batch_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): every client read passes through it, and only the bytes read(2) wrote are read
-    const auto count = ::read(descriptor_.get(), buffer.dataMut(), buffer.size());
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(descriptor_.get(), buffer.dataMut(), buffer.size());
     if (count > 0) {
       input_.append(std::span<const Byte>{buffer}.first(static_cast<std::size_t>(count)));
       return true;

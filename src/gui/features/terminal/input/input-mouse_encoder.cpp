@@ -45,7 +45,7 @@ namespace telar::gui::features::terminal::input {
     auto room = buffer_.viewMut().subspan(used_);
     const auto result = std::to_chars(room.data(), std::to_address(room.end()), value);
 
-    used_ = static_cast<std::size_t>(result.ptr - buffer_.data());
+    used_ += std::string_view{room.data(), result.ptr}.size();
   }
 
 }

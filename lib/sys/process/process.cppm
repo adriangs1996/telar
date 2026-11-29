@@ -181,8 +181,8 @@ namespace telar::sys::captured {
   // The handlers other than SIG_DFL are integers cast to function pointers, which no constant
   // expression can hold.
   inline constexpr auto default_handler = SIG_DFL;
-  inline const auto error_handler = SIG_ERR;
-  inline const auto ignore_handler = SIG_IGN;
+  [[tbc::unsafe("SIG_ERR is the integer -1 that signal's contract returns on failure, cast to a handler to be compared and never called")]] inline const auto error_handler = SIG_ERR;
+  [[tbc::unsafe("SIG_IGN is the integer 1 that signal and sigaction take as the disposition that ignores a signal, cast to a handler to be stored or compared and never called")]] inline const auto ignore_handler = SIG_IGN;
 
 }
 
@@ -265,7 +265,7 @@ export {
 export namespace telar::sys {
 
   // The handler a sigaction installs, the member each libc wraps in a union behind sa_handler.
-  inline constexpr auto& signalHandler(struct sigaction& action) noexcept {
+  [[tbc::unsafe("sa_handler and sa_sigaction share the union as two function pointers of one size, and sigaction reads sa_handler while SA_SIGINFO is clear")]] inline constexpr auto& signalHandler(struct sigaction& action) noexcept {
     return action.sa_handler;
   }
 

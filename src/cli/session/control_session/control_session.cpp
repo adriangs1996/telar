@@ -82,7 +82,8 @@ namespace telar::runtime::cli {
 
   void RuntimeConnection::receiveTimeout(unsigned seconds) {
     const timeval timeout{.tv_sec = static_cast<std::time_t>(seconds), .tv_usec = 0};
-    if (::setsockopt(client_.descriptor(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
+    [[tbc::unsafe("setsockopt reads sizeof(timeout) bytes, the timeval passed")]] const bool set = ::setsockopt(client_.descriptor(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0;
+    if (!set) {
       throw SystemError{"Set runtime reply timeout"};
     }
   }

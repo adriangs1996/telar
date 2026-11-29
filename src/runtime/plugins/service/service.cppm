@@ -85,7 +85,8 @@ export {
       template <typename Consumer>
       [[tbc::generic]] void collect(Consumer consumer) {
         results_.collect([&](const auto& result) {
-          if (result.package_index < workers_.size() && !workers_[result.package_index]->revoked() && result.authorized(workers_[result.package_index]->specification())) {
+          const std::size_t index = result.package_index;
+          if (index < workers_.size() && !workers_[index]->revoked() && result.authorized(workers_[index]->specification())) {
             consumer(result.batch());
           }
         });

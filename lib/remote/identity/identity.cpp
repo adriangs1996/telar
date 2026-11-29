@@ -35,7 +35,9 @@ namespace telar::remote {
       const auto bytes = buffer.viewMut().first(opened.size);
 
       runtime::readPrivateFileBytes(opened.file.get(), bytes);
-      return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are read as text
+      [[tbc::unsafe("char may read any object's bytes, and the view covers the bytes.size() bytes read into the buffer")]] {
+        return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are read as text
+      }
     }
 
     // A fixed text that grows a piece at a time and says when one did not fit.
@@ -55,8 +57,10 @@ namespace telar::remote {
         constexpr std::size_t digits = 20;
         ds::Array<char, digits> text{};
         const auto* const end = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), number).ptr;
+        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
+        [[tbc::unsafe("to_chars returns a pointer into text, past the digits it wrote")]] const auto length = static_cast<std::size_t>(end - text.data());
 
-        append({text.data(), static_cast<std::size_t>(end - text.data())});
+        append({text.data(), length});
       }
 
       [[nodiscard]] std::string_view view() const noexcept {
@@ -74,7 +78,7 @@ namespace telar::remote {
       const auto view = text.view();
       // The text is written as the file's bytes.
 #pragma clang unsafe_buffer_usage begin
-      const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(view.data()), view.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): no cast-free view reads text as bytes
+      [[tbc::unsafe("an unsigned char may read any object's bytes, and the span covers the view's view.size() bytes")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(view.data()), view.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): no cast-free view reads text as bytes
 #pragma clang unsafe_buffer_usage end
 
       if (const int error = runtime::writePrivateFile(directory, name, bytes, runtime::PrivateFileMode::replace)) {
@@ -89,7 +93,10 @@ namespace telar::remote {
     PublicKey digestOf(const Secret& secret) noexcept {
       runtime::Sha256 hash;
 
-      hash.update({reinterpret_cast<const char*>(secret.data()), secret.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the digest reads the secret's bytes
+      [[tbc::unsafe("char may read any object's bytes, and the view covers the secret's secret.size() bytes")]] {
+        hash.update({reinterpret_cast<const char*>(secret.data()), secret.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the digest reads the secret's bytes
+      }
+
       return hash.finish();
     }
 
@@ -327,7 +334,10 @@ namespace telar::remote {
     ds::Array<char, PATH_MAX> terminated{};
 
     std::ranges::copy(state.path_.view(), terminated.viewMut().begin());
-    state.directory_.reset(::open(terminated.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("createPrivateDirectory rejected a path of PATH_MAX bytes or more, so a NUL of the zeroed array ends it, and open reads no third argument without O_CREAT")]] {
+      state.directory_.reset(::open(terminated.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    }
+
     if (!state.directory_) {
       throw SystemError{"Open the gateway state directory"};
     }
@@ -499,7 +509,8 @@ namespace telar::remote {
 
   StateLock::StateLock(int directory)
       : file_(runtime::openLockFile(directory, "lock")) {
-    if (!file_ || ::flock(file_.get(), LOCK_EX) != 0) {
+    [[tbc::unsafe("file_ is the descriptor this lock owns, checked open first")]] const bool locked = file_ && ::flock(file_.get(), LOCK_EX) == 0;
+    if (!locked) {
       throw SystemError{"Lock the gateway state"};
     }
   }

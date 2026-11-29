@@ -798,7 +798,7 @@ namespace telar::runtime {
       return;
     }
 
-    FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and the descriptor open returns is the file's to own")]] FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     const auto size = regularFileSize(file);
     if (!size || *size >= metadata_capacity) {
       return;
@@ -842,7 +842,7 @@ namespace telar::runtime {
       return;
     }
 
-    FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and the descriptor open returns is the file's to own")]] FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     const auto size = regularFileSize(file);
     if (!size || *size >= metadata_capacity) {
       return;
@@ -967,7 +967,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void SessionFileReader<Memory>::claude(const SessionFileWatch& watch, Result& result) {
-    FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and the descriptor open returns is the file's to own")]] FileDescriptor file{::open(path_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!file) {
       if (!watch.offset) {
         result.offset = 0;
@@ -1050,7 +1050,8 @@ namespace telar::runtime {
   template <Allocator Memory>
   ds::Option<std::uint64_t> SessionFileReader<Memory>::regularFileSize(const FileDescriptor& file) noexcept {
     struct stat metadata{};
-    if (!file || ::fstat(file.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_size < 0) {
+    [[tbc::unsafe("fstat writes one stat into metadata")]] const bool described = file && ::fstat(file.get(), &metadata) == 0;
+    if (!described || !S_ISREG(metadata.st_mode) || metadata.st_size < 0) {
       return ds::none;
     }
 
@@ -1067,7 +1068,7 @@ namespace telar::runtime {
         throw EncodingError{"Agent session file offset is outside its bounds"};
       }
 
-      const auto count = ::pread(descriptor, bytes_.viewMut().subspan(filled).data(), limit - filled, static_cast<off_t>(offset + filled));
+      [[tbc::unsafe("bytes_ holds limit bytes, so the subspan past filled holds the limit - filled that pread may write")]] const auto count = ::pread(descriptor, bytes_.viewMut().subspan(filled).data(), limit - filled, static_cast<off_t>(offset + filled));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

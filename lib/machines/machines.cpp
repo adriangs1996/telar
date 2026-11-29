@@ -1045,9 +1045,10 @@ namespace telar::runtime::machines {
       text = scratch;
     }
 
-    auto const* const found = std::ranges::find(machine_login_names, text);
-    if (found != machine_login_names.end()) {
-      return static_cast<MachineLogin>(found - machine_login_names.begin());
+    const auto names = machine_login_names.view();
+    const auto found = std::ranges::find(names, text);
+    if (found != names.end()) {
+      return static_cast<MachineLogin>(found - names.begin());
     }
 
     const auto ordinal = JsonUnsignedInteger::parse<std::uint8_t>(scratch.memory(), text, false);

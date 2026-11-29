@@ -427,12 +427,13 @@ namespace telar::gui::features::history {
   // never waits for a page that may not hold it.
   template <Allocator Memory>
   std::size_t HistoryBrowser<Memory>::entryIndex(std::uint64_t id) const {
-    const auto found = std::ranges::find(page_.rows(), id, &HistoryRow<Memory>::id);
-    if (found == page_.rows().end()) {
+    const auto rows = page_.rows().view();
+    const auto found = std::ranges::find(rows, id, &HistoryRow<Memory>::id);
+    if (found == rows.end()) {
       throw EncodingError{"The selected command is no longer available"};
     }
 
-    return static_cast<std::size_t>(found - page_.rows().begin());
+    return static_cast<std::size_t>(found - rows.begin());
   }
 
   template <Allocator Memory>
@@ -755,7 +756,8 @@ namespace telar::gui::features::history {
   template <Allocator Memory>
   DeleteHistory HistoryBrowser<Memory>::erase(std::uint64_t id, std::uint64_t request_id) {
     const auto index = entryIndex(id);
-    const auto slot = static_cast<std::size_t>(std::ranges::find(delete_requests_, std::uint64_t{0}) - delete_requests_.begin());
+    const auto requests = delete_requests_.view();
+    const auto slot = static_cast<std::size_t>(std::ranges::find(requests, std::uint64_t{0}) - requests.begin());
 
     track(request_id);
     // track bounds the requests in flight by the same count as the slots.
@@ -798,7 +800,8 @@ namespace telar::gui::features::history {
       return {};
     }
 
-    const auto slot = static_cast<std::size_t>(std::ranges::find(delete_requests_, std::uint64_t{0}) - delete_requests_.begin());
+    const auto requests = delete_requests_.view();
+    const auto slot = static_cast<std::size_t>(std::ranges::find(requests, std::uint64_t{0}) - requests.begin());
 
     track(request_id);
     // track bounds the requests in flight by the same count as the slots.
@@ -908,12 +911,13 @@ namespace telar::gui::features::history {
 
   template <Allocator Memory>
   bool HistoryBrowser<Memory>::forgetDelete(std::uint64_t request_id) noexcept {
-    const auto* const found = std::ranges::find(delete_requests_, request_id);
-    if (found == delete_requests_.end()) {
+    const auto requests = delete_requests_.view();
+    const auto found = std::ranges::find(requests, request_id);
+    if (found == requests.end()) {
       return false;
     }
 
-    const auto slot = static_cast<std::size_t>(found - delete_requests_.begin());
+    const auto slot = static_cast<std::size_t>(found - requests.begin());
 
     delete_requests_.atMut(slot) = 0;
     deleted_ids_.atMut(slot) = 0;
@@ -1255,7 +1259,7 @@ namespace telar::gui::features::history {
 
   template <Allocator Memory>
   void HistoryBrowser<Memory>::restoreSelection(KeptSelection kept) {
-    const auto& rows = page_.rows();
+    const auto rows = page_.rows().view();
     if (rows.empty()) {
       state_.selection = 0;
       clearCommand();

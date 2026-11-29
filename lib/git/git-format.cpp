@@ -40,7 +40,7 @@ namespace telar::git {
 
       while (offset < destination.size()) {
         const auto rest = destination.subspan(offset);
-        const auto count = ::read(descriptor, rest.data(), rest.size());
+        [[tbc::unsafe("rest is the unread end of destination, and read writes at most its size into it")]] const auto count = ::read(descriptor, rest.data(), rest.size());
         if (count > 0) {
           offset += static_cast<std::size_t>(count);
         } else if (count < 0 && sys::lastError() == EINTR) {
@@ -51,10 +51,12 @@ namespace telar::git {
       }
 
       char extra = 0;
-      auto count = ::read(descriptor, &extra, 1);
+      [[tbc::unsafe("read writes at most one byte, into extra")]] auto count = ::read(descriptor, &extra, 1);
 
       while (count < 0 && sys::lastError() == EINTR) {
-        count = ::read(descriptor, &extra, 1);
+        [[tbc::unsafe("read writes at most one byte, into extra")]] {
+          count = ::read(descriptor, &extra, 1);
+        }
       }
 
       return count == 0;
@@ -149,7 +151,8 @@ namespace telar::git {
 
   Fingerprint fingerprintAt(int directory, const char* name) noexcept {
     struct stat status{};
-    if (directory < 0 || ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+    [[tbc::unsafe("name is the C string this function takes, and fstatat fills status, a stat of this frame")]] const auto failed = directory < 0 || ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0;
+    if (failed) {
       return {};
     }
 
@@ -160,13 +163,13 @@ namespace telar::git {
     return left.st_dev == right.st_dev && left.st_ino == right.st_ino;
   }
 
-  std::span<const std::uint8_t> asBytes(std::string_view text) noexcept {
+  [[tbc::unsafe("bytes may alias the text, and the span covers its size")]] std::span<const std::uint8_t> asBytes(std::string_view text) noexcept {
 #pragma clang unsafe_buffer_usage begin
     return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view reads text as bytes
 #pragma clang unsafe_buffer_usage end
   }
 
-  std::string_view asText(std::span<const std::uint8_t> bytes) noexcept {
+  [[tbc::unsafe("char may alias the bytes, and the view covers the span's size")]] std::string_view asText(std::span<const std::uint8_t> bytes) noexcept {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads them as text
   }
 
@@ -216,12 +219,16 @@ namespace telar::git {
   }
 
   ReadStatus openRegular(int directory, const char* name, FileDescriptor& file, struct stat& status) noexcept {
-    file.reset(::openat(directory, name, runtime::combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("name is the C string this function takes, and openat reads no third argument without O_CREAT")]] {
+      file.reset(::openat(directory, name, runtime::combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    }
+
     if (!file) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? ReadStatus::missing : ReadStatus::invalid;
     }
 
-    if (::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) || status.st_size < 0) {
+    [[tbc::unsafe("fstat fills status, the stat the caller hands this function")]] const auto failed = ::fstat(file.get(), &status) != 0;
+    if (failed || !S_ISREG(status.st_mode) || status.st_size < 0) {
       file.reset();
       return ReadStatus::invalid;
     }
@@ -238,7 +245,7 @@ namespace telar::git {
       }
 
       const auto rest = destination.subspan(done);
-      const auto count = ::pread(descriptor, rest.data(), rest.size(), static_cast<off_t>(offset + done));
+      [[tbc::unsafe("rest is the unread end of destination, and pread writes at most its size into it")]] const auto count = ::pread(descriptor, rest.data(), rest.size(), static_cast<off_t>(offset + done));
       if (count > 0) {
         done += static_cast<std::size_t>(count);
       } else if (count < 0 && sys::lastError() == EINTR) {
@@ -304,7 +311,9 @@ namespace telar::git {
   FileDescriptor openDirectory(int directory, const char* name, FinalLink link) noexcept {
     const auto flags = runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, link == FinalLink::refuse ? O_NOFOLLOW : 0);
 
-    return FileDescriptor{::openat(directory, name, flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("name is the C string this function takes, and openat reads no third argument without O_CREAT")]] FileDescriptor opened{::openat(directory, name, flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+
+    return opened;
   }
 
 // SHA-1 goes through OpenSSL's low-level API, deprecated since 3.0 in favour of EVP: it keeps its
@@ -314,17 +323,24 @@ namespace telar::git {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 
   Sha1::Sha1() noexcept {
-    SHA1_Init(&context_);
+    [[tbc::unsafe("SHA1_Init writes context_, this object's SHA_CTX")]] {
+      SHA1_Init(&context_);
+    }
   }
 
   void Sha1::update(std::span<const std::uint8_t> bytes) noexcept {
-    SHA1_Update(&context_, bytes.data(), bytes.size());
+    [[tbc::unsafe("SHA1_Update reads the span's size bytes from its data, and updates context_, the SHA_CTX that SHA1_Init set")]] {
+      SHA1_Update(&context_, bytes.data(), bytes.size());
+    }
   }
 
   ds::Array<std::uint8_t, SHA_DIGEST_LENGTH> Sha1::finish() noexcept {
     ds::Array<std::uint8_t, SHA_DIGEST_LENGTH> digest{};
 
-    SHA1_Final(digest.dataMut(), &context_);
+    [[tbc::unsafe("SHA1_Final writes SHA_DIGEST_LENGTH bytes, what digest holds, from context_, the SHA_CTX that SHA1_Init set")]] {
+      SHA1_Final(digest.dataMut(), &context_);
+    }
+
     return digest;
   }
 
@@ -371,7 +387,7 @@ namespace telar::git {
     view[type.size()] = ' ';
     const auto digits = view.subspan(type.size() + 1, view.size() - type.size() - 2);
     const auto* const end = std::to_chars(digits.data(), std::to_address(digits.end()), size).ptr;
-    const auto length = static_cast<std::size_t>(end - view.data());
+    [[tbc::unsafe("to_chars returns a pointer within digits, a subspan of view")]] const auto length = static_cast<std::size_t>(end - view.data());
 
     view[length] = '\0';
     hasher.update(asBytes({view.data(), length + 1}));

@@ -11,23 +11,6 @@ import telar.base.ds;
 namespace telar::runtime::plugins {
   namespace {
 
-    auto writeFile(const FileDescriptor& destination, std::string_view bytes) noexcept -> int {
-      while (!bytes.empty()) {
-        const auto count = ::write(destination.get(), bytes.data(), bytes.size());
-        if (count < 0 && sys::lastError() == EINTR) {
-          continue;
-        }
-
-        if (count <= 0) {
-          return count == 0 ? EIO : sys::lastError();
-        }
-
-        bytes.remove_prefix(static_cast<std::size_t>(count));
-      }
-
-      return 0;
-    }
-
     void hashLength(PackageHashing hashing, std::uint64_t length) {
       constexpr auto byte_bits = static_cast<unsigned>(std::numeric_limits<std::uint8_t>::digits);
       ds::Array<char, sizeof(length)> encoded{};
@@ -108,12 +91,13 @@ namespace telar::runtime::plugins {
   }
 
   Capability Capabilities::parseName(std::string_view name) {
-    const auto* const found = std::ranges::find(capability_names, name);
-    if (found == capability_names.end()) {
-      throw std::invalid_argument{"UnknownCapability"};
+    for (std::size_t index = 0; index < capability_names.size(); ++index) {
+      if (capability_names[index] == name) {
+        return static_cast<Capability>(index);
+      }
     }
 
-    return static_cast<Capability>(found - capability_names.begin());
+    throw std::invalid_argument{"UnknownCapability"};
   }
 
   std::string_view Capabilities::name(Capability capability) noexcept {
@@ -412,7 +396,8 @@ namespace telar::runtime::plugins {
 
       const char* const name = std::data(entry->d_name);
       struct stat status{};
-      if (::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      [[tbc::unsafe("name is the entry's NUL-terminated d_name, which lives until the next read of the stream, and fstatat writes only status")]] const auto inspected = ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW);
+      if (inspected != 0) {
         throw SystemError{"Inspect plugin package entry"};
       }
 
@@ -433,7 +418,7 @@ namespace telar::runtime::plugins {
 
       entries_.push({ds::String<Memory>{memory_, prefix}, S_ISDIR(status.st_mode)});
       if (S_ISDIR(status.st_mode)) {
-        FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        [[tbc::unsafe("name is the entry's NUL-terminated d_name, and openat reads no variadic mode without O_CREAT")]] FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
         if (!child) {
           throw SystemError{"Open plugin package directory"};
         }
@@ -459,7 +444,8 @@ namespace telar::runtime::plugins {
 
       for (const auto& entry : files.entries()) {
         if (entry.directory) {
-          if (::mkdirat(destination, entry.path.data(), S_IRWXU) != 0) {
+          [[tbc::unsafe("the entry's path is a String, whose bytes end in a NUL")]] const auto created = ::mkdirat(destination, entry.path.data(), S_IRWXU);
+          if (created != 0) {
             throw SystemError{"Create plugin package directory"};
           }
 
@@ -472,7 +458,10 @@ namespace telar::runtime::plugins {
         total += contents.size();
         constexpr mode_t private_file_mode = 0600;
         const auto copied = openBeneath(destination, entry.path, {.flags = combineFlags(O_WRONLY, O_CREAT, O_EXCL), .permissions = private_file_mode});
-        const auto error = writeFile(copied, contents);
+#pragma clang unsafe_buffer_usage begin
+        [[tbc::unsafe("a byte may alias a character, and the span covers the string's size characters")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, which a byte may alias
+#pragma clang unsafe_buffer_usage end
+        const auto error = writeDescriptor(copied.get(), bytes);
         if (error != 0) {
           throw SystemError{"Write plugin package file", error};
         }
@@ -484,7 +473,7 @@ namespace telar::runtime::plugins {
   template <Allocator Memory>
   Package copyPackage(Memory& memory, const Package& package, int destination, std::string_view path, Package (*inspect)(Memory& memory, std::string_view path)) {
     ds::String<Memory> source_path{memory, package.root.view()};
-    FileDescriptor source{telarOpenDirectoryNoFollow(source_path.data())};
+    [[tbc::unsafe("source_path is a String, whose bytes end in a NUL")]] FileDescriptor source{telarOpenDirectoryNoFollow(source_path.data())};
     if (!source) {
       throw SystemError{"Open plugin package source"};
     }
@@ -520,11 +509,12 @@ namespace telar::runtime::plugins {
     std::ranges::copy(path, terminated.viewMut().begin());
     terminated.atMut(path.size()) = '\0';
     ds::Array<char, PATH_MAX> canonical{};
-    if (::realpath(terminated.data(), canonical.dataMut()) == nullptr) {
+    [[tbc::unsafe("terminated ends in the NUL written past the path above, and canonical holds the PATH_MAX bytes realpath writes at most")]] const auto* const resolved = ::realpath(terminated.data(), canonical.dataMut());
+    if (resolved == nullptr) {
       throw SystemError{"Resolve plugin package"};
     }
 
-    const FileDescriptor directory{::open(canonical.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("canonical is the NUL-terminated path realpath wrote, and open reads no variadic mode without O_CREAT")]] const FileDescriptor directory{::open(canonical.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!directory) {
       throw SystemError{"Open plugin package"};
     }
@@ -564,7 +554,8 @@ namespace telar::runtime::plugins {
     parent.append("/.telar-plugin-XXXXXX");
     constexpr mode_t private_directory_mode = 0700;
     TemporaryDirectory staging{parent}; // NOLINT(misc-const-correctness): the staging directory is written through its descriptor, a mutation tbc sees through the handle
-    if (::mkdirat(staging.descriptor(), staged_package, private_directory_mode) != 0) {
+    [[tbc::unsafe("staged_package is a string literal")]] const auto created = ::mkdirat(staging.descriptor(), staged_package, private_directory_mode);
+    if (created != 0) {
       throw SystemError{"Create plugin installation staging directory"};
     }
 
@@ -587,7 +578,8 @@ namespace telar::runtime::plugins {
 
   bool PackageInstallation::existing(const Package& package, const char* path) {
     struct stat state{};
-    if (::lstat(path, &state) != 0) {
+    [[tbc::unsafe("install, its only caller, passes the bytes of a String, which end in a NUL, and lstat writes only state")]] const auto inspected = ::lstat(path, &state);
+    if (inspected != 0) {
       if (sys::lastError() == ENOENT) {
         return false;
       }
@@ -675,7 +667,9 @@ namespace telar::runtime::plugins {
       return {};
     }
 
-    return parse(memory, {reinterpret_cast<const char*>(bytes.data()), bytes.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the trust store is text read as bytes, which char may alias
+    [[tbc::unsafe("a character may alias a byte, and the view covers the vector's size bytes")]] const std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the trust store is text read as bytes, which char may alias
+
+    return parse(memory, text);
   }
 
   template <Allocator Memory>
@@ -840,8 +834,9 @@ namespace telar::runtime::plugins {
     createPrivateDirectory(std::string_view{path}.substr(0, separator));
     const auto parent = openPrivateParent(path);
 #pragma clang unsafe_buffer_usage begin
-    const auto written = writePrivateFile(parent.get(), std::string_view{path}.substr(separator + 1), {reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size()}, PrivateFileMode::replace); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, whose size the string gives
+    [[tbc::unsafe("a byte may alias a character, and the span covers the string's size characters")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, whose size the string gives
 #pragma clang unsafe_buffer_usage end
+    const auto written = writePrivateFile(parent.get(), std::string_view{path}.substr(separator + 1), bytes, PrivateFileMode::replace);
     if (written != 0) {
       throw SystemError{"Replace plugin trust store", written};
     }

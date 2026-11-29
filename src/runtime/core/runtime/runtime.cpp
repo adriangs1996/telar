@@ -86,8 +86,9 @@ namespace telar::runtime {
         return ds::none;
       }
 
-      const auto* const position = std::ranges::find(tab->panes, pane->id);
-      if (position == tab->panes.end()) {
+      const auto panes = tab->panes.view();
+      const auto position = std::ranges::find(panes, pane->id);
+      if (position == panes.end()) {
         return ds::none;
       }
 
@@ -95,7 +96,7 @@ namespace telar::runtime {
           .pane = pane,
           .workspace = workspace,
           .tab = tab,
-          .pane_index = static_cast<std::uint16_t>(position - tab->panes.begin() + 1),
+          .pane_index = static_cast<std::uint16_t>(position - panes.begin() + 1),
       };
     }
 
@@ -1192,21 +1193,22 @@ namespace telar::runtime {
   template <EventLoop Poller, HistoryEventSink History>
   void WorkspaceService<Poller, History>::moveTab(RuntimeModel& model, ClientSession& client, const MoveTab& request) {
     auto& workspace = require(model.workspaces, request.location.workspace);
-    const auto* tab = workspace.tab(request.location.tab_id);
-    if (tab == nullptr) {
+    const auto listed = workspace.tabs.view();
+    const auto tab = std::ranges::find(listed, request.location.tab_id, &Tab::id);
+    if (tab == listed.end()) {
       throw RequestError{FailureCode::tab_not_found, "Tab does not exist"};
     }
 
-    const auto from = static_cast<std::size_t>(tab - workspace.tabs.data());
+    const auto from = static_cast<std::size_t>(tab - listed.begin());
     auto destination = from;
 
     if (request.relative_to) {
-      const auto* relative = workspace.tab(*request.relative_to);
-      if (relative == nullptr) {
+      const auto relative = std::ranges::find(listed, *request.relative_to, &Tab::id);
+      if (relative == listed.end()) {
         throw RequestError{FailureCode::tab_not_found, "Relative tab does not exist"};
       }
 
-      destination = static_cast<std::size_t>(relative - workspace.tabs.data());
+      destination = static_cast<std::size_t>(relative - listed.begin());
       if (request.direction == TabMoveDirection::previous && from < destination) {
         --destination;
       }
@@ -1671,7 +1673,8 @@ namespace telar::runtime {
       const char separator = directory[index];
 
       directory.atMut(index) = '\0';
-      if (::mkdir(directory.data(), owner_only) != 0 && sys::lastError() != EEXIST) {
+      [[tbc::unsafe("directory holds the NUL written at index just above")]] const bool made = ::mkdir(directory.data(), owner_only) == 0;
+      if (!made && sys::lastError() != EEXIST) {
         throw SystemError{"create working directory"};
       }
 
@@ -2652,7 +2655,7 @@ namespace telar::runtime {
           continue;
         }
 
-        const auto group = ::tcgetpgrp(pane->body.process->descriptor());
+        [[tbc::unsafe("tcgetpgrp takes the descriptor the pane's process owns and reads no memory")]] const auto group = ::tcgetpgrp(pane->body.process->descriptor());
         const auto process = group > 0 ? process_inspector_.identity(group) : ds::none;
         if (process && context.editor_candidate_count < context.editor_candidates.size()) {
           context.editor_candidates.atMut(context.editor_candidate_count++) = {.pane = pane->core.id, .generation = pane->core.generation, .process = *process};
@@ -2719,9 +2722,7 @@ namespace telar::runtime {
     // A variable of the runtime's environment, kept: what the next one read returns may be
     // where this one was.
     const auto variable = [&](const char* name) {
-      const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
-
-      return ds::String<ConcurrentMemory>{memory_, value == nullptr ? std::string_view{} : std::string_view{value}};
+      return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
     };
 
     const auto configured = variable("TELAR_NVIM");
@@ -4143,7 +4144,8 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   std::string_view Runtime<Poller, Background>::runtimePath() {
-    const char* path = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+    [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const char* path = std::getenv("PATH");
 
     return path == nullptr ? std::string_view{"/usr/bin:/bin"} : std::string_view{path};
   }

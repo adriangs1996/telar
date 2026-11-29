@@ -20,7 +20,8 @@ namespace telar::runtime {
 
     if (path.starts_with('/') && path.size() < terminated.size() && !path.contains('\0')) {
       *std::ranges::copy(path, terminated.dataMut()).out = '\0';
-      if (::realpath(terminated.data(), buffer.dataMut()) != nullptr) {
+      [[tbc::unsafe("terminated ends in the NUL written above, and buffer holds the PATH_MAX bytes realpath writes at most")]] const char* resolved = ::realpath(terminated.data(), buffer.dataMut());
+      if (resolved != nullptr) {
         return std::string_view{buffer.data()};
       }
     }

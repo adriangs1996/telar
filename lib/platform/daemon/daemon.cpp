@@ -12,12 +12,14 @@ namespace telar::runtime::cli {
 
   FileDescriptor openStartLog(const char* path) noexcept {
     constexpr mode_t private_file_mode = 0600;
-    FileDescriptor file{::open(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path is the C string this function takes, and open's third argument is the mode_t O_CREAT reads")]] FileDescriptor file{::open(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat state{};
-    const bool private_regular_file = file && ::fstat(file.get(), &state) == 0 && S_ISREG(state.st_mode) && state.st_uid == ::getuid() && state.st_nlink == 1;
+    [[tbc::unsafe("fstat fills state, a local struct stat, from file, which is checked open first")]] const bool private_regular_file = file && ::fstat(file.get(), &state) == 0 && S_ISREG(state.st_mode) && state.st_uid == ::getuid() && state.st_nlink == 1;
 
-    if (!private_regular_file || ::fchmod(file.get(), private_file_mode) != 0 || ::ftruncate(file.get(), 0) != 0) {
-      file.reset();
+    [[tbc::unsafe("fchmod and ftruncate act on file, the descriptor this function owns, checked open above")]] {
+      if (!private_regular_file || ::fchmod(file.get(), private_file_mode) != 0 || ::ftruncate(file.get(), 0) != 0) {
+        file.reset();
+      }
     }
 
     return file;
@@ -25,7 +27,7 @@ namespace telar::runtime::cli {
 
   pid_t spawnDaemon(const char* executable, char* const* arguments, const char* log_path) {
     const auto log = openStartLog(log_path);
-    const FileDescriptor ignored{::open("/dev/null", combineFlags(O_RDWR, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("the path is a literal, and open reads no third argument without O_CREAT")]] const FileDescriptor ignored{::open("/dev/null", combineFlags(O_RDWR, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!ignored) {
       throw SystemError{"Open daemon standard streams"};
     }
@@ -39,7 +41,10 @@ namespace telar::runtime::cli {
     spawn.closeOthers();
     pid_t child = -1;
 
-    checkSpawn(::posix_spawn(&child, executable, &spawn.actions, &spawn.attributes, arguments, environ));
+    [[tbc::unsafe("executable is the C string and arguments the null-terminated argv this function takes; child, the file actions and the attributes, which SpawnOptions initialized, are this frame's own")]] {
+      checkSpawn(::posix_spawn(&child, executable, &spawn.actions, &spawn.attributes, arguments, environ));
+    }
+
     return child;
   }
 
@@ -76,7 +81,10 @@ namespace telar::runtime::cli {
     }
 
     if (!options.config.empty()) {
-      if (::realpath(options.config.data(), config_path.dataMut()) == nullptr) {
+      // realpath reads a C string, and a view need not end in a NUL.
+      const ds::String<Memory> config{memory, options.config};
+      [[tbc::unsafe("config ends in a NUL, and realpath writes at most PATH_MAX bytes, what config_path holds")]] const auto* const resolved = ::realpath(config.data(), config_path.dataMut());
+      if (resolved == nullptr) {
         throw SystemError{"Resolve daemon configuration"};
       }
 

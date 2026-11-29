@@ -143,8 +143,8 @@ export extern "C++" {
       // JSON escapes the control characters below the space.
       constexpr unsigned char first_unescaped = 0x20;
 
-      for (const char* character = name; (*character) != 0; ++character) {
-        if (*character == '"' || *character == '\\' || static_cast<unsigned char>(*character) < first_unescaped) {
+      for (const char character : std::string_view{name}) {
+        if (character == '"' || character == '\\' || static_cast<unsigned char>(character) < first_unescaped) {
           throw std::invalid_argument{"Trace names must be JSON-safe literals"};
         }
       }

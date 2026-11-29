@@ -24,7 +24,10 @@ namespace telar::runtime {
       : memory_(memory),
         size_(size) {
     if (size != 0) {
-      storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+      [[tbc::unsafe("allocate returns null, checked below, or size bytes, any address aligned for a byte")]] {
+        storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+      }
+
       if (storage_ == nullptr) {
         throw std::bad_alloc{};
       }
@@ -57,7 +60,10 @@ namespace telar::runtime {
   RetainedStream<Memory>::RetainedStream(Memory& memory, std::size_t capacity)
       : memory_(memory),
         capacity_(capacity) {
-    bytes_ = static_cast<Byte*>(memory_.allocate(capacity_, alignof(Byte)));
+    [[tbc::unsafe("allocate returns null, checked below, or capacity_ bytes, any address aligned for a byte")]] {
+      bytes_ = static_cast<Byte*>(memory_.allocate(capacity_, alignof(Byte)));
+    }
+
     if (bytes_ == nullptr) {
       throw std::bad_alloc{};
     }

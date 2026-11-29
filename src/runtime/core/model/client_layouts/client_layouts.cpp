@@ -206,7 +206,8 @@ namespace telar::runtime {
         passwd* found = nullptr;
         ds::Array<char, record_bytes> storage{};
 
-        if (::getpwuid_r(::geteuid(), &record, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr && found->pw_name != nullptr) {
+        [[tbc::unsafe("getpwuid_r fills record, keeps its texts within the storage.size() bytes of storage, and writes found")]] const bool known = ::getpwuid_r(::geteuid(), &record, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr;
+        if (known && found->pw_name != nullptr) {
           name.assign(std::string_view{found->pw_name}.substr(0, max_block_user_bytes));
         }
 
@@ -363,7 +364,7 @@ namespace telar::runtime {
     ds::Array<Byte, read_buffer_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): the read path reads only the bytes read(2) wrote
 
     for (unsigned attempt = 0; attempt < read_burst; ++attempt) {
-      const auto count = ::read(process->output(), buffer.dataMut(), buffer.size());
+      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(process->output(), buffer.dataMut(), buffer.size());
       if (count < 0) {
         // Nothing more for now is not an end: the pipe stays open.
         return socketWouldBlock(sys::lastError()) || sys::lastError() == EINTR ? Read::open : Read::failed;
@@ -380,7 +381,7 @@ namespace telar::runtime {
   bool NvimBody::readErrors() noexcept {
     constexpr std::size_t drained_bytes = 4096;
     ds::Array<Byte, drained_bytes> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): what is read is dropped
-    const auto count = ::read(process->error(), buffer.dataMut(), buffer.size());
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(process->error(), buffer.dataMut(), buffer.size());
 
     return count > 0 || (count < 0 && (socketWouldBlock(sys::lastError()) || sys::lastError() == EINTR));
   }
@@ -391,7 +392,7 @@ namespace telar::runtime {
       return;
     }
 
-    const auto count = ::write(process->input(), bytes.data(), bytes.size());
+    [[tbc::unsafe("bytes is the editor's pending span, and write reads at most bytes.size() bytes of it")]] const auto count = ::write(process->input(), bytes.data(), bytes.size());
     if (count > 0) {
       editor.written(static_cast<std::size_t>(count));
       return;
@@ -442,7 +443,10 @@ namespace telar::runtime {
   }
 
   ssize_t TerminalBody::ResponseWriter::operator()(int descriptor, std::span<const iovec> vectors) const {
-    return ::writev(descriptor, vectors.data(), static_cast<int>(vectors.size()));
+    // ResponseWriter is private to TerminalBody, whose write is its only caller.
+    [[tbc::unsafe("write builds each vector over a message of the batch it peeked, which the queue keeps until write consumes it, and passes at most message_capacity of them")]] {
+      return ::writev(descriptor, vectors.data(), static_cast<int>(vectors.size()));
+    }
   }
 
   bool TerminalBody::read(ReadMode mode, std::string_view branch) {
@@ -471,7 +475,7 @@ namespace telar::runtime {
         return observed(true);
       }
 
-      const auto count = ::read(process->descriptor(), buffer.dataMut(), capacity);
+      [[tbc::unsafe("read writes at most capacity bytes, at most buffer.size(), into buffer")]] const auto count = ::read(process->descriptor(), buffer.dataMut(), capacity);
       if (count > 0 && echo_sent) {
         timeLink(std::chrono::steady_clock::now() - *std::exchange(echo_sent, ds::none));
       }
@@ -560,7 +564,8 @@ namespace telar::runtime {
 
     next.shell_foreground = group && *group == process->processId();
     termios settings{};
-    if (::tcgetattr(process->descriptor(), &settings) == 0) {
+    [[tbc::unsafe("tcgetattr fills settings, a termios of this frame")]] const bool described = ::tcgetattr(process->descriptor(), &settings) == 0;
+    if (described) {
       const std::span controls{std::as_const(settings.c_cc)};
       const auto character = [&](std::size_t index) {
         return controls[index] == _POSIX_VDISABLE ? Byte{0} : static_cast<Byte>(controls[index]);

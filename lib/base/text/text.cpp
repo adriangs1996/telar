@@ -361,8 +361,9 @@ namespace telar::runtime {
 
     std::ranges::copy(host, text.viewMut().begin());
     in6_addr address{};
+    [[tbc::unsafe("text holds the host and a NUL, the host being checked shorter than INET6_ADDRSTRLEN, and AF_INET6 writes one in6_addr to address")]] const auto parsed = ::inet_pton(AF_INET6, text.data(), &address);
 
-    return ::inet_pton(AF_INET6, text.data(), &address) == 1 ? ds::Option{address} : ds::none;
+    return parsed == 1 ? ds::Option{address} : ds::none;
   }
 
   bool ProxyHostname::validLabels(std::string_view pattern) noexcept {

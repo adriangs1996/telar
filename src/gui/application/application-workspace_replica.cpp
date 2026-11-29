@@ -182,7 +182,9 @@ namespace telar::gui::application {
     const auto* base = blocks_text.view().data();
     const auto& last = blocks[end - 1].branch;
 
-    return {static_cast<std::size_t>(blocks[first].command.data() - base), static_cast<std::size_t>(last.data() - base) + last.size()};
+    [[tbc::unsafe("bindText points every block's text into blocks_text, so both pointers lie within it, at or after base")]] {
+      return {static_cast<std::size_t>(blocks[first].command.data() - base), static_cast<std::size_t>(last.data() - base) + last.size()};
+    }
   }
 
   template <Allocator Memory>

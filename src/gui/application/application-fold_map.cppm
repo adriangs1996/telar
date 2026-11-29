@@ -201,11 +201,12 @@ export namespace telar::gui::application {
 
     // The last span that starts before `row`, or the number of spans.
     [[nodiscard]] std::size_t lastStartingBefore(std::uint64_t row) const noexcept {
-      const auto after = std::ranges::lower_bound(spans_, row, {}, [](const Span& span) {
+      const auto spans = spans_.view();
+      const auto after = std::ranges::lower_bound(spans, row, {}, [](const Span& span) {
         return static_cast<std::uint64_t>(span.first);
       });
 
-      return after == spans_.begin() ? spans_.size() : static_cast<std::size_t>(after - spans_.begin()) - 1;
+      return after == spans.begin() ? spans.size() : static_cast<std::size_t>(after - spans.begin()) - 1;
     }
 
     // Display rows less than rows before each span: a fold adds its rows, a span that shows rows

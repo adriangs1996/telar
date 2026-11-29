@@ -80,7 +80,8 @@ namespace telar::render::markdown {
         return;
       }
 
-      if (const auto* known = entity_lookup(entity.data(), entity.size())) {
+      [[tbc::unsafe("entity_lookup reads entity.size() bytes of entity and returns null or an entry of md4c's static table")]] const auto* known = entity_lookup(entity.data(), entity.size());
+      if (known != nullptr) {
         appendUtf8(text, static_cast<char32_t>(known->codepoints[0]));
         if (known->codepoints[1] != 0) {
           appendUtf8(text, static_cast<char32_t>(known->codepoints[1]));
@@ -191,7 +192,7 @@ namespace telar::render::markdown {
       // Exceptions never cross md4c's C frames: a failed allocation aborts the parse.
       template <typename Callback>
       static int guarded(void* self, Callback&& callback) noexcept {
-        auto& builder = *static_cast<Builder*>(self);
+        [[tbc::unsafe("md4c hands each callback the userdata parse gives md_parse, its Builder")]] auto& builder = *static_cast<Builder*>(self);
 
         try {
           return std::forward<Callback>(callback)(builder);
@@ -206,80 +207,82 @@ namespace telar::render::markdown {
           closeImplicit();
         }
 
-        switch (type) {
-        case MD_BLOCK_DOC:
-        case MD_BLOCK_THEAD:
-        case MD_BLOCK_TBODY:
-        case MD_BLOCK_TR:
-        case MD_BLOCK_BLANK:
-          break;
-        case MD_BLOCK_QUOTE:
-          ++quote_;
-          break;
-        case MD_BLOCK_ADMONITION:
-          ++quote_;
-          callouts_.push(callout_);
-          callout_ = calloutOf(static_cast<const MD_BLOCK_ADMONITION_DETAIL*>(detail)->type);
-          opens_callout_ = true;
-          break;
-        case MD_BLOCK_UL:
-          lists_.push(List{.ordered = false, .tight = static_cast<const MD_BLOCK_UL_DETAIL*>(detail)->is_tight != 0});
-          break;
-        case MD_BLOCK_OL: {
-          const auto* ordered = static_cast<const MD_BLOCK_OL_DETAIL*>(detail);
+        [[tbc::unsafe("md4c passes each block type the detail struct it documents for that type, the one each case casts to")]] {
+          switch (type) {
+          case MD_BLOCK_DOC:
+          case MD_BLOCK_THEAD:
+          case MD_BLOCK_TBODY:
+          case MD_BLOCK_TR:
+          case MD_BLOCK_BLANK:
+            break;
+          case MD_BLOCK_QUOTE:
+            ++quote_;
+            break;
+          case MD_BLOCK_ADMONITION:
+            ++quote_;
+            callouts_.push(callout_);
+            callout_ = calloutOf(static_cast<const MD_BLOCK_ADMONITION_DETAIL*>(detail)->type);
+            opens_callout_ = true;
+            break;
+          case MD_BLOCK_UL:
+            lists_.push(List{.ordered = false, .tight = static_cast<const MD_BLOCK_UL_DETAIL*>(detail)->is_tight != 0});
+            break;
+          case MD_BLOCK_OL: {
+            const auto* ordered = static_cast<const MD_BLOCK_OL_DETAIL*>(detail);
 
-          lists_.push(List{.ordered = true, .tight = ordered->is_tight != 0, .next = ordered->start});
-          break;
-        }
-        case MD_BLOCK_LI: {
-          ++items_;
-          const auto* item = static_cast<const MD_BLOCK_LI_DETAIL*>(detail);
-          auto& list = lists_.backMut();
+            lists_.push(List{.ordered = true, .tight = ordered->is_tight != 0, .next = ordered->start});
+            break;
+          }
+          case MD_BLOCK_LI: {
+            ++items_;
+            const auto* item = static_cast<const MD_BLOCK_LI_DETAIL*>(detail);
+            auto& list = lists_.backMut();
 
-          marker_ = markerOf(*item, list.ordered);
-          number_ = list.ordered ? list.next++ : 0;
-          break;
-        }
-        case MD_BLOCK_FOOTNOTE_DEF_SECTION:
-          open(BlockKind::rule);
-          close();
-          break;
-        case MD_BLOCK_FOOTNOTE_DEF:
-          ++items_;
-          marker_ = Marker::footnote;
-          number_ = static_cast<const MD_BLOCK_FOOTNOTE_DEF_DETAIL*>(detail)->id;
-          break;
-        case MD_BLOCK_HR:
-          open(BlockKind::rule);
-          break;
-        case MD_BLOCK_H:
-          open(BlockKind::heading, static_cast<std::uint8_t>(static_cast<const MD_BLOCK_H_DETAIL*>(detail)->level));
-          break;
-        case MD_BLOCK_P:
-          open(BlockKind::paragraph);
-          break;
-        case MD_BLOCK_CODE: {
-          const auto info = attribute(static_cast<const MD_BLOCK_CODE_DETAIL*>(detail)->lang);
+            marker_ = markerOf(*item, list.ordered);
+            number_ = list.ordered ? list.next++ : 0;
+            break;
+          }
+          case MD_BLOCK_FOOTNOTE_DEF_SECTION:
+            open(BlockKind::rule);
+            close();
+            break;
+          case MD_BLOCK_FOOTNOTE_DEF:
+            ++items_;
+            marker_ = Marker::footnote;
+            number_ = static_cast<const MD_BLOCK_FOOTNOTE_DEF_DETAIL*>(detail)->id;
+            break;
+          case MD_BLOCK_HR:
+            open(BlockKind::rule);
+            break;
+          case MD_BLOCK_H:
+            open(BlockKind::heading, static_cast<std::uint8_t>(static_cast<const MD_BLOCK_H_DETAIL*>(detail)->level));
+            break;
+          case MD_BLOCK_P:
+            open(BlockKind::paragraph);
+            break;
+          case MD_BLOCK_CODE: {
+            const auto info = attribute(static_cast<const MD_BLOCK_CODE_DETAIL*>(detail)->lang);
 
-          open(BlockKind::code);
-          document_.blocks.atMut(document_.blocks.size() - 1).info = info;
-          break;
-        }
-        case MD_BLOCK_HTML:
-          open(BlockKind::html);
-          break;
-        case MD_BLOCK_TABLE: {
-          const auto columns = static_cast<const MD_BLOCK_TABLE_DETAIL*>(detail)->col_count;
+            open(BlockKind::code);
+            document_.blocks.atMut(document_.blocks.size() - 1).info = info;
+            break;
+          }
+          case MD_BLOCK_HTML:
+            open(BlockKind::html);
+            break;
+          case MD_BLOCK_TABLE: {
+            const auto columns = static_cast<const MD_BLOCK_TABLE_DETAIL*>(detail)->col_count;
 
-          open(BlockKind::table);
-          document_.blocks.atMut(document_.blocks.size() - 1).columns = static_cast<std::uint16_t>(std::min<unsigned>(columns, std::numeric_limits<std::uint16_t>::max()));
-          break;
-        }
-        case MD_BLOCK_TH:
-        case MD_BLOCK_TD:
-          floor_ = static_cast<std::uint32_t>(document_.runs.size());
-          document_.cells.push(Cell{.first = floor_, .count = 0, .align = alignOf(static_cast<const MD_BLOCK_TD_DETAIL*>(detail)->align)});
-          break;
+            open(BlockKind::table);
+            document_.blocks.atMut(document_.blocks.size() - 1).columns = static_cast<std::uint16_t>(std::min<unsigned>(columns, std::numeric_limits<std::uint16_t>::max()));
+            break;
+          }
+          case MD_BLOCK_TH:
+          case MD_BLOCK_TD:
+            floor_ = static_cast<std::uint32_t>(document_.runs.size());
+            document_.cells.push(Cell{.first = floor_, .count = 0, .align = alignOf(static_cast<const MD_BLOCK_TD_DETAIL*>(detail)->align)});
+            break;
+          }
         }
 
         return overflow_ ? abort : 0;
@@ -343,48 +346,50 @@ namespace telar::render::markdown {
       int enterSpan(MD_SPANTYPE type, void* detail) {
         const Frame frame{.style = style_, .target = target_, .runs = static_cast<std::uint32_t>(document_.runs.size())};
 
-        switch (type) {
-        case MD_SPAN_INS:
-        case MD_SPAN_WIKILINK:
-        case MD_SPAN_U:
-        case MD_SPAN_SPOILER:
-        case MD_SPAN_SUPERSCRIPT:
-        case MD_SPAN_SUBSCRIPT:
-        case MD_SPAN_MARK:
-          break;
-        case MD_SPAN_EM:
-          style_ |= style::emphasis;
-          break;
-        case MD_SPAN_STRONG:
-          style_ |= style::strong;
-          break;
-        case MD_SPAN_CODE:
-          style_ |= style::code;
-          break;
-        case MD_SPAN_DEL:
-          style_ |= style::strike;
-          break;
-        case MD_SPAN_LATEXMATH:
-        case MD_SPAN_LATEXMATH_DISPLAY:
-          style_ |= style::math;
-          break;
-        case MD_SPAN_A:
-          style_ |= style::link;
-          target_ = attribute(static_cast<const MD_SPAN_A_DETAIL*>(detail)->href);
-          break;
-        case MD_SPAN_IMG:
-          style_ |= style::image;
-          target_ = attribute(static_cast<const MD_SPAN_IMG_DETAIL*>(detail)->src);
-          break;
-        case MD_SPAN_FOOTNOTE_REF: {
-          // The decimal digits of an unsigned int.
-          constexpr std::size_t max_digits = std::numeric_limits<unsigned>::digits10 + 1;
-          ds::Array<char, max_digits> digits{};
-          const char* const written = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), static_cast<const MD_SPAN_FOOTNOTE_REF_DETAIL*>(detail)->id).ptr;
+        [[tbc::unsafe("md4c passes each span type the detail struct it documents for that type, the one each case casts to")]] {
+          switch (type) {
+          case MD_SPAN_INS:
+          case MD_SPAN_WIKILINK:
+          case MD_SPAN_U:
+          case MD_SPAN_SPOILER:
+          case MD_SPAN_SUPERSCRIPT:
+          case MD_SPAN_SUBSCRIPT:
+          case MD_SPAN_MARK:
+            break;
+          case MD_SPAN_EM:
+            style_ |= style::emphasis;
+            break;
+          case MD_SPAN_STRONG:
+            style_ |= style::strong;
+            break;
+          case MD_SPAN_CODE:
+            style_ |= style::code;
+            break;
+          case MD_SPAN_DEL:
+            style_ |= style::strike;
+            break;
+          case MD_SPAN_LATEXMATH:
+          case MD_SPAN_LATEXMATH_DISPLAY:
+            style_ |= style::math;
+            break;
+          case MD_SPAN_A:
+            style_ |= style::link;
+            target_ = attribute(static_cast<const MD_SPAN_A_DETAIL*>(detail)->href);
+            break;
+          case MD_SPAN_IMG:
+            style_ |= style::image;
+            target_ = attribute(static_cast<const MD_SPAN_IMG_DETAIL*>(detail)->src);
+            break;
+          case MD_SPAN_FOOTNOTE_REF: {
+            // The decimal digits of an unsigned int.
+            constexpr std::size_t max_digits = std::numeric_limits<unsigned>::digits10 + 1;
+            ds::Array<char, max_digits> digits{};
+            const char* const written = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), static_cast<const MD_SPAN_FOOTNOTE_REF_DETAIL*>(detail)->id).ptr;
 
-          appendRun(std::string_view{digits.data(), written}, style::superscript);
-          break;
-        }
+            appendRun(std::string_view{digits.data(), written}, style::superscript);
+            break;
+          }
+          }
         }
 
         spans_.push(frame);
@@ -582,25 +587,27 @@ namespace telar::render::markdown {
 
         // md4c hands the substrings as C arrays without a size: the offsets end with one equal to value.size.
 #pragma clang unsafe_buffer_usage begin
-        for (std::size_t index = 0; value.substr_offsets[index] < value.size; ++index) {
-          const auto begin = value.substr_offsets[index];
-          const std::string_view part{value.text + begin, value.substr_offsets[index + 1] - begin};
+        [[tbc::unsafe("md4c ends substr_offsets with an offset equal to size, where the walk stops, gives substr_types an entry per part, and every offset lies within text's size bytes")]] {
+          for (std::size_t index = 0; value.substr_offsets[index] < value.size; ++index) {
+            const auto begin = value.substr_offsets[index];
+            const std::string_view part{value.text + begin, value.substr_offsets[index + 1] - begin};
 
-          switch (value.substr_types[index]) {
-          case MD_TEXT_ENTITY:
-            appendEntity(document_.text, part);
-            break;
-          case MD_TEXT_NULLCHAR:
-            appendUtf8(document_.text, replacement);
-            break;
-          case MD_TEXT_NORMAL:
-          case MD_TEXT_BR:
-          case MD_TEXT_SOFTBR:
-          case MD_TEXT_CODE:
-          case MD_TEXT_HTML:
-          case MD_TEXT_LATEXMATH:
-            document_.text.append(part);
-            break;
+            switch (value.substr_types[index]) {
+            case MD_TEXT_ENTITY:
+              appendEntity(document_.text, part);
+              break;
+            case MD_TEXT_NULLCHAR:
+              appendUtf8(document_.text, replacement);
+              break;
+            case MD_TEXT_NORMAL:
+            case MD_TEXT_BR:
+            case MD_TEXT_SOFTBR:
+            case MD_TEXT_CODE:
+            case MD_TEXT_HTML:
+            case MD_TEXT_LATEXMATH:
+              document_.text.append(part);
+              break;
+            }
           }
         }
 #pragma clang unsafe_buffer_usage end
@@ -701,7 +708,7 @@ namespace telar::render::markdown {
         .syntax = nullptr,
     };
 
-    const auto result = md_parse(source.data(), static_cast<MD_SIZE>(source.size()), &parser, &builder);
+    [[tbc::unsafe("md_parse reads source.size() bytes of source, and its callbacks are noexcept and take builder, which outlives the call")]] const auto result = md_parse(source.data(), static_cast<MD_SIZE>(source.size()), &parser, &builder);
 
     if (builder.overflowed() && !builder.failed()) {
       document.clear();

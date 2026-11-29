@@ -128,7 +128,9 @@ namespace telar::runtime {
 #pragma clang diagnostic pop
 
       if (local.scratch == nullptr) {
-        local.scratch.reset(new (std::nothrow) PatternScratch{}); // NOLINT(cppcoreguidelines-owning-memory): a thread's buffers without an exception find() cannot let through
+        [[tbc::unsafe("new (std::nothrow) constructs a PatternScratch on the heap or returns null, which the caller checks, and the unique_ptr takes the only owner")]] {
+          local.scratch.reset(new (std::nothrow) PatternScratch{}); // NOLINT(cppcoreguidelines-owning-memory): a thread's buffers without an exception find() cannot let through
+        }
       }
 
       return local.scratch.get();

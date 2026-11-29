@@ -12,7 +12,9 @@ namespace telar {
 
     std::fill_n(static_cast<std::byte*>(storage), length, std::byte{0});
     // The memory clobber preserves the wipe after the buffer's final use without forcing byte stores.
-    asm volatile("" : : "r"(storage) : "memory"); // NOLINT(portability-no-assembler): no standard call keeps a wipe the compiler sees as dead
+    [[tbc::unsafe("the empty asm only takes storage's address and clobbers memory, so the compiler keeps the wipe")]] {
+      asm volatile("" : : "r"(storage) : "memory"); // NOLINT(portability-no-assembler): no standard call keeps a wipe the compiler sees as dead
+    }
   }
 
   template <Allocator Upstream>
@@ -71,7 +73,10 @@ namespace telar {
       return;
     }
 
-    available_.atMut(index) = std::construct_at(static_cast<Block*>(pointer), Block{available_[index]});
+    [[tbc::unsafe("the Allocator contract: pointer is what allocate returned for this size, a block of capacity bytes aligned to block_alignment, which fits a Block")]] {
+      available_.atMut(index) = std::construct_at(static_cast<Block*>(pointer), Block{available_[index]});
+    }
+
     retained_bytes_ += capacity;
   }
 

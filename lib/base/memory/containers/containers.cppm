@@ -548,7 +548,7 @@ export {
 
     private:
       Memory& memory_;
-      Byte* bytes_;
+      Byte* bytes_ = nullptr;
       std::size_t capacity_;
       std::uint64_t total_ = 0;
     };

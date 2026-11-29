@@ -24,7 +24,9 @@ export {
       int limit;
     };
 
-    void closeChildDescriptors(RetainedDescriptor kept) noexcept;
+    // Closes every descriptor past the standard streams but the retained one: the owners a forked
+    // child copied from its parent still name them, so only such a child may call it.
+    [[tbc::unchecked("the caller is a forked child that ends in execve or _exit, so no copied owner closes a descriptor again")]] void closeChildDescriptors(RetainedDescriptor kept) noexcept;
 
   }
 }
@@ -33,6 +35,8 @@ export {
 export {
   namespace telar::runtime {
 
+    // The executable, the working directory and the entries of the two null-ended arrays are
+    // NUL-terminated texts, all alive while a process is spawned from the specification.
     struct SpawnSpec {
       const char* executable;
       const char* cwd;
@@ -212,7 +216,7 @@ export {
       [[tbc::generic]] BytesConsumer(Consumer&& consumer) noexcept // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a call passes its lambda where it takes a BytesConsumer, as Rust passes a closure as `&mut dyn FnMut`
           : consumer_(erasedAddress(std::forward<Consumer>(consumer))),
             consume_([](void* target, std::span<const Byte> bytes) {
-              auto& consume = *static_cast<std::remove_reference_t<Consumer>*>(target);
+              [[tbc::unsafe("this trampoline is stored beside the address erasedAddress took of a Consumer, which outlives the call it is borrowed for")]] auto& consume = *static_cast<std::remove_reference_t<Consumer>*>(target);
 
               if constexpr (std::is_void_v<std::invoke_result_t<Consumer&, std::span<const Byte>>>) {
                 consume(bytes);
@@ -298,7 +302,7 @@ export {
       [[nodiscard]] std::string_view view() const noexcept;
 
     private:
-      static bool exactlyNamed(const char* path) noexcept;
+      [[tbc::unchecked("path is a NUL-terminated text")]] static bool exactlyNamed(const char* path) noexcept;
 
       ds::Array<char, PATH_MAX> path_{};
     };

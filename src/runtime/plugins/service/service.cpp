@@ -51,7 +51,7 @@ namespace telar::runtime::plugins {
       pollfd wake{.fd = cancellation_->descriptor(), .events = POLLIN, .revents = 0};
 
       while (!cancellation_->requested()) {
-        const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
+        [[tbc::unsafe("poll reads and writes the one pollfd it is given, wake")]] const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
         if (ready < 0 && sys::lastError() == EINTR) {
           continue;
         }
