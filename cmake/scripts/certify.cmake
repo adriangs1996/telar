@@ -29,8 +29,9 @@ if(JOBS)
   set(jobs -j "${JOBS}")
 endif()
 
-# A unit of a target the tree has not built has no module map to parse it with; it is named, not
-# certified.
+# Every unit is parsed with the module maps its build left, so the tree is built first; a unit that
+# does not parse, a file tbc-verify cannot read, or a run that lowers nothing fails, as a rejection
+# does: none of them may pass for a certified scope.
 execute_process(
   COMMAND "${TBC_LINTER}" -p "${BUILD_DIRECTORY}" --checks=safety "--scope=safety=${none}" "--emit-core=${output}" ${jobs} ${sources}
   OUTPUT_QUIET
@@ -41,26 +42,48 @@ string(REGEX MATCHALL "Error while processing [^\n]*" unparsed "${lowering_error
 list(REMOVE_DUPLICATES unparsed)
 list(LENGTH unparsed unparsed_count)
 list(LENGTH sources source_count)
-foreach(line IN LISTS unparsed)
-  message(STATUS "  not parsed: ${line}")
-endforeach()
+if(unparsed_count GREATER 0)
+  foreach(line IN LISTS unparsed)
+    message(STATUS "  ${line}")
+  endforeach()
+  message(FATAL_ERROR "tbc-lint could not parse ${unparsed_count} of ${source_count} units; build the tree first")
+endif()
+
+if(NOT cores)
+  message(FATAL_ERROR "tbc-lint lowered no unit of ${source_count}")
+endif()
+
 execute_process(
   COMMAND "${TBC_VERIFY}" check ${cores}
   RESULT_VARIABLE verified
-  OUTPUT_VARIABLE verdicts)
+  OUTPUT_VARIABLE verdicts
+  ERROR_VARIABLE verify_errors)
+if(verify_errors)
+  message(FATAL_ERROR "tbc-verify could not read the lowered units:\n${verify_errors}")
+endif()
 
-string(REGEX MATCHALL "(^|\n)accepted [^\n]*" accepted "${verdicts}")
+file(WRITE "${output}/verdicts.txt" "${verdicts}")
+
+# A function an inline definition puts in several units is one function.
+string(REGEX MATCHALL "(^|\n)accepted [^ \n]+" accepted "${verdicts}")
 string(REGEX MATCHALL "(^|\n)rejected [^\n]*" rejected "${verdicts}")
-string(REGEX MATCHALL "(^|\n)unsupported [^\n]*" unsupported "${verdicts}")
+string(REGEX MATCHALL "(^|\n)unsupported [^ \n]+" unsupported "${verdicts}")
+foreach(list IN ITEMS accepted rejected unsupported)
+  list(TRANSFORM ${list} STRIP)
+  list(REMOVE_DUPLICATES ${list})
+endforeach()
 list(LENGTH accepted accepted_count)
 list(LENGTH rejected rejected_count)
 list(LENGTH unsupported unsupported_count)
-file(WRITE "${output}/verdicts.txt" "${verdicts}")
-message(STATUS "tbc-verify: ${accepted_count} functions certified, ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units of which ${unparsed_count} were not parsed; every verdict is in ${output}/verdicts.txt")
+math(EXPR functions "${accepted_count} + ${rejected_count} + ${unsupported_count}")
+if(functions EQUAL 0)
+  message(FATAL_ERROR "tbc-verify found no function in ${source_count} units")
+endif()
 
-if(NOT verified EQUAL 0)
+message(STATUS "tbc-verify: ${accepted_count} functions certified, ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
+
+if(NOT verified EQUAL 0 OR rejected_count GREATER 0)
   foreach(line IN LISTS rejected)
-    string(STRIP "${line}" line)
     message(STATUS "  ${line}")
   endforeach()
   message(FATAL_ERROR "tbc-verify rejected ${rejected_count} functions")

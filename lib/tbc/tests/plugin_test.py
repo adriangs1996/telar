@@ -207,7 +207,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         for text, message in [
-            ('void f([[tbc::unsafe("p")]] int p);', "'tbc::unsafe' applies only to a function, a variable or a compound statement"),
+            ('void f([[tbc::unsafe("p")]] int p);', "'tbc::unsafe' applies only to a function, a variable, a field or a compound statement"),
             ('[[tbc::unchecked("v")]] int v;', "'tbc::unchecked' applies only to a function"),
             ("[[tbc::send]] int h;", "'tbc::send' applies only to a class"),
             ("void k() { [[tbc::spawns]] int t = 0; }", "'tbc::spawns' applies only to a parameter"),

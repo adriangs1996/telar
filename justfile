@@ -129,6 +129,7 @@ qt-moc:
 # lib/tbc/formal proves sound: `just certify`. Fails when it rejects one; what tbc-core cannot
 # express yet is counted as unsupported. Needs Lean's lake.
 certify preset="dev": lifetime-checker (configure preset)
+    "{{ cpp }}" build {{ preset }}
     cd lib/tbc/formal && lake build tbc-verify
     "{{ cpp }}" exec -- cmake -DBUILD_DIRECTORY="{{ build_dir }}/{{ preset }}" -DTBC_LINTER="{{ justfile_directory() }}/lib/tbc/out/release/tbc-lint" -DTBC_VERIFY="{{ justfile_directory() }}/lib/tbc/formal/.lake/build/bin/tbc-verify" -P cmake/scripts/certify.cmake
 

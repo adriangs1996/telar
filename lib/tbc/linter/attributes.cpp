@@ -257,10 +257,10 @@ namespace {
     static constexpr const char* name = "unsafe";
     static constexpr const char* gnu = "tbc_unsafe";
     static constexpr bool statement = true;
-    static constexpr const char* target = "a function, a variable or a compound statement";
+    static constexpr const char* target = "a function, a variable, a field or a compound statement";
 
     static bool appliesTo(const clang::Decl* declaration) {
-      return llvm::isa<clang::FunctionDecl>(declaration) || (llvm::isa<clang::VarDecl>(declaration) && !llvm::isa<clang::ParmVarDecl>(declaration));
+      return llvm::isa<clang::FunctionDecl>(declaration) || llvm::isa<clang::FieldDecl>(declaration) || (llvm::isa<clang::VarDecl>(declaration) && !llvm::isa<clang::ParmVarDecl>(declaration));
     }
   };
 

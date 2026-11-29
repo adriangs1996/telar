@@ -1,11 +1,11 @@
 #include "access_validity.hpp"
 
 #include "safety_checks.hpp"
-
 #include "view_type.hpp"
 
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
+#include <clang/AST/ParentMapContext.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/DenseMap.h>
@@ -219,7 +219,7 @@ namespace tbc_lint {
 
       const auto name = record->getName();
 
-      return name == "Vec" || name == "Array" || name == "String";
+      return inTelarDsNamespace(*record) && (name == "Vec" || name == "Array" || name == "String");
     }
 
     bool isUninitializedProducer(const clang::FunctionDecl* callee) {
@@ -578,7 +578,7 @@ namespace tbc_lint {
     bool inherentlyNonNull(const clang::Expr* expr, const access_state& state);
 
     // Whether dereferencing `pointer` requires a non-null guard that is currently missing.
-    bool isUnprovenNullablePointer(const clang::Expr* pointer, const access_state& state, bool nullable_parameters) {
+    bool isUnprovenNullablePointer(const clang::Expr* pointer, const access_state& state, bool safe_subset) {
       pointer = stripExpr(pointer);
       if (pointer == nullptr || !pointer->getType()->isPointerType()) {
         return false;
@@ -597,8 +597,9 @@ namespace tbc_lint {
         return true;
       }
 
+      // Safe code knows a call's pointer result by its type, which says nothing of null.
       if (const auto* call = llvm::dyn_cast<clang::CallExpr>(pointer)) {
-        return isKnownNullableCall(call);
+        return isKnownNullableCall(call) || safe_subset;
       }
 
       if (const auto* decl = baseDecl(pointer)) {
@@ -615,10 +616,14 @@ namespace tbc_lint {
           // except opaque incomplete C handles and pointers inside helper functions of non-null design.
           const auto pointee = param->getType()->getPointeeType();
 
-          return (pointee->isFunctionType() || !pointee->isIncompleteType()) && (nullable_parameters || (!pointee->isFunctionType() && viewAnnotation(param->getType(), param->getASTContext()).present));
+          return (pointee->isFunctionType() || !pointee->isIncompleteType()) && (safe_subset || (!pointee->isFunctionType() && viewAnnotation(param->getType(), param->getASTContext()).present));
         }
 
         if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(decl)) {
+          if (safe_subset) {
+            return true;
+          }
+
           const auto* member = llvm::dyn_cast<clang::MemberExpr>(pointer);
           const bool on_this = member != nullptr && llvm::isa<clang::CXXThisExpr>(stripExpr(member->getBase()));
 
@@ -1179,7 +1184,7 @@ namespace tbc_lint {
 
               // A trivially default-constructed aggregate, whose fields may hold no value, and an
               // initializer that may read the variable it initializes.
-              if (options.nullable_parameters && llvm::isa<clang::CXXConstructExpr>(var->getInit()) && var->getType()->isRecordType()) {
+              if (options.safe_subset && llvm::isa<clang::CXXConstructExpr>(var->getInit()) && var->getType()->isRecordType()) {
                 needs_check = true;
                 break;
               }
@@ -1217,7 +1222,7 @@ namespace tbc_lint {
               break;
             }
 
-            if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.nullable_parameters && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
+            if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.safe_subset && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
               needs_check = true;
               break;
             }
@@ -1289,6 +1294,59 @@ namespace tbc_lint {
 
         const auto* node = stmt_element->getStmt();
 
+        // A use of an object whose fields may hold no value, other than of one field: reading it whole,
+        // copying it, passing it or taking its address reads them, as Rust rejects a use of a
+        // partially initialized value (E0381). Assigning it whole gives every field a value.
+        if (!current.uninitialized_fields.empty()) {
+          llvm::SmallVector<const clang::Stmt*, 16> uses{node};
+
+          while (!uses.empty()) {
+            const auto* use = uses.pop_back_val();
+            if (use == nullptr || llvm::isa<clang::LambdaExpr>(use)) {
+              continue;
+            }
+
+            for (const auto* child : use->children()) {
+              uses.push_back(child);
+            }
+
+            const auto* whole = llvm::dyn_cast<clang::DeclRefExpr>(use);
+            if (whole == nullptr) {
+              continue;
+            }
+
+            const auto* object = whole->getDecl();
+            llvm::SmallVector<std::pair<const clang::ValueDecl*, const clang::FieldDecl*>, 4> cleared;
+
+            for (const auto& field : current.uninitialized_fields) {
+              if (field.first == object) {
+                cleared.push_back(field);
+              }
+            }
+
+            if (cleared.empty()) {
+              continue;
+            }
+
+            const auto parents = context.getParents(*whole);
+            const auto* member = parents.empty() ? nullptr : parents[0].get<clang::MemberExpr>();
+            if (member != nullptr && llvm::isa<clang::FieldDecl>(member->getMemberDecl())) {
+              continue;
+            }
+
+            const auto* assigned = parents.empty() ? nullptr : parents[0].get<clang::BinaryOperator>();
+            const auto* operator_call = parents.empty() ? nullptr : parents[0].get<clang::CXXOperatorCallExpr>();
+            const bool overwritten = (assigned != nullptr && assigned->getOpcode() == clang::BO_Assign && stripExpr(assigned->getLHS()) == whole) || (operator_call != nullptr && operator_call->getOperator() == clang::OO_Equal && operator_call->getNumArgs() > 0 && stripExpr(operator_call->getArg(0)) == whole);
+            if (!overwritten && emit) {
+              reportAccess(access_issue::uninitialized_read, whole->getBeginLoc(), context, errors, reported);
+            }
+
+            for (const auto& field : cleared) {
+              current.uninitialized_fields.erase(field);
+            }
+          }
+        }
+
         // Declarations: track non-nullness and uninitialized locals/buffers.
         if (const auto* decl_stmt = llvm::dyn_cast<clang::DeclStmt>(node)) {
           for (const auto* decl : decl_stmt->decls()) {
@@ -1327,7 +1385,7 @@ namespace tbc_lint {
 
             // Under safety, a trivially default-constructed aggregate's scalar fields without an
             // initializer hold no value until they are assigned (docs/rust-parity.md, G4).
-            if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(var->getInit()); options.nullable_parameters && construct != nullptr && construct->getNumArgs() == 0 && !construct->requiresZeroInitialization() && !construct->isListInitialization() && construct->getConstructor()->isTrivial() && !var->hasGlobalStorage()) {
+            if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(var->getInit()); options.safe_subset && construct != nullptr && construct->getNumArgs() == 0 && !construct->requiresZeroInitialization() && !construct->isListInitialization() && (construct->getConstructor()->isTrivial() || construct->getConstructor()->isImplicit() || construct->getConstructor()->isDefaulted()) && !var->hasGlobalStorage()) {
               if (const auto* record = var->getType()->getAsCXXRecordDecl()) {
                 for (const auto* field : record->fields()) {
                   if (field->getType()->isScalarType() && !field->hasInClassInitializer()) {
@@ -1418,19 +1476,19 @@ namespace tbc_lint {
 
           if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(sub); unary != nullptr && unary->getOpcode() == clang::UO_Deref) {
             const auto* pointer = stripExpr(unary->getSubExpr());
-            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.nullable_parameters)) {
+            if (!(options.safe_subset && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.safe_subset)) {
               if (emit) {
                 reportAccess(access_issue::nullable_deref, unary->getOperatorLoc(), context, errors, reported);
               }
             }
-          } else if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.nullable_parameters && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee()) != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
+          } else if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.safe_subset && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee()) != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
             // A call through a function pointer dereferences it.
-            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(call->getCallee(), current, options.nullable_parameters) && emit) {
+            if (!(options.safe_subset && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(call->getCallee(), current, options.safe_subset) && emit) {
               reportAccess(access_issue::nullable_deref, call->getBeginLoc(), context, errors, reported);
             }
           } else if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(sub); member != nullptr && member->isArrow()) {
             const auto* pointer = stripExpr(member->getBase());
-            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.nullable_parameters)) {
+            if (!(options.safe_subset && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.safe_subset)) {
               if (emit) {
                 reportAccess(access_issue::nullable_deref, member->getOperatorLoc(), context, errors, reported);
               }
@@ -1438,7 +1496,7 @@ namespace tbc_lint {
           } else if (const auto* subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
             const auto* base = stripExpr(subscript->getBase());
             if (base != nullptr && base->getType()->isPointerType()) {
-              if (!options.nullable_parameters && isUnprovenNullablePointer(base, current, false) && emit) {
+              if (!options.safe_subset && isUnprovenNullablePointer(base, current, false) && emit) {
                 reportAccess(access_issue::nullable_deref, subscript->getBeginLoc(), context, errors, reported);
               }
             } else if (check_bounds && base != nullptr && base->getType()->isArrayType()) {
@@ -1534,6 +1592,11 @@ namespace tbc_lint {
           const auto* lhs = stripExpr(binary->getLHS());
           if (const auto* member = llvm::dyn_cast_or_null<clang::MemberExpr>(lhs)) {
             if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl())) {
+              // A compound assignment reads the field first.
+              if (binary->isCompoundAssignmentOp() && current.uninitialized_fields.contains({baseDecl(member->getBase()), field}) && emit) {
+                reportAccess(access_issue::uninitialized_read, binary->getOperatorLoc(), context, errors, reported);
+              }
+
               current.uninitialized_fields.erase({baseDecl(member->getBase()), field});
             }
           }

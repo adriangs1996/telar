@@ -496,23 +496,40 @@ namespace tbc_lint {
       return nullptr;
     }
 
-    // Whether the lambda's body may mutate a variable it captures by reference: every use of it that
-    // is not a plain read may, as a Rust closure that does anything but read a capture borrows it
-    // mutably. A use through a const method still counts, which is stricter than Rust.
-    bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, bool read) {
+    // Whether the lambda's body may mutate a variable it captures by reference: a use that is not a
+    // read may, as a Rust closure that does more than read a capture borrows it mutably. A read is a
+    // load of its value or of one of its fields, a call of a const method on it, or a binding to a
+    // const reference.
+    bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, const clang::Stmt* parent, const clang::Stmt* grandparent) {
       if (statement == nullptr) {
         return false;
       }
 
       if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(statement)) {
-        return reference->getDecl() == &variable && !read;
+        if (reference->getDecl() != &variable) {
+          return false;
+        }
+
+        const auto* cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(parent);
+        if (cast != nullptr && (cast->getCastKind() == clang::CK_LValueToRValue || (cast->getCastKind() == clang::CK_NoOp && cast->getType().isConstQualified()))) {
+          return false;
+        }
+
+        if (llvm::isa_and_nonnull<clang::MemberExpr>(parent)) {
+          if (const auto* call = llvm::dyn_cast_or_null<clang::CXXMemberCallExpr>(grandparent); call != nullptr && call->getMethodDecl() != nullptr && call->getMethodDecl()->isConst()) {
+            return false;
+          }
+
+          if (const auto* load = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(grandparent); load != nullptr && load->getCastKind() == clang::CK_LValueToRValue) {
+            return false;
+          }
+        }
+
+        return true;
       }
 
-      const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(statement);
-      const bool reads = cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue;
-
       for (const auto* child : statement->children()) {
-        if (mutatesCapture(child, variable, reads)) {
+        if (mutatesCapture(child, variable, statement, parent)) {
           return true;
         }
       }
@@ -534,7 +551,7 @@ namespace tbc_lint {
       // its body may mutate it, as a Rust closure does.
       if (const auto* lambda = closure_loans ? closureOf(init) : nullptr) {
         for (const auto& capture : lambda->captures()) {
-          if (!capture.capturesVariable() || capture.getCaptureKind() != clang::LCK_ByRef) {
+          if (!capture.capturesVariable()) {
             continue;
           }
 
@@ -543,15 +560,49 @@ namespace tbc_lint {
             continue;
           }
 
-          const borrow_place target{.root = variable, .fields = {}};
-          if (!isSharedOrSyncPlace(target, context)) {
-            const bool writable = !variable->getType().getNonReferenceType().isConstQualified();
+          // A capture by reference borrows the variable; an init-capture of a reference or a pointer,
+          // `[&r = x]` or `[p = &x]`, borrows what its initializer designates.
+          std::optional<borrow_place> target;
+          clang::QualType designated;
 
-            created.push_back({.borrower = owner, .target = target, .exclusive = writable && mutatesCapture(lambda->getBody(), *variable, false), .parent_borrower = nullptr});
+          if (variable->isInitCapture()) {
+            if ((variable->getType()->isReferenceType() || variable->getType()->isPointerType()) && variable->getInit() != nullptr) {
+              target = extractPlace(variable->getInit());
+              designated = variable->getType()->getPointeeType();
+            }
+          } else if (capture.getCaptureKind() == clang::LCK_ByRef) {
+            target = borrow_place{.root = variable, .fields = {}};
+            designated = variable->getType().getNonReferenceType();
+          }
+
+          if (target && !isSharedOrSyncPlace(*target, context)) {
+            const bool writable = !designated.isNull() && !designated.isConstQualified();
+
+            created.push_back({.borrower = owner, .target = *target, .exclusive = writable && mutatesCapture(lambda->getBody(), *variable, nullptr, nullptr), .parent_borrower = nullptr});
           }
         }
 
         return;
+      }
+
+      // A copy of a closure holds what the closure holds.
+      if (closure_loans) {
+        const clang::Expr* source = init->IgnoreImplicit();
+        if (const auto* copy = llvm::dyn_cast<clang::CXXConstructExpr>(source); copy != nullptr && copy->getNumArgs() == 1 && copy->getConstructor()->isCopyOrMoveConstructor()) {
+          source = copy->getArg(0)->IgnoreImplicit();
+        }
+
+        if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(source); reference != nullptr && recordOf(reference->getType()) != nullptr && recordOf(reference->getType())->isLambda()) {
+          for (const auto& loan : current.loans) {
+            if (loan.borrower == reference->getDecl()) {
+              created.push_back({.borrower = owner, .target = loan.target, .exclusive = loan.exclusive, .parent_borrower = nullptr});
+            }
+          }
+
+          if (!created.empty()) {
+            return;
+          }
+        }
       }
 
       init = stripBorrowExpr(init);

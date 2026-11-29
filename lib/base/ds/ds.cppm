@@ -336,8 +336,9 @@ export {
     // allocator is another one. Values relocate without throwing, as Rust moves them, and as bytes
     // where they can. The value type may be incomplete where a Vec of it is declared, as a tree's node
     // holds a Vec of nodes; it is checked where a Vec is destroyed.
+    // Send and Sync as its value and allocator are, as Rust's Vec<T, A> is; so are String and Map.
     template <typename Value, Allocator Memory>
-    class [[tbc::generic]] Vec {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] Vec {
     public:
       explicit Vec(tbc::mut_a<Memory> memory) noexcept
           : memory_(&memory) {}
@@ -842,7 +843,7 @@ export {
     // keeps no pointer into itself, so containers relocate it as its bytes. Copying allocates, so it is
     // explicit (`clone`).
     template <Allocator Memory>
-    class [[tbc::generic]] String {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] String {
     public:
       using trivially_relocatable = String;
 
@@ -1446,7 +1447,7 @@ export {
     // them, and as bytes where they can. Copying allocates, so it is explicit (`clone`).
     template <typename Key, typename Value, Allocator Memory, typename Hasher = Hash>
       requires(std::is_nothrow_move_constructible_v<Key> && std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_invocable_r_v<std::uint64_t, Hasher, KeyLookup<Key>>)
-    class [[tbc::generic]] Map {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] Map {
       using Lookup = KeyLookup<Key>;
 
     public:

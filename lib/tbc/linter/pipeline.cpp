@@ -11,6 +11,7 @@
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/MultiplexConsumer.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/Support/raw_ostream.h>
 
@@ -28,6 +29,7 @@ namespace tbc_lint {
       if (result.Nodes.getNodeAs<clang::TranslationUnitDecl>("unit") != nullptr) {
         visited_.clear();
         visited_redecls_.clear();
+        safety_reported_.clear();
         context_ = result.Context;
         mangler_.reset(context_->createMangleContext());
         // A unit that does not compile has an invalid AST. The question is asked before any check of
@@ -53,14 +55,24 @@ namespace tbc_lint {
         return;
       }
 
-      const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("function");
-      // An owner's implementation is trusted, as the standard library's is.
-      if (compiled_ && function != nullptr && !ownerMember(*function) && visited_.insert(function->getCanonicalDecl()).second && claim(*function, *result.Context)) {
-        if (options_.check_safety) {
-          checkSafety(*function, *result.Context, options_.errors);
+      if (const auto* declaration = result.Nodes.getNodeAs<clang::Decl>("safety-declaration")) {
+        if (compiled_ && options_.check_safety) {
+          checkSafety(*declaration, *result.Context, options_.errors, safety_reported_);
         }
 
-        if (!options_.check_lifetime && !options_.check_bounds) {
+        return;
+      }
+
+      const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("function");
+      // An owner's implementation is trusted by the borrow checker, as the standard library's is;
+      // the safety check holds it to the unsafe regions it states, as every function.
+      const bool owner = function != nullptr && ownerMember(*function);
+      if (compiled_ && function != nullptr && (!owner || options_.check_safety) && visited_.insert(function->getCanonicalDecl()).second && claim(*function, *result.Context)) {
+        if (options_.check_safety) {
+          checkSafety(*function, *result.Context, options_.errors, safety_reported_);
+        }
+
+        if (owner || (!options_.check_lifetime && !options_.check_bounds)) {
           return;
         }
 
@@ -118,6 +130,7 @@ namespace tbc_lint {
     checked_definitions& checked_;
     llvm::SmallPtrSet<const clang::FunctionDecl*, 32> visited_;
     llvm::SmallPtrSet<const clang::FunctionDecl*, 32> visited_redecls_;
+    llvm::DenseSet<std::uint64_t> safety_reported_;
   };
 
   namespace {
@@ -181,6 +194,15 @@ namespace tbc_lint {
       }
 
       finder_.addMatcher(clang::ast_matchers::functionDecl(clang::ast_matchers::isDefinition(), clang::ast_matchers::unless(clang::ast_matchers::isExpansionInSystemHeader())).bind("function"), borrows_.get());
+      if (settings_.safety) {
+        using namespace clang::ast_matchers;
+
+        // What runs outside a function body, in the unit's own file.
+        finder_.addMatcher(varDecl(hasGlobalStorage(), hasInitializer(expr()), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(fieldDecl(hasInClassInitializer(expr()), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(parmVarDecl(hasDefaultArgument(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(objcMethodDecl(isDefinition(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+      }
       has_matchers_ = true;
     }
 

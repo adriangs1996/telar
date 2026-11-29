@@ -10,8 +10,11 @@
 #include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/AST/StmtCXX.h>
 #include <clang/Basic/Diagnostic.h>
+#include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringSwitch.h>
 
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string>
@@ -84,8 +87,28 @@ namespace tbc_lint {
       return expression->getIntegerConstantExpr(context);
     }
 
+    // The variable an expression reads, through conversions that keep its value: a promotion or a
+    // widening to a signed type. A conversion to unsigned, which turns -1 into the maximum, is none.
     const clang::VarDecl* variableOf(const clang::Expr* expression) {
-      const auto* reference = llvm::dyn_cast_or_null<clang::DeclRefExpr>(expression == nullptr ? nullptr : expression->IgnoreParenImpCasts());
+      while (expression != nullptr) {
+        expression = expression->IgnoreParens();
+        const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(expression);
+        if (cast == nullptr) {
+          break;
+        }
+
+        const auto from = cast->getSubExpr()->getType();
+        const auto to = cast->getType();
+        const bool keeps = cast->getCastKind() == clang::CK_LValueToRValue || cast->getCastKind() == clang::CK_NoOp ||
+                           (cast->getCastKind() == clang::CK_IntegralCast && to->isSignedIntegerType() && from->isIntegerType() && !from->isBooleanType());
+        if (!keeps) {
+          return nullptr;
+        }
+
+        expression = cast->getSubExpr();
+      }
+
+      const auto* reference = llvm::dyn_cast_or_null<clang::DeclRefExpr>(expression);
 
       return reference == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(reference->getDecl());
     }
@@ -93,7 +116,8 @@ namespace tbc_lint {
     // `variable` compared with a constant: the operator with the variable on the left, and the constant.
     std::optional<std::pair<clang::BinaryOperatorKind, llvm::APSInt>> comparison(const clang::Expr* condition, const clang::VarDecl& variable, const clang::ASTContext& context) {
       const auto* binary = llvm::dyn_cast_or_null<clang::BinaryOperator>(condition == nullptr ? nullptr : condition->IgnoreParenImpCasts());
-      if (binary == nullptr || !binary->isComparisonOp()) {
+      // An unsigned comparison compares -1 as the maximum: it says nothing of the signed value.
+      if (binary == nullptr || !binary->isComparisonOp() || !binary->getLHS()->getType()->isSignedIntegerType()) {
         return std::nullopt;
       }
 
@@ -156,16 +180,42 @@ namespace tbc_lint {
 
       const auto value = compared->second.getExtValue();
 
+      // The negation of each comparison: `!(v == c)` is `v != c`, `!(v < c)` is `v >= c`, and so on.
       switch (compared->first) {
       case clang::BO_EQ:
         return value == -1;
+      case clang::BO_NE:
+        return value != -1;
       case clang::BO_LT:
-        return value <= 0;
+        return value >= 0;
       case clang::BO_LE:
+        return value >= -1;
+      case clang::BO_GT:
+        return value <= -2;
+      case clang::BO_GE:
         return value <= -1;
       default:
         return false;
       }
+    }
+
+    // Whether a statement holds a label or a case a jump may land on, past a guard before it.
+    bool landing(const clang::Stmt* statement) {
+      if (statement == nullptr) {
+        return false;
+      }
+
+      if (llvm::isa<clang::LabelStmt>(statement) || llvm::isa<clang::SwitchCase>(statement)) {
+        return true;
+      }
+
+      for (const auto* child : statement->children()) {
+        if (landing(child)) {
+          return true;
+        }
+      }
+
+      return false;
     }
 
     bool alwaysExits(const clang::Stmt* statement) {
@@ -192,50 +242,49 @@ namespace tbc_lint {
           : context_(context) {}
 
       bool send(clang::QualType type) {
-        return holds(type, true);
+        return holds(type, trait::send);
       }
 
       bool sync(clang::QualType type) {
-        return holds(type, false);
+        return holds(type, trait::sync);
       }
 
       // Whether a value of the type borrows nothing, as Rust's `'static` asks: no reference or
-      // pointer of its own. A class that is unsafe inside holds raw pointers, which carry no borrow.
+      // pointer of its own. A class unsafe inside holds raw pointers, which carry no borrow, so it
+      // borrows only through its type arguments; a standard view borrows what it views.
       bool ownsOnly(clang::QualType type) {
-        type = type.getCanonicalType();
-        if (type->isReferenceType() || type->isPointerType()) {
-          return type->getPointeeType()->isFunctionType();
-        }
-
-        if (const auto* array = context_.getAsArrayType(type)) {
-          return ownsOnly(array->getElementType());
-        }
-
-        const auto* record = type->getAsCXXRecordDecl();
-        if (record == nullptr || !record->hasDefinition() || unsafeInside(*record) || !visiting_.insert({record, 2}).second) {
-          return true;
-        }
-
-        bool owns = true;
-
-        for (const auto* field : record->fields()) {
-          owns = owns && ownsOnly(field->getType());
-        }
-
-        for (const auto& base : record->bases()) {
-          owns = owns && ownsOnly(base.getType());
-        }
-
-        visiting_.erase({record, 2});
-        return owns;
+        return holds(type, trait::owns);
       }
 
     private:
+      enum class trait : std::uint8_t {
+        send,
+        sync,
+        owns,
+      };
+
       static bool unsafeInside(const clang::CXXRecordDecl& record) {
         return annotated(record, "tbc::send") || annotated(record, "tbc::sync") || annotated(record, "tbc::not_send") || annotated(record, "tbc::not_sync") || sharedRecord(record) || ownerRecord(record);
       }
 
-      bool holds(clang::QualType type, bool send) {
+      // Whether every type argument of a specialization has the trait: a class that declares a
+      // trait, or owns as Box does, has it as its arguments do.
+      bool argumentsHold(const clang::CXXRecordDecl& record, trait wanted) {
+        const auto* specialization = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(&record);
+        if (specialization == nullptr) {
+          return true;
+        }
+
+        for (const auto& argument : specialization->getTemplateArgs().asArray()) {
+          if (argument.getKind() == clang::TemplateArgument::Type && !holds(argument.getAsType(), wanted)) {
+            return false;
+          }
+        }
+
+        return true;
+      }
+
+      bool holds(clang::QualType type, trait wanted) {
         type = type.getCanonicalType();
         if (type->isReferenceType() || type->isPointerType()) {
           const auto pointee = type->getPointeeType();
@@ -243,8 +292,12 @@ namespace tbc_lint {
             return true;
           }
 
+          if (wanted == trait::owns) {
+            return false;
+          }
+
           // `&T` is Send when T is Sync, `&mut T` when T is Send; either is Sync when T is.
-          return holds(pointee, send && !pointee.isConstQualified());
+          return holds(pointee, wanted == trait::send && !pointee.isConstQualified() ? trait::send : trait::sync);
         }
 
         if (type->isArithmeticType() || type->isEnumeralType() || type->isNullPtrType()) {
@@ -252,43 +305,75 @@ namespace tbc_lint {
         }
 
         if (const auto* array = context_.getAsArrayType(type)) {
-          return holds(array->getElementType(), send);
+          return holds(array->getElementType(), wanted);
         }
 
         const auto* record = type->getAsCXXRecordDecl();
         if (record == nullptr || !record->hasDefinition()) {
+          return wanted == trait::owns;
+        }
+
+        if (record->isInStdNamespace()) {
+          // A standard type is neither Send nor Sync until it is migrated, except a synchronization
+          // primitive, whose atomic of a pointer is the pointer it holds. It owns unless it views.
+          if (wanted == trait::owns) {
+            return !nativeView(type) && !rangeView(type) && argumentsHold(*record, wanted);
+          }
+
+          if (isSynchronizationType(type)) {
+            const auto* specialization = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record);
+            const bool of_pointer = specialization != nullptr && specialization->getTemplateArgs().size() > 0 && specialization->getTemplateArgs()[0].getKind() == clang::TemplateArgument::Type && specialization->getTemplateArgs()[0].getAsType()->isPointerType();
+
+            return !of_pointer || holds(specialization->getTemplateArgs()[0].getAsType(), wanted);
+          }
+
           return false;
         }
 
-        if (annotated(*record, send ? "tbc::not_send" : "tbc::not_sync")) {
+        if (unsafeInside(*record)) {
+          if (wanted == trait::owns) {
+            return argumentsHold(*record, wanted);
+          }
+
+          const auto* negative = wanted == trait::send ? "tbc::not_send" : "tbc::not_sync";
+          const auto* positive = wanted == trait::send ? "tbc::send" : "tbc::sync";
+          if (annotated(*record, negative)) {
+            return false;
+          }
+
+          // A declared trait, or an owner's, holds as the type arguments do; a shared type is not
+          // Sync, and neither trait holds of an undeclared one.
+          if (annotated(*record, positive) || ownerRecord(*record)) {
+            return argumentsHold(*record, wanted);
+          }
+
           return false;
         }
 
-        if (annotated(*record, send ? "tbc::send" : "tbc::sync") || isSynchronizationType(type)) {
-          return true;
-        }
-
-        // A standard type is neither until it is migrated; a class unsafe inside is neither unless
-        // it declares them, as a raw pointer makes a Rust type neither.
-        if (record->isInStdNamespace() || sharedRecord(*record) || ownerRecord(*record)) {
-          return false;
-        }
-
-        if (!visiting_.insert({record, send ? 1 : 0}).second) {
+        const int key = static_cast<int>(wanted);
+        if (!visiting_.insert({record, key}).second) {
           return true;
         }
 
         bool holds_all = true;
 
         for (const auto* field : record->fields()) {
-          holds_all = holds_all && holds(field->getType(), send);
+          const auto field_type = field->getType().getCanonicalType();
+          // A raw pointer of a class that declares no trait makes it neither Send nor Sync, as in
+          // Rust; it still owns nothing it points to, so it borrows.
+          if (wanted != trait::owns && field_type->isPointerType() && !field_type->getPointeeType()->isFunctionType()) {
+            holds_all = false;
+            break;
+          }
+
+          holds_all = holds_all && holds(field_type, wanted);
         }
 
         for (const auto& base : record->bases()) {
-          holds_all = holds_all && holds(base.getType(), send);
+          holds_all = holds_all && holds(base.getType(), wanted);
         }
 
-        visiting_.erase({record, send ? 1 : 0});
+        visiting_.erase({record, key});
         return holds_all;
       }
 
@@ -330,10 +415,11 @@ namespace tbc_lint {
 
     class safety_visitor final : public clang::RecursiveASTVisitor<safety_visitor> {
     public:
-      safety_visitor(clang::ASTContext& context, bool errors, const clang::FunctionDecl& function)
+      safety_visitor(clang::ASTContext& context, bool errors, const clang::FunctionDecl* function, llvm::DenseSet<std::uint64_t>& reported)
           : context_(context),
             function_(function),
-            severity_(errors ? clang::DiagnosticsEngine::Error : clang::DiagnosticsEngine::Warning) {}
+            severity_(errors ? clang::DiagnosticsEngine::Error : clang::DiagnosticsEngine::Warning),
+            reported_(reported) {}
 
       bool shouldVisitTemplateInstantiations() const {
         return true;
@@ -389,39 +475,88 @@ namespace tbc_lint {
 
         const auto* callee = call->getDirectCallee();
         if (callee == nullptr) {
+          // The checker follows no borrow out of a call through a function pointer, so one whose
+          // result could borrow is unsafe until the call's type gives the result a contract.
+          const auto result = call->getType();
+          if (!llvm::isa<clang::CXXOperatorCallExpr>(call) && (call->isGLValue() || result->isPointerType() || result->isReferenceType())) {
+            report(call->getBeginLoc(), "a call through a function pointer whose result may borrow");
+          }
+
           return true;
         }
 
-        checkThreadArguments(*call, *callee);
+        if (const auto* target = llvm::dyn_cast<clang::DeclRefExpr>(call->getCallee()->IgnoreParenImpCasts())) {
+          callees_.insert(target);
+        }
 
-        const auto name = callee->getIdentifier() != nullptr ? callee->getName() : llvm::StringRef();
-        const bool standard = callee->isInStdNamespace();
-        const bool global = callee->getDeclContext()->getRedeclContext()->isTranslationUnit();
-        const auto what = [&](llvm::StringRef kind) {
-          return (kind + " " + name).str();
-        };
-
-        if ((name == "alloca" || name == "__builtin_alloca") && !standard) {
-          report(call->getBeginLoc(), "alloca");
-        } else if (rawMemoryFunction(name) && (standard || global || callee->isExternC())) {
-          report(call->getBeginLoc(), what("a call to"));
-        } else if (jumpFunction(name) && (global || callee->isExternC())) {
-          report(call->getBeginLoc(), what("a call to"));
-        } else if (name == "__builtin_unreachable" || name == "__builtin_assume" || (standard && name == "unreachable")) {
-          report(call->getBeginLoc(), what("a call to"));
-        } else if (standard && name == "launder") {
-          report(call->getBeginLoc(), "std::launder");
-        } else if (standard && name == "bit_cast" && hasInvalidValues(call->getType())) {
-          report(call->getBeginLoc(), "a bit_cast to a type with invalid values");
-        } else if (annotated(*callee, "tbc::unchecked")) {
-          report(call->getBeginLoc(), what("a call to the unchecked function"));
-        } else if (callee->isExternC()) {
-          report(call->getBeginLoc(), what("a call to the C function"));
-        } else if (callee->isVariadic()) {
-          report(call->getBeginLoc(), what("a call to the C variadic function"));
+        checkThreadArguments(*call, *callee, call->getNumArgs(), [&](unsigned index) {
+          return call->getArg(index);
+        },
+            llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(callee) ? 1U : 0U);
+        if (const auto what = unsafeCallee(*callee, call->getType())) {
+          report(call->getBeginLoc(), "a call to " + *what);
         }
 
         return true;
+      }
+
+      // A pointer or a reference to a function unsafe to call carries the obligation with it, as a
+      // Rust `unsafe fn` pointer does: taking one is unsafe, wherever it is called later.
+      bool VisitDeclRefExpr(clang::DeclRefExpr* reference) {
+        const auto* function = llvm::dyn_cast<clang::FunctionDecl>(reference->getDecl());
+        if (function == nullptr || callees_.contains(reference)) {
+          return true;
+        }
+
+        if (const auto what = unsafeCallee(*function, function->getReturnType())) {
+          report(reference->getBeginLoc(), "a pointer or reference to " + *what);
+        }
+
+        return true;
+      }
+
+      bool VisitCXXConstructExpr(clang::CXXConstructExpr* construct) {
+        if (const auto* constructor = construct->getConstructor()) {
+          checkThreadArguments(*construct, *constructor, construct->getNumArgs(), [&](unsigned index) {
+            return construct->getArg(index);
+          },
+              0U);
+        }
+
+        return true;
+      }
+
+      bool VisitVAArgExpr(clang::VAArgExpr* expression) {
+        report(expression->getBeginLoc(), "va_arg");
+        return true;
+      }
+
+      // `sizeof`, `alignof` and `decltype` evaluate nothing.
+      bool TraverseUnaryExprOrTypeTraitExpr(clang::UnaryExprOrTypeTraitExpr* /*expression*/) {
+        return true;
+      }
+
+      bool TraverseDecltypeTypeLoc(clang::DecltypeTypeLoc /*type*/, bool /*trait*/ = false) {
+        return true;
+      }
+
+      // A structured binding's own subscripts are the language's, within the decomposed object.
+      bool TraverseBindingDecl(clang::BindingDecl* /*binding*/) {
+        return true;
+      }
+
+      // A variable whose initializer needs unsafe operations states it on the variable (D5).
+      bool TraverseVarDecl(clang::VarDecl* variable) {
+        if (!annotated(*variable, "tbc::unsafe")) {
+          return RecursiveASTVisitor::TraverseVarDecl(variable);
+        }
+
+        ++depth_;
+
+        const bool traversed = RecursiveASTVisitor::TraverseVarDecl(variable);
+
+        --depth_;
+        return traversed;
       }
 
       bool VisitCXXReinterpretCastExpr(clang::CXXReinterpretCastExpr* cast) {
@@ -455,6 +590,12 @@ namespace tbc_lint {
 
       bool VisitBinaryOperator(clang::BinaryOperator* binary) {
         const auto opcode = binary->getOpcode();
+        if (opcode == clang::BO_PtrMemD || opcode == clang::BO_PtrMemI) {
+          if (const auto* member = binary->getRHS()->getType()->getAs<clang::MemberPointerType>(); member != nullptr && member->getMostRecentCXXRecordDecl() != nullptr && member->getMostRecentCXXRecordDecl()->isUnion()) {
+            report(binary->getOperatorLoc(), "an access to a union member");
+          }
+        }
+
         const bool pointers = binary->getLHS()->getType()->isPointerType() || binary->getRHS()->getType()->isPointerType();
 
         if ((opcode == clang::BO_Add || opcode == clang::BO_Sub || opcode == clang::BO_AddAssign || opcode == clang::BO_SubAssign) && pointers) {
@@ -483,6 +624,14 @@ namespace tbc_lint {
       }
 
       bool VisitArraySubscriptExpr(clang::ArraySubscriptExpr* subscript) {
+        // A constant index within a C array's extent cannot leave it.
+        const auto* base = subscript->getBase()->IgnoreParenImpCasts();
+        if (const auto* array = context_.getAsConstantArrayType(base->getType())) {
+          if (const auto index = constantOf(subscript->getIdx(), context_); index && !index->isNegative() && index->getZExtValue() < array->getSize().getZExtValue()) {
+            return true;
+          }
+        }
+
         report(subscript->getBeginLoc(), "indexing through a pointer or a C array");
         return true;
       }
@@ -508,22 +657,55 @@ namespace tbc_lint {
 
       // A function's own rules, which its body does not decide.
       void checkFunction() {
-        if (function_.isVariadic() && function_.doesThisDeclarationHaveABody()) {
-          report(function_.getLocation(), "the definition of a C variadic function");
+        if (function_ == nullptr) {
+          return;
         }
 
-        const auto* prototype = function_.getType()->getAs<clang::FunctionProtoType>();
-        if (function_.isExternC() && function_.doesThisDeclarationHaveABody() && (prototype == nullptr || !prototype->isNothrow())) {
+        if (function_->isVariadic() && function_->doesThisDeclarationHaveABody()) {
+          report(function_->getLocation(), "the definition of a C variadic function");
+        }
+
+        // A constructor gives each scalar field a value, by its own initializer or the field's, as a
+        // Rust struct expression names every field. A delegating constructor leaves it to its target.
+        // An implicit or defaulted constructor writes nothing: what it leaves is followed where an
+        // object is declared with it.
+        if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(function_); constructor != nullptr && constructor->doesThisDeclarationHaveABody() && !constructor->isImplicit() && !constructor->isDefaulted() && !constructor->isDelegatingConstructor() && !constructor->getParent()->isUnion() && depth_ == 0) {
+          for (const auto* field : constructor->getParent()->fields()) {
+            if (!field->getType()->isScalarType() || field->hasInClassInitializer() || field->isUnnamedBitField()) {
+              continue;
+            }
+
+            const bool initialized = llvm::any_of(constructor->inits(), [&](const clang::CXXCtorInitializer* initializer) {
+              return initializer->getMember() == field && initializer->isWritten();
+            });
+
+            if (!initialized && first(constructor->getLocation(), 6)) {
+              auto& diagnostics = context_.getDiagnostics();
+              const auto id = diagnostics.getCustomDiagID(severity_, "this constructor leaves the field '%0' without a value; initialize it here or where it is declared [tbc-uninitialized-read]");
+
+              diagnostics.Report(constructor->getLocation(), id) << field->getName();
+            }
+          }
+        }
+
+        const auto* prototype = function_->getType()->getAs<clang::FunctionProtoType>();
+        if (function_->isExternC() && function_->doesThisDeclarationHaveABody() && (prototype == nullptr || !prototype->isNothrow()) && first(function_->getLocation(), 1)) {
           auto& diagnostics = context_.getDiagnostics();
           const auto id = diagnostics.getCustomDiagID(severity_, "C code calls this function, and unwinding into a C frame is undefined; declare it noexcept [tbc-unwind-boundary]");
 
-          diagnostics.Report(function_.getLocation(), id);
+          diagnostics.Report(function_->getLocation(), id);
         }
       }
 
     private:
+      // Whether this is the first report of its kind at the location: a template's instantiations
+      // and a declaration seen from several places report it once.
+      bool first(clang::SourceLocation location, std::uint64_t kind) {
+        return reported_.insert((static_cast<std::uint64_t>(location.getRawEncoding()) << 8U) | kind).second;
+      }
+
       void report(clang::SourceLocation location, llvm::StringRef what) {
-        if (depth_ > 0) {
+        if (depth_ > 0 || !first(location, 2)) {
           return;
         }
 
@@ -533,24 +715,99 @@ namespace tbc_lint {
         diagnostics.Report(location, id) << what;
       }
 
+      // What makes a function unsafe to call, or nothing (U2, U7, U8, U9, U10).
+      std::optional<std::string> unsafeCallee(const clang::FunctionDecl& callee, clang::QualType result) const {
+        const auto name = callee.getIdentifier() != nullptr ? callee.getName() : llvm::StringRef();
+        const bool standard = callee.isInStdNamespace();
+        const bool global = callee.getDeclContext()->getRedeclContext()->isTranslationUnit();
+        const auto& sources = context_.getSourceManager();
+        const auto overloaded = callee.getOverloadedOperator();
+
+        if (overloaded == clang::OO_New || overloaded == clang::OO_Delete || overloaded == clang::OO_Array_New || overloaded == clang::OO_Array_Delete) {
+          return "operator new or delete";
+        }
+
+        if ((name == "alloca" || name == "__builtin_alloca") && !standard) {
+          return std::string("alloca");
+        }
+
+        if (rawMemoryFunction(name) && (standard || global || callee.isExternC())) {
+          return name.str();
+        }
+
+        if (jumpFunction(name) && (global || callee.isExternC())) {
+          return name.str();
+        }
+
+        if (name == "__builtin_unreachable" || name == "__builtin_assume" || (standard && name == "unreachable")) {
+          return name.str();
+        }
+
+        if (standard && name == "launder") {
+          return std::string("std::launder");
+        }
+
+        if (standard && name == "bit_cast" && hasInvalidValues(result)) {
+          return std::string("bit_cast to a type with invalid values");
+        }
+
+        if (annotated(callee, "tbc::unchecked")) {
+          return "the unchecked function " + name.str();
+        }
+
+        // A C function the project defines is checked code; any other is foreign, except the few that
+        // only compute on values or report the state C keeps for the caller.
+        const auto* definition = callee.getDefinition();
+        const bool defined_here = definition != nullptr && !sources.isInSystemHeader(sources.getExpansionLoc(definition->getLocation()));
+        if (callee.isExternC() && !defined_here && !harmlessForeignFunction(name)) {
+          return "the C function " + name.str();
+        }
+
+        if (callee.isVariadic()) {
+          return "the C variadic function " + name.str();
+        }
+
+        return std::nullopt;
+      }
+
+      // C and builtin functions that take and return values only, or report the caller's own state.
+      static bool harmlessForeignFunction(llvm::StringRef name) {
+        if (name.starts_with("__builtin_")) {
+          return llvm::StringSwitch<bool>(name).Cases({"__builtin_expect", "__builtin_expect_with_probability", "__builtin_constant_p", "__builtin_isnan", "__builtin_isinf", "__builtin_huge_val", "__builtin_huge_valf", "__builtin_nan", "__builtin_nanf"}, true).Default(false);
+        }
+
+        return llvm::StringSwitch<bool>(name)
+            .Cases({"sqrt", "sqrtf", "cbrt", "pow", "powf", "exp", "expf", "log", "logf", "log2", "log10"}, true)
+            .Cases({"sin", "cos", "tan", "atan", "atan2", "sinf", "cosf", "hypot", "fmod", "fmodf"}, true)
+            .Cases({"floor", "floorf", "ceil", "ceilf", "round", "roundf", "trunc", "truncf", "lround", "llround"}, true)
+            .Cases({"abs", "labs", "llabs", "fabs", "fabsf", "fmin", "fmax", "fminf", "fmaxf", "copysign"}, true)
+            .Cases({"__error", "__errno_location", "__assert_rtn", "__assert_fail", "getpid", "getppid", "getuid", "geteuid"}, true)
+            .Default(false);
+      }
+
       // An argument that runs on or moves to another thread is Send, and one that may outlive the
       // caller borrows nothing. These are rules of types, not unsafe operations: an unsafe region
       // does not lift them, as `unsafe` does not lift Rust's `F: Send + 'static`.
-      void checkThreadArguments(const clang::CallExpr& call, const clang::FunctionDecl& callee) {
-        const auto offset = llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(callee) ? 1U : 0U;
-
-        for (unsigned index = 0; index < callee.getNumParams() && index + offset < call.getNumArgs(); ++index) {
+      template <typename Argument>
+      void checkThreadArguments(const clang::Expr& /*call*/, const clang::FunctionDecl& callee, unsigned count, const Argument& argumentAt, unsigned offset) {
+        for (unsigned index = 0; index < callee.getNumParams() && index + offset < count; ++index) {
           const auto* parameter = callee.getParamDecl(index);
           const bool spawns = annotated(*parameter, "tbc::spawns");
           if (!spawns && !annotated(*parameter, "tbc::sends")) {
             continue;
           }
 
-          const auto* argument = call.getArg(index + offset);
+          const auto* argument = argumentAt(index + offset);
           const auto type = argument->getType();
           auto& diagnostics = context_.getDiagnostics();
 
-          if (spawns && !traits_.ownsOnly(type)) {
+          // A sent value borrows nothing either: scoped threads, which could let it borrow what
+          // outlives the scope, are not modeled yet.
+          if (!first(argument->getBeginLoc(), 3)) {
+            continue;
+          }
+
+          if (!traits_.ownsOnly(type)) {
             const auto id = diagnostics.getCustomDiagID(severity_, "this task runs on another thread and may outlive the caller, but it borrows what it does not own; capture copies or owners instead [tbc-escaping-capture]");
 
             diagnostics.Report(argument->getBeginLoc(), id);
@@ -571,7 +828,7 @@ namespace tbc_lint {
           auto& diagnostics = context_.getDiagnostics();
           const auto id = diagnostics.getCustomDiagID(severity_, "this cast removes const, as const_cast does, and breaks shared immutability [tbc-const-cast]");
 
-          if (depth_ == 0) {
+          if (depth_ == 0 && first(cast.getBeginLoc(), 4)) {
             diagnostics.Report(cast.getBeginLoc(), id);
           }
 
@@ -614,7 +871,7 @@ namespace tbc_lint {
           return;
         }
 
-        if (depth_ > 0) {
+        if (depth_ > 0 || !first(operation.getOperatorLoc(), 5)) {
           return;
         }
 
@@ -627,9 +884,15 @@ namespace tbc_lint {
       // Whether an enclosing condition, or an earlier early exit of an enclosing block, proves the
       // variable is not -1 where `use` reads it. The variable must only be read in the function.
       bool guarded(const clang::VarDecl& variable, const clang::Stmt& use) {
+        // Only a local or a parameter by value keeps the value a guard saw, and only when nothing
+        // jumps past the guard: a function with a label has goto targets, and a case lands anywhere.
+        if (function_ == nullptr || !variable.hasLocalStorage() || variable.getType()->isReferenceType() || variable.getType().isVolatileQualified() || hasLabel(function_->getBody())) {
+          return false;
+        }
+
         only_read reads(variable, context_);
 
-        reads.TraverseStmt(function_.getBody());
+        reads.TraverseStmt(function_->getBody());
         if (!reads.readOnly()) {
           return false;
         }
@@ -646,6 +909,10 @@ namespace tbc_lint {
           const auto* child = node.get<clang::Stmt>();
 
           if (const auto* choice = parent.get<clang::IfStmt>()) {
+            if (landing(child)) {
+              return false;
+            }
+
             if (child == choice->getThen() && provesNotMinusOne(choice->getCond(), variable, context_)) {
               return true;
             }
@@ -665,7 +932,13 @@ namespace tbc_lint {
             if (provesNotMinusOne(binary->getLHS(), variable, context_)) {
               return true;
             }
+          } else if (parent.get<clang::SwitchStmt>() != nullptr) {
+            return false;
           } else if (const auto* block = parent.get<clang::CompoundStmt>()) {
+            if (landing(block)) {
+              return false;
+            }
+
             for (const auto* statement : block->body()) {
               if (statement == child) {
                 break;
@@ -684,21 +957,47 @@ namespace tbc_lint {
         }
       }
 
+      static bool hasLabel(const clang::Stmt* statement) {
+        if (statement == nullptr) {
+          return false;
+        }
+
+        if (llvm::isa<clang::LabelStmt>(statement)) {
+          return true;
+        }
+
+        for (const auto* child : statement->children()) {
+          if (hasLabel(child)) {
+            return true;
+          }
+        }
+
+        return false;
+      }
+
       clang::ASTContext& context_;
-      const clang::FunctionDecl& function_;
+      const clang::FunctionDecl* function_;
       clang::DiagnosticsEngine::Level severity_;
+      llvm::DenseSet<std::uint64_t>& reported_;
       auto_traits traits_{context_};
+      llvm::SmallPtrSet<const clang::DeclRefExpr*, 16> callees_;
       int depth_ = 0;
     };
   }
 
-  void checkSafety(const clang::FunctionDecl& function, clang::ASTContext& context, bool errors) {
+  void checkSafety(const clang::FunctionDecl& function, clang::ASTContext& context, bool errors, llvm::DenseSet<std::uint64_t>& reported) {
     const auto* definition = function.getDefinition();
-    if (definition == nullptr || definition->getBody() == nullptr) {
+    // A template is checked in each instantiation (D4), and a lambda's call operator with the
+    // function that writes the lambda, whose regions it is in.
+    if (definition == nullptr || definition->getBody() == nullptr || definition->isDependentContext()) {
       return;
     }
 
-    safety_visitor visitor(context, errors, *definition);
+    if (const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(definition); method != nullptr && method->getParent()->isLambda()) {
+      return;
+    }
+
+    safety_visitor visitor(context, errors, definition, reported);
 
     visitor.checkFunction();
     if (annotated(*definition, "tbc::unsafe")) {
@@ -706,6 +1005,26 @@ namespace tbc_lint {
     }
 
     visitor.TraverseDecl(const_cast<clang::FunctionDecl*>(definition)); // NOLINT(cppcoreguidelines-pro-type-const-cast): RecursiveASTVisitor takes mutable nodes it does not change
+  }
+
+  void checkSafety(const clang::Decl& declaration, clang::ASTContext& context, bool errors, llvm::DenseSet<std::uint64_t>& reported) {
+    if (declaration.isTemplated()) {
+      return;
+    }
+
+    safety_visitor visitor(context, errors, nullptr, reported);
+
+    if (annotated(declaration, "tbc::unsafe")) {
+      visitor.enterUnsafe();
+    }
+
+    if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(&declaration)) {
+      visitor.TraverseStmt(const_cast<clang::Expr*>(llvm::isa<clang::ParmVarDecl>(variable) ? llvm::cast<clang::ParmVarDecl>(variable)->getDefaultArg() : variable->getInit())); // NOLINT(cppcoreguidelines-pro-type-const-cast): RecursiveASTVisitor takes mutable nodes it does not change
+    } else if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(&declaration)) {
+      visitor.TraverseStmt(const_cast<clang::Expr*>(field->getInClassInitializer())); // NOLINT(cppcoreguidelines-pro-type-const-cast): RecursiveASTVisitor takes mutable nodes it does not change
+    } else {
+      visitor.TraverseDecl(const_cast<clang::Decl*>(&declaration)); // NOLINT(cppcoreguidelines-pro-type-const-cast): RecursiveASTVisitor takes mutable nodes it does not change
+    }
   }
 
   bool inUnsafeRegion(const clang::Stmt& statement, clang::ASTContext& context) {
@@ -723,7 +1042,22 @@ namespace tbc_lint {
       }
 
       if (const auto* function = node.get<clang::FunctionDecl>()) {
-        return annotated(*function, "tbc::unsafe");
+        if (annotated(*function, "tbc::unsafe")) {
+          return true;
+        }
+
+        // A lambda is in the regions of the function that writes it: go on from its class.
+        const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(function);
+        if (method == nullptr || !method->getParent()->isLambda()) {
+          return false;
+        }
+
+        node = clang::DynTypedNode::create(*method->getParent());
+        continue;
+      }
+
+      if (const auto* variable = node.get<clang::VarDecl>(); variable != nullptr && annotated(*variable, "tbc::unsafe")) {
+        return true;
       }
     }
   }

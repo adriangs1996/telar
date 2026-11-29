@@ -5559,6 +5559,13 @@ namespace tbc_lint {
             for (const auto& place : invalidationTargets(*argument, current)) {
               invalidate(place, &call, current);
             }
+          } else if (parameter->isPointerType() && !parameter->getPointeeType().isConstQualified() && !parameter->getPointeeType()->isFunctionType() && !sharedType(parameter)) {
+            // A mutable pointer argument may be written through, whole, as a mutable reference is.
+            for (const auto& source : value(argument, current).values) {
+              if (source.variable != nullptr) {
+                invalidate({.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, &call, current);
+              }
+            }
           }
         }
       }
@@ -6759,10 +6766,10 @@ namespace tbc_lint {
         function_analysis analysis(*entry->definition, context, errors_, reported_, cache);
 
         analysis.run(*entry->graph, true);
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_, .nullable_parameters = check_safety_}, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_, .safe_subset = check_safety_}, reported_);
         checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_, check_safety_);
       } else if (check_bounds_) {
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true, .nullable_parameters = check_safety_}, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true, .safe_subset = check_safety_}, reported_);
       }
     }
   }

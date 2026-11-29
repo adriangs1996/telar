@@ -120,13 +120,15 @@ diagnostics they already have. A `thread_local` variable is not `'static`.
   the unsafe operation U9.
 - `[[tbc::send]]`, `[[tbc::sync]]`, `[[tbc::not_send]]`, `[[tbc::not_sync]]` on
   a class: declare its auto traits, as `unsafe impl Send` does. They are unsafe
-  promises. A class template states each trait as conditions on its parameters,
-  so `Arc<T>` is `Send` when `T` is `Send` and `Sync`, and `Mutex<T>` is `Sync`
-  when `T` is `Send`.
+  promises. On a class template a declared trait holds when every type argument
+  has it, as `Vec<T>`'s does. A condition that mixes traits, such as `Arc<T>` being
+  `Send` when `T` is `Send` and `Sync`, needs a richer marker that does not exist.
 - `[[tbc::spawns]]` on a parameter: the argument runs on another thread and may
   outlive the caller, so it must be `Send` and borrow only static storage, as
-  `thread::spawn` requires `F: Send + 'static`. `[[tbc::sends]]` requires only
-  `Send`, as a scoped thread's task and a channel's message do.
+  `thread::spawn` requires `F: Send + 'static`. `[[tbc::sends]]` marks an argument
+  that moves to another thread: it must be `Send`, and, until scoped threads are
+  modeled, borrow nothing either. A constructor's parameters count as a
+  function's do.
 
 ### `Send` and `Sync`
 
@@ -135,16 +137,15 @@ They are inferred over the instantiated layout of a type:
 - An arithmetic type and an enumeration are `Send` and `Sync`.
 - `T&` and `T*` are `Send` when `T` is; `const T&` and `const T*` are `Send`
   when `T` is `Sync`. Both are `Sync` when `T` is.
-- A class is `Send` (`Sync`) when every base and field is.
+- A class is `Send` (`Sync`) when every base and field is, and it declares no
+  trait and holds no raw pointer field: a raw pointer makes it neither, as in Rust.
 - A lambda's closure is a class whose fields are its captures.
-- A class that is unsafe inside — a `[[tbc::owner]]` or `[[tbc::shared]]` class,
-  or one whose members use unsafe regions — is neither `Send` nor `Sync` unless
-  it declares them, as a raw pointer makes a Rust type neither. That covers the
-  type-erased containers: `ds::Function` holds its callable as bytes, so it is
-  not `Send` unless a variant requires a `Send` callable, as `Box<dyn Fn + Send>`
-  does.
-- `void*`, arrays and unions follow the same rules as pointers, arrays of their
-  element and the union's members; a standard type is neither, until migrated.
+- A class unsafe inside — one that declares a trait, an owner, a shared type —
+  has what it declares, as its type arguments do; an owner has both traits as its
+  arguments do, as `Box<T>`; a shared type has neither. `ds::Function` holds its
+  callable as bytes and declares neither, as `Box<dyn Fn>` has neither.
+- A synchronization primitive is `Sync`, except an atomic of a pointer, which is
+  as the pointer is; any other standard type is neither, until migrated.
 
 ### Arithmetic
 
@@ -201,7 +202,7 @@ What each phase has, measured on the tree that introduced it:
 | --- | --- | --- |
 | 0 | The flags of G6 and G7, `TELAR_CHECK` in `ds` and `ByteQueue`, libc++'s hardened mode, the safety attributes, this document | a test that each trap fires under `NDEBUG` |
 | 1 | tbc-core, its executable semantics, the lowering (`tbc-lint --emit-core`), the differential test against the native build | records, fields, calls, the `ds` primitives in tbc-core |
-| 2 | The `safety` check (U1 to U12 but U6 and U11), nullable pointer parameters, `Send`/`Sync`/`'static` at thread boundaries, closure loans, indirect-call effects; all 85 parity cases, and the 476 earlier ones, pass | U6 and U11; closure loans and field initialization run only under `safety` |
+| 2 | The `safety` check: U1 to U5, U7, U9, U10 (a C function is safe when the project defines it), U8 but packed fields, U11's uninitialized fields, U12 for C linkage; globals', fields' and default arguments' initializers and Objective-C methods; nullable pointer parameters, fields and call results; `Send`/`Sync`/`'static` at thread boundaries, conditional on type arguments; closure loans; indirect-call effects; all 104 parity cases and the 476 earlier ones pass | U6; U8's packed fields; U11's virtual calls and escaping `this`; U12 for Qt's meta-call and Objective-C; calls into `std`, which reach raw memory (`std::next`, `std::copy_n`, `std::span(p, n)`, `std::unique_ptr(&x)`) and need an allowlist; a sent value may not borrow, since scoped threads are not modeled; closure loans, nullability and field initialization run only under `safety` |
 | 3 | `Func.check_sound`: a function the checker accepts reaches no undefined behavior, on Lean's three standard axioms only | protectors, reborrows and the tree of Tree Borrows; calls and unwinding |
 | 4 | `just certify` checks every lowered function of the lifetime scope with the proven checker and fails on a rejection: 75 certified, 0 rejected, 14387 outside tbc-core | the default build does not run it; the certificate is computed by the Lean analysis, not handed over by `tbc` |
 | 5 | — | `ds` is not proven; its preconditions trap in every build |

@@ -9,7 +9,8 @@
 // The guarantees of docs/rust-parity.md, one pair per obligation: what safe Rust rejects, and the
 // closest code it accepts. The containers have the shape of telar::ds, whose reads are const and
 // whose mutations each have a name, so a call is known by its declaration as every project call is.
-namespace parity {
+// telar::ds's shape: the checks know its containers trap an index out of range.
+namespace telar::ds {
   template <typename Value>
   class Vec {
   public:
@@ -29,6 +30,11 @@ namespace parity {
     Value* items_ = nullptr;
     std::size_t size_ = 0;
   };
+}
+
+namespace parity {
+  template <typename Value>
+  using Vec = telar::ds::Vec<Value>;
 
   class Text {
   public:
@@ -1329,5 +1335,299 @@ void parityErasedKeptLocal(parity::Counted counted) {
 
   task();
 }
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// Cases the review of the safe subset added.
+
+// CASE: parity.g6.guard_below_minus_one
+// PAIR: parity.g6.guard_bounds
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: refutesMinusOne
+// STATUS: implemented
+// CONTRACT: An early exit for divisors below -5 leaves -1 possible.
+// SCENARIO: The guard does not rule out -1.
+int parityGuardBelowMinusOne(int dividend, int divisor) {
+  if (divisor < -5) {
+    return 0;
+  }
+  return dividend / divisor; // expected-error [tbc-division-overflow]
+}
+
+// END CASE
+
+// CASE: parity.g6.guard_not_positive
+// PAIR: parity.g6.guard_bounds
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: refutesMinusOne
+// STATUS: implemented
+// CONTRACT: An early exit for divisors not above zero proves the division.
+// SCENARIO: accept.
+int parityGuardNotPositive(int dividend, int divisor) {
+  if (divisor <= 0) {
+    return 0;
+  }
+  return dividend / divisor;
+}
+
+// END CASE
+
+// CASE: parity.g6.guard_in_unsigned
+// PAIR: parity.g6.guard_kinds
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: comparison
+// STATUS: implemented
+// CONTRACT: A comparison in unsigned arithmetic says nothing of the signed divisor.
+// SCENARIO: 4294967295u equals the divisor exactly when the divisor is -1.
+int parityGuardInUnsigned(int dividend, int divisor) {
+  if (static_cast<unsigned>(divisor) == 4294967295U) {
+    return dividend / divisor; // expected-error [tbc-division-overflow]
+  }
+  return 0;
+}
+
+// END CASE
+
+// CASE: parity.g6.guard_jumped
+// PAIR: parity.g6.guard_kinds
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: guarded
+// STATUS: implemented
+// CONTRACT: A jump past a guard leaves the divisor unproven.
+// SCENARIO: goto lands after the guard.
+int parityGuardJumped(int dividend, int divisor, bool skip) {
+  if (skip) {
+    goto divide;
+  }
+  if (divisor == -1) {
+    return 0;
+  }
+divide:
+  return dividend / divisor; // expected-error [tbc-division-overflow]
+}
+
+// END CASE
+
+// CASE: parity.g6.guard_and
+// PAIR: parity.g6.guard_kinds
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: provesNotMinusOne
+// STATUS: implemented
+// CONTRACT: A condition that proves the divisor positive proves the division under it.
+// SCENARIO: accept.
+int parityGuardAnd(int dividend, int divisor) {
+  return divisor > 0 && dividend > 0 ? dividend / divisor : 0;
+}
+
+// END CASE
+
+// CASE: parity.g7.global_initializer
+// PAIR: parity.g7.global_initializer
+// SOURCE: lib/tbc/docs/rust-parity.md :: D5
+// STATUS: implemented
+// CONTRACT: A global's initializer is safe code: new in it is an unsafe operation.
+// SCENARIO: The global allocates with new.
+int* parity_owned = new int(5); // expected-error [tbc-unsafe-operation]
+
+// END CASE
+
+// CASE: parity.g7.global_initializer_in_unsafe
+// PAIR: parity.g7.global_initializer
+// SOURCE: lib/tbc/docs/rust-parity.md :: D5
+// STATUS: implemented
+// CONTRACT: A global marked unsafe states why its initializer holds.
+// SCENARIO: accept.
+[[tbc::unsafe("the allocation lives as long as the program and is never freed")]] int* parity_leaked = new int(6);
+
+// END CASE
+
+// CASE: parity.g7.pointer_to_free
+// PAIR: parity.g7.pointer_to_c
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: implemented
+// CONTRACT: A pointer to a function unsafe to call carries the obligation, as an unsafe fn pointer does.
+// SCENARIO: free is taken as a pointer to call later.
+void parityPointerToFree() {
+  void (*release)(void*) = std::free; // expected-error [tbc-unsafe-operation]
+
+  spec::read(reinterpret_cast<const void*>(release)); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g7.pointer_to_safe_function
+// PAIR: parity.g7.pointer_to_c
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: implemented
+// CONTRACT: A pointer to a safe function is safe.
+// SCENARIO: accept.
+void parityPointerToSafeFunction() {
+  int (*negate)(int) = [](int value) {
+    return -value;
+  };
+
+  spec::read(&negate);
+}
+
+// END CASE
+
+// CASE: parity.g1.operator_new
+// PAIR: parity.g1.operator_new
+// SOURCE: lib/tbc/docs/rust-parity.md :: U1
+// STATUS: implemented
+// CONTRACT: A direct call of operator new or delete is the allocation new and delete are.
+// SCENARIO: Both calls are rejected outside unsafe.
+void parityOperatorNew() {
+  void* block = ::operator new(8); // expected-error [tbc-unsafe-operation]
+  ::operator delete(block);        // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g1.operator_new_in_unsafe
+// PAIR: parity.g1.operator_new
+// SOURCE: lib/tbc/docs/rust-parity.md :: U1
+// STATUS: implemented
+// CONTRACT: Inside an unsafe region, operator new and delete are allowed, and so is a lambda the region writes.
+// SCENARIO: accept.
+void parityOperatorNewInUnsafe() {
+  [[tbc::unsafe("the block is released where it is allocated")]] {
+    const auto allocate = [] {
+      return ::operator new(8);
+    };
+
+    ::operator delete(allocate());
+  }
+}
+
+// END CASE
+
+// CASE: parity.g5.shared_of_not_send
+// PAIR: parity.g5.conditional
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A class template's declared traits hold as its type arguments do.
+// SCENARIO: The Shared of a Counted is not Send, as an Arc of an Rc is not.
+template <typename Value>
+struct [[tbc::send]] [[tbc::sync]] ParityShared {
+  Value* value = nullptr;
+};
+
+void paritySharedOfNotSend(ParityShared<parity::Counted> shared) {
+  parity::spawn([shared] { // expected-error [tbc-not-send]
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.shared_of_send
+// PAIR: parity.g5.conditional
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A Shared of a Send and Sync value is Send.
+// SCENARIO: accept.
+void paritySharedOfSend(ParityShared<int> shared) {
+  parity::spawn([shared] {
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g1.closures_that_read
+// PAIR: parity.g1.closure_reads
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture
+// STATUS: implemented
+// CONTRACT: Closures that only read a capture through const methods hold shared loans, which coexist.
+// SCENARIO: accept, as Rust accepts two closures reading one vector.
+std::size_t parityClosuresThatRead(const parity::Vec<int>& values) {
+  const auto first = [&values] {
+    return values.size();
+  };
+  const auto second = [&values] {
+    return values.size();
+  };
+
+  return first() + second();
+}
+
+// END CASE
+
+// CASE: parity.g1.closures_that_write
+// PAIR: parity.g1.closure_reads
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture
+// STATUS: implemented
+// CONTRACT: A closure that mutates a capture excludes another that reads it while both live.
+// SCENARIO: The second closure borrows what the first holds mutably.
+std::size_t parityClosuresThatWrite(parity::Vec<int>& values) {
+  const auto clear = [&values] {
+    values.clear();
+  };
+  const auto count = [&values] {
+    return values.size();
+  }; // expected-error [tbc-conflicting-borrow]
+
+  clear();
+  return count();
+}
+
+// END CASE
+
+// CASE: parity.g4.whole_use_of_partial
+// PAIR: parity.g4.whole_use
+// SOURCE: lib/tbc/linter/access_validity.cpp :: uninitialized_fields
+// STATUS: implemented
+// CONTRACT: An object whose fields hold no value is not used whole, as Rust's E0381.
+// SCENARIO: The default-initialized aggregate is copied.
+int parityWholeUseOfPartial() {
+  parity::Plain plain;
+  const parity::Plain copy = plain; // expected-error [tbc-uninitialized-read]
+
+  return copy.value;
+}
+
+// END CASE
+
+// CASE: parity.g4.whole_use_after_fields
+// PAIR: parity.g4.whole_use
+// SOURCE: lib/tbc/linter/access_validity.cpp :: uninitialized_fields
+// STATUS: implemented
+// CONTRACT: An object whose every field has a value may be used whole.
+// SCENARIO: accept.
+int parityWholeUseAfterFields() {
+  parity::Plain plain;
+
+  plain.value = 1;
+
+  const parity::Plain copy = plain;
+
+  return copy.value;
+}
+
+// END CASE
+
+// CASE: parity.g4.constructor_leaves_field
+// PAIR: parity.g4.constructor
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkFunction
+// STATUS: implemented
+// CONTRACT: A constructor gives every scalar field a value.
+// SCENARIO: The constructor forgets the field.
+struct ParityLazy {
+  int value;
+
+  ParityLazy() {} // expected-error [tbc-uninitialized-read]
+};
+
+// END CASE
+
+// CASE: parity.g4.constructor_initializes
+// PAIR: parity.g4.constructor
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkFunction
+// STATUS: implemented
+// CONTRACT: A constructor that initializes its fields is accepted.
+// SCENARIO: accept.
+struct ParityEager {
+  int value;
+
+  ParityEager()
+      : value(0) {}
+};
 
 // END CASE
