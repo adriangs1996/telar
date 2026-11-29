@@ -2948,7 +2948,22 @@ namespace tbc_lint {
       // Each initializer of an aggregate's fields holds its contents at that field.
       loans aggregateContents(const clang::InitListExpr& list, const state& current) {
         const auto* initializer = list.isSyntacticForm() && list.getSemanticForm() != nullptr ? list.getSemanticForm() : &list;
-        const auto* record = recordOf(initializer->getType());
+        llvm::SmallVector<const clang::Expr*, 8> inits(initializer->inits().begin(), initializer->inits().end());
+
+        return aggregateContents(initializer->getType(), inits, current);
+      }
+
+      // An aggregate initialized with parentheses, as C++20 allows: its fields are bound as braces bind
+      // them, but a temporary a reference member binds is not extended, so it dies with the full
+      // expression.
+      loans aggregateContents(const clang::CXXParenListInitExpr& list, const state& current) {
+        llvm::SmallVector<const clang::Expr*, 8> inits(list.getInitExprs().begin(), list.getInitExprs().end());
+
+        return aggregateContents(list.getType(), inits, current);
+      }
+
+      loans aggregateContents(clang::QualType type, llvm::ArrayRef<const clang::Expr*> inits, const state& current) {
+        const auto* record = recordOf(type);
         llvm::SmallVector<const clang::FieldDecl*, 8> fields;
 
         if (record != nullptr && !record->isUnion() && record->getNumBases() == 0) {
@@ -2959,16 +2974,16 @@ namespace tbc_lint {
           }
         }
 
-        const bool positioned = fields.size() == initializer->getNumInits();
+        const bool positioned = fields.size() == inits.size();
         loans result;
 
-        for (unsigned index = 0; index < initializer->getNumInits(); ++index) {
+        for (unsigned index = 0; index < inits.size(); ++index) {
           // A reference member holds where its referent lies, as a constructor's initializer gives it.
           const bool binds = positioned && fields[index]->getType()->isReferenceType();
-          auto contents = binds ? reference(initializer->getInit(index), current) : value(initializer->getInit(index), current);
+          auto contents = binds ? reference(inits[index], current) : value(inits[index], current);
 
           if (positioned && staticField(*fields[index])) {
-            checkStatic(contents, initializer->getInit(index)->getBeginLoc());
+            checkStatic(contents, inits[index]->getBeginLoc());
             continue;
           }
 
@@ -4576,6 +4591,10 @@ namespace tbc_lint {
           return aggregateContents(*initializer, current);
         }
 
+        if (const auto* initializer = llvm::dyn_cast<clang::CXXParenListInitExpr>(expression)) {
+          return aggregateContents(*initializer, current);
+        }
+
         if (const auto* conditional = llvm::dyn_cast<clang::ConditionalOperator>(expression)) {
           auto result = value(conditional->getTrueExpr(), current);
 
@@ -5118,6 +5137,7 @@ namespace tbc_lint {
       void applyCall(const clang::CallExpr& call, state& current) {
         const auto* callee = call.getDirectCallee();
         if (callee == nullptr) {
+          applyIndirectCall(call, current);
           return;
         }
 
@@ -5505,6 +5525,42 @@ namespace tbc_lint {
         }
 
         applyInferredWrites(call, current);
+      }
+
+      // A call through a function pointer or a function reference has the effects its pointee type
+      // declares, as a call through a Rust `fn` pointer does: it uses every argument, and may mutate,
+      // whole, what an argument bound to a mutable reference designates.
+      void applyIndirectCall(const clang::CallExpr& call, state& current) {
+        const auto* target = call.getCallee();
+        if (target == nullptr || llvm::isa<clang::CXXMemberCallExpr>(call) || llvm::isa<clang::CXXOperatorCallExpr>(call)) {
+          return;
+        }
+
+        auto type = target->getType();
+        if (type->isPointerType() || type->isReferenceType()) {
+          type = type->getPointeeType();
+        }
+
+        const auto* prototype = type->getAs<clang::FunctionProtoType>();
+        if (prototype == nullptr) {
+          return;
+        }
+
+        for (unsigned index = 0; index < call.getNumArgs(); ++index) {
+          const auto* argument = call.getArg(index);
+
+          checkUse(value(argument, current), call);
+          if (index >= prototype->getNumParams()) {
+            continue;
+          }
+
+          const auto parameter = prototype->getParamType(index);
+          if (parameter->isReferenceType() && !parameter.getNonReferenceType().isConstQualified() && !sharedType(parameter)) {
+            for (const auto& place : invalidationTargets(*argument, current)) {
+              invalidate(place, &call, current);
+            }
+          }
+        }
       }
 
       // A by-reference capture of an enclosing parameter is not one of the lambda's own parameters.
@@ -6704,7 +6760,7 @@ namespace tbc_lint {
 
         analysis.run(*entry->graph, true);
         checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_, .nullable_parameters = check_safety_}, reported_);
-        checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_);
+        checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_, check_safety_);
       } else if (check_bounds_) {
         checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true, .nullable_parameters = check_safety_}, reported_);
       }

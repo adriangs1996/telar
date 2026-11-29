@@ -73,8 +73,7 @@ class SpecRunnerTest(unittest.TestCase):
 
     def test_metadata_has_provenance_and_both_outcomes(self):
         cases = spec_runner.load_cases()
-        # Only the Rust parity cases wait for the phases of docs/rust-parity.md that implement them.
-        self.assertTrue(all(case.fields["STATUS"] == "implemented" or case.name.startswith("parity.") for case in cases))
+        self.assertTrue(all(case.fields["STATUS"] == "implemented" for case in cases))
         self.assertTrue(all(case.fields["CONTRACT"] and case.fields["SCENARIO"] for case in cases))
 
     def test_fixtures_use_the_public_contract_api(self):

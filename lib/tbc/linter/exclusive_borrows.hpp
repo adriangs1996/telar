@@ -17,7 +17,9 @@ namespace tbc_lint {
       const clang::CFG& graph,
       clang::ASTContext& context,
       bool errors,
-      llvm::DenseSet<std::uint64_t>& reported
+      llvm::DenseSet<std::uint64_t>& reported,
+      // Safe code's closures hold loans of what they capture by reference (docs/rust-parity.md).
+      bool closure_loans = false
   );
 }
 

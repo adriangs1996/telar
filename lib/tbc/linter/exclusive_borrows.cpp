@@ -475,6 +475,51 @@ namespace tbc_lint {
       return false;
     }
 
+    // The lambda an initializer builds, directly or through the converting constructor of a callable
+    // wrapper such as ds::Function, which holds what the lambda holds.
+    const clang::LambdaExpr* closureOf(const clang::Expr* expression) {
+      while (expression != nullptr) {
+        expression = expression->IgnoreImplicit();
+        if (const auto* lambda = llvm::dyn_cast<clang::LambdaExpr>(expression)) {
+          return lambda;
+        }
+
+        if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(expression); construct != nullptr && construct->getNumArgs() == 1) {
+          expression = construct->getArg(0);
+        } else if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(expression)) {
+          expression = cast->getSubExpr();
+        } else {
+          return nullptr;
+        }
+      }
+
+      return nullptr;
+    }
+
+    // Whether the lambda's body may mutate a variable it captures by reference: every use of it that
+    // is not a plain read may, as a Rust closure that does anything but read a capture borrows it
+    // mutably. A use through a const method still counts, which is stricter than Rust.
+    bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, bool read) {
+      if (statement == nullptr) {
+        return false;
+      }
+
+      if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(statement)) {
+        return reference->getDecl() == &variable && !read;
+      }
+
+      const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(statement);
+      const bool reads = cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue;
+
+      for (const auto* child : statement->children()) {
+        if (mutatesCapture(child, variable, reads)) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
     // Whether a class aggregate contains a non-const reference field initialized from a local,
     // allowing detection of two independent objects holding the same mutable reference.
     void extractAggregateBorrows(
@@ -482,8 +527,33 @@ namespace tbc_lint {
         const clang::VarDecl* owner,
         const borrow_state& current,
         const clang::ASTContext& context,
-        llvm::SmallVectorImpl<active_loan>& created
+        llvm::SmallVectorImpl<active_loan>& created,
+        bool closure_loans
     ) {
+      // A closure that captures a local by reference holds a loan of it while it lives, exclusive when
+      // its body may mutate it, as a Rust closure does.
+      if (const auto* lambda = closure_loans ? closureOf(init) : nullptr) {
+        for (const auto& capture : lambda->captures()) {
+          if (!capture.capturesVariable() || capture.getCaptureKind() != clang::LCK_ByRef) {
+            continue;
+          }
+
+          const auto* variable = llvm::dyn_cast<clang::VarDecl>(capture.getCapturedVar());
+          if (variable == nullptr || variable->hasGlobalStorage()) {
+            continue;
+          }
+
+          const borrow_place target{.root = variable, .fields = {}};
+          if (!isSharedOrSyncPlace(target, context)) {
+            const bool writable = !variable->getType().getNonReferenceType().isConstQualified();
+
+            created.push_back({.borrower = owner, .target = target, .exclusive = writable && mutatesCapture(lambda->getBody(), *variable, false), .parent_borrower = nullptr});
+          }
+        }
+
+        return;
+      }
+
       init = stripBorrowExpr(init);
       if (init == nullptr) {
         return;
@@ -560,7 +630,8 @@ namespace tbc_lint {
       const clang::CFG& graph,
       clang::ASTContext& context,
       bool errors,
-      llvm::DenseSet<std::uint64_t>& reported
+      llvm::DenseSet<std::uint64_t>& reported,
+      bool closure_loans
   ) {
     if (definition.isImplicit() || definition.isDependentContext() || isRawFunction(definition)) {
       return;
@@ -937,7 +1008,7 @@ namespace tbc_lint {
               // Aggregate or class holding reference fields (two objects holding the same &mut).
               llvm::SmallVector<active_loan, 2> created;
 
-              extractAggregateBorrows(init, var, current, context, created);
+              extractAggregateBorrows(init, var, current, context, created, closure_loans);
               for (const auto& loan : created) {
                 if (!checkConflict(loan.target, loan.parent_borrower, loan.exclusive, true, var->getLocation(), live_vars)) {
                   current.addLoan(loan);

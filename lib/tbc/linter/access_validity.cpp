@@ -267,6 +267,8 @@ namespace tbc_lint {
       llvm::DenseMap<const clang::ValueDecl*, std::uint64_t> min_size;
       // Variables that may currently hold uninitialized values or uninitialized writable buffers.
       llvm::SmallPtrSet<const clang::ValueDecl*, 8> uninitialized;
+      // Fields of a local whose trivial default constructor left them without a value.
+      llvm::DenseSet<std::pair<const clang::ValueDecl*, const clang::FieldDecl*>> uninitialized_fields;
 
       [[nodiscard]] bool hasBound(const clang::ValueDecl* index, const clang::ValueDecl* container) const {
         return llvm::any_of(bounded, [&](const auto& pair) {
@@ -530,6 +532,12 @@ namespace tbc_lint {
         // Union for uninitialized and nullable_vars.
         for (const auto* decl : incoming.uninitialized) {
           if (uninitialized.insert(decl).second) {
+            changed = true;
+          }
+        }
+
+        for (const auto& field : incoming.uninitialized_fields) {
+          if (uninitialized_fields.insert(field).second) {
             changed = true;
           }
         }
@@ -1168,6 +1176,26 @@ namespace tbc_lint {
                   break;
                 }
               }
+
+              // A trivially default-constructed aggregate, whose fields may hold no value, and an
+              // initializer that may read the variable it initializes.
+              if (options.nullable_parameters && llvm::isa<clang::CXXConstructExpr>(var->getInit()) && var->getType()->isRecordType()) {
+                needs_check = true;
+                break;
+              }
+
+              llvm::SmallVector<const clang::Stmt*, 16> reads{var->getInit()};
+
+              while (!reads.empty() && !needs_check) {
+                const auto* read = reads.pop_back_val();
+                if (const auto* reference = llvm::dyn_cast_or_null<clang::DeclRefExpr>(read); reference != nullptr && reference->getDecl() == var) {
+                  needs_check = true;
+                } else if (read != nullptr && !llvm::isa<clang::LambdaExpr>(read)) {
+                  for (const auto* child : read->children()) {
+                    reads.push_back(child);
+                  }
+                }
+              }
             }
           }
         } else {
@@ -1277,6 +1305,38 @@ namespace tbc_lint {
               continue;
             }
 
+            // An initializer that reads the variable it initializes reads it uninitialized.
+            if (emit) {
+              llvm::SmallVector<const clang::Stmt*, 16> reads{var->getInit()};
+
+              while (!reads.empty()) {
+                const auto* read = reads.pop_back_val();
+                if (read == nullptr || llvm::isa<clang::LambdaExpr>(read)) {
+                  continue;
+                }
+
+                if (const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(read); cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue && baseDecl(cast->getSubExpr()) == var) {
+                  reportAccess(access_issue::uninitialized_read, cast->getBeginLoc(), context, errors, reported);
+                }
+
+                for (const auto* child : read->children()) {
+                  reads.push_back(child);
+                }
+              }
+            }
+
+            // Under safety, a trivially default-constructed aggregate's scalar fields without an
+            // initializer hold no value until they are assigned (docs/rust-parity.md, G4).
+            if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(var->getInit()); options.nullable_parameters && construct != nullptr && construct->getNumArgs() == 0 && !construct->requiresZeroInitialization() && !construct->isListInitialization() && construct->getConstructor()->isTrivial() && !var->hasGlobalStorage()) {
+              if (const auto* record = var->getType()->getAsCXXRecordDecl()) {
+                for (const auto* field : record->fields()) {
+                  if (field->getType()->isScalarType() && !field->hasInClassInitializer()) {
+                    current.uninitialized_fields.insert({var, field});
+                  }
+                }
+              }
+            }
+
             const auto* init = stripExpr(var->getInit());
 
             if (var->getType()->isPointerType() || smartPointer(var->getType())) {
@@ -1363,7 +1423,7 @@ namespace tbc_lint {
                 reportAccess(access_issue::nullable_deref, unary->getOperatorLoc(), context, errors, reported);
               }
             }
-          } else if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee()) != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
+          } else if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.nullable_parameters && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee()) != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
             // A call through a function pointer dereferences it.
             if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(call->getCallee(), current, options.nullable_parameters) && emit) {
               reportAccess(access_issue::nullable_deref, call->getBeginLoc(), context, errors, reported);
@@ -1472,6 +1532,12 @@ namespace tbc_lint {
         // Assignments update nullness, initialization, and invalidate stale bounds.
         if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(node); binary != nullptr && binary->isAssignmentOp()) {
           const auto* lhs = stripExpr(binary->getLHS());
+          if (const auto* member = llvm::dyn_cast_or_null<clang::MemberExpr>(lhs)) {
+            if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl())) {
+              current.uninitialized_fields.erase({baseDecl(member->getBase()), field});
+            }
+          }
+
           if (const auto* decl = baseDecl(lhs)) {
             current.uninitialized.erase(decl);
             current.removeBoundsFor(decl);
@@ -1514,6 +1580,11 @@ namespace tbc_lint {
         } else if (const auto* read = llvm::dyn_cast<clang::ImplicitCastExpr>(node); read != nullptr && read->getCastKind() == clang::CK_LValueToRValue) {
           if (const auto* decl = baseDecl(read->getSubExpr()); decl != nullptr && current.uninitialized.contains(decl)) {
             if (emit) {
+              reportAccess(access_issue::uninitialized_read, read->getBeginLoc(), context, errors, reported);
+            }
+          } else if (const auto* member = llvm::dyn_cast_or_null<clang::MemberExpr>(stripExpr(read->getSubExpr())); member != nullptr && !current.uninitialized_fields.empty()) {
+            const auto* field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+            if (field != nullptr && current.uninitialized_fields.contains({baseDecl(member->getBase()), field}) && emit) {
               reportAccess(access_issue::uninitialized_read, read->getBeginLoc(), context, errors, reported);
             }
           }

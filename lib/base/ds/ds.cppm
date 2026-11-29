@@ -2000,7 +2000,9 @@ export {
     // bytes, aligned past a pointer, or whose move can throw does not convert. A call may mutate the
     // callable, as an `FnMut`'s does, so it is not const. Calling an empty Function traps.
     template <typename Result, typename... Arguments, std::size_t Capacity>
-    class [[tbc::generic]] Function<Result(Arguments...), Capacity> {
+    // Not Send nor Sync: the callable it holds is erased to bytes, so nothing says it may cross
+    // threads, as Rust's Box<dyn Fn> is neither.
+    class [[tbc::generic]] [[tbc::not_send]] [[tbc::not_sync]] Function<Result(Arguments...), Capacity> {
       // Scalars pass to the callable by value, in registers, and the rest by reference, as libc++'s
       // std::function passes them.
       template <typename Argument>

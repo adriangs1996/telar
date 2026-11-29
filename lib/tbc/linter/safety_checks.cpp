@@ -1,5 +1,7 @@
 #include "safety_checks.hpp"
 
+#include "view_type.hpp"
+
 #include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/Expr.h>
@@ -11,20 +13,11 @@
 #include <llvm/ADT/StringSwitch.h>
 
 #include <optional>
+#include <set>
 #include <string>
 
 namespace tbc_lint {
   namespace {
-    bool annotated(const clang::Decl& declaration, llvm::StringRef name) {
-      for (const auto* attribute : declaration.specific_attrs<clang::AnnotateAttr>()) {
-        if (attribute->getAnnotation() == name) {
-          return true;
-        }
-      }
-
-      return false;
-    }
-
     bool unsafeRegion(const clang::AttributedStmt& statement) {
       for (const auto* attribute : statement.getAttrs()) {
         if (const auto* annotation = llvm::dyn_cast<clang::AnnotateAttr>(attribute); annotation != nullptr && annotation->getAnnotation() == "tbc::unsafe") {
@@ -191,6 +184,118 @@ namespace tbc_lint {
       return false;
     }
 
+    // Send and Sync, inferred over a type's instantiated layout (docs/rust-parity.md, "Send and
+    // Sync"). A lambda's closure is a class whose fields are its captures.
+    class auto_traits {
+    public:
+      explicit auto_traits(const clang::ASTContext& context)
+          : context_(context) {}
+
+      bool send(clang::QualType type) {
+        return holds(type, true);
+      }
+
+      bool sync(clang::QualType type) {
+        return holds(type, false);
+      }
+
+      // Whether a value of the type borrows nothing, as Rust's `'static` asks: no reference or
+      // pointer of its own. A class that is unsafe inside holds raw pointers, which carry no borrow.
+      bool ownsOnly(clang::QualType type) {
+        type = type.getCanonicalType();
+        if (type->isReferenceType() || type->isPointerType()) {
+          return type->getPointeeType()->isFunctionType();
+        }
+
+        if (const auto* array = context_.getAsArrayType(type)) {
+          return ownsOnly(array->getElementType());
+        }
+
+        const auto* record = type->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition() || unsafeInside(*record) || !visiting_.insert({record, 2}).second) {
+          return true;
+        }
+
+        bool owns = true;
+
+        for (const auto* field : record->fields()) {
+          owns = owns && ownsOnly(field->getType());
+        }
+
+        for (const auto& base : record->bases()) {
+          owns = owns && ownsOnly(base.getType());
+        }
+
+        visiting_.erase({record, 2});
+        return owns;
+      }
+
+    private:
+      static bool unsafeInside(const clang::CXXRecordDecl& record) {
+        return annotated(record, "tbc::send") || annotated(record, "tbc::sync") || annotated(record, "tbc::not_send") || annotated(record, "tbc::not_sync") || sharedRecord(record) || ownerRecord(record);
+      }
+
+      bool holds(clang::QualType type, bool send) {
+        type = type.getCanonicalType();
+        if (type->isReferenceType() || type->isPointerType()) {
+          const auto pointee = type->getPointeeType();
+          if (pointee->isFunctionType()) {
+            return true;
+          }
+
+          // `&T` is Send when T is Sync, `&mut T` when T is Send; either is Sync when T is.
+          return holds(pointee, send && !pointee.isConstQualified());
+        }
+
+        if (type->isArithmeticType() || type->isEnumeralType() || type->isNullPtrType()) {
+          return true;
+        }
+
+        if (const auto* array = context_.getAsArrayType(type)) {
+          return holds(array->getElementType(), send);
+        }
+
+        const auto* record = type->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition()) {
+          return false;
+        }
+
+        if (annotated(*record, send ? "tbc::not_send" : "tbc::not_sync")) {
+          return false;
+        }
+
+        if (annotated(*record, send ? "tbc::send" : "tbc::sync") || isSynchronizationType(type)) {
+          return true;
+        }
+
+        // A standard type is neither until it is migrated; a class unsafe inside is neither unless
+        // it declares them, as a raw pointer makes a Rust type neither.
+        if (record->isInStdNamespace() || sharedRecord(*record) || ownerRecord(*record)) {
+          return false;
+        }
+
+        if (!visiting_.insert({record, send ? 1 : 0}).second) {
+          return true;
+        }
+
+        bool holds_all = true;
+
+        for (const auto* field : record->fields()) {
+          holds_all = holds_all && holds(field->getType(), send);
+        }
+
+        for (const auto& base : record->bases()) {
+          holds_all = holds_all && holds(base.getType(), send);
+        }
+
+        visiting_.erase({record, send ? 1 : 0});
+        return holds_all;
+      }
+
+      const clang::ASTContext& context_;
+      std::set<std::pair<const clang::CXXRecordDecl*, int>> visiting_;
+    };
+
     // Every use of the variable in the function reads its value: nothing assigns it, takes its address
     // or binds a reference to it.
     class only_read final : public clang::RecursiveASTVisitor<only_read> {
@@ -286,6 +391,8 @@ namespace tbc_lint {
         if (callee == nullptr) {
           return true;
         }
+
+        checkThreadArguments(*call, *callee);
 
         const auto name = callee->getIdentifier() != nullptr ? callee->getName() : llvm::StringRef();
         const bool standard = callee->isInStdNamespace();
@@ -426,6 +533,35 @@ namespace tbc_lint {
         diagnostics.Report(location, id) << what;
       }
 
+      // An argument that runs on or moves to another thread is Send, and one that may outlive the
+      // caller borrows nothing. These are rules of types, not unsafe operations: an unsafe region
+      // does not lift them, as `unsafe` does not lift Rust's `F: Send + 'static`.
+      void checkThreadArguments(const clang::CallExpr& call, const clang::FunctionDecl& callee) {
+        const auto offset = llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(callee) ? 1U : 0U;
+
+        for (unsigned index = 0; index < callee.getNumParams() && index + offset < call.getNumArgs(); ++index) {
+          const auto* parameter = callee.getParamDecl(index);
+          const bool spawns = annotated(*parameter, "tbc::spawns");
+          if (!spawns && !annotated(*parameter, "tbc::sends")) {
+            continue;
+          }
+
+          const auto* argument = call.getArg(index + offset);
+          const auto type = argument->getType();
+          auto& diagnostics = context_.getDiagnostics();
+
+          if (spawns && !traits_.ownsOnly(type)) {
+            const auto id = diagnostics.getCustomDiagID(severity_, "this task runs on another thread and may outlive the caller, but it borrows what it does not own; capture copies or owners instead [tbc-escaping-capture]");
+
+            diagnostics.Report(argument->getBeginLoc(), id);
+          } else if (!traits_.send(type)) {
+            const auto id = diagnostics.getCustomDiagID(severity_, "this argument moves to another thread, but %0 is not Send [tbc-not-send]");
+
+            diagnostics.Report(argument->getBeginLoc(), id) << type;
+          }
+        }
+      }
+
       void checkCast(const clang::ExplicitCastExpr& cast, bool c_style) {
         const auto kind = cast.getCastKind();
         const auto* source = cast.getSubExpr();
@@ -551,6 +687,7 @@ namespace tbc_lint {
       clang::ASTContext& context_;
       const clang::FunctionDecl& function_;
       clang::DiagnosticsEngine::Level severity_;
+      auto_traits traits_{context_};
       int depth_ = 0;
     };
   }

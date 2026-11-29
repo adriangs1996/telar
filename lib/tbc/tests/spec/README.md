@@ -36,9 +36,7 @@ of the assertion. There is no message-substring match that can accidentally
 accept a different rule's warning.
 
 The corpus contains **561 cases in 260 groups**: 285 accepted and 276 rejected
-examples. 520 cases are implemented regressions and 41 are pending: the Rust parity
-cases (`rust_parity.cpp`) that later phases of [`docs/rust-parity.md`](../../docs/rust-parity.md)
-implement. The original 58 cases are supplemented by 74 inference cases,
+examples. All 561 cases are implemented regressions (`0` pending). The original 58 cases are supplemented by 74 inference cases,
 42 pointer and lambda cases, 47 standard-library cases, 22 third-party library
 cases, 56 storage-place cases, 2 system-macro cases, 2 elided-contract cases,
 4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 85 Rust parity cases (`rust_parity.cpp`).

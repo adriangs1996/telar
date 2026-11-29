@@ -44,7 +44,7 @@ namespace parity {
   class Function;
 
   template <typename Result, typename... Arguments>
-  class Function<Result(Arguments...)> {
+  class [[tbc::not_send]] [[tbc::not_sync]] Function<Result(Arguments...)> {
   public:
     // A lambda's type has no linkage, so a template that takes one is defined here. Callers know
     // it by its declaration all the same.
@@ -342,14 +342,14 @@ char parityViewAfterRemove(parity::Text& text) {
 // CASE: parity.g1.closure_holds_loan
 // PAIR: parity.g1.closure_loan
 // SOURCE: lib/base/ds/ds.cppm :: Function
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A closure that captures a place by reference and mutates it holds an exclusive loan of the place while it is live, as a Rust closure does.
-// SCENARIO: The element is borrowed while the closure that clears the container is live, as in Rust's E0502; reported at the borrow.
+// SCENARIO: The container is accessed while the closure that clears it is live, as in Rust's E0502; reported at the access.
 int parityClosureHoldsLoan(parity::Vec<int>& values) {
   parity::Function<void()> clear = [&values] {
     values.clear();
   };
-  const int& first = values.front(); // expected-error [tbc-conflicting-borrow]
+  const int& first = values.front(); // expected-error [tbc-conflicting-access]
 
   clear();
   return first;
@@ -379,7 +379,7 @@ int parityClosureEnded(parity::Vec<int>& values) {
 // CASE: parity.g1.function_pointer_mutates
 // PAIR: parity.g1.function_pointer
 // SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: applyCall
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A call through a function reference or pointer has the effects its pointee type declares.
 // SCENARIO: The pointee takes the container mutably, so the call ends the borrow of its element.
 int parityFunctionPointerMutates(void (&callback)(parity::Vec<int>&), parity::Vec<int>& values) {
@@ -409,7 +409,7 @@ int parityFunctionPointerReads(void (&callback)(const parity::Vec<int>&), const 
 // CASE: parity.g1.spawn_borrows_local
 // PAIR: parity.g1.spawn_lifetime
 // SOURCE: lib/tbc/docs/rust-parity.md :: spawns
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A task run on another thread borrows only static storage, as thread::spawn requires 'static.
 // SCENARIO: The task captures a local by reference, as in Rust's E0373.
 void paritySpawnBorrowsLocal() {
@@ -469,7 +469,7 @@ void parityScopeDestroys() {
 // CASE: parity.g1.aggregate_keeps_temporary
 // PAIR: parity.g1.aggregate_reference
 // SOURCE: lib/tbc/docs/rust-parity.md :: G1
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A reference member bound to a temporary by parenthesized initialization dies with the temporary at the end of the full expression; braces would extend it.
 // SCENARIO: The aggregate's reference is read after its temporary is gone, as in Rust's E0716.
 std::size_t parityAggregateKeepsTemporary() {
@@ -854,7 +854,7 @@ int parityInitializedScalar(bool flag) {
 // CASE: parity.g4.uninitialized_field
 // PAIR: parity.g4.uninitialized_field
 // SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A field without an initializer is initialized before it is read.
 // SCENARIO: The aggregate is default-initialized, so its scalar field holds no value.
 int parityUninitializedField() {
@@ -882,7 +882,7 @@ int parityValueInitializedField() {
 // CASE: parity.g4.null_parameter
 // PAIR: parity.g4.null_parameter
 // SOURCE: lib/tbc/linter/access_validity.cpp :: nullability
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A pointer parameter is Option<&T>: dereferencing it needs a proof that it is not null.
 // SCENARIO: The parameter is dereferenced unguarded.
 int parityNullParameter(const int* value) {
@@ -967,7 +967,7 @@ ParityScoped parityIntegerToScopedEnum(int raw) {
 // CASE: parity.g5.spawn_not_send
 // PAIR: parity.g5.send
 // SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A task run on another thread is Send: everything it owns may move between threads.
 // SCENARIO: The task owns a Counted, which is not Send, as in Rust's E0277 for Rc.
 void paritySpawnNotSend(parity::Counted counted) {
@@ -1114,7 +1114,7 @@ int parityCallsUnsafeFunctionBody() {
 // CASE: parity.g4.self_initialization
 // PAIR: parity.g4.self_initialization
 // SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A local is not read by its own initializer.
 // SCENARIO: The initializer reads the local it initializes.
 int paritySelfInitialization() {
@@ -1217,7 +1217,7 @@ bool parityCompareToBool(unsigned char byte) {
 // CASE: parity.g4.null_function_pointer
 // PAIR: parity.g4.function_pointer
 // SOURCE: lib/tbc/docs/rust-parity.md :: The safe subset
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A function pointer is Option: calling it needs a proof that it is not null.
 // SCENARIO: The pointer parameter is called unguarded.
 void parityNullFunctionPointer(void (*callback)()) {
@@ -1303,7 +1303,7 @@ int parityCCallInUnsafe(int value) {
 // CASE: parity.g5.erased_not_send
 // PAIR: parity.g5.erased
 // SOURCE: lib/base/ds/ds.cppm :: Function
-// STATUS: pending
+// STATUS: implemented
 // CONTRACT: A type-erased callable is not Send unless it requires a Send callable, as Box<dyn Fn> is not.
 // SCENARIO: The Function hides a Counted, which is not Send, and is spawned.
 void parityErasedNotSend(parity::Counted counted) {
