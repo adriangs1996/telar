@@ -1079,6 +1079,10 @@ namespace tbc_lint {
     }
   }
 
+  bool ownsOnly(clang::QualType type, const clang::ASTContext& context) {
+    return auto_traits(context).ownsOnly(type);
+  }
+
   bool inUnsafeRegion(const clang::Stmt& statement, clang::ASTContext& context) {
     auto node = clang::DynTypedNode::create(statement);
 

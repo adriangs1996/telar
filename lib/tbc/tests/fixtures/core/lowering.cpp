@@ -254,3 +254,27 @@ struct Tally {
     add(value);
   }
 };
+
+// An object that borrows nothing is storage tbc-core holds without seeing into it: what it does it
+// does in the calls it is given to, `&` for a const method and `&mut` otherwise.
+struct Cell {
+  int value = 0;
+
+  // EXPECT: Cell::set accepted
+  void set(int next) {
+    value = next;
+  }
+
+  // EXPECT: Cell::get accepted
+  [[nodiscard]] int get() const {
+    return value;
+  }
+};
+
+// EXPECT: usesCell accepted
+int usesCell(int start) {
+  Cell cell;
+
+  cell.set(start);
+  return cell.get();
+}
