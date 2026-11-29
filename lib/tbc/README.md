@@ -230,7 +230,9 @@ checked. Annotations are only requested where Rust would need an explicit lifeti
 - Concurrency (`Send`/`Sync` across threads), element-level container erasure,
   and indirect function-pointer dispatch remain outside the static guarantee.
 
-A clean run is not proof of arbitrary C++ memory safety. See
+A clean run is not proof of arbitrary C++ memory safety. [`docs/rust-parity.md`](docs/rust-parity.md)
+fixes the guarantees safe Rust gives that `tbc` adopts, the safe subset and its
+`[[tbc::unsafe("...")]]` regions, and the phases that implement and prove them. See
 [`docs/contracts.md`](docs/contracts.md) for supported inference, boundary rules,
 and limitations, and [`docs/open-problems.md`](docs/open-problems.md) for what
 real code still shows. The paired inference corpus checks both acceptance and exact

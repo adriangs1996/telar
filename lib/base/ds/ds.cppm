@@ -114,12 +114,12 @@ export {
       }
 
       [[nodiscard]] const Value& get() const noexcept {
-        TELAR_ASSERT(value_ != nullptr);
+        TELAR_CHECK(value_ != nullptr);
         return *value_;
       }
 
       [[nodiscard]] Value& getMut() noexcept {
-        TELAR_ASSERT(value_ != nullptr);
+        TELAR_CHECK(value_ != nullptr);
         return *value_;
       }
 
@@ -428,14 +428,14 @@ export {
       }
 
       [[nodiscard]] const Value& operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < size_);
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[index];
 #pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] Value& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < size_);
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[index];
 #pragma clang unsafe_buffer_usage end
@@ -450,14 +450,14 @@ export {
       }
 
       [[nodiscard]] const Value& back() const noexcept {
-        TELAR_ASSERT(size_ != 0);
+        TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
 #pragma clang unsafe_buffer_usage end
       }
 
       [[nodiscard]] Value& backMut() noexcept {
-        TELAR_ASSERT(size_ != 0);
+        TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
 #pragma clang unsafe_buffer_usage end
@@ -611,7 +611,7 @@ export {
 
       // Inserts a value before the one at `index`, moving the later ones up.
       Value& insert(std::size_t index, Value value) {
-        TELAR_ASSERT(index <= size_);
+        TELAR_CHECK(index <= size_);
         if (index == size_) {
           return emplace(std::move(value));
         }
@@ -652,7 +652,7 @@ export {
       // Removes the value at `index` and hands it back, moving the later ones down, as Rust's `remove`:
       // it leaves with what it borrows, region `a`, and none of this Vec's storage.
       tbc::val_a<Value> remove(std::size_t index) {
-        TELAR_ASSERT(index < size_);
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         Value removed = std::move(tbc::raw(items_)[index]);
 
@@ -1033,12 +1033,12 @@ export {
       }
 
       [[nodiscard]] char operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < size());
+        TELAR_CHECK(index < size());
         return view()[index];
       }
 
       [[nodiscard]] char& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < size());
+        TELAR_CHECK(index < size());
         return storageMut()[index];
       }
 
@@ -1095,7 +1095,7 @@ export {
 
       // Removes `count` bytes from `index`, or up to the end when fewer follow, as std::string::erase.
       void remove(std::size_t index, std::size_t count = std::string_view::npos) noexcept {
-        TELAR_ASSERT(index <= size());
+        TELAR_CHECK(index <= size());
         count = std::min(count, size() - index);
 
         const auto size = this->size();
@@ -1109,7 +1109,7 @@ export {
       void replace(std::size_t index, std::size_t count, std::string_view text) {
         const auto size = this->size();
 
-        TELAR_ASSERT(index <= size);
+        TELAR_CHECK(index <= size);
         count = std::min(count, size - index);
         if (text.size() > maximum_capacity - (size - count)) {
           throw std::bad_array_new_length{};

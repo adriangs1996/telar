@@ -1,0 +1,1105 @@
+#include "support.hpp"
+
+#include <atomic>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+// The guarantees of docs/rust-parity.md, one pair per obligation: what safe Rust rejects, and the
+// closest code it accepts. The containers have the shape of telar::ds, whose reads are const and
+// whose mutations each have a name, so a call is known by its declaration as every project call is.
+namespace parity {
+  template <typename Value>
+  class Vec {
+  public:
+    [[nodiscard]] const Value& operator[](std::size_t index) const noexcept;
+    [[nodiscard]] Value& atMut(std::size_t index) noexcept;
+    [[nodiscard]] const Value& front() const noexcept;
+    [[nodiscard]] const Value& back() const noexcept;
+    [[nodiscard]] std::size_t size() const noexcept;
+    [[nodiscard]] const Value* data() const noexcept;
+    [[tbc::unchecked("the caller keeps every write within size() and no borrow of an element live")]] [[nodiscard]] Value* dataMut() noexcept;
+    void push(Value value);
+    void pop() noexcept;
+    void erase(std::size_t index) noexcept;
+    void clear() noexcept;
+
+  private:
+    Value* items_ = nullptr;
+    std::size_t size_ = 0;
+  };
+
+  class Text {
+  public:
+    [[nodiscard]] std::string_view view() const noexcept;
+    void append(std::string_view text);
+    void remove(std::size_t index, std::size_t count) noexcept;
+
+  private:
+    char* bytes_ = nullptr;
+  };
+
+  template <typename Signature>
+  class Function;
+
+  template <typename Result, typename... Arguments>
+  class Function<Result(Arguments...)> {
+  public:
+    // A lambda's type has no linkage, so a template that takes one is defined here. Callers know
+    // it by its declaration all the same.
+    template <typename Callable>
+    Function(Callable callable) { // NOLINT(google-explicit-constructor): converts as std::function does
+      spec::read(&callable);
+    }
+
+    ~Function();
+    Result operator()(Arguments... arguments);
+  };
+
+  // Runs the task on another thread, as std::thread::spawn does: the task must be Send and own or
+  // borrow only static storage.
+  template <typename Task>
+  void spawn([[tbc::spawns]] Task task) {
+    spec::read(&task);
+  }
+
+  // Rc's shape: a count it does not synchronize.
+  struct [[tbc::not_send]] [[tbc::not_sync]] Counted {
+    int* count = nullptr;
+  };
+
+  struct Plain {
+    int value;
+  };
+
+  struct Holder {
+    const std::string& text;
+  };
+
+  enum Kind {
+    first_kind,
+    second_kind,
+  };
+
+  void mutate(Vec<int>& values);
+  void inspect(const Vec<int>& values);
+
+  [[tbc::unchecked("value is a valid index")]] int unchecked(int value);
+
+  inline int counter = 0;
+  inline std::atomic<int> shared_counter{0};
+}
+
+// ---------------------------------------------------------------------------------------------
+// G1: no access to storage that is dead, freed or moved from.
+
+// CASE: parity.g1.return_local_address
+// PAIR: parity.g1.return_address
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: implemented
+// CONTRACT: A function never returns the address of its own local.
+// SCENARIO: The local dies at the return, as in Rust's E0515; reported at the return.
+int* parityReturnLocalAddress() {
+  int value = 1;
+
+  return &value; // expected-error [tbc-dangling-borrow]
+}
+
+// END CASE
+
+// CASE: parity.g1.return_parameter_address
+// PAIR: parity.g1.return_address
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: implemented
+// CONTRACT: The address of a referent the caller owns may be returned.
+// SCENARIO: Elision ties the result to the parameter; accept.
+int* parityReturnParameterAddress(int& value) {
+  return &value;
+}
+
+// END CASE
+
+// CASE: parity.g1.block_escape
+// PAIR: parity.g1.block_scope
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: implemented
+// CONTRACT: A pointer to a block's local is not used after the block ends.
+// SCENARIO: The read after the block uses storage that is gone, as in Rust's E0597.
+int parityBlockEscape() {
+  int* pointer = nullptr;
+  {
+    int value = 1;
+
+    pointer = &value;
+  } // expected-error [tbc-invalidated-borrow]
+  return *pointer;
+}
+
+// END CASE
+
+// CASE: parity.g1.block_scope_read_inside
+// PAIR: parity.g1.block_scope
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: implemented
+// CONTRACT: A pointer to a block's local may be used inside the block.
+// SCENARIO: The last use precedes the end of the local; accept.
+int parityBlockScopeReadInside() {
+  int result = 0;
+  {
+    int value = 1;
+    const int* pointer = &value;
+
+    result = *pointer;
+  }
+  return result;
+}
+
+// END CASE
+
+// CASE: parity.g1.new_delete
+// PAIR: parity.g1.manual_ownership
+// SOURCE: lib/tbc/docs/rust-parity.md :: U1
+// STATUS: pending
+// CONTRACT: new and delete are unsafe operations: the checker does not follow the ownership they create.
+// SCENARIO: The use after delete is undefined; safe code owns through ds::Box, so both operations are rejected.
+int parityNewDelete() {
+  auto* plain = new parity::Plain{1}; // expected-error [tbc-unsafe-operation]
+  delete plain;                       // expected-error [tbc-unsafe-operation]
+  return plain->value;
+}
+
+// END CASE
+
+// CASE: parity.g1.new_delete_in_unsafe
+// PAIR: parity.g1.manual_ownership
+// SOURCE: lib/tbc/docs/rust-parity.md :: U1
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, new and delete are allowed; the region upholds the ownership.
+// SCENARIO: The value is read before the delete; accept.
+int parityNewDeleteInUnsafe() {
+  [[tbc::unsafe("the object is read before it is deleted and nothing else holds it")]] {
+    auto* plain = new parity::Plain{1};
+    const int value = plain->value;
+
+    delete plain;
+    return value;
+  }
+}
+
+// END CASE
+
+// CASE: parity.g1.malloc_free
+// PAIR: parity.g1.raw_memory
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: pending
+// CONTRACT: The C functions over raw memory are unsafe operations.
+// SCENARIO: The read after free is undefined; both calls are rejected outside unsafe.
+int parityMallocFree() {
+  auto* value = static_cast<int*>(std::malloc(sizeof(int))); // expected-error [tbc-unsafe-operation]
+  std::free(value);                                          // expected-error [tbc-unsafe-operation]
+  return 0;
+}
+
+// END CASE
+
+// CASE: parity.g1.malloc_free_in_unsafe
+// PAIR: parity.g1.raw_memory
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, the C memory functions are allowed.
+// SCENARIO: The block frees what it allocated; accept.
+int parityMallocFreeInUnsafe() {
+  [[tbc::unsafe("the block frees the allocation it made and keeps no pointer to it")]] {
+    void* block = std::malloc(sizeof(int));
+
+    std::free(block);
+  }
+  return 0;
+}
+
+// END CASE
+
+// CASE: parity.g1.element_then_pop
+// PAIR: parity.g1.pop
+// SOURCE: lib/base/ds/ds.cppm :: Vec::pop
+// STATUS: implemented
+// CONTRACT: A mutating method lends the container exclusively and ends the borrows of its elements.
+// SCENARIO: The borrowed element is read after pop, as in Rust's E0502.
+int parityElementThenPop(parity::Vec<int>& values) {
+  const int& last = values.back();
+
+  values.pop(); // expected-error [tbc-invalidated-borrow]
+  return last;
+}
+
+// END CASE
+
+// CASE: parity.g1.copy_then_pop
+// PAIR: parity.g1.pop
+// SOURCE: lib/base/ds/ds.cppm :: Vec::pop
+// STATUS: implemented
+// CONTRACT: A copy of an element does not borrow the container.
+// SCENARIO: The value is copied before pop; accept.
+int parityCopyThenPop(parity::Vec<int>& values) {
+  const int last = values.back();
+
+  values.pop();
+  return last;
+}
+
+// END CASE
+
+// CASE: parity.g1.element_then_erase
+// PAIR: parity.g1.erase
+// SOURCE: lib/base/ds/ds.cppm :: Vec::erase
+// STATUS: implemented
+// CONTRACT: Erasing at a position ends the borrows of every element.
+// SCENARIO: The element borrowed before erase is read after it.
+int parityElementThenErase(parity::Vec<int>& values) {
+  const int& last = values.back();
+
+  values.erase(0); // expected-error [tbc-invalidated-borrow]
+  return last;
+}
+
+// END CASE
+
+// CASE: parity.g1.read_then_erase
+// PAIR: parity.g1.erase
+// SOURCE: lib/base/ds/ds.cppm :: Vec::erase
+// STATUS: implemented
+// CONTRACT: A borrow that ends before erase does not conflict with it.
+// SCENARIO: The element is read through the container after erase; accept.
+int parityReadThenErase(parity::Vec<int>& values) {
+  values.erase(0);
+  return values.back();
+}
+
+// END CASE
+
+// CASE: parity.g1.view_then_append
+// PAIR: parity.g1.append
+// SOURCE: lib/base/ds/ds.cppm :: String::append
+// STATUS: implemented
+// CONTRACT: Appending to a text ends the views of its bytes.
+// SCENARIO: The view taken before append is read after it.
+char parityViewThenAppend(parity::Text& text) {
+  const std::string_view view = text.view();
+
+  text.append("x"); // expected-error [tbc-invalidated-borrow]
+  return view.front();
+}
+
+// END CASE
+
+// CASE: parity.g1.read_then_append
+// PAIR: parity.g1.append
+// SOURCE: lib/base/ds/ds.cppm :: String::append
+// STATUS: implemented
+// CONTRACT: A byte copied out of a view outlives the view.
+// SCENARIO: The byte is copied before append; accept.
+char parityReadThenAppend(parity::Text& text) {
+  const char first = text.view().front();
+
+  text.append("x");
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g1.view_then_remove
+// PAIR: parity.g1.remove
+// SOURCE: lib/base/ds/ds.cppm :: String::remove
+// STATUS: implemented
+// CONTRACT: Removing bytes ends the views of the text.
+// SCENARIO: The view is read after remove.
+char parityViewThenRemove(parity::Text& text) {
+  const std::string_view view = text.view();
+
+  text.remove(0, 1); // expected-error [tbc-invalidated-borrow]
+  return view.front();
+}
+
+// END CASE
+
+// CASE: parity.g1.view_after_remove
+// PAIR: parity.g1.remove
+// SOURCE: lib/base/ds/ds.cppm :: String::remove
+// STATUS: implemented
+// CONTRACT: A view taken after remove sees the new text.
+// SCENARIO: The view is taken after the mutation; accept.
+char parityViewAfterRemove(parity::Text& text) {
+  text.remove(0, 1);
+  return text.view().front();
+}
+
+// END CASE
+
+// CASE: parity.g1.closure_holds_loan
+// PAIR: parity.g1.closure_loan
+// SOURCE: lib/base/ds/ds.cppm :: Function
+// STATUS: pending
+// CONTRACT: A closure that captures a place by reference and mutates it holds an exclusive loan of the place while it is live, as a Rust closure does.
+// SCENARIO: The element is borrowed while the closure that clears the container is live, as in Rust's E0502; reported at the borrow.
+int parityClosureHoldsLoan(parity::Vec<int>& values) {
+  parity::Function<void()> clear = [&values] {
+    values.clear();
+  };
+  const int& first = values.front(); // expected-error [tbc-conflicting-borrow]
+
+  clear();
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g1.closure_ended
+// PAIR: parity.g1.closure_loan
+// SOURCE: lib/base/ds/ds.cppm :: Function
+// STATUS: pending
+// CONTRACT: A closure's loan ends when the closure is destroyed.
+// SCENARIO: The closure is called and destroyed before the element is borrowed; accept.
+int parityClosureEnded(parity::Vec<int>& values) {
+  {
+    parity::Function<void()> clear = [&values] {
+      values.clear();
+    };
+
+    clear();
+  }
+  return values.size() == 0 ? 0 : values.front();
+}
+
+// END CASE
+
+// CASE: parity.g1.function_pointer_mutates
+// PAIR: parity.g1.function_pointer
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: applyCall
+// STATUS: pending
+// CONTRACT: A call through a function pointer has the effects its pointee type declares.
+// SCENARIO: The pointee takes the container mutably, so the call ends the borrow of its element.
+int parityFunctionPointerMutates(void (*callback)(parity::Vec<int>&), parity::Vec<int>& values) {
+  const int& first = values.front();
+
+  callback(values); // expected-error [tbc-invalidated-borrow]
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g1.function_pointer_reads
+// PAIR: parity.g1.function_pointer
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: applyCall
+// STATUS: implemented
+// CONTRACT: A call through a pointer to a function that only reads leaves the borrows valid.
+// SCENARIO: The pointee takes the container as const; accept.
+int parityFunctionPointerReads(void (*callback)(const parity::Vec<int>&), const parity::Vec<int>& values) {
+  const int& first = values.front();
+
+  callback(values);
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g1.spawn_borrows_local
+// PAIR: parity.g1.spawn_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: pending
+// CONTRACT: A task run on another thread borrows only static storage, as thread::spawn requires 'static.
+// SCENARIO: The task captures a local by reference, as in Rust's E0373.
+void paritySpawnBorrowsLocal() {
+  int count = 0;
+
+  parity::spawn([&count] {
+    ++count;
+  }); // expected-error [tbc-escaping-capture]
+}
+
+// END CASE
+
+// CASE: parity.g1.spawn_owns_copy
+// PAIR: parity.g1.spawn_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: A task that owns copies of what it uses may run on another thread.
+// SCENARIO: The local is captured by value; accept.
+void paritySpawnOwnsCopy() {
+  int count = 0;
+
+  parity::spawn([count]() mutable {
+    ++count;
+  });
+}
+
+// END CASE
+
+// CASE: parity.g1.explicit_destructor
+// PAIR: parity.g1.destructor
+// SOURCE: lib/tbc/docs/rust-parity.md :: U7
+// STATUS: pending
+// CONTRACT: An explicit destructor call is an unsafe operation: the object stays live to the checker.
+// SCENARIO: The destroyed object would be destroyed again at its scope's end.
+void parityExplicitDestructor() {
+  std::string text = "a";
+
+  text.~basic_string(); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g1.scope_destroys
+// PAIR: parity.g1.destructor
+// SOURCE: lib/tbc/docs/rust-parity.md :: U7
+// STATUS: implemented
+// CONTRACT: The scope's end destroys an object once.
+// SCENARIO: No explicit call; accept.
+void parityScopeDestroys() {
+  const std::string text = "a";
+
+  spec::observe(text);
+}
+
+// END CASE
+
+// CASE: parity.g1.aggregate_keeps_temporary
+// PAIR: parity.g1.aggregate_reference
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: pending
+// CONTRACT: A reference member bound to a temporary dies with the temporary at the end of the full expression.
+// SCENARIO: The aggregate's reference is read after its temporary is gone, as in Rust's E0716.
+std::size_t parityAggregateKeepsTemporary() {
+  const parity::Holder holder{std::string("a")}; // expected-error [tbc-dangling-borrow]
+
+  return holder.text.size();
+}
+
+// END CASE
+
+// CASE: parity.g1.aggregate_keeps_local
+// PAIR: parity.g1.aggregate_reference
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1
+// STATUS: implemented
+// CONTRACT: A reference member bound to a named local stays valid while the local lives.
+// SCENARIO: The local outlives the aggregate; accept.
+std::size_t parityAggregateKeepsLocal() {
+  const std::string text = "a";
+  const parity::Holder holder{text};
+
+  return holder.text.size();
+}
+
+// END CASE
+
+// CASE: parity.g1.use_after_move
+// PAIR: parity.g1.move
+// SOURCE: lib/tbc/docs/rust-parity.md :: D2
+// STATUS: implemented
+// CONTRACT: A moved-from place is not read before it is assigned again.
+// SCENARIO: The source is read after the move, as in Rust's E0382.
+std::size_t parityUseAfterMove(std::string text) {
+  const std::string moved = std::move(text);
+
+  return text.size() + moved.size(); // expected-error [tbc-use-after-move]
+}
+
+// END CASE
+
+// CASE: parity.g1.assign_after_move
+// PAIR: parity.g1.move
+// SOURCE: lib/tbc/docs/rust-parity.md :: D2
+// STATUS: implemented
+// CONTRACT: Assigning a moved-from place makes it readable again.
+// SCENARIO: The source is assigned before it is read; accept.
+std::size_t parityAssignAfterMove(std::string text) {
+  const std::string moved = std::move(text);
+
+  text = "b";
+  return text.size() + moved.size();
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G2: every access is in bounds or traps.
+
+// CASE: parity.g2.pointer_subscript
+// PAIR: parity.g2.pointer_arithmetic
+// SOURCE: lib/tbc/docs/rust-parity.md :: U5
+// STATUS: pending
+// CONTRACT: Indexing a raw pointer is pointer arithmetic, an unsafe operation; a slice is indexed instead.
+// SCENARIO: The index has no bound the pointer carries.
+int parityPointerSubscript(const int* values, int index) {
+  return values[index]; // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g2.pointer_subscript_in_unsafe
+// PAIR: parity.g2.pointer_arithmetic
+// SOURCE: lib/tbc/docs/rust-parity.md :: U5
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, pointer arithmetic is allowed.
+// SCENARIO: The caller's contract bounds the index; accept.
+int parityPointerSubscriptInUnsafe(const int* values, int index) {
+  [[tbc::unsafe("the caller passes an index below the length of values")]] {
+    return values[index];
+  }
+}
+
+// END CASE
+
+// CASE: parity.g2.pointer_offset
+// PAIR: parity.g2.pointer_offset
+// SOURCE: lib/tbc/docs/rust-parity.md :: U5
+// STATUS: pending
+// CONTRACT: Adding to a pointer is an unsafe operation.
+// SCENARIO: The offset pointer may be past the object.
+const int* parityPointerOffset(const int* values) {
+  return values + 1; // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g2.container_index
+// PAIR: parity.g2.pointer_offset
+// SOURCE: lib/base/ds/ds.cppm :: Vec::operator[]
+// STATUS: pending
+// CONTRACT: A ds index is checked in every build, as Rust's is, so bounds asks no static proof of it; a proof only removes the check.
+// SCENARIO: The container's accessor traps out of bounds; accept.
+int parityContainerIndex(const parity::Vec<int>& values, std::size_t index) {
+  return values[index];
+}
+
+// END CASE
+
+// CASE: parity.g2.memcpy
+// PAIR: parity.g2.memcpy
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: pending
+// CONTRACT: memcpy is an unsafe operation: its length is not tied to either buffer.
+// SCENARIO: The copy may overrun the destination.
+void parityMemcpy(char* destination, const char* source) {
+  std::memcpy(destination, source, 16); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g2.memcpy_in_unsafe
+// PAIR: parity.g2.memcpy
+// SOURCE: lib/tbc/docs/rust-parity.md :: U2
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, memcpy is allowed.
+// SCENARIO: The caller's contract sizes both buffers; accept.
+void parityMemcpyInUnsafe(char* destination, const char* source) {
+  [[tbc::unsafe("both buffers hold at least sixteen bytes and do not overlap")]] {
+    std::memcpy(destination, source, 16);
+  }
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G3: an exclusive loan is not aliased, and shared storage is immutable outside shared types.
+
+// CASE: parity.g3.overlapping_arguments
+// PAIR: parity.g3.overlap
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: checkOverlap
+// STATUS: implemented
+// CONTRACT: A call's mutable argument does not overlap another of its arguments, so the callee may assume noalias.
+// SCENARIO: The same container is passed mutably and shared.
+void parityCopyInto(parity::Vec<int>& target, const parity::Vec<int>& source);
+
+void parityOverlappingArguments(parity::Vec<int>& values) {
+  parityCopyInto(values, values); // expected-error [tbc-invalidated-borrow]
+}
+
+// END CASE
+
+// CASE: parity.g3.disjoint_arguments
+// PAIR: parity.g3.overlap
+// SOURCE: lib/tbc/linter/lifetime_analysis.cpp :: checkOverlap
+// STATUS: implemented
+// CONTRACT: Distinct objects may be passed mutably and shared to one call.
+// SCENARIO: Two containers; accept.
+void parityDisjointArguments(parity::Vec<int>& target, const parity::Vec<int>& source) {
+  parityCopyInto(target, source);
+}
+
+// END CASE
+
+// CASE: parity.g3.two_mutable_references
+// PAIR: parity.g3.exclusive
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: checkExclusiveBorrowsAndMoves
+// STATUS: implemented
+// CONTRACT: Two mutable references to one place are not live together.
+// SCENARIO: The first reference is used after the second is taken, as in Rust's E0499.
+int parityTwoMutableReferences() {
+  int value = 0;
+  int& first = value;
+  int& second = value; // expected-error [tbc-conflicting-borrow]
+
+  first = 1;
+  second = 2;
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g3.sequential_mutable_references
+// PAIR: parity.g3.exclusive
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: checkExclusiveBorrowsAndMoves
+// STATUS: implemented
+// CONTRACT: A mutable reference may be taken once the previous one is dead.
+// SCENARIO: The first reference's last use precedes the second; accept.
+int paritySequentialMutableReferences() {
+  int value = 0;
+  int& first = value;
+
+  first = 1;
+
+  int& second = value;
+
+  second = 2;
+  return value;
+}
+
+// END CASE
+
+// CASE: parity.g3.const_cast
+// PAIR: parity.g3.const_cast
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: const_cast
+// STATUS: implemented
+// CONTRACT: const_cast does not turn shared access into mutation.
+// SCENARIO: A write through the cast mutates frozen storage.
+void parityConstCast(const int& value) {
+  const_cast<int&>(value) = 1; // expected-error [tbc-const-cast]
+}
+
+// END CASE
+
+// CASE: parity.g3.c_style_const_cast
+// PAIR: parity.g3.const_cast
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: const_cast
+// STATUS: pending
+// CONTRACT: A C-style cast that removes const is a const_cast.
+// SCENARIO: The cast hides the const_cast it performs.
+void parityCStyleConstCast(const int& value) {
+  ((int&)value) = 1; // expected-error [tbc-const-cast]
+}
+
+// END CASE
+
+// CASE: parity.g3.write_through_owned_reference
+// PAIR: parity.g3.const_cast
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: const_cast
+// STATUS: implemented
+// CONTRACT: A mutable reference writes without any cast.
+// SCENARIO: accept.
+void parityWriteThroughOwnedReference(int& value) {
+  value = 1;
+}
+
+// END CASE
+
+// CASE: parity.g3.reinterpret_cast
+// PAIR: parity.g3.reinterpret_cast
+// SOURCE: lib/tbc/docs/rust-parity.md :: U3
+// STATUS: pending
+// CONTRACT: reinterpret_cast is an unsafe operation, as transmute is.
+// SCENARIO: The cast reads a float's bytes as an int.
+int parityReinterpretCast(float value) {
+  return *reinterpret_cast<int*>(&value); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g3.bit_cast
+// PAIR: parity.g3.reinterpret_cast
+// SOURCE: lib/tbc/docs/rust-parity.md :: U3
+// STATUS: implemented
+// CONTRACT: std::bit_cast copies the bytes into a value of the target type, which is defined.
+// SCENARIO: accept.
+int parityBitCast(float value) {
+  return std::bit_cast<int>(value);
+}
+
+// END CASE
+
+// CASE: parity.g3.unchecked_data
+// PAIR: parity.g3.unchecked_data
+// SOURCE: lib/base/ds/ds.cppm :: Vec::dataMut
+// STATUS: pending
+// CONTRACT: A call to an unchecked function is an unsafe operation, as a call to an unsafe fn is.
+// SCENARIO: dataMut hands out a mutable pointer the checker does not follow.
+void parityUncheckedData(parity::Vec<int>& values) {
+  int* items = values.dataMut(); // expected-error [tbc-unsafe-operation]
+
+  spec::read(items);
+}
+
+// END CASE
+
+// CASE: parity.g3.checked_element
+// PAIR: parity.g3.unchecked_data
+// SOURCE: lib/base/ds/ds.cppm :: Vec::atMut
+// STATUS: pending
+// CONTRACT: Mutable access to one element is safe.
+// SCENARIO: accept.
+void parityCheckedElement(parity::Vec<int>& values) {
+  values.atMut(0) = 1;
+}
+
+// END CASE
+
+// CASE: parity.g3.mutable_global
+// PAIR: parity.g3.global
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: mutable globals
+// STATUS: implemented
+// CONTRACT: A mutable global that is not Sync is not accessed, as Rust's static mut needs unsafe.
+// SCENARIO: The plain int is incremented.
+void parityMutableGlobal() {
+  ++parity::counter; // expected-error [tbc-mutable-global]
+}
+
+// END CASE
+
+// CASE: parity.g3.atomic_global
+// PAIR: parity.g3.global
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: mutable globals
+// STATUS: implemented
+// CONTRACT: A Sync global may be shared.
+// SCENARIO: The atomic is incremented; accept.
+void parityAtomicGlobal() {
+  parity::shared_counter.fetch_add(1);
+}
+
+// END CASE
+
+// CASE: parity.g3.union_member
+// PAIR: parity.g3.union
+// SOURCE: lib/tbc/docs/rust-parity.md :: U4
+// STATUS: pending
+// CONTRACT: A union member's access is an unsafe operation: the active member is not tracked.
+// SCENARIO: The inactive member is read.
+union ParityBits {
+  int whole;
+  float real;
+};
+
+int parityUnionMember() {
+  ParityBits bits{.whole = 0};
+
+  return bits.whole; // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g3.union_in_unsafe
+// PAIR: parity.g3.union
+// SOURCE: lib/tbc/docs/rust-parity.md :: U4
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, a union member may be read.
+// SCENARIO: The member read is the one written; accept.
+int parityUnionInUnsafe() {
+  ParityBits bits{.whole = 0};
+
+  [[tbc::unsafe("whole is the member the initializer wrote")]] {
+    return bits.whole;
+  }
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G4: every value read is valid for its type.
+
+// CASE: parity.g4.uninitialized_scalar
+// PAIR: parity.g4.uninitialized_scalar
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// STATUS: implemented
+// CONTRACT: A local is initialized before it is read.
+// SCENARIO: The local is read without a value, as in Rust's E0381.
+int parityUninitializedScalar() {
+  int value;
+
+  return value; // expected-error [tbc-uninitialized-read]
+}
+
+// END CASE
+
+// CASE: parity.g4.initialized_scalar
+// PAIR: parity.g4.uninitialized_scalar
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// STATUS: implemented
+// CONTRACT: A local assigned on every path may be read.
+// SCENARIO: accept.
+int parityInitializedScalar(bool flag) {
+  int value;
+
+  if (flag) {
+    value = 1;
+  } else {
+    value = 2;
+  }
+  return value;
+}
+
+// END CASE
+
+// CASE: parity.g4.uninitialized_field
+// PAIR: parity.g4.uninitialized_field
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// STATUS: pending
+// CONTRACT: A field without an initializer is initialized before it is read.
+// SCENARIO: The aggregate is default-initialized, so its scalar field holds no value.
+int parityUninitializedField() {
+  parity::Plain plain;
+
+  return plain.value; // expected-error [tbc-uninitialized-read]
+}
+
+// END CASE
+
+// CASE: parity.g4.value_initialized_field
+// PAIR: parity.g4.uninitialized_field
+// SOURCE: lib/tbc/linter/soundness_checks.cpp :: definite initialization
+// STATUS: implemented
+// CONTRACT: Value-initialization sets every field.
+// SCENARIO: accept.
+int parityValueInitializedField() {
+  const parity::Plain plain{};
+
+  return plain.value;
+}
+
+// END CASE
+
+// CASE: parity.g4.null_parameter
+// PAIR: parity.g4.null_parameter
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullability
+// STATUS: pending
+// CONTRACT: A pointer parameter is Option<&T>: dereferencing it needs a proof that it is not null.
+// SCENARIO: The parameter is dereferenced unguarded.
+int parityNullParameter(const int* value) {
+  return *value; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.guarded_parameter
+// PAIR: parity.g4.null_parameter
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullability
+// STATUS: implemented
+// CONTRACT: A guard against null proves the dereference.
+// SCENARIO: accept.
+int parityGuardedParameter(const int* value) {
+  if (value == nullptr) {
+    return 0;
+  }
+  return *value;
+}
+
+// END CASE
+
+// CASE: parity.g4.null_literal
+// PAIR: parity.g4.null_literal
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullability
+// STATUS: implemented
+// CONTRACT: A pointer known to be null is not dereferenced.
+// SCENARIO: The null literal is dereferenced.
+int parityNullLiteral() {
+  const int* value = nullptr;
+
+  return *value; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.reference_parameter
+// PAIR: parity.g4.null_literal
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullability
+// STATUS: implemented
+// CONTRACT: A reference is never null.
+// SCENARIO: accept.
+int parityReferenceParameter(const int& value) {
+  return value;
+}
+
+// END CASE
+
+// CASE: parity.g4.integer_to_enum
+// PAIR: parity.g4.enum
+// SOURCE: lib/tbc/docs/rust-parity.md :: U3
+// STATUS: pending
+// CONTRACT: Converting an integer to an enumeration without a fixed underlying type is an unsafe operation: a value outside its range is undefined.
+// SCENARIO: The integer may lie outside the enumeration's range.
+parity::Kind parityIntegerToEnum(int raw) {
+  return static_cast<parity::Kind>(raw); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g4.integer_to_scoped_enum
+// PAIR: parity.g4.enum
+// SOURCE: lib/tbc/docs/rust-parity.md :: U3
+// STATUS: implemented
+// CONTRACT: Every value of a fixed underlying type is a valid value of its enumeration.
+// SCENARIO: enum class has the fixed underlying type int; accept.
+enum class ParityScoped {
+  first,
+  second,
+};
+
+ParityScoped parityIntegerToScopedEnum(int raw) {
+  return static_cast<ParityScoped>(raw);
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G5: no data races.
+
+// CASE: parity.g5.spawn_not_send
+// PAIR: parity.g5.send
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: pending
+// CONTRACT: A task run on another thread is Send: everything it owns may move between threads.
+// SCENARIO: The task owns a Counted, which is not Send, as in Rust's E0277 for Rc.
+void paritySpawnNotSend(parity::Counted counted) {
+  parity::spawn([counted] {
+    spec::read(counted.count);
+  }); // expected-error [tbc-not-send]
+}
+
+// END CASE
+
+// CASE: parity.g5.spawn_send
+// PAIR: parity.g5.send
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A task that owns only Send values may run on another thread.
+// SCENARIO: The task owns a Plain; accept.
+void paritySpawnSend(parity::Plain plain) {
+  parity::spawn([plain] {
+    spec::read(&plain);
+  });
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G6: arithmetic wraps or traps.
+
+// CASE: parity.g6.signed_division
+// PAIR: parity.g6.division
+// SOURCE: lib/tbc/docs/rust-parity.md :: Arithmetic
+// STATUS: pending
+// CONTRACT: A signed division whose divisor may be -1 is proven not to divide the minimum, which no compiler flag traps.
+// SCENARIO: The divisor is unknown.
+int paritySignedDivision(int dividend, int divisor) {
+  return dividend / divisor; // expected-error [tbc-division-overflow]
+}
+
+// END CASE
+
+// CASE: parity.g6.constant_divisor
+// PAIR: parity.g6.division
+// SOURCE: lib/tbc/docs/rust-parity.md :: Arithmetic
+// STATUS: implemented
+// CONTRACT: A constant divisor other than -1 cannot overflow; division by zero traps.
+// SCENARIO: accept.
+int parityConstantDivisor(int dividend) {
+  return dividend / 4;
+}
+
+// END CASE
+
+// CASE: parity.g6.guarded_divisor
+// PAIR: parity.g6.division
+// SOURCE: lib/tbc/docs/rust-parity.md :: Arithmetic
+// STATUS: implemented
+// CONTRACT: A guard against -1 proves the division.
+// SCENARIO: accept.
+int parityGuardedDivisor(int dividend, int divisor) {
+  if (divisor == -1) {
+    return -dividend;
+  }
+  return dividend / divisor;
+}
+
+// END CASE
+
+// CASE: parity.g6.wrapping_sum
+// PAIR: parity.g6.division
+// SOURCE: lib/tbc/docs/rust-parity.md :: D3
+// STATUS: implemented
+// CONTRACT: Signed overflow wraps under -fwrapv, as Rust's release arithmetic does.
+// SCENARIO: accept.
+int parityWrappingSum(int value) {
+  return value + 1;
+}
+
+// END CASE
+
+// ---------------------------------------------------------------------------------------------
+// G7: no other undefined behavior.
+
+// CASE: parity.g7.unchecked_call
+// PAIR: parity.g7.unchecked_call
+// SOURCE: lib/tbc/docs/rust-parity.md :: U9
+// STATUS: pending
+// CONTRACT: Calling an unchecked function is an unsafe operation.
+// SCENARIO: The precondition is not discharged.
+int parityUncheckedCall(int value) {
+  return parity::unchecked(value); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g7.unchecked_call_in_unsafe
+// PAIR: parity.g7.unchecked_call
+// SOURCE: lib/tbc/docs/rust-parity.md :: U9
+// STATUS: pending
+// CONTRACT: Inside an unsafe region, an unchecked function may be called.
+// SCENARIO: The region states how the precondition holds; accept.
+int parityUncheckedCallInUnsafe() {
+  [[tbc::unsafe("zero is a valid index")]] {
+    return parity::unchecked(0);
+  }
+}
+
+// END CASE
+
+// CASE: parity.g7.unsafe_region_ends
+// PAIR: parity.g7.unsafe_region
+// SOURCE: lib/tbc/docs/rust-parity.md :: Markers
+// STATUS: pending
+// CONTRACT: An unsafe region covers its own statements only.
+// SCENARIO: The second call follows the region.
+int parityUnsafeRegionEnds() {
+  int sum = 0;
+
+  [[tbc::unsafe("zero is a valid index")]] {
+    sum += parity::unchecked(0);
+  }
+  return sum + parity::unchecked(1); // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g7.unsafe_function_body
+// PAIR: parity.g7.unsafe_region
+// SOURCE: lib/tbc/docs/rust-parity.md :: Markers
+// STATUS: pending
+// CONTRACT: An unsafe function definition is an unsafe region for its whole body and stays safe to call.
+// SCENARIO: accept.
+[[tbc::unsafe("zero and one are valid indices")]] int parityUnsafeFunctionBody() {
+  return parity::unchecked(0) + parity::unchecked(1);
+}
+
+int parityCallsUnsafeFunctionBody() {
+  return parityUnsafeFunctionBody();
+}
+
+// END CASE

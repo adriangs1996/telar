@@ -81,6 +81,20 @@ target_compile_definitions(telar-build-flags INTERFACE TELAR_DEBUG=$<CONFIG:Debu
 # deterministic and CMake does not synthesize duplicate BMIs for every lib/* module imported by
 # the GUI.
 target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-ffp-contract=off>")
+# What safe Rust defines where C++ leaves the behavior undefined (lib/tbc/docs/rust-parity.md, G6
+# and G7): signed arithmetic wraps, as Rust's does in release; no access is assumed apart from
+# another by its type, as Rust assumes none; a loop without side effects is not assumed to end; and
+# a function that can fall off its end does not compile. A division by zero, a shift past the width
+# and a float converted out of an integer's range trap, as Rust panics; a sanitizer build reports
+# them instead.
+target_compile_options(telar-build-flags INTERFACE
+  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fwrapv;-fno-strict-aliasing;-Werror=return-type>"
+  "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fno-finite-loops>")
+set(telar_defined_arithmetic integer-divide-by-zero,shift,float-cast-overflow)
+if(NOT TELAR_SANITIZERS)
+  target_compile_options(telar-build-flags INTERFACE
+    "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fsanitize=${telar_defined_arithmetic};-fsanitize-trap=${telar_defined_arithmetic}>")
+endif()
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger

@@ -39,12 +39,12 @@ export {
       }
 
       [[nodiscard]] constexpr const Value& operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < Count);
+        TELAR_CHECK(index < Count);
         return view()[index];
       }
 
       [[nodiscard]] constexpr Value& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < Count);
+        TELAR_CHECK(index < Count);
         return viewMut()[index];
       }
 
@@ -315,12 +315,12 @@ export {
       }
 
       [[nodiscard]] constexpr const Value& get() const noexcept {
-        TELAR_ASSERT(full_);
+        TELAR_CHECK(full_);
         return value_;
       }
 
       [[nodiscard]] constexpr Value& getMut() noexcept {
-        TELAR_ASSERT(full_);
+        TELAR_CHECK(full_);
         return value_;
       }
 
