@@ -1128,6 +1128,16 @@ namespace {
     SystemAllocator system;
     BudgetAllocator memory{system, 1 << 20};
 
+    // Short appends of a String's own bytes, its NUL included, each copy narrower than a word.
+    for (std::size_t count = 1; count <= 3; ++count) {
+      ds::String<BudgetAllocator<SystemAllocator>> text{memory, std::string_view{"abc"}};
+      std::string model{"abc"};
+
+      model.append(std::string_view{model.data() + 1, count});
+      text.append(std::string_view{text.data() + 1, count});
+      check(text.view() == std::string_view{model}, "an inline append of the String's own bytes reads them before it writes");
+    }
+
     for (const std::string_view start : {std::string_view{"inline"}, std::string_view{"a longer text, kept on the heap by its size"}}) {
       ds::String<BudgetAllocator<SystemAllocator>> text{memory, start};
       std::string model{start};

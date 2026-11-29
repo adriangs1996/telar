@@ -392,7 +392,9 @@ export {
       BufferAllocator& operator=(BufferAllocator&&) = delete;
       ~BufferAllocator() = default;
 
-      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align, given a power of two as every allocator is, keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align, given the power of two checked here, keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+        TELAR_CHECK(std::has_single_bit(alignment));
+
         if (used_ == buffer_.size()) {
           return upstream_.allocate(size, alignment);
         }

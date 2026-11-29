@@ -134,7 +134,7 @@ def push (maximum : Nat) (s : Str) (c : Char) : Res Str :=
     let cap ← grown maximum s 1
     s.reallocate cap [c]
 
-/-- `append`: in place when the text fits, as `memcpy` past the size; otherwise in grown storage,
+/-- `append`: in place when the text fits, as `memmove` or `copyShort` past the size, both reading before they write; otherwise in grown storage,
 the old bytes released last so that text from this string stays valid while it is copied. -/
 def append (maximum : Nat) (s : Str) (t : Text) : Res Str := do
   let cs ← s.chars t

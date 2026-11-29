@@ -113,7 +113,9 @@ export {
         return std::shared_ptr<Value>{
             std::exchange(value_, nullptr),
             [memory](Value* value) noexcept {
-              fromRaw(value, *memory).reset();
+              [[tbc::unsafe("the shared_ptr calls its deleter once, with the value this Box handed it, from memory")]] {
+                fromRaw(value, *memory).reset();
+              }
             },
         };
       }
@@ -238,9 +240,14 @@ export {
         writeWord(target, first);
         writeWord(target.subspan(count - short_word), last);
       } else if (count > 0) {
-        target[0] = source[0];
-        target[count >> 1U] = source[count >> 1U];
-        target[count - 1] = source[count - 1];
+        // Read before written, as the wider copies above are: the source may be the target's own bytes.
+        const char first = source[0];
+        const char middle = source[count >> 1U];
+        const char last = source[count - 1];
+
+        target[0] = first;
+        target[count >> 1U] = middle;
+        target[count - 1] = last;
       }
     }
 
@@ -480,12 +487,12 @@ export {
         return items_;
       }
 
-      [[tbc::unsafe("items_ holds size_ values, the constructed ones (formal/TbcDs/Vec.lean)")]] [[nodiscard]] std::span<const Value> view() const noexcept {
+      [[tbc::unsafe("items_ holds size_ values, the constructed ones")]] [[nodiscard]] std::span<const Value> view() const noexcept {
         // The span's constructor is given shared access to the values, as this method has.
         return spanOver(static_cast<const Value*>(items_), size_);
       }
 
-      [[tbc::unsafe("items_ holds size_ values, the constructed ones (formal/TbcDs/Vec.lean)")]] [[nodiscard]] std::span<Value> viewMut() noexcept {
+      [[tbc::unsafe("items_ holds size_ values, the constructed ones")]] [[nodiscard]] std::span<Value> viewMut() noexcept {
         return spanOver(items_, size_);
       }
 
@@ -1233,7 +1240,7 @@ export {
       }
 
       // The heap storage's bytes: its capacity's and the NUL's.
-      [[tbc::unsafe("a heap String's data holds its capacity's bytes and the NUL's")]] [[nodiscard]] static std::span<char> storageOf(Heap& heap) noexcept {
+      [[tbc::unchecked("heap is the representation of a String on the heap")]] [[tbc::unsafe("given its precondition, data holds the capacity's bytes and the NUL's")]] [[nodiscard]] static std::span<char> storageOf(Heap& heap) noexcept {
         return spanOver(heap.data, (heap.capacity & ~heap_flag) + 1);
       }
 
@@ -1258,7 +1265,7 @@ export {
       // Moves bytes within `storage`, the source and target overlapping or not, as memmove does.
       [[tbc::unsafe("both ranges are subspans of storage, which the hardened std::span checks, and memmove lets them overlap")]] static void moveBytes(std::span<char> storage, Move move) noexcept {
         if (move.count != 0) {
-          std::memmove(storage.subspan(move.to, move.count).data(), storage.subspan(move.from, move.count).data(), move.count);
+          std::memmove(storage.subspan(move.to).first(move.count).data(), storage.subspan(move.from).first(move.count).data(), move.count);
         }
       }
 
