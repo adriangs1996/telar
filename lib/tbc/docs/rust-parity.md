@@ -128,7 +128,8 @@ diagnostics they already have. A `thread_local` variable is not `'static`.
   `thread::spawn` requires `F: Send + 'static`. `[[tbc::sends]]` marks an argument
   that moves to another thread: it must be `Send`, and, until scoped threads are
   modeled, borrow nothing either. A constructor's parameters count as a
-  function's do.
+  function's do, and `std::thread`'s and `std::jthread`'s constructors spawn
+  their arguments.
 
 ### `Send` and `Sync`
 
@@ -143,7 +144,11 @@ They are inferred over the instantiated layout of a type:
 - A class unsafe inside — one that declares a trait, an owner, a shared type —
   has what it declares, as its type arguments do; an owner has both traits as its
   arguments do, as `Box<T>`; a shared type has neither. `ds::Function` holds its
-  callable as bytes and declares neither, as `Box<dyn Fn>` has neither.
+  callable as bytes and declares neither, as `Box<dyn Fn>` has neither. Such a
+  class borrows what its reference fields and its fields labeled with a lifetime
+  do, as a Rust type borrows through its lifetime parameters: a `ds::Vec` of a
+  local arena is not `'static`. An unlabeled raw pointer is the class's promise,
+  as `PhantomData` left out of a Rust type is.
 - A synchronization primitive is `Sync`, except an atomic of a pointer, which is
   as the pointer is; any other standard type is neither, until migrated.
 
@@ -202,13 +207,13 @@ What each phase has, measured on the tree that introduced it:
 | --- | --- | --- |
 | 0 | The flags of G6 and G7, `TELAR_CHECK` in `ds` and `ByteQueue`, libc++'s hardened mode, the safety attributes, this document | a test that each trap fires under `NDEBUG` |
 | 1 | tbc-core, its executable semantics, the lowering (`tbc-lint --emit-core`), the differential test against the native build | records, fields, calls, the `ds` primitives in tbc-core |
-| 2 | The `safety` check: U1 to U5, U7, U9, U10 (a C function is safe when the project defines it), U8 but packed fields, U11's uninitialized fields, U12 for C linkage; globals', fields' and default arguments' initializers and Objective-C methods; nullable pointer parameters, fields and call results; `Send`/`Sync`/`'static` at thread boundaries, conditional on type arguments; closure loans; indirect-call effects; all 104 parity cases and the 476 earlier ones pass | U6; U8's packed fields; U11's virtual calls and escaping `this`; U12 for Qt's meta-call and Objective-C; calls into `std`, which reach raw memory (`std::next`, `std::copy_n`, `std::span(p, n)`, `std::unique_ptr(&x)`) and need an allowlist; a sent value may not borrow, since scoped threads are not modeled; closure loans, nullability and field initialization run only under `safety` |
+| 2 | The `safety` check: U1 to U5, U7, U9, U10 (a C function is safe when the project defines it), U8 but packed fields, U11's uninitialized fields, U12 for C linkage; globals', fields' and default arguments' initializers and Objective-C methods; nullable pointer parameters, fields and call results; `Send`/`Sync`/`'static` at thread boundaries, conditional on type arguments; closure loans; indirect-call effects; all 112 parity cases and the 476 earlier ones pass | U6; U8's packed fields; U11's virtual calls and escaping `this`; U12 for Qt's meta-call and Objective-C; calls into `std`, which reach raw memory (`std::next`, `std::copy_n`, `std::span(p, n)`, `std::unique_ptr(&x)`) and need an allowlist; a sent value may not borrow, since scoped threads are not modeled; thread boundaries are `std::thread`'s constructor and the parameters marked `spawns` or `sends`, which telar marks nowhere yet, so a boundary reached through a function pointer or a wrapper is missed; a closure's loans are followed only while it is a local initialized from the lambda, not once copied into a `Function`, assigned, wrapped or captured through an alias; nullability facts of fields are keyed by the field, not the object; a whole use of a partially initialized object is seen in the function, not through a capture, a base, an array, a nested aggregate or a user `operator=`; declarations in headers are checked only where a function uses them; Objective-C methods get only the syntactic rules; closure loans, nullability and field initialization run only under `safety` |
 | 3 | `Func.check_sound`: a function the checker accepts reaches no undefined behavior, on Lean's three standard axioms only | protectors, reborrows and the tree of Tree Borrows; calls and unwinding |
-| 4 | `just certify` checks every lowered function of the lifetime scope with the proven checker and fails on a rejection: 75 certified, 0 rejected, 14387 outside tbc-core | the default build does not run it; the certificate is computed by the Lean analysis, not handed over by `tbc` |
+| 4 | `just certify` checks every lowered function of the lifetime scope with the proven checker and fails on a rejection: 75 certified, 0 rejected, 14360 outside tbc-core, counting each function once | the default build does not run it; the certificate is computed by the Lean analysis, not handed over by `tbc` |
 | 5 | — | `ds` is not proven; its preconditions trap in every build |
-| 6 | `Send`/`Sync` checked at thread boundaries by `tbc` | concurrency in tbc-core and the data-race freedom theorem |
+| 6 | `Send`/`Sync`/`'static` checked by `tbc` at parameters marked `spawns` or `sends`, and at `std::thread`'s constructor | concurrency in tbc-core and the data-race freedom theorem |
 | 7 | — | no attribute is emitted from the checker's results; `noalias` needs protectors in the model first |
-| 8 | The size of the migration: `safety` reports 13377 unsafe operations in telar's lifetime scope, most of them calls to C functions (5101), union accesses (2775), pointer arithmetic (2181), casts from `void*` (1438) and raw indexing (1117), and 18 divisions and 18 unwind boundaries | the migration itself |
+| 8 | The size of the migration: `safety` reports about 6600 unsafe operations in telar's lifetime scope, each once per unit however many of its instantiations reach it (a template two units claim reports in each, so runs differ by a few): most of them calls to C functions (3043), union accesses (1375), pointer arithmetic (963), casts from `void*` (485) and raw indexing (309); and 16 divisions, 18 unwind boundaries, 18 threads that borrow and 8 uninitialized fields | the migration itself |
 
 The parity suite runs with the rest of the corpus. From `lib/tbc`, with the pinned toolchain:
 

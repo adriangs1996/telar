@@ -12,6 +12,7 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -97,6 +98,19 @@ namespace tbc_lint {
         llvm::raw_string_ostream out(name);
 
         mangler->mangleName(global, out);
+
+        // A function of internal linkage shares its mangled name with others of other units, so its
+        // identifier names its unit too, in characters tbc-core's reader keeps in one atom.
+        if (!function.isExternallyVisible()) {
+          const auto& sources = context_.getSourceManager();
+          const auto unit = sources.getFileEntryRefForID(sources.getMainFileID());
+
+          out << '@';
+          for (const char character : unit ? unit->getName() : llvm::StringRef("unit")) {
+            out << (std::isspace(static_cast<unsigned char>(character)) != 0 || character == '(' || character == ')' || character == '"' || character == ';' ? '_' : character);
+          }
+        }
+
         return name;
       }
 

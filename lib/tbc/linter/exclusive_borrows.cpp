@@ -496,36 +496,38 @@ namespace tbc_lint {
       return nullptr;
     }
 
+    // Whether an expression designates a variable or one of its fields, through any chain of them.
+    static bool designates(const clang::Expr* expression, const clang::VarDecl& variable) {
+      expression = expression->IgnoreParens();
+      if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
+        return reference->getDecl() == &variable;
+      }
+
+      const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression);
+      return member != nullptr && !member->isArrow() && llvm::isa<clang::FieldDecl>(member->getMemberDecl()) && designates(member->getBase(), variable);
+    }
+
     // Whether the lambda's body may mutate a variable it captures by reference: a use that is not a
     // read may, as a Rust closure that does more than read a capture borrows it mutably. A read is a
-    // load of its value or of one of its fields, a call of a const method on it, or a binding to a
-    // const reference.
+    // load of it or of one of its fields, a call of a const method on either, or a binding of either
+    // to a const reference.
     bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, const clang::Stmt* parent, const clang::Stmt* grandparent) {
       if (statement == nullptr) {
         return false;
       }
 
-      if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(statement)) {
-        if (reference->getDecl() != &variable) {
-          return false;
-        }
-
+      // The outermost field of the chain is what the use reads or writes.
+      if (const auto* expression = llvm::dyn_cast<clang::Expr>(statement); expression != nullptr && designates(expression, variable)) {
         const auto* cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(parent);
         if (cast != nullptr && (cast->getCastKind() == clang::CK_LValueToRValue || (cast->getCastKind() == clang::CK_NoOp && cast->getType().isConstQualified()))) {
           return false;
         }
 
-        if (llvm::isa_and_nonnull<clang::MemberExpr>(parent)) {
-          if (const auto* call = llvm::dyn_cast_or_null<clang::CXXMemberCallExpr>(grandparent); call != nullptr && call->getMethodDecl() != nullptr && call->getMethodDecl()->isConst()) {
-            return false;
-          }
-
-          if (const auto* load = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(grandparent); load != nullptr && load->getCastKind() == clang::CK_LValueToRValue) {
-            return false;
-          }
-        }
-
-        return true;
+        // Only as the object a const method is called on: a field passed to another object's const
+        // method may be bound to a mutable reference.
+        const auto* method = llvm::dyn_cast_or_null<clang::MemberExpr>(parent);
+        const auto* call = llvm::dyn_cast_or_null<clang::CXXMemberCallExpr>(grandparent);
+        return method == nullptr || call == nullptr || call->getCallee()->IgnoreParens() != method || call->getMethodDecl() == nullptr || !call->getMethodDecl()->isConst();
       }
 
       for (const auto* child : statement->children()) {

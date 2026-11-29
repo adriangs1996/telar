@@ -16,7 +16,8 @@ OP       := add | sub | mul | div | rem | lt | le | eq | ne
 TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (unreachable)
 ```
 
-ID is the function's mangled name, which no other function shares; NAME is how a reader knows it. A
+ID is the function's mangled name, followed by `@` and its unit when it has internal linkage, so no
+other function shares it; NAME is how a reader knows it. A
 function `tbc` cannot lower is written `(unsupported ID "NAME" "reason")`.
 -/
 

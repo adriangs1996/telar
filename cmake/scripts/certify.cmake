@@ -34,6 +34,7 @@ endif()
 # does: none of them may pass for a certified scope.
 execute_process(
   COMMAND "${TBC_LINTER}" -p "${BUILD_DIRECTORY}" --checks=safety "--scope=safety=${none}" "--emit-core=${output}" ${jobs} ${sources}
+  RESULT_VARIABLE lowered
   OUTPUT_QUIET
   ERROR_VARIABLE lowering_errors)
 
@@ -49,8 +50,11 @@ if(unparsed_count GREATER 0)
   message(FATAL_ERROR "tbc-lint could not parse ${unparsed_count} of ${source_count} units; build the tree first")
 endif()
 
-if(NOT cores)
-  message(FATAL_ERROR "tbc-lint lowered no unit of ${source_count}")
+# Every unit leaves a core, even one with no function: a unit without one was not lowered, as when
+# tbc-lint dies before it.
+list(LENGTH cores core_count)
+if(NOT core_count EQUAL source_count)
+  message(FATAL_ERROR "tbc-lint lowered ${core_count} of ${source_count} units (exit ${lowered})")
 endif()
 
 execute_process(
@@ -64,7 +68,8 @@ endif()
 
 file(WRITE "${output}/verdicts.txt" "${verdicts}")
 
-# A function an inline definition puts in several units is one function.
+# A function an inline definition puts in several units is one function; one of internal linkage
+# names its unit, so two of them are two.
 string(REGEX MATCHALL "(^|\n)accepted [^ \n]+" accepted "${verdicts}")
 string(REGEX MATCHALL "(^|\n)rejected [^\n]*" rejected "${verdicts}")
 string(REGEX MATCHALL "(^|\n)unsupported [^ \n]+" unsupported "${verdicts}")

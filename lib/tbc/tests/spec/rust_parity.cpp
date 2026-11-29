@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <thread>
 
 // The guarantees of docs/rust-parity.md, one pair per obligation: what safe Rust rejects, and the
 // closest code it accepts. The containers have the shape of telar::ds, whose reads are const and
@@ -1537,7 +1538,7 @@ void paritySharedOfSend(ParityShared<int> shared) {
 // STATUS: implemented
 // CONTRACT: Closures that only read a capture through const methods hold shared loans, which coexist.
 // SCENARIO: accept, as Rust accepts two closures reading one vector.
-std::size_t parityClosuresThatRead(const parity::Vec<int>& values) {
+std::size_t parityClosuresThatRead(parity::Vec<int>& values) {
   const auto first = [&values] {
     return values.size();
   };
@@ -1560,9 +1561,9 @@ std::size_t parityClosuresThatWrite(parity::Vec<int>& values) {
   const auto clear = [&values] {
     values.clear();
   };
-  const auto count = [&values] {
+  const auto count = [&values] { // expected-error [tbc-conflicting-borrow]
     return values.size();
-  }; // expected-error [tbc-conflicting-borrow]
+  };
 
   clear();
   return count();
@@ -1629,5 +1630,169 @@ struct ParityEager {
   ParityEager()
       : value(0) {}
 };
+
+// END CASE
+
+// CASE: parity.g5.forwarded_not_send
+// PAIR: parity.g5.forwarded
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkSpawned
+// STATUS: implemented
+// CONTRACT: Each instantiation of a template that spawns its argument is checked, whichever comes first.
+// SCENARIO: The Plain instantiation passes; the Counted one, checked after it, is not Send.
+template <typename Task>
+void parityForward(Task task) {
+  parity::spawn(static_cast<Task&&>(task)); // expected-error [tbc-not-send]
+}
+
+void parityForwardBoth(parity::Plain plain, parity::Counted counted) {
+  parityForward(plain);
+  parityForward(counted);
+}
+
+// END CASE
+
+// CASE: parity.g5.forwarded_send
+// PAIR: parity.g5.forwarded
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: checkSpawned
+// STATUS: implemented
+// CONTRACT: A template that spawns only Send arguments is accepted.
+// SCENARIO: accept.
+template <typename Task>
+void parityForwardSend(Task task) {
+  parity::spawn(static_cast<Task&&>(task));
+}
+
+void parityForwardPlain(parity::Plain plain, int count) {
+  parityForwardSend(plain);
+  parityForwardSend(count);
+}
+
+// END CASE
+
+// CASE: parity.g5.container_borrows_allocator
+// PAIR: parity.g5.allocator
+// SOURCE: lib/base/ds/ds.cppm :: Vec
+// STATUS: implemented
+// CONTRACT: A container declared Send that borrows its allocator through a labeled field borrows it, as Vec<T, &'a A> does.
+// SCENARIO: The task moves a vector of a local arena to another thread.
+struct ParityArena {
+  char bytes[64];
+};
+
+template <typename Value, typename Memory>
+class [[tbc::send]] [[tbc::sync]] ParityAllocatedVec {
+public:
+  explicit ParityAllocatedVec(tbc::mut_a<Memory> memory) noexcept
+      : memory_(&memory) {}
+
+  void push(Value value);
+
+private:
+  tbc::val_a<Memory*> memory_;
+};
+
+void parityContainerBorrowsAllocator() {
+  ParityArena arena;
+  ParityAllocatedVec<int, ParityArena> values(arena);
+
+  parity::spawn(static_cast<ParityAllocatedVec<int, ParityArena>&&>(values)); // expected-error [tbc-escaping-capture]
+}
+
+// END CASE
+
+// CASE: parity.g5.container_owns
+// PAIR: parity.g5.allocator
+// SOURCE: lib/base/ds/ds.cppm :: Vec
+// STATUS: implemented
+// CONTRACT: A container that owns its elements and borrows nothing may move to another thread.
+// SCENARIO: accept.
+template <typename Value>
+class [[tbc::send]] [[tbc::sync]] ParityOwnedVec {
+public:
+  void push(Value value);
+
+private:
+  Value* items_ = nullptr;
+};
+
+void parityContainerOwns(ParityOwnedVec<int> values) {
+  parity::spawn(static_cast<ParityOwnedVec<int>&&>(values));
+}
+
+// END CASE
+
+// CASE: parity.g1.closure_passes_field
+// PAIR: parity.g1.closure_passes_field
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture
+// STATUS: implemented
+// CONTRACT: A closure that passes a capture's field to another object's method may mutate it, const method or not.
+// SCENARIO: fill takes the vector by mutable reference while a borrow of an element lives.
+struct ParityOwnerOfItems {
+  parity::Vec<int> items;
+};
+
+struct ParitySink {
+  void fill(parity::Vec<int>& items) const;
+};
+
+int parityClosurePassesField(ParityOwnerOfItems& one, const ParitySink& sink) {
+  parity::Function<void()> fill = [&one, &sink] {
+    sink.fill(one.items);
+  };
+  const int& first = one.items.front(); // expected-error [tbc-conflicting-access]
+
+  fill();
+  return first;
+}
+
+// END CASE
+
+// CASE: parity.g1.closure_reads_field
+// PAIR: parity.g1.closure_passes_field
+// SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture
+// STATUS: implemented
+// CONTRACT: A closure that calls a const method on a capture reads it.
+// SCENARIO: accept.
+std::size_t parityClosureReadsField(ParityOwnerOfItems& one) {
+  parity::Function<std::size_t()> count = [&one] {
+    return one.items.size();
+  };
+  const int& first = one.items.front();
+
+  return count() + static_cast<std::size_t>(first);
+}
+
+// END CASE
+
+// CASE: parity.g5.std_thread_borrows
+// PAIR: parity.g5.std_thread
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: VisitCXXConstructExpr
+// STATUS: implemented
+// CONTRACT: std::thread runs its function on another thread that may outlive the caller, as thread::spawn does.
+// SCENARIO: The thread borrows a local.
+void parityStdThreadBorrows() {
+  int count = 0;
+  std::thread worker([&count] { // expected-error [tbc-escaping-capture]
+    ++count;
+  });
+
+  worker.join();
+}
+
+// END CASE
+
+// CASE: parity.g5.std_thread_owns
+// PAIR: parity.g5.std_thread
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: VisitCXXConstructExpr
+// STATUS: implemented
+// CONTRACT: A thread whose function owns what it uses is accepted.
+// SCENARIO: accept.
+void parityStdThreadOwns() {
+  std::thread worker([count = 0]() mutable {
+    ++count;
+  });
+
+  worker.join();
+}
 
 // END CASE

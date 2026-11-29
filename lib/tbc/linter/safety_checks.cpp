@@ -276,8 +276,12 @@ namespace tbc_lint {
         }
 
         for (const auto& argument : specialization->getTemplateArgs().asArray()) {
-          if (argument.getKind() == clang::TemplateArgument::Type && !holds(argument.getAsType(), wanted)) {
-            return false;
+          const auto elements = argument.getKind() == clang::TemplateArgument::Pack ? argument.pack_elements() : llvm::ArrayRef<clang::TemplateArgument>(argument);
+
+          for (const auto& element : elements) {
+            if (element.getKind() == clang::TemplateArgument::Type && !holds(element.getAsType(), wanted)) {
+              return false;
+            }
           }
         }
 
@@ -331,8 +335,12 @@ namespace tbc_lint {
         }
 
         if (unsafeInside(*record)) {
+          // Its raw pointers carry no borrow, but a reference field or a field labeled with a
+          // lifetime does, as the allocator a container borrows.
           if (wanted == trait::owns) {
-            return argumentsHold(*record, wanted);
+            return argumentsHold(*record, wanted) && llvm::none_of(record->fields(), [&](const clang::FieldDecl* field) {
+              return field->getType()->isReferenceType() || lifetimeField(*field);
+            });
           }
 
           const auto* negative = wanted == trait::send ? "tbc::not_send" : "tbc::not_sync";
@@ -516,7 +524,19 @@ namespace tbc_lint {
       }
 
       bool VisitCXXConstructExpr(clang::CXXConstructExpr* construct) {
-        if (const auto* constructor = construct->getConstructor()) {
+        const auto* constructor = construct->getConstructor();
+
+        // std::thread and std::jthread run what they are given on another thread, which may outlive
+        // the caller, as thread::spawn does.
+        if (const auto* record = constructor != nullptr ? constructor->getParent() : nullptr; record != nullptr && record->isInStdNamespace() && record->getIdentifier() != nullptr && (record->getName() == "thread" || record->getName() == "jthread") && !constructor->isCopyOrMoveConstructor()) {
+          for (const auto* argument : construct->arguments()) {
+            checkSpawned(*argument);
+          }
+
+          return true;
+        }
+
+        if (constructor != nullptr) {
           checkThreadArguments(*construct, *constructor, construct->getNumArgs(), [&](unsigned index) {
             return construct->getArg(index);
           },
@@ -616,6 +636,15 @@ namespace tbc_lint {
       }
 
       bool VisitUnaryOperator(clang::UnaryOperator* unary) {
+        // A pointer to a member of a union, named or anonymous, reads whichever member it names.
+        if (unary->getOpcode() == clang::UO_AddrOf) {
+          if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(unary->getSubExpr()->IgnoreParens())) {
+            if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(reference->getDecl()); field != nullptr && field->getParent()->isUnion()) {
+              report(unary->getOperatorLoc(), "a pointer to a union member");
+            }
+          }
+        }
+
         if (unary->isIncrementDecrementOp() && unary->getSubExpr()->getType()->isPointerType()) {
           report(unary->getOperatorLoc(), "pointer arithmetic");
         }
@@ -797,25 +826,26 @@ namespace tbc_lint {
             continue;
           }
 
-          const auto* argument = argumentAt(index + offset);
-          const auto type = argument->getType();
-          auto& diagnostics = context_.getDiagnostics();
+          checkSpawned(*argumentAt(index + offset));
+        }
+      }
 
-          // A sent value borrows nothing either: scoped threads, which could let it borrow what
-          // outlives the scope, are not modeled yet.
-          if (!first(argument->getBeginLoc(), 3)) {
-            continue;
-          }
+      // What crosses to another thread is Send and borrows nothing. A sent value borrows nothing
+      // either: scoped threads, which could let it borrow what outlives the scope, are not modeled.
+      void checkSpawned(const clang::Expr& argument) {
+        const auto type = argument.getType();
+        auto& diagnostics = context_.getDiagnostics();
 
-          if (!traits_.ownsOnly(type)) {
+        if (!traits_.ownsOnly(type)) {
+          if (first(argument.getBeginLoc(), 3)) {
             const auto id = diagnostics.getCustomDiagID(severity_, "this task runs on another thread and may outlive the caller, but it borrows what it does not own; capture copies or owners instead [tbc-escaping-capture]");
 
-            diagnostics.Report(argument->getBeginLoc(), id);
-          } else if (!traits_.send(type)) {
-            const auto id = diagnostics.getCustomDiagID(severity_, "this argument moves to another thread, but %0 is not Send [tbc-not-send]");
-
-            diagnostics.Report(argument->getBeginLoc(), id) << type;
+            diagnostics.Report(argument.getBeginLoc(), id);
           }
+        } else if (!traits_.send(type) && first(argument.getBeginLoc(), 3)) {
+          const auto id = diagnostics.getCustomDiagID(severity_, "this argument moves to another thread, but %0 is not Send [tbc-not-send]");
+
+          diagnostics.Report(argument.getBeginLoc(), id) << type;
         }
       }
 
@@ -999,16 +1029,22 @@ namespace tbc_lint {
 
     safety_visitor visitor(context, errors, definition, reported);
 
-    visitor.checkFunction();
     if (annotated(*definition, "tbc::unsafe")) {
       visitor.enterUnsafe();
     }
+
+    visitor.checkFunction();
 
     visitor.TraverseDecl(const_cast<clang::FunctionDecl*>(definition)); // NOLINT(cppcoreguidelines-pro-type-const-cast): RecursiveASTVisitor takes mutable nodes it does not change
   }
 
   void checkSafety(const clang::Decl& declaration, clang::ASTContext& context, bool errors, llvm::DenseSet<std::uint64_t>& reported) {
-    if (declaration.isTemplated()) {
+    // A declaration inside a function is checked with the function, in its regions.
+    if (declaration.isTemplated() || declaration.getParentFunctionOrMethod() != nullptr) {
+      return;
+    }
+
+    if (const auto* parameter = llvm::dyn_cast<clang::ParmVarDecl>(&declaration); parameter != nullptr && (parameter->hasUninstantiatedDefaultArg() || parameter->hasUnparsedDefaultArg())) {
       return;
     }
 
