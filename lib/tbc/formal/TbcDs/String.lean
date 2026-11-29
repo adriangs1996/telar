@@ -6,9 +6,12 @@ import TbcCore.Soundness
 `ds::String` (lib/base/ds/ds.cppm) keeps up to 23 bytes inline, the 24th a tag that says how many
 are free and is their NUL when all are used, and more on the heap, in storage of `capacity + 1`
 bytes whose last is for the NUL. The model keeps the storage as bytes, each holding a value or not:
-an access past `capacity + 1` bytes, or a read of a byte with no value, is undefined. `memcpy` of
-overlapping ranges is undefined, `memmove` reads before it writes. The text an operation is given is
-outside the string, or a slice of the string's own bytes, so that the model sees when the two alias.
+an access past `capacity + 1` bytes, or a read of a byte with no value, is undefined. A copy is a
+read then a write, so the model has no `memcpy` of overlapping ranges: where the C++ would overlap
+one, the model reads wrong bytes rather than reaching undefined behavior, and the theorems, which
+fix the result, rule that out. The text an operation is given is outside the string, or a slice of
+the string's own bytes, so that the model sees when the two alias. `heap` and `size` are fields of
+the model rather than read from the tag: `Rep` says the tag agrees with them, and nothing reads it.
 
 `Rep s t` says that `s` holds the text `t`: its size is `t`'s length, within its capacity, byte `i`
 holds `t[i]` below the size, and the byte at the size is the NUL. Each theorem is `Rep s t` before

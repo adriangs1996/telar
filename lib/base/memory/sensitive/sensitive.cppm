@@ -110,11 +110,14 @@ export {
     template <Allocator Memory>
     class [[tbc::generic]] SensitiveAllocation {
     public:
-      [[tbc::unsafe("the allocator returns size bytes, or the constructor throws")]] inline explicit SensitiveAllocation(tbc::mut_a<Memory> memory, std::size_t size)
+      inline explicit SensitiveAllocation(tbc::mut_a<Memory> memory, std::size_t size)
           : memory_(&memory),
             size_(size) {
         if (size != 0) {
-          storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+          [[tbc::unsafe("the allocator returns size bytes of the alignment asked, or null, and the constructor throws on null")]] {
+            storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+          }
+
           if (storage_ == nullptr) {
             throw std::bad_alloc{};
           }
@@ -269,7 +272,11 @@ export {
       }
 
     private:
-      [[tbc::unsafe("the other's length_ is within its Capacity bytes, as these, and the callers never copy a text onto itself")]] inline void copy(const SensitiveText& other) noexcept {
+      [[tbc::unsafe("the other's length_ is within its Capacity bytes, as these, and a text is not copied onto itself")]] inline void copy(const SensitiveText& other) noexcept {
+        if (&other == this) {
+          return;
+        }
+
         length_ = other.length_;
         std::memcpy(bytes_.dataMut(), other.bytes_.data(), length_);
       }

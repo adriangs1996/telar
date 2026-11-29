@@ -719,11 +719,11 @@ namespace tbc_lint {
               continue;
             }
 
-            // By name: a constructor imported from a module may name another declaration of the field,
-            // merged with this one.
+            // As one entity: a constructor imported from a module may name another declaration of the
+            // field, merged with this one.
             const bool initialized = llvm::any_of(constructor->inits(), [&](const clang::CXXCtorInitializer* initializer) {
               const auto* member = initializer->getMember();
-              return member != nullptr && initializer->isWritten() && member->getDeclName() == field->getDeclName();
+              return member != nullptr && initializer->isWritten() && clang::declaresSameEntity(member, field);
             });
 
             if (!initialized && first(constructor->getLocation(), 6)) {

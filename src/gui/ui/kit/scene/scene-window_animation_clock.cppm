@@ -141,7 +141,7 @@ export namespace telar::gui::qt {
     static void compose(std::span<const WindowAnimationLane::Make> lanes) noexcept;
 
     template <typename Items>
-    [[tbc::unsafe("a lane's tag is the typeid of the Items it boxed, and find checks it before the cast")]] [[tbc::generic]] [[nodiscard]] Items* find() const noexcept {
+    [[tbc::unsafe("a lane's tag is the typeid of the Items it boxed, compared before the cast")]] [[tbc::generic]] [[nodiscard]] Items* find() const noexcept {
       for (const auto& entry : lanes_) {
         if (*entry.tag == typeid(Items)) {
           return static_cast<Items*>(entry.items.get());
@@ -152,7 +152,7 @@ export namespace telar::gui::qt {
     }
 
     template <typename Items>
-    [[tbc::unsafe("a lane's tag is the typeid of the Items it boxed, and find checks it before the cast")]] [[tbc::generic]] Items& lane() {
+    [[tbc::unsafe("find returns a lane whose tag is typeid(Items), and the lane make<Items> builds holds Items")]] [[tbc::generic]] Items& lane() {
       if (auto* items = find<Items>()) {
         return *items;
       }
@@ -176,7 +176,7 @@ export namespace telar::gui::qt {
   };
 
   template <typename Items>
-  [[tbc::unsafe("a lane's tag is the typeid of the Items it boxed, and find checks it before the cast")]] [[tbc::generic]] WindowAnimationLane WindowAnimationLane::make(Memory& memory) {
+  [[tbc::unsafe("each lambda is stored in the lane with the Items it casts to, and is given that lane's items")]] [[tbc::generic]] WindowAnimationLane WindowAnimationLane::make(Memory& memory) {
     const auto destroy = [](Memory& owner, void* items) {
       ds::Box<Items, Memory>::fromRaw(static_cast<Items*>(items), owner).reset();
     };

@@ -392,15 +392,18 @@ export {
       BufferAllocator& operator=(BufferAllocator&&) = delete;
       ~BufferAllocator() = default;
 
-      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align, given a power of two as every allocator is, keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
         if (used_ == buffer_.size()) {
           return upstream_.allocate(size, alignment);
         }
 
+        // Even an empty request takes a byte, so that what the buffer hands out lies inside it, where
+        // deallocate knows it, and never one past its end.
+        const auto taken = std::max<std::size_t>(size, 1);
         void* available = buffer_.data() + used_;
         auto remaining = buffer_.size() - used_;
-        if (void* aligned = std::align(alignment, size, available, remaining)) {
-          used_ = buffer_.size() - remaining + size;
+        if (void* aligned = std::align(alignment, taken, available, remaining)) {
+          used_ = buffer_.size() - remaining + taken;
           return aligned;
         }
 

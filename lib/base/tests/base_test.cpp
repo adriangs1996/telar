@@ -5,6 +5,7 @@ static_assert(true);
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -62,6 +63,18 @@ namespace {
 
       check(pointer == buffer.data());
       local.deallocate(pointer, 8, 1);
+      check(budget.liveBytes() == 0);
+
+      // An empty request where only alignment padding is left takes a byte too, so it never gets the
+      // address one past the buffer, which deallocate would hand the upstream.
+      alignas(8) telar::ds::Array<std::byte, 8> small{};
+      telar::BufferAllocator tight{budget, small.viewMut()};
+      static_cast<void>(tight.allocate(7, 1));
+      auto* empty = tight.allocate(0, 2);
+      const auto end = std::bit_cast<std::uintptr_t>(small.data()) + small.size();
+
+      check(std::bit_cast<std::uintptr_t>(empty) != end);
+      tight.deallocate(empty, 0, 2);
       check(budget.liveBytes() == 0);
 
       telar::CAllocationBlocks blocks{budget};

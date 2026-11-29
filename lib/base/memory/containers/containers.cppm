@@ -175,6 +175,10 @@ export {
         const auto previous_size = size();
 
         TELAR_CHECK(offset <= previous_size);
+        if (count == 0) {
+          return {};
+        }
+
         appendUninitialized(count);
         auto* start = bytes_ + consumed_ + offset;
 
@@ -197,6 +201,10 @@ export {
 
       [[tbc::unsafe("the range is checked within the size above, and memmove lets the bytes be the queue's own; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline void overwrite(std::size_t offset, std::span<const std::uint8_t> bytes) noexcept {
         TELAR_CHECK(offset <= size() && bytes.size() <= size() - offset);
+        if (bytes.empty()) {
+          return;
+        }
+
         std::memmove(bytes_ + consumed_ + offset, bytes.data(), bytes.size());
       }
 
@@ -323,7 +331,7 @@ export {
       inline explicit CAllocationBlocks(Memory& memory) noexcept
           : memory_(memory) {}
 
-      [[tbc::unsafe("a block's header precedes the bytes handed out, and the C library hands back only pointers this allocator returned")]] inline void* allocate(std::size_t size) noexcept {
+      [[tbc::unsafe("the block holds a Header and size bytes, its size checked against overflow above, and the bytes handed out follow the header")]] inline void* allocate(std::size_t size) noexcept {
         if (size > std::numeric_limits<std::size_t>::max() - sizeof(Header)) {
           return nullptr;
         }
@@ -337,7 +345,7 @@ export {
         return header + 1;
       }
 
-      [[tbc::unsafe("a block's header precedes the bytes handed out, and the C library hands back only pointers this allocator returned")]] inline void* allocateZeroed(std::size_t count, std::size_t size) noexcept {
+      [[tbc::unsafe("allocate returns null or count * size bytes, the product checked against overflow above")]] inline void* allocateZeroed(std::size_t count, std::size_t size) noexcept {
         if (size != 0 && count > std::numeric_limits<std::size_t>::max() / size) {
           return nullptr;
         }
@@ -350,7 +358,7 @@ export {
         return pointer;
       }
 
-      [[tbc::unsafe("a block's header precedes the bytes handed out, and the C library hands back only pointers this allocator returned")]] inline void release(void* pointer) noexcept {
+      [[tbc::unchecked("pointer is null, or one this allocator returned and has not released")]] [[tbc::unsafe("given its precondition, a Header precedes the pointer and records the size of its block")]] inline void release(void* pointer) noexcept {
         if (pointer != nullptr) {
           auto* header = static_cast<Header*>(pointer) - 1;
 
@@ -358,7 +366,7 @@ export {
         }
       }
 
-      [[tbc::unsafe("a block's header precedes the bytes handed out, and the C library hands back only pointers this allocator returned")]] inline void* resize(void* pointer, std::size_t size) noexcept {
+      [[tbc::unchecked("pointer is null, or one this allocator returned and has not released")]] [[tbc::unsafe("given its precondition, a Header precedes the pointer and records the size of its block")]] inline void* resize(void* pointer, std::size_t size) noexcept {
         if (pointer == nullptr) {
           return allocate(size);
         }

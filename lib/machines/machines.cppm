@@ -64,7 +64,7 @@ export {
     template <std::size_t Capacity>
     class [[tbc::generic]] BoundedText {
     public:
-      [[tbc::unsafe("the text is checked to fit within the Capacity bytes past length_ above, or the bytes read are below length_")]] inline void append(std::string_view text) {
+      [[tbc::unsafe("the text is checked to fit within the Capacity bytes past length_ above, and memmove lets it be this text's own")]] inline void append(std::string_view text) {
         if (text.size() > Capacity - length_) {
           throw std::length_error{"Text capacity exceeded"};
         }
@@ -76,7 +76,7 @@ export {
       }
 
       template <std::unsigned_integral Number>
-      [[tbc::unsafe("the text is checked to fit within the Capacity bytes past length_ above, or the bytes read are below length_")]] inline void appendDecimal(Number number) {
+      [[tbc::unsafe("to_chars writes only between length_, at most Capacity, and Capacity, and says value_too_large when the number does not fit")]] inline void appendDecimal(Number number) {
         const auto result = std::to_chars(storage_.dataMut() + length_, storage_.dataMut() + Capacity, number);
         if (result.ec == std::errc::value_too_large) {
           throw std::length_error{"Text capacity exceeded"};
@@ -283,7 +283,7 @@ export {
 
       // Generic over the caller's random source, so it stays here and hands the work to draw.
       template <MachineIdentityRandom Random>
-      [[tbc::unsafe("the text is checked to fit within the Capacity bytes past length_ above, or the bytes read are below length_")]] [[nodiscard]] [[tbc::generic]] static MachineId generate(Random& random) {
+      [[tbc::unsafe("draw hands the lambda back the address it is given, of random, a Random")]] [[nodiscard]] [[tbc::generic]] static MachineId generate(Random& random) {
         return draw(std::addressof(random), [](void* source, std::span<std::uint8_t> bytes) {
           static_cast<Random*>(source)->fill(bytes);
         });

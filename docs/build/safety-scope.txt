@@ -554,6 +554,7 @@ src/gui/ui/app/app-window_commands.cppm
 src/gui/ui/app/app-window_display.cppm
 src/gui/ui/app/app-window_status.cppm
 src/gui/ui/app/app.cppm
+src/gui/ui/app/application_controller.cpp
 src/gui/ui/app/application_effects.cpp
 src/gui/ui/app/application_wiring.cpp
 src/gui/ui/app/chrome/activity/activity-activity_controller.cppm
@@ -687,6 +688,7 @@ src/gui/ui/app/panes/terminal/terminal_controller.cpp
 src/gui/ui/app/panes/terminal/terminal_item.cpp
 src/gui/ui/app/terminal_host.cpp
 src/gui/ui/app/window_animation.cpp
+src/gui/ui/app/window_commands.cpp
 src/gui/ui/app/window_display.cpp
 src/gui/ui/app/window_status.cpp
 src/gui/ui/design/controls/controls-cell_text_grid.cppm
