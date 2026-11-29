@@ -88,7 +88,10 @@ namespace {
 
     check(clientCount(observer, request++) == 0, "both windows left");
     check(panesOf(observer, other.location, request++) == std::size_t{1}, "a tab with a live pane must not go with another tab's holders");
-    check(observer.exchange<PaneText>(ReadPane{.request_id = request++, .pane_id = other.pane_id, .rows = 1}).request_id == request - 1, "the remaining pane must still answer");
+
+    const auto read_id = request++;
+
+    check(observer.exchange<PaneText>(ReadPane{.request_id = read_id, .pane_id = other.pane_id, .rows = 1}).request_id == read_id, "the remaining pane must still answer");
   }
 
   const telar::testing::Case case_held_tab_outlives_all_but_its_last_holder{"tab_holds_wire.held_tab_outlives_all_but_its_last_holder", testHeldTabOutlivesAllButItsLastHolder};

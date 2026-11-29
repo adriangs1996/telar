@@ -195,8 +195,21 @@ never reaches undefined behavior when it runs on its arguments.
 
 ## Status
 
-The parity suite records each guarantee's cases as `implemented` or `pending`.
-From `lib/tbc`, with the pinned toolchain:
+What each phase has, measured on the tree that introduced it:
+
+| Phase | Done | Not done yet |
+| --- | --- | --- |
+| 0 | The flags of G6 and G7, `TELAR_CHECK` in `ds` and `ByteQueue`, libc++'s hardened mode, the safety attributes, this document | a test that each trap fires under `NDEBUG` |
+| 1 | tbc-core, its executable semantics, the lowering (`tbc-lint --emit-core`), the differential test against the native build | records, fields, calls, the `ds` primitives in tbc-core |
+| 2 | The `safety` check (U1 to U12 but U6 and U11), nullable pointer parameters, `Send`/`Sync`/`'static` at thread boundaries, closure loans, indirect-call effects; all 85 parity cases, and the 476 earlier ones, pass | U6 and U11; closure loans and field initialization run only under `safety` |
+| 3 | `Func.check_sound`: a function the checker accepts reaches no undefined behavior, on Lean's three standard axioms only | protectors, reborrows and the tree of Tree Borrows; calls and unwinding |
+| 4 | `just certify` checks every lowered function of the lifetime scope with the proven checker and fails on a rejection: 75 certified, 0 rejected, 14387 outside tbc-core | the default build does not run it; the certificate is computed by the Lean analysis, not handed over by `tbc` |
+| 5 | — | `ds` is not proven; its preconditions trap in every build |
+| 6 | `Send`/`Sync` checked at thread boundaries by `tbc` | concurrency in tbc-core and the data-race freedom theorem |
+| 7 | — | no attribute is emitted from the checker's results; `noalias` needs protectors in the model first |
+| 8 | The size of the migration: `safety` reports 13377 unsafe operations in telar's lifetime scope, most of them calls to C functions (5101), union accesses (2775), pointer arithmetic (2181), casts from `void*` (1438) and raw indexing (1117), and 18 divisions and 18 unwind boundaries | the migration itself |
+
+The parity suite runs with the rest of the corpus. From `lib/tbc`, with the pinned toolchain:
 
 ```sh
 python3 tests/spec_runner.py --compiler=../../.toolchain/llvm-*/bin/clang++ \
