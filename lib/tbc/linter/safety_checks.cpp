@@ -723,6 +723,7 @@ namespace tbc_lint {
             // field, merged with this one.
             const bool initialized = llvm::any_of(constructor->inits(), [&](const clang::CXXCtorInitializer* initializer) {
               const auto* member = initializer->getMember();
+
               return member != nullptr && initializer->isWritten() && clang::declaresSameEntity(member, field);
             });
 
