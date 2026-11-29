@@ -110,7 +110,7 @@ export {
     template <Allocator Memory>
     class [[tbc::generic]] SensitiveAllocation {
     public:
-      inline explicit SensitiveAllocation(tbc::mut_a<Memory> memory, std::size_t size)
+      [[tbc::unsafe("the allocator returns size bytes, or the constructor throws")]] inline explicit SensitiveAllocation(tbc::mut_a<Memory> memory, std::size_t size)
           : memory_(&memory),
             size_(size) {
         if (size != 0) {
@@ -242,7 +242,7 @@ export {
         return *this;
       }
 
-      inline void append(std::string_view text) {
+      [[tbc::unsafe("the text is checked to fit past length_ above, and a view of these bytes lies before length_")]] inline void append(std::string_view text) {
         if (text.size() > Capacity - length_) {
           throw std::length_error{"Sensitive text exceeds its capacity"};
         }
@@ -253,7 +253,7 @@ export {
         }
       }
 
-      inline void truncate(std::size_t length) noexcept {
+      [[tbc::unsafe("length is below length_, within the bytes")]] inline void truncate(std::size_t length) noexcept {
         if (length < length_) {
           eraseSensitive(bytes_.dataMut() + length, length_ - length);
           length_ = length;
@@ -269,7 +269,7 @@ export {
       }
 
     private:
-      inline void copy(const SensitiveText& other) noexcept {
+      [[tbc::unsafe("the other's length_ is within its Capacity bytes, as these, and the callers never copy a text onto itself")]] inline void copy(const SensitiveText& other) noexcept {
         length_ = other.length_;
         std::memcpy(bytes_.dataMut(), other.bytes_.data(), length_);
       }

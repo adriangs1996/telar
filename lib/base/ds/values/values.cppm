@@ -104,7 +104,7 @@ export {
 
       // Spelled out rather than defaulted, as the comparison a default synthesizes over the C array
       // reads to the linter as a literal of its own.
-      friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
+      [[tbc::unsafe("both arrays hold Size values")]] friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
         requires std::equality_comparable<Value>
       {
 #pragma clang unsafe_buffer_usage begin
@@ -177,7 +177,7 @@ export {
       // constructor keeps of it.
       template <typename Other>
         requires(!std::same_as<Other, Value> && std::is_constructible_v<Value, const Other&>)
-      [[tbc::constructs]] constexpr explicit(!std::is_convertible_v<const Other&, Value>) Option(const Option<Other>& other)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[tbc::constructs]] constexpr explicit(!std::is_convertible_v<const Other&, Value>) Option(const Option<Other>& other)
           : empty_() {
         if (other.hasValue()) {
           std::construct_at(&value_, other.get());
@@ -196,7 +196,7 @@ export {
         requires std::is_trivially_copy_constructible_v<Value>
       = default;
 
-      constexpr Option(const Option& other)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option(const Option& other)
         requires(std::is_copy_constructible_v<Value> && !std::is_trivially_copy_constructible_v<Value>)
           : empty_() {
         if (other.full_) {
@@ -209,7 +209,7 @@ export {
         requires std::is_trivially_move_constructible_v<Value>
       = default;
 
-      constexpr Option(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value>)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value>)
         requires(std::is_move_constructible_v<Value> && !std::is_trivially_move_constructible_v<Value>)
           : empty_() {
         if (other.full_) {
@@ -222,7 +222,7 @@ export {
         requires(std::is_trivially_copy_constructible_v<Value> && std::is_trivially_copy_assignable_v<Value> && std::is_trivially_destructible_v<Value>)
       = default;
 
-      constexpr Option& operator=(const Option& other)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(const Option& other)
         requires(std::is_copy_constructible_v<Value> && std::is_copy_assignable_v<Value> && !(std::is_trivially_copy_constructible_v<Value> && std::is_trivially_copy_assignable_v<Value> && std::is_trivially_destructible_v<Value>))
       {
         if (this == &other) {
@@ -245,7 +245,7 @@ export {
         requires(std::is_trivially_move_constructible_v<Value> && std::is_trivially_move_assignable_v<Value> && std::is_trivially_destructible_v<Value>)
       = default;
 
-      constexpr Option& operator=(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_move_assignable_v<Value>) // NOLINT(bugprone-exception-escape): throws where the value's move does, as std::optional's
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_move_assignable_v<Value>) // NOLINT(bugprone-exception-escape): throws where the value's move does, as std::optional's
         requires(std::is_move_constructible_v<Value> && std::is_move_assignable_v<Value> && !(std::is_trivially_move_constructible_v<Value> && std::is_trivially_move_assignable_v<Value> && std::is_trivially_destructible_v<Value>))
       {
         if (this == &other) {
@@ -270,7 +270,7 @@ export {
       // storing a Value{}; a scalar is assigned through the constructor that converts it.
       template <typename Other = Value>
         requires(std::same_as<Other, Value> && !std::is_scalar_v<Value>)
-      constexpr Option& operator=(tbc::val_a<Other> value) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(tbc::val_a<Other> value) {
         if (full_) {
           value_ = std::move(value);
         } else {
@@ -285,7 +285,7 @@ export {
       // Value's assignment keeps of it.
       template <typename Other>
         requires(!std::same_as<std::remove_cvref_t<Other>, Option> && !std::same_as<std::remove_cvref_t<Other>, None> && !std::same_as<std::remove_cvref_t<Other>, Value> && std::is_constructible_v<Value, Other> && std::is_assignable_v<Value&, Other>)
-      constexpr Option& operator=(tbc::view<Other&&, tbc::lt::a> value) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(tbc::view<Other&&, tbc::lt::a> value) {
         if (full_) {
           value_ = std::forward<Other>(value);
         } else {
@@ -314,19 +314,19 @@ export {
         return full_;
       }
 
-      [[nodiscard]] constexpr const Value& get() const noexcept {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr const Value& get() const noexcept {
         TELAR_CHECK(full_);
         return value_;
       }
 
-      [[nodiscard]] constexpr Value& getMut() noexcept {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr Value& getMut() noexcept {
         TELAR_CHECK(full_);
         return value_;
       }
 
       // The value, checked in every build as Rust's `unwrap` is: an empty Option throws what
       // std::optional::value throws, for a caller whose emptiness is an error it reports.
-      [[nodiscard]] constexpr const Value& unwrap() const {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr const Value& unwrap() const {
         if (!full_) {
           throw std::bad_optional_access{};
         }
@@ -342,7 +342,7 @@ export {
         return &get();
       }
 
-      [[nodiscard]] constexpr tbc::val_a<Value> valueOr(tbc::val_a<Value> fallback) const
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr tbc::val_a<Value> valueOr(tbc::val_a<Value> fallback) const
         requires std::is_copy_constructible_v<Value>
       {
         if (full_) {
@@ -353,14 +353,14 @@ export {
       }
 
       template <typename... Arguments>
-      constexpr Value& emplace(Arguments&&... arguments) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Value& emplace(Arguments&&... arguments) {
         reset();
         std::construct_at(&value_, std::forward<Arguments>(arguments)...);
         full_ = true;
         return value_;
       }
 
-      constexpr void reset() noexcept {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr void reset() noexcept {
         if (!full_) {
           return;
         }
@@ -370,7 +370,7 @@ export {
       }
 
       // Moves the value out and leaves this Option empty, as Rust's `take`.
-      [[nodiscard]] constexpr Option take() noexcept(std::is_nothrow_move_constructible_v<Value>) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr Option take() noexcept(std::is_nothrow_move_constructible_v<Value>) {
         if (!full_) {
           return {};
         }
@@ -384,7 +384,7 @@ export {
         return taken;
       }
 
-      friend constexpr bool operator==(const Option& left, const Option& right)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] friend constexpr bool operator==(const Option& left, const Option& right)
         requires std::equality_comparable<Value>
       {
         return left.full_ == right.full_ && (!left.full_ || left.value_ == right.value_);
@@ -394,7 +394,7 @@ export {
         return !option.full_;
       }
 
-      friend constexpr auto operator<=>(const Option& left, const Option& right)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] friend constexpr auto operator<=>(const Option& left, const Option& right)
         requires std::three_way_comparable<Value>
       {
         using Ordering = std::compare_three_way_result_t<Value>;

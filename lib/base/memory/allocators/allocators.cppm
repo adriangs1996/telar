@@ -333,7 +333,7 @@ export {
       inline AllocatorRef(const AllocatorRef<Other, Memory>& other) noexcept // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): rebinding converts implicitly, as std::allocator's does
           : memory_(&other.memory()) {}
 
-      inline Value* allocate(std::size_t count) {
+      [[tbc::unsafe("the allocator returns storage for count values of their alignment, or the call throws")]] inline Value* allocate(std::size_t count) {
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
           throw std::bad_array_new_length{};
         }
@@ -392,7 +392,7 @@ export {
       BufferAllocator& operator=(BufferAllocator&&) = delete;
       ~BufferAllocator() = default;
 
-      inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
         if (used_ == buffer_.size()) {
           return upstream_.allocate(size, alignment);
         }
