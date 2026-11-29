@@ -173,7 +173,8 @@ the proof instead.
 - places: locals and the referents of reference locals;
 - statements: assignment, `StorageLive`, `StorageDead`;
 - terminators: goto, branch, return; a trap is the result of an operation;
-- types: integers of any width and signedness, `&T` and `&mut T` to integers;
+- types: integers of any width and signedness, `&T` and `&mut T` to integers,
+  to which the lowering maps enumerations with a fixed underlying type;
 - calls of other functions with integers, `&` and `&mut` arguments.
 
 A call is opaque: the semantics takes what each callee returns and writes as a
@@ -191,8 +192,8 @@ The lowering maps more of C++ onto this:
 - a parameter `int&` or `const int&` is its referent's value passed in and
   borrowed `&mut` or `&` on entry, as Rust's `&mut i32` argument with its
   protector: valid, and touched by no one else until the call returns;
-- a method reaches its object through the integer fields its body, and the
-  methods it calls on `this`, name: each is a referent passed in and borrowed on
+- a method reaches its object through the integer fields, nested or not, its
+  body and the methods it calls on `this` name: each is a referent passed in and borrowed on
   entry, `&` in a const method and `&mut` otherwise, as `&self` and `&mut self`
   are, each field its own location as Tree Borrows keeps them; any other use of
   `this` leaves the method out;
@@ -236,7 +237,7 @@ What each phase has, measured on the tree that introduced it:
 | 1 | tbc-core, its executable semantics, the lowering (`tbc-lint --emit-core`), the differential test against the native build, which runs calls too | records and fields of other types than integers, the `ds` primitives in tbc-core |
 | 2 | The `safety` check: U1 to U5, U7, U9, U10 (a C function is safe when the project defines it), U8 but packed fields, U11's uninitialized fields, U12 for C linkage; globals', fields' and default arguments' initializers and Objective-C methods; nullable pointer parameters, fields and call results; `Send`/`Sync`/`'static` at thread boundaries, conditional on type arguments; closure loans; indirect-call effects; all 120 parity cases and the 476 earlier ones pass | U6; U8's packed fields; U11's virtual calls and escaping `this`; U12 for Qt's meta-call and Objective-C; calls into `std`, which reach raw memory (`std::next`, `std::copy_n`, `std::span(p, n)`, `std::unique_ptr(&x)`) and need an allowlist; a sent value may not borrow, since scoped threads are not modeled; thread boundaries are `std::thread`'s and `std::jthread`'s constructors and the parameters marked `spawns` or `sends`, which telar marks nowhere yet, so a boundary reached through a function pointer or a wrapper (`emplace_back` into a vector of threads, `make_unique<std::thread>`, `std::async`, an inherited constructor) is missed; a standard type such as `std::string` is not `Send` until migrated, so it cannot be a thread's argument; `ds` containers are not `'static` even over a static arena; the traits of a class nested in a class template do not follow the outer template's arguments; a closure's loans are followed only while it is a local initialized from the lambda, not once copied into a `Function`, assigned, wrapped or captured through an alias; nullability facts of fields are keyed by the field, not the object; a whole use of a partially initialized object is seen in the function, not through a capture, a base, an array, a nested aggregate or a user `operator=`; declarations in headers are checked only where a function uses them; Objective-C methods get only the syntactic rules; closure loans, nullability and field initialization run only under `safety` |
 | 3 | `Func.check_sound`: a function the checker accepts reaches no undefined behavior, whatever its callees return and write, on Lean's three standard axioms only | protectors, reborrows and the tree of Tree Borrows; unwinding |
-| 4 | The test `tbc.certify`, which a tree registers where Lean is installed, and `just certify` check every lowered function of the lifetime scope with the proven checker and fail on a rejection: 533 certified, 0 rejected, 13927 outside tbc-core. It found two functions that divided by a variable that could be -1, now divisions by constants | most of telar is still outside tbc-core: methods that use `this` other than through integer fields (5838), non-integer results (2794) and parameters (2690), constructors, destructors and lambdas (2387); the certificate is computed by the Lean analysis, not handed over by `tbc` |
+| 4 | The test `tbc.certify`, which a tree registers where Lean is installed, and `just certify` check every lowered function of the lifetime scope with the proven checker and fail on a rejection: 696 certified, 0 rejected, 13764 outside tbc-core. It found two functions that divided by a variable that could be -1, now divisions by constants | most of telar is still outside tbc-core: methods that use `this` other than through integer fields (5674), non-integer parameters (2813) and results (2584), constructors, destructors and lambdas (2387); the certificate is computed by the Lean analysis, not handed over by `tbc` |
 | 5 | — | `ds` is not proven; its preconditions trap in every build |
 | 6 | `Send`/`Sync`/`'static` checked by `tbc` at parameters marked `spawns` or `sends`, and at `std::thread`'s constructor | concurrency in tbc-core and the data-race freedom theorem |
 | 7 | — | no attribute is emitted from the checker's results; `noalias` needs protectors in the model first |

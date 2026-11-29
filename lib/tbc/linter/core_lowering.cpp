@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,6 +30,9 @@ namespace tbc_lint {
     // a basic block wherever control joins. Expressions with side effects inside other expressions,
     // calls, members, globals and pointers that do not designate an integer local are not in tbc-core
     // yet; a function that uses them is unsupported, with the first such construct as the reason.
+    // A field of `this` as the chain of fields that names it, `this->a.b` as {a, b}.
+    using FieldPath = std::vector<const clang::FieldDecl*>;
+
     class lowering {
     public:
       explicit lowering(clang::ASTContext& context)
@@ -141,7 +145,38 @@ namespace tbc_lint {
 
       // The integer fields of `this` a method reaches: those its body names and those of the methods
       // it calls on `this`, in a fixed order; none when it uses `this` in any other way.
-      static bool thisFields(const clang::CXXMethodDecl& method, std::vector<const clang::FieldDecl*>& fields, llvm::SmallPtrSetImpl<const clang::CXXMethodDecl*>& visited) {
+      // The fields `this->a.b.c` names, outermost first, or none when the member is not a chain of
+      // fields of `this`.
+      static std::optional<FieldPath> fieldPath(const clang::MemberExpr& member) {
+        FieldPath path;
+        const clang::Expr* base = &member;
+
+        while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
+          const auto* field = llvm::dyn_cast<clang::FieldDecl>(step->getMemberDecl());
+          if (field == nullptr) {
+            return std::nullopt;
+          }
+
+          path.insert(path.begin(), field);
+          base = step->getBase()->IgnoreParenImpCasts();
+          if (step->isArrow() && !llvm::isa<clang::CXXThisExpr>(base)) {
+            return std::nullopt;
+          }
+        }
+
+        if (!llvm::isa<clang::CXXThisExpr>(base)) {
+          return std::nullopt;
+        }
+
+        return path;
+      }
+
+      // A field tbc-core holds: an integer or an enumeration with a fixed type, not a bit-field.
+      bool scalarField(clang::QualType type) const {
+        return intType(type).has_value();
+      }
+
+      bool thisFields(const clang::CXXMethodDecl& method, std::vector<FieldPath>& fields, llvm::SmallPtrSetImpl<const clang::CXXMethodDecl*>& visited) {
         if (!visited.insert(&method).second) {
           return true;
         }
@@ -167,17 +202,18 @@ namespace tbc_lint {
             continue;
           }
 
-          if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node); member != nullptr && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts())) {
-            const auto* field = llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
-            if (field == nullptr || field->isBitField() || !field->getType()->isIntegerType() || field->getType()->isEnumeralType()) {
-              return false;
-            }
+          if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node)) {
+            if (const auto path = fieldPath(*member)) {
+              if (path->back()->isBitField() || !scalarField(path->back()->getType())) {
+                return false;
+              }
 
-            if (std::ranges::find(fields, field) == fields.end()) {
-              fields.push_back(field);
-            }
+              if (std::ranges::find(fields, *path) == fields.end()) {
+                fields.push_back(*path);
+              }
 
-            continue;
+              continue;
+            }
           }
 
           if (llvm::isa<clang::CXXThisExpr>(node) || llvm::isa<clang::LambdaExpr>(node)) {
@@ -192,8 +228,8 @@ namespace tbc_lint {
         return true;
       }
 
-      static std::optional<std::vector<const clang::FieldDecl*>> thisFields(const clang::CXXMethodDecl& method) {
-        std::vector<const clang::FieldDecl*> fields;
+      std::optional<std::vector<FieldPath>> thisFields(const clang::CXXMethodDecl& method) {
+        std::vector<FieldPath> fields;
         llvm::SmallPtrSet<const clang::CXXMethodDecl*, 8> visited;
 
         if (!thisFields(method, fields, visited)) {
@@ -201,23 +237,35 @@ namespace tbc_lint {
         }
 
         // Declaration order, which every caller and the method agree on.
-        std::ranges::sort(fields, {}, [](const clang::FieldDecl* field) {
-          return field->getFieldIndex();
+        std::ranges::sort(fields, [](const FieldPath& left, const FieldPath& right) {
+          return std::ranges::lexicographical_compare(left, right, {}, [](const clang::FieldDecl* field) {
+            return field->getFieldIndex();
+          },
+              [](const clang::FieldDecl* field) {
+                return field->getFieldIndex();
+              });
         });
         return fields;
       }
 
-      // The borrow a method takes of one of its fields: `&` in a const method unless the field is
-      // mutable, and of a const field; `&mut` otherwise.
-      static std::string fieldKind(const clang::CXXMethodDecl& method, const clang::FieldDecl& field) {
-        return field.getType().isConstQualified() || (method.isConst() && !field.isMutable()) ? "shared" : "unique";
+      // The borrow a method takes of a field: `&` in a const method unless the field is mutable, and
+      // of a const field; `&mut` otherwise.
+      static std::string fieldKind(const clang::CXXMethodDecl& method, const FieldPath& path) {
+        const bool constant = llvm::any_of(path, [](const clang::FieldDecl* field) {
+          return field->getType().isConstQualified();
+        });
+        const bool mutable_field = llvm::any_of(path, [](const clang::FieldDecl* field) {
+          return field->isMutable();
+        });
+
+        return constant || (method.isConst() && !mutable_field) ? "shared" : "unique";
       }
 
       void lowerFunction(const clang::FunctionDecl& function) {
         // A method reaches its object through the integer fields it names: each is a referent passed
         // in and borrowed on entry, `&` in a const method and `&mut` otherwise, as Rust's `&self` and
         // `&mut self` are, each field its own location as Tree Borrows keeps them.
-        std::vector<const clang::FieldDecl*> fields;
+        std::vector<FieldPath> fields;
         const auto* self = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
         if (self != nullptr && !self->isInstance()) {
           self = nullptr;
@@ -239,7 +287,7 @@ namespace tbc_lint {
         }
 
         const auto result = function.getReturnType();
-        if (!result->isVoidType() && !result->isIntegerType()) {
+        if (!result->isVoidType() && !intType(result)) {
           fail("a result that is not an integer");
           return;
         }
@@ -269,8 +317,8 @@ namespace tbc_lint {
 
         llvm::SmallVector<std::pair<unsigned, std::string>, 4> field_referents;
 
-        for (const auto* field : fields) {
-          field_referents.emplace_back(addLocal(*intType(field->getType())), fieldKind(*self, *field));
+        for (const auto& field : fields) {
+          field_referents.emplace_back(addLocal(*intType(field.back()->getType())), fieldKind(*self, field));
         }
 
         params_ = types_.size();
@@ -317,7 +365,18 @@ namespace tbc_lint {
       }
 
       std::optional<std::string> intType(clang::QualType type) const {
-        if (!type->isIntegerType() || type->isEnumeralType()) {
+        // An enumeration with a fixed underlying type holds every value of that type, as a C++
+        // scoped enumeration does; one without may hold fewer, which tbc-core cannot say.
+        if (const auto* enumeration = type->getAs<clang::EnumType>()) {
+          const auto* declaration = enumeration->getDecl()->getDefinition();
+          if (declaration == nullptr || !declaration->isFixed()) {
+            return std::nullopt;
+          }
+
+          type = declaration->getIntegerType();
+        }
+
+        if (!type->isIntegerType()) {
           return std::nullopt;
         }
 
@@ -414,8 +473,8 @@ namespace tbc_lint {
           return reference->getDecl()->getType()->isReferenceType() ? deref(*local) : var(*local);
         }
 
-        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression); member != nullptr && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts())) {
-          const auto found = fields_.find(llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl()));
+        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression); member != nullptr && fieldPath(*member)) {
+          const auto found = fields_.find(*fieldPath(*member));
           if (found == fields_.end()) {
             fail("a field of this that is not an integer");
             return std::nullopt;
@@ -495,7 +554,14 @@ namespace tbc_lint {
         expression = expression->IgnoreParens();
         // A constant expression is its value in its own type, as MIR folds it: `3` converted to long
         // is the constant 3 of type long.
-        if (expression->getType()->isIntegerType() && !expression->isValueDependent()) {
+        // A scoped enumerator is no integer constant expression to Clang, but a constant all the same.
+        if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
+          if (const auto* enumerator = llvm::dyn_cast<clang::EnumConstantDecl>(reference->getDecl()); enumerator != nullptr && intType(expression->getType())) {
+            return "(const " + llvm::toString(enumerator->getInitVal(), 10) + ")";
+          }
+        }
+
+        if (intType(expression->getType()) && !expression->isValueDependent()) {
           if (const auto value = expression->getIntegerConstantExpr(context_)) {
             return "(const " + llvm::toString(*value, 10) + ")";
           }
@@ -611,13 +677,13 @@ namespace tbc_lint {
             return missing("a call of a method that uses this other than through its integer fields");
           }
 
-          for (const auto* field : *fields) {
+          for (const auto& field : *fields) {
             const auto found = fields_.find(field);
             if (found == fields_.end()) {
               return missing("a call of a method that reaches a field the caller does not");
             }
 
-            arguments += " (" + fieldKind(*method, *field) + " " + std::to_string(found->second) + ")";
+            arguments += " (" + fieldKind(*method, field) + " " + std::to_string(found->second) + ")";
           }
         }
 
@@ -632,7 +698,7 @@ namespace tbc_lint {
 
         switch (cast.getCastKind()) {
         case clang::CK_LValueToRValue: {
-          if (!cast.getType()->isIntegerType()) {
+          if (!intType(cast.getType())) {
             fail("a value that is not an integer");
             return std::nullopt;
           }
@@ -1146,7 +1212,7 @@ namespace tbc_lint {
       std::size_t params_ = 0;
       llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;
       // The reference local of each field of `this` a method names.
-      llvm::DenseMap<const clang::FieldDecl*, unsigned> fields_;
+      std::map<FieldPath, unsigned> fields_;
       std::vector<block> blocks_;
       std::size_t current_ = 0;
       bool open_ = false;
