@@ -20,10 +20,6 @@ namespace tbc_lint {
   // default initializer, a parameter's default argument, and an Objective-C method.
   void checkSafety(const clang::Decl& declaration, clang::ASTContext& context, bool errors, llvm::DenseSet<std::uint64_t>& reported);
 
-  // Whether a value of `type` borrows nothing, as Rust's `'static` asks (docs/rust-parity.md, "Send
-  // and Sync").
-  [[nodiscard]] bool ownsOnly(clang::QualType type, const clang::ASTContext& context);
-
   // Whether `statement` lies in a [[tbc::unsafe("...")]] region: a compound statement or a function
   // definition so marked, where the checks of safe code give way to the region's own reasoning.
   [[nodiscard]] bool inUnsafeRegion(const clang::Stmt& statement, clang::ASTContext& context);

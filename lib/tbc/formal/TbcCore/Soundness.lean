@@ -785,15 +785,17 @@ theorem callArgs_sound {f : Func} {a a' : AState} {m : Mem} {g : String} {i : Na
         exact inv2
     | unique r =>
       simp only [Func.callArgs] at h
-      cases h1 : f.writeDeref a r with
-      | none => simp [h1] at h
-      | some a1 =>
-        simp only [h1, Option.bind_eq_bind, Option.bind_some] at h
-        unfold Mem.callArgs
-        apply Res.Good.bind
-        refine (writeDeref_sound inv h1).mono ?_
-        intro m1 inv1
-        exact ih inv1 h
+      split at h
+      · cases h1 : f.writeDeref a r with
+        | none => simp [h1] at h
+        | some a1 =>
+          simp only [h1, Option.bind_eq_bind, Option.bind_some] at h
+          unfold Mem.callArgs
+          apply Res.Good.bind
+          refine (writeDeref_sound inv h1).mono ?_
+          intro m1 inv1
+          exact ih inv1 h
+      · cases h
 
 theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty} {rs : RState}
     (inv : Inv f a m) (h : f.rvalue a rv = some (a', ty, rs)) :
@@ -869,20 +871,23 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
     · cases h
   | call g ity args =>
     simp only [Func.rvalue] at h
-    cases h1 : f.callArgs a args with
-    | none => simp [h1] at h
-    | some a1 =>
-      simp only [h1, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
-        Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl, rfl⟩ := h
-      unfold Mem.rvalue
-      apply Res.Good.bind
-      refine (callArgs_sound inv h1).mono ?_
-      rintro ⟨m1, ns⟩ inv1
-      dsimp only
-      cases m1.calls.result g ns with
-      | some n => exact ⟨inv1, trivial, fun _ _ h => by cases h⟩
-      | none => trivial
+    split at h
+    · cases h1 : f.callArgs a args with
+      | none => simp [h1] at h
+      | some a1 =>
+        simp only [h1, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
+          Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl, rfl⟩ := h
+        unfold Mem.rvalue
+        apply Res.Good.bind
+        refine (callArgs_sound inv h1).mono ?_
+        rintro ⟨m1, ns⟩ inv1
+        dsimp only
+        cases m1.calls.result m1.made g ns with
+        | some n =>
+          exact ⟨⟨inv1.live, inv1.init, inv1.root, inv1.refs, inv1.fresh, inv1.next_pos⟩, trivial, fun _ _ h => by cases h⟩
+        | none => trivial
+    · cases h
 
 /-- Every statement the checker accepts runs without undefined behavior, into a memory where what
 the checker knows next holds. -/

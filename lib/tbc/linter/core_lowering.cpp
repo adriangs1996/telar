@@ -1,6 +1,6 @@
 #include "core_lowering.hpp"
 
-#include "safety_checks.hpp"
+#include "view_type.hpp"
 
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/Expr.h>
@@ -157,8 +157,10 @@ namespace tbc_lint {
         const clang::Expr* base = &member;
 
         while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
+          // A field of a union shares its bytes with the others, one that is a reference or a pointer
+          // reaches beyond the object, and a mutable one may change under a `&self`.
           const auto* field = llvm::dyn_cast<clang::FieldDecl>(step->getMemberDecl());
-          if (field == nullptr) {
+          if (field == nullptr || field->getParent()->isUnion() || field->getType()->isReferenceType() || field->getType()->isAnyPointerType() || field->isMutable()) {
             return std::nullopt;
           }
 
@@ -234,6 +236,15 @@ namespace tbc_lint {
 
         if (!thisFields(method, fields, visited)) {
           return std::nullopt;
+        }
+
+        // One field and one of its own fields would be two borrows of the same bytes.
+        for (const auto& outer : fields) {
+          for (const auto& inner : fields) {
+            if (&outer != &inner && outer.size() < inner.size() && std::equal(outer.begin(), outer.end(), inner.begin())) {
+              return std::nullopt;
+            }
+          }
         }
 
         // Declaration order, which every caller and the method agree on.
@@ -391,13 +402,49 @@ namespace tbc_lint {
         return "(int " + std::to_string(bits) + (type->isSignedIntegerType() ? " signed)" : " unsigned)");
       }
 
-      // An object tbc-core holds without seeing into it: a class that borrows nothing, as Rust's
-      // `'static` asks. Its storage and permissions are a local's, its value one tbc-core never reads,
-      // and what it does it does in the calls it is given to. Its destructor touches only what it
-      // owns, so tbc-core omits it, and a dead local stays dead to every reference.
+      // A record of plain data: integers, enumerations, floating values and records of them, without a
+      // pointer, a reference, a virtual function, or an annotation that it manages what it holds. Such
+      // a record reaches nothing beyond its own bytes.
+      static bool plainRecord(const clang::CXXRecordDecl& record, unsigned depth = 0) {
+        const auto* definition = record.getDefinition();
+        if (definition == nullptr || depth > 8 || definition->isUnion() || definition->isLambda() || definition->isPolymorphic() || definition->isInStdNamespace()) {
+          return false;
+        }
+
+        for (const auto* name : {"tbc::owner", "tbc::shared", "tbc::send", "tbc::sync", "tbc::not_send", "tbc::not_sync", "tbc::unsafe"}) {
+          if (annotated(*definition, name)) {
+            return false;
+          }
+        }
+
+        const auto plain = [&](clang::QualType type) {
+          type = type.getCanonicalType();
+          while (const auto* array = llvm::dyn_cast<clang::ConstantArrayType>(type.getTypePtr())) {
+            type = array->getElementType().getCanonicalType();
+          }
+
+          if (type->isIntegralOrEnumerationType() || type->isRealFloatingType()) {
+            return true;
+          }
+
+          const auto* nested = type->getAsCXXRecordDecl();
+          return nested != nullptr && plainRecord(*nested, depth + 1);
+        };
+
+        return llvm::all_of(definition->bases(), [&](const clang::CXXBaseSpecifier& base) {
+          return !base.isVirtual() && plain(base.getType());
+        }) && llvm::all_of(definition->fields(), [&](const clang::FieldDecl* field) {
+          return plain(field->getType());
+        });
+      }
+
+      // An object tbc-core holds without seeing into it: a record of plain data, which borrows
+      // nothing. Its storage and permissions are a local's, its value one tbc-core never reads, and
+      // what it does it does in the calls it is given to. Its destructor touches only its own bytes,
+      // so tbc-core omits it, and a dead local stays dead to every reference.
       std::optional<std::string> objectType(clang::QualType type) const {
         const auto* record = type->getAsCXXRecordDecl();
-        if (record == nullptr || !record->hasDefinition() || record->isUnion() || record->isLambda() || !ownsOnly(type, context_)) {
+        if (record == nullptr || !plainRecord(*record)) {
           return std::nullopt;
         }
 
@@ -727,7 +774,18 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          values[index] = *value;
+          // A value read from a place is copied before the call borrows anything, as C++ computes
+          // every argument before the call begins.
+          if (value->starts_with("(copy ")) {
+            const auto copied = temporary(expressions[index]->getType(), "(use " + *value + ")");
+            if (!copied) {
+              return std::nullopt;
+            }
+
+            values[index] = *copied;
+          } else {
+            values[index] = *value;
+          }
         }
 
         std::string arguments;
@@ -764,6 +822,11 @@ namespace tbc_lint {
         const clang::Expr* receiver = nullptr;
         const clang::CXXMethodDecl* self_callee = nullptr;
         std::size_t first = 0;
+
+        if (llvm::isa_and_nonnull<clang::CXXDestructorDecl>(method)) {
+          missing("a call of a destructor");
+          return std::nullopt;
+        }
 
         if (method != nullptr && method->isInstance()) {
           if (member != nullptr) {
@@ -839,6 +902,11 @@ namespace tbc_lint {
         return "(copy " + var(*local) + ")";
       }
 
+      static bool leavesIndeterminate(const clang::CXXConstructExpr& construct) {
+        const auto* constructor = construct.getConstructor();
+        return constructor != nullptr && constructor->isDefaultConstructor() && constructor->isTrivial() && !construct.requiresZeroInitialization();
+      }
+
       // A constructor's call: what it constructs is the object it returns.
       std::optional<std::string> constructValue(const clang::CXXConstructExpr& construct) {
         const auto* constructor = construct.getConstructor();
@@ -874,6 +942,11 @@ namespace tbc_lint {
         }
 
         if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(expression)) {
+          // A trivial default constructor leaves the object's bytes indeterminate.
+          if (leavesIndeterminate(*construct)) {
+            return addLocal(std::string(object_type));
+          }
+
           const auto value = constructValue(*construct);
           if (!value) {
             return std::nullopt;
@@ -1117,6 +1190,11 @@ namespace tbc_lint {
           locals_[&variable] = local;
           scopes_.back().push_back(local);
           emit("(live " + std::to_string(local) + ")");
+
+          // Left indeterminate by a trivial default constructor, it holds no value until written.
+          if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(variable.getInit()->IgnoreImplicit()); construct != nullptr && leavesIndeterminate(*construct)) {
+            return true;
+          }
 
           const auto made = object(variable.getInit());
           if (!made) {
@@ -1436,7 +1514,17 @@ namespace tbc_lint {
         }
 
         if (const auto* expression = llvm::dyn_cast<clang::Expr>(statement)) {
-          return assignment(expression);
+          if (!assignment(expression)) {
+            return false;
+          }
+
+          // A call that never returns ends the path: what follows it is not reached from it.
+          if (const auto* call = llvm::dyn_cast<clang::CallExpr>(expression->IgnoreImplicit()); call != nullptr && call->getDirectCallee() != nullptr && call->getDirectCallee()->isNoReturn()) {
+            terminate("(ret (const 0))");
+            startBlock(newBlock());
+          }
+
+          return true;
         }
 
         return fail(std::string("the statement ") + statement->getStmtClassName());

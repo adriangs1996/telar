@@ -177,15 +177,18 @@ the proof instead.
   to which the lowering maps enumerations with a fixed underlying type;
 - calls of other functions with integers, `&` and `&mut` arguments.
 
-A call is opaque: the semantics takes what each callee returns and writes as a
-parameter, `Calls`, and the theorem holds for every one. A `&` argument is a
-read through the reference, and a `&mut` one a write of a value the callee
-chooses, the strongest access it may make. That makes the theorem modular, as
-Rust's is: a caller is sound whatever its callees do, provided that they reach
-no undefined behavior themselves and touch the caller's memory only through
-what they are given. A certified callee meets the first; the second is what the
-safe subset ensures of every function, and what a virtual call to an override
-the caller does not see could break, so the lowering does not lower one.
+A call is opaque: the semantics takes what each call of a run returns and
+writes as a parameter, `Calls`, which may differ from call to call as a callee
+with state does, and the theorem holds for every one. A `&` argument is a read
+through the reference, and a `&mut` one a write of a value the callee chooses,
+the strongest access it may make. The checker gives a callee what a certified
+callee assumes of its parameters: every referent holds a value, and no referent
+is passed twice when one of the times is `&mut`. A caller is then sound
+whatever its callees do, provided that they reach no undefined behavior
+themselves and touch the caller's memory only through what they are given; a
+virtual call on `this`, whose override could touch fields it is not given, is
+not lowered. Each function is proven on its own: that a caller and its callees
+compose into a run without undefined behavior is not proven.
 
 The lowering maps more of C++ onto this:
 
@@ -197,15 +200,21 @@ The lowering maps more of C++ onto this:
   entry, `&` in a const method and `&mut` otherwise, as `&self` and `&mut self`
   are, each field its own location as Tree Borrows keeps them; any other use of
   `this` leaves the method out;
-- a call passes its values first and its references after, as binding a C++
+- a call copies its values into temporaries first and passes its references
+  after, as C++ computes every argument before the call begins and binding a
   reference accesses nothing;
-- an object of a class that borrows nothing, as Rust's `'static` asks, is
-  storage tbc-core holds without seeing into it, a zero-bit integer: its
-  constructor's call gives it its value, and its methods and operators are calls
-  it is given to, `&` when const and `&mut` otherwise. Its destructor touches only
-  what it owns, so tbc-core omits it, and its storage's `dead` keeps every
-  reference to it dead. An object that borrows, as a view or a container of an
-  allocator, needs its borrows in tbc-core, and is left out;
+- a method that names a field of a union, a reference or pointer field, a
+  `mutable` field, or a field and one of its own fields, is left out;
+- a call that never returns ends its path;
+- an object of a record of plain data (integers, enumerations, floating values
+  and records of them, with no pointer, reference, virtual function, standard
+  type, or annotation that it manages what it holds) is storage tbc-core holds
+  without seeing into it, a zero-bit integer: its constructor's call gives it its
+  value, a trivial default constructor none, and its methods and operators are
+  calls it is given to, `&` when const and `&mut` otherwise. Its destructor
+  touches only its own bytes, so tbc-core omits it, and its storage's `dead`
+  keeps every reference to it dead; a call of a destructor is not lowered. Any
+  other class may borrow, as a view, a closure or a lock does, and is left out;
 - a defaulted function, whose body the compiler writes, is left out.
 
 Records and fields of other types, reborrows through a reference, the unwind
@@ -245,7 +254,7 @@ What each phase has, measured on the tree that introduced it:
 | 1 | tbc-core, its executable semantics, the lowering (`tbc-lint --emit-core`), the differential test against the native build, which runs calls too | records and fields of other types than integers, the `ds` primitives in tbc-core |
 | 2 | The `safety` check: U1 to U5, U7, U9, U10 (a C function is safe when the project defines it), U8 but packed fields, U11's uninitialized fields, U12 for C linkage; globals', fields' and default arguments' initializers and Objective-C methods; nullable pointer parameters, fields and call results; `Send`/`Sync`/`'static` at thread boundaries, conditional on type arguments; closure loans; indirect-call effects; all 120 parity cases and the 476 earlier ones pass | U6; U8's packed fields; U11's virtual calls and escaping `this`; U12 for Qt's meta-call and Objective-C; calls into `std`, which reach raw memory (`std::next`, `std::copy_n`, `std::span(p, n)`, `std::unique_ptr(&x)`) and need an allowlist; a sent value may not borrow, since scoped threads are not modeled; thread boundaries are `std::thread`'s and `std::jthread`'s constructors and the parameters marked `spawns` or `sends`, which telar marks nowhere yet, so a boundary reached through a function pointer or a wrapper (`emplace_back` into a vector of threads, `make_unique<std::thread>`, `std::async`, an inherited constructor) is missed; a standard type such as `std::string` is not `Send` until migrated, so it cannot be a thread's argument; `ds` containers are not `'static` even over a static arena; the traits of a class nested in a class template do not follow the outer template's arguments; a closure's loans are followed only while it is a local initialized from the lambda, not once copied into a `Function`, assigned, wrapped or captured through an alias; nullability facts of fields are keyed by the field, not the object; a whole use of a partially initialized object is seen in the function, not through a capture, a base, an array, a nested aggregate or a user `operator=`; declarations in headers are checked only where a function uses them; Objective-C methods get only the syntactic rules; closure loans, nullability and field initialization run only under `safety` |
 | 3 | `Func.check_sound`: a function the checker accepts reaches no undefined behavior, whatever its callees return and write, on Lean's three standard axioms only | protectors, reborrows and the tree of Tree Borrows; unwinding |
-| 4 | The test `tbc.certify`, which a tree registers where Lean is installed, and `just certify` check every lowered function of the lifetime scope with the proven checker and fail on a rejection: 877 certified, 0 rejected, 13583 outside tbc-core. It found two functions that divided by a variable that could be -1, now divisions by constants | most of telar is still outside tbc-core: methods that use `this` other than through fields (4442), parameters (3275) and results (1987) that are neither integers nor objects that borrow nothing, constructors, destructors and lambdas (2387); the certificate is computed by the Lean analysis, not handed over by `tbc` |
+| 4 | The test `tbc.certify`, which a tree registers where Lean is installed, and `just certify` check every lowered function of the lifetime scope with the proven checker and fail on a rejection: 789 certified, 0 rejected, 13671 outside tbc-core. It found two functions that divided by a variable that could be -1, now divisions by constants | most of telar is still outside tbc-core: methods that use `this` other than through fields of plain data (4966), parameters (2969) and results (1901) that are neither integers nor records of plain data, constructors, destructors and lambdas (1771), defaulted functions (1181); the certificate is computed by the Lean analysis, not handed over by `tbc`; a certified function is not one the `safety` check accepts, as a call of a C function is opaque to tbc-core; the test runs where Lean is installed, which CI's telar jobs do not do yet |
 | 5 | `ds::Option` and `ds::Box` proven (`formal/TbcDs/Option.lean`): `reset`, `emplace`, `get`, `take` and both assignments of `Option`, the cell a flag says is constructed; `makeBox`, `drop`, `get` and move assignment of `Box`. `ds::Vec` proven (`formal/TbcDs/Vec.lean`): over a model of its raw storage, where an access past the capacity, a read or destruction of an empty slot and a construction over a value are undefined, each of `push`, `pop`, `operator[]`, `insert` (in grown storage, by relocation and by move assignment), `remove`, `truncate` and `reserve` reaches no undefined behavior and does what the list it holds does, and traps where `TELAR_CHECK` does; on Lean's three axioms | that the C++ performs the model's steps is trusted, one for one; `String`, `Map`, `Array`, `Function` and `ByteQueue` are not proven yet; a throwing constructor and allocation failure are traps in the model |
 | 6 | `Send`/`Sync`/`'static` checked by `tbc` at parameters marked `spawns` or `sends`, and at `std::thread`'s and `std::jthread`'s constructors. Data-race freedom proven for the discipline (`formal/TbcConc/Race.lean`, `accepts_raceFree`): a main thread spawns children, runs while they run and joins them; each child takes moved locations, may read shared ones no one writes while they run, and accesses atomics; a program the checker accepts has no two concurrent conflicting accesses to a plain location. `Rc`'s shared count is a race it rejects, `Arc`'s atomic count one it accepts | the link from tbc's C++ check to the model is trusted, and the C++ check is stricter: a spawned task may not borrow at all, where the model lets it read what is frozen; atomics are sequentially consistent and `Mutex` is not modeled; threads are not in tbc-core, so the theorem is separate from `Func.check_sound` |
 | 7 | `noalias` on reference parameters justified (`formal/TbcCore/NoAlias.lean`, `Func.noalias`): the lowering passes a C++ reference parameter as a hidden referent borrowed in the function's prologue and never named again, and in every state of every run, accepted or not, every pointer to that referent carries the tag of that borrow, so every access to it goes through the parameter, as LLVM's `noalias` asks and as Rust emits for `&mut T` | no attribute is emitted yet: Clang has no parameter attribute for it that keeps a reference parameter's mangling, so emission needs an LLVM pass that reads the certified functions; without emission there are no before-and-after benchmarks; that the C++ caller passes a referent no one else touches during the call is the protector assumption, which tbc-core does not model |

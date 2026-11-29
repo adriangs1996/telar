@@ -218,7 +218,7 @@ theorem rvalue_ptrs {h t : Nat} {m : Mem} {rv : Rvalue} (hm : PtrsTo h t m) (hb 
     refine (callArgs_ptrs hm).mono ?_
     rintro ⟨m1, ns⟩ hm1
     dsimp only
-    cases hres : m1.calls.result g ns with
+    cases hres : m1.calls.result m1.made g ns with
     | some n => exact ⟨hm1, fun _ e => by cases e⟩
     | none => trivial
 

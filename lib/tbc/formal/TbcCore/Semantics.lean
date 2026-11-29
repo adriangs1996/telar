@@ -65,14 +65,19 @@ reaches its own undefined behavior or none, which is its own soundness. It reach
 memory only through the references it is given: a `&` it reads, a `&mut` it may write, which the
 semantics makes it do. The caller's soundness holds for every `Calls`. -/
 structure Calls where
-  result : String → List Int → Option Int
-  writes : String → Nat → Int
+  /-- What the `n`-th call of a run returns, by callee and arguments: a callee may keep state, so
+  two calls with the same arguments may return different values. -/
+  result : Nat → String → List Int → Option Int
+  /-- What the `n`-th call writes through its `&mut` argument at each position. -/
+  writes : Nat → String → Nat → Int
 
 structure Mem where
   allocs : Nat → Alloc
   /-- The next fresh tag: every tag in use is below it. -/
   next : Tag
   calls : Calls
+  /-- How many calls the run has made. -/
+  made : Nat
 
 /-- `f` with `x` mapped to `v`. -/
 def update {α : Type} (f : Nat → α) (x : Nat) (v : α) : Nat → α :=
@@ -230,7 +235,7 @@ def Mem.callArgs (m : Mem) (g : String) : Nat → List CallArg → Res (Mem × L
     let (m, ns) ← m.callArgs g (i + 1) rest
     pure (m, n :: ns)
   | i, .unique r :: rest => do
-    let m ← m.writePlace (.deref r) (.int (m.calls.writes g i))
+    let m ← m.writePlace (.deref r) (.int (m.calls.writes m.made g i))
     m.callArgs g (i + 1) rest
 
 def Mem.rvalue (m : Mem) : Rvalue → Res (Mem × Value)
@@ -246,8 +251,8 @@ def Mem.rvalue (m : Mem) : Rvalue → Res (Mem × Value)
     pure (m, .int (ty.wrap n))
   | .call g ty args => do
     let (m, ns) ← m.callArgs g 0 args
-    match m.calls.result g ns with
-    | some n => pure (m, .int (ty.wrap n))
+    match m.calls.result m.made g ns with
+    | some n => pure ({ m with made := m.made + 1 }, .int (ty.wrap n))
     | none => .trap
 
 def Mem.exec (m : Mem) : Stmt → Res Mem
@@ -320,10 +325,11 @@ def Func.entry (f : Func) (args : List Int) (calls : Calls) : Mem :=
       else
         { Alloc.fresh with alive := false }
     next := 1
-    calls }
+    calls
+    made := 0 }
 
 /-- A run from the entry; by default every call traps. -/
-def Func.start (f : Func) (args : List Int) (calls : Calls := ⟨fun _ _ => none, fun _ _ => 0⟩) : State :=
+def Func.start (f : Func) (args : List Int) (calls : Calls := ⟨fun _ _ _ => none, fun _ _ _ => 0⟩) : State :=
   { mem := f.entry args calls, status := .running 0 0 }
 
 end TbcCore

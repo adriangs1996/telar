@@ -116,6 +116,34 @@ def writeDeref (a : AState) (r : Local) : Option AState :=
     | _ => none
   else none
 
+/-- The referents a call's reference arguments designate, each with whether it is `&mut`. -/
+def argTargets (a : AState) : List CallArg → List (Local × Bool)
+  | [] => []
+  | .value _ :: rest => argTargets a rest
+  | .shared r :: rest =>
+    match a.refs r with
+    | .valid _ t => (t, false) :: argTargets a rest
+    | .invalid => argTargets a rest
+  | .unique r :: rest =>
+    match a.refs r with
+    | .valid _ t => (t, true) :: argTargets a rest
+    | .invalid => argTargets a rest
+
+/-- No referent is passed twice when one of the times is `&mut`: a callee is given each `&mut` with
+nothing else reaching its referent, as Rust's argument protectors give it. -/
+def argsDisjoint (a : AState) (args : List CallArg) : Bool :=
+  let ts := argTargets a args
+  (List.range ts.length).all fun i => (List.range ts.length).all fun j =>
+    i == j || match ts[i]?, ts[j]? with
+      | some (t, u), some (t', u') => t != t' || (!u && !u')
+      | _, _ => true
+
+/-- A referent a call is given holds a value: the callee reads it as its own initialized local. -/
+def targetInit (a : AState) (r : Local) : Bool :=
+  match a.refs r with
+  | .valid _ t => a.init t
+  | .invalid => false
+
 /-- The arguments of a call, left to right: an integer, a read through a `&`, a write through a
 `&mut`. -/
 def callArgs (a : AState) : List CallArg → Option AState
@@ -126,9 +154,11 @@ def callArgs (a : AState) : List CallArg → Option AState
   | .shared r :: rest => do
     let a ← f.intOperand a (.copy (.deref r))
     callArgs a rest
-  | .unique r :: rest => do
-    let a ← f.writeDeref a r
-    callArgs a rest
+  | .unique r :: rest =>
+    if targetInit a r then do
+      let a ← f.writeDeref a r
+      callArgs a rest
+    else none
 
 /-- An operand of an operation on `ty`: a constant within its range, or a place of that type. -/
 def operandOf (a : AState) (o : Operand) (ty : IntTy) : Option AState :=
@@ -163,9 +193,11 @@ def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
     if f.inRange x ∧ f.isInt x ∧ a.live x ∧ a.init x then
       some (a.invalidate x AState.uniques none, .ref k, .valid k x)
     else none
-  | .call _ ty args => do
-    let a ← f.callArgs a args
-    pure (a, .int ty, .invalid)
+  | .call _ ty args =>
+    if argsDisjoint a args then do
+      let a ← f.callArgs a args
+      pure (a, .int ty, .invalid)
+    else none
 
 /-- Whether a value of type `src` may be stored in a local of type `dst`: the same type, so every
 value a local holds is in its type's range. -/

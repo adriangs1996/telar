@@ -36,16 +36,16 @@ def check (paths : List String) : IO UInt32 := do
 /-- Calls as the functions of the file run them, `depth` calls deep; a function the file does not
 have traps, and a `&mut` argument is left 0. -/
 def callsOf (fs : List Func) : Nat → Calls
-  | 0 => ⟨fun _ _ => none, fun _ _ => 0⟩
+  | 0 => ⟨fun _ _ _ => none, fun _ _ _ => 0⟩
   | depth + 1 =>
-    ⟨fun g ns =>
+    ⟨fun _ g ns =>
       match fs.find? (·.name == g) with
       | some callee =>
         match (callee.run 1000000 (callee.start ns (callsOf fs depth))).status with
         | .done n => some n
         | _ => none
       | none => none,
-     fun _ _ => 0⟩
+     fun _ _ _ => 0⟩
 
 def run (path name : String) (args : List String) : IO UInt32 := do
   let fs := (← load path).filterMap fun

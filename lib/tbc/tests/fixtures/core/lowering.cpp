@@ -278,3 +278,49 @@ int usesCell(int start) {
   cell.set(start);
   return cell.get();
 }
+
+// A callee is given each `&mut` with nothing else reaching its referent: one local passed twice,
+// once by `&mut`, is rejected, as Rust rejects `two(&mut x, &x)`.
+// EXPECT: two accepted
+void two(int& target, const int& source) {
+  target = source;
+}
+
+// EXPECT: passesTwice rejected
+void passesTwice(int start) {
+  int value = start;
+
+  two(value, value);
+}
+
+// A trivial default constructor leaves the object indeterminate: a method that reads it is given
+// a referent without a value, which the checker rejects.
+struct Pair {
+  int first;
+  int second;
+
+  // EXPECT: Pair::sum accepted
+  [[nodiscard]] int sum() const {
+    return first + second;
+  }
+};
+
+// EXPECT: readsIndeterminate rejected
+int readsIndeterminate() {
+  Pair pair;
+
+  return pair.sum();
+}
+
+// A union's members share their bytes, so a method that names one is left out.
+struct Either {
+  union {
+    int whole;
+    unsigned part;
+  } value;
+
+  // EXPECT: Either::pun unsupported
+  [[nodiscard]] unsigned pun() const {
+    return value.part;
+  }
+};
