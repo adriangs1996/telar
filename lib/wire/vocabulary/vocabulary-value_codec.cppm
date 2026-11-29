@@ -144,7 +144,7 @@ export {
         return checkedWireSize(LengthCodec::width, value.size());
       }
 
-      static void encode(std::string_view value, std::span<Byte>& output) {
+      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(std::string_view value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }
@@ -201,7 +201,7 @@ export {
         return checkedWireSize(LengthCodec::width, value.size());
       }
 
-      static void encode(value_type value, std::span<Byte>& output) {
+      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(value_type value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }
@@ -240,7 +240,7 @@ export {
         return value.size();
       }
 
-      static void encode(value_type value, std::span<Byte>& output) {
+      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(value_type value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }

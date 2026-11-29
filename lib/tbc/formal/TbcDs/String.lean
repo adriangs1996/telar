@@ -79,7 +79,8 @@ abbrev Maximum := Nat
 
 def Rep (s : Str) (t : List Char) : Prop :=
   s.size = t.length ∧ s.size ≤ s.bytes.cap ∧ (s.heap = false → s.bytes.cap = inline) ∧
-    (∀ i < s.size, s.bytes.byte i = t[i]?) ∧ s.bytes.byte s.size = some '\x00'
+    (∀ i < s.size, s.bytes.byte i = t[i]?) ∧ s.bytes.byte s.size = some '\x00' ∧
+    (s.heap = false → s.bytes.byte inline = some (Char.ofNat (inline - s.size)))
 
 /-- The characters of a text, read as `memcpy` reads its source. -/
 def chars (s : Str) : Text → Res (List Char)
@@ -163,18 +164,21 @@ def replace (maximum : Nat) (s : Str) (index count : Nat) (t : Text) : Res Str :
   if index ≤ s.size then
     let count := min count (s.size - index)
     if textLength t > maximum - (s.size - count) then .trap
-    else do
-      let cs ← s.chars t
-      let result := s.size - count + cs.length
+    else
+      let result := s.size - count + textLength t
       if result > s.bytes.cap || overlaps t then do
         let cap ← rounded maximum (max result s.size)
         let old ← s.bytes.readN 0 s.size
+        let cs ← s.chars t
         let all := old.take index ++ cs ++ old.drop (index + count)
         let bytes ← (Bytes.fresh cap).writeN 0 all
         let bytes ← bytes.write all.length '\x00'
         pure { heap := true, bytes, size := result }
       else do
-        let bytes ← moveBytes s.bytes (index + count) (index + cs.length) (s.size - index - count)
+        -- The text is read after the later bytes move, as the C++ copies it after its memmove: a text
+        -- of the string's own would be read from bytes already moved, which overlapsStorage prevents.
+        let bytes ← moveBytes s.bytes (index + count) (index + textLength t) (s.size - index - count)
+        let cs ← ({ s with bytes } : Str).chars t
         let bytes ← bytes.writeN index cs
         ({ s with bytes } : Str).setSize result
   else .trap
@@ -237,20 +241,21 @@ namespace Str
 
 theorem setSize_ok {s : Str} {n : Nat} (hn : n ≤ s.bytes.cap) (hinl : s.heap = false → s.bytes.cap = inline) :
     ∃ s', s.setSize n = .ok s' ∧ s'.heap = s.heap ∧ s'.size = n ∧ s'.bytes.cap = s.bytes.cap ∧
-      s'.bytes.byte n = some '\x00' ∧ ∀ j < n, s'.bytes.byte j = s.bytes.byte j := by
+      s'.bytes.byte n = some '\x00' ∧ (∀ j < n, s'.bytes.byte j = s.bytes.byte j) ∧
+      (s'.heap = false → s'.bytes.byte inline = some (Char.ofNat (inline - n))) := by
   unfold setSize
   rw [Bytes.write_ok s.bytes '\x00' hn]
   simp only [Res.ok_bind]
   cases hh : s.heap with
   | true =>
     simp only [if_true, Res.pure_eq]
-    exact ⟨_, rfl, rfl, rfl, rfl, by simp [update], fun j hj => by simp [update, show j ≠ n by omega]⟩
+    exact ⟨_, rfl, rfl, rfl, rfl, by simp [update], fun j hj => by simp [update, show j ≠ n by omega], fun e => by simp [hh] at e⟩
   | false =>
     have hcap := hinl hh
     simp only [Bool.false_eq_true, if_false]
     rw [Bytes.write_ok _ (Char.ofNat (inline - n)) (by simp [hcap])]
     simp only [Res.ok_bind, Res.pure_eq]
-    refine ⟨_, rfl, rfl, rfl, rfl, ?_, fun j hj => ?_⟩
+    refine ⟨_, rfl, rfl, rfl, rfl, ?_, fun j hj => ?_, fun _ => by simp [update]⟩
     · simp only [update]
       by_cases e : n = inline
       · rw [if_pos e]; subst e; decide
@@ -265,7 +270,7 @@ theorem rounded_ge {maximum count cap : Nat} (h : rounded maximum count = .ok ca
   · cases h; omega
 
 theorem Rep.read {s : Str} {t : List Char} (h : s.Rep t) : s.bytes.readN 0 s.size = .ok t := by
-  obtain ⟨hs, hc, -, hb, -⟩ := h
+  obtain ⟨hs, hc, -, hb, -, -⟩ := h
   rw [Bytes.readN_ok s.size 0 (by omega) (by omega) (fun j hj => hb j (by omega)), List.drop_zero, hs, List.take_length]
 
 /-- The characters of a text: the outside ones, or the string's own `[start, start + len)`. -/
@@ -279,7 +284,7 @@ def Valid (t : List Char) : Text → Prop
   | .own start len => start + len ≤ t.length
 
 theorem chars_ok {s : Str} {t : List Char} (h : s.Rep t) {x : Text} (hx : Valid t x) : s.chars x = .ok (textOf t x) := by
-  obtain ⟨hs, hc, -, hb, -⟩ := h
+  obtain ⟨hs, hc, -, hb, -, -⟩ := h
   cases x with
   | outside cs => rfl
   | own start len =>
@@ -296,7 +301,7 @@ theorem reallocate_rep {s : Str} {t : List Char} (h : s.Rep t) {cap : Nat} (extr
   simp only [Res.ok_bind, he1]
   rw [Bytes.write_ok b1 '\x00' (by rw [hc1]; simp [Bytes.fresh]; omega)]
   simp only [Res.ok_bind, Res.pure_eq]
-  refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rfl
   · show (t ++ extra).length ≤ b1.cap
     rw [hc1]; simp [Bytes.fresh]; omega
@@ -308,6 +313,7 @@ theorem reallocate_rep {s : Str} {t : List Char} (h : s.Rep t) {cap : Nat} (extr
     simp
   · show update b1.byte (t ++ extra).length (some '\x00') (t ++ extra).length = some '\x00'
     simp [update]
+  · intro e; cases e
 
 /-- `push` appends the character, in place or in grown storage, short of the maximum. Growing doubles
 the capacity, so a string whose capacity is past half the maximum throws although the result would
@@ -315,14 +321,14 @@ fit, as `grownCapacity` does. -/
 theorem push_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum : Nat) (c : Char) (hmax : t.length + 1 ≤ maximum) :
     (∃ s', s.push maximum c = .ok s' ∧ s'.Rep (t ++ [c])) ∨ (s.push maximum c = .trap ∧ maximum < 2 * s.bytes.cap) := by
   have hrep := h
-  obtain ⟨hs, hc, hinl, hb, hnul⟩ := h
+  obtain ⟨hs, hc, hinl, hb, hnul, htag⟩ := h
   unfold push
   by_cases room : s.size < s.bytes.cap
   · rw [if_pos room, Bytes.write_ok s.bytes c (by omega)]
     simp only [Res.ok_bind]
-    obtain ⟨s', he, hh, hsz, hcap, hn, hkeep⟩ := setSize_ok (s := { s with bytes := { s.bytes with byte := update s.bytes.byte s.size (some c) } })
+    obtain ⟨s', he, hh, hsz, hcap, hn, hkeep, htg⟩ := setSize_ok (s := { s with bytes := { s.bytes with byte := update s.bytes.byte s.size (some c) } })
       (n := s.size + 1) (by simp; omega) (by simpa using hinl)
-    refine Or.inl ⟨s', he, by simp [hsz, hs], by simp [hsz, hcap]; omega, fun e => by rw [hcap]; simpa using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn]⟩
+    refine Or.inl ⟨s', he, by simp [hsz, hs], by simp [hsz, hcap]; omega, fun e => by rw [hcap]; simpa using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn], fun e => by rw [hsz]; exact htg e⟩
     rw [hsz] at hi
     rw [hkeep i hi]
     simp only [update]
@@ -355,7 +361,7 @@ theorem append_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum : Nat) {x : 
     (hmax : t.length + (textOf t x).length ≤ maximum) :
     (∃ s', s.append maximum x = .ok s' ∧ s'.Rep (t ++ textOf t x)) ∨ (s.append maximum x = .trap ∧ maximum < 2 * s.bytes.cap) := by
   have hrep := h
-  obtain ⟨hs, hc, hinl, hb, hnul⟩ := h
+  obtain ⟨hs, hc, hinl, hb, hnul, htag⟩ := h
   unfold append
   rw [chars_ok hrep hx]
   simp only [Res.ok_bind]
@@ -367,10 +373,10 @@ theorem append_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum : Nat) {x : 
     · rw [if_pos room]
       obtain ⟨b1, he1, hc1, hs1⟩ := Bytes.writeN_ok cs s.bytes s.size (by omega)
       simp only [he1, Res.ok_bind]
-      obtain ⟨s', he, hh, hsz, hcap, hn, hkeep⟩ := setSize_ok (s := { s with bytes := b1 }) (n := s.size + cs.length)
+      obtain ⟨s', he, hh, hsz, hcap, hn, hkeep, htg⟩ := setSize_ok (s := { s with bytes := b1 }) (n := s.size + cs.length)
         (by simp [hc1]; omega) (by simpa [hc1] using hinl)
       refine Or.inl ⟨s', he, by simp [hsz, hs], by simp [hsz, hcap, hc1]; omega,
-        fun e => by rw [hcap]; simpa [hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn]⟩
+        fun e => by rw [hcap]; simpa [hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn], fun e => by rw [hsz]; exact htg e⟩
       rw [hsz] at hi
       rw [hkeep i hi]
       show b1.byte i = _
@@ -401,7 +407,7 @@ theorem remove_rep {s : Str} {t : List Char} (h : s.Rep t) (index count : Nat) :
       s'.Rep (t.take index ++ t.drop (index + min count (t.length - index)))) ∧
     (t.length < index → s.remove index count = .trap) := by
   have hrep := h
-  obtain ⟨hs, hc, hinl, hb, hnul⟩ := h
+  obtain ⟨hs, hc, hinl, hb, hnul, htag⟩ := h
   refine ⟨fun hi => ?_, fun hi => by unfold remove; rw [if_neg (by omega)]⟩
   unfold remove
   rw [if_pos (by omega)]
@@ -428,10 +434,10 @@ theorem remove_rep {s : Str} {t : List Char} (h : s.Rep t) (index count : Nat) :
       · rw [if_neg (by simp; omega), if_neg m]
   obtain ⟨b1, he1, hc1, hs1⟩ := hmove
   simp only [he1, Res.ok_bind]
-  obtain ⟨s', he, hh, hsz, hcap, hn, hkeep⟩ := setSize_ok (s := { s with bytes := b1 }) (n := s.size - k)
+  obtain ⟨s', he, hh, hsz, hcap, hn, hkeep, htg⟩ := setSize_ok (s := { s with bytes := b1 }) (n := s.size - k)
     (by simp [hc1]; omega) (by simpa [hc1] using hinl)
   refine ⟨s', he, by simp [hsz, hs]; omega, by simp [hsz, hcap, hc1]; omega,
-    fun e => by rw [hcap]; simpa [hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn]⟩
+    fun e => by rw [hcap]; simpa [hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn], fun e => by rw [hsz]; exact htg e⟩
   rw [hsz] at hi
   rw [hkeep i hi]
   show b1.byte i = _
@@ -445,7 +451,7 @@ theorem remove_rep {s : Str} {t : List Char} (h : s.Rep t) (index count : Nat) :
 /-- `operator[]` reads a byte within the size, and traps past it. -/
 theorem get_rep {s : Str} {t : List Char} (h : s.Rep t) (index : Nat) :
     (index < t.length → ∃ c, s.get index = .ok c ∧ t[index]? = some c) ∧ (t.length ≤ index → s.get index = .trap) := by
-  obtain ⟨hs, hc, hinl, hb, hnul⟩ := h
+  obtain ⟨hs, hc, hinl, hb, hnul, htag⟩ := h
   refine ⟨fun hi => ?_, fun hi => by unfold get; rw [if_neg (by omega)]⟩
   refine ⟨t[index], ?_, List.getElem?_eq_getElem hi⟩
   unfold get
@@ -464,7 +470,7 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
       s'.Rep (t.take index ++ textOf t x ++ t.drop (index + min count (t.length - index)))) ∧
     (t.length < index → s.replace maximum index count x = .trap) := by
   have hrep := h
-  obtain ⟨hs, hc, hinl, hb, hnul⟩ := h
+  obtain ⟨hs, hc, hinl, hb, hnul, htag⟩ := h
   refine ⟨fun hi => ?_, fun hi => by unfold replace; rw [if_neg (by omega)]⟩
   unfold replace
   rw [if_pos (by omega)]
@@ -472,33 +478,34 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
   generalize hk : min count (s.size - index) = k
   have hk' : min count (t.length - index) = k := by rw [← hs]; exact hk
   rw [hk'] at hmax ⊢
-  rw [if_neg (by rw [hs]; omega), chars_ok hrep hx]
-  simp only [Res.ok_bind]
+  rw [if_neg (by rw [hs]; omega)]
   have hlen : textLength x = (textOf t x).length := by
     cases x with
     | outside cs => rfl
     | own start len => simp [Valid] at hx; simp [textLength, textOf, List.length_take, List.length_drop]; omega
-  generalize hcs : textOf t x = cs at hlen ⊢
+  rw [hlen]
   have hkle : index + k ≤ s.size := by omega
-  have hres : (t.take index ++ cs ++ t.drop (index + k)).length = s.size - k + cs.length := by
+  have hres : (t.take index ++ textOf t x ++ t.drop (index + k)).length = s.size - k + (textOf t x).length := by
     simp [List.length_take, List.length_drop]; omega
-  by_cases fresh : s.size - k + cs.length > s.bytes.cap || overlaps x
+  by_cases fresh : s.size - k + (textOf t x).length > s.bytes.cap || overlaps x
   · rw [if_pos fresh]
-    cases hr : rounded maximum (max (s.size - k + cs.length) s.size) with
+    cases hr : rounded maximum (max (s.size - k + (textOf t x).length) s.size) with
     | ok cap =>
       have hge := rounded_ge hr
       simp only [Res.ok_bind]
       rw [hrep.read]
       simp only [Res.ok_bind]
-      obtain ⟨b1, he1, hc1, hs1⟩ := Bytes.writeN_ok (t.take index ++ cs ++ t.drop (index + k)) (Bytes.fresh cap) 0
+      rw [chars_ok hrep hx]
+      simp only [Res.ok_bind]
+      obtain ⟨b1, he1, hc1, hs1⟩ := Bytes.writeN_ok (t.take index ++ textOf t x ++ t.drop (index + k)) (Bytes.fresh cap) 0
         (by rw [hres]; simp [Bytes.fresh]; omega)
       simp only [he1, Res.ok_bind]
       rw [Bytes.write_ok b1 '\x00' (by rw [hres, hc1]; simp [Bytes.fresh]; omega)]
       simp only [Res.ok_bind, Res.pure_eq]
-      refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_⟩
-      · show s.size - k + cs.length = _
+      refine ⟨_, rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · show s.size - k + (textOf t x).length = _
         rw [hres]
-      · show s.size - k + cs.length ≤ b1.cap
+      · show s.size - k + (textOf t x).length ≤ b1.cap
         rw [hc1]; simp [Bytes.fresh]; omega
       · intro e; cases e
       · intro i hi
@@ -506,9 +513,10 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
         simp only [update]
         rw [if_neg (by rw [hres]; simp at hi; omega), hs1 i, if_pos ⟨Nat.zero_le _, by rw [hres]; simp at hi; omega⟩]
         simp
-      · show update b1.byte _ (some '\x00') (s.size - k + cs.length) = some '\x00'
+      · show update b1.byte _ (some '\x00') (s.size - k + (textOf t x).length) = some '\x00'
         rw [← hres]
         simp [update]
+      · intro e; cases e
     | trap =>
       unfold rounded at hr
       split at hr
@@ -518,8 +526,12 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
       unfold rounded at hr
       split at hr <;> cases hr
   · rw [if_neg fresh]
-    have hfit : s.size - k + cs.length ≤ s.bytes.cap := by simp at fresh; omega
-    -- The later bytes moved to after the text.
+    -- In place, the text is outside the string: its own text overlaps the storage.
+    cases x with
+    | own start len => simp [overlaps] at fresh
+    | outside cs =>
+    simp only [textOf] at hres ⊢
+    have hfit : s.size - k + cs.length ≤ s.bytes.cap := by simp [textOf] at fresh; omega
     have hmove : ∃ b1, moveBytes s.bytes (index + k) (index + cs.length) (s.size - index - k) = .ok b1 ∧ b1.cap = s.bytes.cap ∧
         ∀ j, b1.byte j = if index + cs.length ≤ j ∧ j < s.size - k + cs.length then t[j - cs.length + k]? else s.bytes.byte j := by
       unfold moveBytes
@@ -537,13 +549,14 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
           congr 1; omega
         · rw [if_neg (by simp; omega), if_neg m]
     obtain ⟨b1, he1, hc1, hs1⟩ := hmove
-    simp only [he1, Res.ok_bind]
+    simp only [he1, Res.ok_bind, chars]
     obtain ⟨b2, he2, hc2, hs2⟩ := Bytes.writeN_ok cs b1 index (by rw [hc1]; omega)
-    simp only [he2, Res.ok_bind]
-    obtain ⟨s', he, hh, hsz, hcap, hn, hkeep⟩ := setSize_ok (s := { s with bytes := b2 }) (n := s.size - k + cs.length)
+    simp only [Res.ok_bind, he2]
+    obtain ⟨s', he, hh, hsz, hcap, hn, hkeep, htg⟩ := setSize_ok (s := { s with bytes := b2 }) (n := s.size - k + cs.length)
       (by simp [hc2, hc1]; omega) (by simpa [hc2, hc1] using hinl)
     refine ⟨s', he, by rw [hsz, hres], by simp [hsz, hcap, hc2, hc1]; omega,
-      fun e => by rw [hcap]; simpa [hc2, hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn]⟩
+      fun e => by rw [hcap]; simpa [hc2, hc1] using hinl (by rw [← hh]; exact e), fun i hi => ?_, by rw [hsz, hn],
+      fun e => by rw [hsz]; exact htg e⟩
     rw [hsz] at hi
     rw [hkeep i hi]
     show b2.byte i = _

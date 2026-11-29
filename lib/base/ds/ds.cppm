@@ -366,7 +366,7 @@ export {
             size_(std::exchange(other.size_, 0)),
             capacity_(std::exchange(other.capacity_, 0)) {}
 
-      [[tbc::unsafe("the storage reserved has room for the other's values, which are constructed; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] Vec& operator=(Vec&& other) { // NOLINT(bugprone-exception-escape,cppcoreguidelines-noexcept-move-operations,performance-noexcept-move-constructor): moving between two allocators allocates, as std::vector's move does
+      [[tbc::unsafe("the storage reserved has room for the other's values, which are constructed; items_ holds size_ constructed values in storage for capacity_")]] Vec& operator=(Vec&& other) { // NOLINT(bugprone-exception-escape,cppcoreguidelines-noexcept-move-operations,performance-noexcept-move-constructor): moving between two allocators allocates, as std::vector's move does
         if (this == &other) {
           return *this;
         }
@@ -440,7 +440,7 @@ export {
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[tbc::unsafe("the index is checked against size_ above; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] Value& atMut(std::size_t index) noexcept {
+      [[tbc::unsafe("the index is checked against size_ above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] Value& atMut(std::size_t index) noexcept {
         TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[index];
@@ -455,14 +455,14 @@ export {
         return atMut(0);
       }
 
-      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] const Value& back() const noexcept {
+      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] const Value& back() const noexcept {
         TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] Value& backMut() noexcept {
+      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] Value& backMut() noexcept {
         TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
@@ -490,7 +490,7 @@ export {
         return items_;
       }
 
-      [[tbc::unsafe("items_ + size_ is one past the values; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] const Value* end() const noexcept {
+      [[tbc::unsafe("items_ + size_ is one past the values; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] const Value* end() const noexcept {
 #pragma clang unsafe_buffer_usage begin
         return items_ + size_;
 #pragma clang unsafe_buffer_usage end
@@ -858,7 +858,7 @@ export {
       }
 
       // Copies the text, so the String borrows nothing of it.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] String(tbc::mut_a<Memory> memory, std::string_view text)
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] String(tbc::mut_a<Memory> memory, std::string_view text)
           : memory_(&memory) {
         if (text.size() <= inline_capacity) [[likely]] {
           copyShort(representation_.bytes.viewMut(), text);
@@ -913,7 +913,7 @@ export {
         return copy;
       }
 
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] std::size_t size() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::size_t size() const noexcept {
         return onHeap() ? representation_.heap.size : inline_capacity - tag();
       }
 
@@ -923,7 +923,7 @@ export {
       }
 
       // The bytes it holds without reallocating, besides the NUL.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] std::size_t capacity() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::size_t capacity() const noexcept {
         return onHeap() ? representation_.heap.capacity & ~heap_flag : inline_capacity;
       }
 
@@ -932,11 +932,11 @@ export {
       }
 
       // The bytes, followed by a NUL.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] const char* data() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] const char* data() const noexcept {
         return onHeap() ? representation_.heap.data : representation_.bytes.data();
       }
 
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] std::string_view view() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::string_view view() const noexcept {
         if (onHeap()) {
           return {representation_.heap.data, representation_.heap.size};
         }
@@ -962,7 +962,7 @@ export {
       }
 
       // Returns the storage past its bytes to the allocator, back inline when they fit there.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void shrinkToFit() {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void shrinkToFit() {
         if (!onHeap() || capacity() == roundedCapacity(size())) {
           return;
         }
@@ -1056,7 +1056,7 @@ export {
       }
 
       // `count` bytes: the first ones kept, any new ones `fill`.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void resize(std::size_t count, char fill = '\0') {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void resize(std::size_t count, char fill = '\0') {
         const auto size = this->size();
         if (count <= size) {
           setSize(count);
@@ -1219,7 +1219,7 @@ export {
       // The allocator hands bytes out in blocks of this many.
       static constexpr std::size_t allocation_block = 16;
 
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] std::size_t tag() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::size_t tag() const noexcept {
         return static_cast<unsigned char>(representation_.bytes[inline_capacity]);
       }
 
@@ -1234,7 +1234,7 @@ export {
 
       // The storage's bytes, `capacity()` and the NUL's: the heap's, or the inline ones and the tag,
       // which is their NUL when all are used.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] [[nodiscard]] std::span<char> storageMut() noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::span<char> storageMut() noexcept {
         if (onHeap()) {
           return storageOf(representation_.heap);
         }
@@ -1325,7 +1325,7 @@ export {
       }
 
       // Returns heap storage to the allocator, and leaves the representation for the caller to set.
-      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void release() noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void release() noexcept {
         if (onHeap()) {
           memory_->deallocate(representation_.heap.data, (representation_.heap.capacity & ~heap_flag) + 1, 1);
         }
@@ -1482,7 +1482,7 @@ export {
           return entry_;
         }
 
-        [[tbc::unsafe("the control byte is checked not the sentinel above, and skip stops at a full slot or the sentinel, within the control bytes (formal/TbcDs/Map.lean)")]] Iterator& operator++() noexcept {
+        [[tbc::unsafe("the control byte is checked not the sentinel above, and skip stops at a full slot or the sentinel, within the control bytes")]] Iterator& operator++() noexcept {
           TELAR_CHECK(*control_ != Group::sentinel);
           ++control_;
           ++entry_;
