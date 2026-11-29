@@ -265,14 +265,17 @@ namespace tbc_lint {
 
       // Qt's implicitly shared value classes: each owns its data through a reference count that is
       // atomic, which "Threads and Implicit Sharing" in Qt's documentation makes safe to copy across
-      // threads. QPixmap and the other classes bound to the GUI thread are not among them.
+      // threads. QPixmap and the other classes bound to the GUI thread are not among them, nor
+      // QVariant, which may hold any of them. A value made by fromRawData, or a QImage over a buffer
+      // it was given, views data it does not own: the rule cannot see that, so code that makes one
+      // keeps it on its thread.
       static bool qtImplicitlyShared(const clang::CXXRecordDecl& record) {
         if (record.getIdentifier() == nullptr || !record.getDeclContext()->getRedeclContext()->isTranslationUnit()) {
           return false;
         }
 
         return llvm::StringSwitch<bool>(record.getName())
-            .Cases({"QString", "QByteArray", "QList", "QMap", "QHash", "QSet", "QVariant", "QImage", "QUrl"}, true)
+            .Cases({"QString", "QByteArray", "QList", "QMap", "QHash", "QSet", "QImage", "QUrl"}, true)
             .Cases({"QJsonValue", "QJsonObject", "QJsonArray", "QJsonDocument", "QDateTime", "QRegularExpression"}, true)
             .Default(false);
       }
@@ -347,6 +350,13 @@ namespace tbc_lint {
           // primitive, whose atomic of a pointer is the pointer it holds. It owns unless it views.
           if (wanted == trait::owns) {
             return !nativeView(type) && !rangeView(type) && argumentsHold(*record, wanted);
+          }
+
+          // A stop_token and a stop_source share their state through an atomic count, and the standard
+          // makes their const functions free of data races: Send and Sync, as Arc's handle. Their
+          // assignment is not, so they are not synchronization primitives a const path may mutate.
+          if (record->getIdentifier() != nullptr && (record->getName() == "stop_token" || record->getName() == "stop_source")) {
+            return true;
           }
 
           if (isSynchronizationType(type)) {
@@ -527,11 +537,13 @@ namespace tbc_lint {
         }
 
         if (spawnsOnAnotherThread(*callee)) {
-          for (const auto* argument : call->arguments()) {
-            if (!placesTask(argument->getType())) {
-              checkSpawned(*argument);
+          for (unsigned index = 0; index < call->getNumArgs(); ++index) {
+            if (index != 0 || !placesTask(call->getArg(index)->getType())) {
+              checkSpawned(*call->getArg(index));
             }
           }
+
+          checkSpawnedResult(*call);
         } else {
           checkThreadArguments(*call, *callee, call->getNumArgs(), [&](unsigned index) {
             return call->getArg(index);
@@ -572,6 +584,10 @@ namespace tbc_lint {
           }
 
           return true;
+        }
+
+        if (constructor != nullptr && annotated(*constructor, "tbc::unchecked")) {
+          report(construct->getBeginLoc(), "a call to the unchecked constructor of " + constructor->getParent()->getNameAsString());
         }
 
         if (constructor != nullptr) {
@@ -907,16 +923,31 @@ namespace tbc_lint {
         return qualified == "QtConcurrent::run" || qualified == "QThreadPool::start" || qualified == "QThreadPool::tryStart" || qualified == "QThread::create";
       }
 
-      // An argument of a spawning call that says where or how the task runs, not what it runs: the
-      // pool QtConcurrent::run is given, and std::async's launch policy.
+      // The first argument of a spawning call that says where the task runs, not what it runs: the
+      // pool QtConcurrent::run is given. std::async's launch policy is an enumeration, which is Send
+      // and owns.
       static bool placesTask(clang::QualType type) {
         type = type.getNonReferenceType().getCanonicalType();
-        if (const auto* pointee = type->getPointeeCXXRecordDecl(); pointee != nullptr && pointee->getIdentifier() != nullptr && pointee->getName() == "QThreadPool") {
-          return true;
+        const auto* pointee = type->getPointeeCXXRecordDecl();
+        return pointee != nullptr && pointee->getIdentifier() != nullptr && pointee->getName() == "QThreadPool";
+      }
+
+      // What a task returns comes back to the thread that waits for it, as `spawn` requires `T: Send`:
+      // the first type argument of the std::future or QFuture the call returns.
+      void checkSpawnedResult(const clang::CallExpr& call) {
+        const auto* record = call.getType()->getAsCXXRecordDecl();
+        const auto* specialization = llvm::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(record);
+        if (specialization == nullptr || specialization->getTemplateArgs().size() == 0 || specialization->getTemplateArgs()[0].getKind() != clang::TemplateArgument::Type) {
+          return;
         }
 
-        const auto* enumeration = type->getAsTagDecl();
-        return enumeration != nullptr && enumeration->isInStdNamespace() && enumeration->getIdentifier() != nullptr && enumeration->getName() == "launch";
+        const auto result = specialization->getTemplateArgs()[0].getAsType();
+        if (!result->isVoidType() && !traits_.send(result) && first(call.getBeginLoc(), 3)) {
+          auto& diagnostics = context_.getDiagnostics();
+          const auto id = diagnostics.getCustomDiagID(severity_, "this task's result comes back from another thread, but %0 is not Send [tbc-not-send]");
+
+          diagnostics.Report(call.getBeginLoc(), id) << result;
+        }
       }
 
       // What crosses to another thread is Send and borrows nothing. A sent value borrows nothing

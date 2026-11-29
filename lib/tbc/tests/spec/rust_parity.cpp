@@ -6,6 +6,7 @@
 #include <cstring>
 #include <future>
 #include <new>
+#include <stop_token>
 #include <string_view>
 #include <thread>
 
@@ -55,6 +56,48 @@ public:
   void start(Task task) {
     spec::read(&task);
   }
+
+  template <typename Task>
+  bool tryStart(Task task) {
+    spec::read(&task);
+    return true;
+  }
+};
+
+// Qt's value classes: QString owns its data through an atomic count, QVariant may hold anything.
+class QString {
+public:
+  QString();
+  ~QString();
+  QString(const QString& other);
+
+private:
+  void* data_;
+};
+
+class QVariant {
+public:
+  QVariant();
+  ~QVariant();
+  QVariant(const QVariant& other);
+
+private:
+  void* data_;
+};
+
+class QThread {
+public:
+  template <typename Task>
+  static QThread* create(Task task) {
+    spec::read(&task);
+    return nullptr;
+  }
+};
+
+// A Memory that any number of threads may call at once, as telar's ConcurrentMemory.
+class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] SharedArena {
+public:
+  void* allocate(std::size_t size);
 };
 
 namespace parity {
@@ -565,6 +608,122 @@ void paritySpawnUncheckedNotSend(parity::Counted counted) {
       spec::read(counted.count);
     });
   }
+}
+
+// END CASE
+
+// CASE: parity.g5.qt_owner_send
+// PAIR: parity.g5.qt_values
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: Qt's implicitly shared value classes own their data and may move to another thread.
+// SCENARIO: A QString captured by value runs on QThread::create; accept.
+void parityQtOwnerSend(const QString& text) {
+  QThread::create([text] {
+    spec::read(&text);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.qt_variant_not_send
+// PAIR: parity.g5.qt_values
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: A QVariant may hold a type bound to its thread, so it is not among the owners that may cross.
+// SCENARIO: A QVariant captured by value goes to QThreadPool::tryStart.
+void parityQtVariantNotSend(QThreadPool& pool, const QVariant& value) {
+  pool.tryStart([value] { // expected-error [tbc-escaping-capture]
+    spec::read(&value);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.shared_send_by_reference
+// PAIR: parity.g5.shared_reference
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A reference to a Sync type is Send, as Rust's &T; the unsafe region says why it outlives the task.
+// SCENARIO: A task takes a declared Send and Sync arena by reference, joined before it goes; accept.
+void paritySharedSendByReference(SharedArena& arena) {
+  [[tbc::unsafe("the thread is joined before arena goes")]] {
+    std::thread worker([&shared = arena] {
+      spec::read(shared.allocate(1));
+    });
+    worker.join();
+  }
+}
+
+// END CASE
+
+// CASE: parity.g5.shared_pointer_not_send
+// PAIR: parity.g5.shared_reference
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A raw pointer is not Send, as Rust's *mut T, whatever it points to.
+// SCENARIO: The same task takes the arena through a pointer.
+void paritySharedPointerNotSend(SharedArena& arena) {
+  [[tbc::unsafe("the thread is joined before arena goes")]] {
+    std::thread worker([pointer = &arena] { // expected-error [tbc-not-send]
+      spec::read(pointer->allocate(1));
+    });
+    worker.join();
+  }
+}
+
+// END CASE
+
+// CASE: parity.g5.stop_token_send
+// PAIR: parity.g5.stop_token
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A stop_token shares its state through an atomic count and is Send.
+// SCENARIO: A task owns a copy of a stop_token; accept.
+void parityStopTokenSend(std::stop_source& source) {
+  parity::spawn([token = source.get_token()] {
+    spec::read(&token);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.stop_source_mutable
+// PAIR: parity.g5.stop_token
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A stop_source's assignment is not free of data races, so a const path may not reassign a mutable one, as it may not a mutex.
+// SCENARIO: A mutable stop_source field, which a const method could reassign.
+struct ParityStopCache {
+  mutable std::stop_source source; // expected-error [tbc-mutable-member]
+};
+
+// END CASE
+
+// CASE: parity.g5.async_result_not_send
+// PAIR: parity.g5.async_result
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: What a task returns comes back from another thread, so it is Send, as spawn requires T: Send.
+// SCENARIO: std::async returns a Counted, which is not Send.
+void parityAsyncResultNotSend() {
+  auto pending = std::async(std::launch::async, [] { return parity::Counted{}; }); // expected-error [tbc-not-send]
+
+  spec::read(&pending);
+}
+
+// END CASE
+
+// CASE: parity.g5.async_result_send
+// PAIR: parity.g5.async_result
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: A task may return a Send value.
+// SCENARIO: std::async returns an int; accept.
+void parityAsyncResultSend() {
+  auto pending = std::async(std::launch::async, [] { return 1; });
+
+  spec::read(&pending);
 }
 
 // END CASE

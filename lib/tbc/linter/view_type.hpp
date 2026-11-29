@@ -686,9 +686,7 @@ namespace tbc_lint {
 
     const auto name = record->getName();
 
-    // A stop_token and a stop_source are made to cross threads: the standard says their member
-    // functions introduce no data race, as a mutex's.
-    return name == "mutex" || name == "recursive_mutex" || name == "shared_mutex" || name == "timed_mutex" || name == "condition_variable" || name == "condition_variable_any" || name == "atomic" || name == "atomic_flag" || name == "once_flag" || name == "stop_token" || name == "stop_source";
+    return name == "mutex" || name == "recursive_mutex" || name == "shared_mutex" || name == "timed_mutex" || name == "condition_variable" || name == "condition_variable_any" || name == "atomic" || name == "atomic_flag" || name == "once_flag";
   }
 
   // Whether a record cannot be reassigned (copy-assigned or move-assigned), so a field of this type

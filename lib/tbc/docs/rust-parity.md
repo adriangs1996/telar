@@ -133,10 +133,16 @@ diagnostics they already have. A `thread_local` variable is not `'static`.
   spawn their arguments, but for the pool and the launch policy they are given.
   Inside an unsafe region a spawned argument may borrow, as Rust's unsafe
   `Builder::spawn_unchecked` lifts `'static`: the region's reason says why what it
-  borrows outlives the task, as an owner that waits for it in its destructor. It
-  must still be `Send`. Qt's implicitly shared value classes (`QString`,
-  `QByteArray`, `QList`, `QImage`, ...) own their data through an atomic count and
-  are `Send`, not `Sync`.
+  borrows outlives the task, as an owner that waits for it in its destructor. Any
+  unsafe region lifts it for the spawns inside it, where Rust names
+  `spawn_unchecked` at the call. The task must still be `Send`, and so must what it
+  returns through a `std::future` or `QFuture`. Qt's implicitly shared value
+  classes (`QString`, `QByteArray`, `QList`, `QImage`, ...) own their data through
+  an atomic count and are `Send`, not `Sync`; `QVariant`, which may hold a type
+  bound to its thread, is not among them, and a value made by `fromRawData` views
+  data the rule takes it to own. The Qt calls are matched by their names without a
+  Qt namespace; a build with `QT_NAMESPACE` is not recognized.
+  `std::stop_token` and `std::stop_source` are `Send` and `Sync`.
 
 ### `Send` and `Sync`
 
