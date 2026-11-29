@@ -1,4 +1,5 @@
 import TbcCore.Soundness
+import TbcCore.NoAlias
 
 /-!
 # What the theorems rest on
@@ -57,3 +58,7 @@ example : (falls.run 5 (falls.start [0])).status = .ub := by decide
 example : dangling.check = false ∧ invalidated.check = false ∧ quotient.check = false ∧ falls.check = false := by decide
 
 end TbcCore.Audit
+
+/-- info: 'TbcCore.Func.noalias' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.noalias
