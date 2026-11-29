@@ -2,35 +2,50 @@ import TbcCore.Soundness
 import TbcDs.Triangular
 
 /-!
-# `ds::Map`'s lookups are in bounds
+# `ds::Map`'s lookups, insertions and removals
 
 `ds::Map` (lib/base/ds/ds.cppm) is a Swiss table of `mask` slots, `mask` one less than a power of two,
 or 0 for the shared empty group. It keeps `mask + 8` control bytes: one per slot, empty, removed or
 full with seven bits of its key's hash; the sentinel at `mask`; and 7 copies of the first slots'
 after it, so that a group of 8 loaded at any slot is in the block. It keeps `mask` entries.
-`locate` loads the group at the hash's slot, compares the key of the slots `match` reports, stops at
-a group with an empty slot, and moves on by a growing stride, masked to `mask + 1`.
+`locate` loads the group at the hash's slot, compares the key of the slots `match` reports for the
+key's byte, stops at a group with an empty slot, and moves on by a growing stride, masked to
+`mask + 1`.
 
 The model keeps the control bytes and the entries, an entry constructed or not. Loading a control
 byte past `mask + 8`, or reading the key of a slot below `mask` whose entry is not constructed, or of
-one at or past `mask`, is undefined. `Inv` says that the sentinel is at `mask`, that the empty map's
-group has no full slot and any other map's copies repeat its first slots, and that a full slot has
-its entry constructed.
+one at or past `mask`, is undefined. `Inv` says that the slots and sentinel are a power of two, that
+the sentinel is at `mask`, that the empty map's group has empty slots after its sentinel and any
+other map's copies repeat its first slots, and that a full slot has its entry constructed.
 
-`match` reports full slots whose bits look like the hash's, and may report a few whose bits do not:
-the model compares the key of every full slot of the group, which covers what `match` reports, so
-`locate_safe` holds of it whatever slots it picks among them. That `match` reports only full slots,
-and that `matchEmpty` finds the empty ones, is trusted.
+What is proven:
+- `locate_safe`: from a map where `Inv` holds, a lookup reaches no undefined behavior however many
+  groups it loads, and a slot it returns is below `mask` and holds the key. `match` reports every
+  full byte equal to the key's and may report other full ones, which the model leaves to an
+  arbitrary `extra`.
+- `locate_ends`: in a map of `2^k` groups with an empty slot, the triangular strides reach a group
+  holding it within `2^k` loads (`tri_surj`, `probe_reaches_empty`), and the empty map's first group
+  has empty slots. `locate` takes a fuel the C++ loop does not have; running out of it traps.
+- `locate_finds`: under `ProbeInv`, which says that every full slot keeps its key's byte and lies in
+  a group of its key's probe that only groups with no empty slot precede, a lookup finds every key
+  the map holds.
+- `add_inv` and `erase_inv`: insertion into the first free slot of the key's probe, under the key's
+  byte, and removal, which empties a slot only where every group holding it holds another empty
+  slot, keep `Inv` and `ProbeInv`; `firstFree_some`: insertion finds a slot while one is empty;
+  `fresh_inv`: both hold of fresh storage.
 
-`locate_safe` proves that, from a map where `Inv` holds and an offset masked as the hash is, `locate`
-reaches no undefined behavior however many groups it loads, and that a slot it returns is below
-`mask` and holds the key. `locate_ends` proves that it ends: in a map of `2^k` groups with an empty
-slot, as `growthOf` keeps one in eight, the triangular strides reach a group holding it within
-`2^k` loads (`tri_surj`), and the empty map's first group has empty slots. `locate` takes a fuel the
-C++ loop does not have, and running out of it is a trap, so `locate_ends` says the loop never needs
-more. That it finds a key the map holds is not proven: it rests on insertion placing a key before
-the first empty slot of its probe sequence, and insertion is not modeled. The layout is after the
-review's sketch of it.
+Trusted:
+- that `match` reports every full slot whose byte is the key's, and only full slots; that
+  `matchEmpty` and `matchEmptyOrRemoved` find what they name;
+- that the C++'s removal test, `lastFromEnd(before) + first(after) < width`, gives `EraseEmpties`;
+- that the hash is a function of the key, consistent with `==` between `Key` and `Lookup`;
+- that growth, which rebuilds by inserting every key into fresh storage, does so as `add` does;
+- that `growth_left_` keeps an empty slot: `add` here has no such count, so after insertions
+  `locate_ends` needs that hypothesis.
+
+Not modeled: undefined behavior of the writes, as `set`, `add` and `erase` are total functions (an
+erase of a slot that is not full, or a construction over a live entry, is not seen); that keys are
+unique; the iterator.
 -/
 
 namespace TbcDs
@@ -76,13 +91,23 @@ def keyAt (m : MapM κ ν) (i : Nat) : Res κ :=
     | none => .ub
   else .ub
 
-/-- The full slots of the group at `offset`, each masked to the slots: every slot `match` may report. -/
-def candidates (m : MapM κ ν) (offset : Nat) : Nat → Res (List Nat)
+/-- Whether `match` reports a group's byte `c`, at rank `r` of the group at `offset`, for a key whose
+byte is `bits`: a full byte equal to it, and any other full byte `extra` picks, as the word
+comparison may report a few whose bits differ. -/
+def reports (bits : Nat) (extra : Nat → Nat → Bool) (offset r : Nat) (c : Ctrl) : Bool :=
+  c.isFull && (c == .full bits || extra offset r)
+
+theorem reports_full {bits : Nat} {extra : Nat → Nat → Bool} {offset r : Nat} {c : Ctrl}
+    (h : reports bits extra offset r c = true) : c.isFull = true := by
+  simp only [reports, Bool.and_eq_true] at h; exact h.1
+
+/-- The slots `match` reports in the group at `offset`, each masked to the slots. -/
+def candidates (m : MapM κ ν) (bits : Nat) (extra : Nat → Nat → Bool) (offset : Nat) : Nat → Res (List Nat)
   | 0 => .ok []
   | n + 1 => do
     let c ← m.controlAt (offset + (8 - (n + 1)))
-    let rest ← m.candidates offset n
-    pure (if c.isFull then ((offset + (8 - (n + 1))) % (m.mask + 1)) :: rest else rest)
+    let rest ← m.candidates bits extra offset n
+    pure (if reports bits extra offset (8 - (n + 1)) c then ((offset + (8 - (n + 1))) % (m.mask + 1)) :: rest else rest)
 
 /-- Whether the group at `offset` has an empty slot, as `matchEmpty` says. -/
 def hasEmpty (m : MapM κ ν) (offset : Nat) : Nat → Res Bool
@@ -101,17 +126,19 @@ def firstWith (m : MapM κ ν) (key : κ) : List Nat → Res (Option Nat)
 
 /-- `locate`, through `fuel` groups: the slot of the key, or `none` at a group with an empty slot.
 Running out of fuel, which the C++ loop does not do, traps. -/
-def locate (m : MapM κ ν) (key : κ) : Nat → Nat → Nat → Res (Option Nat)
+def locate (m : MapM κ ν) (bits : Nat) (extra : Nat → Nat → Bool) (key : κ) : Nat → Nat → Nat → Res (Option Nat)
   | 0, _, _ => .trap
   | fuel + 1, offset, stride => do
-    let slots ← m.candidates offset 8
+    let slots ← m.candidates bits extra offset 8
     let found ← m.firstWith key slots
     match found with
     | some i => pure (some i)
     | none =>
       let empty ← m.hasEmpty offset 8
       if empty then pure none
-      else m.locate key fuel ((offset + stride + 8) % (m.mask + 1)) (stride + 8)
+      else m.locate bits extra key fuel ((offset + stride + 8) % (m.mask + 1)) (stride + 8)
+
+variable {bits : Nat} {extra : Nat → Nat → Bool}
 
 theorem controlAt_ok {m : MapM κ ν} {i : Nat} (h : i < m.mask + 8) : m.controlAt i = .ok (m.control i) := by
   simp [controlAt, h]
@@ -142,18 +169,18 @@ theorem reported_in_bounds {m : MapM κ ν} (inv : m.Inv) {offset r : Nat} (ho :
         exact ⟨by omega, hfull _ (by omega) hf⟩
 
 theorem candidates_ok {m : MapM κ ν} (inv : m.Inv) {offset : Nat} (ho : offset ≤ m.mask) (n : Nat) (hn : n ≤ 8) :
-    ∃ l, m.candidates offset n = .ok l ∧ ∀ i ∈ l, i < m.mask ∧ (m.entries i).isSome := by
+    ∃ l, m.candidates bits extra offset n = .ok l ∧ ∀ i ∈ l, i < m.mask ∧ (m.entries i).isSome := by
   induction n with
   | zero => exact ⟨[], rfl, fun _ h => by cases h⟩
   | succ n ih =>
     obtain ⟨rest, he, hrest⟩ := ih (by omega)
     obtain ⟨hin, hfull⟩ := reported_in_bounds inv ho (r := 8 - (n + 1)) (by omega)
     simp only [candidates, controlAt_ok hin, Res.ok_bind, he]
-    by_cases c : (m.control (offset + (8 - (n + 1)))).isFull = true
+    by_cases c : reports bits extra offset (8 - (n + 1)) (m.control (offset + (8 - (n + 1)))) = true
     · refine ⟨_, rfl, fun i hi => ?_⟩
       rw [if_pos c] at hi
       rcases List.mem_cons.mp hi with e | e
-      · subst e; exact hfull c
+      · subst e; exact hfull (reports_full c)
       · exact hrest i e
     · refine ⟨_, rfl, fun i hi => ?_⟩
       rw [if_neg c] at hi
@@ -188,13 +215,13 @@ theorem firstWith_ok {m : MapM κ ν} {key : κ} (l : List Nat) (hl : ∀ i ∈ 
 `mask` and holds the key. -/
 theorem locate_safe {m : MapM κ ν} (inv : m.Inv) (key : κ) (fuel : Nat) :
     ∀ offset stride, offset ≤ m.mask →
-      m.locate key fuel offset stride ≠ .ub ∧
-        ∀ i, m.locate key fuel offset stride = .ok (some i) → i < m.mask ∧ ∃ v, m.entries i = some (key, v) := by
+      m.locate bits extra key fuel offset stride ≠ .ub ∧
+        ∀ i, m.locate bits extra key fuel offset stride = .ok (some i) → i < m.mask ∧ ∃ v, m.entries i = some (key, v) := by
   induction fuel with
   | zero => intro offset stride _; exact ⟨by simp [locate], fun _ h => by simp [locate] at h⟩
   | succ fuel ih =>
     intro offset stride ho
-    obtain ⟨l, hl, hlspec⟩ := candidates_ok inv ho 8 (Nat.le_refl _)
+    obtain ⟨l, hl, hlspec⟩ := candidates_ok (bits := bits) (extra := extra) inv ho 8 (Nat.le_refl _)
     obtain ⟨found, hf, hfspec⟩ := firstWith_ok (m := m) (key := key) l hlspec
     simp only [locate, hl, hf, Res.ok_bind]
     cases found with
@@ -226,14 +253,14 @@ loads, and ends there when that group has an empty slot. -/
 theorem locate_reaches {m : MapM κ ν} (inv : m.Inv) (key : κ) (p0 j : Nat)
     (hj : m.hasEmpty ((p0 + 8 * tri j) % (m.mask + 1)) 8 = .ok true) :
     ∀ d i fuel, i + d = j → d < fuel →
-      m.locate key fuel ((p0 + 8 * tri i) % (m.mask + 1)) (8 * i) ≠ .trap := by
+      m.locate bits extra key fuel ((p0 + 8 * tri i) % (m.mask + 1)) (8 * i) ≠ .trap := by
   intro d
   induction d with
   | zero =>
     intro i fuel hi hf
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     have ho : (p0 + 8 * tri i) % (m.mask + 1) ≤ m.mask := Nat.le_of_lt_succ (Nat.mod_lt _ (Nat.succ_pos _))
-    obtain ⟨l, hl, hlspec⟩ := candidates_ok inv ho 8 (Nat.le_refl _)
+    obtain ⟨l, hl, hlspec⟩ := candidates_ok (bits := bits) (extra := extra) inv ho 8 (Nat.le_refl _)
     obtain ⟨found, hfd, -⟩ := firstWith_ok (m := m) (key := key) l hlspec
     simp only [locate, hl, hfd, Res.ok_bind]
     cases found with
@@ -245,7 +272,7 @@ theorem locate_reaches {m : MapM κ ν} (inv : m.Inv) (key : κ) (p0 j : Nat)
     intro i fuel hi hf
     obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     have ho : (p0 + 8 * tri i) % (m.mask + 1) ≤ m.mask := Nat.le_of_lt_succ (Nat.mod_lt _ (Nat.succ_pos _))
-    obtain ⟨l, hl, hlspec⟩ := candidates_ok inv ho 8 (Nat.le_refl _)
+    obtain ⟨l, hl, hlspec⟩ := candidates_ok (bits := bits) (extra := extra) inv ho 8 (Nat.le_refl _)
     obtain ⟨found, hfd, -⟩ := firstWith_ok (m := m) (key := key) l hlspec
     simp only [locate, hl, hfd, Res.ok_bind]
     cases found with
@@ -303,17 +330,17 @@ theorem probe_reaches_empty {m : MapM κ ν} (inv : m.Inv) {k : Nat} (hk : m.mas
 masked offset ends within `2^k` loads: at the key or at a group with an empty slot. -/
 theorem locate_ends {m : MapM κ ν} (inv : m.Inv) {k : Nat} (hk : m.mask + 1 = 2 ^ (k + 3)) {e : Nat}
     (he : e < m.mask) (hemp : m.control e = .empty) (key : κ) {p0 : Nat} (hp : p0 ≤ m.mask) :
-    m.locate key (2 ^ k) p0 0 ≠ .trap := by
+    m.locate bits extra key (2 ^ k) p0 0 ≠ .trap := by
   obtain ⟨j, hj, r, hr, hempty⟩ := probe_reaches_empty inv hk he hemp hp
   have ho : (p0 + 8 * tri j) % (m.mask + 1) ≤ m.mask := Nat.le_of_lt_succ (Nat.mod_lt _ (Nat.succ_pos _))
   have hgroup := hasEmpty_true ho 8 (Nat.le_refl _) r hr hempty
-  have := locate_reaches inv key p0 j hgroup j 0 (2 ^ k) (by omega) hj
+  have := locate_reaches (bits := bits) (extra := extra) inv key p0 j hgroup j 0 (2 ^ k) (by omega) hj
   have hp0 : p0 < m.mask + 1 := by omega
   rwa [show (p0 + 8 * tri 0) % (m.mask + 1) = p0 by simp only [tri, Nat.mul_zero, Nat.add_zero]; exact Nat.mod_eq_of_lt hp0] at this
 
 /-- The empty map ends at its first group, whose slots after the sentinel are empty. -/
 theorem locate_ends_empty {m : MapM κ ν} (inv : m.Inv) (h0 : m.mask = 0) (key : κ) :
-    m.locate key 1 0 0 ≠ .trap := by
+    m.locate bits extra key 1 0 0 ≠ .trap := by
   have hinv := inv
   obtain ⟨-, -, hshape, -⟩ := inv
   have hnone : ∀ i < 8, 0 < i → m.control i = .empty := by
@@ -322,7 +349,7 @@ theorem locate_ends_empty {m : MapM κ ν} (inv : m.Inv) (h0 : m.mask = 0) (key 
     · omega
   have hgroup : m.hasEmpty 0 8 = .ok true :=
     hasEmpty_true (by omega) 8 (Nat.le_refl _) 1 (by omega) (by rw [Nat.zero_add]; exact hnone 1 (by omega) (by omega))
-  have := locate_reaches hinv key 0 0 (by rw [h0]; simpa [tri] using hgroup) 0 0 1 (by omega) (by omega)
+  have := locate_reaches (bits := bits) (extra := extra) hinv key 0 0 (by rw [h0]; simpa [tri] using hgroup) 0 0 1 (by omega) (by omega)
   simpa [tri, h0] using this
 
 /-! ## A lookup finds what the map holds
@@ -342,11 +369,11 @@ def inGroup (m : MapM κ ν) (o i : Nat) : Prop := ∃ r < 8, (o + r) % (m.mask 
 /-- Whether the group at offset `o` has an empty slot. -/
 def groupHasEmpty (m : MapM κ ν) (o : Nat) : Prop := ∃ r < 8, m.control ((o + r) % (m.mask + 1)) = .empty
 
-/-- Every full slot lies in a group of its key's probe that only groups without an empty slot
-precede. -/
-def ProbeInv (m : MapM κ ν) (start : κ → Nat) : Prop :=
+/-- Every full slot keeps its key's byte, `tag key`, and lies in a group of its key's probe that only
+groups without an empty slot precede. -/
+def ProbeInv (m : MapM κ ν) (start tag : κ → Nat) : Prop :=
   ∀ i < m.mask, ∀ k v, (m.control i).isFull = true → m.entries i = some (k, v) →
-    ∃ j, m.inGroup (m.probeAt (start k) j) i ∧ ∀ j' < j, ¬ m.groupHasEmpty (m.probeAt (start k) j')
+    m.control i = .full (tag k) ∧ ∃ j, m.inGroup (m.probeAt (start k) j) i ∧ ∀ j' < j, ¬ m.groupHasEmpty (m.probeAt (start k) j')
 
 /-- A group's bytes are the ring's: past the sentinel, the copies of the first slots. -/
 theorem control_ring {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {o r : Nat} (ho : o ≤ m.mask) (hr : r < 8) :
@@ -396,21 +423,24 @@ theorem hasEmpty_exists {m : MapM κ ν} {offset : Nat} (ho : offset ≤ m.mask)
       exact ⟨r, by omega, he⟩
 
 theorem candidates_mem {m : MapM κ ν} {offset : Nat} (ho : offset ≤ m.mask) :
-    ∀ n ≤ 8, ∀ l, m.candidates offset n = .ok l →
-      ∀ r < 8, 8 - n ≤ r → (m.control (offset + r)).isFull = true → (offset + r) % (m.mask + 1) ∈ l := by
+    ∀ n ≤ 8, ∀ l, m.candidates bits extra offset n = .ok l →
+      ∀ r < 8, 8 - n ≤ r → m.control (offset + r) = .full bits → (offset + r) % (m.mask + 1) ∈ l := by
   intro n
   induction n with
   | zero => intro _ l _ r hr hn; omega
   | succ n ih =>
     intro hn l h r hr hlow hf
     simp only [candidates, controlAt_ok (show offset + (8 - (n + 1)) < m.mask + 8 by omega), Res.ok_bind] at h
-    cases hrest : m.candidates offset n with
+    cases hrest : m.candidates bits extra offset n with
     | ok rest =>
       rw [hrest] at h
       simp only [Res.ok_bind, Res.pure_eq] at h
       cases h
       by_cases e : r = 8 - (n + 1)
-      · subst e; rw [if_pos hf]; exact List.mem_cons_self ..
+      · subst e
+        have hr : reports bits extra offset (8 - (n + 1)) (m.control (offset + (8 - (n + 1)))) = true := by
+          rw [hf]; simp [reports, Ctrl.isFull]
+        rw [if_pos hr]; exact List.mem_cons_self ..
       · have := ih (by omega) rest hrest r hr (by omega) hf
         split
         · exact List.mem_cons_of_mem _ this
@@ -418,7 +448,7 @@ theorem candidates_mem {m : MapM κ ν} {offset : Nat} (ho : offset ≤ m.mask) 
     | trap => rw [hrest] at h; simp at h
     | ub => rw [hrest] at h; simp at h
 
-theorem firstWith_found {m : MapM κ ν} {key : κ} {v : ν} {i : Nat} (hi : i < m.mask) (hk : m.entries i = some (key, v))
+theorem firstWith_found {m : MapM κ ν} {key : κ} {v : ν} {i : Nat} (hk : m.entries i = some (key, v))
     (l : List Nat) (hl : ∀ j ∈ l, j < m.mask ∧ (m.entries j).isSome) (hmem : i ∈ l) :
     ∃ j, m.firstWith key l = .ok (some j) := by
   induction l with
@@ -435,14 +465,15 @@ theorem firstWith_found {m : MapM κ ν} {key : κ} {v : ν} {i : Nat} (hi : i <
       · exact ih (fun j hj => hl j (List.mem_cons_of_mem _ hj)) h
 
 /-- **A lookup finds a key the map holds.** Under `ProbeInv`, a lookup for a key a full slot holds,
-from its probe's start, returns a slot, which `locate_safe` says holds the key. -/
-theorem locate_finds {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start : κ → Nat} (probe : m.ProbeInv start)
+from its probe's start and with its byte, returns a slot, which `locate_safe` says holds the key,
+whatever other full slots `match` reports. -/
+theorem locate_finds {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag : κ → Nat} (probe : m.ProbeInv start tag)
     {i : Nat} {key : κ} {v : ν} (hi : i < m.mask) (hf : (m.control i).isFull = true) (hk : m.entries i = some (key, v))
     (hs : start key ≤ m.mask) :
-    ∃ fuel j, m.locate key fuel (start key) 0 = .ok (some j) := by
-  obtain ⟨jj, hin, hbefore⟩ := probe i hi key v hf hk
+    ∃ fuel j, m.locate (tag key) extra key fuel (start key) 0 = .ok (some j) := by
+  obtain ⟨htag, jj, hin, hbefore⟩ := probe i hi key v hf hk
   -- From the `n`-th group, with `jj - n` groups before the one that holds slot `i`.
-  have step : ∀ d n, n + d = jj → ∃ j, m.locate key (d + 1) (m.probeAt (start key) n) (8 * n) = .ok (some j) := by
+  have step : ∀ d n, n + d = jj → ∃ j, m.locate (tag key) extra key (d + 1) (m.probeAt (start key) n) (8 * n) = .ok (some j) := by
     intro d
     induction d with
     | zero =>
@@ -450,20 +481,20 @@ theorem locate_finds {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start :
       rw [Nat.add_zero] at hn
       subst hn
       have ho : m.probeAt (start key) n ≤ m.mask := Nat.le_of_lt_succ (Nat.mod_lt _ (Nat.succ_pos _))
-      obtain ⟨l, hl, hlspec⟩ := candidates_ok inv ho 8 (Nat.le_refl _)
+      obtain ⟨l, hl, hlspec⟩ := candidates_ok (bits := tag key) (extra := extra) inv ho 8 (Nat.le_refl _)
       obtain ⟨r, hr, hri⟩ := hin
       have hmem : i ∈ l := by
-        have hfr : (m.control (m.probeAt (start key) n + r)).isFull = true := by
-          rw [control_ring inv h7 ho hr, hri]; exact hf
+        have hfr : m.control (m.probeAt (start key) n + r) = .full (tag key) := by
+          rw [control_ring inv h7 ho hr, hri]; exact htag
         have := candidates_mem ho 8 (Nat.le_refl _) l hl r hr (by omega) hfr
         rwa [hri] at this
-      obtain ⟨j, hj⟩ := firstWith_found hi hk l hlspec hmem
+      obtain ⟨j, hj⟩ := firstWith_found hk l hlspec hmem
       simp only [locate, hl, hj, Res.ok_bind]
       exact ⟨j, rfl⟩
     | succ d ih =>
       intro n hn
       have ho : m.probeAt (start key) n ≤ m.mask := Nat.le_of_lt_succ (Nat.mod_lt _ (Nat.succ_pos _))
-      obtain ⟨l, hl, hlspec⟩ := candidates_ok inv ho 8 (Nat.le_refl _)
+      obtain ⟨l, hl, hlspec⟩ := candidates_ok (bits := tag key) (extra := extra) inv ho 8 (Nat.le_refl _)
       obtain ⟨found, hfd, -⟩ := firstWith_ok (m := m) (key := key) l hlspec
       simp only [locate, hl, hfd, Res.ok_bind]
       cases found with
@@ -496,13 +527,10 @@ theorem locate_finds {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start :
 
 `set` writes a slot's control byte, with its copy after the sentinel when it is one of the first 7,
 as `setControl` does, and its entry. `add` puts a key in the first free slot of its probe, empty or
-removed, as `firstFree` finds it. `erase` empties a slot when every group that holds it holds an
-empty slot besides, which the C++ tests as an empty within the group before the slot and one within
-the group from it, close enough that no group fits between them (`EraseEmpties`), and when the map
-is one group; it marks the slot removed otherwise. Each keeps `Inv` and `ProbeInv`, so a lookup
-after any sequence of them finds every key (`locate_finds`). Growth rebuilds the map by inserting
-its keys into fresh storage, whose slots are all empty, so `ProbeInv` holds of it as it holds of an
-empty map; that it does so is by inspection. -/
+removed, as `firstFree` finds it, under the key's byte. `erase` empties a slot when every group that
+holds it holds an empty slot besides, which the C++ tests as an empty within the group before the
+slot and one within the group from it, close enough that no group fits between them
+(`EraseEmpties`), and when the map is one group; it marks the slot removed otherwise. -/
 
 def _root_.TbcDs.Ctrl.isFree : Ctrl → Bool
   | .empty => true
@@ -527,9 +555,9 @@ def firstFree (m : MapM κ ν) : Nat → Nat → Nat → Option Nat
     | some r => some ((o + r) % (m.mask + 1))
     | none => m.firstFree fuel ((o + stride + 8) % (m.mask + 1)) (stride + 8)
 
-/-- `add`: the key and its value in the first free slot of its probe. -/
-def add (m : MapM κ ν) (start : κ → Nat) (key : κ) (value : ν) (bits fuel : Nat) : Option (MapM κ ν) :=
-  (m.firstFree fuel (start key) 0).map fun i => m.set i (.full bits) (some (key, value))
+/-- `add`: the key and its value in the first free slot of its probe, under its byte. -/
+def add (m : MapM κ ν) (start tag : κ → Nat) (key : κ) (value : ν) (fuel : Nat) : Option (MapM κ ν) :=
+  (m.firstFree fuel (start key) 0).map fun i => m.set i (.full (tag key)) (some (key, value))
 
 /-- The C++ test for emptying slot `i`: an empty byte `8 - rb` slots before it and one `ra` after it,
 with `ra ≤ rb`, so that every group of 8 that holds the slot holds one of them. The C++ takes the
@@ -550,7 +578,7 @@ theorem set_ring {m : MapM κ ν} {i q : Nat} {c : Ctrl} {e : Option (κ × ν)}
     rw [if_neg (by omega)]
 
 theorem set_inv {m : MapM κ ν} (inv : m.Inv) {i : Nat} (hi : i < m.mask) {c : Ctrl} {e : Option (κ × ν)}
-    (hc : c ≠ .sentinel) (he : c.isFull = true → e.isSome) : (m.set i c e).Inv := by
+    (he : c.isFull = true → e.isSome) : (m.set i c e).Inv := by
   obtain ⟨hpow, hsent, hshape, hfull⟩ := inv
   refine ⟨hpow, ?_, ?_, ?_⟩
   · show (if m.mask = i ∨ (i < 7 ∧ m.mask = m.mask + 1 + i) then c else m.control m.mask) = .sentinel
@@ -688,37 +716,54 @@ theorem firstFree_some {m : MapM κ ν} (inv : m.Inv) {k : Nat} (hk : m.mask + 1
   rw [h0, Nat.mul_zero] at hi
   exact ⟨i, hi⟩
 
-/-- **Insertion keeps the invariants**, and the map then holds the key. -/
-theorem add_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start : κ → Nat} (probe : m.ProbeInv start)
-    {key : κ} {value : ν} {bits fuel : Nat} (hs : start key ≤ m.mask) {m' : MapM κ ν}
-    (h : m.add start key value bits fuel = some m') :
-    m'.Inv ∧ m'.ProbeInv start ∧ ∃ i < m'.mask, (m'.control i).isFull = true ∧ m'.entries i = some (key, value) := by
+/-- **Insertion keeps the invariants**, and the map then holds the key under its byte. -/
+theorem add_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag : κ → Nat} (probe : m.ProbeInv start tag)
+    {key : κ} {value : ν} {fuel : Nat} (hs : start key ≤ m.mask) {m' : MapM κ ν}
+    (h : m.add start tag key value fuel = some m') :
+    m'.Inv ∧ m'.ProbeInv start tag ∧ ∃ i < m'.mask, m'.control i = .full (tag key) ∧ m'.entries i = some (key, value) := by
   simp only [add, Option.map_eq_some_iff] at h
   obtain ⟨i, hf, rfl⟩ := h
   have h0 : m.probeAt (start key) 0 = start key := by
     simp only [probeAt, tri, Nat.mul_zero, Nat.add_zero]; exact Nat.mod_eq_of_lt (by omega)
   have hf' : m.firstFree fuel (m.probeAt (start key) 0) (8 * 0) = some i := by rw [h0]; exact hf
   obtain ⟨hi, -, jj, -, hin, hbefore⟩ := firstFree_spec inv h7 (start key) fuel 0 i hf'
-  have hfull : (m.set i (.full bits) (some (key, value))).control i = .full bits := by
+  have hfull : (m.set i (.full (tag key)) (some (key, value))).control i = .full (tag key) := by
     rw [set_ring (by omega), if_pos rfl]
   -- A group of the new map with an empty slot had one before: the new byte is full.
-  have keeps : ∀ o, (m.set i (.full bits) (some (key, value))).groupHasEmpty o → m.groupHasEmpty o := by
+  have keeps : ∀ o, (m.set i (.full (tag key)) (some (key, value))).groupHasEmpty o → m.groupHasEmpty o := by
     intro o ho
     rcases set_groupHasEmpty ho with h | ⟨h, -⟩
     · exact h
     · cases h
-  refine ⟨set_inv inv hi (by simp) (fun _ => rfl), ?_, i, hi, by rw [hfull]; rfl, by rw [set_entries, if_pos rfl]⟩
+  refine ⟨set_inv inv hi (fun _ => rfl), ?_, i, hi, hfull, by rw [set_entries, if_pos rfl]⟩
   intro i' hi' k v hf'' he
   have hi' : i' < m.mask := hi'
   by_cases e : i' = i
   · subst e
     rw [set_entries, if_pos rfl] at he
     cases he
-    exact ⟨jj, hin, fun j' hj' hg => hbefore j' (Nat.zero_le _) hj' (keeps _ hg)⟩
-  · rw [set_ring (by omega), if_neg e] at hf''
+    exact ⟨hfull, jj, hin, fun j' hj' hg => hbefore j' (Nat.zero_le _) hj' (keeps _ hg)⟩
+  · have hc : (m.set i (.full (tag key)) (some (key, value))).control i' = m.control i' := by
+      rw [set_ring (by omega), if_neg e]
+    rw [hc] at hf'' ⊢
     rw [set_entries, if_neg e] at he
-    obtain ⟨j, hj, hb⟩ := probe i' hi' k v hf'' he
-    exact ⟨j, hj, fun j' hj' hg => hb j' hj' (keeps _ hg)⟩
+    obtain ⟨htag, j, hj, hb⟩ := probe i' hi' k v hf'' he
+    exact ⟨htag, j, hj, fun j' hj' hg => hb j' hj' (keeps _ hg)⟩
+
+/-- A map as `resetControl` leaves it, and as growth starts from: every slot empty, the sentinel after
+them, no entry. -/
+def fresh (mask : Nat) : MapM κ ν :=
+  { mask, control := fun i => if i = mask then .sentinel else .empty, entries := fun _ => none }
+
+/-- **The invariants hold of fresh storage**, which growth fills by insertion. -/
+theorem fresh_inv (k : Nat) (start tag : κ → Nat) :
+    (fresh (κ := κ) (ν := ν) (2 ^ (k + 3) - 1)).Inv ∧ (fresh (κ := κ) (ν := ν) (2 ^ (k + 3) - 1)).ProbeInv start tag := by
+  have hp : 8 ≤ 2 ^ (k + 3) := by rw [Nat.pow_add]; have := Nat.two_pow_pos k; omega
+  refine ⟨⟨⟨k + 3, by simp only [fresh]; omega⟩, by simp [fresh], Or.inr ⟨by simp only [fresh]; omega, fun i hi => ?_⟩,
+    fun i _ h => ?_⟩, fun i _ k v h _ => ?_⟩
+  · simp only [fresh]; rw [if_neg (by omega), if_neg (by omega)]
+  · simp only [fresh] at h; split at h <;> cases h
+  · simp only [fresh] at h; split at h <;> cases h
 
 /-- `erase`: the slot's entry destroyed and its byte empty, when `empties`, or removed. -/
 def erase (m : MapM κ ν) (i : Nat) (empties : Bool) : MapM κ ν :=
@@ -757,26 +802,18 @@ theorem group_holds_empty {m : MapM κ ν} (h7 : 7 ≤ m.mask) {o i : Nat} (hi :
     rw [show o + (t + ra) = (o + t) + ra by omega, ← Nat.mod_add_mod, hot]
     exact e2
 
-/-- A map of one group: every group holds every slot, so `ProbeInv` holds of the first. -/
-theorem probe_one_group {m : MapM κ ν} (h7 : m.mask = 7) (start : κ → Nat) : m.ProbeInv start := by
-  intro i hi k v _ _
-  refine ⟨0, ⟨(i + 8 - m.probeAt (start k) 0 % 8) % 8, Nat.mod_lt _ (by decide), ?_⟩, fun j' hj' => absurd hj' (by omega)⟩
+/-- In a map of one group, every group holds every slot. -/
+theorem inGroup_one {m : MapM κ ν} (h7 : m.mask = 7) (o : Nat) {i : Nat} (hi : i < 8) : m.inGroup o i := by
+  refine ⟨(i + 8 - o % 8) % 8, Nat.mod_lt _ (by decide), ?_⟩
   rw [h7]
-  have hp : m.probeAt (start k) 0 < 8 := by
-    have := Nat.mod_lt (start k + 8 * tri 0) (show 0 < m.mask + 1 by omega)
-    unfold probeAt; omega
-  have hi8 : i < 8 := by omega
   omega
 
 /-- **Removal keeps the invariants**, when it empties the slot only as the C++ does: in a map of
 one group, or where `EraseEmpties` holds. -/
-theorem erase_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start : κ → Nat} (probe : m.ProbeInv start)
-    {i : Nat} (hi : i < m.mask) (hfull : (m.control i).isFull = true) {empties : Bool}
-    (hcond : empties = true → m.mask = 7 ∨ m.EraseEmpties i) :
-    (m.erase i empties).Inv ∧ (m.erase i empties).ProbeInv start := by
-  refine ⟨set_inv inv hi (by cases empties <;> simp) (fun h => by cases empties <;> simp [Ctrl.isFull] at h), ?_⟩
-  by_cases one : m.mask = 7
-  · exact probe_one_group (m := m.erase i empties) one start
+theorem erase_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag : κ → Nat} (probe : m.ProbeInv start tag)
+    {i : Nat} (hi : i < m.mask) {empties : Bool} (hcond : empties = true → m.mask = 7 ∨ m.EraseEmpties i) :
+    (m.erase i empties).Inv ∧ (m.erase i empties).ProbeInv start tag := by
+  refine ⟨set_inv inv hi (fun h => by cases empties <;> simp [Ctrl.isFull] at h), ?_⟩
   intro i' hi' k v hf' he
   have hi' : i' < m.mask := hi'
   have hne : i' ≠ i := by
@@ -784,11 +821,15 @@ theorem erase_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start : κ
     simp only [erase] at hf'
     rw [set_ring (by omega), if_pos rfl] at hf'
     cases empties <;> simp [Ctrl.isFull] at hf'
-  simp only [erase] at hf' he
-  rw [set_ring (by omega), if_neg hne] at hf'
+  have hc : (m.erase i empties).control i' = m.control i' := by
+    simp only [erase]; rw [set_ring (by omega), if_neg hne]
+  rw [hc] at hf' ⊢
+  simp only [erase] at he
   rw [set_entries, if_neg hne] at he
-  obtain ⟨j, hj, hb⟩ := probe i' hi' k v hf' he
-  refine ⟨j, hj, fun j' hj' hg => ?_⟩
+  obtain ⟨htag, j, hj, hb⟩ := probe i' hi' k v hf' he
+  by_cases one : m.mask = 7
+  · exact ⟨htag, 0, inGroup_one one _ (by omega), fun j' hj' => absurd hj' (by omega)⟩
+  refine ⟨htag, j, hj, fun j' hj' hg => ?_⟩
   rcases set_groupHasEmpty hg with h | ⟨h, hin⟩
   · exact hb j' hj' h
   · have he : empties = true := by cases empties <;> simp_all
