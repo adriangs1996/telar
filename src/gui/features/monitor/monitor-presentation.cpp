@@ -279,7 +279,7 @@ namespace telar::gui::features::monitor {
       const auto end = found == std::string_view::npos ? std::string_view::npos : found + home.size();
       // Only a whole directory: at the start of a word, of a value after = or :, or after a word's
       // one-letter flag such as -I, and followed by a slash or the word's end.
-      const auto flag = found >= 2 && command[found - 2] == '-' && std::isalpha(static_cast<unsigned char>(command[found - 1])) != 0 && (found == 2 || command[found - 3] == ' ');
+      const auto flag = found != std::string_view::npos && found >= 2 && command[found - 2] == '-' && std::isalpha(static_cast<unsigned char>(command[found - 1])) != 0 && (found == 2 || command[found - 3] == ' ');
       const auto starts_word = found != std::string_view::npos && (found == 0 || command[found - 1] == ' ' || command[found - 1] == '=' || command[found - 1] == ':' || flag);
       const auto ends_directory = end != std::string_view::npos && (end == command.size() || command[end] == '/' || command[end] == ' ');
 
