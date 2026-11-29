@@ -437,7 +437,7 @@ namespace tbc_lint {
             severity_(errors ? clang::DiagnosticsEngine::Error : clang::DiagnosticsEngine::Warning),
             reported_(reported) {}
 
-      bool shouldVisitTemplateInstantiations() const {
+      [[nodiscard]] bool shouldVisitTemplateInstantiations() const {
         return true;
       }
 
@@ -758,7 +758,7 @@ namespace tbc_lint {
       }
 
       // What makes a function unsafe to call, or nothing (U2, U7, U8, U9, U10).
-      std::optional<std::string> unsafeCallee(const clang::FunctionDecl& callee, clang::QualType result) const {
+      [[nodiscard]] std::optional<std::string> unsafeCallee(const clang::FunctionDecl& callee, clang::QualType result) const {
         const auto name = callee.getIdentifier() != nullptr ? callee.getName() : llvm::StringRef();
         const bool standard = callee.isInStdNamespace();
         const bool global = callee.getDeclContext()->getRedeclContext()->isTranslationUnit();
@@ -837,8 +837,8 @@ namespace tbc_lint {
       // An argument that runs on or moves to another thread is Send, and one that may outlive the
       // caller borrows nothing. These are rules of types, not unsafe operations: an unsafe region
       // does not lift them, as `unsafe` does not lift Rust's `F: Send + 'static`.
-      template <typename Argument>
-      void checkThreadArguments(const clang::Expr& /*call*/, const clang::FunctionDecl& callee, unsigned count, const Argument& argumentAt, unsigned offset) {
+      template <typename argument_of>
+      void checkThreadArguments(const clang::Expr& /*call*/, const clang::FunctionDecl& callee, unsigned count, const argument_of& argumentAt, unsigned offset) {
         for (unsigned index = 0; index < callee.getNumParams() && index + offset < count; ++index) {
           const auto* parameter = callee.getParamDecl(index);
           const bool spawns = annotated(*parameter, "tbc::spawns");
@@ -910,14 +910,11 @@ namespace tbc_lint {
 
       // A signed `/` or `%` whose divisor may be -1 divides the minimum into an overflow no flag traps.
       void checkDivision(const clang::Expr& divisor, const clang::BinaryOperator& operation) {
-        if (const auto value = constantOf(&divisor, context_)) {
-          if (*value != -1) {
-            return;
-          }
-        } else if (const auto* variable = variableOf(&divisor); variable != nullptr && guarded(*variable, operation)) {
-          return;
-        } else if (const auto* inner = divisor.IgnoreParenImpCasts(); inner->getType()->isUnsignedIntegerType()) {
-          // An unsigned divisor promoted to a signed type is not negative.
+        // A constant other than -1, a variable a guard proves is not -1, and an unsigned divisor
+        // promoted to a signed type, which is not negative, cannot overflow.
+        const auto value = constantOf(&divisor, context_);
+        const auto* variable = value ? nullptr : variableOf(&divisor);
+        if ((value && *value != -1) || (variable != nullptr && guarded(*variable, operation)) || (!value && divisor.IgnoreParenImpCasts()->getType()->isUnsignedIntegerType())) {
           return;
         }
 
@@ -958,6 +955,11 @@ namespace tbc_lint {
           const auto& parent = parents[0];
           const auto* child = node.get<clang::Stmt>();
 
+          // A case of a switch may be jumped to past any guard.
+          if (parent.get<clang::SwitchStmt>() != nullptr) {
+            return false;
+          }
+
           if (const auto* choice = parent.get<clang::IfStmt>()) {
             if (landing(child)) {
               return false;
@@ -982,8 +984,6 @@ namespace tbc_lint {
             if (provesNotMinusOne(binary->getLHS(), variable, context_)) {
               return true;
             }
-          } else if (parent.get<clang::SwitchStmt>() != nullptr) {
-            return false;
           } else if (const auto* block = parent.get<clang::CompoundStmt>()) {
             if (landing(block)) {
               return false;

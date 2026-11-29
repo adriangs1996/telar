@@ -511,7 +511,7 @@ namespace tbc_lint {
     // read may, as a Rust closure that does more than read a capture borrows it mutably. A read is a
     // load of it or of one of its fields, a call of a const method on either, or a binding of either
     // to a const reference.
-    bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, const clang::Stmt* parent, const clang::Stmt* grandparent) {
+    bool mutatesCapture(const clang::Stmt* statement, const clang::VarDecl& variable, const clang::Stmt* parent, const clang::Stmt* grandparent) { // NOLINT(bugprone-easily-swappable-parameters): a node's parent and its parent's, in the order they nest
       if (statement == nullptr) {
         return false;
       }

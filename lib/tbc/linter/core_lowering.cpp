@@ -10,6 +10,7 @@
 #include <clang/AST/Stmt.h>
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringExtras.h>
@@ -33,7 +34,7 @@ namespace tbc_lint {
     // calls, members, globals and pointers that do not designate an integer local are not in tbc-core
     // yet; a function that uses them is unsupported, with the first such construct as the reason.
     // A field of `this` as the chain of fields that names it, `this->a.b` as {a, b}.
-    using FieldPath = std::vector<const clang::FieldDecl*>;
+    using field_path = std::vector<const clang::FieldDecl*>;
 
     // The type of an object: a zero-bit integer, which holds only 0, so the storage is all there is.
     constexpr std::string_view object_type = "(int 0 unsigned)";
@@ -152,8 +153,8 @@ namespace tbc_lint {
       // it calls on `this`, in a fixed order; none when it uses `this` in any other way.
       // The fields `this->a.b.c` names, outermost first, or none when the member is not a chain of
       // fields of `this`.
-      static std::optional<FieldPath> fieldPath(const clang::MemberExpr& member) {
-        FieldPath path;
+      static std::optional<field_path> fieldPath(const clang::MemberExpr& member) {
+        field_path path;
         const clang::Expr* base = &member;
 
         while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
@@ -178,7 +179,7 @@ namespace tbc_lint {
         return path;
       }
 
-      bool thisFields(const clang::CXXMethodDecl& method, std::vector<FieldPath>& fields, llvm::SmallPtrSetImpl<const clang::CXXMethodDecl*>& visited) {
+      bool thisFields(const clang::CXXMethodDecl& method, std::vector<field_path>& fields, llvm::SmallPtrSetImpl<const clang::CXXMethodDecl*>& visited) {
         if (!visited.insert(&method).second) {
           return true;
         }
@@ -230,8 +231,8 @@ namespace tbc_lint {
         return true;
       }
 
-      std::optional<std::vector<FieldPath>> thisFields(const clang::CXXMethodDecl& method) {
-        std::vector<FieldPath> fields;
+      std::optional<std::vector<field_path>> thisFields(const clang::CXXMethodDecl& method) {
+        std::vector<field_path> fields;
         llvm::SmallPtrSet<const clang::CXXMethodDecl*, 8> visited;
 
         if (!thisFields(method, fields, visited)) {
@@ -248,7 +249,7 @@ namespace tbc_lint {
         }
 
         // Declaration order, which every caller and the method agree on.
-        std::ranges::sort(fields, [](const FieldPath& left, const FieldPath& right) {
+        std::ranges::sort(fields, [](const field_path& left, const field_path& right) {
           return std::ranges::lexicographical_compare(left, right, {}, [](const clang::FieldDecl* field) {
             return field->getFieldIndex();
           },
@@ -261,7 +262,7 @@ namespace tbc_lint {
 
       // The borrow a method takes of a field: `&` in a const method unless the field is mutable, and
       // of a const field; `&mut` otherwise.
-      static std::string fieldKind(const clang::CXXMethodDecl& method, const FieldPath& path) {
+      static std::string fieldKind(const clang::CXXMethodDecl& method, const field_path& path) {
         const bool constant = llvm::any_of(path, [](const clang::FieldDecl* field) {
           return field->getType().isConstQualified();
         });
@@ -282,7 +283,7 @@ namespace tbc_lint {
         // A method reaches its object through the integer fields it names: each is a referent passed
         // in and borrowed on entry, `&` in a const method and `&mut` otherwise, as Rust's `&self` and
         // `&mut self` are, each field its own location as Tree Borrows keeps them.
-        std::vector<FieldPath> fields;
+        std::vector<field_path> fields;
         const auto* self = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
         if (self != nullptr && !self->isInstance()) {
           self = nullptr;
@@ -335,7 +336,13 @@ namespace tbc_lint {
         llvm::SmallVector<std::pair<unsigned, std::string>, 4> field_referents;
 
         for (const auto& field : fields) {
-          field_referents.emplace_back(addLocal(*valueType(field.back()->getType())), fieldKind(*self, field));
+          const auto type = valueType(field.back()->getType());
+          if (!type) {
+            fail("a field tbc-core does not hold");
+            return;
+          }
+
+          field_referents.emplace_back(addLocal(*type), fieldKind(*self, field));
         }
 
         params_ = types_.size();
@@ -381,7 +388,7 @@ namespace tbc_lint {
         return std::nullopt;
       }
 
-      std::optional<std::string> intType(clang::QualType type) const {
+      [[nodiscard]] std::optional<std::string> intType(clang::QualType type) const {
         // An enumeration with a fixed underlying type holds every value of that type, as a C++
         // scoped enumeration does; one without may hold fewer, which tbc-core cannot say.
         if (const auto* enumeration = type->getAs<clang::EnumType>()) {
@@ -442,7 +449,7 @@ namespace tbc_lint {
       // nothing. Its storage and permissions are a local's, its value one tbc-core never reads, and
       // what it does it does in the calls it is given to. Its destructor touches only its own bytes,
       // so tbc-core omits it, and a dead local stays dead to every reference.
-      std::optional<std::string> objectType(clang::QualType type) const {
+      [[nodiscard]] std::optional<std::string> objectType(clang::QualType type) const {
         const auto* record = type->getAsCXXRecordDecl();
         if (record == nullptr || !plainRecord(*record)) {
           return std::nullopt;
@@ -452,7 +459,7 @@ namespace tbc_lint {
       }
 
       // A value a local holds: an integer or an object.
-      std::optional<std::string> valueType(clang::QualType type) const {
+      [[nodiscard]] std::optional<std::string> valueType(clang::QualType type) const {
         if (auto integer = intType(type)) {
           return integer;
         }
@@ -461,7 +468,7 @@ namespace tbc_lint {
       }
 
       // The kind of a reference to a value: `&` to const, `&mut` otherwise.
-      std::optional<std::string> referenceKind(clang::QualType type) const {
+      [[nodiscard]] std::optional<std::string> referenceKind(clang::QualType type) const {
         if (!type->isReferenceType() || !valueType(type.getNonReferenceType())) {
           return std::nullopt;
         }
@@ -557,8 +564,8 @@ namespace tbc_lint {
           return reference->getDecl()->getType()->isReferenceType() ? deref(*local) : var(*local);
         }
 
-        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression); member != nullptr && fieldPath(*member)) {
-          const auto found = fields_.find(*fieldPath(*member));
+        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression); const auto path = member != nullptr ? fieldPath(*member) : std::nullopt) {
+          const auto found = fields_.find(*path);
           if (found == fields_.end()) {
             fail("a field of this that is not an integer");
             return std::nullopt;
@@ -791,8 +798,8 @@ namespace tbc_lint {
         std::string arguments;
 
         for (std::size_t index = 0; index < count; ++index) {
-          if (kinds[index]) {
-            const auto reference = referenceArgument(expressions[index], *kinds[index]);
+          if (const auto& kind = kinds[index]) {
+            const auto reference = referenceArgument(expressions[index], *kind);
             if (!reference) {
               return std::nullopt;
             }
@@ -1091,7 +1098,7 @@ namespace tbc_lint {
 
       // `condition ? yes : no` into a temporary; a missing branch is the constant `true` or `false` of
       // a logical operator.
-      std::optional<std::string> choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type) {
+      std::optional<std::string> choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type) { // NOLINT(bugprone-easily-swappable-parameters): the branches are in the order `condition ? yes : no` writes them
         const auto core = intType(type);
         if (!core) {
           fail("a value that is not an integer");
@@ -1221,13 +1228,13 @@ namespace tbc_lint {
         }
 
         const auto* init = variable.getInit();
-        if (type->isReferenceType()) {
+        if (type->isReferenceType() && kind) {
           const auto designated = place(init);
 
           return designated && borrowInto(local, *kind, *designated);
         }
 
-        if (type->isPointerType()) {
+        if (type->isPointerType() && kind) {
           return pointerValue(local, *kind, init);
         }
 
@@ -1307,7 +1314,7 @@ namespace tbc_lint {
 
       // The rvalue that converts `value`, an integer of type `from`, to `to`: a bool is whether it is
       // not zero, as C++ converts to bool, and any other integer wraps.
-      std::string convert(const std::string& value, const std::string& from, clang::QualType to) const {
+      [[nodiscard]] std::string convert(const std::string& value, const std::string& from, clang::QualType to) const {
         if (to->isBooleanType()) {
           return "(binop ne " + from + " " + value + " (const 0))";
         }
@@ -1319,8 +1326,8 @@ namespace tbc_lint {
         for (auto scope = scopes_.size(); scope > depth; --scope) {
           const auto& locals = scopes_[scope - 1];
 
-          for (auto local = locals.rbegin(); local != locals.rend(); ++local) {
-            emit("(dead " + std::to_string(*local) + ")");
+          for (const auto local : llvm::reverse(locals)) {
+            emit("(dead " + std::to_string(local) + ")");
           }
         }
       }
@@ -1535,7 +1542,7 @@ namespace tbc_lint {
       std::size_t params_ = 0;
       llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;
       // The reference local of each field of `this` a method names.
-      std::map<FieldPath, unsigned> fields_;
+      std::map<field_path, unsigned> fields_;
       std::vector<block> blocks_;
       std::size_t current_ = 0;
       bool open_ = false;

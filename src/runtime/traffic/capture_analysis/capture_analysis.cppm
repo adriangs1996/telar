@@ -694,7 +694,9 @@ export {
       }
 
       template <typename Emit>
-      [[tbc::generic]] static void publish(const Key& key, const Flow& flow, Event event, Notice notice, Emit emit) {
+      // Out of line: its frame holds a frame of output and the flow's notice, some 257 KiB, which
+      // inlined into a caller's would stay on a worker thread's stack while it waits.
+      [[tbc::generic]] [[gnu::noinline]] static void publish(const Key& key, const Flow& flow, Event event, Notice notice, Emit emit) {
         const auto client = (flow.reverse ? key.second : key.first).text();
         const auto server = (flow.reverse ? key.first : key.second).text();
         auto& item = notice.item;
