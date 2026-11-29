@@ -813,12 +813,14 @@ namespace tbc_lint {
       }
 
       // C and builtin functions that take and return values only, or report the caller's own state,
-      // defined for every argument. A trap stops the program, as Rust's panic does. abs is not one:
-      // the absolute value of the minimum is undefined, and -fwrapv does not reach libc.
+      // defined for every argument. A trap stops the program, as Rust's panic does. abs is not one: C
+      // leaves the absolute value of the minimum undefined, whatever a compiler makes of it. Nor is
+      // __builtin_nan, which reads a C string; the assertion handlers read the literals assert's
+      // macro passes them.
       static bool harmlessForeignFunction(llvm::StringRef name) {
         if (name.starts_with("__builtin_")) {
           return llvm::StringSwitch<bool>(name)
-              .Cases({"__builtin_expect", "__builtin_expect_with_probability", "__builtin_constant_p", "__builtin_isnan", "__builtin_isinf", "__builtin_huge_val", "__builtin_huge_valf", "__builtin_nan", "__builtin_nanf"}, true)
+              .Cases({"__builtin_expect", "__builtin_expect_with_probability", "__builtin_constant_p", "__builtin_isnan", "__builtin_isinf", "__builtin_huge_val", "__builtin_huge_valf"}, true)
               .Cases({"__builtin_trap", "__builtin_verbose_trap", "__builtin_popcount", "__builtin_popcountl", "__builtin_popcountll"}, true)
               .Default(false);
         }

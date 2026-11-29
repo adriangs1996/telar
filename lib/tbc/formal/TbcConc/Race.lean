@@ -1,14 +1,12 @@
 /-!
 # Data-race freedom of the `Send` and `Sync` discipline
 
-A model of the thread boundaries `tbc` checks (lib/tbc/docs/rust-parity.md, "Send and Sync"): a main
-thread runs `before`, spawns its children, runs `during` while they run, joins them, and runs
-`after`. Each access reads or writes a location, which is atomic or plain.
-
-What happens before what: `before` happens before every child, and every child before `after`, as
-`thread::spawn` and `join` order them. Everything else between two threads is concurrent: `during`
-and each child, and any two children. A data race is two concurrent accesses to the same plain
-location, one of them a write.
+A model of structured spawn and join, without types or executions: a main thread spawns its
+children, makes the accesses `during` while they run, and joins them. Each access reads or writes a
+location, which is atomic or plain. What the main thread does before the spawn and after the join is
+ordered with every child, as `thread::spawn` and `join` order it, so it cannot race and is left out.
+What is concurrent: `during` and each child, and any two children. A data race is two concurrent
+accesses to the same plain location, one of them a write.
 
 The discipline: each child is given the locations it takes, `moved`, as values moved into a Rust
 closure are, and may read the locations that are `shared`, as a `&T` of a `Sync` `T`; the children's
@@ -18,8 +16,11 @@ access them. A type is `Send` when every location it reaches can be moved: `Rc`'
 location its every clone writes, so moving one clone to a child while the main thread keeps another
 is a race this checker rejects, as Rust rejects `Rc: Send`.
 
-`accepts p = true → raceFree p`: a program the checker accepts has no data race, in any order the
-threads run.
+`accepts p = true → raceFree p`: a program the checker accepts has no pair of concurrent accesses
+that race. The theorem is about a partition of ownership: it has no notion of `Send` or `Sync` types,
+which the model replaces by the locations they reach, and it leaves out detached threads, nested
+spawns, transfers of ownership after the spawn, mutexes, orderings other than sequential
+consistency, and interior mutability behind a `&T`.
 -/
 
 namespace TbcConc
@@ -44,9 +45,7 @@ structure Child where
 structure Program where
   /-- Whether a location is atomic. -/
   atomic : Loc → Bool
-  before : List Access
   during : List Access
-  after : List Access
   children : List Child
   /-- The plain locations every child may read and no one writes while they run. -/
   shared : List Loc
@@ -178,9 +177,7 @@ it says the child takes: the count would have to be moved, and the main thread w
 
 def rcClone : Program :=
   { atomic := fun _ => false
-    before := []
     during := [⟨.write, 0⟩]
-    after := []
     children := [⟨[⟨.write, 0⟩], [0]⟩]
     shared := [] }
 

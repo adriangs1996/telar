@@ -113,6 +113,11 @@ jobs:
           tools/cpp exec -- cmake -DCHECK=lifetime+interface_bodies+blank_lines \
             -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
 
+      # The units the migration has brought into the safe subset stay in it (docs/build/safety-scope.txt).
+      - name: Check the safe subset
+        if: matrix.configuration == 'Release'
+        run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/safety.cmake
+
       # clang-tidy over the units of this tree, in the configuration `just lint` checks, with tbc's
       # plugin, which keeps each unit from walking what it imports.
       - name: Lint

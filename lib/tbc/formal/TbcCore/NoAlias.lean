@@ -1,20 +1,19 @@
 import TbcCore.Soundness
 
 /-!
-# What justifies `noalias` on a reference parameter
+# Toward `noalias` on a reference parameter
 
 The lowering passes a C++ `int&` or `const int&` parameter as its referent, a hidden integer local
-`h`, and borrows it on entry, as the first statement of the function: `r = &mut h` or `r = &h`. The
-body never names `h` again. Then every pointer to `h` that ever exists is a copy of that borrow: it
-carries the tag the borrow created, `1`, the first fresh tag. Every access to `h` after the entry
-goes through such a pointer, so through that one tag: no other pointer reaches the referent while
-the function runs, which is what LLVM's `noalias` on the parameter asks and what Rust emits for a
-`&mut T` argument, and a `&` parameter's referent is only read, which is what `readonly` asks.
+`h`, and borrows it in the function's prologue: `r = &mut h` or `r = &h`. `Func.noalias` proves, for
+any function, accepted or not, whose prologue borrows `h` as its `j`-th statement and nowhere else,
+and in which no terminator returns to block 0: in every state of every run, every pointer to `h`
+carries tag `j + 1`, the tag that borrow created.
 
-`Func.noalias` proves the first part for any function, accepted or not, in which `borrow _ h` is
-the first statement of block 0 and appears nowhere else, and no terminator jumps back to block 0:
-in every state of every run, a pointer to `h` carries tag 1. That the body names `h` in no other
-place is the lowering's, checked by `Func.namesOnlyAtEntry`.
+That is the callee's half of what LLVM's `noalias` asks, and less: it speaks of the pointers that
+exist, not of the accesses, so a body that also names `h` itself reaches it through the root without
+breaking the theorem. The lowering never names `h` again, which no check enforces yet. The caller's
+half, that nothing else reaches the referent during the call, is the protector tbc-core does not
+model. Neither half is enough to emit the attribute.
 -/
 
 namespace TbcCore
