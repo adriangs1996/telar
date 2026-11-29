@@ -87,29 +87,36 @@ target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:CXX,OBJ
 # a float converted out of an integer's range saturates, NaN to zero, as Rust's `as` does. A
 # division by zero and a shift past the width trap, as Rust panics; so does reaching the end of a
 # function that returns a value, which a switch over an enumeration does for a value no case names.
-# The warnings that see undefined behavior for certain are errors. A sanitizer build reports the
-# traps instead.
-target_compile_options(telar-build-flags INTERFACE
-  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fwrapv;-fno-strict-aliasing;-fno-finite-loops;-fno-strict-float-cast-overflow>"
-  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=return-type;-Werror=unsequenced;-Werror=uninitialized;-Werror=invalid-noreturn>")
+# A sanitizer build reports the traps instead. libc++ checks the preconditions of the standard
+# types telar still uses, such as std::string_view and std::span, as Rust checks a slice's.
+#
+# They change the language a unit is compiled in, so they go in the flags every unit takes, the std
+# module's too: a module built without them cannot be imported by a unit built with them, which
+# clangd, building std once, would refuse. Managed dependencies are built and keyed without them
+# (managed_build.cmake), and libc++ keeps units of different hardening modes apart where they link.
+set(TELAR_LANGUAGE_FLAGS "-fwrapv -fno-strict-aliasing -fno-finite-loops -fno-strict-float-cast-overflow")
 if(NOT TELAR_SANITIZERS)
-  target_compile_options(telar-build-flags INTERFACE
-    "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fsanitize=integer-divide-by-zero,shift;-fsanitize-trap=integer-divide-by-zero,shift>"
-    "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fsanitize=return;-fsanitize-trap=return>")
+  string(APPEND TELAR_LANGUAGE_FLAGS " -fsanitize=integer-divide-by-zero,shift -fsanitize-trap=integer-divide-by-zero,shift")
 endif()
+set(TELAR_CXX_LANGUAGE_FLAGS "${TELAR_LANGUAGE_FLAGS} -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+if(NOT TELAR_SANITIZERS)
+  string(APPEND TELAR_CXX_LANGUAGE_FLAGS " -fsanitize=return -fsanitize-trap=return")
+endif()
+foreach(language IN ITEMS C OBJC)
+  string(APPEND CMAKE_${language}_FLAGS " ${TELAR_LANGUAGE_FLAGS}")
+endforeach()
+foreach(language IN ITEMS CXX OBJCXX)
+  string(APPEND CMAKE_${language}_FLAGS " ${TELAR_CXX_LANGUAGE_FLAGS}")
+endforeach()
+# The warnings that see undefined behavior for certain are errors.
+target_compile_options(telar-build-flags INTERFACE
+  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=return-type;-Werror=unsequenced;-Werror=uninitialized;-Werror=invalid-noreturn>")
 # A frame larger than the guard page probes each page it spans, so a stack overflow faults on the
 # guard page instead of writing past it, as Rust's stack probes make it. Clang ignores the flag on
 # arm64 macOS (lib/tbc/docs/rust-parity.md).
 if(NOT APPLE)
   target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:-fstack-clash-protection>")
 endif()
-# libc++ checks the preconditions of the standard types telar still uses, such as std::string_view
-# and std::span, as Rust checks a slice's. The flag reaches the std module, which telar-build-flags
-# does not; managed dependencies are built without it (managed_build.cmake), and libc++ keeps
-# units of different modes apart where they link.
-set(TELAR_LIBCXX_HARDENING "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
-string(APPEND CMAKE_CXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
-string(APPEND CMAKE_OBJCXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger

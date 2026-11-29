@@ -29,11 +29,13 @@ function(telar_managed_build)
       CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_C_FLAGS CMAKE_CXX_FLAGS
       CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE)
     set(value "${${variable}}")
-    # libc++'s hardened mode is telar's own (TelarBuild.cmake): a dependency is built and keyed as it
-    # was, and libc++ keeps units of different modes apart where they link.
-    if(TELAR_LIBCXX_HARDENING)
-      string(REPLACE " ${TELAR_LIBCXX_HARDENING}" "" value "${value}")
-    endif()
+    # The language telar compiles in is its own (TelarBuild.cmake): a dependency is built and keyed
+    # as it was, and libc++ keeps units of different hardening modes apart where they link.
+    foreach(own IN ITEMS "${TELAR_CXX_LANGUAGE_FLAGS}" "${TELAR_LANGUAGE_FLAGS}")
+      if(own)
+        string(REPLACE " ${own}" "" value "${value}")
+      endif()
+    endforeach()
     if(DEFINED ${variable} AND NOT "${value}" STREQUAL "")
       # A worktree reaches the clone's toolchain through a link. Key on the file
       # itself so every checkout finds the builds the others completed.
