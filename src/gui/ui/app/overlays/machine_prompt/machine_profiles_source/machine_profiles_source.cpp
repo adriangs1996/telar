@@ -226,9 +226,11 @@ namespace telar::gui::qt {
       busy_ = true;
       editing_ = request.edit.hasValue();
       reopen_pending_ = false;
-      task_.setFuture(QtConcurrent::run([memory = &memory_, pending = std::move(request)] {
-        return prepare(*memory, pending);
-      }));
+      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_ goes")]] {
+        task_.setFuture(QtConcurrent::run([&memory = memory_, pending = std::move(request)] {
+          return prepare(memory, pending);
+        }));
+      }
     } catch (const std::exception& error) {
       busy_ = false;
       editing_ = false;

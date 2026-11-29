@@ -565,8 +565,8 @@ namespace telar::gui::qt {
 
       active_revision_ = work.revision;
 
-      const auto future = QtConcurrent::run([memory = &memory_, job = std::move(work)] {
-        return ConfigurationLoader::prepare(*memory, job);
+      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_ goes")]] const auto future = QtConcurrent::run([&memory = memory_, job = std::move(work)] {
+        return ConfigurationLoader::prepare(memory, job);
       });
 
       busy_ = true;

@@ -240,8 +240,8 @@ export {
       ~Memory() = default;
     };
 
-    // A Memory that any number of threads may call at once.
-    class [[tbc::shared]] ConcurrentMemory : public Memory {
+    // A Memory that any number of threads may call at once, so a task on another thread may take it.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] ConcurrentMemory : public Memory {
     public:
       static constexpr bool thread_safe = true;
 

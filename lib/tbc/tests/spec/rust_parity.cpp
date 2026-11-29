@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <new>
 #include <string_view>
 #include <thread>
@@ -33,6 +34,28 @@ namespace telar::ds {
     std::size_t size_ = 0;
   };
 }
+
+// Qt's calls that run a callable on another thread, with their shape.
+namespace QtConcurrent {
+  template <typename Task>
+  void run(Task task) {
+    spec::read(&task);
+  }
+
+  template <typename Pool, typename Task>
+  void run(Pool* pool, Task task) {
+    spec::read(pool);
+    spec::read(&task);
+  }
+}
+
+class QThreadPool {
+public:
+  template <typename Task>
+  void start(Task task) {
+    spec::read(&task);
+  }
+};
 
 namespace parity {
   template <typename Value>
@@ -442,6 +465,106 @@ void paritySpawnOwnsCopy() {
   parity::spawn([count]() mutable {
     ++count;
   });
+}
+
+// END CASE
+
+// CASE: parity.g1.async_borrows_local
+// PAIR: parity.g1.async_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: std::async runs its task on another thread, which borrows only static storage, as std::thread's does.
+// SCENARIO: The task captures a local by reference.
+void parityAsyncBorrowsLocal() {
+  int count = 0;
+  auto pending = std::async(std::launch::async, [&count] { return ++count; }); // expected-error [tbc-escaping-capture]
+
+  spec::read(&pending);
+}
+
+// END CASE
+
+// CASE: parity.g1.async_owns_copy
+// PAIR: parity.g1.async_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: A std::async task that owns copies of what it uses may run on another thread; the launch policy is not the task.
+// SCENARIO: The local is captured by value; accept.
+void parityAsyncOwnsCopy() {
+  const int count = 0;
+  auto pending = std::async(std::launch::async, [count] { return count + 1; });
+
+  spec::read(&pending);
+}
+
+// END CASE
+
+// CASE: parity.g1.qt_run_borrows_local
+// PAIR: parity.g1.qt_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: QtConcurrent::run and QThreadPool::start run their task on another thread, which borrows only static storage.
+// SCENARIO: The task captures a local by reference.
+void parityQtRunBorrowsLocal() {
+  int count = 0;
+
+  QtConcurrent::run([&count] { // expected-error [tbc-escaping-capture]
+    ++count;
+  });
+}
+
+// END CASE
+
+// CASE: parity.g1.qt_run_owns_copy
+// PAIR: parity.g1.qt_lifetime
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: A task that owns copies of what it uses may run on a Qt pool; the pool it is given is not the task.
+// SCENARIO: The local is captured by value, on a pool and on QThreadPool::start; accept.
+void parityQtRunOwnsCopy(QThreadPool& pool) {
+  int count = 0;
+
+  QtConcurrent::run(&pool, [count]() mutable {
+    ++count;
+  });
+  pool.start([count]() mutable {
+    ++count;
+  });
+}
+
+// END CASE
+
+// CASE: parity.g1.spawn_unchecked_borrows
+// PAIR: parity.g1.spawn_unchecked
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: Inside an unsafe region a task may borrow, as Rust's unsafe Builder::spawn_unchecked lifts 'static; the reason says why the borrow outlives it.
+// SCENARIO: The thread is joined before the local ends; accept.
+void paritySpawnUncheckedBorrows() {
+  int count = 0;
+
+  [[tbc::unsafe("the thread is joined before count goes out of scope")]] {
+    std::thread worker([&count] {
+      ++count;
+    });
+    worker.join();
+  }
+}
+
+// END CASE
+
+// CASE: parity.g1.spawn_unchecked_not_send
+// PAIR: parity.g1.spawn_unchecked
+// SOURCE: lib/tbc/docs/rust-parity.md :: spawns
+// STATUS: implemented
+// CONTRACT: An unsafe region does not lift Send, as spawn_unchecked still requires F: Send.
+// SCENARIO: The task owns a Counted, which is not Send.
+void paritySpawnUncheckedNotSend(parity::Counted counted) {
+  [[tbc::unsafe("the task owns what it uses")]] {
+    parity::spawn([counted] { // expected-error [tbc-not-send]
+      spec::read(counted.count);
+    });
+  }
 }
 
 // END CASE

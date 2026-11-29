@@ -263,6 +263,20 @@ namespace tbc_lint {
         owns,
       };
 
+      // Qt's implicitly shared value classes: each owns its data through a reference count that is
+      // atomic, which "Threads and Implicit Sharing" in Qt's documentation makes safe to copy across
+      // threads. QPixmap and the other classes bound to the GUI thread are not among them.
+      static bool qtImplicitlyShared(const clang::CXXRecordDecl& record) {
+        if (record.getIdentifier() == nullptr || !record.getDeclContext()->getRedeclContext()->isTranslationUnit()) {
+          return false;
+        }
+
+        return llvm::StringSwitch<bool>(record.getName())
+            .Cases({"QString", "QByteArray", "QList", "QMap", "QHash", "QSet", "QVariant", "QImage", "QUrl"}, true)
+            .Cases({"QJsonValue", "QJsonObject", "QJsonArray", "QJsonDocument", "QDateTime", "QRegularExpression"}, true)
+            .Default(false);
+      }
+
       static bool unsafeInside(const clang::CXXRecordDecl& record) {
         return annotated(record, "tbc::send") || annotated(record, "tbc::sync") || annotated(record, "tbc::not_send") || annotated(record, "tbc::not_sync") || sharedRecord(record) || ownerRecord(record);
       }
@@ -320,6 +334,12 @@ namespace tbc_lint {
         const auto* record = type->getAsCXXRecordDecl();
         if (record == nullptr || !record->hasDefinition()) {
           return wanted == trait::owns;
+        }
+
+        if (qtImplicitlyShared(*record)) {
+          // It owns its data through an atomic count, and Qt makes copying one across threads safe;
+          // it is reentrant, not thread-safe, so a shared one is not Sync.
+          return wanted != trait::sync && argumentsHold(*record, wanted);
         }
 
         if (record->isInStdNamespace()) {
@@ -506,10 +526,19 @@ namespace tbc_lint {
           callees_.insert(target);
         }
 
-        checkThreadArguments(*call, *callee, call->getNumArgs(), [&](unsigned index) {
-          return call->getArg(index);
-        },
-            llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(callee) ? 1U : 0U);
+        if (spawnsOnAnotherThread(*callee)) {
+          for (const auto* argument : call->arguments()) {
+            if (!placesTask(argument->getType())) {
+              checkSpawned(*argument);
+            }
+          }
+        } else {
+          checkThreadArguments(*call, *callee, call->getNumArgs(), [&](unsigned index) {
+            return call->getArg(index);
+          },
+              llvm::isa<clang::CXXOperatorCallExpr>(call) && llvm::isa<clang::CXXMethodDecl>(callee) ? 1U : 0U);
+        }
+
         if (const auto what = unsafeCallee(*callee, call->getType())) {
           report(call->getBeginLoc(), "a call to " + *what);
         }
@@ -841,8 +870,8 @@ namespace tbc_lint {
       }
 
       // An argument that runs on or moves to another thread is Send, and one that may outlive the
-      // caller borrows nothing. These are rules of types, not unsafe operations: an unsafe region
-      // does not lift them, as `unsafe` does not lift Rust's `F: Send + 'static`.
+      // caller borrows nothing. Send is a rule of types an unsafe region does not lift; an unsafe
+      // region lifts the second, as Rust's `spawn_unchecked` lifts `'static` (checkSpawned).
       template <typename argument_of>
       void checkThreadArguments(const clang::Expr& /*call*/, const clang::FunctionDecl& callee, unsigned count, const argument_of& argumentAt, unsigned offset) {
         for (unsigned index = 0; index < callee.getNumParams() && index + offset < count; ++index) {
@@ -856,13 +885,49 @@ namespace tbc_lint {
         }
       }
 
+      // The calls besides std::thread's constructors that run a callable on another thread: the
+      // standard library's std::async, Qt's QtConcurrent::run, QThreadPool::start and tryStart, and
+      // QThread::create. The name is compared before the qualified name is built.
+      static bool spawnsOnAnotherThread(const clang::FunctionDecl& callee) {
+        const auto* identifier = callee.getIdentifier();
+        if (identifier == nullptr) {
+          return false;
+        }
+
+        const auto name = identifier->getName();
+        if (name == "async") {
+          return callee.isInStdNamespace();
+        }
+
+        if (name != "run" && name != "start" && name != "tryStart" && name != "create") {
+          return false;
+        }
+
+        const auto qualified = callee.getQualifiedNameAsString();
+        return qualified == "QtConcurrent::run" || qualified == "QThreadPool::start" || qualified == "QThreadPool::tryStart" || qualified == "QThread::create";
+      }
+
+      // An argument of a spawning call that says where or how the task runs, not what it runs: the
+      // pool QtConcurrent::run is given, and std::async's launch policy.
+      static bool placesTask(clang::QualType type) {
+        type = type.getNonReferenceType().getCanonicalType();
+        if (const auto* pointee = type->getPointeeCXXRecordDecl(); pointee != nullptr && pointee->getIdentifier() != nullptr && pointee->getName() == "QThreadPool") {
+          return true;
+        }
+
+        const auto* enumeration = type->getAsTagDecl();
+        return enumeration != nullptr && enumeration->isInStdNamespace() && enumeration->getIdentifier() != nullptr && enumeration->getName() == "launch";
+      }
+
       // What crosses to another thread is Send and borrows nothing. A sent value borrows nothing
       // either: scoped threads, which could let it borrow what outlives the scope, are not modeled.
+      // Inside an unsafe region a task may borrow, as Rust's unsafe `Builder::spawn_unchecked` lifts
+      // `'static`: the region's reason says why what it borrows outlives it. It must still be Send.
       void checkSpawned(const clang::Expr& argument) {
         const auto type = argument.getType();
         auto& diagnostics = context_.getDiagnostics();
 
-        if (!traits_.ownsOnly(type)) {
+        if (depth_ == 0 && !traits_.ownsOnly(type)) {
           if (first(argument.getBeginLoc(), 3)) {
             const auto id = diagnostics.getCustomDiagID(severity_, "this task runs on another thread and may outlive the caller, but it borrows what it does not own; capture copies or owners instead [tbc-escaping-capture]");
 

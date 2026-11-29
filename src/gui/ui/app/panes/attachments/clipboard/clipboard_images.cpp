@@ -80,9 +80,11 @@ namespace telar::gui::qt {
     try {
       auto source = clipboard_.snapshot();
 
-      task_.setFuture(QtConcurrent::run(&worker_pool_, [memory = &memory_, job, snapshot = std::move(source)] mutable {
-        return prepare(*memory, job, std::move(snapshot));
-      }));
+      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_ goes")]] {
+        task_.setFuture(QtConcurrent::run(&worker_pool_, [&memory = memory_, job, snapshot = std::move(source)] mutable {
+          return prepare(memory, job, std::move(snapshot));
+        }));
+      }
     } catch (const platform::ClipboardImageFailure& error) {
       result_ = ClipboardImageResult{.job = job, .failure = error.code(), .error = QString::fromUtf8(error.what())};
       ready();
