@@ -40,6 +40,23 @@ function(telar_register_checks)
   endforeach()
 endfunction()
 
+# telar_register_generated_checks(SOURCES <source>... CHECKS <check>...): adds sources the
+# build generates to the scope of each check. The scope leaves out every source of the build
+# tree, so a generator whose output must be checked, as telar-moc's dispatch is by lifetime,
+# names its output here.
+function(telar_register_generated_checks)
+  cmake_parse_arguments(PARSE_ARGV 0 generated "" "" "SOURCES;CHECKS")
+  if(generated_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "telar_register_generated_checks(): unexpected arguments ${generated_UNPARSED_ARGUMENTS}")
+  endif()
+  foreach(check IN LISTS generated_CHECKS)
+    if(NOT check IN_LIST TELAR_CHECKS)
+      message(FATAL_ERROR "Unknown check '${check}'; the checks are ${TELAR_CHECKS}")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY TELAR_GENERATED_CHECK_SOURCES_${check} ${generated_SOURCES})
+  endforeach()
+endfunction()
+
 # telar_checks(): the check targets of the top-level project, lint, lifetime, blank-lines
 # and interface-bodies for each check some target registered for, analyze with lint, and
 # format and format-check. Their scope is written to <build>/checks/<check>.txt once the project is
@@ -84,6 +101,10 @@ function(_telar_checks_define)
       list(FILTER selected INCLUDE REGEX "${pattern}")
       list(APPEND scope_${check} ${selected})
     endforeach()
+  endforeach()
+  foreach(check IN LISTS TELAR_CHECKS)
+    get_property(generated GLOBAL PROPERTY TELAR_GENERATED_CHECK_SOURCES_${check})
+    list(APPEND scope_${check} ${generated})
   endforeach()
 
   # clang-tidy analyses a source with the .clang-tidy nearest it, its project's profile. A

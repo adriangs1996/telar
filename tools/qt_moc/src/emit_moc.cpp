@@ -32,6 +32,29 @@ namespace {
     }
   };
 
+  // The module whose tbc::raw the dispatch spells.
+  constexpr std::string_view dispatch_module = "telar.tbc";
+
+  // A pointer to a QObject is held as tbc::raw, as checked code holds Qt's items: their parent
+  // owns them, so no borrow follows the address Qt hands over.
+  std::string heldValue(std::string value, bool qobject_pointer) {
+    return qobject_pointer ? "tbc::raw(" + value + ")" : value;
+  }
+
+  // The argument `index` of a meta-call, which Qt or QML hands over as a void* they chose.
+  std::string metaArgument(const ParamMeta& param, std::size_t index) {
+    return heldValue("*reinterpret_cast<std::add_pointer_t<" + param.normalized_type + ">>(_a[" + std::to_string(index) + "])", param.is_qobject_ptr);
+  }
+
+  // Nothing proves that an argument overlaps neither the receiver nor another argument, so the
+  // dispatch copies it into a local before it calls a slot or an invokable: every argument the member
+  // receives is then disjoint by construction, which the borrow checker assumes of each call and a
+  // noalias parameter requires. A signal's body is generated and only hands the addresses on to Qt,
+  // and a mutable reference is an out-parameter the caller reads back, so both are passed through.
+  bool copiesArgument(const MethodMeta& method, const ParamMeta& param) {
+    return method.kind != MethodKind::signal && !param.is_mutable_reference;
+  }
+
   std::string_view builtinMetaType(std::string_view normalized) {
     static constexpr std::array<std::pair<std::string_view, std::string_view>, 33> builtins{{
         {"void", "QMetaType::Void"},
@@ -358,9 +381,16 @@ namespace {
       for (std::size_t idx = 0; idx < all_methods.size(); ++idx) {
         const auto& m = *all_methods[idx];
 
-        out << "    case " << idx << ": ";
+        out << "    case " << idx << ": {\n";
+        for (std::size_t p = 0; p < m.params.size(); ++p) {
+          if (copiesArgument(m, m.params[p])) {
+            out << "      auto _arg" << (p + 1) << "(" << metaArgument(m.params[p], p + 1) << ");\n";
+          }
+        }
+
+        out << "      ";
         if (m.normalized_return_type != "void") {
-          out << "{ auto _r = ";
+          out << "auto _r = ";
         }
 
         if (m.is_static) {
@@ -373,14 +403,23 @@ namespace {
           if (p > 0) {
             out << ", ";
           }
-          out << "(*reinterpret_cast<std::add_pointer_t<" << m.params[p].normalized_type << ">>(_a[" << (p + 1) << "]))";
+
+          if (copiesArgument(m, m.params[p])) {
+            out << "std::move(_arg" << (p + 1) << ")";
+          } else {
+            out << metaArgument(m.params[p], p + 1);
+          }
         }
 
+        out << ");\n";
         if (m.normalized_return_type != "void") {
-          out << "); if (_a[0]) *reinterpret_cast<" << m.normalized_return_type << "*>(_a[0]) = std::move(_r); } break;\n";
-        } else {
-          out << "); break;\n";
+          out << "      if (_a[0]) {\n";
+          out << "        *reinterpret_cast<" << m.normalized_return_type << "*>(_a[0]) = std::move(_r);\n";
+          out << "      }\n";
         }
+
+        out << "      break;\n";
+        out << "    }\n";
       }
 
       out << "    default: break;\n";
@@ -487,7 +526,11 @@ namespace {
         for (std::size_t idx = 0; idx < cls.properties.size(); ++idx) {
           const auto& prop = cls.properties[idx];
           if (!prop.write.empty()) {
-            out << "    case " << idx << ": _t->" << prop.write << "(*reinterpret_cast<" << prop.type << "*>(_v)); break;\n";
+            out << "    case " << idx << ": {\n";
+            out << "      auto _value(" << heldValue("*reinterpret_cast<" + prop.type + "*>(_v)", prop.is_qobject_ptr) << ");\n";
+            out << "      _t->" << prop.write << "(std::move(_value));\n";
+            out << "      break;\n";
+            out << "    }\n";
           }
         }
 
@@ -639,8 +682,9 @@ namespace telar::qt_moc {
 
       out << "import std;\n";
       out << "import " << qt_module << ";\n";
+      out << "import " << dispatch_module << ";\n";
 
-      std::unordered_set<std::string> emitted{"std", qt_module};
+      std::unordered_set<std::string> emitted{"std", qt_module, std::string(dispatch_module)};
 
       if (!primary.empty()) {
         emitted.insert(primary);
@@ -682,7 +726,7 @@ namespace telar::qt_moc {
   std::string mergeMocParts(const std::vector<std::string>& parts, const std::string& qt_module) {
     std::string primary;
     std::vector<std::string> imports;
-    std::unordered_set<std::string> seen{"std", qt_module};
+    std::unordered_set<std::string> seen{"std", qt_module, std::string(dispatch_module)};
     std::ostringstream bodies;
 
     for (const auto& part : parts) {
@@ -721,6 +765,7 @@ namespace telar::qt_moc {
 
     out << "import std;\n";
     out << "import " << qt_module << ";\n";
+    out << "import " << dispatch_module << ";\n";
     for (const auto& mod : imports) {
       out << "import " << mod << ";\n";
     }

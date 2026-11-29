@@ -24,6 +24,8 @@ namespace telar::qt_moc {
     std::string type;
     std::string normalized_type;
     bool is_qobject_ptr = false;
+    // A reference to a mutable object: an out-parameter whose writes the caller reads back.
+    bool is_mutable_reference = false;
   };
 
   struct MethodMeta {

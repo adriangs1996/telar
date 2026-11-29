@@ -129,6 +129,9 @@ function(telar_add_qt_moc target)
   endif()
 
   if(batch_outputs)
+    # telar-qt-plugin writes the parts while it compiles each interface, so a new plugin must
+    # compile them again for its output to reach the dispatch.
+    set_source_files_properties(${all_qt_sources} PROPERTIES OBJECT_DEPENDS "${TELAR_QT_PLUGIN}")
     set(manifest_file "${gen_dir}/${target}_moc_manifest.txt")
     list(JOIN manifest_lines "\n" manifest_content)
     file(CONFIGURE OUTPUT "${manifest_file}" CONTENT "${manifest_content}\n" @ONLY)
@@ -146,6 +149,9 @@ function(telar_add_qt_moc target)
 
   if(moc_sources)
     target_sources(${target} PRIVATE ${moc_sources})
+    # The dispatch copies each argument before it calls a member, so the borrow checker can hold
+    # it to the rules of every other caller.
+    telar_register_generated_checks(SOURCES ${moc_sources} CHECKS lifetime)
     # The interfaces' vtables name the meta-object and the member functions that ${target}
     # defines, and ${target} imports the interfaces: two archives that need each other. A
     # cycle of static libraries makes CMake repeat them on the link line, which GNU ld needs

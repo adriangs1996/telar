@@ -298,6 +298,7 @@ namespace {
           .type = formatType(context, param->getType()),
           .normalized_type = normalizeQtType(context, param->getType()),
           .is_qobject_ptr = isQObjectPointer(param->getType()),
+          .is_mutable_reference = param->getType()->isLValueReferenceType() && !param->getType().getNonReferenceType().isConstQualified(),
       });
     }
 
