@@ -4,6 +4,7 @@
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Decl.h>
 #include <clang/ASTMatchers/ASTMatchFinder.h>
+#include <llvm/ADT/StringMap.h>
 
 #include <string>
 
@@ -28,6 +29,8 @@ namespace tbc_lint {
   private:
     std::string output_;
     std::string text_;
+    // How many functions of the unit took each identifier.
+    llvm::StringMap<unsigned> identifiers_;
   };
 }
 

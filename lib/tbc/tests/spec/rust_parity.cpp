@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <string_view>
 #include <thread>
 
 // The guarantees of docs/rust-parity.md, one pair per obligation: what safe Rust rejects, and the
@@ -1791,6 +1792,126 @@ void parityStdThreadOwns() {
   std::thread worker([count = 0]() mutable {
     ++count;
   });
+
+  worker.join();
+}
+
+// END CASE
+
+// CASE: parity.g5.declared_holds_view
+// PAIR: parity.g5.declared_fields
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: holds
+// STATUS: implemented
+// CONTRACT: A class that declares its traits borrows what its fields and bases borrow, as a Rust type with a &'a str field is not 'static.
+// SCENARIO: The task carries a view of a local string to another thread.
+struct [[tbc::send]] [[tbc::sync]] ParityLabel {
+  std::string_view text;
+};
+
+void parityDeclaredHoldsView() {
+  const std::string name = "worker";
+  ParityLabel label{name};
+
+  parity::spawn(static_cast<ParityLabel&&>(label)); // expected-error [tbc-escaping-capture]
+}
+
+// END CASE
+
+// CASE: parity.g5.declared_holds_values
+// PAIR: parity.g5.declared_fields
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: holds
+// STATUS: implemented
+// CONTRACT: A declared class whose fields own their values moves to another thread.
+// SCENARIO: accept.
+struct [[tbc::send]] [[tbc::sync]] ParityCount {
+  int value = 0;
+  int* storage = nullptr;
+};
+
+void parityDeclaredHoldsValues(ParityCount count) {
+  parity::spawn(static_cast<ParityCount&&>(count));
+}
+
+// END CASE
+
+// CASE: parity.g7.default_argument_declared
+// PAIR: parity.g7.default_argument
+// SOURCE: lib/tbc/docs/rust-parity.md :: D5
+// STATUS: implemented
+// CONTRACT: A default argument is safe code where it is declared, whether or not the unit defines the function.
+// SCENARIO: The declaration allocates with new.
+void parityTakesBuffer(int* buffer = new int(3)); // expected-error [tbc-unsafe-operation]
+
+// END CASE
+
+// CASE: parity.g7.default_argument_safe
+// PAIR: parity.g7.default_argument
+// SOURCE: lib/tbc/docs/rust-parity.md :: D5
+// STATUS: implemented
+// CONTRACT: A default argument of safe code is accepted.
+// SCENARIO: accept.
+void parityTakesCount(int count = 3);
+
+// END CASE
+
+// CASE: parity.g4.anonymous_union_member_pointer
+// PAIR: parity.g4.anonymous_union_member_pointer
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: VisitUnaryOperator
+// STATUS: implemented
+// CONTRACT: A pointer to a member of an anonymous union reads whichever member it names, as a union field read is unsafe in Rust.
+// SCENARIO: The pointer names the float member.
+struct ParityVariant {
+  union {
+    int whole;
+    float part;
+  };
+};
+
+float ParityVariant::* parityPartPointer() {
+  return &ParityVariant::part; // expected-error [tbc-unsafe-operation]
+}
+
+// END CASE
+
+// CASE: parity.g4.struct_member_pointer
+// PAIR: parity.g4.anonymous_union_member_pointer
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: VisitUnaryOperator
+// STATUS: implemented
+// CONTRACT: A pointer to a member of a struct is safe.
+// SCENARIO: accept.
+int parity::Plain::* parityValuePointer() {
+  return &parity::Plain::value;
+}
+
+// END CASE
+
+// CASE: parity.g5.std_thread_function
+// PAIR: parity.g5.std_thread_function
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: holds
+// STATUS: implemented
+// CONTRACT: A function runs on another thread as it is: it holds nothing, as Rust's thread::spawn(work) is accepted.
+// SCENARIO: accept.
+void parityWork();
+
+void parityStdThreadFunction() {
+  std::thread worker(parityWork);
+
+  worker.join();
+}
+
+// END CASE
+
+// CASE: parity.g5.std_thread_function_borrows
+// PAIR: parity.g5.std_thread_function
+// SOURCE: lib/tbc/linter/safety_checks.cpp :: VisitCXXConstructExpr
+// STATUS: implemented
+// CONTRACT: An argument a thread's function takes moves to the thread with it, and may not borrow.
+// SCENARIO: The thread is given a pointer to a local.
+void parityWorkOn(int* value);
+
+void parityStdThreadFunctionBorrows() {
+  int count = 0;
+  std::thread worker(parityWorkOn, &count); // expected-error [tbc-escaping-capture]
 
   worker.join();
 }

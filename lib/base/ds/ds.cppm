@@ -148,7 +148,7 @@ export {
       }
 
       Value* value_ = nullptr;
-      Memory* memory_ = nullptr;
+      tbc::val_a<Memory*> memory_ = nullptr;
     };
 
     // A Box holding the Value its arguments construct, in `memory`; it keeps what Value's constructor

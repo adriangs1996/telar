@@ -75,33 +75,34 @@ namespace tbc_lint {
       };
 
       // The function's mangled name, which tells overloads apart and spells nothing tbc-core's reader
-      // treats specially; `main` and a C function keep their own.
+      // treats specially; `main` and a C function keep their own. `main` and a function of internal
+      // linkage share it with others of other units, so their identifier names the unit too, in
+      // characters tbc-core's reader keeps in one atom. The emitter tells apart what still collides
+      // within a unit, as the closures one numbering names alike.
       std::string identifier(const clang::FunctionDecl& function) {
         const std::unique_ptr<clang::MangleContext> mangler(context_.createMangleContext());
-        if (!mangler->shouldMangleDeclName(&function)) {
-          return function.getNameAsString();
-        }
-
-        const auto global = [&] {
-          if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function)) {
-            return clang::GlobalDecl(constructor, clang::Ctor_Complete);
-          }
-
-          if (const auto* destructor = llvm::dyn_cast<clang::CXXDestructorDecl>(&function)) {
-            return clang::GlobalDecl(destructor, clang::Dtor_Complete);
-          }
-
-          return clang::GlobalDecl(&function);
-        }();
-
         std::string name;
         llvm::raw_string_ostream out(name);
 
-        mangler->mangleName(global, out);
+        if (mangler->shouldMangleDeclName(&function)) {
+          const auto global = [&] {
+            if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function)) {
+              return clang::GlobalDecl(constructor, clang::Ctor_Complete);
+            }
 
-        // A function of internal linkage shares its mangled name with others of other units, so its
-        // identifier names its unit too, in characters tbc-core's reader keeps in one atom.
-        if (!function.isExternallyVisible()) {
+            if (const auto* destructor = llvm::dyn_cast<clang::CXXDestructorDecl>(&function)) {
+              return clang::GlobalDecl(destructor, clang::Dtor_Complete);
+            }
+
+            return clang::GlobalDecl(&function);
+          }();
+
+          mangler->mangleName(global, out);
+        } else {
+          out << function.getName();
+        }
+
+        if (!function.isExternallyVisible() || function.isMain()) {
           const auto& sources = context_.getSourceManager();
           const auto unit = sources.getFileEntryRefForID(sources.getMainFileID());
 
@@ -917,7 +918,17 @@ namespace tbc_lint {
       return;
     }
 
-    text_ += lowerToCore(*function, *result.Context);
+    // `(func ID ...` or `(unsupported ID ...`: an ID the unit already used takes the next number.
+    auto lowered = lowerToCore(*function, *result.Context);
+    const auto begin = lowered.find(' ') + 1;
+    const auto end = lowered.find(' ', begin);
+    const auto uses = identifiers_[llvm::StringRef(lowered).slice(begin, end)]++;
+
+    if (uses > 0) {
+      lowered.insert(end, "#" + std::to_string(uses));
+    }
+
+    text_ += lowered;
     text_ += '\n';
   }
 
@@ -932,5 +943,6 @@ namespace tbc_lint {
 
     out << text_;
     text_.clear();
+    identifiers_.clear();
   }
 }

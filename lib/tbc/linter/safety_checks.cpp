@@ -290,6 +290,11 @@ namespace tbc_lint {
 
       bool holds(clang::QualType type, trait wanted) {
         type = type.getCanonicalType();
+        // A function, and a pointer to a member, which is an offset, hold nothing and are shared freely.
+        if (type->isFunctionType() || type->isMemberPointerType()) {
+          return true;
+        }
+
         if (type->isReferenceType() || type->isPointerType()) {
           const auto pointee = type->getPointeeType();
           if (pointee->isFunctionType()) {
@@ -335,11 +340,14 @@ namespace tbc_lint {
         }
 
         if (unsafeInside(*record)) {
-          // Its raw pointers carry no borrow, but a reference field or a field labeled with a
-          // lifetime does, as the allocator a container borrows.
+          // Its raw pointers carry no borrow, as the values it owns through them; a field labeled with a
+          // lifetime does, as the allocator a container borrows, and so does any other field or base
+          // that borrows.
           if (wanted == trait::owns) {
-            return argumentsHold(*record, wanted) && llvm::none_of(record->fields(), [&](const clang::FieldDecl* field) {
-              return field->getType()->isReferenceType() || lifetimeField(*field);
+            return argumentsHold(*record, wanted) && llvm::all_of(record->bases(), [&](const clang::CXXBaseSpecifier& base) {
+              return holds(base.getType(), wanted);
+            }) && llvm::none_of(record->fields(), [&](const clang::FieldDecl* field) {
+              return lifetimeField(*field) || (!field->getType()->isPointerType() && !holds(field->getType(), wanted));
             });
           }
 
@@ -639,7 +647,12 @@ namespace tbc_lint {
         // A pointer to a member of a union, named or anonymous, reads whichever member it names.
         if (unary->getOpcode() == clang::UO_AddrOf) {
           if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(unary->getSubExpr()->IgnoreParens())) {
-            if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(reference->getDecl()); field != nullptr && field->getParent()->isUnion()) {
+            const auto* field = llvm::dyn_cast<clang::FieldDecl>(reference->getDecl());
+            if (const auto* indirect = llvm::dyn_cast<clang::IndirectFieldDecl>(reference->getDecl())) {
+              field = indirect->getAnonField();
+            }
+
+            if (field != nullptr && field->getParent()->isUnion()) {
               report(unary->getOperatorLoc(), "a pointer to a union member");
             }
           }
@@ -1040,11 +1053,14 @@ namespace tbc_lint {
 
   void checkSafety(const clang::Decl& declaration, clang::ASTContext& context, bool errors, llvm::DenseSet<std::uint64_t>& reported) {
     // A declaration inside a function is checked with the function, in its regions.
-    if (declaration.isTemplated() || declaration.getParentFunctionOrMethod() != nullptr) {
+    // A parameter's default argument is the function's declaration, wherever it is defined.
+    const auto* parameter = llvm::dyn_cast<clang::ParmVarDecl>(&declaration);
+    const auto* owner = parameter != nullptr ? llvm::dyn_cast<clang::Decl>(parameter->getDeclContext()) : &declaration;
+    if (declaration.isTemplated() || owner == nullptr || owner->getParentFunctionOrMethod() != nullptr) {
       return;
     }
 
-    if (const auto* parameter = llvm::dyn_cast<clang::ParmVarDecl>(&declaration); parameter != nullptr && (parameter->hasUninstantiatedDefaultArg() || parameter->hasUnparsedDefaultArg())) {
+    if (parameter != nullptr && (parameter->hasUninstantiatedDefaultArg() || parameter->hasUnparsedDefaultArg())) {
       return;
     }
 

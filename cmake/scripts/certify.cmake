@@ -54,7 +54,7 @@ endif()
 # tbc-lint dies before it.
 list(LENGTH cores core_count)
 if(NOT core_count EQUAL source_count)
-  message(FATAL_ERROR "tbc-lint lowered ${core_count} of ${source_count} units (exit ${lowered})")
+  message(FATAL_ERROR "tbc-lint lowered ${core_count} of ${source_count} units (exit ${lowered}):\n${lowering_errors}")
 endif()
 
 execute_process(
@@ -68,8 +68,8 @@ endif()
 
 file(WRITE "${output}/verdicts.txt" "${verdicts}")
 
-# A function an inline definition puts in several units is one function; one of internal linkage
-# names its unit, so two of them are two.
+# Every identifier names one function (Text.lean); a repeated one would be an ODR violation, and is
+# counted once.
 string(REGEX MATCHALL "(^|\n)accepted [^ \n]+" accepted "${verdicts}")
 string(REGEX MATCHALL "(^|\n)rejected [^\n]*" rejected "${verdicts}")
 string(REGEX MATCHALL "(^|\n)unsupported [^ \n]+" unsupported "${verdicts}")
