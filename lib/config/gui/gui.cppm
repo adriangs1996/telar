@@ -204,7 +204,7 @@ export {
 
     private:
       // Each name a theme may give, with the preset it selects.
-      static constexpr ds::Array<std::pair<std::string_view, std::string_view>, 28> presets{
+      static constexpr ds::Array<std::pair<std::string_view, std::string_view>, 30> presets{
           {
               {"cybervenom", "cybervenom"},
               {"shade", "shade"},
@@ -234,6 +234,8 @@ export {
               {"transylvania_vela", "transylvania-vela"},
               {"transylvania-sangre", "transylvania-sangre"},
               {"transylvania_sangre", "transylvania-sangre"},
+              {"transylvania-conde", "transylvania-conde"},
+              {"transylvania_conde", "transylvania-conde"},
           },
       };
 

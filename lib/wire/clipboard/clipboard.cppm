@@ -171,5 +171,39 @@ export {
     struct MessageSchema<RuntimeClipboardChunk>
         : Schema<Direction::server, ServerTag::runtime_clipboard_chunk, Field<&RuntimeClipboardChunk::request_id, NonzeroU64, "request_id">, Field<&RuntimeClipboardChunk::transfer_id, NonzeroU64, "transfer_id">, Field<&RuntimeClipboardChunk::offset, u64, "offset">, Field<&RuntimeClipboardChunk::total_bytes, u64, "total_bytes">, Field<&RuntimeClipboardChunk::mime, Utf8Text16<clipboard_mime_bytes>, "mime">, Field<&RuntimeClipboardChunk::bytes, SizedBytes<u32, runtime_clipboard_chunk_bytes>, "bytes">> {};
 
+    inline constexpr std::size_t attachment_max_bytes = runtime_clipboard_max_bytes;
+    inline constexpr std::size_t attachment_chunk_bytes = std::size_t{256} * 1024;
+
+    // A PNG image a window pasted into an agent's pane of this machine, which the runtime keeps
+    // in a private file of its own, so that the agent, given the file's path, takes it as an
+    // image pasted there. A zero transfer id starts an image of `total_bytes`; a later chunk
+    // names its transfer, the id of the request that started it, and goes at `offset`, where
+    // the bytes so far end.
+    struct StageAttachment {
+      std::uint64_t request_id = 0;
+      std::uint64_t transfer_id = 0;
+      std::uint64_t offset = 0;
+      std::uint64_t total_bytes = 0;
+      std::span<const Byte> bytes;
+
+      void validate() const;
+    };
+
+    template <>
+    struct MessageSchema<StageAttachment>
+        : Schema<Direction::client, ClientTag::stage_attachment, Field<&StageAttachment::request_id, NonzeroU64, "request_id">, Field<&StageAttachment::transfer_id, u64, "transfer_id">, Field<&StageAttachment::offset, u64, "offset">, Field<&StageAttachment::total_bytes, u64, "total_bytes">, Field<&StageAttachment::bytes, SizedBytes<u32, attachment_chunk_bytes>, "bytes">> {};
+
+    // How many bytes of the image arrived; once all have, the path of the file that holds it.
+    struct AttachmentStaged {
+      std::uint64_t request_id = 0;
+      std::uint64_t transfer_id = 0;
+      std::uint64_t received = 0;
+      std::string_view path;
+    };
+
+    template <>
+    struct MessageSchema<AttachmentStaged>
+        : Schema<Direction::server, ServerTag::attachment_staged, Field<&AttachmentStaged::request_id, NonzeroU64, "request_id">, Field<&AttachmentStaged::transfer_id, NonzeroU64, "transfer_id">, Field<&AttachmentStaged::received, u64, "received">, Field<&AttachmentStaged::path, Text16<max_path_bytes>, "path">> {};
+
   }
 }

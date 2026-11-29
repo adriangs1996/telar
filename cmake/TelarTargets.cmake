@@ -228,13 +228,16 @@ function(telar_add_test name)
     else()
       if(test_QT)
         qt_add_executable(${name} ${test_SOURCES})
-        # Static Qt links the QML plugins a program imports. Like the process's own programs,
-        # a test scans the process's QML and finds its QML modules in its build directory.
-        # The scan walks only the QML folder: a build tree left in the process's folder
-        # would add its copies of the QML to every test's configure.
-        set_target_properties(${name} PROPERTIES
-          QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${TELAR_PROCESS_QML_DIR}"
-          QT_QML_IMPORT_PATH "${TELAR_PROCESS_BINARY_DIR}")
+        # Static Qt links the QML plugins a program imports. Programs that link gui-quickplugin
+        # already inherit those plugins via gui-quick-qml's single qt_import_qml_plugins() scan,
+        # avoiding re-running qmlimportscanner for every Qt test executable during configure.
+        if("gui-quickplugin" IN_LIST test_LIBRARIES)
+          set_target_properties(${name} PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+        else()
+          set_target_properties(${name} PROPERTIES
+            QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${TELAR_PROCESS_QML_DIR}"
+            QT_QML_IMPORT_PATH "${TELAR_PROCESS_BINARY_DIR}")
+        endif()
       else()
         add_executable(${name} ${test_SOURCES})
       endif()
@@ -379,11 +382,15 @@ function(telar_add_tests target)
 
   if(tests_QT)
     qt_add_executable(${target} ${sources})
-    # Static Qt links the QML plugins a program imports; like telar_add_test's QT programs,
-    # it scans the process's QML and finds its QML modules in its build directory.
-    set_target_properties(${target} PROPERTIES
-      QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${TELAR_PROCESS_QML_DIR}"
-      QT_QML_IMPORT_PATH "${TELAR_PROCESS_BINARY_DIR}")
+    # Static Qt links the QML plugins a program imports; programs linking gui-quickplugin
+    # inherit them from gui-quick-qml's single configure-time scan.
+    if("gui-quickplugin" IN_LIST tests_LINK)
+      set_target_properties(${target} PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
+    else()
+      set_target_properties(${target} PROPERTIES
+        QT_QML_IMPORT_SCANNER_EXTRA_ROOT_PATHS "${TELAR_PROCESS_QML_DIR}"
+        QT_QML_IMPORT_PATH "${TELAR_PROCESS_BINARY_DIR}")
+    endif()
   else()
     add_executable(${target} ${sources})
   endif()

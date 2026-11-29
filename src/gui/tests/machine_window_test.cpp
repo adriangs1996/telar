@@ -110,6 +110,7 @@ import telar.gui.features.plugins;
 import telar.gui.features.machines;
 import telar.gui.features.notifications;
 import telar.wire.agents;
+import telar.wire.clipboard;
 import telar.wire.content;
 import telar.wire.files;
 import telar.wire.layout;
@@ -907,6 +908,64 @@ namespace {
       QVERIFY(!QTest::currentTestFailed());
 
       verifySubmitSendsTheShelf(fixture, terminal, paste, previous_input);
+    }
+
+    // An agent on another machine reads that machine's clipboard: its Ctrl+V is held while the
+    // image is taken here, the image is staged there and its path pasted to the agent. Without
+    // an image the agent is given its Ctrl+V.
+    [[qt::slot]] static void remoteAgentsAreGivenTheStagedImagePath() {
+      PrivateClipboard board;
+      MachineFixture fixture;
+      auto& application = fixture.application;
+      QQuickWindow window;
+      constexpr QSize size{800, 600};
+
+      window.resize(size);
+      application.setWindow(window);
+      QVERIFY(fixture.start());
+      fixture.local_runtime->send(ClientLayoutSnapshot{});
+      fixture.remote_runtime->send(ClientLayoutSnapshot{});
+      QVERIFY(finishOpening(*fixture.local_runtime));
+      MachineWindow::select(application, fixture.remote.machine);
+      QVERIFY(finishOpening(*fixture.remote_runtime));
+      sendFrame(*fixture.remote_runtime);
+      auto agent = activityAgent("Clipboard");
+
+      agent.attachments = AgentAttachmentMarkers::stable_number;
+      const ds::Array agents{agent};
+
+      fixture.remote_runtime->send(AgentSnapshot{.revision = 1, .entries = agents});
+      QTRY_VERIFY_WITH_TIMEOUT(application.attachments()->shelf()->prompt().hasValue(), wait_ms);
+      QVERIFY(application.attachments()->shelf()->prompt()->source == fixture.remote);
+      TerminalItem terminal{window.contentItem()};
+
+      terminal.setController(application.terminals());
+      terminal.setPaneId(QString::number(pane_id));
+      board.setText("no image");
+      const auto before = fixture.remote_runtime->count(ClientTag::pane_input);
+      QKeyEvent paste{QEvent::KeyPress, Qt::Key_V, NativeKeyAdapter::control_modifier};
+
+      QCoreApplication::sendEvent(&terminal, &paste);
+      QTRY_COMPARE_WITH_TIMEOUT(fixture.remote_runtime->count(ClientTag::pane_input), before + 1, wait_ms);
+      QCOMPARE(textView(fixture.remote_runtime->last<PaneInput>().bytes), std::string_view{"\x16"});
+      QCOMPARE(fixture.remote_runtime->count(ClientTag::stage_attachment), std::size_t{0});
+
+      copyRedPng(board);
+      QVERIFY(!QTest::currentTestFailed());
+      QCoreApplication::sendEvent(&terminal, &paste);
+      QTRY_COMPARE_WITH_TIMEOUT(fixture.remote_runtime->count(ClientTag::stage_attachment), std::size_t{1}, wait_ms);
+      QCOMPARE(fixture.remote_runtime->count(ClientTag::pane_input), before + 1);
+      const auto stage = fixture.remote_runtime->last<StageAttachment>();
+      constexpr std::array<Byte, 4> signature{0x89, 'P', 'N', 'G'};
+
+      QVERIFY(stage.transfer_id == 0 && stage.offset == 0 && stage.total_bytes == stage.bytes.size() && std::ranges::equal(stage.bytes.first(signature.size()), signature));
+      constexpr std::string_view staged = "/run/t/telar-clipboard-12345678-1234-4bcd-9234-123456789abc.png";
+
+      fixture.remote_runtime->send(AttachmentStaged{.request_id = stage.request_id, .transfer_id = stage.request_id, .received = stage.total_bytes, .path = staged});
+      QTRY_COMPARE_WITH_TIMEOUT(fixture.remote_runtime->count(ClientTag::pane_input), before + 2, wait_ms);
+      QCOMPARE(textView(fixture.remote_runtime->last<PaneInput>().bytes), staged);
+      QTRY_COMPARE_WITH_TIMEOUT(application.attachments()->shelf()->items().size(), 1, wait_ms);
+      QCOMPARE(fixture.local_runtime->count(ClientTag::stage_attachment), std::size_t{0});
     }
 #endif
 

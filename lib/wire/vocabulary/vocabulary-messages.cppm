@@ -124,6 +124,7 @@ export {
       run_pane_command = 0x77,
       rewrite_history = 0x78,
       query_history_command_stats = 0x79,
+      stage_attachment = 0x7a,
     };
 
     enum class ServerTag : Byte {
@@ -225,6 +226,7 @@ export {
       history_changed = 0xe4,
       history_rewritten = 0xe5,
       history_command_stats = 0xe6,
+      attachment_staged = 0xe7,
     };
 
     struct RequestRuntimeState {
@@ -589,6 +591,8 @@ export {
         return "rewrite_history";
       case ClientTag::query_history_command_stats:
         return "query_history_command_stats";
+      case ClientTag::stage_attachment:
+        return "stage_attachment";
       }
 
       return {};
@@ -790,6 +794,8 @@ export {
         return "history_rewritten";
       case ServerTag::history_command_stats:
         return "history_command_stats";
+      case ServerTag::attachment_staged:
+        return "attachment_staged";
       case ServerTag::pane_theme:
         return "pane_theme";
       }

@@ -52,4 +52,10 @@ namespace telar {
     }
   }
 
+  void StageAttachment::validate() const {
+    if (total_bytes == 0 || total_bytes > attachment_max_bytes || bytes.empty() || offset > total_bytes || bytes.size() > total_bytes - offset || (transfer_id == 0 && offset != 0)) {
+      throw EncodingError{"Invalid attachment chunk"};
+    }
+  }
+
 }

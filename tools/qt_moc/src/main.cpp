@@ -224,16 +224,14 @@ namespace {
 
     llvm::cl::OptionCategory category("telar-moc options");
     const llvm::cl::opt<std::string> moc_out("moc-out", llvm::cl::desc("Output path for generated module implementation unit or fragment"), llvm::cl::cat(category));
-    const llvm::cl::opt<std::string> json_out("json-out", llvm::cl::desc("Output path for Qt 6.12 metatypes JSON"), llvm::cl::cat(category));
-    const llvm::cl::opt<std::string> qml_meta_out("qml-meta-out", llvm::cl::desc("Output path for per-unit QML module registration metadata"), llvm::cl::cat(category));
     const llvm::cl::opt<std::string> reg_out("reg-out", llvm::cl::desc("Output path for QML type registration C++"), llvm::cl::cat(category));
-    const llvm::cl::opt<std::string> merge_json("merge-json", llvm::cl::desc("Output path for merged metatypes JSON (in --collect mode)"), llvm::cl::cat(category));
+    const llvm::cl::opt<std::string> merge_json("merge-json", llvm::cl::desc("Output path for merged metatypes JSON (in --merge-batch mode)"), llvm::cl::cat(category));
     const llvm::cl::opt<std::string> qt_module("qt-module", llvm::cl::desc("Qt wrapper module name to import"), llvm::cl::init("telar.gui.qt"), llvm::cl::cat(category));
     const llvm::cl::opt<std::string> qml_uri("uri", llvm::cl::desc("QML module URI"), llvm::cl::init("Telar.Gui"), llvm::cl::cat(category));
     const llvm::cl::opt<int> qml_major("major", llvm::cl::desc("QML module major version"), llvm::cl::init(1), llvm::cl::cat(category));
     const llvm::cl::opt<int> qml_minor("minor", llvm::cl::desc("QML module minor version"), llvm::cl::init(0), llvm::cl::cat(category));
     const llvm::cl::opt<bool> fragment("fragment", llvm::cl::desc("Emit a #include-able fragment without module/import header"), llvm::cl::init(false), llvm::cl::cat(category));
-    const llvm::cl::opt<bool> collect("collect", llvm::cl::desc("Collect per-unit .qmlmeta / .json files without running Clang"), llvm::cl::init(false), llvm::cl::cat(category));
+    const llvm::cl::opt<std::string> merge_batch("merge-batch", llvm::cl::desc("Manifest file listing merged moc outputs and optional QML collect outputs"), llvm::cl::cat(category));
     const llvm::cl::list<std::string> cxx_modules_json("cxx-modules-json", llvm::cl::desc("CMake CXXModules.json paths providing BMI mappings when .modmap does not exist yet"), llvm::cl::cat(category));
     const llvm::cl::opt<std::string> build_root("build-root", llvm::cl::desc("Build root directory for resolving relative paths in CXXModules.json"), llvm::cl::cat(category));
 
@@ -245,28 +243,76 @@ namespace {
 
     const auto& sources = options->getSourcePathList();
 
-    if (collect) {
+    // Merges what telar-qt-plugin wrote while compiling each interface: a manifest names, per
+    // primary module, the moc unit to write and the parts it joins, and the QML metadata and
+    // metatypes JSON of the whole QML module.
+    if (!merge_batch.empty()) {
+      const auto read_existing = [](const std::string& path) -> std::optional<std::string> {
+        if (!std::filesystem::exists(path)) {
+          llvm::errs() << "telar-moc: missing plugin metadata file " << path << " (rebuild telar-qt-plugin with just qt-moc)\n";
+          return std::nullopt;
+        }
+
+        return readText(path);
+      };
+
+      std::istringstream manifest(readText(merge_batch));
+      std::string line;
       std::vector<UnitMeta> units;
       std::vector<std::string> json_texts;
+      std::string moc_path;
+      std::vector<std::string> parts;
 
-      for (const auto& path : sources) {
-        if (llvm::StringRef(path).ends_with(".json")) {
-          json_texts.push_back(readText(path));
-        } else {
-          units.push_back(parseQmlMeta(readText(path)));
+      const auto flush_moc = [&] {
+        const bool written = moc_path.empty() || writeText(moc_path, mergeMocParts(parts, qt_module));
+
+        moc_path.clear();
+        parts.clear();
+        return written;
+      };
+
+      while (std::getline(manifest, line)) {
+        const auto space = line.find(' ');
+        if (space == std::string::npos) {
+          continue;
+        }
+
+        const auto kind = std::string_view(line).substr(0, space);
+        const auto path = line.substr(space + 1);
+
+        if (kind == "moc_out") {
+          if (!flush_moc()) {
+            return 1;
+          }
+
+          moc_path = path;
+          continue;
+        }
+
+        auto text = read_existing(path);
+        if (!text) {
+          return 1;
+        }
+
+        if (kind == "part") {
+          parts.push_back(std::move(*text));
+        } else if (kind == "json") {
+          json_texts.push_back(std::move(*text));
+        } else if (kind == "qml") {
+          units.push_back(parseQmlMeta(*text));
         }
       }
 
-      if (!reg_out.empty()) {
-        if (!writeText(reg_out, emitQmlRegistrations(units, qt_module, qml_uri, qml_major, qml_minor))) {
-          return 1;
-        }
+      if (!flush_moc()) {
+        return 1;
       }
 
-      if (!merge_json.empty()) {
-        if (!writeText(merge_json, mergeMetatypesJson(json_texts))) {
-          return 1;
-        }
+      if (!reg_out.empty() && !writeText(reg_out, emitQmlRegistrations(units, qt_module, qml_uri, qml_major, qml_minor))) {
+        return 1;
+      }
+
+      if (!merge_json.empty() && !writeText(merge_json, mergeMetatypesJson(json_texts))) {
+        return 1;
       }
 
       return 0;
@@ -311,18 +357,6 @@ namespace {
 
     if (!moc_out.empty() && !units.empty()) {
       if (!writeText(moc_out, emitMocCpp(units.front(), qt_module, fragment))) {
-        return 1;
-      }
-    }
-
-    if (!json_out.empty() && !units.empty()) {
-      if (!writeText(json_out, emitMetatypesJson(units.front()))) {
-        return 1;
-      }
-    }
-
-    if (!qml_meta_out.empty() && !units.empty()) {
-      if (!writeText(qml_meta_out, emitQmlMeta(units.front()))) {
         return 1;
       }
     }

@@ -13,8 +13,9 @@ namespace telar::gui::qt {
     }
 
     const auto pane_id = terminal.paneIdentity();
-    // An inline document the pane shows takes its scroll keys before the terminal.
-    if (!terminal.composing() && documents_.key(pane_id, event)) {
+    // An inline document the pane shows takes its scroll keys before the terminal, and then the
+    // images the pane holds take theirs.
+    if (!terminal.composing() && (documents_.key(pane_id, event) || attachments_.takeKey(pane_id, event))) {
       terminal.wakeCursor();
     } else if (const auto typed = terminal.type(event)) {
       attachments_.key(pane_id, *typed);

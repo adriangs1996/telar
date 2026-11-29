@@ -29,6 +29,7 @@ telar_add_domain(gui application
     application-terminal_filter.cpp
     application-terminal_graphics.cpp
     application-terminal_input.cpp
+    application-terminal_attachments.cpp
     application-terminal_links.cpp
     application-transport.cpp
     application-window.cpp

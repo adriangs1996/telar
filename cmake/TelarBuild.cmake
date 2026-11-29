@@ -26,6 +26,21 @@ if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERS
   message(FATAL_ERROR "Telar requires LLVM Clang 23.1.5 or newer. Use the pinned tools/bootstrap-cpp.py toolchain (AppleClang cannot scan these modules).")
 endif()
 
+# Archive and index each static library in one llvm-ar run, with no separate ranlib.
+get_filename_component(telar_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+find_program(telar_llvm_ar NAMES llvm-ar HINTS "${telar_compiler_dir}" NO_DEFAULT_PATH)
+if(telar_llvm_ar)
+  set(CMAKE_AR "${telar_llvm_ar}" CACHE FILEPATH "Archiver" FORCE)
+  set(CMAKE_C_ARCHIVE_CREATE "${telar_llvm_ar} qcs <TARGET> <LINK_FLAGS> <OBJECTS>")
+  set(CMAKE_CXX_ARCHIVE_CREATE "${telar_llvm_ar} qcs <TARGET> <LINK_FLAGS> <OBJECTS>")
+  set(CMAKE_OBJC_ARCHIVE_CREATE "${telar_llvm_ar} qcs <TARGET> <LINK_FLAGS> <OBJECTS>")
+  set(CMAKE_OBJCXX_ARCHIVE_CREATE "${telar_llvm_ar} qcs <TARGET> <LINK_FLAGS> <OBJECTS>")
+  set(CMAKE_C_ARCHIVE_FINISH ":")
+  set(CMAKE_CXX_ARCHIVE_FINISH ":")
+  set(CMAKE_OBJC_ARCHIVE_FINISH ":")
+  set(CMAKE_OBJCXX_ARCHIVE_FINISH ":")
+endif()
+
 # Clang reads the BMIs a translation unit imports into its heap: a unit of this tree peaks at
 # 0.2 GiB at the median and, the largest test of the GUI with sanitizers, at 1.7 GiB. Scheduling
 # by core count alone drives a machine with less than 2 GiB per core into swap, which costs far
@@ -62,6 +77,10 @@ add_library(telar::build_flags ALIAS telar-build-flags)
 set_target_properties(telar-build-flags PROPERTIES EXPORT_NAME build_flags)
 target_compile_definitions(telar-build-flags INTERFACE TELAR_DEBUG=$<CONFIG:Debug>
   TELAR_DIAGNOSTICS=$<OR:$<CONFIG:Debug>,$<BOOL:${TELAR_DIAGNOSTICS}>>)
+# Disable automatic FMA contraction uniformly across all C++/ObjC++ targets so layout math is
+# deterministic and CMake does not synthesize duplicate BMIs for every lib/* module imported by
+# the GUI.
+target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-ffp-contract=off>")
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger
@@ -113,11 +132,25 @@ endif()
 # Load telar-qt-plugin.so uniformly through telar::build_flags when built so all C++23 module
 # targets share identical BMI flags (preventing CMake @synth BMI duplication) and recognize
 # [[qt::...]] attributes natively.
-set(TELAR_QT_PLUGIN "${CMAKE_SOURCE_DIR}/tools/qt_moc/out/release/telar-qt-plugin.so"
-  CACHE FILEPATH "Path to telar-qt-plugin.so")
+# A tree configured before this default existed cached the entry empty; an empty
+# entry takes the default, while a path someone passed is kept.
+if(NOT TELAR_QT_PLUGIN)
+  set(TELAR_QT_PLUGIN "${CMAKE_SOURCE_DIR}/tools/qt_moc/out/release/telar-qt-plugin.so"
+    CACHE FILEPATH "Path to telar-qt-plugin.so" FORCE)
+endif()
 if(EXISTS "${TELAR_QT_PLUGIN}")
   target_compile_options(telar-build-flags INTERFACE
-    "$<$<COMPILE_LANGUAGE:CXX>:-fplugin=${TELAR_QT_PLUGIN}>")
+    "$<$<COMPILE_LANGUAGE:CXX>:-fplugin=${TELAR_QT_PLUGIN}>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fplugin-arg-telar_qt-meta-dir=${CMAKE_BINARY_DIR}/qt_meta>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fplugin-arg-telar_qt-source-root=${CMAKE_SOURCE_DIR}>")
+endif()
+
+# Linux links with the pinned toolchain's lld in every configuration. Like ld64, it resolves a
+# symbol from an archive read earlier on the line, so the window's interfaces and the units that
+# define their members link in any order, where GNU ld needs each archive after the ones that use
+# it. It also links faster, and ThinLTO needs it.
+if(NOT APPLE)
+  set(CMAKE_LINKER_TYPE LLD)
 endif()
 
 # Optimized builds link with ThinLTO, so a function body can inline into
@@ -134,7 +167,6 @@ if(TELAR_THIN_LTO)
     # Clang passes ld64 its own libLTO, which reads the bitcode it writes.
     add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-Wl,-cache_path_lto,${telar_lto_cache}>")
   else()
-    # GNU ld needs a gold plugin the pinned toolchain does not ship; lld is part of it.
-    add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-fuse-ld=lld;-Wl,--thinlto-cache-dir=${telar_lto_cache}>")
+    add_link_options("$<$<CONFIG:Release,RelWithDebInfo>:-Wl,--thinlto-cache-dir=${telar_lto_cache}>")
   endif()
 endif()

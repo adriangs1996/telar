@@ -73,7 +73,9 @@ jobs:
       - id: cpp
         uses: ./.github/actions/cpp-toolchain
         with:
-          variant: ${{ matrix.configuration }}
+          # Apart from runtime-cpp.yml's: those jobs configure no window and would save the native
+          # builds without FreeType and HarfBuzz under the key these restore.
+          variant: gui-${{ matrix.configuration }}
 
       - name: Identify the Qt build toolchain
         id: toolchain
@@ -209,7 +211,8 @@ jobs:
       - id: cpp
         uses: ./.github/actions/cpp-toolchain
         with:
-          variant: Debug
+          # The only job that configures the window and the runtime together.
+          variant: window
 
       - name: Identify the Qt build toolchain
         id: toolchain
@@ -236,6 +239,12 @@ jobs:
         run: |
           tools/cpp configure ci -- -DCMAKE_BUILD_TYPE=Debug -DTELAR_BUILD_AUTH=OFF -DTELAR_GUI_QT_JOBS="$CPP_JOBS" \
             ${{ runner.os == 'macOS' && '-DTELAR_GUI_LINK_HOST_HEADER="$PWD/src/gui/tests/fixtures/recording_link_host.hpp"' || '' }}
+
+      - name: Save native dependency builds
+        uses: ./.github/actions/cpp-toolchain/save
+        with:
+          key: ${{ steps.cpp.outputs.native-key }}
+          hit: ${{ steps.cpp.outputs.native-hit }}
 
       - name: Build the window test and the runtime
         run: tools/cpp build ci -- --parallel "$CPP_JOBS" --target gui-quick-test telar telar-runtime

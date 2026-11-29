@@ -77,7 +77,7 @@ jobs:
           # Every case of the runtime and CLI domains, and their integration tests; of the
           # end-to-end checks, the server's and those of the wire contract `api schema` prints.
           tools/cpp test ci -- --timeout 300 -L '^(runtime|cli)\.' -LE '\.e2e$' --parallel "$CPP_JOBS"
-          tools/cpp test ci -- --timeout 300 -R '^(server-cli-tests|exec-runtime-(offline|cli)-tests)$'
+          tools/cpp test ci -- --timeout 300 -R '^(server-cli-tests|exec-runtime-(offline|cli)-tests)$' --parallel "$CPP_JOBS"
 
       - name: Check distributable linkage
         if: matrix.distributable == 'ON'

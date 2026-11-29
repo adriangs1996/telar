@@ -186,7 +186,17 @@ namespace {
     check(handshake::speaks(handshake::current_dialect, ClientTag::query_history_command_stats));
   }
 
+  // A window stages a pasted image only on a runtime that keeps it: one of cqp00016 or later.
+  void testAttachmentStagingNeedsCqp00016() {
+    using handshake::Dialect;
+
+    check(!handshake::speaks(Dialect::cqp00015, ClientTag::stage_attachment), "an older runtime is not asked");
+    check(handshake::speaks(Dialect::cqp00016, ClientTag::stage_attachment));
+    check(handshake::dialectOf(handshake::schema_id) == Dialect::cqp00016 && handshake::current_dialect == Dialect::cqp00016);
+  }
+
   const telar::testing::Case case_command_stats{"client.command_stats_need_cqp00015", testCommandStatsNeedCqp00015};
+  const telar::testing::Case case_attachment_staging{"client.attachment_staging_needs_cqp00016", testAttachmentStagingNeedsCqp00016};
   const telar::testing::Case case_handshake_rejections{"client.handshake_rejections", testHandshakeRejections};
   const telar::testing::Case case_frame_length_limits{"client.frame_length_limits", testFrameLengthLimits};
 

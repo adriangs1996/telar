@@ -268,7 +268,8 @@ theme = "cybervenom"
 
 Each preset defines Telar's chrome roles and the native terminal's foreground,
 background, ANSI palette and cursor colors. Built-ins are `transylvania` (the
-default), `transylvania-vela`, `transylvania-sangre`, `zenburn`, `shade`,
+default), `transylvania-vela`, `transylvania-sangre`, `transylvania-conde`,
+`zenburn`, `shade`,
 `cybervenom`, `vesper`, `catppuccin` (Mocha), `tokyo-night`, `kanagawa` (Wave),
 `kanagawa-dragon`, `gruvbox`, `gruvbox-hard`, `dracula`, `pierre-dark`,
 `pierre-dark-soft`, and `terminal`. The Pierre presets use the dark and dark-soft
@@ -292,12 +293,14 @@ with `#ebdbb2` text and `#fe8019` accents. `gruvbox` paints panes `#282828`;
 weight: functions bold, strings and comments italic.
 Dracula takes the Dracula Classic palette and ANSI colors from the
 [Dracula specification](https://draculatheme.com/spec), on `#282a36` with
-`#f8f8f2` text and `#bd93f9` accents. Its syntax follows the spec's reference
-implementation, [dracula/cursor](https://github.com/dracula/cursor): keywords
-and operators pink, functions green, types, namespaces and builtins cyan
-italic, parameters orange italic, numbers and constants purple, strings
-yellow, comments `#6272a4`. Muted chrome text uses the comment color too, as
-the reference does, so it reads at 3:1 against the background.
+`#f8f8f2` text and `#bd93f9` accents. Its code colors are Dracula's with less
+chroma and a little less light, so they glow less than the spec's: keywords and
+operators pink `#d182ac`, functions green `#82d890`, types cyan `#9bcfda`,
+builtins the same cyan in italic, parameters orange `#d7ad83` in italic and
+namespaces the same orange upright, numbers, constants and properties purple
+`#a58eca`, strings yellow `#dae0a3`, text `#e1e1de` and comments `#6272a4`.
+Muted chrome text uses the comment color too, so it reads at 3:1 against the
+background.
 The Transylvania presets share one syntax: the keyword color belongs to keywords
 alone, operators and punctuation recede to one muted tone, and comments, types,
 builtins and parameters are italic. Every syntax role clears 4.5:1 against its
@@ -305,7 +308,9 @@ background and comments clear 4:1. `transylvania` is moonlight: `#16181b` with
 `#d6d5d1` text, `#a3b6d1` accents and orange keywords. `transylvania-vela` is
 candlelight: `#1a1715` with `#ddd4c6` text, `#e3a857` accents and orange keywords.
 `transylvania-sangre` is blood: `#17151a` with `#d8d2cf` text and crimson `#d9596c`
-accents and keywords. Their ANSI colors come from their syntax colors.
+accents and keywords. `transylvania-conde` is the count: Dracula's `#21222c` night with `#dadae0` text,
+`#b5a4d7` accents and rose keywords; its strings, functions, types and
+parameters take the family's gold, sage, steel and peach. Their ANSI colors come from their syntax colors.
 The window uses the preset's terminal
 colors; child truecolor and OSC overrides still apply. The `terminal` preset
 uses host-relative chrome roles and a neutral explicit palette, since the
@@ -687,7 +692,9 @@ runtime = {
 markers after a deletion (Codex), `stable_number` keeps numbers stable (Claude
 Code) and `pasted_path` inserts a temporary file path (Pi). The shipped
 defaults are `stable_number` for `claude`, `ordered` for `codex` and
-`pasted_path` for `pi`.
+`pasted_path` for `pi`. An agent on another machine is given the image's path
+instead of reading the clipboard; see
+[Paste images into an agent there](remote.md#paste-images-into-an-agent-there).
 
 `command_tools` maps a hook's exact tool name to the string field that contains
 the shell command in `tool_input`. It lets a custom harness participate in

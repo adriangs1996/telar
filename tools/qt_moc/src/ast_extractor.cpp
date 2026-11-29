@@ -3,10 +3,10 @@
 #include <clang/AST/APValue.h>
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
+#include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/PrettyPrinter.h>
-#include <clang/AST/RecursiveASTVisitor.h>
 #include <clang/Basic/Module.h>
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/StringRef.h>
@@ -311,15 +311,24 @@ namespace {
     }
   }
 
-  class ExtractorVisitor final : public clang::RecursiveASTVisitor<ExtractorVisitor> {
+  class ExtractorWalker final {
   public:
-    ExtractorVisitor(clang::ASTContext& context, UnitMeta& output)
+    ExtractorWalker(clang::ASTContext& context, UnitMeta& output)
         : context_(context),
           output_(output) {}
 
-    bool VisitNamespaceDecl(clang::NamespaceDecl* ns) {
+    void visit(const clang::Decl& decl) {
+      if (const auto* ns = llvm::dyn_cast<clang::NamespaceDecl>(&decl)) {
+        visitNamespace(ns);
+      } else if (const auto* record = llvm::dyn_cast<clang::CXXRecordDecl>(&decl)) {
+        visitRecord(record);
+      }
+    }
+
+  private:
+    void visitNamespace(const clang::NamespaceDecl* ns) {
       if (!context_.getSourceManager().isInMainFile(ns->getLocation()) || !hasAnnotation(ns, "qt::ns")) {
-        return true;
+        return;
       }
 
       ClassMeta meta;
@@ -330,7 +339,11 @@ namespace {
       meta.is_namespace = true;
       meta.line = context_.getSourceManager().getSpellingLineNumber(ns->getLocation());
       extractClassInfos(ns, meta);
-      for (const auto* decl : ns->decls()) {
+      for (const auto* decl : ns->noload_decls()) {
+        if (decl->isFromASTFile()) {
+          continue;
+        }
+
         if (const auto* enum_decl = llvm::dyn_cast<clang::EnumDecl>(decl)) {
           if (enum_decl->isThisDeclarationADefinition() && hasAnnotation(enum_decl, "qt::qenum")) {
             meta.enums.push_back(extractEnum(context_, enum_decl));
@@ -339,16 +352,15 @@ namespace {
       }
 
       output_.classes.push_back(std::move(meta));
-      return true;
     }
 
-    bool VisitCXXRecordDecl(clang::CXXRecordDecl* record) {
+    void visitRecord(const clang::CXXRecordDecl* record) {
       if (!record->isThisDeclarationADefinition() || !hasAnnotation(record, "qt::object")) {
-        return true;
+        return;
       }
 
       if (!context_.getSourceManager().isInMainFile(record->getLocation())) {
-        return true;
+        return;
       }
 
       ClassMeta meta;
@@ -366,7 +378,7 @@ namespace {
 
       extractClassInfos(record, meta);
 
-      for (const auto* decl : record->decls()) {
+      for (const auto* decl : record->noload_decls()) {
         if (const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(decl)) {
           if (hasAnnotation(method, "qt::signal")) {
             appendMethodWithDefaults(context_, method, MethodKind::signal, meta.signals);
@@ -408,10 +420,8 @@ namespace {
       }
 
       output_.classes.push_back(std::move(meta));
-      return true;
     }
 
-  private:
     clang::ASTContext& context_;
     UnitMeta& output_;
   };
@@ -444,9 +454,11 @@ namespace {
         }
       }
 
-      ExtractorVisitor visitor(context, output_);
+      ExtractorWalker walker(context, output_);
 
-      visitor.TraverseDecl(context.getTranslationUnitDecl());
+      forEachLocalDecl(*context.getTranslationUnitDecl(), [&](const clang::Decl& decl) {
+        walker.visit(decl);
+      });
     }
 
   private:
@@ -456,6 +468,26 @@ namespace {
 }
 
 namespace telar::qt_moc {
+
+  void forEachLocalDecl(const clang::DeclContext& context, llvm::function_ref<void(const clang::Decl&)> visit) {
+    for (const auto* decl : context.noload_decls()) {
+      if (decl->isFromASTFile() || decl->isImplicit()) {
+        continue;
+      }
+
+      if (const auto* record = llvm::dyn_cast<clang::CXXRecordDecl>(decl)) {
+        if (record->isThisDeclarationADefinition()) {
+          visit(*record);
+          forEachLocalDecl(*record, visit);
+        }
+      } else if (const auto* ns = llvm::dyn_cast<clang::NamespaceDecl>(decl)) {
+        visit(*ns);
+        forEachLocalDecl(*ns, visit);
+      } else if (llvm::isa<clang::ExportDecl, clang::LinkageSpecDecl>(decl)) {
+        forEachLocalDecl(*llvm::cast<clang::DeclContext>(decl), visit);
+      }
+    }
+  }
 
   std::unique_ptr<clang::ASTConsumer> createExtractorConsumer(UnitMeta& output) {
     return std::make_unique<ExtractorConsumer>(output);

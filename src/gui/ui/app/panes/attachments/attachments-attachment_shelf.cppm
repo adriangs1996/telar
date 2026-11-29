@@ -52,7 +52,8 @@ export namespace telar::gui::qt {
     void observePointer(ds::Option<QPointF> position);
     void setSource(AttachmentSource source);
     void setPrompt(ds::Option<AttachmentPrompt> prompt, bool presented = true);
-    void requestCapture();
+    // Takes the clipboard's image for the prompt; false when no capture started.
+    bool requestCapture();
     void clearPrompt(AttachmentTarget target);
     bool remove(std::uint64_t id);
     void observeKey(const TerminalKey& key, application::terminal::attachments::AttachmentMarkerScreen screen);
@@ -77,6 +78,10 @@ export namespace telar::gui::qt {
     [[qt::signal]] void evicted(application::terminal::attachments::AttachmentEviction reason, qulonglong requested);
     [[qt::signal]] void dismissRequested(qulonglong identity);
     [[qt::signal]] void adopted(qulonglong pane_id);
+    // A capture for the agent of the pane ended: with the image it took, which `png` lends only
+    // while the signal is delivered, or with none.
+    [[qt::signal]] void captured(qulonglong pane_id, qulonglong pane_generation, QByteArrayView png);
+    [[qt::signal]] void missed(qulonglong pane_id, qulonglong pane_generation);
 
   private:
     struct Delivery {
@@ -92,6 +97,7 @@ export namespace telar::gui::qt {
     };
 
     void complete();
+    void settle(ClipboardImageResult& result);
     void adopt(ClipboardImageResult& result);
     [[nodiscard]] bool current(const ClipboardImageJob& job) const noexcept;
 

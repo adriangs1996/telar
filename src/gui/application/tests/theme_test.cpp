@@ -198,10 +198,11 @@ namespace {
 
     check(dracula.base == ThemeName::dracula && dracula.terminal.background == dracula_background, "Dracula must paint the terminal its background");
     check(dracula.terminal.palette[8] == dracula_bright_black, "Dracula must keep the spec's ANSI palette");
-    const auto dracula_type = dracula.syntaxStyle(SyntaxRole::type);
+    const auto dracula_namespace = dracula.syntaxStyle(SyntaxRole::namespace_name);
     const auto dracula_parameter = dracula.syntaxStyle(SyntaxRole::parameter);
 
-    check(dracula_type.italic && dracula_parameter.italic && !dracula.syntaxStyle(SyntaxRole::comment).italic, "Dracula must italicize types and parameters, not comments");
+    check(!dracula.syntaxStyle(SyntaxRole::type).italic && dracula_parameter.italic && !dracula.syntaxStyle(SyntaxRole::comment).italic, "Dracula must italicize parameters, not types or comments");
+    check(dracula_namespace.color == dracula_parameter.color && !dracula_namespace.italic, "Dracula must draw namespaces upright in the parameters' orange");
     // Each Transylvania preset keeps its keyword color for keywords alone and draws operators
     // and punctuation in one muted tone.
     const auto checkTransylvania = [](std::string_view name, ThemeName base, ThemeRgb background) {
@@ -227,6 +228,7 @@ namespace {
     checkTransylvania("transylvania", ThemeName::transylvania, ThemeRgb{22, 24, 27});
     checkTransylvania("transylvania_vela", ThemeName::transylvania_vela, ThemeRgb{26, 23, 21});
     checkTransylvania("Transylvania-Sangre", ThemeName::transylvania_sangre, ThemeRgb{23, 21, 26});
+    checkTransylvania("transylvania_conde", ThemeName::transylvania_conde, ThemeRgb{33, 34, 44});
     check(default_theme_values == themeValuesByName("transylvania"), "Transylvania must be the default theme");
     // A window paints the default theme before its configuration loads: its colors are the
     // default theme's, projected.

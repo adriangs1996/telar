@@ -40,6 +40,30 @@ runs:
           .dependencies-cache/*/*/install
           .dependencies-cache/*/*/complete
           .dependencies-cache/ghostty/*/.complete
-        key: native-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-${{ hashFiles('tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'tools/cpp', 'cmake/dependencies.cmake', 'cmake/managed_build.cmake', 'cmake/managed_toolchain.cmake', 'cmake/openssl.cmake', 'cmake/openssl/**', 'cmake/native/**', 'cmake/deps/**', 'src/runtime/tools/build_ghostty.py', 'src/runtime/vendor/**') }}
+        key: native-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-${{ hashFiles('tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'tools/cpp', 'cmake/dependencies.cmake', 'cmake/managed_build.cmake', 'cmake/managed_toolchain.cmake', 'cmake/openssl.cmake', 'cmake/openssl/**', 'cmake/native/**', 'cmake/deps/**', 'cmake/fonts/**', 'cmake/nvim/**', 'src/runtime/tools/build_ghostty.py', 'src/runtime/vendor/**') }}
         restore-keys: |
           native-${{ runner.os }}-${{ runner.arch }}-${{ inputs.variant }}-
+
+    # The compiler plugins tools/cpp configure builds when they are missing: tbc-plugin.so, which every
+    # C++ unit loads, and qt-moc's plugin and generator, which the window's units need. Each is built
+    # from its own folder and the pinned toolchain alone, so it is keyed by them, and a job that does
+    # not build it leaves its cache to the jobs that do. ./save saves what this job built.
+    - id: tbc-plugin
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: lib/tbc/out/release/tbc-plugin.so
+        key: tbc-plugin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lib/tbc/**', 'tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'tools/cpp') }}
+
+    - id: qt-moc
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          tools/qt_moc/out/release/telar-qt-plugin.so
+          tools/qt_moc/out/release/telar-moc
+        key: qt-moc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/qt_moc/**', 'tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'tools/cpp') }}
+
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        echo "TELAR_TBC_PLUGIN_KEY=${{ steps.tbc-plugin.outputs.cache-hit != 'true' && steps.tbc-plugin.outputs.cache-primary-key || '' }}" >> "$GITHUB_ENV"
+        echo "TELAR_QT_MOC_KEY=${{ steps.qt-moc.outputs.cache-hit != 'true' && steps.qt-moc.outputs.cache-primary-key || '' }}" >> "$GITHUB_ENV"
