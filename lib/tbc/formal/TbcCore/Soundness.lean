@@ -4,20 +4,21 @@ import TbcCore.Checker
 # Soundness of the checker
 
 The theorem: a function the checker accepts never reaches undefined behavior, from any arguments
-and for any number of steps (`Func.run_safe`).
+and for any number of steps (`Func.check_sound`).
 
 The proof is a simulation. `Inv f a m` says that what the checker knows (`a`) holds of the
-concrete memory (`m`): a local it calls initialized holds a value of its type, a reference it calls
+concrete memory (`m`): a local it calls initialized holds a value of its kind (an integer or a
+pointer; the integer's range is the semantics' and the checker's, not the invariant's), a reference it calls
 valid holds a pointer whose tag still has a permission of its kind, every live allocation's root is
 active, and every tag in use is below the next fresh one. Each statement the checker accepts runs
 without undefined behavior from a memory where `Inv` holds, and leaves one where it holds of the
-state the checker computed next (`exec_sound`). Terminators do the same (`terminator_sound`), and
+state the checker computed next (`exec_sound`). Terminators do the same inside `Func.step_safe`, and
 the states the checker verified at the entry of each block are implied by what flows into them,
 which `Inv` survives (`Inv.weaken`).
 
 The heart is `Inv.access`: an access through a tag does to every other tag of the allocation what
-Tree Borrows says, and the checker's invalidation throws away exactly the references whose
-permission that could have made unusable.
+Tree Borrows says, and the checker's invalidation throws away every reference whose permission
+that could have made unusable, and possibly more.
 -/
 
 namespace TbcCore

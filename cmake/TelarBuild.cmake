@@ -103,13 +103,14 @@ endif()
 if(NOT APPLE)
   target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:-fstack-clash-protection>")
 endif()
-# libc++ checks the preconditions of the standard types telar still uses, such as std::string_view
-# and std::span, as Rust checks a slice's. The flag reaches the std module, which telar-build-flags
-# does not; managed dependencies are built without it (managed_build.cmake), and libc++ keeps
-# units of different modes apart where they link.
-set(TELAR_LIBCXX_HARDENING "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
-string(APPEND CMAKE_CXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
-string(APPEND CMAKE_OBJCXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
+# In a Debug build, which the tests run, libc++ checks the preconditions of the standard types
+# telar still uses, such as std::string_view and std::span, as Rust checks a slice's. A release
+# build leaves them out: ds is built on std::span and proves its indices itself, and the checks
+# cost it up to two and a half times on its hot paths (lib/tbc/docs/rust-parity.md, G2). The flag
+# reaches the std module, which telar-build-flags does not; managed dependencies take only the
+# release flags, so they are built and keyed as before.
+string(APPEND CMAKE_CXX_FLAGS_DEBUG " -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+string(APPEND CMAKE_OBJCXX_FLAGS_DEBUG " -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger
