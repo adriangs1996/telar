@@ -157,6 +157,7 @@ src/gui/application/application-monitor.cppm
 src/gui/application/application-notifications.cpp
 src/gui/application/application-notifications.cppm
 src/gui/application/application-nvim.cppm
+src/gui/application/application-palette.cpp
 src/gui/application/application-palette.cppm
 src/gui/application/application-paths.cpp
 src/gui/application/application-paths.cppm
@@ -187,6 +188,7 @@ src/gui/application/application-terminal_input.cppm
 src/gui/application/application-terminal_links.cpp
 src/gui/application/application-terminal_links.cppm
 src/gui/application/application-terminal_preparation.cppm
+src/gui/application/application-transport.cpp
 src/gui/application/application-transport.cppm
 src/gui/application/application-window.cpp
 src/gui/application/application-window.cppm
@@ -202,11 +204,13 @@ src/gui/features/activity/activity-presentation.cpp
 src/gui/features/activity/activity-presentation.cppm
 src/gui/features/activity/activity.cpp
 src/gui/features/activity/activity.cppm
+src/gui/features/bindings/bindings-labels.cpp
 src/gui/features/bindings/bindings-labels.cppm
 src/gui/features/bindings/bindings-router.cpp
 src/gui/features/bindings/bindings-router.cppm
 src/gui/features/bindings/bindings.cppm
 src/gui/features/components/components-content.cppm
+src/gui/features/components/components-context.cpp
 src/gui/features/components/components-context.cppm
 src/gui/features/components/components-definitions.cpp
 src/gui/features/components/components-definitions.cppm
@@ -224,6 +228,7 @@ src/gui/features/configuration/configuration-theme_picker.cppm
 src/gui/features/configuration/configuration-themes.cpp
 src/gui/features/configuration/configuration-themes.cppm
 src/gui/features/configuration/configuration.cppm
+src/gui/features/explorer/explorer-cache.cpp
 src/gui/features/explorer/explorer-cache.cppm
 src/gui/features/explorer/explorer-files.cppm
 src/gui/features/explorer/explorer-keys.cpp
@@ -236,8 +241,11 @@ src/gui/features/explorer/explorer-view.cppm
 src/gui/features/explorer/explorer.cppm
 src/gui/features/history/history-browser.cppm
 src/gui/features/history/history-cards.cppm
+src/gui/features/history/history-entry.cpp
 src/gui/features/history/history-entry.cppm
+src/gui/features/history/history-filters.cpp
 src/gui/features/history/history-filters.cppm
+src/gui/features/history/history-inspection.cpp
 src/gui/features/history/history-inspection.cppm
 src/gui/features/history/history-motion.cpp
 src/gui/features/history/history-motion.cppm
@@ -259,10 +267,13 @@ src/gui/features/machines/machines.cppm
 src/gui/features/monitor/monitor-presentation.cppm
 src/gui/features/monitor/monitor.cpp
 src/gui/features/monitor/monitor.cppm
+src/gui/features/notifications/notifications-alerts.cpp
 src/gui/features/notifications/notifications-alerts.cppm
 src/gui/features/notifications/notifications-center.cpp
 src/gui/features/notifications/notifications-center.cppm
+src/gui/features/notifications/notifications-commands.cpp
 src/gui/features/notifications/notifications-commands.cppm
+src/gui/features/notifications/notifications-limit_reports.cpp
 src/gui/features/notifications/notifications-limit_reports.cppm
 src/gui/features/notifications/notifications-limits.cppm
 src/gui/features/notifications/notifications-playback.cpp
@@ -275,6 +286,7 @@ src/gui/features/notifications/notifications.cppm
 src/gui/features/nvim/nvim.cppm
 src/gui/features/palette/palette-presentation.cpp
 src/gui/features/palette/palette-presentation.cppm
+src/gui/features/palette/palette-query.cpp
 src/gui/features/palette/palette-query.cppm
 src/gui/features/palette/palette-suggestion.cppm
 src/gui/features/palette/palette-suggestion_state.cppm
@@ -282,6 +294,7 @@ src/gui/features/palette/palette.cpp
 src/gui/features/palette/palette.cppm
 src/gui/features/paths/paths-page.cppm
 src/gui/features/paths/paths-picker.cppm
+src/gui/features/paths/paths-presentation.cpp
 src/gui/features/paths/paths-presentation.cppm
 src/gui/features/paths/paths.cpp
 src/gui/features/paths/paths.cppm
@@ -323,7 +336,9 @@ src/gui/features/status_bar/status_bar-geometry.cpp
 src/gui/features/status_bar/status_bar-geometry.cppm
 src/gui/features/status_bar/status_bar-history.cpp
 src/gui/features/status_bar/status_bar-history.cppm
+src/gui/features/status_bar/status_bar-metrics.cpp
 src/gui/features/status_bar/status_bar-metrics.cppm
+src/gui/features/status_bar/status_bar-modes.cpp
 src/gui/features/status_bar/status_bar-modes.cppm
 src/gui/features/status_bar/status_bar.cpp
 src/gui/features/status_bar/status_bar.cppm
@@ -379,6 +394,7 @@ src/gui/features/window/window-pacer.cppm
 src/gui/features/window/window-title.cpp
 src/gui/features/window/window-title.cppm
 src/gui/features/window/window.cppm
+src/gui/features/workbench/workbench-chrome.cpp
 src/gui/features/workbench/workbench-chrome.cppm
 src/gui/features/workbench/workbench-layouts.cppm
 src/gui/features/workbench/workbench-motions.cpp
@@ -396,7 +412,9 @@ src/gui/foundation/actions/actions-binding.cpp
 src/gui/foundation/actions/actions-binding.cppm
 src/gui/foundation/actions/actions-binding_effects.cppm
 src/gui/foundation/actions/actions.cppm
+src/gui/foundation/agents/agents-agent_card_labels.cpp
 src/gui/foundation/agents/agents-agent_card_labels.cppm
+src/gui/foundation/agents/agents-agent_status.cpp
 src/gui/foundation/agents/agents-agent_status.cppm
 src/gui/foundation/agents/agents.cppm
 src/gui/foundation/core/core-attachments.cpp
@@ -482,7 +500,9 @@ src/gui/foundation/system/system-keyboard.cppm
 src/gui/foundation/system/system-login_shell.cpp
 src/gui/foundation/system/system-login_shell.cppm
 src/gui/foundation/system/system-managed_directory.cppm
+src/gui/foundation/system/system-notification_commands.cpp
 src/gui/foundation/system/system-notification_commands.cppm
+src/gui/foundation/system/system-notification_payload.cpp
 src/gui/foundation/system/system-notification_payload.cppm
 src/gui/foundation/system/system-path_limits.cppm
 src/gui/foundation/system/system-peer_identity.cpp
@@ -553,11 +573,13 @@ src/gui/ui/app/chrome/components/machine_chrome/machine_chrome-machine_chrome_co
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome-machine_chrome_layout.cppm
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome.cppm
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome_controller.cpp
+src/gui/ui/app/chrome/components/machine_chrome/machine_chrome_layout.cpp
 src/gui/ui/app/chrome/mode_bar/mode_bar-mode_projection.cppm
 src/gui/ui/app/chrome/mode_bar/mode_bar-native_mode_layout.cppm
 src/gui/ui/app/chrome/mode_bar/mode_bar.cppm
 src/gui/ui/app/chrome/mode_bar/native_mode_layout.cpp
 src/gui/ui/app/chrome/sidebar_controller.cpp
+src/gui/ui/app/chrome/tabs/tab_strip_layout.cpp
 src/gui/ui/app/chrome/tabs/tabs-tab_strip_layout.cppm
 src/gui/ui/app/chrome/tabs/tabs-tabs_controller.cppm
 src/gui/ui/app/chrome/tabs/tabs.cppm
@@ -573,6 +595,7 @@ src/gui/ui/app/machines_coordinator.cpp
 src/gui/ui/app/overlays/explorer/explorer.cppm
 src/gui/ui/app/overlays/link_status/link_status.cppm
 src/gui/ui/app/overlays/link_status/link_status_controller.cpp
+src/gui/ui/app/overlays/machine_prompt/machine_profiles_source/machine_profiles_source.cpp
 src/gui/ui/app/overlays/machine_prompt/machine_profiles_source/machine_profiles_source.cppm
 src/gui/ui/app/overlays/machine_prompt/machine_prompt.cppm
 src/gui/ui/app/overlays/machine_prompt/machine_prompt_controller.cpp
@@ -610,6 +633,7 @@ src/gui/ui/app/panes/header/header-pane_chrome_style.cppm
 src/gui/ui/app/panes/header/header-pane_header_layout.cppm
 src/gui/ui/app/panes/header/header.cppm
 src/gui/ui/app/panes/header/pane_header_layout.cpp
+src/gui/ui/app/panes/native_pane_attention.cpp
 src/gui/ui/app/panes/nvim/nvim-nvim_controller.cppm
 src/gui/ui/app/panes/nvim/nvim-nvim_grid_item.cppm
 src/gui/ui/app/panes/nvim/nvim-nvim_host.cppm
@@ -620,6 +644,7 @@ src/gui/ui/app/panes/nvim/nvim.cppm
 src/gui/ui/app/panes/nvim/nvim_controller.cpp
 src/gui/ui/app/panes/nvim/nvim_grid_item.cpp
 src/gui/ui/app/panes/nvim/nvim_item.cpp
+src/gui/ui/app/panes/pane_motion_layout.cpp
 src/gui/ui/app/panes/panes-native_pane_attention.cppm
 src/gui/ui/app/panes/panes-pane_motion_layout.cppm
 src/gui/ui/app/panes/panes-pane_projection.cppm
@@ -630,10 +655,13 @@ src/gui/ui/app/panes/terminal/copy_controller.cpp
 src/gui/ui/app/panes/terminal/history/history-history_controller.cppm
 src/gui/ui/app/panes/terminal/history/history-history_match_model.cppm
 src/gui/ui/app/panes/terminal/history/history.cppm
+src/gui/ui/app/panes/terminal/history/history_controller.cpp
 src/gui/ui/app/panes/terminal/history/layout/history_empty_layout.cpp
 src/gui/ui/app/panes/terminal/history/layout/history_filters_layout.cpp
 src/gui/ui/app/panes/terminal/history/layout/history_footer_layout.cpp
+src/gui/ui/app/panes/terminal/history/layout/history_loading_layout.cpp
 src/gui/ui/app/panes/terminal/history/layout/history_row_layout.cpp
+src/gui/ui/app/panes/terminal/history/layout/history_selection_layout.cpp
 src/gui/ui/app/panes/terminal/history/layout/layout-history_empty_layout.cppm
 src/gui/ui/app/panes/terminal/history/layout/layout-history_filters_layout.cppm
 src/gui/ui/app/panes/terminal/history/layout/layout-history_footer_layout.cppm
@@ -658,6 +686,7 @@ src/gui/ui/app/panes/terminal/terminal.cppm
 src/gui/ui/app/panes/terminal/terminal_controller.cpp
 src/gui/ui/app/panes/terminal/terminal_item.cpp
 src/gui/ui/app/terminal_host.cpp
+src/gui/ui/app/window_animation.cpp
 src/gui/ui/app/window_display.cpp
 src/gui/ui/app/window_status.cpp
 src/gui/ui/design/controls/controls-cell_text_grid.cppm
@@ -678,6 +707,8 @@ src/gui/ui/design/controls/controls-provider_artwork.cppm
 src/gui/ui/design/controls/controls-provider_mark.cppm
 src/gui/ui/design/controls/controls.cppm
 src/gui/ui/design/controls/form_composition_events.cpp
+src/gui/ui/design/controls/modal_reveal_layout.cpp
+src/gui/ui/design/controls/native_agent_status.cpp
 src/gui/ui/design/controls/native_cell_text.cpp
 src/gui/ui/design/controls/native_chrome_icon.cpp
 src/gui/ui/design/controls/native_form_field.cpp
@@ -811,7 +842,9 @@ src/runtime/agents/screen_inference/screen_inference.cpp
 src/runtime/agents/screen_inference/screen_inference.cppm
 src/runtime/agents/snapshot/snapshot.cppm
 src/runtime/core/attachment_staging/attachment_staging.cppm
+src/runtime/core/client_control/client_control.cpp
 src/runtime/core/client_control/client_control.cppm
+src/runtime/core/delivery/client_delivery/client_delivery.cpp
 src/runtime/core/delivery/client_delivery/client_delivery.cppm
 src/runtime/core/execution_service/execution_service-execution.cpp
 src/runtime/core/execution_service/execution_service-execution.cppm
@@ -870,6 +903,7 @@ src/runtime/metrics/host_sampler/host_sampler.cppm
 src/runtime/metrics/monitor/monitor.cppm
 src/runtime/nvim/editor/editor.cpp
 src/runtime/nvim/editor/editor.cppm
+src/runtime/nvim/frames/frames.cpp
 src/runtime/nvim/frames/frames.cppm
 src/runtime/nvim/provision/provision.cppm
 src/runtime/nvim/redraw/redraw.cpp
@@ -916,6 +950,7 @@ src/runtime/terminal/ghostty/ghostty.cppm
 src/runtime/terminal/graphics/file_input/file_input.cppm
 src/runtime/terminal/graphics/pane_media/pane_media.cppm
 src/runtime/terminal/graphics/prepared_images/prepared_images.cppm
+src/runtime/terminal/graphics/synchronizer/synchronizer.cpp
 src/runtime/terminal/graphics/synchronizer/synchronizer.cppm
 src/runtime/terminal/graphics_storage/graphics_storage.cppm
 src/runtime/terminal/kitty/kitty.cppm
