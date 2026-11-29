@@ -137,12 +137,20 @@ namespace {
             case plugin_checker::interface_bodies:
               interface_bodies_ = true;
               break;
+            case plugin_checker::safety:
+              safety_ = true;
+              break;
             case plugin_checker::standard_containers:
               standard_containers_ = true;
               break;
             }
           }
 
+          continue;
+        }
+
+        if (arg.consume_front("emit-core=")) {
+          core_directory_ = arg.str();
           continue;
         }
 
@@ -198,6 +206,7 @@ namespace {
         blank_lines_ = false;
         interface_bodies_ = false;
         standard_containers_ = false;
+        safety_ = false;
       }
 
       return true;
@@ -261,11 +270,13 @@ namespace {
           .blank_lines = blank_lines_ && applies(plugin_checker::blank_lines),
           .interface_bodies = interface_bodies_ && applies(plugin_checker::interface_bodies),
           .standard_containers = standard_containers_ && applies(plugin_checker::standard_containers),
+          .safety = safety_ && applies(plugin_checker::safety),
           .errors = errors_,
           .header_filter = header_filter_,
+          .core_output = core_directory_.empty() ? std::string() : core_directory_ + "/" + tbc_lint::coreFileName(file.str()),
       };
 
-      if (!settings.lifetime && !settings.bounds && !settings.blank_lines && !settings.interface_bodies && !settings.standard_containers) {
+      if (!settings.lifetime && !settings.bounds && !settings.blank_lines && !settings.interface_bodies && !settings.standard_containers && !settings.safety && settings.core_output.empty()) {
         return std::make_unique<clang::ASTConsumer>();
       }
 
@@ -278,11 +289,13 @@ namespace {
     bool blank_lines_ = false;
     bool interface_bodies_ = false;
     bool standard_containers_ = false;
+    bool safety_ = false;
     bool errors_ = false;
     std::string header_filter_;
+    std::string core_directory_;
     llvm::StringSet<> allowed_modules_;
     std::vector<std::string> allowed_folders_;
-    std::array<std::optional<std::string>, 5> scope_files_;
+    std::array<std::optional<std::string>, 6> scope_files_;
   };
 
   // NOLINTNEXTLINE(bugprone-throwing-static-initialization)

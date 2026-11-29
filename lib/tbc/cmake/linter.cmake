@@ -27,7 +27,8 @@ add_library(tbc-core OBJECT
   linter/standard_containers.cpp
   linter/blank_lines.cpp
   linter/interface_bodies.cpp
-  linter/core_lowering.cpp)
+  linter/core_lowering.cpp
+  linter/safety_checks.cpp)
 set_target_properties(tbc-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(tbc-core SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
 separate_arguments(tbc_llvm_definitions NATIVE_COMMAND "${LLVM_DEFINITIONS}")

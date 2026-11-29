@@ -85,6 +85,13 @@ def companion_units(source):
     return sorted(directory.glob("*.cpp")) if directory.is_dir() else []
 
 
+def checks_of(source):
+    """The linter's --checks for a fixture: a first line `// CHECKS: a,b` names them, and a fixture
+    without one runs the linter's default checks."""
+    first = source.read_text().split("\n", 1)[0]
+    return [f"--checks={first.removeprefix('// CHECKS: ')}"] if first.startswith("// CHECKS: ") else []
+
+
 def compare_diagnostics(cases, output, source):
     actual = defaultdict(Counter)
     problems = []
@@ -150,7 +157,7 @@ def main(argv=None):
         if invalid or options.mode == "validate":
             continue
         # Diagnostics in a companion unit belong to no case, so they fail as unassigned.
-        result = run([options.linter, "--warnings-as-errors", *map(str, units), "--", *flags, "-ferror-limit=0"])
+        result = run([options.linter, "--warnings-as-errors", *checks_of(source), *map(str, units), "--", *flags, "-ferror-limit=0"])
         actual, problems = compare_diagnostics(file_cases, result.stderr, source)
         failures.extend(problems)
         # Non-tbc compiler errors, crashes and timeouts must not look like missing rules.

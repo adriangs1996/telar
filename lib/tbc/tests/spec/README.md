@@ -25,6 +25,9 @@ Each `CASE` / `END CASE` block contains:
 | `CONTRACT` | The lifetime, ownership, effect, or access promise being tested. |
 | `SCENARIO` | What happens, why it is accepted/rejected, and where the primary diagnostic belongs. |
 
+A fixture whose first line is `// CHECKS: lifetime,bounds,safety` runs the linter with those
+checks; any other runs its default checks, lifetime and bounds.
+
 An inline `// expected-error [tbc-code]` requires exactly one error with that code
 on that line. A block without markers requires **zero primary tbc diagnostics**.
 Unexpected, missing, duplicated, or incorrectly located diagnostics fail strict
@@ -32,13 +35,13 @@ comparison. Notes are permitted but their wording and locations are not yet part
 of the assertion. There is no message-substring match that can accidentally
 accept a different rule's warning.
 
-The corpus contains **545 cases in 252 groups**: 277 accepted and 268 rejected
-examples. 514 cases are implemented regressions and 31 are pending: the Rust parity
+The corpus contains **561 cases in 260 groups**: 285 accepted and 276 rejected
+examples. 520 cases are implemented regressions and 41 are pending: the Rust parity
 cases (`rust_parity.cpp`) that later phases of [`docs/rust-parity.md`](../../docs/rust-parity.md)
 implement. The original 58 cases are supplemented by 74 inference cases,
 42 pointer and lambda cases, 47 standard-library cases, 22 third-party library
 cases, 56 storage-place cases, 2 system-macro cases, 2 elided-contract cases,
-4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 69 Rust parity cases (`rust_parity.cpp`).
+4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 85 Rust parity cases (`rust_parity.cpp`).
 
 ## Source inventory
 
@@ -67,7 +70,7 @@ cases, 56 storage-place cases, 2 system-macro cases, 2 elided-contract cases,
 | `access_validity.cpp` | 4 | Glyph bitmap row slicing and allocator null checks motivate bounds/nullability requirements in addition to borrow lifetimes. Unproven bounds are not a claim that every runtime index is actually invalid. |
 | `aliasing.cpp` | 4 | Local NLL shared-vs-mutable aliasing, overlapping exclusive borrows, and derived reborrows. |
 | `borrow_rules.cpp` | 34 | Derived reborrow parent suspension, two-phase borrows, disjoint struct fields, two independent objects keeping the same mutable reference, use-after-move and partial field moves, drop-check declaration order, explicit outlives (`TBC_OUTLIVES`, `tbc::outlives`), Freeze/immutability soundness (`mutable` fields, `const_cast`, mutable globals, conflicting redeclarations), definite local initialization, post-increment/modulo/bitmask bounds, and nullable field guards. |
-| `rust_parity.cpp` | 69 | The guarantees G1 to G7 of `docs/rust-parity.md`, one pair per obligation over containers shaped as `telar::ds`'s: what safe Rust rejects beside the closest code it accepts. The unsafe operations U1 to U9 are rejected outside `[[tbc::unsafe("...")]]` and accepted inside it; closures hold loans of what they capture, calls through function pointers have their pointee's effects, spawned tasks are `Send` and borrow only static storage, pointer parameters are nullable, and signed division proves it cannot overflow. |
+| `rust_parity.cpp` | 85 | The guarantees G1 to G7 of `docs/rust-parity.md`, one pair per obligation over containers shaped as `telar::ds`'s: what safe Rust rejects beside the closest code it accepts. The unsafe operations are rejected outside `[[tbc::unsafe("...")]]` and accepted inside it; closures hold loans of what they capture, calls through function pointers have their pointee's effects, spawned tasks are `Send` and borrow only static storage, pointer parameters are nullable, and signed division proves it cannot overflow. |
 
 ### Deliberate reductions and preconditions
 

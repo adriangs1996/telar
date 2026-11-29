@@ -12,6 +12,9 @@ namespace tbc_lint {
   struct access_options {
     bool errors = false;
     bool check_bounds = true;
+    // Safe code's pointer parameters are Option<&T> (docs/rust-parity.md): a dereference or a call
+    // through one needs a proof that it is not null, labeled or not.
+    bool nullable_parameters = false;
   };
 
   // Path-sensitive CFG checks for pointer nullability (`tbc-nullable-dereference`),

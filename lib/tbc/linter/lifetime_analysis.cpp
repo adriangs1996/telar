@@ -6508,7 +6508,8 @@ namespace tbc_lint {
       : implementation_(std::make_unique<implementation>()),
         errors_(options.errors),
         check_lifetime_(options.check_lifetime),
-        check_bounds_(options.check_bounds) {}
+        check_bounds_(options.check_bounds),
+        check_safety_(options.check_safety) {}
 
   lifetime_analysis::~lifetime_analysis() = default;
 
@@ -6702,10 +6703,10 @@ namespace tbc_lint {
         function_analysis analysis(*entry->definition, context, errors_, reported_, cache);
 
         analysis.run(*entry->graph, true);
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_}, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_, .nullable_parameters = check_safety_}, reported_);
         checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_);
       } else if (check_bounds_) {
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true}, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true, .nullable_parameters = check_safety_}, reported_);
       }
     }
   }

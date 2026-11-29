@@ -1,5 +1,7 @@
 #include "access_validity.hpp"
 
+#include "safety_checks.hpp"
+
 #include "view_type.hpp"
 
 #include <clang/AST/Expr.h>
@@ -205,6 +207,19 @@ namespace tbc_lint {
       const auto name = record->getName();
 
       return standardType(type, "span") || standardType(type, "vector") || standardType(type, "array") || standardType(type, "basic_string") || standardType(type, "basic_string_view") || name == "Vec" || name == "Array" || name == "String";
+    }
+
+    // telar::ds traps an index out of bounds in every build, as Rust's indexing panics, so a proof
+    // of the bound only removes a check there (docs/rust-parity.md, G2): it is not asked for.
+    bool checksItsOwnIndex(clang::QualType type) {
+      const auto* record = recordOf(type.getNonReferenceType());
+      if (record == nullptr || record->getIdentifier() == nullptr || standardType(type.getNonReferenceType(), record->getName())) {
+        return false;
+      }
+
+      const auto name = record->getName();
+
+      return name == "Vec" || name == "Array" || name == "String";
     }
 
     bool isUninitializedProducer(const clang::FunctionDecl* callee) {
@@ -555,7 +570,7 @@ namespace tbc_lint {
     bool inherentlyNonNull(const clang::Expr* expr, const access_state& state);
 
     // Whether dereferencing `pointer` requires a non-null guard that is currently missing.
-    bool isUnprovenNullablePointer(const clang::Expr* pointer, const access_state& state) {
+    bool isUnprovenNullablePointer(const clang::Expr* pointer, const access_state& state, bool nullable_parameters) {
       pointer = stripExpr(pointer);
       if (pointer == nullptr || !pointer->getType()->isPointerType()) {
         return false;
@@ -592,7 +607,7 @@ namespace tbc_lint {
           // except opaque incomplete C handles and pointers inside helper functions of non-null design.
           const auto pointee = param->getType()->getPointeeType();
 
-          return !pointee->isIncompleteType() && !pointee->isFunctionType() && viewAnnotation(param->getType(), param->getASTContext()).present;
+          return (pointee->isFunctionType() || !pointee->isIncompleteType()) && (nullable_parameters || (!pointee->isFunctionType() && viewAnnotation(param->getType(), param->getASTContext()).present));
         }
 
         if (const auto* field = llvm::dyn_cast<clang::FieldDecl>(decl)) {
@@ -1174,6 +1189,11 @@ namespace tbc_lint {
               break;
             }
 
+            if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); options.nullable_parameters && call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
+              needs_check = true;
+              break;
+            }
+
             if (check_bounds && llvm::isa<clang::ArraySubscriptExpr>(sub)) {
               needs_check = true;
               break;
@@ -1338,14 +1358,19 @@ namespace tbc_lint {
 
           if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(sub); unary != nullptr && unary->getOpcode() == clang::UO_Deref) {
             const auto* pointer = stripExpr(unary->getSubExpr());
-            if (isUnprovenNullablePointer(pointer, current)) {
+            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.nullable_parameters)) {
               if (emit) {
                 reportAccess(access_issue::nullable_deref, unary->getOperatorLoc(), context, errors, reported);
               }
             }
+          } else if (const auto* call = llvm::dyn_cast<clang::CallExpr>(sub); call != nullptr && call->getDirectCallee() == nullptr && call->getCallee() != nullptr && stripExpr(call->getCallee()) != nullptr && stripExpr(call->getCallee())->getType()->isPointerType()) {
+            // A call through a function pointer dereferences it.
+            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(call->getCallee(), current, options.nullable_parameters) && emit) {
+              reportAccess(access_issue::nullable_deref, call->getBeginLoc(), context, errors, reported);
+            }
           } else if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(sub); member != nullptr && member->isArrow()) {
             const auto* pointer = stripExpr(member->getBase());
-            if (isUnprovenNullablePointer(pointer, current)) {
+            if (!(options.nullable_parameters && inUnsafeRegion(*sub, context)) && isUnprovenNullablePointer(pointer, current, options.nullable_parameters)) {
               if (emit) {
                 reportAccess(access_issue::nullable_deref, member->getOperatorLoc(), context, errors, reported);
               }
@@ -1353,7 +1378,7 @@ namespace tbc_lint {
           } else if (const auto* subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(sub)) {
             const auto* base = stripExpr(subscript->getBase());
             if (base != nullptr && base->getType()->isPointerType()) {
-              if (isUnprovenNullablePointer(base, current) && emit) {
+              if (!options.nullable_parameters && isUnprovenNullablePointer(base, current, false) && emit) {
                 reportAccess(access_issue::nullable_deref, subscript->getBeginLoc(), context, errors, reported);
               }
             } else if (check_bounds && base != nullptr && base->getType()->isArrayType()) {
@@ -1363,7 +1388,7 @@ namespace tbc_lint {
             }
           } else if (check_bounds) {
             if (const auto* op_call = llvm::dyn_cast<clang::CXXOperatorCallExpr>(sub)) {
-              if (op_call->getOperator() == clang::OO_Subscript && op_call->getNumArgs() == 2 && isIndexedContainerType(op_call->getArg(0)->getType())) {
+              if (op_call->getOperator() == clang::OO_Subscript && op_call->getNumArgs() == 2 && isIndexedContainerType(op_call->getArg(0)->getType()) && !checksItsOwnIndex(op_call->getArg(0)->getType())) {
                 if (!indexProvenInBounds(op_call->getArg(0), op_call->getArg(1), current, context) && emit) {
                   reportAccess(access_issue::unproven_bounds, op_call->getBeginLoc(), context, errors, reported);
                 }
@@ -1405,7 +1430,7 @@ namespace tbc_lint {
 
               if (method != nullptr && method->getIdentifier() != nullptr) {
                 const auto name = method->getName();
-                if (check_bounds && name == "atMut" && member_call->getNumArgs() == 1 && isIndexedContainerType(member_call->getImplicitObjectArgument()->getType())) {
+                if (check_bounds && name == "atMut" && member_call->getNumArgs() == 1 && isIndexedContainerType(member_call->getImplicitObjectArgument()->getType()) && !checksItsOwnIndex(member_call->getImplicitObjectArgument()->getType())) {
                   if (!indexProvenInBounds(member_call->getImplicitObjectArgument(), member_call->getArg(0), current, context) && emit) {
                     reportAccess(access_issue::unproven_bounds, member_call->getBeginLoc(), context, errors, reported);
                   }

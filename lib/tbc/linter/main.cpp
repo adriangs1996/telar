@@ -45,6 +45,7 @@ namespace {
     bool blank_lines;
     bool interface_bodies;
     bool standard_containers;
+    bool safety;
     bool errors;
     bool colors;
     std::string header_filter;
@@ -159,12 +160,6 @@ namespace {
     pool.wait();
   }
 
-  // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
-  std::string coreName(std::string source) {
-    std::ranges::replace(source, '/', '%');
-    return source + ".core";
-  }
-
   // Checks one translation unit with its own tool and analysis, so units can run on separate threads.
   // Its diagnostics are buffered, so that the output of parallel units never interleaves.
   int checkUnit(const clang::tooling::CompilationDatabase& compilations, const std::string& source, const settings& settings, std::string& output) {
@@ -174,9 +169,10 @@ namespace {
         .blank_lines = settings.blank_lines,
         .interface_bodies = settings.interface_bodies,
         .standard_containers = settings.standard_containers,
+        .safety = settings.safety,
         .errors = settings.errors,
         .header_filter = settings.header_filter,
-        .core_output = settings.core_directory.empty() ? std::string() : settings.core_directory + "/" + coreName(source),
+        .core_output = settings.core_directory.empty() ? std::string() : settings.core_directory + "/" + tbc_lint::coreFileName(source),
         .fixes = &settings.fixes,
         .interfaces = &settings.interfaces,
         .checked = &settings.checked,
@@ -226,7 +222,8 @@ int main(int argc, const char** argv) try {
           clEnumValN(checker::bounds, "bounds", "Static bounds checking"),
           clEnumValN(checker::blank_lines, "blank-lines", "Blank lines between the statements of a block"),
           clEnumValN(checker::interface_bodies, "interface-bodies", "Function bodies in module interface units"),
-          clEnumValN(checker::standard_containers, "standard-containers", "Standard containers that telar::ds replaces")
+          clEnumValN(checker::standard_containers, "standard-containers", "Standard containers that telar::ds replaces"),
+          clEnumValN(checker::safety, "safety", "Operations safe C++ leaves to [[tbc::unsafe]] regions (docs/rust-parity.md)")
       ),
       llvm::cl::CommaSeparated,
       llvm::cl::cat(category)
@@ -297,7 +294,7 @@ int main(int argc, const char** argv) try {
   tbc_lint::container_allowlist containers(folders);
 
   // The sources each check applies to, for the checks given a scope.
-  std::array<std::optional<llvm::StringSet<>>, 5> scoped;
+  std::array<std::optional<llvm::StringSet<>>, 6> scoped;
 
   for (const auto& scope : scopes) {
     const auto [name, file] = llvm::StringRef(scope).split('=');
@@ -334,6 +331,7 @@ int main(int argc, const char** argv) try {
       .blank_lines = blank_lines,
       .interface_bodies = interface_bodies,
       .standard_containers = standard_containers,
+      .safety = checks.isSet(checker::safety),
       .errors = warnings_as_errors,
       .colors = llvm::errs().has_colors(),
       .header_filter = header_filter,
@@ -431,6 +429,7 @@ int main(int argc, const char** argv) try {
     unit.blank_lines = configuration.blank_lines && applies(checker::blank_lines);
     unit.interface_bodies = configuration.interface_bodies && applies(checker::interface_bodies);
     unit.standard_containers = configuration.standard_containers && applies(checker::standard_containers);
+    unit.safety = configuration.safety && applies(checker::safety);
     const bool unit_failed = checkUnit(compilations, sources[index], unit, output) != 0;
 
     tbc_lint::checked_definitions::unit_claims = nullptr;

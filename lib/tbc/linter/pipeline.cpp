@@ -1,5 +1,6 @@
 #include "pipeline.hpp"
 
+#include "safety_checks.hpp"
 #include "shared_access.hpp"
 #include "soundness_checks.hpp"
 #include "view_type.hpp"
@@ -55,6 +56,14 @@ namespace tbc_lint {
       const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("function");
       // An owner's implementation is trusted, as the standard library's is.
       if (compiled_ && function != nullptr && !ownerMember(*function) && visited_.insert(function->getCanonicalDecl()).second && claim(*function, *result.Context)) {
+        if (options_.check_safety) {
+          checkSafety(*function, *result.Context, options_.errors);
+        }
+
+        if (!options_.check_lifetime && !options_.check_bounds) {
+          return;
+        }
+
         analysis_.analyze(*function, *result.Context);
         if (options_.check_lifetime) {
           if (const auto* definition = function->getDefinition()) {
@@ -161,8 +170,8 @@ namespace tbc_lint {
 
   unit_pipeline::unit_pipeline(pipeline_settings settings)
       : settings_(std::move(settings)) {
-    if ((settings_.lifetime || settings_.bounds) && settings_.checked != nullptr) {
-      borrows_ = std::make_unique<borrow_check>(lifetime_options{.errors = settings_.errors, .check_lifetime = settings_.lifetime, .check_bounds = settings_.bounds}, *settings_.checked);
+    if ((settings_.lifetime || settings_.bounds || settings_.safety) && settings_.checked != nullptr) {
+      borrows_ = std::make_unique<borrow_check>(lifetime_options{.errors = settings_.errors, .check_lifetime = settings_.lifetime, .check_bounds = settings_.bounds, .check_safety = settings_.safety}, *settings_.checked);
       finder_.addMatcher(clang::ast_matchers::translationUnitDecl().bind("unit"), borrows_.get());
       if (settings_.lifetime) {
         finder_.addMatcher(clang::ast_matchers::cxxRecordDecl(clang::ast_matchers::isDefinition(), clang::ast_matchers::unless(clang::ast_matchers::isExpansionInSystemHeader())).bind("record"), borrows_.get());
