@@ -21,7 +21,10 @@ SYSROOT = sys.argv[3]
 CORE = Path(sys.argv[4]).resolve()
 FIXTURE = Path(__file__).parent / "fixtures" / "core" / "lowering.cpp"
 # What cmake/TelarBuild.cmake gives every telar target, so the native run has tbc-core's semantics.
-DEFINED = ["-fwrapv", "-fno-strict-aliasing", "-fsanitize=integer-divide-by-zero,shift,float-cast-overflow", "-fsanitize-trap=integer-divide-by-zero,shift,float-cast-overflow"]
+DEFINED = [
+    "-fwrapv", "-fno-strict-aliasing", "-fno-finite-loops", "-fno-strict-float-cast-overflow",
+    "-fsanitize=integer-divide-by-zero,shift,return", "-fsanitize-trap=integer-divide-by-zero,shift,return",
+]
 del sys.argv[1:]
 
 
@@ -43,10 +46,14 @@ class CoreLoweringTest(unittest.TestCase):
         assert len(cores) == 1, cores
         cls.core = cores[0]
         checked = subprocess.run([str(CORE), "check", str(cls.core)], capture_output=True, text=True, timeout=60)
+        # Each line is `VERDICT ID NAME[: reason]`; the fixture names functions as C++ does.
         cls.verdicts = {}
+        cls.ids = {}
         for line in checked.stdout.splitlines():
-            verdict, name = line.split()[:2]
+            verdict, identifier, name = line.split()[:3]
+            name = name.rstrip(":")
             cls.verdicts[name] = verdict
+            cls.ids[name] = identifier
         arity = {run[0]: len(run) - 1 for run in cls.runs}
         calls = "\n".join(
             f'  if (name == "{name}") {{ std::printf("%lld\\n", static_cast<long long>({name}({", ".join(f"value({i})" for i in range(count))}))); return 0; }}'
@@ -73,8 +80,10 @@ class CoreLoweringTest(unittest.TestCase):
             if self.verdicts.get(name) != "accepted":
                 continue
             native = subprocess.run([str(self.native), name, *args], capture_output=True, text=True, timeout=30)
+            # A trap kills the program with a signal; any other failure is the driver's.
+            self.assertTrue(native.returncode == 0 or native.returncode < 0, f"{name} {args}: {native.stderr}")
             expected = f"done {native.stdout.strip()}" if native.returncode == 0 else "trap"
-            interpreted = subprocess.run([str(CORE), "run", str(self.core), name, *args], capture_output=True, text=True, timeout=60)
+            interpreted = subprocess.run([str(CORE), "run", str(self.core), self.ids[name], *args], capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), expected, f"{name} {args}")
             compared += 1
         self.assertGreater(compared, 0)
@@ -83,7 +92,7 @@ class CoreLoweringTest(unittest.TestCase):
         # The native program is not run: its behavior is undefined.
         for name, *args in self.undefined:
             self.assertEqual(self.verdicts.get(name), "rejected", name)
-            interpreted = subprocess.run([str(CORE), "run", str(self.core), name, *args], capture_output=True, text=True, timeout=60)
+            interpreted = subprocess.run([str(CORE), "run", str(self.core), self.ids[name], *args], capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), "ub", name)
         self.assertGreater(len(self.undefined), 0)
 

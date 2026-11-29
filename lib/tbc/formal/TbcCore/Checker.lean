@@ -11,7 +11,11 @@ An access does what Tree Borrows makes it do to the other references of the allo
 checker follows it: a write through any path invalidates every other reference to the place, and
 a read invalidates every other `&mut` to it. A reference that has been invalidated may still be
 copied or overwritten, but not used to reach its referent: that use is what Rust's borrow checker
-rejects, and what `tbc` reports as `tbc-invalidated-borrow` or `tbc-conflicting-borrow`.
+rejects in these cases, and what `tbc` reports as `tbc-invalidated-borrow` or
+`tbc-conflicting-borrow`. The checker is not Rust's borrow checker: it follows what the accesses do
+to permissions rather than loans and their liveness, so it accepts some programs Rust rejects that
+reach no undefined behavior, and rejects some that Rust accepts, such as a pointer that designates
+one of two locals depending on a branch.
 
 The analysis computes a state for the entry of each block. `Func.verify` checks that those states
 are a solution: the entry block starts from a state the function's entry satisfies, every
@@ -100,12 +104,32 @@ def intOperand (a : AState) (o : Operand) : Option AState :=
   | some (a, .int _, _) => some a
   | _ => none
 
+/-- An operand of an operation on `ty`: a constant within its range, or a place of that type. -/
+def operandOf (a : AState) (o : Operand) (ty : IntTy) : Option AState :=
+  match o with
+  | .const n => if ty.holds n then some a else none
+  | .copy p =>
+    match f.readPlace a p with
+    | some (a, .int t, _) => if t = ty then some a else none
+    | _ => none
+
+/-- A signed division or remainder divides by a constant other than -1: dividing the minimum by -1
+is undefined, and the checker has no facts about values to rule it out otherwise. -/
+def divisorOk (op : BinOp) (ty : IntTy) (divisor : Operand) : Bool :=
+  match op with
+  | .div | .rem =>
+    !ty.signed ||
+      match divisor with
+      | .const c => ty.wrap c != -1
+      | .copy _ => false
+  | _ => true
+
 def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
   | .use o => f.operand a o
-  | .binop _ ty x y => do
-    let a ← f.intOperand a x
-    let a ← f.intOperand a y
-    pure (a, .int ty, .invalid)
+  | .binop op ty x y => do
+    let a ← f.operandOf a x ty
+    let a ← f.operandOf a y ty
+    if divisorOk op ty y then some (a, .int (op.result ty), .invalid) else none
   | .cast ty o => do
     let a ← f.intOperand a o
     pure (a, .int ty, .invalid)
@@ -114,16 +138,24 @@ def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
       some (a.invalidate x AState.uniques none, .ref k, .valid k x)
     else none
 
-/-- Whether a value of type `src` may be stored in a local of type `dst`. -/
+/-- Whether a value of type `src` may be stored in a local of type `dst`: the same type, so every
+value a local holds is in its type's range. -/
 def assignable : Ty → Ty → Bool
-  | .int _, .int _ => true
+  | .int t, .int t' => t == t'
   | .ref k, .ref k' => k == k'
   | _, _ => false
+
+/-- Whether the value of `rv`, of type `src`, may be stored in a local of type `dst`. A constant
+takes the type of where it is stored, and must be within its range. -/
+def storable : Rvalue → Ty → Ty → Bool
+  | .use (.const n), _, .int t => t.holds n
+  | .use (.const _), _, .ref _ => false
+  | _, src, dst => assignable src dst
 
 def stmt (a : AState) : Stmt → Option AState
   | .assign (.var x) rv => do
     let (a, ty, r) ← f.rvalue a rv
-    if f.inRange x ∧ a.live x ∧ assignable ty (f.ty x) then
+    if f.inRange x ∧ a.live x ∧ storable rv ty (f.ty x) then
       some (((a.invalidate x AState.every none).setInit x true).setRef x r)
     else none
   | .assign (.deref r) rv => do
@@ -131,7 +163,7 @@ def stmt (a : AState) : Stmt → Option AState
     if f.inRange r ∧ a.live r ∧ a.init r ∧ f.ty r = .ref .unique ∧ ty.intTy.isSome then
       match a.refs r with
       | .valid .unique t =>
-        if f.inRange t ∧ f.isInt t ∧ a.live t then
+        if f.inRange t ∧ f.isInt t ∧ a.live t ∧ storable rv ty (f.ty t) then
           some ((a.invalidate t AState.every (some r)).setInit t true)
         else none
       | _ => none
@@ -161,6 +193,7 @@ def terminator (a : AState) : Terminator → Option (List (Label × AState))
   | .ret o => do
     let _ ← f.intOperand a o
     pure []
+  | .unreachable => none
 
 /-- `a` implies `b` on the function's locals: everything `b` claims, `a` claims too. -/
 def implies (a b : AState) : Bool :=
@@ -201,6 +234,17 @@ def verify (cert : List (Option AState)) : Bool :=
       | _, _ => false
   | _ => false
 
+/-- `a` as tables over the function's locals, so a state's facts are read in constant time however
+many joins and statements built it. A local past the tables is dead, uninitialized and holds no
+valid reference, which the checker never asks of it. -/
+def _root_.TbcCore.AState.table (n : Nat) (a : AState) : AState :=
+  let live := Array.ofFn (n := n) fun i => a.live i
+  let init := Array.ofFn (n := n) fun i => a.init i
+  let refs := Array.ofFn (n := n) fun i => a.refs i
+  { live := fun x => live.getD x false
+    init := fun x => init.getD x false
+    refs := fun x => refs.getD x .invalid }
+
 /-- The join of two states: what both claim. -/
 def _root_.TbcCore.AState.join (a b : AState) : AState :=
   { live := fun x => a.live x && b.live x
@@ -215,12 +259,13 @@ def _root_.TbcCore.AState.joinInto (a : Option AState) (b : AState) : Option ASt
 /-- One round of the analysis: every reached block passes its state on to its successors. -/
 def round (cert : List (Option AState)) : List (Option AState) :=
   (List.range f.blocks.length).foldl (fun acc b =>
-    match cert[b]?, f.blocks[b]? with
+    match acc[b]?, f.blocks[b]? with
     | some (some a), some blk =>
       match f.stmts a blk.stmts with
       | some out =>
         match f.terminator out blk.term with
-        | some succs => succs.foldl (fun acc (l, s) => acc.set l (AState.joinInto acc[l]?.join s)) acc
+        | some succs =>
+          succs.foldl (fun acc (l, s) => acc.set l ((AState.joinInto acc[l]?.join s).map (·.table f.locals.length))) acc
         | none => acc
       | none => acc
     | _, _ => acc) cert

@@ -3,13 +3,17 @@
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
+#include <clang/AST/GlobalDecl.h>
+#include <clang/AST/Mangle.h>
 #include <clang/AST/Stmt.h>
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/raw_ostream.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,20 +31,18 @@ namespace tbc_lint {
           : context_(context) {}
 
       std::string lower(const clang::FunctionDecl& function) {
-        const auto name = function.getQualifiedNameAsString();
+        const auto name = identifier(function);
+        const auto display = quoted(function.getQualifiedNameAsString());
 
-        lowerFunction(function, name);
+        lowerFunction(function);
         if (!error_.empty()) {
-          std::string reason = error_;
-
-          std::ranges::replace(reason, '"', '\'');
-          return "(unsupported " + name + " \"" + reason + "\")";
+          return "(unsupported " + name + " " + display + " " + quoted(error_) + ")";
         }
 
         std::string text;
         llvm::raw_string_ostream out(text);
 
-        out << "(func " << name << " (locals";
+        out << "(func " << name << " " << display << " (locals";
         for (const auto& type : types_) {
           out << ' ' << type;
         }
@@ -71,12 +73,40 @@ namespace tbc_lint {
         std::size_t depth;
       };
 
-      void lowerFunction(const clang::FunctionDecl& function, const std::string& name) {
-        if (name.find_first_of(" ()\";") != std::string::npos) {
-          fail("a name tbc-core cannot spell");
-          return;
+      // The function's mangled name, which tells overloads apart and spells nothing tbc-core's reader
+      // treats specially; `main` and a C function keep their own.
+      std::string identifier(const clang::FunctionDecl& function) {
+        const std::unique_ptr<clang::MangleContext> mangler(context_.createMangleContext());
+        if (!mangler->shouldMangleDeclName(&function)) {
+          return function.getNameAsString();
         }
 
+        const auto global = [&] {
+          if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function)) {
+            return clang::GlobalDecl(constructor, clang::Ctor_Complete);
+          }
+
+          if (const auto* destructor = llvm::dyn_cast<clang::CXXDestructorDecl>(&function)) {
+            return clang::GlobalDecl(destructor, clang::Dtor_Complete);
+          }
+
+          return clang::GlobalDecl(&function);
+        }();
+
+        std::string name;
+        llvm::raw_string_ostream out(name);
+
+        mangler->mangleName(global, out);
+        return name;
+      }
+
+      // Text between quotes, which tbc-core's reader ends at the next quote.
+      static std::string quoted(std::string text) {
+        std::ranges::replace(text, '"', '\'');
+        return "\"" + text + "\"";
+      }
+
+      void lowerFunction(const clang::FunctionDecl& function) {
         if (llvm::isa<clang::CXXMethodDecl>(function)) {
           fail("a member function");
           return;
@@ -106,10 +136,10 @@ namespace tbc_lint {
           return;
         }
 
-        // Falling off a function that returns a value does not compile under -Werror=return-type; the
-        // block that would is unreachable, and loops on itself.
+        // Falling off the end returns from a void function and from main, which returns 0; from any
+        // other function it is undefined, which the checker rejects wherever control can reach it.
         if (open_) {
-          terminate(result->isVoidType() ? "(ret (const 0))" : "(goto " + std::to_string(current_) + ")");
+          terminate(result->isVoidType() || function.isMain() ? "(ret (const 0))" : "(unreachable)");
         }
       }
 
@@ -293,12 +323,12 @@ namespace tbc_lint {
       // computation.
       std::optional<std::string> operand(const clang::Expr* expression) {
         expression = expression->IgnoreParens();
-        if (const auto* literal = llvm::dyn_cast<clang::IntegerLiteral>(expression)) {
-          return "(const " + llvm::toString(literal->getValue(), 10, literal->getType()->isSignedIntegerType()) + ")";
-        }
-
-        if (const auto* boolean = llvm::dyn_cast<clang::CXXBoolLiteralExpr>(expression)) {
-          return boolean->getValue() ? "(const 1)" : "(const 0)";
+        // A constant expression is its value in its own type, as MIR folds it: `3` converted to long
+        // is the constant 3 of type long.
+        if (expression->getType()->isIntegerType() && !expression->isValueDependent()) {
+          if (const auto value = expression->getIntegerConstantExpr(context_)) {
+            return "(const " + llvm::toString(*value, 10) + ")";
+          }
         }
 
         if (const auto* cast = llvm::dyn_cast<clang::CastExpr>(expression)) {
@@ -525,8 +555,8 @@ namespace tbc_lint {
       }
 
       bool declaration(const clang::VarDecl& variable) {
-        if (!variable.isLocalVarDecl() || variable.isStaticLocal()) {
-          return fail("a static local");
+        if (!variable.hasLocalStorage()) {
+          return fail("a static or external variable");
         }
 
         const auto type = variable.getType();
@@ -585,7 +615,7 @@ namespace tbc_lint {
             return false;
           }
 
-          emit("(assign " + *target + " (cast " + *stored + " " + *result + "))");
+          emit("(assign " + *target + " " + convert(*result, *computed, compound->getLHS()->getType()) + ")");
           return true;
         }
 
@@ -617,6 +647,10 @@ namespace tbc_lint {
             return fail("an increment of what is not an integer");
           }
 
+          if (unary->getSubExpr()->getType()->isBooleanType()) {
+            return fail("an increment of a bool");
+          }
+
           emit("(assign " + *target + " (binop " + (unary->isIncrementOp() ? "add " : "sub ") + *type + " (copy " + *target + ") (const 1)))");
           return true;
         }
@@ -624,6 +658,16 @@ namespace tbc_lint {
         const auto value = operand(expression);
 
         return value.has_value();
+      }
+
+      // The rvalue that converts `value`, an integer of type `from`, to `to`: a bool is whether it is
+      // not zero, as C++ converts to bool, and any other integer wraps.
+      std::string convert(const std::string& value, const std::string& from, clang::QualType to) const {
+        if (to->isBooleanType()) {
+          return "(binop ne " + from + " " + value + " (const 0))";
+        }
+
+        return "(cast " + intType(to).value_or("(int 64 signed)") + " " + value + ")";
       }
 
       void leaveScopes(std::size_t depth) {
@@ -832,6 +876,11 @@ namespace tbc_lint {
       std::vector<loop> loops_;
       std::string error_;
     };
+  }
+
+  std::string coreFileName(std::string source) {
+    std::ranges::replace(source, '/', '%');
+    return source + ".core";
   }
 
   std::string lowerToCore(const clang::FunctionDecl& function, clang::ASTContext& context) {

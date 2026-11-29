@@ -160,23 +160,40 @@ def Mem.int (m : Mem) (o : Operand) : Res (Mem × Int) := do
 def IntTy.wrap (ty : IntTy) (n : Int) : Int :=
   if ty.signed then n.bmod (2 ^ ty.bits) else n % ((2 : Int) ^ ty.bits)
 
+/-- Whether `n` is a value of `ty`. -/
+def IntTy.holds (ty : IntTy) (n : Int) : Bool :=
+  if ty.signed then -((2 : Int) ^ (ty.bits - 1)) ≤ n && n < (2 : Int) ^ (ty.bits - 1)
+  else 0 ≤ n && n < (2 : Int) ^ ty.bits
+
 /-- The smallest value of a signed type, which divided by -1 overflows. -/
 def IntTy.min (ty : IntTy) : Int :=
   if ty.signed then -((2 : Int) ^ (ty.bits - 1)) else 0
 
-/-- An operation's result; `none` traps, as Rust panics on division by zero and on the one
-overflowing division. Comparisons give 1 or 0. -/
-def BinOp.eval (op : BinOp) (ty : IntTy) (a b : Int) : Option Int :=
+/-- The type of an operation's result on `ty`: a comparison gives a bool, 0 or 1, as in C++. -/
+def BinOp.result (op : BinOp) (ty : IntTy) : IntTy :=
   match op with
-  | .add => some (ty.wrap (a + b))
-  | .sub => some (ty.wrap (a - b))
-  | .mul => some (ty.wrap (a * b))
-  | .div => if b = 0 ∨ (ty.signed ∧ a = ty.min ∧ b = -1) then none else some (ty.wrap (a.tdiv b))
-  | .rem => if b = 0 ∨ (ty.signed ∧ a = ty.min ∧ b = -1) then none else some (ty.wrap (a.tmod b))
-  | .lt => some (if a < b then 1 else 0)
-  | .le => some (if a ≤ b then 1 else 0)
-  | .eq => some (if a = b then 1 else 0)
-  | .ne => some (if a = b then 0 else 1)
+  | .lt | .le | .eq | .ne => ⟨1, false⟩
+  | _ => ty
+
+/-- The result `r` of dividing `x` by `y`, values of `ty`: a trap for a zero divisor, undefined for
+the minimum divided by -1. -/
+def IntTy.divide (ty : IntTy) (x y r : Int) : Res Int :=
+  if y = 0 then .trap else if ty.signed ∧ x = ty.min ∧ y = -1 then .ub else .ok (ty.wrap r)
+
+/-- An operation on the values of its operands in `ty`. Division by zero traps, as the build makes
+it trap and Rust panics; dividing the minimum by -1 is undefined, as it is in C++ and LLVM, which no
+flag traps. Comparisons give 1 or 0. -/
+def BinOp.eval (op : BinOp) (ty : IntTy) (a b : Int) : Res Int :=
+  match op with
+  | .add => .ok (ty.wrap (ty.wrap a + ty.wrap b))
+  | .sub => .ok (ty.wrap (ty.wrap a - ty.wrap b))
+  | .mul => .ok (ty.wrap (ty.wrap a * ty.wrap b))
+  | .div => ty.divide (ty.wrap a) (ty.wrap b) ((ty.wrap a).tdiv (ty.wrap b))
+  | .rem => ty.divide (ty.wrap a) (ty.wrap b) ((ty.wrap a).tmod (ty.wrap b))
+  | .lt => .ok (if ty.wrap a < ty.wrap b then 1 else 0)
+  | .le => .ok (if ty.wrap a ≤ ty.wrap b then 1 else 0)
+  | .eq => .ok (if ty.wrap a = ty.wrap b then 1 else 0)
+  | .ne => .ok (if ty.wrap a = ty.wrap b then 0 else 1)
 
 /-- The permission a fresh reference starts with: a `&` frozen, a `&mut` reserved. -/
 def Kind.perm : Kind → Perm
@@ -194,9 +211,8 @@ def Mem.rvalue (m : Mem) : Rvalue → Res (Mem × Value)
   | .binop op ty a b => do
     let (m, x) ← m.int a
     let (m, y) ← m.int b
-    match op.eval ty x y with
-    | some n => pure (m, .int n)
-    | none => .trap
+    let n ← op.eval ty x y
+    pure (m, .int n)
   | .borrow k x => m.borrow k x
   | .cast ty o => do
     let (m, n) ← m.int o
@@ -250,18 +266,25 @@ def Func.step (f : Func) (s : State) : State :=
           | .ok (m, n) => { mem := m, status := .done n }
           | .trap => { s with status := .trap }
           | .ub => { s with status := .ub }
+        | .unreachable => { s with status := .ub }
   | _ => s
 
 def Func.run (f : Func) : Nat → State → State
   | 0, s => s
   | n + 1, s => f.run n (f.step s)
 
+/-- An argument converted to its parameter's type, as a C++ call converts it. -/
+def Func.argument (f : Func) (x : Local) (n : Int) : Value :=
+  match f.ty x with
+  | .int ty => .int (ty.wrap n)
+  | .ref _ => .int n
+
 /-- The memory on entry: every local's storage live, the parameters holding the arguments, and
 every other allocation dead. -/
 def Func.entry (f : Func) (args : List Int) : Mem :=
   { allocs := fun x =>
       if x < f.locals.length then
-        { Alloc.fresh with cell := if x < f.params then (args[x]?).map Value.int else none }
+        { Alloc.fresh with cell := if x < f.params then (args[x]?).map (f.argument x) else none }
       else
         { Alloc.fresh with alive := false }
     next := 1 }

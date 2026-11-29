@@ -79,6 +79,9 @@ inductive Terminator where
   /-- To `yes` when the operand is not zero, to `no` otherwise. -/
   | branch (cond : Operand) (yes no : Label)
   | ret (value : Operand)
+  /-- Control never reaches it; reaching it is undefined behavior, as falling off the end of a C++
+  function that returns a value is. -/
+  | unreachable
   deriving DecidableEq, Repr, Inhabited
 
 structure Block where
@@ -86,9 +89,11 @@ structure Block where
   term : Terminator
   deriving DecidableEq, Repr, Inhabited
 
-/-- A function. Its first `params` locals are its integer parameters, initialized on entry. -/
+/-- A function. Its first `params` locals are its integer parameters, initialized on entry. `name`
+identifies it (the C++ mangled name); `display` is how a reader knows it. -/
 structure Func where
   name : String
+  display : String
   locals : List Ty
   params : Nat
   blocks : List Block

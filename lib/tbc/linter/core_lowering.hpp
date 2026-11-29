@@ -13,6 +13,9 @@ namespace tbc_lint {
   // gives a semantics, and whose checker is proven sound against it.
   [[nodiscard]] std::string lowerToCore(const clang::FunctionDecl& function, clang::ASTContext& context);
 
+  // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
+  [[nodiscard]] std::string coreFileName(std::string source);
+
   // Writes the tbc-core form of every function the main file defines to one file per unit.
   class core_emitter final : public clang::ast_matchers::MatchFinder::MatchCallback {
   public:

@@ -21,12 +21,47 @@ signed char narrow(int value) {
   return small;
 }
 
-// EXPECT: quotient accepted
-// RUN: quotient 17 5
-// RUN: quotient -17 5
-// RUN: quotient 1 0
+// A divisor the checker knows nothing of may be -1, and the minimum divided by -1 is undefined.
+// EXPECT: quotient rejected
+// UB: quotient -2147483648 -1
 int quotient(int a, int b) {
   return a / b + a % b;
+}
+
+// EXPECT: halve accepted
+// RUN: halve 17
+// RUN: halve -17
+// RUN: halve -2147483648
+int halve(int a) {
+  return a / 2 + a % 2;
+}
+
+// EXPECT: by_zero accepted
+// RUN: by_zero 5
+unsigned by_zero(unsigned a) {
+  unsigned zero = 0;
+
+  return a / zero;
+}
+
+// EXPECT: flag accepted
+// RUN: flag 1
+// RUN: flag 0
+bool flag(bool start) {
+  bool value = start;
+
+  value += 1;
+  value *= 2;
+  return value;
+}
+
+// Falling off the end of a function that returns a value is undefined.
+// EXPECT: falls rejected
+// UB: falls 0
+int falls(int x) {
+  if (x != 0) {
+    return 1;
+  }
 }
 
 // EXPECT: collatz accepted

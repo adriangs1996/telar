@@ -1,4 +1,4 @@
-name = "tbc-core"
+name = "tbc-formal"
 version = "0.1.0"
 defaultTargets = ["TbcCore", "tbc-verify"]
 

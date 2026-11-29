@@ -42,6 +42,16 @@ jobs:
 
       - uses: ./.github/actions/cpp-toolchain
 
+      # Lean builds formal/, whose build checks the soundness proof and the axioms it rests on, and
+      # runs the lowering's differential test. The installer is pinned by tag and digest; it installs
+      # the toolchain formal/lean-toolchain names.
+      - name: Install Lean
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
+          echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  $RUNNER_TEMP/elan-init.sh" | shasum -a 256 -c -
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
       - name: Configure
         env:
           CC: clang

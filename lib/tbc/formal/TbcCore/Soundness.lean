@@ -476,6 +476,49 @@ theorem borrow_sound {f : Func} {a : AState} {m : Mem} {k : Kind} {x : Local} (i
   refine ⟨m.next, rfl, hne, hr, hx, by simpa using alive, k.perm, by simp, ?_⟩
   cases k <;> simp [compat, Kind.perm]
 
+/-! ## Operations -/
+
+theorem Func.operandOf_int {f : Func} {a a' : AState} {o : Operand} {ty : IntTy}
+    (h : f.operandOf a o ty = some a') : f.intOperand a o = some a' := by
+  cases o with
+  | const n =>
+    simp only [Func.operandOf] at h
+    split at h
+    · cases h; rfl
+    · cases h
+  | copy p =>
+    simp only [Func.operandOf] at h
+    unfold Func.intOperand Func.operand
+    split at h
+    · rename_i a1 t rs hp
+      split at h
+      · cases h; simp [hp]
+      · cases h
+    · cases h
+
+theorem divisorOk_const {op : BinOp} {ty : IntTy} {c : Int} (h : Func.divisorOk op ty (.const c) = true) :
+    (op = .div ∨ op = .rem) → ty.signed = true → ty.wrap c ≠ -1 := by
+  rintro (rfl | rfl) hs <;> simp_all [Func.divisorOk]
+
+theorem divisorOk_copy {op : BinOp} {ty : IntTy} {p : Place} (h : Func.divisorOk op ty (.copy p) = true) :
+    (op = .div ∨ op = .rem) → ty.signed = false := by
+  rintro (rfl | rfl) <;> simp_all [Func.divisorOk]
+
+/-- An operation is undefined only when it divides the minimum by -1. -/
+theorem BinOp.eval_good {op : BinOp} {ty : IntTy} {a b : Int}
+    (h : (op = .div ∨ op = .rem) → ty.signed = true → ty.wrap b ≠ -1) :
+    (op.eval ty a b).Good fun _ => True := by
+  cases op
+  all_goals simp only [BinOp.eval, Res.Good]
+  all_goals first
+    | trivial
+    | (unfold IntTy.divide
+       by_cases hy : ty.wrap b = 0
+       · simp [hy, Res.Good]
+       · by_cases hm : ty.signed = true ∧ ty.wrap a = ty.min ∧ ty.wrap b = -1
+         · exact absurd hm.2.2 (h (by simp) hm.1)
+         · simp [hy, hm, Res.Good])
+
 theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty} {rs : RState}
     (inv : Inv f a m) (h : f.rvalue a rv = some (a', ty, rs)) :
     (m.rvalue rv).Good (ReadOk f a' ty rs) := by
@@ -483,26 +526,45 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
   | use o => exact operand_sound inv h
   | binop op ity x y =>
     simp only [Func.rvalue] at h
-    cases h1 : f.intOperand a x with
+    cases h1 : f.operandOf a x ity with
     | none => simp [h1] at h
     | some a1 =>
-      cases h2 : f.intOperand a1 y with
+      cases h2 : f.operandOf a1 y ity with
       | none => simp [h1, h2] at h
       | some a2 =>
-        simp only [h1, h2, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
-          Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl, rfl⟩ := h
-        unfold Mem.rvalue
-        apply Res.Good.bind
-        refine (int_sound inv h1).mono ?_
-        rintro ⟨m1, n1⟩ inv1
-        apply Res.Good.bind
-        refine (int_sound inv1 h2).mono ?_
-        rintro ⟨m2, n2⟩ inv2
-        dsimp only
-        rcases hev : op.eval ity n1 n2 with _ | n
-        · simp only [Res.Good]
-        · exact ⟨inv2, trivial, fun _ _ h => by cases h⟩
+        simp only [h1, h2, Option.bind_eq_bind, Option.bind_some] at h
+        split at h
+        · rename_i hdiv
+          simp only [Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl, rfl⟩ := h
+          unfold Mem.rvalue
+          apply Res.Good.bind
+          refine (int_sound inv (Func.operandOf_int h1)).mono ?_
+          rintro ⟨m1, n1⟩ inv1
+          dsimp only
+          cases y with
+          | const c =>
+            have : a2 = a1 := by
+              simp only [Func.operandOf] at h2
+              split at h2
+              · cases h2; rfl
+              · cases h2
+            subst this
+            simp only [Mem.int, Mem.operand, Res.pure_eq, Res.ok_bind]
+            apply Res.Good.bind
+            refine (BinOp.eval_good (divisorOk_const hdiv)).mono ?_
+            intro _ _
+            exact ⟨inv1, trivial, fun _ _ h => by cases h⟩
+          | copy p =>
+            apply Res.Good.bind
+            refine (int_sound inv1 (Func.operandOf_int h2)).mono ?_
+            rintro ⟨m2, n2⟩ inv2
+            dsimp only
+            apply Res.Good.bind
+            refine (BinOp.eval_good (fun hop hs => absurd (divisorOk_copy hdiv hop) (by simp [hs]))).mono ?_
+            intro _ _
+            exact ⟨inv2, trivial, fun _ _ h => by cases h⟩
+        · cases h
   | cast ity o =>
     simp only [Func.rvalue] at h
     cases h1 : f.intOperand a o with
@@ -628,6 +690,21 @@ theorem ty_of_isInt_false {f : Func} {x : Local} (h : f.isInt x = false) : ∃ k
 theorem assignable_ref {src : Ty} {k : Kind} (h : Func.assignable src (.ref k) = true) : ∃ k0, src = .ref k0 := by
   cases src <;> simp_all [Func.assignable]
 
+theorem fits_storable {rv : Rvalue} {src dst : Ty} {v : Value} (h : Func.storable rv src dst = true)
+    (hv : fits src v) (hsrc : ∀ n, rv = .use (.const n) → ∃ t, src = .int t) : fits dst v := by
+  unfold Func.storable at h
+  split at h
+  · rename_i n t
+    obtain ⟨t0, rfl⟩ := hsrc n rfl
+    cases v <;> simp_all [fits]
+  · cases h
+  · exact fits_assignable h hv
+
+theorem storable_ref {rv : Rvalue} {src : Ty} {k : Kind} (h : Func.storable rv src (.ref k) = true) :
+    Func.assignable src (.ref k) = true := by
+  unfold Func.storable at h
+  split at h <;> simp_all
+
 /-- `StorageLive`: a fresh allocation, whose old references the checker invalidates. -/
 theorem Inv.liveStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Local) :
     Inv f (((a.invalidate x AState.every none).setLive x true).setInit x false) (m.set x Alloc.fresh) := by
@@ -728,10 +805,14 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
           simp only [Mem.writePlace, hacc, Res.ofOption, Res.ok_bind, Res.pure_eq, Res.Good]
           have inv2 := Inv.access (ak := .write) inv1 alive root (Perm.child_active _) (keep := none)
             (by intro r0 h; cases h) (fun _ => rfl)
-          have inv3 := Inv.store (x := x) (v := v) (r := r) inv2 (fits_assignable hasg hfit) (by
+          have hconst : ∀ n, rv = .use (.const n) → ∃ t, ty = .int t := by
+            intro n e; subst e
+            simp only [Func.rvalue, Func.operand, Option.some.injEq, Prod.mk.injEq] at h1
+            exact ⟨_, h1.2.1.symm⟩
+          have inv3 := Inv.store (x := x) (v := v) (r := r) inv2 (fits_storable hasg hfit hconst) (by
             intro hint k t hrt
             obtain ⟨kx, hkx⟩ := ty_of_isInt_false hint
-            have hty := assignable_ref (hkx ▸ hasg)
+            have hty := assignable_ref (storable_ref (hkx ▸ hasg))
             have hv := hval k t hrt hty
             have hti : f.isInt t = true := by obtain ⟨_, _, _, _, h, _⟩ := hv; exact h
             exact hv.set _ (by intro e; subst e; simp [hint] at hti))
@@ -840,7 +921,11 @@ theorem Inv.entry (f : Func) (args : List Int) (hargs : args.length = f.params)
     simp only [Func.inRange, decide_eq_true_eq] at hx
     have hi' : x < f.params := by simpa [Func.entryState] using hi
     have hxa : x < args.length := hargs ▸ hi'
-    refine ⟨.int args[x], by simp [Func.entry, hx, hi', hxa], hint x hi'⟩
+    have hx' := hint x hi'
+    refine ⟨f.argument x args[x], by simp [Func.entry, hx, hi', hxa], ?_⟩
+    unfold Func.argument typed
+    unfold Func.isInt at hx'
+    cases e : f.ty x <;> simp_all [Ty.intTy, Func.isInt]
   · intro x hx
     by_cases e : x < f.locals.length <;> simp_all [Func.entry, Alloc.fresh]
   · intro r k t _ _ _ hv
@@ -985,6 +1070,9 @@ theorem Func.step_safe {f : Func} {cert : List (Option AState)} (hver : f.verify
           | ok r => simp [ht, hc, Safe]
           | trap => simp [ht, hc, Safe]
           | ub => rw [hc] at good; exact good.elim
+      | unreachable =>
+        rw [ht] at hterm
+        simp [Func.terminator] at hterm
   | done v => exact hs
   | trap => exact hs
   | ub => exact hs.elim

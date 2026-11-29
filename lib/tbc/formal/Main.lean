@@ -5,10 +5,10 @@ import TbcCore
 
 The verified checker and the interpreter of tbc-core.
 
-`tbc-verify check FILE...` checks every function of each file and prints `accepted NAME`,
-`rejected NAME` or `unsupported NAME REASON`; it fails when one is rejected.
+`tbc-verify check FILE...` checks every function of each file and prints `accepted ID NAME`,
+`rejected ID NAME` or `unsupported ID NAME: REASON`; it fails when one is rejected.
 
-`tbc-verify run FILE NAME ARG...` runs one function on integer arguments and prints `done N`,
+`tbc-verify run FILE ID ARG...` runs one function, named by its ID, on integer arguments and prints `done N`,
 `trap`, `ub` or `fuel`, when it runs a million steps without finishing.
 -/
 
@@ -26,11 +26,11 @@ def check (paths : List String) : IO UInt32 := do
       match item with
       | .func f =>
         if f.check then
-          IO.println s!"accepted {f.name}"
+          IO.println s!"accepted {f.name} {f.display}"
         else
-          IO.println s!"rejected {f.name}"
+          IO.println s!"rejected {f.name} {f.display}"
           rejected := true
-      | .unsupported name reason => IO.println s!"unsupported {name} {reason}"
+      | .unsupported name display reason => IO.println s!"unsupported {name} {display}: {reason}"
   pure (if rejected then 1 else 0)
 
 def run (path name : String) (args : List String) : IO UInt32 := do
@@ -41,6 +41,8 @@ def run (path name : String) (args : List String) : IO UInt32 := do
   let args ← args.mapM fun a => match a.toInt? with
     | some n => pure n
     | none => throw (IO.userError s!"not an integer: {a}")
+  if args.length != f.params then
+    throw (IO.userError s!"{f.display} takes {f.params} arguments, not {args.length}")
   let final := f.run 1000000 (f.start args)
   match final.status with
   | .done n => IO.println s!"done {n}"

@@ -6,17 +6,18 @@ import TbcCore.Syntax
 `tbc` writes the functions it lowers as S-expressions, one `func` each:
 
 ```
-(func NAME (locals TY ...) (params N) (block (STMT ...) TERM) ...)
+(func ID "NAME" (locals TY ...) (params N) (block (STMT ...) TERM) ...)
 TY       := (int BITS signed) | (int BITS unsigned) | (ref shared) | (ref unique)
 STMT     := (assign PLACE RVALUE) | (live X) | (dead X)
 PLACE    := (var X) | (deref X)
 OPERAND  := (const N) | (copy PLACE)
 RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (borrow KIND X) | (cast INT OPERAND)
 OP       := add | sub | mul | div | rem | lt | le | eq | ne
-TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND)
+TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (unreachable)
 ```
 
-A function `tbc` cannot lower is written `(unsupported NAME "reason")`.
+ID is the function's mangled name, which no other function shares; NAME is how a reader knows it. A
+function `tbc` cannot lower is written `(unsupported ID "NAME" "reason")`.
 -/
 
 namespace TbcCore
@@ -141,6 +142,7 @@ def terminator : Sexp → Except String Terminator
   | .list [.atom "goto", l] => do pure (.goto (← nat l))
   | .list [.atom "branch", c, yes, no] => do pure (.branch (← operand c) (← nat yes) (← nat no))
   | .list [.atom "ret", o] => do pure (.ret (← operand o))
+  | .list [.atom "unreachable"] => .ok .unreachable
   | s => .error s!"expected a terminator, not {repr s}"
 
 def block : Sexp → Except String Block
@@ -150,12 +152,20 @@ def block : Sexp → Except String Block
 /-- One item of a file: a function, or one `tbc` could not lower and why. -/
 inductive Item where
   | func (f : Func)
-  | unsupported (name reason : String)
+  | unsupported (name display reason : String)
+
+/-- The text of a quoted atom. -/
+def quoted : Sexp → Except String String
+  | .atom t =>
+    if t.startsWith "\"" && t.endsWith "\"" && t.length ≥ 2 then .ok ((t.drop 1).dropRight 1).toString
+    else .error s!"expected a quoted string, not {t}"
+  | s => .error s!"expected a quoted string, not {repr s}"
 
 def item : Sexp → Except String Item
-  | .list (.atom "func" :: .atom name :: .list (.atom "locals" :: ts) :: .list [.atom "params", n] :: bs) => do
-    pure (.func { name, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block })
-  | .list [.atom "unsupported", .atom name, .atom reason] => .ok (.unsupported name reason)
+  | .list (.atom "func" :: .atom name :: display :: .list (.atom "locals" :: ts) :: .list [.atom "params", n] :: bs) => do
+    pure (.func { name, display := ← quoted display, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block })
+  | .list [.atom "unsupported", .atom name, display, reason] => do
+    pure (.unsupported name (← quoted display) (← quoted reason))
   | s => .error s!"expected a function, not {repr s}"
 
 def parseItems (input : String) : Except String (List Item) := do
