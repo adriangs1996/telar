@@ -12,8 +12,9 @@ not, so that reading or destroying an empty cell and constructing over a value a
 `Opt.Rep o x` says that `o` holds `x`: its flag says whether its cell is constructed, and the cell
 holds `x`. `Box.Rep b x` says the same of a box and its allocation.
 
-Trusted, as for `Vec`: that the C++ performs these steps. A throwing constructor and allocation
-failure are traps here.
+Trusted, as for `Vec`: that the C++ performs these steps. A value is a pure Lean value, so the
+model cannot see an argument that lives inside the object it is given to; allocation, deallocation,
+exceptions and machine integers are not modeled.
 -/
 
 namespace TbcDs
@@ -214,10 +215,12 @@ def get (b : BoxM α) : Res α :=
   | none => .trap
   | some cell => cell.read
 
-/-- Move assignment: this box drops its value and takes the other's pointer, which becomes null. -/
+/-- Move assignment: this box takes the other's pointer, which becomes null, then drops its own
+value, as the other may live inside it. -/
 def moveFrom (b other : BoxM α) : Res (BoxM α × BoxM α) := do
-  let b ← b.drop
-  pure ({ value := other.value }, { value := none })
+  let taken := other.value
+  let _ ← b.drop
+  pure ({ value := taken }, { value := none })
 
 theorem make_rep (v : α) : ∃ b, make v = .ok b ∧ b.Rep (some v) := ⟨_, rfl, rfl⟩
 

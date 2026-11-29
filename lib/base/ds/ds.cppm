@@ -57,11 +57,16 @@ export {
           : value_(std::exchange(other.value_, nullptr)),
             memory_(other.memory_) {}
 
+      // Takes the other's value before it drops its own: the other may live inside the value this
+      // drops, as a list's head takes its next node, `head = std::move(head.getMut().next)`.
       Box& operator=(Box&& other) noexcept {
         if (this != &other) {
+          auto* value = std::exchange(other.value_, nullptr);
+          auto* memory = other.memory_;
+
           drop();
-          value_ = std::exchange(other.value_, nullptr);
-          memory_ = other.memory_;
+          value_ = value;
+          memory_ = memory;
         }
 
         return *this;

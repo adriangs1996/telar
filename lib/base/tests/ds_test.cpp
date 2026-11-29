@@ -1232,6 +1232,26 @@ namespace {
     check(ds::Box<Counted, decltype(memory)>{}.intoShared() == nullptr);
   }
 
+  // A node of a list of Boxes, whose head takes its next node.
+  struct ListNode {
+    ListNode(int value, Lives& alive)
+        : counted(value, alive) {}
+
+    Counted counted;
+    ds::Box<ListNode, BudgetAllocator<SystemAllocator>> next;
+  };
+
+  void testBoxTakesItsOwnTail() {
+    SystemAllocator system;
+    BudgetAllocator memory{system, 1 << 10};
+    Lives alive;
+    auto head = ds::makeBox<ListNode>(memory, 1, alive);
+
+    head.getMut().next = ds::makeBox<ListNode>(memory, 2, alive);
+    head = std::move(head.getMut().next);
+    check(head->counted.value == 2 && alive.count() == 1 && memory.liveBytes() == sizeof(ListNode), "a Box takes a value its own value holds before it drops its own");
+  }
+
   struct ThrowingConstruction {
     explicit ThrowingConstruction(int value) {
       if (value < 0) {
@@ -1296,6 +1316,7 @@ namespace {
   const telar::testing::Case case_function_edges{"ds.function_edges", testFunctionEdges};
   const telar::testing::Case case_box_ownership{"ds.box_ownership", testBoxOwnership};
   const telar::testing::Case case_box_hand_over{"ds.box_hand_over", testBoxHandOver};
+  const telar::testing::Case case_box_takes_its_own_tail{"ds.box_takes_its_own_tail", testBoxTakesItsOwnTail};
   const telar::testing::Case case_box_exhaustion{"ds.box_exhaustion", testBoxExhaustion};
   const telar::testing::Case case_cell{"ds.cell", testCell};
 

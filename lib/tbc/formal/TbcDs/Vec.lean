@@ -19,8 +19,10 @@ assignment otherwise, `remove` moves the later values down and destroys the last
 precondition with `TELAR_CHECK`.
 
 Trusted, as the lowering of tbc-core is: that the C++ performs these steps, which the model spells
-one for one. A value's constructor that throws, and allocation failure, are traps here: the model
-claims nothing of the state they leave, which the C++ keeps as it was.
+by inspection, not mechanically. Not modeled: allocation and its failure, deallocation, exceptions,
+`size_t` (sizes are natural numbers), an argument that aliases an element (a value is a pure Lean
+value), and relocation by bytes, which the model takes as a move into a new object. `truncate`
+destroys in the model what the C++ leaves in place for a trivially destructible type.
 -/
 
 namespace TbcDs
