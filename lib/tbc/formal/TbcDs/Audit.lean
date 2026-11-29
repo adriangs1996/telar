@@ -75,3 +75,31 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.BoxM.moveFrom_rep' does not depend on any axioms -/
 #guard_msgs in
 #print axioms TbcDs.BoxM.moveFrom_rep
+
+/-- info: 'TbcDs.Vec.resize_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.resize_rep
+
+/-- info: 'TbcDs.Vec.extend_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.extend_rep
+
+/-- info: 'TbcDs.Vec.shrinkToFit_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.shrinkToFit_rep
+
+/-- info: 'TbcDs.Vec.clone_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.clone_rep
+
+/-- info: 'TbcDs.Vec.drop_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.drop_rep
+
+/-- info: 'TbcDs.Vec.equal_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.equal_rep
+
+/-- info: 'TbcDs.Vec.retain_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.retain_rep

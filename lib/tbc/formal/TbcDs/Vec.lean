@@ -302,6 +302,68 @@ theorem destroyN_ok {α : Type} (n : Nat) : ∀ (r : Raw α) (i : Nat),
       simp only [update]
       slots
 
+/-- The values at `[i, i + n)`, read in order, as a copy reads them. -/
+def readList {α : Type} (r : Raw α) (i : Nat) : Nat → Res (List α)
+  | 0 => .ok []
+  | n + 1 => do
+    let x ← r.read i
+    let xs ← readList r (i + 1) n
+    pure (x :: xs)
+
+theorem readList_ok {α : Type} {l : List α} (n : Nat) : ∀ (r : Raw α) (i : Nat),
+    i + n ≤ l.length → i + n ≤ r.cap → (∀ j, r.slot j = l[j]?) → readList r i n = .ok ((l.drop i).take n) := by
+  induction n with
+  | zero => intro r i _ _ _; simp [readList]
+  | succ n ih =>
+    intro r i hl hc hs
+    have hi : i < l.length := by omega
+    rw [List.drop_eq_getElem_cons hi, List.take_succ_cons]
+    simp only [readList]
+    rw [Raw.read_ok (by omega) (by rw [hs]; exact List.getElem?_eq_getElem hi)]
+    simp only [Res.ok_bind]
+    rw [ih r (i + 1) (by omega) (by omega) hs]
+    rfl
+
+/-- `uninitialized_fill_n`, `uninitialized_value_construct_n` and `copy`: the values `vs` constructed
+at `[i, i + vs.length)`, first to last. -/
+def constructList {α : Type} (r : Raw α) (i : Nat) : List α → Res (Raw α)
+  | [] => .ok r
+  | v :: vs => do
+    let r ← r.construct i v
+    constructList r (i + 1) vs
+
+theorem constructList_ok {α : Type} (vs : List α) : ∀ (r : Raw α) (i : Nat),
+    i + vs.length ≤ r.cap → (∀ k < vs.length, r.slot (i + k) = none) →
+    ∃ r', constructList r i vs = .ok r' ∧ r'.cap = r.cap ∧
+      ∀ j, r'.slot j = if i ≤ j ∧ j < i + vs.length then vs[j - i]? else r.slot j := by
+  induction vs with
+  | nil =>
+    intro r i _ _
+    exact ⟨r, rfl, rfl, fun j => by slots⟩
+  | cons v vs ih =>
+    intro r i hcap hnone
+    have e1 := Raw.construct_ok v (r := r) (i := i) (by simp at hcap; omega) (by simpa using hnone 0 (by simp))
+    obtain ⟨r', he, hc, hs⟩ := ih { r with slot := update r.slot i (some v) } (i + 1) (by simp at hcap ⊢; omega)
+      (by
+        intro k hk
+        simp only [update]
+        rw [if_neg (by omega)]
+        simpa [Nat.add_assoc, Nat.add_comm 1 k] using hnone (k + 1) (by simp; omega))
+    refine ⟨r', ?_, by simpa using hc, ?_⟩
+    · simp [constructList, e1, he]
+    · intro j
+      rw [hs j]
+      simp only [update, List.length_cons]
+      by_cases c : j = i
+      · subst c
+        rw [if_neg (by omega), if_pos rfl, if_pos (by omega)]
+        simp
+      · rw [if_neg c]
+        by_cases a : i + 1 ≤ j ∧ j < i + 1 + vs.length
+        · rw [if_pos a, if_pos (by omega)]
+          rw [show j - i = (j - (i + 1)) + 1 by omega, List.getElem?_cons_succ]
+        · rw [if_neg a, if_neg (by omega)]
+
 structure Vec (α : Type) where
   raw : Raw α
   size : Nat
@@ -386,6 +448,74 @@ def reserve (v : Vec α) (count : Nat) : Res (Vec α) :=
     let (_, storage) ← relocate v.raw (Raw.fresh count) 0 0 v.size
     pure { raw := storage, size := v.size }
 
+
+
+/-- `resize(count, value)`: truncated past `count`, or grown to it with copies of `value` constructed
+after the values. The overload without a value is the same with the value-initialized one. -/
+def resize (v : Vec α) (count : Nat) (x : α) : Res (Vec α) :=
+  if count ≤ v.size then v.truncate count
+  else do
+    let v ← v.reserve count
+    let raw ← constructList v.raw v.size (List.replicate (count - v.size) x)
+    pure { raw, size := count }
+
+/-- `extend`: copies of `values` constructed after the values; in grown storage, the copies first
+and the values relocated after them. -/
+def extend (minimum : Nat) (v : Vec α) (values : List α) : Res (Vec α) :=
+  if values = [] then pure v
+  else if v.size + values.length ≤ v.raw.cap then do
+    let raw ← constructList v.raw v.size values
+    pure { raw, size := v.size + values.length }
+  else do
+    let storage ← constructList (Raw.fresh (grown minimum v.raw.cap (v.size + values.length))) v.size values
+    let (_, storage) ← relocate v.raw storage 0 0 v.size
+    pure { raw := storage, size := v.size + values.length }
+
+/-- `shrinkToFit`: storage of exactly the size, none when empty. -/
+def shrinkToFit (v : Vec α) : Res (Vec α) :=
+  if v.raw.cap = v.size then pure v
+  else if v.size = 0 then pure { raw := Raw.fresh 0, size := 0 }
+  else do
+    let (_, storage) ← relocate v.raw (Raw.fresh v.size) 0 0 v.size
+    pure { raw := storage, size := v.size }
+
+/-- `clone`: storage of the size with a copy of each value. -/
+def clone (v : Vec α) : Res (Vec α) := do
+  let values ← readList v.raw 0 v.size
+  let raw ← constructList (Raw.fresh v.size) 0 values
+  pure { raw, size := v.size }
+
+/-- The destructor, `release`: every value destroyed, and the storage returned. -/
+def drop (v : Vec α) : Res (Raw α) := destroyN v.raw 0 v.size
+
+/-- `retain`'s loop over `[index, size)`: a value kept moves down to `kept`, by move assignment
+when it is not there already. -/
+def retainFrom (keep : α → Bool) (raw : Raw α) (size : Nat) : Nat → Nat → Nat → Res (Raw α × Nat)
+  | 0, _, kept => .ok (raw, kept)
+  | fuel + 1, index, kept =>
+    if index < size then do
+      let x ← raw.read index
+      if keep x then
+        if kept = index then retainFrom keep raw size fuel (index + 1) (kept + 1)
+        else do
+          let raw ← raw.assign kept x
+          retainFrom keep raw size fuel (index + 1) (kept + 1)
+      else retainFrom keep raw size fuel (index + 1) kept
+    else .ok (raw, kept)
+
+/-- `retain`: the values `keep` keeps, in order, and how many it dropped. -/
+def retain (keep : α → Bool) (v : Vec α) : Res (Vec α × Nat) := do
+  let (raw, kept) ← retainFrom keep v.raw v.size v.size 0 0
+  let v' ← ({ raw, size := v.size } : Vec α).truncate kept
+  pure (v', v.size - kept)
+
+/-- `operator==`: the sizes, then the values in order. -/
+def equal [DecidableEq α] (v w : Vec α) : Res Bool :=
+  if v.size ≠ w.size then pure false
+  else do
+    let a ← readList v.raw 0 v.size
+    let b ← readList w.raw 0 w.size
+    pure (decide (a = b))
 
 /-! ## The operations against the list they hold -/
 
@@ -700,6 +830,252 @@ theorem insert_rep {v : Vec α} {l : List α} (h : v.Rep l) (minimum : Nat) (rel
                 · rw [if_neg z, hl, List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
   · unfold insert
     rw [if_pos (by omega)]
+
+/-- A copy reads the list it holds. -/
+theorem Rep.readAll {v : Vec α} {l : List α} (h : v.Rep l) : readList v.raw 0 v.size = .ok l := by
+  obtain ⟨hs, hc, hl⟩ := h
+  rw [readList_ok v.size v.raw 0 (by omega) (by omega) hl, List.drop_zero, hs, List.take_length]
+
+/-- `resize` truncates or appends copies of the value. -/
+theorem resize_rep {v : Vec α} {l : List α} (h : v.Rep l) (count : Nat) (x : α) :
+    ∃ v', v.resize count x = .ok v' ∧ v'.Rep (if count ≤ l.length then l.take count else l ++ List.replicate (count - l.length) x) := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  unfold resize
+  by_cases le : count ≤ v.size
+  · rw [if_pos le, if_pos (by omega)]
+    exact truncate_rep hrep count
+  · rw [if_neg le, if_neg (by omega)]
+    obtain ⟨v1, he1, hr1, hcap1⟩ := reserve_rep hrep count
+    obtain ⟨hs1, hc1, hl1⟩ := hr1
+    obtain ⟨r2, he2, hc2, hs2⟩ := constructList_ok (List.replicate (count - v1.size) x) v1.raw v1.size
+      (by simp only [List.length_replicate]; omega) (fun k hk => by rw [hl1]; exact List.getElem?_eq_none (by simp at hk; omega))
+    simp only [he1, Res.ok_bind, he2, Res.pure_eq]
+    refine ⟨_, rfl, ⟨by show count = _; simp only [List.length_append, List.length_replicate]; omega, by show count ≤ r2.cap; omega, fun j => ?_⟩⟩
+    rw [hs2 j, hl1]
+    by_cases lt : j < l.length
+    · rw [if_neg (by omega), List.getElem?_append_left lt]
+    · rw [List.getElem?_append_right (by omega)]
+      by_cases m : v1.size ≤ j ∧ j < v1.size + (List.replicate (count - v1.size) x).length
+      · rw [if_pos m, hs1]
+      · rw [if_neg m, List.getElem?_eq_none (by omega), List.getElem?_eq_none (by simp at m ⊢; omega)]
+
+/-- `extend` appends copies of the values. -/
+theorem extend_rep {v : Vec α} {l : List α} (h : v.Rep l) (minimum : Nat) (values : List α) :
+    ∃ v', v.extend minimum values = .ok v' ∧ v'.Rep (l ++ values) := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  unfold extend
+  by_cases e : values = []
+  · subst e; rw [if_pos rfl]; exact ⟨v, rfl, by simpa using hrep⟩
+  · rw [if_neg e]
+    by_cases room : v.size + values.length ≤ v.raw.cap
+    · rw [if_pos room]
+      obtain ⟨r1, he1, hc1, hs1⟩ := constructList_ok values v.raw v.size room
+        (fun k hk => hrep.slot_ge (by omega))
+      simp only [he1, Res.ok_bind, Res.pure_eq]
+      refine ⟨_, rfl, ⟨by simp [hs], by simp [hc1]; omega, fun j => ?_⟩⟩
+      rw [hs1 j, hl]
+      by_cases lt : j < l.length
+      · rw [if_neg (by omega), List.getElem?_append_left lt]
+      · rw [List.getElem?_append_right (by omega)]
+        by_cases m : v.size ≤ j ∧ j < v.size + values.length
+        · rw [if_pos m]; congr 1; omega
+        · rw [if_neg m, List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
+    · rw [if_neg room]
+      let cap := grown minimum v.raw.cap (v.size + values.length)
+      have hcap : v.size + values.length ≤ cap := grown_ge _ _ _
+      obtain ⟨s1, he1, hcs1, hss1⟩ := constructList_ok values (Raw.fresh cap) v.size (by simp [Raw.fresh]; omega)
+        (fun k hk => rfl)
+      obtain ⟨src', dst', he2, -, hcd, hdst, -⟩ := relocate_ok v.size v.raw s1 0 0
+        (fun k hk => ⟨by omega, by simpa using hrep.slot_lt hk⟩)
+        (fun k hk => ⟨by rw [hcs1]; simp [Raw.fresh]; omega, by rw [hss1]; rw [if_neg (by omega)]; rfl⟩)
+      have he1' : constructList (Raw.fresh (grown minimum v.raw.cap (v.size + values.length))) v.size values = .ok s1 := he1
+      simp only [he1', Res.ok_bind, he2, Res.pure_eq]
+      refine ⟨_, rfl, ⟨by simp [hs], by show v.size + values.length ≤ dst'.cap; rw [hcd, hcs1]; simp [Raw.fresh]; omega, fun j => ?_⟩⟩
+      rw [hdst j]
+      by_cases lt : j < v.size
+      · rw [if_pos ⟨Nat.zero_le _, by omega⟩, List.getElem?_append_left (by omega)]
+        simp [hl]
+      · rw [if_neg (by omega), hss1 j, List.getElem?_append_right (by omega)]
+        by_cases m : v.size ≤ j ∧ j < v.size + values.length
+        · rw [if_pos m]; congr 1; omega
+        · rw [if_neg m, List.getElem?_eq_none (by omega)]; rfl
+
+/-- `shrinkToFit` keeps the values, in storage of exactly their number. -/
+theorem shrinkToFit_rep {v : Vec α} {l : List α} (h : v.Rep l) :
+    ∃ v', v.shrinkToFit = .ok v' ∧ v'.Rep l ∧ v'.raw.cap = l.length := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  unfold shrinkToFit
+  by_cases eq : v.raw.cap = v.size
+  · rw [if_pos eq]; exact ⟨v, rfl, hrep, by omega⟩
+  · rw [if_neg eq]
+    by_cases z : v.size = 0
+    · rw [if_pos z]
+      have : l = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst this
+      exact ⟨_, rfl, ⟨rfl, by simp [Raw.fresh], fun j => rfl⟩, rfl⟩
+    · rw [if_neg z]
+      obtain ⟨src', dst', he, -, hcd, hdst, -⟩ := relocate_ok v.size v.raw (Raw.fresh v.size) 0 0
+        (fun k hk => ⟨by omega, by simpa using hrep.slot_lt hk⟩)
+        (fun k hk => ⟨by simp [Raw.fresh]; omega, rfl⟩)
+      simp only [he, Res.ok_bind, Res.pure_eq]
+      refine ⟨_, rfl, ⟨hs, by simp [hcd, Raw.fresh], fun j => ?_⟩, by simp [hcd, Raw.fresh, hs]⟩
+      rw [hdst j]
+      by_cases lt : j < v.size
+      · rw [if_pos ⟨Nat.zero_le _, by omega⟩]; simp [hl]
+      · rw [if_neg (by omega)]; simp [Raw.fresh, List.getElem?_eq_none (show l.length ≤ j by omega)]
+
+/-- `clone` holds the same list, in storage of its own. -/
+theorem clone_rep {v : Vec α} {l : List α} (h : v.Rep l) : ∃ w, v.clone = .ok w ∧ w.Rep l := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  unfold clone
+  rw [hrep.readAll]
+  obtain ⟨r1, he1, hc1, hs1⟩ := constructList_ok l (Raw.fresh v.size) 0 (by simp [Raw.fresh]; omega) (fun k hk => rfl)
+  simp only [Res.ok_bind, he1, Res.pure_eq]
+  refine ⟨_, rfl, ⟨hs, by simp [hc1, Raw.fresh], fun j => ?_⟩⟩
+  rw [hs1 j]
+  by_cases lt : j < l.length
+  · rw [if_pos ⟨Nat.zero_le _, by omega⟩]; simp
+  · rw [if_neg (by omega), List.getElem?_eq_none (by omega)]; rfl
+
+/-- The destructor destroys every value and leaves no slot constructed. -/
+theorem drop_rep {v : Vec α} {l : List α} (h : v.Rep l) : ∃ r, v.drop = .ok r ∧ ∀ j, r.slot j = none := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  obtain ⟨r, he, -, hsr⟩ := destroyN_ok v.size v.raw 0 (by omega) (fun k hk => hrep.slot_lt (by omega))
+  refine ⟨r, he, fun j => ?_⟩
+  rw [hsr j]
+  by_cases lt : j < v.size
+  · rw [if_pos ⟨Nat.zero_le _, by omega⟩]
+  · rw [if_neg (by omega)]; exact hrep.slot_ge (by omega)
+
+/-- `operator==` compares the lists. -/
+theorem equal_rep [DecidableEq α] {v w : Vec α} {l m : List α} (hv : v.Rep l) (hw : w.Rep m) :
+    v.equal w = .ok (decide (l = m)) := by
+  unfold equal
+  by_cases e : v.size = w.size
+  · rw [if_neg (by omega), hv.readAll, hw.readAll]; rfl
+  · rw [if_pos e]
+    have : l ≠ m := fun h => e (by rw [hv.1, hw.1, h])
+    simp [this]
+
+theorem filter_take_length_le (keep : α → Bool) (l : List α) (n : Nat) :
+    ((l.take n).filter keep).length ≤ n :=
+  Nat.le_trans (List.length_filter_le _ _) (by simp [List.length_take]; omega)
+
+/-- `retain`'s loop: at `index`, with `kept` values kept, the first `kept` slots hold what the
+predicate kept of the first `index` values, those in `[kept, index)` hold values moved from, and
+those from `index` on hold the values not yet looked at. -/
+theorem retainFrom_ok (keep : α → Bool) (l : List α) (size : Nat) (hsz : size = l.length) (fuel : Nat) :
+    ∀ (raw : Raw α) (index kept : Nat), index + fuel = size → size ≤ raw.cap → kept ≤ index →
+      kept = ((l.take index).filter keep).length →
+      (∀ j < kept, raw.slot j = ((l.take index).filter keep)[j]?) →
+      (∀ j, kept ≤ j → j < index → (raw.slot j).isSome) →
+      (∀ j, index ≤ j → raw.slot j = l[j]?) →
+      ∃ raw' kept', retainFrom keep raw size fuel index kept = .ok (raw', kept') ∧ raw'.cap = raw.cap ∧
+        kept' = (l.filter keep).length ∧
+        (∀ j < kept', raw'.slot j = (l.filter keep)[j]?) ∧
+        (∀ j, kept' ≤ j → j < size → (raw'.slot j).isSome) ∧
+        (∀ j, size ≤ j → raw'.slot j = none) := by
+  induction fuel with
+  | zero =>
+    intro raw index kept hf hcap hki hk hpre hmid hpost
+    have hidx : index = l.length := by omega
+    subst hidx
+    rw [List.take_length] at hk hpre
+    refine ⟨raw, kept, rfl, rfl, hk, hpre, fun j h1 h2 => hmid j h1 (by omega), fun j hj => ?_⟩
+    rw [hpost j (by omega)]
+    exact List.getElem?_eq_none (by omega)
+  | succ fuel ih =>
+    intro raw index kept hf hcap hki hk hpre hmid hpost
+    have hlt : index < l.length := by omega
+    have hx : raw.slot index = some l[index] := by rw [hpost index (Nat.le_refl _)]; exact List.getElem?_eq_getElem hlt
+    have htake := List.take_succ_eq_append_getElem hlt
+    simp only [retainFrom, if_pos (show index < size by omega), Raw.read_ok (show index < raw.cap by omega) hx,
+      Res.ok_bind]
+    cases hkeep : keep l[index] with
+    | false =>
+      simp only [Bool.false_eq_true, if_false]
+      have hfilter : ((l.take (index + 1)).filter keep) = (l.take index).filter keep := by
+        rw [htake, List.filter_append]; simp [hkeep]
+      apply ih raw (index + 1) kept (by omega) hcap (by omega) (by rw [hfilter]; exact hk)
+      · intro j hj; rw [hfilter]; exact hpre j hj
+      · intro j h1 h2
+        by_cases e : j = index
+        · subst e; simp [hx]
+        · exact hmid j h1 (by omega)
+      · intro j hj; exact hpost j (by omega)
+    | true =>
+      simp only [if_true]
+      have hfilter : ((l.take (index + 1)).filter keep) = (l.take index).filter keep ++ [l[index]] := by
+        rw [htake, List.filter_append]; simp [hkeep]
+      have hlen := filter_take_length_le keep l index
+      by_cases same : kept = index
+      · rw [if_pos same]
+        apply ih raw (index + 1) (kept + 1) (by omega) hcap (by omega) (by rw [hfilter]; simp [hk])
+        · intro j hj
+          rw [hfilter]
+          by_cases e : j = kept
+          · rw [e, hk, List.getElem?_concat_length, ← hk, same, hx]
+          · rw [List.getElem?_append_left (by omega)]; exact hpre j (by omega)
+        · intro j h1 h2; omega
+        · intro j hj; exact hpost j (by omega)
+      · rw [if_neg same]
+        have hsome : (raw.slot kept).isSome := hmid kept (Nat.le_refl _) (by omega)
+        rw [Raw.assign_ok l[index] (by omega) hsome]
+        simp only [Res.ok_bind]
+        apply ih { raw with slot := update raw.slot kept (some l[index]) } (index + 1) (kept + 1) (by omega)
+          (by simpa using hcap) (by omega) (by rw [hfilter]; simp [hk])
+        · intro j hj
+          rw [hfilter]
+          simp only [update]
+          by_cases e : j = kept
+          · rw [if_pos e, e, hk, List.getElem?_concat_length]
+          · rw [if_neg e, List.getElem?_append_left (by omega)]; exact hpre j (by omega)
+        · intro j h1 h2
+          simp only [update]
+          rw [if_neg (by omega)]
+          by_cases e : j = index
+          · subst e; simp [hx]
+          · exact hmid j (by omega) (by omega)
+        · intro j hj
+          simp only [update]
+          rw [if_neg (by omega)]
+          exact hpost j (by omega)
+
+/-- `retain` keeps, in order, the values the predicate keeps, and says how many it dropped. -/
+theorem retain_rep {v : Vec α} {l : List α} (h : v.Rep l) (keep : α → Bool) :
+    ∃ v' dropped, v.retain keep = .ok (v', dropped) ∧ v'.Rep (l.filter keep) ∧
+      dropped = l.length - (l.filter keep).length := by
+  have hrep := h
+  obtain ⟨hs, hc, hl⟩ := h
+  obtain ⟨raw', kept', he, hcap', hk', hpre', hmid', hpost'⟩ := retainFrom_ok keep l v.size hs v.size v.raw 0 0
+    (by omega) hc (Nat.le_refl _) (by simp) (fun j hj => by omega) (fun j h1 h2 => by omega) (fun j _ => hl j)
+  have hle : kept' ≤ v.size := by rw [hk', hs]; exact List.length_filter_le _ _
+  unfold retain
+  simp only [he, Res.ok_bind]
+  unfold truncate
+  by_cases all : v.size ≤ kept'
+  · rw [if_pos (show ({ raw := raw', size := v.size } : Vec α).size ≤ kept' from all)]
+    simp only [Res.pure_eq]
+    refine ⟨_, _, rfl, ⟨by simp; omega, by simp [hcap']; omega, fun j => ?_⟩, by omega⟩
+    by_cases lt : j < kept'
+    · exact hpre' j lt
+    · rw [hpost' j (by omega), List.getElem?_eq_none (by omega)]
+  · rw [if_neg (show ¬ ({ raw := raw', size := v.size } : Vec α).size ≤ kept' from all)]
+    obtain ⟨r2, he2, hc2, hs2⟩ := destroyN_ok (v.size - kept') raw' kept' (by omega)
+      (fun k hk => hmid' (kept' + k) (by omega) (by omega))
+    simp only [he2, Res.ok_bind, Res.pure_eq]
+    refine ⟨_, _, rfl, ⟨by simp; omega, by simp [hc2, hcap']; omega, fun j => ?_⟩, by omega⟩
+    rw [hs2 j]
+    by_cases lt : j < kept'
+    · rw [if_neg (by omega)]; exact hpre' j lt
+    · by_cases m : kept' ≤ j ∧ j < kept' + (v.size - kept')
+      · rw [if_pos m, List.getElem?_eq_none (by omega)]
+      · rw [if_neg m, hpost' j (by omega), List.getElem?_eq_none (by omega)]
 
 end Vec
 
