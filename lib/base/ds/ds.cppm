@@ -1464,15 +1464,20 @@ export {
       // Rust's `Iter<'a>` yields `&'a` items.
       class Iterator {
       public:
+        // Each traps past the last entry, where the control byte is the sentinel, as Rust's iterator
+        // returns None there instead of reading past the table.
         [[nodiscard]] tbc::ref_a<Entry> operator*() const noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           return *entry_;
         }
 
         [[nodiscard]] tbc::val_a<const Entry*> operator->() const noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           return entry_;
         }
 
         Iterator& operator++() noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           ++control_;
           ++entry_;
           skip();

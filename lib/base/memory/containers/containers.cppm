@@ -137,7 +137,7 @@ export {
 
       // Exchanges contents with a queue of the same allocator, as Rust's `mem::swap` moves buffers.
       inline void swap(ByteQueue& other) noexcept {
-        TELAR_ASSERT(&memory_ == &other.memory_);
+        TELAR_CHECK(&memory_ == &other.memory_);
         std::swap(limit_, other.limit_);
         std::swap(bytes_, other.bytes_);
         std::swap(capacity_, other.capacity_);
@@ -174,7 +174,7 @@ export {
       inline std::span<std::uint8_t> insertUninitialized(std::size_t offset, std::size_t count) {
         const auto previous_size = size();
 
-        TELAR_ASSERT(offset <= previous_size);
+        TELAR_CHECK(offset <= previous_size);
         appendUninitialized(count);
         auto* start = bytes_ + consumed_ + offset;
 
@@ -183,7 +183,7 @@ export {
       }
 
       inline void consume(std::size_t count) noexcept {
-        TELAR_ASSERT(count <= size());
+        TELAR_CHECK(count <= size());
         consumed_ += count;
         if (consumed_ == written_) {
           clear();
@@ -191,17 +191,17 @@ export {
       }
 
       inline void truncate(std::size_t length) noexcept {
-        TELAR_ASSERT(length <= size());
+        TELAR_CHECK(length <= size());
         written_ = consumed_ + length;
       }
 
       inline void overwrite(std::size_t offset, std::span<const std::uint8_t> bytes) noexcept {
-        TELAR_ASSERT(offset <= size() && bytes.size() <= size() - offset);
+        TELAR_CHECK(offset <= size() && bytes.size() <= size() - offset);
         std::memmove(bytes_ + consumed_ + offset, bytes.data(), bytes.size());
       }
 
       inline void erase(std::size_t offset, std::size_t count) noexcept {
-        TELAR_ASSERT(offset <= size() && count <= size() - offset);
+        TELAR_CHECK(offset <= size() && count <= size() - offset);
         if (offset == 0) {
           consume(count);
           return;

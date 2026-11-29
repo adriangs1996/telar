@@ -28,8 +28,13 @@ function(telar_managed_build)
       CMAKE_OSX_ARCHITECTURES CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT
       CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_C_FLAGS CMAKE_CXX_FLAGS
       CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE)
-    if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
-      set(value "${${variable}}")
+    set(value "${${variable}}")
+    # libc++'s hardened mode is telar's own (TelarBuild.cmake): a dependency is built and keyed as it
+    # was, and libc++ keeps units of different modes apart where they link.
+    if(TELAR_LIBCXX_HARDENING)
+      string(REPLACE " ${TELAR_LIBCXX_HARDENING}" "" value "${value}")
+    endif()
+    if(DEFINED ${variable} AND NOT "${value}" STREQUAL "")
       # A worktree reaches the clone's toolchain through a link. Key on the file
       # itself so every checkout finds the builds the others completed.
       if(variable STREQUAL "CMAKE_TOOLCHAIN_FILE")

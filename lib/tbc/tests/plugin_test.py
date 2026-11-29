@@ -186,6 +186,41 @@ class PluginTest(unittest.TestCase):
         result = self.compile(source, self.root / "contracts.o", plugin_args=("checks=lifetime,bounds", "warnings-as-errors"))
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_safety_attributes_apply_where_rust_parity_says(self):
+        accepted = self.write("safety.cpp", """
+            struct [[tbc::send]] [[tbc::sync]] Channel {};
+            [[tbc::unchecked("value is a valid index")]] int unchecked(int value);
+            [[tbc::unsafe("the initializer reads no other unit's global")]] int global = 0;
+            void spawn([[tbc::spawns]] int task, [[tbc::sends]] int message);
+
+            [[tbc::unsafe("zero is a valid index")]] int whole() {
+              return unchecked(0);
+            }
+
+            int block() {
+              [[tbc::unsafe("one is a valid index")]] {
+                return unchecked(1);
+              }
+            }
+            """)
+        result = self.compile(accepted, self.root / "safety.o", plugin_args=("checks=none",))
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        for text, message in [
+            ('void f([[tbc::unsafe("p")]] int p);', "'tbc::unsafe' applies only to a function, a variable or a compound statement"),
+            ('[[tbc::unchecked("v")]] int v;', "'tbc::unchecked' applies only to a function"),
+            ("[[tbc::send]] int h;", "'tbc::send' applies only to a class"),
+            ("void k() { [[tbc::spawns]] int t = 0; }", "'tbc::spawns' applies only to a parameter"),
+            ("void m() { [[tbc::unsafe]] { } }", "'tbc::unsafe' requires a non-empty string literal"),
+            ('[[unsafe("u")]] void n();', "'tbc::unsafe' is spelled"),
+        ]:
+            with self.subTest(text=text):
+                source = self.root / "misplaced.cpp"
+                source.write_text(text + "\n")
+                result = self.compile(source, self.root / "misplaced.o", plugin_args=("checks=none",))
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertIn(message, result.stderr)
+
     def test_scope_restricts_checks_to_listed_sources(self):
         bad = self.write("excluded.cpp", """
             #include <vector>

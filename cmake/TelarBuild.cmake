@@ -84,17 +84,32 @@ target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:CXX,OBJ
 # What safe Rust defines where C++ leaves the behavior undefined (lib/tbc/docs/rust-parity.md, G6
 # and G7): signed arithmetic wraps, as Rust's does in release; no access is assumed apart from
 # another by its type, as Rust assumes none; a loop without side effects is not assumed to end; and
-# a function that can fall off its end does not compile. A division by zero, a shift past the width
-# and a float converted out of an integer's range trap, as Rust panics; a sanitizer build reports
-# them instead.
+# a float converted out of an integer's range saturates, NaN to zero, as Rust's `as` does. A
+# division by zero and a shift past the width trap, as Rust panics; so does reaching the end of a
+# function that returns a value, which a switch over an enumeration does for a value no case names.
+# The warnings that see undefined behavior for certain are errors. A sanitizer build reports the
+# traps instead.
 target_compile_options(telar-build-flags INTERFACE
-  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fwrapv;-fno-strict-aliasing;-Werror=return-type>"
-  "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fno-finite-loops>")
-set(telar_defined_arithmetic integer-divide-by-zero,shift,float-cast-overflow)
+  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fwrapv;-fno-strict-aliasing;-fno-finite-loops;-fno-strict-float-cast-overflow>"
+  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=return-type;-Werror=unsequenced;-Werror=uninitialized;-Werror=invalid-noreturn>")
 if(NOT TELAR_SANITIZERS)
   target_compile_options(telar-build-flags INTERFACE
-    "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fsanitize=${telar_defined_arithmetic};-fsanitize-trap=${telar_defined_arithmetic}>")
+    "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-fsanitize=integer-divide-by-zero,shift;-fsanitize-trap=integer-divide-by-zero,shift>"
+    "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fsanitize=return;-fsanitize-trap=return>")
 endif()
+# A frame larger than the guard page probes each page it spans, so a stack overflow faults on the
+# guard page instead of writing past it, as Rust's stack probes make it. Clang ignores the flag on
+# arm64 macOS (lib/tbc/docs/rust-parity.md).
+if(NOT APPLE)
+  target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:-fstack-clash-protection>")
+endif()
+# libc++ checks the preconditions of the standard types telar still uses, such as std::string_view
+# and std::span, as Rust checks a slice's. The flag reaches the std module, which telar-build-flags
+# does not; managed dependencies are built without it (managed_build.cmake), and libc++ keeps
+# units of different modes apart where they link.
+set(TELAR_LIBCXX_HARDENING "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+string(APPEND CMAKE_CXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
+string(APPEND CMAKE_OBJCXX_FLAGS " ${TELAR_LIBCXX_HARDENING}")
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger

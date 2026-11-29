@@ -11,7 +11,7 @@ catalogs Rust's rules; this document says which of them telar adopts and how.
 Safe Rust promises that code without `unsafe` has no undefined behavior,
 provided the `unsafe` code it relies on is correct. telar makes the same promise
 for its *safe C++*: every source in the scope of the `safety` check, outside
-`[[tbc::unsafe]]`.
+`[[tbc::unsafe("...")]]`.
 
 The end state is a theorem in Lean, with no `sorry`:
 
@@ -19,8 +19,11 @@ The end state is a theorem in Lean, with no `sorry`:
 > certificate, no execution of `P` under tbc-core's semantics reaches a state of
 > undefined behavior, assuming only the listed axioms.
 
-Two corollaries follow: memory safety with data-race freedom, and the validity
-of every optimization attribute emitted from the checker's result.
+What it buys for the C++ program depends on what is trusted: that the lowering
+gives the C++ function the semantics of its tbc-core form, and that LLVM honors
+the attributes it is given. With those, the theorem gives memory safety and,
+once tbc-core has threads, data-race freedom, and it justifies the optimization
+attributes emitted for certified functions.
 
 ```
 safe C++ ──Clang──▶ AST ──lowering (tbc)──▶ tbc-core ──checker (Lean → C)──▶ accepted + certificate
@@ -40,27 +43,37 @@ checker validates the certificate.
 | ID | Guarantee | Rust counterpart | Enforced by |
 | --- | --- | --- | --- |
 | G1 | Temporal: no access to storage that is dead, freed, or moved from | dangling references, use after free | loans and regions; `delete`/`free` are unsafe |
-| G2 | Spatial: every access is in bounds or traps | bounds-checked indexing | `ds` checks in every build (`TELAR_CHECK`); `bounds` proves the redundant ones away |
+| G2 | Spatial: every access is in bounds or traps | bounds-checked indexing | `ds` and libc++'s hardened mode check in every build; a proof of a bound only removes a check |
 | G3 | Aliasing: an exclusive loan is not aliased, and shared storage is immutable except inside `[[tbc::shared]]` | `&mut T` is unique, `&T` is frozen outside `UnsafeCell` | exclusivity checks, Tree Borrows in the semantics |
-| G4 | Validity: every value read is valid for its type: initialized, a valid `bool` or enumerator, a reference that is not null | invalid values | definite initialization, nullability, unsafe casts |
-| G5 | No data races | `Send` and `Sync` | auto traits over field types, the spawn contract |
-| G6 | Arithmetic is defined: it wraps or traps | wrapping in release, panics on division by zero | `-fwrapv`, trapping sanitizers, `tbc-division-overflow` |
+| G4 | Validity: every value read is valid for its type: initialized, a `bool` that is 0 or 1, an enumeration's value within its range, a reference that is not null | invalid values | definite initialization, nullability, unsafe casts |
+| G5 | No data races | `Send` and `Sync` | auto traits over field types, the thread boundary |
+| G6 | Arithmetic is defined: it wraps, saturates or traps | wrapping in release, saturating `as`, panics on division by zero | compiler flags, `tbc-division-overflow` |
 | G7 | No other undefined behavior of C++ | — | the safe subset and compiler flags |
+
+An enumeration's value need not be one its enumerators name: a scoped
+enumeration takes every value of its underlying type, so a `switch` over it
+without a `default` can reach the end of a function. The build traps there.
 
 ### What is not guaranteed
 
-As in Rust: leaks, deadlocks, traps and panics, logic errors, stack overflow,
-and incorrect `unsafe` code. A trap is defined behavior: the process stops.
+As in Rust: leaks, deadlocks, traps and panics, logic errors, and incorrect
+`unsafe` code. A trap is defined behavior: the process stops.
+
+Rust also guarantees that a stack overflow hits a guard page rather than other
+memory, with stack probes for large frames. On Linux the build adds
+`-fstack-clash-protection`; on arm64 macOS clang ignores that flag, so a frame
+larger than the guard page is a residual risk until `tbc` rejects such frames
+in safe code.
 
 ## Decisions
 
 | | Decision | Reason |
 | --- | --- | --- |
-| D1 | **Exceptions stay**, with Rust's `panic=unwind` meaning: every call may unwind, unwinding runs the destructors of live locals, and tbc-core models the unwind edge of every call | telar's production code throws in 2269 places and catches in 699; Rust's `catch_unwind` is safe, and unwind safety is a logic property, not a memory one. Forbidding exceptions would rewrite the program, not check it |
+| D1 | **Exceptions stay**, with Rust's `panic=unwind` meaning: every call may unwind, unwinding runs the destructors of live locals, and tbc-core models the unwind edge of every call. An exception never leaves a function that Qt, C or Objective-C calls (U12) | telar's production code throws in 2269 places and catches in 699; Rust's `catch_unwind` is safe, and unwind safety is a logic property, not a memory one. Forbidding exceptions would rewrite the program, not check it. Unwinding through a foreign frame is undefined in Rust too |
 | D2 | **Moves relocate and leave the source moved**: a moved-from place may be assigned or destroyed, never read | C++ destroys moved-from objects; `ds` types keep a valid empty state after a move |
 | D3 | **Signed arithmetic wraps** (`-fwrapv`); `ds` offers checked operations | Rust's release semantics |
 | D4 | **Each template instantiation is checked** | Sufficient for the memory safety of the whole program; Rust checks generics once for modularity, not safety |
-| D5 | **`unsafe` applies to a function body or a compound statement** and states its reason | Rust's `unsafe` block and `unsafe fn` |
+| D5 | **`unsafe` applies to a function definition, a compound statement, or a variable whose initializer needs it**, and states its reason | Rust's `unsafe` block and `unsafe fn`; C++ initializers of globals, fields and default arguments are outside any block |
 | D6 | **A `QObject` is shared with interior mutability**, `&self`, not `&mut self` | Signals and QML bindings reenter an object while one of its methods runs |
 | D7 | **Atomics are sequentially consistent first**, release/acquire second | The order RustBelt and RustBelt Relaxed followed |
 | D8 | **Tree Borrows is part of the semantics from the start** | Adding the aliasing model later would redo the soundness proof |
@@ -73,89 +86,107 @@ unsafe region and rejected outside it with `tbc-unsafe-operation`:
 
 | ID | Operation | Why |
 | --- | --- | --- |
-| U1 | `new`, `delete`, placement `new` | ownership the checker does not follow; `ds::Box` owns instead |
+| U1 | `new`, `delete`, placement `new`, `alloca` and variable-length arrays | ownership and storage the checker does not follow; `ds::Box` owns instead |
 | U2 | `malloc`, `calloc`, `realloc`, `free`, `memcpy`, `memmove`, `memset` and the other C functions over raw memory | untyped writes and frees |
-| U3 | `reinterpret_cast`, `const_cast`, and a C-style or functional cast that performs either | type punning and mutation of shared storage |
+| U3 | `reinterpret_cast`, `const_cast`, a C-style or functional cast that performs either, a `static_cast` from `void*` or down a class hierarchy, `std::bit_cast` to a type with invalid values (`bool`, an enumeration, a pointer, a class holding one), and an integer converted to an enumeration without a fixed underlying type | type punning, invalid values, and mutation of shared storage |
 | U4 | access to a member of a `union` | the active member is not tracked |
 | U5 | pointer arithmetic: `+`, `-`, `++`, `--` and `[]` on a pointer | spatial safety comes from `ds` slices |
-| U6 | dereference of a pointer the checker does not follow (`tbc::raw`, a pointer from an unsafe operation) | Rust's raw pointer dereference |
+| U6 | dereference of a pointer the checker does not follow: `tbc::raw`, a pointer from an unsafe operation, or one into a container's storage (`data()`, `begin()`, `end()` outside a range-for) | Rust's raw pointer dereference |
 | U7 | an explicit destructor call, `std::launder` | ends a lifetime the checker still sees live |
-| U8 | `asm`, `setjmp`, `longjmp`, a C variadic function's definition | control or memory the checker does not see |
+| U8 | `asm`, `setjmp`, `longjmp`, a C variadic function's definition or call, `[[assume]]`, `std::unreachable`, `__builtin_unreachable`, a reference to a packed field, a coroutine | control, memory or promises the checker does not see |
 | U9 | a call to a function declared `[[tbc::unchecked("precondition")]]` | Rust's `unsafe fn`: the caller upholds the precondition |
+| U10 | a call to a function with C language linkage, unless a project declaration gives it a contract | Rust's foreign functions are `unsafe`; a safe wrapper states the contract once |
+| U11 | in a constructor, a read of a field before its initializer, a virtual call on the object, and `this` escaping before the body ends | the object is not whole yet |
+| U12 | a function that Qt's meta-call, C or Objective-C calls and that is not `noexcept` | unwinding through a foreign frame is undefined |
 
-A pointer the checker follows (`T*` parameter, field or local that designates
-borrowed storage) is `Option<&T>`: dereferencing it needs a proof that it is not
-null (`tbc-nullable-dereference`). A pointer parameter is not assumed non-null.
+A pointer the checker follows (a `T*` parameter, field or local that designates
+borrowed storage, or a function pointer) is `Option<&T>`: dereferencing or
+calling it needs a proof that it is not null (`tbc-nullable-dereference`). A
+pointer parameter is not assumed non-null.
+
+A global's dynamic initializer that reads another global of another unit, and a
+thread that outlives `main`, depend on an order the language does not fix: a
+safe global is `constinit`, or a function-local static.
 
 Mutable globals that are not `Sync`, `mutable` fields and `const_cast` keep the
-diagnostics they already have.
+diagnostics they already have. A `thread_local` variable is not `'static`.
 
 ### Markers
 
-- `[[tbc::unsafe("reason")]]` on a function definition or a compound statement:
-  inside it, the unsafe operations are allowed. A function so marked is still
-  safe to call; the marker says its body upholds the invariants itself.
-- `[[tbc::unchecked("precondition")]]` on a declaration: calling it is the
-  unsafe operation U9.
+- `[[tbc::unsafe("reason")]]` on a function definition, a compound statement or
+  a variable: inside it, the unsafe operations are allowed. A function so marked
+  is still safe to call; the marker says its body upholds the invariants itself.
+- `[[tbc::unchecked("precondition")]]` on a function declaration: calling it is
+  the unsafe operation U9.
 - `[[tbc::send]]`, `[[tbc::sync]]`, `[[tbc::not_send]]`, `[[tbc::not_sync]]` on
-  a class: override the inferred auto trait, as `unsafe impl Send` does. They
-  are unsafe promises.
-- `[[tbc::spawns]]` on a parameter: the argument runs on another thread, so it
-  must be `Send` and own or borrow only static storage, as `thread::spawn`
-  requires `F: Send + 'static`.
+  a class: declare its auto traits, as `unsafe impl Send` does. They are unsafe
+  promises. A class template states each trait as conditions on its parameters,
+  so `Arc<T>` is `Send` when `T` is `Send` and `Sync`, and `Mutex<T>` is `Sync`
+  when `T` is `Send`.
+- `[[tbc::spawns]]` on a parameter: the argument runs on another thread and may
+  outlive the caller, so it must be `Send` and borrow only static storage, as
+  `thread::spawn` requires `F: Send + 'static`. `[[tbc::sends]]` requires only
+  `Send`, as a scoped thread's task and a channel's message do.
 
 ### `Send` and `Sync`
 
 They are inferred over the instantiated layout of a type:
 
-- A scalar, an enumeration and a function pointer are `Send` and `Sync`.
+- An arithmetic type and an enumeration are `Send` and `Sync`.
 - `T&` and `T*` are `Send` when `T` is; `const T&` and `const T*` are `Send`
   when `T` is `Sync`. Both are `Sync` when `T` is.
-- A class is `Send` (`Sync`) when every base and field is, unless it carries a
-  marker. A `[[tbc::shared]]` class is not `Sync` unless it is also marked
-  `[[tbc::sync]]`, as `Cell` is not and `Mutex` is.
+- A class is `Send` (`Sync`) when every base and field is.
 - A lambda's closure is a class whose fields are its captures.
-- A pointer field of a class that is unsafe inside (a `[[tbc::owner]]` or
-  `[[tbc::shared]]` class) makes it neither `Send` nor `Sync` unless the class
-  is marked, as a raw pointer does in Rust.
+- A class that is unsafe inside — a `[[tbc::owner]]` or `[[tbc::shared]]` class,
+  or one whose members use unsafe regions — is neither `Send` nor `Sync` unless
+  it declares them, as a raw pointer makes a Rust type neither. That covers the
+  type-erased containers: `ds::Function` holds its callable as bytes, so it is
+  not `Send` unless a variant requires a `Send` callable, as `Box<dyn Fn + Send>`
+  does.
+- `void*`, arrays and unions follow the same rules as pointers, arrays of their
+  element and the union's members; a standard type is neither, until migrated.
 
 ### Arithmetic
 
-`-fwrapv` defines signed overflow as wrapping, and the build traps a division by
-zero, a shift by the width or more, and a float converted out of an integer's
-range. A signed division or remainder of `MIN` by `-1` has no compiler flag
-that traps it alone, so a signed `/` or `%` whose divisor is neither a constant
-other than `-1` nor proven different from `-1` is `tbc-division-overflow`.
+`-fwrapv` defines signed overflow as wrapping, and `-fno-strict-float-cast-overflow`
+makes a float converted out of an integer's range saturate, NaN to zero, as
+Rust's `as` does. The build traps a division by zero and a shift by the width or
+more; Rust masks such a shift in release and panics in debug, and the build
+takes the panic. A signed division or remainder of `MIN` by `-1` has no compiler
+flag that traps it alone, so a signed `/` or `%` whose divisor is neither a
+constant other than `-1` nor proven different from `-1` is
+`tbc-division-overflow`. Rust accepts the division and panics; `tbc` asks for
+the proof instead.
 
 ## The formal model
 
 `formal/` is a Lean 4 project. It defines tbc-core, a MIR-like language:
 
-- places: locals, fields, dereferences and indices;
-- statements: assignment, `StorageLive`, `StorageDead`, drop, call;
-- terminators: goto, switch, return, trap, and the unwind edge of a call;
-- types: scalars, `&'r T`, `&'r mut T`, aggregates, and the `ds` types as
-  primitives with their own semantics;
-- signatures with region parameters, outlives bounds and `Send`/`Sync`.
+- places: locals and the referents of reference locals;
+- statements: assignment, `StorageLive`, `StorageDead`;
+- terminators: goto, branch, return; a trap is the result of an operation;
+- types: integers of any width and signedness, `&T` and `&mut T` to integers.
 
-Its semantics is executable: a heap of allocations of bytes that may be
-uninitialized, Tree Borrows tags on every pointer, and an explicit state of
-undefined behavior. A data race is undefined behavior, so a theorem that no
-execution reaches it implies data-race freedom.
+Fields, calls with their unwind edges, reborrows, the `ds` primitives and
+threads are the next steps of the language, each with its proof.
 
-The type system is declarative. Soundness is proven for it; the checker is an
-algorithm that validates a certificate (the regions and the loans live at each
-point) against the type system's constraints, and is proven to accept only
-well-typed programs. The checker is compiled to C and runs in the build.
+Its semantics is executable: one allocation per local, holding a value or
+nothing, Tree Borrows tags and permissions on every pointer, and an explicit
+state of undefined behavior.
+
+The checker is a forward analysis whose result `Func.verify` validates, so the
+states it validates may come from anywhere: the Lean analysis or `tbc` itself as
+a certificate. `Func.check_sound` proves that a function the checker accepts
+never reaches undefined behavior when it runs on its arguments.
 
 ## Phases
 
 | Phase | Content | Exit criterion |
 | --- | --- | --- |
-| 0 | Compiler flags, `ds` checks in every build, the parity suite, this document | the arithmetic and language cases trap or are defined; the suite runs in CI |
+| 0 | Compiler flags, `ds` and libc++ checks in every build, the parity suite, this document | the arithmetic and language cases trap or are defined; the suite runs in CI |
 | 1 | tbc-core in Lean, its executable semantics with Tree Borrows, the lowering from Clang | lowered fixtures run in the Lean interpreter with the results of the native binary |
 | 2 | The safe subset, the markers, the `ds` primitives, closure loans, indirect calls, `Send`/`Sync` | every parity case rejected in safe code, accepted inside `unsafe` |
-| 3 | The type system and its soundness for sequential programs, with `ds` as axioms | `theorem soundness` without `sorry`; `#print axioms` lists only `ds` |
+| 3 | The type system and its soundness for sequential programs, with `ds` as axioms | `theorem check_sound` without `sorry`; `#print axioms` lists only Lean's |
 | 4 | The verified checker in the build | the build fails when the checker rejects a certificate |
 | 5 | `ds` proven against its specification | the axioms are Qt, the operating system and libc |
 | 6 | Concurrency: `Send`/`Sync` in the type system, atomics, `Mutex`, `Arc`, spawn | the data-race freedom theorem |
@@ -164,5 +195,11 @@ well-typed programs. The checker is compiled to C and runs in the build.
 
 ## Status
 
-The parity suite records each guarantee's cases as `implemented` or `pending`;
-`python3 tests/spec_runner.py --mode all --case 'parity.*'` lists what remains.
+The parity suite records each guarantee's cases as `implemented` or `pending`.
+From `lib/tbc`, with the pinned toolchain:
+
+```sh
+python3 tests/spec_runner.py --compiler=../../.toolchain/llvm-*/bin/clang++ \
+  --linter=out/release/tbc-lint --plugin=out/release/tbc-plugin.so \
+  --sysroot="$(xcrun --show-sdk-path)" --mode=all --case 'parity.*'
+```
