@@ -125,6 +125,13 @@ qt-moc:
     "{{ cpp }}" configure qt-moc -B tools/qt_moc/out/release --config Release
     "{{ cpp }}" build qt-moc -B tools/qt_moc/out/release -- --target telar-qt-plugin telar-moc
 
+# Lower the code the lifetime check covers to tbc-core and check every function with the checker
+# lib/tbc/formal proves sound: `just certify`. Fails when it rejects one; what tbc-core cannot
+# express yet is counted as unsupported. Needs Lean's lake.
+certify preset="dev": lifetime-checker (configure preset)
+    cd lib/tbc/formal && lake build tbc-verify
+    "{{ cpp }}" exec -- cmake -DBUILD_DIRECTORY="{{ build_dir }}/{{ preset }}" -DTBC_LINTER="{{ justfile_directory() }}/lib/tbc/out/release/tbc-lint" -DTBC_VERIFY="{{ justfile_directory() }}/lib/tbc/formal/.lake/build/bin/tbc-verify" -P cmake/scripts/certify.cmake
+
 # Build the optimized lifetime checker that the repository's .tbc.json names.
 lifetime-checker: tbc-configure
     "{{ cpp }}" build tbc -B lib/tbc/out/release -- --target tbc-lint
