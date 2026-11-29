@@ -1,6 +1,7 @@
 import TbcDs.Vec
 import TbcDs.Option
 import TbcDs.String
+import TbcDs.Map
 
 /-!
 # What the proofs of `ds` rest on
@@ -124,3 +125,7 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.Str.get_rep' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcDs.Str.get_rep
+
+/-- info: 'TbcDs.MapM.locate_safe' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.locate_safe
