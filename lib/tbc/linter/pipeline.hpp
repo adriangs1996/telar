@@ -4,6 +4,7 @@
 #include "blank_lines.hpp"
 #include "checked_definitions.hpp"
 #include "const_overloads.hpp"
+#include "core_lowering.hpp"
 #include "interface_bodies.hpp"
 #include "lifetime_analysis.hpp"
 #include "standard_containers.hpp"
@@ -45,6 +46,8 @@ namespace tbc_lint {
     bool standard_containers = false;
     bool errors = false;
     std::string header_filter;
+    // The file this unit's functions are written to in tbc-core's form, or nothing.
+    std::string core_output;
     blank_line_fixes* fixes = nullptr;
     interface_modules* interfaces = nullptr;
     checked_definitions* checked = nullptr;
@@ -74,6 +77,7 @@ namespace tbc_lint {
     std::optional<const_overload_check> overloads_;
     std::optional<blank_line_check> blank_lines_;
     std::optional<standard_container_check> containers_;
+    std::optional<core_emitter> core_;
     bool has_matchers_ = false;
   };
 }

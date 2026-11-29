@@ -181,6 +181,12 @@ namespace tbc_lint {
       has_matchers_ = true;
     }
 
+    if (!settings_.core_output.empty()) {
+      core_.emplace(settings_.core_output);
+      core_->registerMatchers(finder_);
+      has_matchers_ = true;
+    }
+
     if (settings_.standard_containers && settings_.checked != nullptr && settings_.containers != nullptr) {
       containers_.emplace(settings_.errors, *settings_.checked, *settings_.containers);
       containers_->registerMatchers(finder_);

@@ -1,0 +1,164 @@
+import TbcCore.Syntax
+
+/-!
+# The textual form of tbc-core
+
+`tbc` writes the functions it lowers as S-expressions, one `func` each:
+
+```
+(func NAME (locals TY ...) (params N) (block (STMT ...) TERM) ...)
+TY       := (int BITS signed) | (int BITS unsigned) | (ref shared) | (ref unique)
+STMT     := (assign PLACE RVALUE) | (live X) | (dead X)
+PLACE    := (var X) | (deref X)
+OPERAND  := (const N) | (copy PLACE)
+RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (borrow KIND X) | (cast INT OPERAND)
+OP       := add | sub | mul | div | rem | lt | le | eq | ne
+TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND)
+```
+
+A function `tbc` cannot lower is written `(unsupported NAME "reason")`.
+-/
+
+namespace TbcCore
+
+inductive Sexp where
+  | atom (text : String)
+  | list (items : List Sexp)
+  deriving Repr, Inhabited
+
+namespace Sexp
+
+/-- The tokens: parentheses, quoted strings (kept with their quotes) and atoms. -/
+partial def tokens (input : String) : List String :=
+  go input.toList [] ""
+where
+  flush (acc : List String) (cur : String) : List String :=
+    if cur.isEmpty then acc else cur :: acc
+  go : List Char → List String → String → List String
+    | [], acc, cur => (flush acc cur).reverse
+    | '(' :: rest, acc, cur => go rest ("(" :: flush acc cur) ""
+    | ')' :: rest, acc, cur => go rest (")" :: flush acc cur) ""
+    | ';' :: rest, acc, cur => go (rest.dropWhile (· != '\n')) (flush acc cur) ""
+    | '"' :: rest, acc, cur =>
+      let body := rest.takeWhile (· != '"')
+      go (rest.drop (body.length + 1)) (("\"" ++ String.ofList body ++ "\"") :: flush acc cur) ""
+    | c :: rest, acc, cur =>
+      if c.isWhitespace then go rest (flush acc cur) "" else go rest acc (cur.push c)
+
+partial def parseOne : List String → Except String (Sexp × List String)
+  | [] => .error "unexpected end of input"
+  | "(" :: rest => do
+    let mut items := #[]
+    let mut rest := rest
+    repeat
+      match rest with
+      | ")" :: more =>
+        return (.list items.toList, more)
+      | [] => throw "unclosed list"
+      | _ =>
+        let (item, more) ← parseOne rest
+        items := items.push item
+        rest := more
+    throw "unreachable"
+  | ")" :: _ => .error "unexpected ')'"
+  | t :: rest => .ok (.atom t, rest)
+
+partial def parseAll (input : String) : Except String (List Sexp) := do
+  let mut toks := tokens input
+  let mut out := #[]
+  while !toks.isEmpty do
+    let (s, rest) ← parseOne toks
+    out := out.push s
+    toks := rest
+  return out.toList
+
+end Sexp
+
+open Sexp
+
+def nat : Sexp → Except String Nat
+  | .atom t => match t.toNat? with
+    | some n => .ok n
+    | none => .error s!"expected a number, not {t}"
+  | s => .error s!"expected a number, not {repr s}"
+
+def int : Sexp → Except String Int
+  | .atom t => match t.toInt? with
+    | some n => .ok n
+    | none => .error s!"expected an integer, not {t}"
+  | s => .error s!"expected an integer, not {repr s}"
+
+def kind : Sexp → Except String Kind
+  | .atom "shared" => .ok .shared
+  | .atom "unique" => .ok .unique
+  | s => .error s!"expected a kind, not {repr s}"
+
+def intTy : Sexp → Except String IntTy
+  | .list [.atom "int", bits, .atom "signed"] => do pure ⟨← nat bits, true⟩
+  | .list [.atom "int", bits, .atom "unsigned"] => do pure ⟨← nat bits, false⟩
+  | s => .error s!"expected an integer type, not {repr s}"
+
+def ty : Sexp → Except String Ty
+  | .list [.atom "ref", k] => do pure (.ref (← kind k))
+  | s => do pure (.int (← intTy s))
+
+def place : Sexp → Except String Place
+  | .list [.atom "var", x] => do pure (.var (← nat x))
+  | .list [.atom "deref", x] => do pure (.deref (← nat x))
+  | s => .error s!"expected a place, not {repr s}"
+
+def operand : Sexp → Except String Operand
+  | .list [.atom "const", n] => do pure (.const (← int n))
+  | .list [.atom "copy", p] => do pure (.copy (← place p))
+  | s => .error s!"expected an operand, not {repr s}"
+
+def binOp : Sexp → Except String BinOp
+  | .atom "add" => .ok .add
+  | .atom "sub" => .ok .sub
+  | .atom "mul" => .ok .mul
+  | .atom "div" => .ok .div
+  | .atom "rem" => .ok .rem
+  | .atom "lt" => .ok .lt
+  | .atom "le" => .ok .le
+  | .atom "eq" => .ok .eq
+  | .atom "ne" => .ok .ne
+  | s => .error s!"expected an operation, not {repr s}"
+
+def rvalue : Sexp → Except String Rvalue
+  | .list [.atom "use", o] => do pure (.use (← operand o))
+  | .list [.atom "binop", op, t, a, b] => do pure (.binop (← binOp op) (← intTy t) (← operand a) (← operand b))
+  | .list [.atom "borrow", k, x] => do pure (.borrow (← kind k) (← nat x))
+  | .list [.atom "cast", t, o] => do pure (.cast (← intTy t) (← operand o))
+  | s => .error s!"expected an rvalue, not {repr s}"
+
+def stmt : Sexp → Except String Stmt
+  | .list [.atom "assign", p, rv] => do pure (.assign (← place p) (← rvalue rv))
+  | .list [.atom "live", x] => do pure (.live (← nat x))
+  | .list [.atom "dead", x] => do pure (.dead (← nat x))
+  | s => .error s!"expected a statement, not {repr s}"
+
+def terminator : Sexp → Except String Terminator
+  | .list [.atom "goto", l] => do pure (.goto (← nat l))
+  | .list [.atom "branch", c, yes, no] => do pure (.branch (← operand c) (← nat yes) (← nat no))
+  | .list [.atom "ret", o] => do pure (.ret (← operand o))
+  | s => .error s!"expected a terminator, not {repr s}"
+
+def block : Sexp → Except String Block
+  | .list [.atom "block", .list ss, t] => do pure { stmts := ← ss.mapM stmt, term := ← terminator t }
+  | s => .error s!"expected a block, not {repr s}"
+
+/-- One item of a file: a function, or one `tbc` could not lower and why. -/
+inductive Item where
+  | func (f : Func)
+  | unsupported (name reason : String)
+
+def item : Sexp → Except String Item
+  | .list (.atom "func" :: .atom name :: .list (.atom "locals" :: ts) :: .list [.atom "params", n] :: bs) => do
+    pure (.func { name, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block })
+  | .list [.atom "unsupported", .atom name, .atom reason] => .ok (.unsupported name reason)
+  | s => .error s!"expected a function, not {repr s}"
+
+def parseItems (input : String) : Except String (List Item) := do
+  (← Sexp.parseAll input).mapM item
+
+end TbcCore

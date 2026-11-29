@@ -1,0 +1,181 @@
+// Functions tbc lowers to tbc-core, with what the verified checker decides of each (EXPECT) and the
+// arguments the differential test runs them with (RUN): the native program, compiled with telar's
+// flags, and tbc-core's interpreter must agree on every accepted function. A rejected function
+// marked UB reaches undefined behavior in tbc-core's semantics with those arguments; the checker
+// rejects more than that, as Rust's borrow checker does.
+
+// EXPECT: sum accepted
+// RUN: sum 3 4
+// RUN: sum 2147483647 1
+int sum(int a, int b) {
+  return a + b;
+}
+
+// EXPECT: narrow accepted
+// RUN: narrow 300
+// RUN: narrow -129
+signed char narrow(int value) {
+  signed char small = static_cast<signed char>(value);
+
+  small += 1;
+  return small;
+}
+
+// EXPECT: quotient accepted
+// RUN: quotient 17 5
+// RUN: quotient -17 5
+// RUN: quotient 1 0
+int quotient(int a, int b) {
+  return a / b + a % b;
+}
+
+// EXPECT: collatz accepted
+// RUN: collatz 27
+// RUN: collatz 1
+int collatz(int n) {
+  int steps = 0;
+
+  while (n != 1) {
+    if (n % 2 == 0) {
+      n = n / 2;
+    } else {
+      n = 3 * n + 1;
+    }
+    ++steps;
+  }
+  return steps;
+}
+
+// EXPECT: loops accepted
+// RUN: loops 10
+// RUN: loops 0
+long loops(long count) {
+  long total = 0;
+
+  for (long i = 0; i < count; ++i) {
+    if (i == 7) {
+      break;
+    }
+    if (i % 3 == 0) {
+      continue;
+    }
+    total += i;
+  }
+
+  long down = count;
+
+  do {
+    total -= 1;
+    down = down - 1;
+  } while (down > 0);
+  return total;
+}
+
+// EXPECT: logic accepted
+// RUN: logic 1 2
+// RUN: logic 0 5
+// RUN: logic -3 -3
+int logic(int a, int b) {
+  bool both = a > 0 && b > 0;
+  bool either = a == b || b > 3;
+
+  return (both ? 10 : 0) + (either ? 1 : 0) + (!both ? 100 : 0);
+}
+
+// EXPECT: through_reference accepted
+// RUN: through_reference 5
+int through_reference(int start) {
+  int value = start;
+  int& alias = value;
+
+  alias = alias * 2;
+  return value;
+}
+
+// EXPECT: through_pointer accepted
+// RUN: through_pointer 5 6
+int through_pointer(int a, int b) {
+  int first = a;
+  int second = b;
+  int* pointer = &first;
+
+  *pointer += 10;
+  pointer = &second;
+  *pointer += 100;
+  return first + second;
+}
+
+// EXPECT: shared_readers accepted
+// RUN: shared_readers 4
+int shared_readers(int start) {
+  int value = start;
+  const int& first = value;
+  const int& second = value;
+
+  return first + second + value;
+}
+
+// The write to `value` ends `alias`, which is read after it.
+// EXPECT: write_ends_reference rejected
+// UB: write_ends_reference 0
+int write_ends_reference(int start) {
+  int value = start;
+  int& alias = value;
+
+  value = 1;
+  return alias;
+}
+
+// Reading `value` while `alias` may write it is what Rust rejects. Tree Borrows lets a `&mut` that
+// has not been written through survive a foreign read, so this one reaches no undefined behavior:
+// the checker is stricter than the semantics, as the borrow checker is.
+// EXPECT: read_freezes_reference rejected
+int read_freezes_reference(int start) {
+  int value = start;
+  int* alias = &value;
+  int copy = value;
+
+  *alias = copy;
+  return value;
+}
+
+// The second `&mut` is written while the first is used after it.
+// EXPECT: two_unique rejected
+// UB: two_unique 0
+int two_unique(int start) {
+  int value = start;
+  int* first = &value;
+  int* second = &value;
+
+  *second = 2;
+  return *first;
+}
+
+// The pointer outlives the block of its referent.
+// EXPECT: dangling rejected
+// UB: dangling 0
+int dangling(int start) {
+  int* pointer = &start;
+  {
+    int value = start;
+
+    pointer = &value;
+  }
+  return *pointer;
+}
+
+// EXPECT: uninitialized rejected
+// UB: uninitialized 0
+int uninitialized(int flag) {
+  int value;
+
+  if (flag != 0) {
+    value = 1;
+  }
+  return value;
+}
+
+// EXPECT: calls unsupported
+int calls(int a) {
+  return sum(a, a);
+}

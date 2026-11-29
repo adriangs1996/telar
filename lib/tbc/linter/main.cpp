@@ -48,6 +48,7 @@ namespace {
     bool errors;
     bool colors;
     std::string header_filter;
+    std::string core_directory;
     tbc_lint::blank_line_fixes& fixes;
     tbc_lint::interface_modules& interfaces;
     tbc_lint::checked_definitions& checked;
@@ -158,6 +159,12 @@ namespace {
     pool.wait();
   }
 
+  // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
+  std::string coreName(std::string source) {
+    std::ranges::replace(source, '/', '%');
+    return source + ".core";
+  }
+
   // Checks one translation unit with its own tool and analysis, so units can run on separate threads.
   // Its diagnostics are buffered, so that the output of parallel units never interleaves.
   int checkUnit(const clang::tooling::CompilationDatabase& compilations, const std::string& source, const settings& settings, std::string& output) {
@@ -169,6 +176,7 @@ namespace {
         .standard_containers = settings.standard_containers,
         .errors = settings.errors,
         .header_filter = settings.header_filter,
+        .core_output = settings.core_directory.empty() ? std::string() : settings.core_directory + "/" + coreName(source),
         .fixes = &settings.fixes,
         .interfaces = &settings.interfaces,
         .checked = &settings.checked,
@@ -229,6 +237,7 @@ int main(int argc, const char** argv) try {
   const llvm::cl::opt<std::string> replay("replay", llvm::cl::desc("File naming the sources, one per line, whose stamps are reported again instead of checking them"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> container_allowlist("standard-containers-allowlist", llvm::cl::desc("File naming the folders standard-containers still allows, one per line"), llvm::cl::cat(category));
   const llvm::cl::list<std::string> scopes("scope", llvm::cl::desc("<check>=<file>, where the file names, one per line, the sources the check applies to; a check with no scope applies to every source, so that one run parses each source once for checks of different scopes"), llvm::cl::cat(category));
+  const llvm::cl::opt<std::string> emit_core("emit-core", llvm::cl::desc("Directory where each unit writes the functions its file defines in tbc-core's form (lib/tbc/formal)"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> interface_allowlist("interface-allowlist", llvm::cl::desc("File naming the modules interface-bodies allows to keep bodies, one per line"), llvm::cl::cat(category));
 
   // A run that only replays stamps checks no source.
@@ -328,6 +337,7 @@ int main(int argc, const char** argv) try {
       .errors = warnings_as_errors,
       .colors = llvm::errs().has_colors(),
       .header_filter = header_filter,
+      .core_directory = emit_core,
       .fixes = fixes,
       .interfaces = interfaces,
       .checked = checked,

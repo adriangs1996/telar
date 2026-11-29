@@ -1,0 +1,10 @@
+name = "tbc-core"
+version = "0.1.0"
+defaultTargets = ["TbcCore", "tbc-verify"]
+
+[[lean_lib]]
+name = "TbcCore"
+
+[[lean_exe]]
+name = "tbc-verify"
+root = "Main"

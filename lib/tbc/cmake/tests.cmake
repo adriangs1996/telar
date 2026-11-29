@@ -44,6 +44,13 @@ if(TBC_BUILD_LINTER)
       "$<TARGET_FILE:tbc-lint>" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_OSX_SYSROOT}" "${tbc_clang}")
   set_tests_properties(tbc-lint-interface-bodies PROPERTIES TIMEOUT 120)
 
+  if(TBC_LAKE)
+    add_test(NAME tbc-core-lowering
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_lowering_test.py"
+        "$<TARGET_FILE:tbc-lint>" "${tbc_clang}" "${CMAKE_OSX_SYSROOT}" "${TBC_VERIFY}")
+    set_tests_properties(tbc-core-lowering PROPERTIES TIMEOUT 240)
+  endif()
+
   add_test(NAME tbc-lint-standard-containers
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/standard_containers_test.py"
       "$<TARGET_FILE:tbc-lint>" "${CMAKE_OSX_SYSROOT}")
