@@ -5,8 +5,8 @@ import TbcHeap.Memory
 
 A function is a list of locals and a control-flow graph of basic blocks, as in tbc-core, but a
 local is a block of bytes, a place is a typed object at a pointer plus an offset, and a call runs
-the callee's own code. A program is the functions it may call; `malloc`, `free`, `posix_memalign`
-and `memcpy` are externals whose semantics `Extern.run` gives. Calling anything else is undefined.
+the callee's own code. A program is the functions it may call; `malloc`, `free`, `posix_memalign`,
+`memcpy` and `memmove` are externals whose semantics `Extern.run` gives. Calling anything else is undefined.
 -/
 
 namespace TbcHeap
@@ -42,6 +42,13 @@ inductive Operand where
   | addr (x : Local)
   deriving DecidableEq, Repr, Inhabited
 
+/-- A bitwise operation. -/
+inductive BitOp where
+  | and
+  | or
+  | xor
+  deriving DecidableEq, Repr, Inhabited
+
 inductive Rvalue where
   | use (o : Operand)
   /-- tbc-core's operations on integers of `ty`. -/
@@ -54,6 +61,9 @@ inductive Rvalue where
   | offset (p i : Operand) (scale : Nat)
   /-- A comparison of pointers: `eq`, `ne`, `lt` or `le`. -/
   | ptrcmp (op : BinOp) (a b : Operand)
+  /-- `&`, `|` or `^` of two integers of `ty`: on the bits of their values modulo `2 ^ bits`, as
+  LLVM's `and`, `or` and `xor` on `iN`, read back as a value of `ty`. -/
+  | bitop (op : BitOp) (ty : IntTy) (a b : Operand)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Stmt where

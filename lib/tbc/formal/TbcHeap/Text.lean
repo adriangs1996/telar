@@ -17,14 +17,16 @@ PLACE    := (var X) | (at X OFF SCALAR)
 OPERAND  := (const N) | (copy PLACE) | (null) | (addr X)
 RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (cast INT OPERAND)
           | (offset OPERAND OPERAND SCALE) | (ptrcmp OP OPERAND OPERAND)
+          | (bitop BITOP INT OPERAND OPERAND)
 OP       := add | sub | mul | div | rem | lt | le | eq | ne
+BITOP    := and | or | xor
 TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (ret) | (unreachable)
           | (trap "REASON") | (throw "TYPE") | (resume)
 ```
 
 `(at X OFF SCALAR)` is the object of type SCALAR at the pointer local X holds plus OFF bytes. ID
-is the callee's identifier as in tbc-core; `malloc`, `free`, `posix_memalign` and `memcpy` name the
-externals. A
+is the callee's identifier as in tbc-core; `malloc`, `free`, `posix_memalign`, `memcpy` and
+`memmove` name the externals. A
 function that cannot be lowered is written `(unsupported ID "NAME" "reason")`.
 -/
 
@@ -52,6 +54,12 @@ def operand : Sexp → Except String Operand
   | .list [.atom "addr", x] => do pure (.addr (← nat x))
   | s => .error s!"expected an operand, not {repr s}"
 
+def bitOp : Sexp → Except String BitOp
+  | .atom "and" => .ok .and
+  | .atom "or" => .ok .or
+  | .atom "xor" => .ok .xor
+  | s => .error s!"expected a bitwise operation, not {repr s}"
+
 def rvalue : Sexp → Except String Rvalue
   | .list [.atom "use", o] => do pure (.use (← operand o))
   | .list [.atom "binop", op, t, a, b] =>
@@ -59,6 +67,8 @@ def rvalue : Sexp → Except String Rvalue
   | .list [.atom "cast", t, o] => do pure (.cast (← intTy t) (← operand o))
   | .list [.atom "offset", p, i, scale] => do pure (.offset (← operand p) (← operand i) (← nat scale))
   | .list [.atom "ptrcmp", op, a, b] => do pure (.ptrcmp (← binOp op) (← operand a) (← operand b))
+  | .list [.atom "bitop", op, t, a, b] =>
+    do pure (.bitop (← bitOp op) (← intTy t) (← operand a) (← operand b))
   | s => .error s!"expected an rvalue, not {repr s}"
 
 def dest : Sexp → Except String (Option Place)

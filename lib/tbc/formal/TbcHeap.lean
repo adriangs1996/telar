@@ -16,3 +16,11 @@ import TbcHeap.Exec
 import TbcHeap.VecInt
 import TbcHeap.VecGrow
 import TbcHeap.VecPush
+import TbcHeap.StringSpec
+import TbcHeap.StringLib
+import TbcHeap.StringView
+import TbcHeap.StringRead
+import TbcHeap.StringWrite
+import TbcHeap.StringGrow
+import TbcHeap.StringPush
+import TbcHeap.StringInt

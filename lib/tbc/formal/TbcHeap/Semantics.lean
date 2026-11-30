@@ -78,6 +78,17 @@ def Mem.operands (m : Mem) (fr : Frame) : List Operand → Res (Mem × List Valu
     let (m, vs) ← m.operands fr os
     pure (m, v :: vs)
 
+/-- The bits of `n` in `ty`: `n` modulo `2 ^ bits`, as an unsigned number. -/
+def _root_.TbcCore.IntTy.bitsOf (ty : IntTy) (n : Int) : Nat := (n % (2 : Int) ^ ty.bits).toNat
+
+/-- A bitwise operation on the bits of `x` and `y` in `ty`, read back as a value of `ty`. -/
+def BitOp.eval (op : BitOp) (ty : IntTy) (x y : Int) : Int :=
+  let f : Nat → Nat → Nat := match op with
+    | .and => Nat.land
+    | .or => Nat.lor
+    | .xor => Nat.xor
+  ty.wrap (f (ty.bitsOf x) (ty.bitsOf y))
+
 def Mem.rvalue (m : Mem) (fr : Frame) : Rvalue → Res (Mem × Value)
   | .use o => m.operand fr o
   | .binop op ty a b => do
@@ -98,6 +109,10 @@ def Mem.rvalue (m : Mem) (fr : Frame) : Rvalue → Res (Mem × Value)
     let (m, q) ← m.operand fr b
     let n ← m.ptrCmp op p q
     pure (m, .int n)
+  | .bitop op ty a b => do
+    let (m, x) ← m.int fr a
+    let (m, y) ← m.int fr b
+    pure (m, .int (op.eval ty x y))
 
 def Mem.write (m : Mem) (fr : Frame) (p : Place) (v : Value) : Res Mem := do
   let (m, ptr, ty) ← m.place fr p
@@ -150,13 +165,13 @@ theorem read_release_other (m : Mem) (fr : Frame) {b : Nat} (h : b ∉ fr.locals
 `live` of it. -/
 def LocalTy.block (t : LocalTy) (arg : Option Value) : Blk :=
   match t, arg with
-  | .val ty, some v => { Blk.fresh .«local» ty.width with cells := TbcCore.update (fun _ => none) 0 (some (ty, v)) }
+  | .val ty, some v => (Blk.fresh .«local» ty.width).put 0 ty v
   | t, _ => { Blk.fresh .«local» t.size with alive := false }
 
 /-- A parameter's block holds its argument, read through any tag. -/
-theorem read_param (m : Mem) (ty : MemTy) (v : Value) (t : TbcCore.Tag) :
+theorem read_param (m : Mem) (ty : MemTy) (v : Value) (t : TbcCore.Tag) (adm : ty.admits v = true := by rfl) :
     (m.alloc (LocalTy.block (.val ty) (some v))).read (.ptr m.next 0 t) ty = some v := by
-  simp [Mem.read, Mem.alloc_same, LocalTy.block, Blk.fresh, Blk.get, TbcCore.update]
+  simp [Mem.read, Mem.alloc_same, LocalTy.block, Blk.fresh, Blk.get_put_same _ _ _ _ adm]
 
 theorem root_param (m : Mem) (ty : MemTy) (v : Value) :
     (m.alloc (LocalTy.block (.val ty) (some v))).Root m.next ty.width := by
@@ -385,6 +400,12 @@ theorem Mem.Fresh.rvalue {m m' : Mem} {rv : Rvalue} {v : Value} (fresh : m.Fresh
     obtain ⟨_, -, h⟩ := bind_ok h
     cases (Prod.mk.inj (pure_ok h)).1
     exact (fresh.operand h1).operand h2
+  | bitop op ty a b =>
+    unfold Mem.rvalue at h
+    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
+    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
+    cases (Prod.mk.inj (pure_ok h)).1
+    exact (fresh.int h1).int h2
 
 theorem Mem.Fresh.write {m m' : Mem} {p : Place} {v : Value} (fresh : m.Fresh)
     (h : m.write fr p v = .ok m') : m'.Fresh := by
@@ -586,6 +607,40 @@ theorem loopEscape_ub :
 theorem loopFresh_ret :
     ((Program.mk []).run (fun _ _ => true) 30 ((loopEscape true).start Mem.empty [])).status =
       .ret none := by
+  decide +kernel
+
+/-! ## Bytes, decided
+
+A `std::size_t` stored and read back byte by byte, as `ds::String` reads its tag: the last byte of a
+heap string's capacity, whose top bit is the heap flag. -/
+
+/-- `std::size_t c = 0x8000000000000017; return (unsigned char)((char*)&c)[byte] & mask;`: `c` is
+local 0, a pointer to it local 1, the byte local 2, as `unsigned char` local 3, the result local 4. -/
+def byteOf (byte : Nat) (mask : Int) : Func :=
+  { name := "byteOf", display := "byte of", locals := [.obj 8, .val .ptr, .val (.int ⟨8, true⟩), .val (.int ⟨8, false⟩),
+      .val (.int ⟨8, false⟩)], params := 0,
+    blocks :=
+      [ { stmts :=
+            [.live 0, .live 1, .assign (.var 1) (.use (.addr 0)),
+             .assign (.«at» 1 0 (.int ⟨64, false⟩)) (.use (.const 0x8000000000000017)),
+             .live 2, .assign (.var 2) (.use (.copy (.«at» 1 byte (.int ⟨8, true⟩)))),
+             .live 3, .assign (.var 3) (.cast ⟨8, false⟩ (.copy (.var 2))),
+             .live 4, .assign (.var 4) (.bitop .and ⟨8, false⟩ (.copy (.var 3)) (.const mask))],
+          term := .ret (some (.copy (.var 4))) } ] }
+
+/-- The top byte is `0x80`, its flag set. -/
+theorem byteOf_top :
+    ((Program.mk []).run (fun _ _ => true) 20 ((byteOf 7 0x80).start Mem.empty [])).status = .ret (some (.int 0x80)) := by
+  decide +kernel
+
+/-- The low byte is `0x17`. -/
+theorem byteOf_low :
+    ((Program.mk []).run (fun _ _ => true) 20 ((byteOf 0 0xff).start Mem.empty [])).status = .ret (some (.int 0x17)) := by
+  decide +kernel
+
+/-- A byte past the 8 the store wrote was never written: reading it is undefined. -/
+theorem byteOf_past :
+    ((Program.mk []).run (fun _ _ => true) 20 ((byteOf 8 0xff).start Mem.empty [])).status = .ub := by
   decide +kernel
 
 end TbcHeap

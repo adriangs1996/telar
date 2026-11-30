@@ -1409,14 +1409,20 @@ export {
       }
 
       // Room for `added` more bytes, doubling, so that n appends copy each byte a constant number of
-      // times on average.
+      // times on average. One comparison, which tbc lowers (formal/TbcHeap/StringInt.lean): not std::max,
+      // which compares through its comparator's operator().
       [[nodiscard]] std::size_t grownCapacity(std::size_t added) const {
         const auto size = this->size();
         if (added > maximum_capacity - size) {
           throw std::bad_array_new_length{};
         }
 
-        return roundedCapacity(std::max(size + added, 2 * capacity()));
+        auto grown = 2 * capacity();
+        if (grown < size + added) { // NOLINT(readability-use-std-min-max): see above
+          grown = size + added;
+        }
+
+        return roundedCapacity(grown);
       }
 
       // Moves the bytes, followed by `text`, to storage for `capacity` bytes.

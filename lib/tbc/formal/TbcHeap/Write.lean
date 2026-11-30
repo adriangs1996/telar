@@ -139,7 +139,7 @@ theorem Blk.access_rootOnly {a a' : Blk} {t : Tag} {k : AccessKind} (hp : a.perm
           rw [c] at c0
           cases c0
           cases h
-          obtain ⟨alive, kind, size, cells, perms⟩ := a
+          obtain ⟨alive, kind, size, bytes, perms⟩ := a
           simp only at hp ⊢
           subst hp
           congr
@@ -187,8 +187,6 @@ theorem load_own {m : Mem} {b off : Nat} {ty : MemTy} {v : Value} (own : m.Own b
       Mem.set_self]
   · cases h
 
-@[simp] theorem Blk.put_perms (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : (a.put off ty v).perms = a.perms := rfl
-@[simp] theorem Blk.erase_perms (a : Blk) (off w : Nat) : (a.erase off w).perms = a.perms := rfl
 
 /-- A store to a local, through its root, in bounds, of a value of its type, is defined and keeps the
 local reached only through its root. -/
@@ -226,22 +224,6 @@ theorem Mem.range_ok {m : Mem} {q : Value} {w b off : Nat} {t : Tag} (h : m.rang
       exact ⟨rfl, hr.1, hr.2⟩
     · cases h
   | _ => simp [Mem.range] at h
-
-theorem Blk.get_erase_disjoint (a : Blk) {off off' w : Nat} {ty' : MemTy}
-    (disj : off' + ty'.width ≤ off ∨ off + w ≤ off') : (a.erase off w).get off' ty' = a.get off' ty' := by
-  simp only [Blk.erase, Blk.get]
-  cases hc : a.cells off' with
-  | none => rfl
-  | some c =>
-    obtain ⟨ty'', v⟩ := c
-    simp only
-    by_cases e : ty'' = ty'
-    · subst e
-      have : ¬ overlaps off' ty'' off w := by unfold overlaps; omega
-      rw [ite_eq_right this]
-    · by_cases o : overlaps off' ty'' off w
-      · rw [ite_eq_left o]; simp [e]
-      · rw [ite_eq_right o]
 
 /-- A store through a tag that may write, in bounds, of a value of its type, is defined: it writes the
 value, keeps the tag able to write, and changes no other block. -/
@@ -284,7 +266,7 @@ theorem kill_canWrite {m : Mem} {b off : Nat} {t : Tag} {ty : MemTy} {v : Value}
     · simpa [Blk.CanWrite] using hw'
     · intro off' t' ty' disj
       have hg : (a'.erase off ty.width).get off' ty' = (m.blocks b).get off' ty' := by
-        rw [Blk.get_erase_disjoint a' disj]; simp [Blk.get, same.2.2]
+        rw [Blk.get_erase_disjoint a' disj]; exact Blk.get_of_bytes same.2.2.symm _ _
       simp only [Mem.read, Mem.set_same, Blk.erase_alive, Blk.erase_size, hg, ← same.1, ← same.2.1]
     · simp [← same.2.1]
   · cases r
@@ -482,7 +464,7 @@ theorem of_store {q : Value} {ty : MemTy} {v : Value} (h : m.store q ty v = .ok 
       (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl rfl
     intro off' ty' disj
     rw [Blk.get_put_disjoint a v disj]
-    simp [Blk.get, (Blk.access_same ha).2.2]
+    exact Blk.get_of_bytes (Blk.access_same ha).2.2.symm _ _
   · cases h
 
 /-- A pseudo-destructor inside the object at `p` keeps the rest. -/
@@ -502,7 +484,7 @@ theorem of_kill {q : Value} {ty : MemTy} (h : m.kill q ty = .ok m')
     (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl rfl
   intro off' ty' disj
   rw [Blk.get_erase_disjoint a disj]
-  simp [Blk.get, (Blk.access_same ha).2.2]
+  exact Blk.get_of_bytes (Blk.access_same ha).2.2.symm _ _
 
 end Keeps
 

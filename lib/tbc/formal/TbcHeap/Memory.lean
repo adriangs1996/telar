@@ -10,14 +10,19 @@ permissions and `Res`, and nothing tbc-core proves depends on it.
 ## What it models
 
 - **Blocks.** Memory is a map from block ids to blocks. A block is a local of a frame or an
-  allocation of the heap; it has a size in bytes, is alive or not, and holds typed cells.
-- **Typed cells.** A cell lives at a byte offset and holds an integer of `bits` bits or a pointer of
-  8 bytes. A store erases every cell it overlaps; a load needs an exact cell of the type it loads,
-  else it is undefined behavior. That is stricter than C++ under `-fno-strict-aliasing`, on purpose:
-  reading an `int` through a `char` or reading half a pointer is undefined here. It is a model of
-  `-fno-strict-aliasing` only: with strict aliasing LLVM may reorder a store past another of a different
-  type to the same bytes, which a later load here sees in order. The lowering rejects a unit compiled
-  without the flag.
+  allocation of the heap; it has a size in bytes, is alive or not, and holds bytes.
+- **Bytes**, as LLVM's memory: each byte is uninitialized, one of an integer's, or the `i`-th of a
+  pointer's eight, which keeps the pointer's block, offset and tag. A store writes exactly the bytes of
+  its type's width: an integer in two's complement, little endian, as the targets telar builds for are;
+  a pointer as its eight bytes; null as eight zeros. A load of an integer reads the bytes it covers,
+  whatever stores wrote them, so type punning through a union, which `-fno-strict-aliasing` leaves to
+  the bytes, reads what C++ reads: the top byte of a `size_t` read as a `char` is its high 8 bits. A
+  load of a pointer needs its eight bytes whole and in order, or eight zeros for null. On purpose this
+  is stricter than LLVM, never laxer: reading an uninitialized byte, a pointer's byte as an integer, an
+  integer other than zero as a pointer, or a `bool` byte other than 0 or 1 is undefined here, where
+  LLVM gives poison or an integer. It is a model of `-fno-strict-aliasing` only: with strict aliasing
+  LLVM may reorder a store past another of a different type to the same bytes, which a later load here
+  sees in order. The lowering rejects a unit compiled without the flag.
 - **Pointers** carry their block, a byte offset and a tag. Arithmetic stays within `[0, size]` of a
   live block, else it is undefined; `null + 0` is `null`. Clang emits it as an `inbounds` GEP, with or
   without `-fwrapv` (only `-fwrapv-pointer` drops it), whose result outside its object is poison: an
@@ -36,13 +41,12 @@ permissions and `Res`, and nothing tbc-core proves depends on it.
   undefined behavior, a block's permission having seen the accesses to all of its bytes; that is
   not proven. A local is accessed through its root tag 0, and so is the heap, as Rust's raw pointers
   are.
-- **Externals** as semantics: `malloc`, `free`, `posix_memalign`, `memcpy`; see `Extern.run`.
+- **Externals** as semantics: `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove`; see `Extern.run`.
 
 ## What it leaves out
 
-Bytes (a load reinterpreting another type's cells), integer-to-pointer casts, alignment, `volatile`,
-concurrency, protected tags, retags below the root, and every library function but the four
-externals.
+Integer-to-pointer casts, alignment, `volatile`, concurrency, protected tags, retags below the root,
+and every library function but the five externals.
 
 Gaps make it more permissive than C++, and the lowering must not rely on any:
 
@@ -74,18 +78,24 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
-`VecGrow.lean`, `VecPush.lean`) state and use memory only through the lemmas of this file, of
+`VecGrow.lean`, `VecPush.lean`, and `StringSpec.lean` to `StringInt.lean`) state and use memory only through the lemmas of this file, of
 `TbcHeap/Write.lean` and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`,
 `alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,
-`Mem.alloc` or a block's cells, so that the cells may later become bytes without changing those proofs.
-`memcpy_ok` in `TbcHeap/Exec.lean`, which states what `memcpy` reads after its copy, is the exception: it
-reads the cells, and would change with them.
+`Mem.alloc` or a block's bytes; `memcpy_ok` and `memmove_ok` in `TbcHeap/Exec.lean`, which state what
+the copy reads, are proven from the bytes. A read depends only on the bytes it covers (`Blk.get_congr`),
+reads back what a store wrote (`Blk.get_put_same`), and a byte of an unsigned integer reads as its
+little-endian byte (`read_byte_of_read`).
 
 ## What is trusted
 
 That `tbc` lowers the C++ into this language faithfully; that Clang and LLVM compile the C++ as this
-semantics runs it; and that libc's `malloc`, `free`, `posix_memalign` and `memcpy` do what `Extern.run`
-says.
+semantics runs it; and that libc's `malloc`, `free`, `posix_memalign`, `memcpy` and `memmove` do what `Extern.run`
+says. Two of the lowering's translations rest on the ABI rather than on the C++: a trivially copyable
+record of scalars passed by value (`std::string_view`, `std::span`) is passed here as its scalars, each
+of its own type, which the callee stores into storage of its own, where Clang coerces it to integer
+registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance through them; and
+a trivial assignment of a class is a `memcpy` of its bytes, as Clang emits `llvm.memcpy` for it. The
+library code lowered is libc++'s in hardening mode FAST, the build's, whose checks it keeps as traps.
 -/
 
 namespace TbcHeap
@@ -137,18 +147,25 @@ inductive BlockKind where
   | heap
   deriving DecidableEq, Repr, Inhabited
 
+/-- A byte of memory: one of an integer's, or the `i`-th of the eight of a pointer, which keeps the
+pointer's block, offset and tag. -/
+inductive Byte where
+  | int (n : Nat)
+  | ptr (block off : Nat) (tag : Tag) (i : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
 structure Blk where
   alive : Bool
   kind : BlockKind
   /-- In bytes. -/
   size : Nat
-  /-- The cell that begins at each offset, if any. -/
-  cells : Nat → Option (MemTy × Value)
+  /-- Each byte, if initialized. -/
+  bytes : Nat → Option Byte
   perms : Tag → Option Perm
 
 /-- A fresh block: alive, every byte uninitialized, its root tag active. -/
 def Blk.fresh (kind : BlockKind) (size : Nat) : Blk :=
-  { alive := true, kind, size, cells := fun _ => none, perms := fun t => if t = 0 then some .active else none }
+  { alive := true, kind, size, bytes := fun _ => none, perms := fun t => if t = 0 then some .active else none }
 
 structure Mem where
   blocks : Nat → Blk
@@ -174,7 +191,7 @@ def Mem.set (m : Mem) (b : Nat) (a : Blk) : Mem := { m with blocks := update m.b
 
 /-- The memory before a run: no block alive. -/
 def Mem.empty : Mem :=
-  { blocks := fun _ => { alive := false, kind := .«local», size := 0, cells := fun _ => none, perms := fun _ => none },
+  { blocks := fun _ => { alive := false, kind := .«local», size := 0, bytes := fun _ => none, perms := fun _ => none },
     next := 0 }
 
 theorem Mem.empty_fresh : Mem.empty.Fresh := fun _ _ => rfl
@@ -214,28 +231,77 @@ theorem ofOption_ok {α : Type} {x : Option α} {a : α} (h : Res.ofOption x = .
 theorem pure_ok {α : Type} {a b : α} (h : (pure a : Res α) = .ok b) : a = b := by
   simp only [Res.pure_eq, Res.ok.injEq] at h; exact h
 
-/-! ## Cells -/
+/-! ## Bytes -/
 
-/-- The value of the cell at `off` when it is one of type `ty`. -/
-def Blk.get (a : Blk) (off : Nat) (ty : MemTy) : Option Value :=
-  match a.cells off with
-  | some (ty', v) => if ty' = ty then some v else none
-  | none => none
+/-- Byte `i` of a value of `ty`: an integer's two's complement in its width, little endian; a pointer's
+`i`-th byte; a null pointer's bytes are zeros. `none` for a value not of the type, which no store writes. -/
+def MemTy.encode : MemTy → Value → Nat → Option Byte
+  | .int ty, .int n, i => some (.int ((n % (2 : Int) ^ (8 * (MemTy.int ty).width)).toNat / 256 ^ i % 256))
+  | .ptr, .ptr b off t, i => some (.ptr b off t i)
+  | .ptr, .null, _ => some (.int 0)
+  | _, _, _ => none
 
-/-- Whether a cell at `o` of type `ty` overlaps the bytes `[off, off + w)`. -/
-abbrev overlaps (o : Nat) (ty : MemTy) (off w : Nat) : Prop := o < off + w ∧ off < o + ty.width
+/-- The unsigned integer the `n` bytes from `off` hold, little endian, when each is an integer's byte,
+below 256. -/
+def Blk.intAt (a : Blk) (off : Nat) : Nat → Option Nat
+  | 0 => some 0
+  | n + 1 =>
+    match a.bytes off, a.intAt (off + 1) n with
+    | some (.int x), some r => if x < 256 then some (x + 256 * r) else none
+    | _, _ => none
 
-/-- The block with every cell overlapping `[off, off + w)` uninitialized. -/
+/-- The value of `ty` whose two's complement in `w` bytes is `N`, when `ty` holds it: a `bool` byte other
+than 0 or 1 is none, as Clang's range metadata on its loads makes it undefined. -/
+def _root_.TbcCore.IntTy.ofBytes (ty : IntTy) (w N : Nat) : Option Value :=
+  let v : Int := if ty.signed ∧ 2 ^ (ty.bits - 1) ≤ N then (N : Int) - 2 ^ (8 * w) else N
+  if ty.holds v then some (.int v) else none
+
+/-- The pointer the 8 bytes from `off` hold: its 8 bytes in order, or 8 zeros for null. -/
+def Blk.ptrAt (a : Blk) (off : Nat) : Option Value :=
+  match a.bytes off with
+  | some (.ptr b o t 0) => haveI := Nat.decidableBallLT 8 fun i _ => a.bytes (off + i) = some (.ptr b o t i)
+    if ∀ i < 8, a.bytes (off + i) = some (.ptr b o t i) then some (.ptr b o t) else none
+  | _ => if a.intAt off 8 = some 0 then some .null else none
+
+/-- The value of type `ty` the bytes from `off` hold, if they hold one. -/
+def Blk.get (a : Blk) (off : Nat) : MemTy → Option Value
+  | .int ty => (a.intAt off (MemTy.int ty).width).bind (ty.ofBytes (MemTy.int ty).width)
+  | .ptr => a.ptrAt off
+
+/-- What `intAt` reads depends only on the bytes it reads. -/
+theorem Blk.intAt_congr {a a' : Blk} : ∀ (n : Nat) {off off' : Nat},
+    (∀ i < n, a'.bytes (off' + i) = a.bytes (off + i)) → a'.intAt off' n = a.intAt off n
+  | 0, _, _, _ => rfl
+  | n + 1, off, off', h => by
+    have h0 : a'.bytes off' = a.bytes off := by simpa using h 0 (by omega)
+    have hr := Blk.intAt_congr (a := a) (a' := a') n (off := off + 1) (off' := off' + 1) fun i hi => by
+      have := h (i + 1) (by omega)
+      rwa [show off' + (i + 1) = off' + 1 + i by omega, show off + (i + 1) = off + 1 + i by omega] at this
+    simp only [Blk.intAt, h0, hr]
+
+/-- What a load of `ty` reads depends only on the `ty.width` bytes it reads. -/
+theorem Blk.get_congr {a a' : Blk} {off off' : Nat} {ty : MemTy}
+    (h : ∀ i < ty.width, a'.bytes (off' + i) = a.bytes (off + i)) : a'.get off' ty = a.get off ty := by
+  cases ty with
+  | int ty => simp only [Blk.get, Blk.intAt_congr _ h]
+  | ptr =>
+    have h8 : ∀ i < 8, a'.bytes (off' + i) = a.bytes (off + i) := h
+    have h0 : a'.bytes off' = a.bytes off := by simpa using h8 0 (by omega)
+    have hall : ∀ X : Nat → Option Byte, (∀ i < 8, a'.bytes (off' + i) = X i) ↔ (∀ i < 8, a.bytes (off + i) = X i) :=
+      fun X => ⟨fun hx i hi => (h8 i hi).symm.trans (hx i hi), fun hx i hi => (h8 i hi).trans (hx i hi)⟩
+    simp only [Blk.get, Blk.ptrAt, h0, Blk.intAt_congr 8 h8, hall]
+
+/-- Two blocks with the same bytes read the same. -/
+theorem Blk.get_of_bytes {a a' : Blk} (e : a.bytes = a'.bytes) (off : Nat) (ty : MemTy) : a.get off ty = a'.get off ty :=
+  Blk.get_congr fun i _ => by rw [e]
+
+/-- The block with the bytes `[off, off + w)` uninitialized. -/
 def Blk.erase (a : Blk) (off w : Nat) : Blk :=
-  { a with cells := fun o =>
-      match a.cells o with
-      | some (ty, v) => if overlaps o ty off w then none else some (ty, v)
-      | none => none }
+  { a with bytes := fun o => if off ≤ o ∧ o < off + w then none else a.bytes o }
 
-/-- The block with a cell of `ty` holding `v` at `off`, over what it overlaps. -/
+/-- The block with the bytes of `v`, of type `ty`, at `off`: exactly `ty.width` bytes change. -/
 def Blk.put (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : Blk :=
-  let e := a.erase off ty.width
-  { e with cells := update e.cells off (some (ty, v)) }
+  { a with bytes := fun o => if off ≤ o ∧ o < off + ty.width then ty.encode v (o - off) else a.bytes o }
 
 /-- What a load of `ty` through `p` reads, regardless of permissions: `none` when the load is
 undefined for any reason but its tag. Representation relations state memory through it. -/
@@ -345,25 +411,17 @@ def ptrdiffMax : Nat := 2 ^ 63 - 1
 tbc-core's `Calls` is. A theorem that quantifies over it holds whatever `malloc` does. -/
 abbrev Oracle := Nat → Nat → Bool
 
-/-- The bytes `[doff, doff + n)` of `d` hold a copy of `[soff, soff + n)` of `s`: a source cell
-inside the range is copied, one the range splits is uninitialized in the copy, and a destination cell
-the range overlaps is erased. -/
+/-- The bytes `[doff, doff + n)` of `d` hold a copy of `[soff, soff + n)` of `s`, byte by byte, a
+pointer's bytes keeping their provenance. -/
 def Blk.copyFrom (d : Blk) (doff : Nat) (s : Blk) (soff n : Nat) : Blk :=
-  { d with cells := fun o =>
-      if doff ≤ o ∧ o < doff + n then
-        match s.cells (soff + (o - doff)) with
-        | some (ty, v) => if o + ty.width ≤ doff + n then some (ty, v) else none
-        | none => none
-      else
-        match d.cells o with
-        | some (ty, v) => if overlaps o ty doff n then none else some (ty, v)
-        | none => none }
+  { d with bytes := fun o => if doff ≤ o ∧ o < doff + n then s.bytes (soff + (o - doff)) else d.bytes o }
 
 inductive Extern where
   | malloc
   | free
   | posixMemalign
   | memcpy
+  | memmove
   deriving DecidableEq, Repr, Inhabited
 
 def Extern.ofName : String → Option Extern
@@ -371,6 +429,7 @@ def Extern.ofName : String → Option Extern
   | "free" => some .free
   | "posix_memalign" => some .posixMemalign
   | "memcpy" => some .memcpy
+  | "memmove" => some .memmove
   | _ => none
 
 /-- A power of two and a multiple of `sizeof(void*)`: an alignment `posix_memalign` takes. -/
@@ -394,6 +453,8 @@ what it returns.
   pointer, through `p`, and 0; or `ENOMEM`, `*p` unchanged. Alignment itself is not modeled.
 - `memcpy d s n`: both ranges in live blocks, not overlapping; a read through `s`, a write through
   `d`; returns `d`.
+- `memmove d s n`: both ranges in live blocks, which may overlap; a read through `s`, then a write
+  through `d` of the bytes the source held before it; returns `d`.
 
 Any other argument list is undefined. -/
 def Extern.run (o : Oracle) (k : Nat) (m : Mem) : Extern → List Value → Res (Mem × Nat × Option Value)
@@ -430,12 +491,23 @@ def Extern.run (o : Oracle) (k : Nat) (m : Mem) : Extern → List Value → Res 
         let a ← Res.ofOption ((m.blocks bd).access td .write)
         pure (m.set bd (a.copyFrom od src os n), k, some d)
     else .ub
+  | .memmove, [d, s, .int n] =>
+    if 0 ≤ n then do
+      let n := n.toNat
+      let (bd, od, td) ← m.range d n
+      let (bs, os, ts) ← m.range s n
+      let src := m.blocks bs
+      let a ← Res.ofOption (src.access ts .read)
+      let m := m.set bs a
+      let a ← Res.ofOption ((m.blocks bd).access td .write)
+      pure (m.set bd (a.copyFrom od src os n), k, some d)
+    else .ub
   | _, _ => .ub
 
 /-! ## Lemmas: every proof about memory goes through these -/
 
 /-- Two blocks that hold the same: they differ at most in permissions. -/
-def Blk.Same (a a' : Blk) : Prop := a.alive = a'.alive ∧ a.size = a'.size ∧ a.cells = a'.cells
+def Blk.Same (a a' : Blk) : Prop := a.alive = a'.alive ∧ a.size = a'.size ∧ a.bytes = a'.bytes
 
 theorem Blk.access_same {a a' : Blk} {t : Tag} {k : AccessKind} (h : a.access t k = some a') :
     a.Same a' := by
@@ -470,9 +542,9 @@ theorem read_set_same {m : Mem} {b : Nat} {a : Blk} (h : (m.blocks b).Same a) :
   funext p ty
   cases p with
   | ptr b' off t =>
-    unfold Mem.read Mem.set update Blk.get
+    unfold Mem.read Mem.set update
     by_cases e : b' = b
-    · subst e; simp [h1, h2, h3]
+    · subst e; simp [h1, h2, Blk.get_of_bytes h3]
     · simp [e]
   | _ => rfl
 
@@ -693,6 +765,15 @@ theorem Mem.Fresh.extern {o : Oracle} {k : Nat} {m : Mem} {e : Extern} {vs : Lis
         cases (Prod.mk.inj (pure_ok h)).1
         exact (fresh.set_access (ofOption_ok ha)).set_access (ofOption_ok ha')
     · cases h
+  · split at h
+    · simp only at h
+      obtain ⟨⟨bd, od, td⟩, -, h⟩ := bind_ok h
+      obtain ⟨⟨bs, os, ts⟩, -, h⟩ := bind_ok h
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      obtain ⟨a', ha', h⟩ := bind_ok h
+      cases (Prod.mk.inj (pure_ok h)).1
+      exact (fresh.set_access (ofOption_ok ha)).set_access (ofOption_ok ha')
+    · cases h
   · cases h
 
 /-- A field `n` bytes into an object that reads is in bounds. -/
@@ -776,39 +857,207 @@ theorem load_keeps_root {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m
 @[simp] theorem Blk.put_size (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : (a.put off ty v).size = a.size := rfl
 @[simp] theorem Blk.erase_alive (a : Blk) (off w : Nat) : (a.erase off w).alive = a.alive := rfl
 @[simp] theorem Blk.erase_size (a : Blk) (off w : Nat) : (a.erase off w).size = a.size := rfl
+@[simp] theorem Blk.put_perms (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : (a.put off ty v).perms = a.perms := rfl
+@[simp] theorem Blk.erase_perms (a : Blk) (off w : Nat) : (a.erase off w).perms = a.perms := rfl
+@[simp] theorem Blk.put_kind (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : (a.put off ty v).kind = a.kind := rfl
+@[simp] theorem Blk.erase_kind (a : Blk) (off w : Nat) : (a.erase off w).kind = a.kind := rfl
 
-theorem Blk.get_put_same (a : Blk) (off : Nat) (ty : MemTy) (v : Value) : (a.put off ty v).get off ty = some v := by
-  simp [Blk.put, Blk.get, update]
+/-- `intAt` of the bytes of a number, from its `j`-th: the number's digits in base 256 from there. -/
+theorem Blk.intAt_digits {a : Blk} {N : Nat} : ∀ (n : Nat) {off j : Nat},
+    (∀ i < n, a.bytes (off + i) = some (.int (N / 256 ^ (j + i) % 256))) → a.intAt off n = some (N / 256 ^ j % 256 ^ n)
+  | 0, _, _, _ => by simp [Blk.intAt, Nat.mod_one]
+  | n + 1, off, j, h => by
+    have h0 : a.bytes off = some (.int (N / 256 ^ j % 256)) := by simpa using h 0 (by omega)
+    have hr := Blk.intAt_digits (a := a) (N := N) n (off := off + 1) (j := j + 1) fun i hi => by
+      have := h (i + 1) (by omega)
+      rwa [show off + (i + 1) = off + 1 + i by omega, show j + (i + 1) = j + 1 + i by omega] at this
+    simp only [Blk.intAt, h0, hr, ite_eq_left (Nat.mod_lt _ (by decide) : N / 256 ^ j % 256 < 256), Option.some.injEq]
+    rw [Nat.pow_succ 256 n, Nat.mul_comm _ 256, Nat.mod_mul, Nat.pow_succ 256 j, ← Nat.div_div_eq_div_mul]
+
+/-- The bytes of an integer of `ty` read back as it. -/
+theorem _root_.TbcCore.IntTy.ofBytes_encode {ty : IntTy} {n : Int} (h : ty.holds n = true) :
+    ty.ofBytes (MemTy.int ty).width ((n % (2 : Int) ^ (8 * (MemTy.int ty).width)).toNat % 256 ^ (MemTy.int ty).width) =
+      some (.int n) := by
+  have hh := h
+  generalize hw : (MemTy.int ty).width = w
+  have wb : ty.bits ≤ 8 * w := by
+    rw [← hw]; simp only [MemTy.width]; omega
+  have w1 : 1 ≤ w := by rw [← hw]; simp only [MemTy.width]; omega
+  have q256 : (256 : Nat) ^ w = 2 ^ (8 * w) := by rw [Nat.pow_mul]
+  have pb : 2 ^ ty.bits ≤ 2 ^ (8 * w) := Nat.pow_le_pow_right (by decide) wb
+  have pb1 : 2 * 2 ^ (ty.bits - 1) ≤ 2 ^ (8 * w) := by
+    rw [Nat.mul_comm, ← Nat.pow_succ]; exact Nat.pow_le_pow_right (by decide) (by omega)
+  have p1 : 1 ≤ 2 ^ (ty.bits - 1) := Nat.one_le_two_pow
+  have qi : (2 : Int) ^ (8 * w) = ((2 ^ (8 * w) : Nat) : Int) := by push_cast; rfl
+  have hs : (2 : Int) ^ (ty.bits - 1) = ((2 ^ (ty.bits - 1) : Nat) : Int) := by push_cast; rfl
+  have hu : (2 : Int) ^ ty.bits = ((2 ^ ty.bits : Nat) : Int) := by push_cast; rfl
+  unfold TbcCore.IntTy.holds at h
+  unfold TbcCore.IntTy.ofBytes
+  simp only []
+  rw [q256, qi]
+  generalize 2 ^ (8 * w) = Q at pb pb1 ⊢
+  generalize hP : 2 ^ (ty.bits - 1) = P at pb1 p1 hs ⊢
+  generalize 2 ^ ty.bits = B at pb hu
+  rw [hs, hu] at h
+  -- The number the bytes hold: `n` itself, or `n + Q` for a negative `n`.
+  have hX : ((n % (Q : Int)).toNat % Q : Nat) = if 0 ≤ n then n.toNat else (n + Q).toNat := by
+    split
+    · rename_i n0
+      have : n < Q := by cases hsg : ty.signed <;> simp [hsg] at h <;> omega
+      rw [Int.emod_eq_of_lt n0 this, Nat.mod_eq_of_lt (by omega)]
+    · rename_i n0
+      have e : n % (Q : Int) = n + Q := by
+        rw [← Int.add_emod_right]
+        exact Int.emod_eq_of_lt (by cases hsg : ty.signed <;> simp [hsg] at h <;> omega) (by omega)
+      rw [e, Nat.mod_eq_of_lt (by omega)]
+  rw [hX]
+  have hv : (if ty.signed = true ∧ P ≤ (if 0 ≤ n then n.toNat else (n + Q).toNat) then
+      (((if 0 ≤ n then n.toNat else (n + Q).toNat : Nat) : Int) - Q) else ((if 0 ≤ n then n.toNat else (n + Q).toNat : Nat) : Int)) = n := by
+    cases hsg : ty.signed <;> simp only [hsg] at h <;> by_cases n0 : 0 ≤ n <;> simp [n0] at h ⊢ <;> omega
+  rw [hv, hh]
+  rfl
+
+/-- A store's bytes read back as its value. -/
+theorem Blk.get_put_same (a : Blk) (off : Nat) (ty : MemTy) (v : Value) (adm : ty.admits v = true) :
+    (a.put off ty v).get off ty = some v := by
+  cases ty with
+  | int ty =>
+    cases v with
+    | int n =>
+      have hb := Blk.intAt_digits (a := a.put off (.int ty) (.int n))
+        (N := (n % (2 : Int) ^ (8 * (MemTy.int ty).width)).toNat) (MemTy.int ty).width (off := off) (j := 0) fun i hi => by
+          simp only [Blk.put]
+          rw [ite_eq_left ⟨by omega, by omega⟩]
+          simp [MemTy.encode]
+      simp only [Blk.get, hb, Nat.pow_zero, Nat.div_one, Option.bind_some]
+      exact IntTy.ofBytes_encode adm
+    | _ => cases adm
+  | ptr =>
+    cases v with
+    | ptr b o t =>
+      have hall : ∀ i < 8, (a.put off .ptr (.ptr b o t)).bytes (off + i) = some (.ptr b o t i) := fun i hi => by
+        simp only [Blk.put]
+        rw [ite_eq_left ⟨by omega, by simp [MemTy.width]; omega⟩]
+        simp [MemTy.encode]
+      have h0 : (a.put off .ptr (.ptr b o t)).bytes off = some (.ptr b o t 0) := by simpa using hall 0 (by omega)
+      simp only [Blk.get, Blk.ptrAt, h0]
+      rw [ite_eq_left hall]
+    | null =>
+      have hb := Blk.intAt_digits (a := a.put off .ptr .null) (N := 0) 8 (off := off) (j := 0) fun i hi => by
+          simp only [Blk.put]
+          rw [ite_eq_left ⟨by omega, by simp [MemTy.width]; omega⟩]
+          simp [MemTy.encode]
+      have h0 : (a.put off .ptr .null).bytes off = some (.int 0) := by
+        simp [Blk.put, MemTy.width, MemTy.encode]
+      simp only [Blk.get, Blk.ptrAt, h0, hb, Nat.zero_div, Nat.zero_mod, ite_true]
+    | int _ => cases adm
 
 theorem Blk.get_put_disjoint (a : Blk) {off off' : Nat} {ty ty' : MemTy} (v : Value)
-    (disj : off' + ty'.width ≤ off ∨ off + ty.width ≤ off') : (a.put off ty v).get off' ty' = a.get off' ty' := by
-  have := ty.width_pos
-  have := ty'.width_pos
-  have ne : off' ≠ off := by omega
-  simp only [Blk.put, Blk.erase, Blk.get, update, ne, ite_false]
-  cases hc : a.cells off' with
-  | none => rfl
-  | some c =>
-    obtain ⟨ty'', w⟩ := c
-    simp only
-    by_cases e : ty'' = ty'
-    · subst e
-      have : ¬ overlaps off' ty'' off ty.width := by unfold overlaps; omega
-      rw [ite_eq_right this]
-    · by_cases o : overlaps off' ty'' off ty.width
-      · rw [ite_eq_left o]; simp [e]
-      · rw [ite_eq_right o]
+    (disj : off' + ty'.width ≤ off ∨ off + ty.width ≤ off') : (a.put off ty v).get off' ty' = a.get off' ty' :=
+  Blk.get_congr fun i hi => by
+    simp only [Blk.put]
+    rw [ite_eq_right (by omega)]
+
+theorem Blk.get_erase_disjoint (a : Blk) {off off' w : Nat} {ty' : MemTy}
+    (disj : off' + ty'.width ≤ off ∨ off + w ≤ off') : (a.erase off w).get off' ty' = a.get off' ty' :=
+  Blk.get_congr fun i hi => by
+    simp only [Blk.erase]
+    rw [ite_eq_right (by omega)]
+
+/-- A load of no initialized first byte reads nothing. -/
+theorem Blk.get_none {a : Blk} {off : Nat} (ty : MemTy) (h : a.bytes off = none) : a.get off ty = none := by
+  cases ty with
+  | int ty =>
+    have w1 : (MemTy.int ty).width = (MemTy.int ty).width - 1 + 1 := by have := MemTy.width_pos (.int ty); omega
+    simp only [Blk.get]
+    rw [w1]
+    simp [Blk.intAt, h]
+  | ptr => simp [Blk.get, Blk.ptrAt, h, Blk.intAt]
 
 theorem Blk.get_erase_self (a : Blk) (off : Nat) (ty : MemTy) : (a.erase off ty.width).get off ty = none := by
   have := ty.width_pos
-  simp only [Blk.erase, Blk.get]
-  cases hc : a.cells off with
-  | none => rfl
-  | some c =>
-    obtain ⟨ty', w⟩ := c
-    have := ty'.width_pos
-    have : overlaps off ty' off ty.width := by unfold overlaps; omega
-    simp only [ite_eq_left this]
+  exact Blk.get_none ty (by simp [Blk.erase]; omega)
+
+/-- What `intAt` reads is the number whose digits in base 256 its bytes are. -/
+theorem Blk.intAt_bytes {a : Blk} : ∀ (n : Nat) {off N : Nat}, a.intAt off n = some N →
+    ∀ j < n, a.bytes (off + j) = some (.int (N / 256 ^ j % 256))
+  | 0, _, _, _, j, hj => absurd hj (Nat.not_lt_zero _)
+  | n + 1, off, N, h, j, hj => by
+    cases hb : a.bytes off with
+    | none => simp [Blk.intAt, hb] at h
+    | some y =>
+      cases y with
+      | ptr => simp [Blk.intAt, hb] at h
+      | int x =>
+        cases hr : a.intAt (off + 1) n with
+        | none => simp [Blk.intAt, hb, hr] at h
+        | some r =>
+          simp only [Blk.intAt, hb, hr] at h
+          by_cases xl : x < 256
+          · rw [ite_eq_left xl] at h
+            cases h
+            cases j with
+            | zero => simp only [Nat.add_zero, hb, Nat.pow_zero, Nat.div_one, Option.some.injEq, Byte.int.injEq]; omega
+            | succ j =>
+              rw [show off + (j + 1) = off + 1 + j by omega, Blk.intAt_bytes n hr j (by omega), Nat.pow_succ',
+                ← Nat.div_div_eq_div_mul, show (x + 256 * r) / 256 = r by omega]
+          · rw [ite_eq_right xl] at h; cases h
+
+/-- A byte below 256 read as one of `char`'s 8 bits, signed or not. -/
+theorem _root_.TbcCore.IntTy.ofBytes_byte (s : Bool) {x : Nat} (hx : x < 256) :
+    (⟨8, s⟩ : IntTy).ofBytes 1 x = some (.int ((⟨8, s⟩ : IntTy).wrap x)) := by
+  have key : (if s = true ∧ 2 ^ (8 - 1) ≤ x then (x : Int) - 2 ^ (8 * 1) else (x : Int)) = (⟨8, s⟩ : IntTy).wrap x ∧
+      (⟨8, s⟩ : IntTy).holds (if s = true ∧ 2 ^ (8 - 1) ≤ x then (x : Int) - 2 ^ (8 * 1) else (x : Int)) = true := by
+    have e : (x : Int) % 256 = x := Int.emod_eq_of_lt (by omega) (by omega)
+    cases s
+    · simp [TbcCore.IntTy.wrap, TbcCore.IntTy.holds, e]; omega
+    · simp only [TbcCore.IntTy.wrap, TbcCore.IntTy.holds, Int.bmod]
+      simp [e]
+      by_cases c : 128 ≤ x
+      · simp [c, show ¬ (x : Int) < 128 by omega]; omega
+      · simp [c, show (x : Int) < 128 by omega]
+  unfold TbcCore.IntTy.ofBytes
+  simp only []
+  rw [ite_eq_left key.2, key.1]
+
+/-- A byte holding an integer's byte reads, as one of `char`'s 8 bits, its wrap. -/
+theorem read_byte {m : Mem} {b o x : Nat} {t : Tag} (s : Bool) (al : (m.blocks b).alive = true)
+    (fits : o + 1 ≤ (m.blocks b).size) (hb : (m.blocks b).bytes o = some (.int x)) (hx : x < 256) :
+    m.read (.ptr b o t) (.int ⟨8, s⟩) = some (.int ((⟨8, s⟩ : IntTy).wrap x)) := by
+  have w : (MemTy.int ⟨8, s⟩).width = 1 := by simp [MemTy.width]
+  simp only [Mem.read, al, w, fits, and_self, ite_true, Blk.get, Blk.intAt, hb, ite_eq_left hx, Nat.mul_zero,
+    Nat.add_zero, Option.bind_some]
+  exact TbcCore.IntTy.ofBytes_byte s hx
+
+/-- Byte `j` of an unsigned integer that reads, read as one of `char`'s 8 bits, signed or not: the
+integer's `j`-th byte, little endian. Type punning through a union reads this. -/
+theorem read_byte_of_read {m : Mem} {b o : Nat} {t : Tag} {ty : IntTy} {n : Int} {j : Nat} (s : Bool)
+    (h : m.read (.ptr b o t) (.int ty) = some (.int n)) (us : ty.signed = false) (hj : j < (MemTy.int ty).width) :
+    m.read (.ptr b (o + j) t) (.int ⟨8, s⟩) = some (.int ((⟨8, s⟩ : IntTy).wrap (n / 256 ^ j % 256))) := by
+  simp only [Mem.read] at h
+  split at h
+  · rename_i hr
+    simp only [Blk.get] at h
+    cases hN : (m.blocks b).intAt o (MemTy.int ty).width with
+    | none => simp [hN] at h
+    | some N =>
+      simp only [hN, Option.bind_some, TbcCore.IntTy.ofBytes, us, Bool.false_eq_true, false_and, ite_false] at h
+      split at h
+      · cases h
+        have e : (N : Int) / 256 ^ j % 256 = ((N / 256 ^ j % 256 : Nat) : Int) := by
+          simp only [Int.natCast_emod, Int.natCast_ediv, Int.natCast_pow]; rfl
+        rw [e]
+        exact read_byte s hr.1 (by omega) (Blk.intAt_bytes _ hN j hj) (Nat.mod_lt _ (by decide))
+      · cases h
+  · cases h
+
+/-- A store writes a value of its type. -/
+theorem store_admits {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :
+    ty.admits v = true := by
+  unfold Mem.store at h
+  split at h
+  · assumption
+  · cases h
 
 /-- What a store leaves: the block it writes, a copy of the old one up to permissions, with the
 value put. -/
@@ -835,8 +1084,9 @@ theorem store_ok {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store 
 
 theorem read_store_same {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :
     m'.read p ty = some v := by
+  have adm := store_admits h
   obtain ⟨b, off, t, a, rfl, ⟨h1, h2, -⟩, hs, hl, rfl⟩ := store_ok h
-  simp [Mem.read, Mem.set, update, ← h1, ← h2, hs, hl, Blk.get_put_same]
+  simp [Mem.read, Mem.set, update, ← h1, ← h2, hs, hl, Blk.get_put_same _ _ _ _ adm]
 
 theorem read_store_disjoint {m m' : Mem} {p q : Value} {ty ty' : MemTy} {v : Value}
     (h : m.store p ty v = .ok m')
@@ -849,7 +1099,7 @@ theorem read_store_disjoint {m m' : Mem} {p q : Value} {ty ty' : MemTy} {v : Val
     by_cases e : b' = b
     · subst e
       have hg := Blk.get_put_disjoint a v (disj b' off t off' t' rfl rfl)
-      have : a.get off' ty' = (m.blocks b').get off' ty' := by simp [Blk.get, h3]
+      have : a.get off' ty' = (m.blocks b').get off' ty' := Blk.get_of_bytes h3.symm _ _
       simp only [Mem.read, Mem.set_same, Blk.put_alive, Blk.put_size, hg, this, h1, h2]
     · exact read_set_other e _ _ _
   | _ => rfl

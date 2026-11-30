@@ -190,6 +190,17 @@ def replace (maximum : Nat) (s : Str) (index count : Nat) (t : Text) : Res Str :
 def get (s : Str) (index : Nat) : Res Char :=
   if index < s.size then s.bytes.read index else .trap
 
+/-- `String(memory)`: inline and empty, its NUL and the tag that says all 23 bytes are free. -/
+def empty : Str :=
+  { heap := false, size := 0,
+    bytes := { cap := inline, byte := fun i => if i = 0 then some '\x00' else if i = inline then some (Char.ofNat inline) else none } }
+
+/-- `reserve`: storage for at least `count` bytes, reallocated, rounded, only when there is less. -/
+def reserve (maximum : Nat) (s : Str) (count : Nat) : Res Str :=
+  if count ≤ s.bytes.cap then .ok s else do
+    let cap ← rounded maximum count
+    s.reallocate cap []
+
 end Str
 
 /-! ## The byte operations -/
@@ -577,4 +588,48 @@ theorem replace_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum index count
 
 end Str
 
+namespace Str
+
+/-- A new string holds no text. -/
+theorem empty_rep : empty.Rep [] := by
+  refine ⟨rfl, by simp [empty, inline], fun _ => rfl, fun i hi => by simp [empty] at hi, by simp [empty], fun _ => ?_⟩
+  simp [empty, inline]
+
+/-- `reserve` keeps the text, with room for `count` bytes, short of the maximum. -/
+theorem reserve_rep {s : Str} {t : List Char} (h : s.Rep t) (maximum count : Nat) :
+    (∃ s', s.reserve maximum count = .ok s' ∧ s'.Rep t ∧ count ≤ s'.bytes.cap) ∨
+      (s.reserve maximum count = .trap ∧ s.bytes.cap < count ∧ maximum < count) := by
+  unfold reserve
+  by_cases le : count ≤ s.bytes.cap
+  · rw [if_pos le]; exact Or.inl ⟨s, rfl, h, le⟩
+  · rw [if_neg le]
+    cases hr : rounded maximum count with
+    | ok cap =>
+      have hge := rounded_ge hr
+      obtain ⟨s', he, hs'⟩ := reallocate_rep h [] (cap := cap) (by have := h.1; have := h.2.1; simp; omega)
+      simp only [Res.ok_bind]
+      refine Or.inl ⟨s', he, by simpa using hs', ?_⟩
+      unfold reallocate at he
+      rw [h.read] at he
+      simp only [Res.ok_bind] at he
+      obtain ⟨b1, he1, hc1, -⟩ := Bytes.writeN_ok (t ++ []) (Bytes.fresh cap) 0 (by simp [Bytes.fresh]; have := h.1; have := h.2.1; omega)
+      rw [he1] at he
+      simp only [Res.ok_bind] at he
+      rw [Bytes.write_ok b1 '\x00' (by rw [hc1]; simp [Bytes.fresh]; have := h.1; have := h.2.1; omega)] at he
+      simp only [Res.ok_bind, Res.pure_eq, Res.ok.injEq] at he
+      subst he
+      show count ≤ b1.cap
+      rw [hc1]; simpa [Bytes.fresh] using hge
+    | trap =>
+      unfold rounded at hr
+      split at hr
+      · exact Or.inr ⟨by simp, by omega, by omega⟩
+      · cases hr
+    | ub =>
+      unfold rounded at hr
+      split at hr <;> cases hr
+
+end Str
+
 end TbcDs
+

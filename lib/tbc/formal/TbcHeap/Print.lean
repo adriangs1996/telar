@@ -51,12 +51,18 @@ def binOp : BinOp → String
   | .eq => ".eq"
   | .ne => ".ne"
 
+def bitOp : BitOp → String
+  | .and => ".and"
+  | .or => ".or"
+  | .xor => ".xor"
+
 def rvalue : Rvalue → String
   | .use o => s!"(.use {operand o})"
   | .binop op t a b => s!"(.binop {binOp op} {intTy t} {operand a} {operand b})"
   | .cast t o => s!"(.cast {intTy t} {operand o})"
   | .offset p i scale => s!"(.offset {operand p} {operand i} {scale})"
   | .ptrcmp op a b => s!"(.ptrcmp {binOp op} {operand a} {operand b})"
+  | .bitop op t a b => s!"(.bitop {bitOp op} {intTy t} {operand a} {operand b})"
 
 def list (items : List String) : String := "[" ++ ", ".intercalate items ++ "]"
 

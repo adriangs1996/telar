@@ -499,3 +499,235 @@ inline void discardPaired() {
 inline void* vla(int n, int (*pointer)[n], unsigned long index) {
   return pointer + index;
 }
+
+// A record of scalars passed by value arrives as its scalars, which the callee stores into storage of
+// its own, as Clang's entry stores the registers it is passed in; a prvalue argument is constructed in
+// storage of the caller's own, which ends with the full-expression, and passed as its scalars.
+struct Text {
+  // EXPECT: heapfunc Text::Text(const char *, unsigned long)
+  Text(const char* data, unsigned long size) noexcept
+      : data_(data),
+        size_(size) {}
+
+  // EXPECT: heapfunc Text::size() const
+  unsigned long size() const noexcept {
+    return size_;
+  }
+
+  // EXPECT: heapfunc Text::operator[](unsigned long) const
+  // HOLDS: Text::operator[](unsigned long) const (offset (copy (at 0 0 (ptr))) (copy (var 1)) 1)
+  const char& operator[](unsigned long index) const noexcept {
+    return data_[index];
+  }
+
+  const char* data_;
+  unsigned long size_;
+};
+
+// EXPECT: heapfunc measured(Text)
+// HOLDS: measured(Text) (params 2)
+// HOLDS: measured(Text) (live 2) (live 3) (assign (var 3) (use (addr 2))) (assign (at 3 0 (ptr)) (use (copy (var 0)))) (assign (at 3 8 (int 64 unsigned)) (use (copy (var 1))))
+// HOLDS: measured(Text) (call (var 4) _ZNK4Text4sizeEv (copy (var 3)))
+inline unsigned long measured(Text text) {
+  return text.size();
+}
+
+// EXPECT: heapfunc measureOne(const char *, unsigned long *)
+// HOLDS: measureOne(const char *, unsigned long *) (live 2) (live 3) (assign (var 3) (use (addr 2)))
+// HOLDS: measureOne(const char *, unsigned long *) (call _ _ZN4TextC1EPKcm (copy (var 3)) (copy (var 0)) (copy (var 4)))
+// HOLDS: measureOne(const char *, unsigned long *) (call (var 5) _Z8measured4Text (copy (at 3 0 (ptr))) (copy (at 3 8 (int 64 unsigned)))) (assign (at 1 0 (int 64 unsigned)) (use (copy (var 5)))) (dead 2)
+inline void measureOne(const char* data, unsigned long* out) {
+  *out = measured({data, 1});
+}
+
+// A trivial copy of an object passes the object's scalars.
+// EXPECT: heapfunc measureCopy(const Text &)
+// HOLDS: measureCopy(const Text &) (call (var 1) _Z8measured4Text (copy (at 0 0 (ptr))) (copy (at 0 8 (int 64 unsigned))))
+inline unsigned long measureCopy(const Text& text) {
+  return measured(text);
+}
+
+// A record result is constructed at the slot its caller passes, first: a record variable's storage, a
+// temporary's, or the caller's own result's.
+// EXPECT: heapfunc textOf(const char *)
+// HOLDS: textOf(const char *) (call _ _ZN4TextC1EPKcm (copy (var 0)) (copy (var 1)) (copy (var 2)))
+inline Text textOf(const char* data) {
+  return {data, 2};
+}
+
+// EXPECT: heapfunc forwarded(const char *)
+// HOLDS: forwarded(const char *) (call _ _Z6textOfPKc (copy (var 0)) (copy (var 1)))
+inline Text forwarded(const char* data) {
+  return textOf(data);
+}
+
+// EXPECT: heapfunc kept(const char *)
+// HOLDS: kept(const char *) (live 1) (live 2) (assign (var 2) (use (addr 1))) (call _ _Z6textOfPKc (copy (var 2)) (copy (var 0)))
+inline unsigned long kept(const char* data) {
+  const auto text = textOf(data);
+
+  return text.size();
+}
+
+// A method's [] is a member call on its first operand; a temporary it is called on is materialized first.
+// EXPECT: heapfunc firstOf(const char *)
+// HOLDS: firstOf(const char *) (call _ _Z6textOfPKc (copy (var 2)) (copy (var 0))) (live 3) (assign (var 3) (cast (int 64 unsigned) (const 0))) (live 4) (call (var 4) _ZNK4TextixEm (copy (var 2)) (copy (var 3)))
+inline char firstOf(const char* data) {
+  return textOf(data)[0];
+}
+
+// A record variable outside the outer block, whose storage would end with its block, is not translated.
+// EXPECT: unsupported nested(const char *, bool)
+inline unsigned long nested(const char* data, bool deep) {
+  if (deep) {
+    const auto text = textOf(data);
+
+    return text.size();
+  }
+
+  return 0;
+}
+
+// Nor is a record temporary in a try block, whose storage ends on the unwind edge too.
+// EXPECT: unsupported triedTemporary(const char *)
+inline unsigned long triedTemporary(const char* data) {
+  try {
+    return measured({data, 1});
+  } catch (...) {
+    return 0;
+  }
+}
+
+// A record holding an array is not split into scalars.
+struct Bytes {
+  char values[4];
+};
+
+// EXPECT: unsupported byValueArray(Bytes)
+inline char byValueArray(Bytes bytes) {
+  return bytes.values[0];
+}
+
+// An aggregate's braces store each field at its offset into a temporary, which a trivial assignment
+// copies over its target with memcpy, after the right operand is evaluated.
+struct Triple {
+  char* data;
+  unsigned long size;
+  unsigned long capacity;
+};
+
+// EXPECT: heapfunc assignTriple(Triple *, char *, unsigned long)
+// HOLDS: assignTriple(Triple *, char *, unsigned long) (assign (at 4 0 (ptr)) (use (copy (var 1)))) (assign (at 4 8 (int 64 unsigned)) (use (copy (var 2))))
+// HOLDS: assignTriple(Triple *, char *, unsigned long) (bitop or (int 64 unsigned) (copy (var 2)) (const 9223372036854775808))
+// HOLDS: assignTriple(Triple *, char *, unsigned long) (call _ memcpy (copy (var 0)) (copy (var 4)) (const 24)) (dead 3)
+inline void assignTriple(Triple* target, char* data, unsigned long size) {
+  *target = {.data = data, .size = size, .capacity = size | (1UL << 63U)};
+}
+
+struct Loaded {
+  Loaded& operator=(const Loaded& other) noexcept;
+
+  int value;
+};
+
+// EXPECT: unsupported assignLoaded(Loaded *, const Loaded &)
+inline void assignLoaded(Loaded* target, const Loaded& source) {
+  *target = source;
+}
+
+// `&`, `|` and `^` are tbc-heap's bitwise operations; an integer constant expression is its value.
+template <unsigned long Mask>
+struct Masked {
+  // EXPECT: heapfunc Masked<240>::apply(unsigned long)
+  // HOLDS: Masked<240>::apply(unsigned long) (bitop and (int 64 unsigned) (copy (var 0)) (const 18446744073709551375))
+  // HOLDS: Masked<240>::apply(unsigned long) (bitop xor (int 64 unsigned)
+  // HOLDS: Masked<240>::apply(unsigned long) (binop lt (int 64 unsigned) (copy (var 0)) (const 240))
+  static unsigned long apply(unsigned long value) noexcept {
+    return (value & ~Mask) ^ (value < Mask ? 1UL : 0UL);
+  }
+};
+
+template struct Masked<240>;
+
+// `a && b` and `a || b` test their right operand only when the left one does not decide; libc++'s
+// assertions wrap their condition in __builtin_expect, which is the condition.
+// EXPECT: heapfunc both(int *, bool)
+// HOLDS: both(int *, bool) (assign (var 3) (ptrcmp ne (copy (var 0)) (null)))) (branch (copy (var 3)) 6 4)
+// HOLDS: both(int *, bool) (block () (branch (copy (var 1)) 3 4))
+// HOLDS: both(int *, bool) (assign (var 4) (cast (int 64 signed) (copy (var 2))))) (branch (copy (var 4)) 1 2)
+inline bool both(int* pointer, bool flag) {
+  if (__builtin_expect(static_cast<bool>(pointer != nullptr && flag), 1)) {
+    return true;
+  }
+
+  return flag || pointer == nullptr;
+}
+
+// EXPECT: unsupported expectedCall(int)
+inline bool expectedCall(int value) {
+  return __builtin_expect(value, quiet(1)) != 0;
+}
+
+// `if (init; condition)` runs the init statement first; `p += n` advances a pointer; a reference variable
+// designates what it is bound to; an array's name is its first element's address.
+struct Buffer {
+  char bytes[8];
+  unsigned long used;
+};
+
+// EXPECT: heapfunc advanced(Buffer &, unsigned long)
+// HOLDS: advanced(Buffer &, unsigned long) (assign (var 3) (offset (copy (var 0)) (const 0) 1)) (assign (var 2) (use (copy (var 3)))) (assign (var 2) (offset (copy (var 2)) (copy (var 1)) 1))
+// HOLDS: advanced(Buffer &, unsigned long) (assign (at 4 8 (int 64 unsigned)) (use (copy (var 1))))
+inline char* advanced(Buffer& buffer, unsigned long count) {
+  char* cursor = buffer.bytes;
+
+  cursor += count;
+  if (auto& self = buffer; count < 8) {
+    self.used = count;
+  }
+
+  return cursor;
+}
+
+// EXPECT: unsupported retreated(char *, unsigned long)
+inline char* retreated(char* cursor, unsigned long count) {
+  cursor -= count;
+  return cursor;
+}
+
+// A default argument without effects is its expression at the call.
+// EXPECT: heapfunc defaulted(unsigned long, unsigned long)
+inline unsigned long defaulted(unsigned long value, unsigned long by = 2) noexcept {
+  return value * by;
+}
+
+// EXPECT: heapfunc usesDefault(unsigned long)
+// HOLDS: usesDefault(unsigned long) (assign (var 1) (cast (int 64 unsigned) (const 2))) (live 2) (call (var 2) _Z9defaultedmm (copy (var 0)) (copy (var 1)))
+inline unsigned long usesDefault(unsigned long value) {
+  return defaulted(value);
+}
+
+int defaultedCall(int value = quiet(2));
+
+// EXPECT: unsupported usesEffectfulDefault()
+inline int usesEffectfulDefault() {
+  return defaultedCall();
+}
+
+// A field the constructor leaves to its trivial default construction writes nothing.
+struct Holder {
+  // EXPECT: heapfunc Holder::Holder(int *)
+  // HOLDS: Holder::Holder(int *) (block ((assign (at 0 0 (ptr)) (use (copy (var 1))))) (ret))
+  explicit Holder(int* owner) noexcept
+      : owner_(owner) {}
+
+  int* owner_;
+  Triple storage_;
+};
+
+// memmove is one of tbc-heap's externals.
+// EXPECT: heapfunc shifted(char *, unsigned long)
+// HOLDS: shifted(char *, unsigned long) (call _ memmove
+inline void shifted(char* bytes, unsigned long count) {
+  std::memmove(bytes + 1, bytes, count);
+}

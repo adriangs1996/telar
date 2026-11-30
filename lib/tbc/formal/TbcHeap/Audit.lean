@@ -2,6 +2,7 @@ import TbcHeap.Option
 import TbcHeap.OptionInt
 import TbcHeap.BoxInt
 import TbcHeap.VecPush
+import TbcHeap.StringInt
 import Lean
 
 /-!
@@ -177,6 +178,54 @@ here. -/
 /-- info: 'TbcHeap.Lowered.VecInt.push_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.VecInt.push_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.ctor_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.ctor_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.size_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.size_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.capacity_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.capacity_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.empty_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.empty_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.data_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.data_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.view_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.view_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.dtor_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.dtor_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.reallocate_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.reallocate_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.reserve_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.reserve_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.push_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.push_program
+
+/-- info: 'TbcHeap.Lowered.StringInt.push_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.push_not_ub
+
+/-- info: 'TbcHeap.Lowered.StringInt.reserve_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.reserve_not_ub
 
 /-- info: 'TbcHeap.call_rule' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

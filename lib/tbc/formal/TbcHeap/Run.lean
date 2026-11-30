@@ -65,12 +65,20 @@ theorem call_of_accepts {f : Func} {m : Mem} {vs : List Value} (k : Nat) (h : f.
         stack := [{ func := f, locals := List.range' m.next f.locals.length }], status := .running } := by
   simp only [Func.call, Func.enter, h, ite_true, allocLocals_locals]
 
+/-- An argument `f` accepts is a value of its parameter's type. -/
+theorem Func.accepts_admits {f : Func} {vs : List Value} {i : Nat} {ty : MemTy} {v : Value} (acc : f.accepts vs = true)
+    (hl : f.locals[i]? = some (.val ty)) (hv : vs[i]? = some v) : ty.admits v = true := by
+  simp only [Func.accepts, Bool.and_eq_true] at acc
+  have mem : (LocalTy.val ty, v) ∈ f.locals.zip vs := List.mem_of_getElem? (List.getElem?_zip_eq_some.2 ⟨hl, hv⟩)
+  exact List.all_eq_true.1 acc.2 _ mem
+
 /-- A parameter's block on entry: reached only through its root, of its type's width, holding the
 argument. -/
-theorem param_block (m : Mem) (ty : MemTy) (v : Value) (b : Nat) (e : m.blocks b = LocalTy.block (.val ty) (some v)) :
+theorem param_block (m : Mem) (ty : MemTy) (v : Value) (b : Nat) (e : m.blocks b = LocalTy.block (.val ty) (some v))
+    (adm : ty.admits v = true := by first | (simp [MemTy.admits, TbcCore.IntTy.holds] <;> omega) | assumption) :
     m.Own b ∧ (m.blocks b).size = ty.width ∧ m.read (.ptr b 0 0) ty = some v := by
   refine ⟨⟨by rw [e]; rfl, by rw [e]; rfl⟩, by rw [e]; rfl, ?_⟩
-  simp [Mem.read, e, LocalTy.block, Blk.fresh, Blk.get, TbcCore.update]
+  simp [Mem.read, e, LocalTy.block, Blk.fresh, Blk.get_put_same _ _ _ _ adm]
 
 theorem dead_block (m : Mem) (t : LocalTy) (b : Nat) (e : m.blocks b = LocalTy.block t none) :
     (m.blocks b).alive = false := by

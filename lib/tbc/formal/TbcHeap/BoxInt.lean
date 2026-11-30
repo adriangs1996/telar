@@ -276,7 +276,7 @@ theorem deallocate_correct (P : Program) (nf : P.find "free" = none) (p : Value)
   have lowE : ∀ b, (b < N ∨ N + 3 ≤ b) → mE.blocks b = m.blocks b := fun b h => allocLocals_other _ _ _ b h
   have e0 := allocLocals_at m deallocateFn_2.locals [p, .int s, .int a] 0 _ rfl
   simp only [Nat.add_zero] at e0
-  obtain ⟨own0, -, rd0⟩ := param_block mE .ptr p N e0
+  obtain ⟨own0, -, rd0⟩ := param_block mE .ptr p N e0 (Func.accepts_admits (i := 0) acc rfl rfl)
   have freshE : mE.Fresh := fresh.allocLocals _ _
   have at0 : fr.At 0 N .ptr := ⟨by simp [fr, List.range'], rfl⟩
   have eval : mE.operands fr [.copy (.var 0)] = .ok (mE, [p]) := by
@@ -559,8 +559,8 @@ theorem ctor_correct (P : Program) (p v q : Value) : Triple P BoxFn_2 (CtorPre p
   have e2 := allocLocals_at m BoxFn_2.locals [.ptr b off t, v, q] 2 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE .ptr _ N e0
-  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1
-  obtain ⟨own2, -, rd2⟩ := param_block mE .ptr _ (N + 2) e2
+  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1 (Func.accepts_admits (i := 1) acc rfl rfl)
+  obtain ⟨own2, -, rd2⟩ := param_block mE .ptr _ (N + 2) e2 (Func.accepts_admits (i := 2) acc rfl rfl)
   have at0 : fr.At 0 N .ptr := ⟨by simp [fr, List.range'], rfl⟩
   have at1 : fr.At 1 (N + 1) .ptr := ⟨by simp [fr, List.range'], rfl⟩
   have at2 : fr.At 2 (N + 2) .ptr := ⟨by simp [fr, List.range'], rfl⟩
@@ -703,7 +703,7 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
   have e2 := allocLocals_at m makeBoxFn.locals [.ptr rb roff 0, q, .ptr zb zoff zt] 2 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE .ptr _ N e0
-  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1
+  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1 (Func.accepts_admits (i := 1) acc rfl rfl)
   obtain ⟨own2, -, rd2⟩ := param_block mE .ptr _ (N + 2) e2
   have freshE : mE.Fresh := fresh.allocLocals _ _
   have confE : Confined N mE fr.locals :=
@@ -1769,7 +1769,7 @@ theorem exchange_correct (P : Program) (found : P.find __exchangeFn.name = some 
   have e1 := allocLocals_at m exchangeFn.locals [.ptr ob off 0, z] 1 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE .ptr _ N e0
-  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1
+  obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1 (Func.accepts_admits (i := 1) acc rfl rfl)
   have freshE : mE.Fresh := fresh.allocLocals _ _
   let m1 := (mE.endBlock (N + 2)).alloc (Blk.fresh .«local» MemTy.ptr.width)
   let fr1 : Frame := { fr with locals := fr.locals.set 2 mE.next }.next

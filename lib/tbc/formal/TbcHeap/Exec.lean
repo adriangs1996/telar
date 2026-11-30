@@ -4,15 +4,15 @@ import TbcHeap.Run
 # A frame's locals, a call's frame, and `memcpy`
 
 What the proofs about `ds::Vec<int>` (`TbcHeap/VecInt.lean`) use beyond `TbcHeap/Steps.lean` and
-`TbcHeap/Run.lean`, each stated through the memory lemmas, never the definitions of a block's cells:
+`TbcHeap/Run.lean`, each stated through the memory lemmas, never the definitions of a block's bytes:
 
 - `Slot` and `Val`: a scalar local of the running frame, alive, reached only through its root, of its
   type's width, and the value it reads; what `live`, a store into it, a block that did not change and
   a call's `Keeps` leave of them.
 - `Loads`: what a call that only loads leaves of the memory it started from.
 - `KeepsOut`: `Keeps` for several objects and blocks a call owns, whose state its postcondition gives.
-- `memcpy_ok`: `memcpy` between two blocks copies the cells inside its range, and changes nothing else
-  but permissions.
+- `memcpy_ok`: `memcpy` between two blocks copies the bytes of its range, so that what the destination
+  reads inside it is what the source read, and changes nothing else but permissions.
 -/
 
 namespace TbcHeap
@@ -142,7 +142,8 @@ theorem enter_call (k : Nat) (h : f.accepts vs = true) :
   call_of_accepts k h
 
 /-- Parameter `i` holds its argument. -/
-theorem enter_param {i : Nat} {ty : MemTy} {v : Value} (hl : f.locals[i]? = some (.val ty)) (hv : vs[i]? = some v) :
+theorem enter_param {i : Nat} {ty : MemTy} {v : Value} (hl : f.locals[i]? = some (.val ty)) (hv : vs[i]? = some v)
+    (adm : ty.admits v = true := by first | (simp [MemTy.admits, TbcCore.IntTy.holds] <;> omega) | assumption) :
     Val (m.allocLocals f.locals vs).1 (entry f m) i (m.next + i) ty v := by
   have lt : i < f.locals.length := by
     rcases Nat.lt_or_ge i f.locals.length with lt | ge
@@ -150,7 +151,7 @@ theorem enter_param {i : Nat} {ty : MemTy} {v : Value} (hl : f.locals[i]? = some
     · rw [List.getElem?_eq_none ge] at hl; cases hl
   have e := allocLocals_at m f.locals vs i _ hl
   rw [hv] at e
-  obtain ⟨own, sz, rd⟩ := param_block _ ty v _ e
+  obtain ⟨own, sz, rd⟩ := param_block _ ty v _ e adm
   exact ⟨⟨⟨by simp [entry, lt], hl⟩, own, sz⟩, rd⟩
 
 theorem enter_next : (m.allocLocals f.locals vs).1.next = m.next + f.locals.length := allocLocals_next _ _ _
@@ -345,6 +346,11 @@ theorem rvalue_binop' {op : TbcCore.BinOp} {ty : TbcCore.IntTy} {a b : Operand} 
     (ha : m.int fr a = .ok (m1, x)) (hb : m1.int fr b = .ok (m2, y)) (hc : op.eval ty x y = .ok n) :
     m.rvalue fr (.binop op ty a b) = .ok (m2, .int n) := by
   simp only [Mem.rvalue, ha, hb, hc, Res.ok_bind, Res.pure_eq]
+
+theorem rvalue_bitop' {op : BitOp} {ty : TbcCore.IntTy} {a b : Operand} {x y : Int}
+    (ha : m.int fr a = .ok (m1, x)) (hb : m1.int fr b = .ok (m2, y)) :
+    m.rvalue fr (.bitop op ty a b) = .ok (m2, .int (op.eval ty x y)) := by
+  simp only [Mem.rvalue, ha, hb, Res.ok_bind, Res.pure_eq]
 
 theorem rvalue_ptrcmp' {op : TbcCore.BinOp} {a b : Operand} {p q : Value} {n : Int}
     (ha : m.operand fr a = .ok (m1, p)) (hb : m1.operand fr b = .ok (m2, q)) (hc : m2.ptrCmp op p q = .ok n) :
@@ -762,56 +768,32 @@ theorem memcpy_ok {o : Oracle} {k : Nat} {m : Mem} {bd od bs os n : Nat} {td ts 
   -- What the copy leaves of the destination's block.
   have dal : (m'.blocks bd).alive = (m.blocks bd).alive := by rw [bd', ← b1d]; exact same2.1.symm
   have dsz : (m'.blocks bd).size = (m.blocks bd).size := by rw [bd', ← b1d]; exact same2.2.1.symm
-  have dcells : ∀ c, (m'.blocks bd).cells c =
-      if od ≤ c ∧ c < od + n then
-        match (m.blocks bs).cells (os + (c - od)) with
-        | some (ty, v) => if c + ty.width ≤ od + n then some (ty, v) else none
-        | none => none
-      else
-        match (m.blocks bd).cells c with
-        | some (ty, v) => if overlaps c ty od n then none else some (ty, v)
-        | none => none := by
+  have dbytes : ∀ c, (m'.blocks bd).bytes c =
+      if od ≤ c ∧ c < od + n then (m.blocks bs).bytes (os + (c - od)) else (m.blocks bd).bytes c := by
     intro c
     rw [bd']
     simp only [Blk.copyFrom]
     rw [← same2.2.2, b1d]
-    rfl
   refine ⟨m', hrun, ?_, ?_, ?_, oth, ?_, ?_, ?_, ?_, ?_, rfl⟩
   · intro off ty t le
     have := ty.width_pos
     have hd : ((m'.blocks bd).alive = true ∧ od + off + ty.width ≤ (m'.blocks bd).size) := ⟨by rw [dal]; exact ald, by omega⟩
     have hs : ((m.blocks bs).alive = true ∧ os + off + ty.width ≤ (m.blocks bs).size) := ⟨als, by omega⟩
-    simp only [Mem.read, hd, hs, and_self, ite_true, Blk.get]
-    rw [dcells, ite_eq_left ⟨by omega, by omega⟩, show os + (od + off - od) = os + off by omega]
-    cases hc : (m.blocks bs).cells (os + off) with
-    | none => rfl
-    | some c =>
-      obtain ⟨ty', w⟩ := c
-      by_cases e : ty' = ty
-      · subst e; simp [show od + off + ty'.width ≤ od + n by omega]
-      · by_cases f : od + off + ty'.width ≤ od + n <;> simp [e, f]
+    simp only [Mem.read, hd, hs, and_self, ite_true]
+    exact Blk.get_congr fun i hi => by
+      rw [dbytes, ite_eq_left ⟨by omega, by omega⟩, show os + (od + off + i - od) = os + off + i by omega]
   · intro off ty t out
     have := ty.width_pos
     by_cases hr : (m.blocks bd).alive = true ∧ off + ty.width ≤ (m.blocks bd).size
     · have hr' : (m'.blocks bd).alive = true ∧ off + ty.width ≤ (m'.blocks bd).size := by rw [dal, dsz]; exact hr
-      simp only [Mem.read, hr, hr', and_self, ite_true, Blk.get]
-      rw [dcells, ite_eq_right (show ¬(od ≤ off ∧ off < od + n) by omega)]
-      cases hc : (m.blocks bd).cells off with
-      | none => rfl
-      | some c =>
-        obtain ⟨ty', w⟩ := c
-        by_cases e : ty' = ty
-        · subst e; simp [show ¬overlaps off ty' od n by unfold overlaps; omega]
-        · simp only
-          by_cases ov : overlaps off ty' od n
-          · rw [ite_eq_left ov]; simp [e]
-          · rw [ite_eq_right ov]
+      simp only [Mem.read, hr, hr', and_self, ite_true]
+      exact Blk.get_congr fun i hi => by rw [dbytes, ite_eq_right (by omega)]
     · have hr' : ¬((m'.blocks bd).alive = true ∧ off + ty.width ≤ (m'.blocks bd).size) := by rw [dal, dsz]; exact hr
       simp only [Mem.read, hr, hr', ite_false]
   · intro b off t ty nb
     by_cases e : b = bs
     · subst e
-      simp only [Mem.read, bs', Blk.get, ← same1.1, ← same1.2.1, ← same1.2.2]
+      simp only [Mem.read, bs', ← same1.1, ← same1.2.1, Blk.get_of_bytes same1.2.2.symm]
     · exact read_of_block_eq (oth b nb e) off t ty
   · intro b
     by_cases e1 : b = bd
@@ -863,6 +845,158 @@ theorem memcpy_ok {o : Oracle} {k : Nat} {m : Mem} {bd od bs os n : Nat} {td ts 
         have := Blk.access_rootOnly ow.2 ha1
         subst this
         exact Mem.Own.of_block_eq bs' ow
+      · exact Mem.Own.of_block_eq (oth b e1 e2) ow
+
+end TbcHeap
+
+namespace TbcHeap
+
+open TbcCore (Res Tag)
+
+/-- `memmove` from a pointer that may read to one that may write, both ranges in bounds, overlapping
+or not, in one block or two, through one tag when they are one block: the destination's range reads
+what the source's read before the call, its block's other bytes and every other block read as before,
+nothing else changes but permissions, and as for `memcpy_ok` what could read, write or was reached only
+through its root still is. -/
+theorem memmove_ok {o : Oracle} {k : Nat} {m : Mem} {bd od bs os n : Nat} {td ts : Tag}
+    (wd : m.CanWrite (.ptr bd od td)) (rs : m.CanRead (.ptr bs os ts)) (tag : bd = bs → td = ts)
+    (fd : od + n ≤ (m.blocks bd).size) (fs : os + n ≤ (m.blocks bs).size) :
+    ∃ m', Extern.run o k m .memmove [.ptr bd od td, .ptr bs os ts, .int n] = .ok (m', k, some (.ptr bd od td)) ∧
+      (∀ off ty t, off + ty.width ≤ n →
+        m'.read (.ptr bd (od + off) t) ty = m.read (.ptr bs (os + off) t) ty) ∧
+      (∀ off ty t, off + ty.width ≤ od ∨ od + n ≤ off → m'.read (.ptr bd off t) ty = m.read (.ptr bd off t) ty) ∧
+      (∀ b off t ty, b ≠ bd → m'.read (.ptr b off t) ty = m.read (.ptr b off t) ty) ∧
+      (∀ b, b ≠ bd → b ≠ bs → m'.blocks b = m.blocks b) ∧
+      (∀ b, (m'.blocks b).alive = (m.blocks b).alive ∧ (m'.blocks b).size = (m.blocks b).size ∧
+        (m'.blocks b).kind = (m.blocks b).kind) ∧
+      m'.CanWrite (.ptr bd od td) ∧ (∀ b off t, b ≠ bd → m.CanRead (.ptr b off t) → m'.CanRead (.ptr b off t)) ∧
+      (∀ b n', m.Root b n' → m'.Root b n') ∧ (∀ b, m.Own b → m'.Own b) ∧ m'.next = m.next := by
+  obtain ⟨_, _, _, e1, ald, cwd⟩ := wd
+  cases e1
+  obtain ⟨_, _, _, e2, als, crs⟩ := rs
+  cases e2
+  obtain ⟨a1, ha1⟩ := Blk.access_read als crs
+  have same1 := Blk.access_same ha1
+  let m1 := m.set bs a1
+  -- The destination's block after the read: as it was, up to permissions, and `td` may still write it.
+  have h1 : (m1.blocks bd).alive = (m.blocks bd).alive ∧ (m1.blocks bd).size = (m.blocks bd).size ∧
+      (m1.blocks bd).bytes = (m.blocks bd).bytes ∧ (m1.blocks bd).kind = (m.blocks bd).kind ∧
+      (m1.blocks bd).CanWrite td ∧ ((m.blocks bd).perms 0 = some .active → (m1.blocks bd).perms 0 = some .active) := by
+    by_cases e : bd = bs
+    · subst e
+      have t := tag rfl
+      subst t
+      have m1b : m1.blocks bd = a1 := Mem.set_same _ _ _
+      rw [m1b]
+      have p := Blk.access_read_perms ha1
+      refine ⟨same1.1.symm, same1.2.1.symm, same1.2.2.symm, Blk.access_kind ha1, ⟨?_, ?_⟩, fun r => Blk.access_root ha1 r⟩
+      · rw [p td]; simpa using cwd.1
+      · rw [p 0]; simpa using cwd.2
+    · have m1b : m1.blocks bd = m.blocks bd := Mem.set_other _ _ e
+      rw [m1b]
+      exact ⟨rfl, rfl, rfl, rfl, cwd, id⟩
+  obtain ⟨al1, sz1, by1, kd1, cw1, rt1⟩ := h1
+  obtain ⟨a2, ha2, same2, cw2⟩ := Blk.access_write (a := m1.blocks bd) (by rw [al1]; exact ald) cw1
+  let m' := m1.set bd (a2.copyFrom od (m.blocks bs) os n)
+  have hrun : Extern.run o k m .memmove [.ptr bd od td, .ptr bs os ts, .int n] = .ok (m', k, some (.ptr bd od td)) := by
+    have r1 : m.range (.ptr bd od td) n = .ok (bd, od, td) := by simp [Mem.range, ald, fd]
+    have r2 : m.range (.ptr bs os ts) n = .ok (bs, os, ts) := by simp [Mem.range, als, fs]
+    simp only [Extern.run, show (0 : Int) ≤ (n : Int) from Int.natCast_nonneg n, ite_true, Int.toNat_natCast, r1, r2,
+      Res.ok_bind, ha1, Res.ofOption]
+    show (do
+        let a ← Res.ofOption ((m1.blocks bd).access td .write)
+        pure (m1.set bd (a.copyFrom od (m.blocks bs) os n), k, some (Value.ptr bd od td))) = _
+    rw [ha2]
+    rfl
+  have bd' : m'.blocks bd = a2.copyFrom od (m.blocks bs) os n := Mem.set_same _ _ _
+  have oth : ∀ b, b ≠ bd → b ≠ bs → m'.blocks b = m.blocks b := fun b n1 n2 => by
+    show (m1.set bd _).blocks b = _
+    rw [Mem.set_other _ _ n1]; exact Mem.set_other _ _ n2
+  have bs' : bs ≠ bd → m'.blocks bs = a1 := fun ne => by
+    show (m1.set bd _).blocks bs = _
+    rw [Mem.set_other _ _ ne]; exact Mem.set_same _ _ _
+  have dal : (m'.blocks bd).alive = (m.blocks bd).alive := by rw [bd', ← al1]; exact same2.1.symm
+  have dsz : (m'.blocks bd).size = (m.blocks bd).size := by rw [bd', ← sz1]; exact same2.2.1.symm
+  have dbytes : ∀ c, (m'.blocks bd).bytes c =
+      if od ≤ c ∧ c < od + n then (m.blocks bs).bytes (os + (c - od)) else (m.blocks bd).bytes c := by
+    intro c
+    rw [bd']
+    simp only [Blk.copyFrom]
+    rw [← same2.2.2, by1]
+  refine ⟨m', hrun, ?_, ?_, ?_, oth, ?_, ?_, ?_, ?_, ?_, rfl⟩
+  · intro off ty t le
+    have := ty.width_pos
+    have hd : ((m'.blocks bd).alive = true ∧ od + off + ty.width ≤ (m'.blocks bd).size) := ⟨by rw [dal]; exact ald, by omega⟩
+    have hs : ((m.blocks bs).alive = true ∧ os + off + ty.width ≤ (m.blocks bs).size) := ⟨als, by omega⟩
+    simp only [Mem.read, hd, hs, and_self, ite_true]
+    exact Blk.get_congr fun i hi => by
+      rw [dbytes, ite_eq_left ⟨by omega, by omega⟩, show os + (od + off + i - od) = os + off + i by omega]
+  · intro off ty t out
+    have := ty.width_pos
+    by_cases hr : (m.blocks bd).alive = true ∧ off + ty.width ≤ (m.blocks bd).size
+    · have hr' : (m'.blocks bd).alive = true ∧ off + ty.width ≤ (m'.blocks bd).size := by rw [dal, dsz]; exact hr
+      simp only [Mem.read, hr, hr', and_self, ite_true]
+      exact Blk.get_congr fun i hi => by rw [dbytes, ite_eq_right (by omega)]
+    · have hr' : ¬((m'.blocks bd).alive = true ∧ off + ty.width ≤ (m'.blocks bd).size) := by rw [dal, dsz]; exact hr
+      simp only [Mem.read, hr, hr', ite_false]
+  · intro b off t ty nb
+    by_cases e : b = bs
+    · subst e
+      simp only [Mem.read, bs' nb, ← same1.1, ← same1.2.1, Blk.get_of_bytes same1.2.2.symm]
+    · exact read_of_block_eq (oth b nb e) off t ty
+  · intro b
+    by_cases e1 : b = bd
+    · subst e1; refine ⟨dal, dsz, ?_⟩
+      rw [bd']
+      show a2.kind = _
+      rw [← kd1]; exact Blk.access_kind ha2
+    · by_cases e2 : b = bs
+      · subst e2
+        rw [bs' e1]
+        exact ⟨same1.1.symm, same1.2.1.symm, Blk.access_kind ha1⟩
+      · rw [oth b e1 e2]; exact ⟨rfl, rfl, rfl⟩
+  · refine ⟨bd, od, td, rfl, by rw [dal]; exact ald, ?_⟩
+    rw [bd']
+    exact cw2
+  · intro b off t nb hq
+    obtain ⟨_, _, _, e, al, hc⟩ := hq
+    cases e
+    refine ⟨b, off, t, rfl, ?_⟩
+    by_cases e2 : b = bs
+    · subst e2; rw [bs' nb]; exact ⟨same1.1 ▸ al, Blk.access_read_keeps ha1 hc⟩
+    · rw [oth b nb e2]; exact ⟨al, hc⟩
+  · intro b n' r
+    by_cases e1 : b = bd
+    · subst e1
+      unfold Mem.Root
+      refine ⟨by rw [dal]; exact r.1, by rw [dsz]; exact r.2.1, ?_⟩
+      rw [bd']
+      show a2.perms 0 = _
+      exact Blk.access_root ha2 (rt1 r.2.2)
+    · by_cases e2 : b = bs
+      · subst e2
+        exact ⟨by rw [bs' e1]; exact same1.1 ▸ r.1, by rw [bs' e1]; exact same1.2.1 ▸ r.2.1,
+          by rw [bs' e1]; exact Blk.access_root ha1 r.2.2⟩
+      · exact Mem.Root.of_block_eq (oth b e1 e2) r
+  · intro b ow
+    -- An access to a block reached only through its root changes nothing of it.
+    have keep1 : m.Own bs → a1 = m.blocks bs := fun o => Blk.access_rootOnly o.2 ha1
+    by_cases e1 : b = bd
+    · subst e1
+      have m1b : m1.blocks b = m.blocks b := by
+        by_cases e : b = bs
+        · subst e; exact (Mem.set_same _ _ _).trans (keep1 ow)
+        · exact Mem.set_other _ _ e
+      have ha2' : (m.blocks b).access td .write = some a2 := by rw [← m1b]; exact ha2
+      have := Blk.access_rootOnly ow.2 ha2'
+      subst this
+      unfold Mem.Own
+      refine ⟨by rw [dal]; exact ow.1, ?_⟩
+      rw [bd']
+      exact ow.2
+    · by_cases e2 : b = bs
+      · subst e2
+        exact Mem.Own.of_block_eq ((bs' e1).trans (keep1 ow)) ow
       · exact Mem.Own.of_block_eq (oth b e1 e2) ow
 
 end TbcHeap
