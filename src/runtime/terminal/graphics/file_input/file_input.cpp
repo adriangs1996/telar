@@ -384,8 +384,11 @@ namespace telar::runtime {
   }
 
   ImageAllocation::ImageAllocation(MediaAllocator<ConcurrentMemory>& memory, std::size_t byte_count) noexcept
-      : memory_(memory),
-        placeholder_(static_cast<std::uint8_t*>(memory_.allocate(placeholder_bytes, alignof(std::uint8_t)))) {
+      : memory_(memory) {
+    [[tbc::unsafe("the allocator returns null, checked below, or placeholder_bytes bytes, any address aligned for a byte")]] {
+      placeholder_ = static_cast<std::uint8_t*>(memory_.allocate(placeholder_bytes, alignof(std::uint8_t)));
+    }
+
     if (placeholder_ == nullptr) {
       return;
     }

@@ -1148,11 +1148,12 @@ namespace telar::runtime::cli::execution {
     // Reads what stdin holds now into `bytes`: none when it holds nothing yet, 0 at its end.
     ds::Option<std::size_t> readyInput(std::span<Byte> bytes) {
       pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-      if (::poll(&input, 1, 0) <= 0) {
+      [[tbc::unsafe("poll reads and updates the one pollfd it is given, input of this frame")]] const bool ready = ::poll(&input, 1, 0) > 0;
+      if (!ready) {
         return ds::none;
       }
 
-      const auto count = ::read(STDIN_FILENO, bytes.data(), bytes.size());
+      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(STDIN_FILENO, bytes.data(), bytes.size());
       if (count < 0) {
         throw std::runtime_error{"ExecutionStdinFailed"};
       }
@@ -1492,7 +1493,7 @@ namespace telar::runtime::cli::pane_agents {
 
       while (total < buffer.size()) {
         const auto rest = buffer.subspan(total);
-        const auto count = ::read(STDIN_FILENO, rest.data(), rest.size());
+        [[tbc::unsafe("read writes at most rest.size() bytes into rest, the subspan of buffer still free")]] const auto count = ::read(STDIN_FILENO, rest.data(), rest.size());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -1704,7 +1705,7 @@ namespace telar::runtime::cli::project_setup {
 
       // Whether `token` of the completion begins within the recipe's own text.
       [[nodiscard]] bool within(std::string_view token) const noexcept {
-        return static_cast<std::size_t>(token.data() - candidate.data()) < text.size();
+        return std::string_view{candidate.data(), token.data()}.size() < text.size();
       }
     };
 
@@ -1728,7 +1729,7 @@ namespace telar::runtime::cli::project_setup {
       ds::String<Memory> name{memory};
 
       key.string(name);
-      const auto key_end = static_cast<std::size_t>(key.encoded().data() - recipe.candidate.data()) + key.encoded().size();
+      const auto key_end = std::string_view{recipe.candidate.data(), key.encoded().data()}.size() + key.encoded().size();
       if (key_end <= recipe.text.size() && name != "version" && name != "argv") {
         diagnostic = "UnknownField";
       }
@@ -1867,7 +1868,9 @@ namespace telar::runtime::cli::project_setup {
 
       try {
         parent = file_transfer::openParent(path);
-        file = file_transfer::openRegular(parent.get(), "setup.json");
+        [[tbc::unsafe("the name is a string literal, which a NUL ends")]] {
+          file = file_transfer::openRegular(parent.get(), "setup.json");
+        }
       } catch (const std::runtime_error& error) {
         if (std::string_view{error.what()} == "FileNotFound") {
           return ds::none;
@@ -1881,7 +1884,8 @@ namespace telar::runtime::cli::project_setup {
       }
 
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0 || std::cmp_greater(inode.st_size, max_recipe_bytes)) {
+      [[tbc::unsafe("fstat fills inode, a struct stat of this frame, from the descriptor file owns")]] const bool described = ::fstat(file.get(), &inode) == 0;
+      if (!described || std::cmp_greater(inode.st_size, max_recipe_bytes)) {
         throw std::runtime_error{"InvalidProjectRecipe"};
       }
 
@@ -1891,7 +1895,7 @@ namespace telar::runtime::cli::project_setup {
       ds::Array<char, max_recipe_bytes> bytes{};
 
       for (;;) {
-        const auto count = ::read(file.get(), bytes.dataMut(), bytes.size());
+        [[tbc::unsafe("read writes at most bytes.size() bytes into bytes, from the descriptor file owns")]] const auto count = ::read(file.get(), bytes.dataMut(), bytes.size());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }

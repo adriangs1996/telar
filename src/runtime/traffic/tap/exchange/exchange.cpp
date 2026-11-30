@@ -129,7 +129,7 @@ namespace telar::runtime {
       return capacity_ - size_;
     }
 
-    auto* replacement = static_cast<std::uint8_t*>(memory_.allocate(replacement_capacity, alignof(std::uint8_t)));
+    [[tbc::unsafe("the allocator returns null or replacement_capacity bytes aligned for a byte")]] auto* replacement = static_cast<std::uint8_t*>(memory_.allocate(replacement_capacity, alignof(std::uint8_t)));
     if (replacement == nullptr) {
       quota_.release(replacement_capacity);
       return capacity_ - size_;

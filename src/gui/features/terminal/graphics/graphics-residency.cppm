@@ -189,7 +189,9 @@ export {
     public:
       explicit ImageResidency(Resources& resources) noexcept
           : ImageResidencyTable(&resources, [](void* context, ImageTextureHandle handle) noexcept {
-              static_cast<Resources*>(context)->release(handle);
+              [[tbc::unsafe("context is the resources this residency was made with, which the table hands back unchanged and its owner keeps alive past the residency")]] {
+                static_cast<Resources*>(context)->release(handle);
+              }
             }) {}
 
       ~ImageResidency() = default;

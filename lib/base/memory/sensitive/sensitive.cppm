@@ -10,6 +10,8 @@ export {
   namespace telar {
 
     // Zeroes the bytes in a way the compiler cannot drop as a dead store.
+    void eraseSensitive(std::span<std::byte> bytes) noexcept;
+    // The same, over `length` bytes at `storage`, for a raw block such as an allocator's.
     void eraseSensitive(void* storage, std::size_t length) noexcept;
 
   }
@@ -184,7 +186,7 @@ export {
       inline SensitiveBuffer() noexcept {} // NOLINT(modernize-use-equals-default): user-provided, so that value-initializing one leaves its bytes unwritten
 
       inline ~SensitiveBuffer() {
-        eraseSensitive(bytes_.dataMut(), bytes_.size());
+        eraseSensitive(std::as_writable_bytes(bytes_.viewMut()));
       }
 
       SensitiveBuffer(const SensitiveBuffer&) = delete;
@@ -256,9 +258,9 @@ export {
         }
       }
 
-      [[tbc::unsafe("length is below length_, within the bytes")]] inline void truncate(std::size_t length) noexcept {
+      inline void truncate(std::size_t length) noexcept {
         if (length < length_) {
-          eraseSensitive(bytes_.dataMut() + length, length_ - length);
+          eraseSensitive(std::as_writable_bytes(bytes_.viewMut().subspan(length, length_ - length)));
           length_ = length;
         }
       }

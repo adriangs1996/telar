@@ -115,10 +115,12 @@ export namespace telar::runtime {
     return static_cast<int>((0U | ... | static_cast<unsigned>(flags)));
   }
 
-  // Fills `size` bytes at `data` from the kernel's random source, never
-  // failing: arc4random_buf on macOS, getrandom on Linux, where musl has no
+  // Fills the bytes from the kernel's random source, never failing:
+  // arc4random_buf on macOS, getrandom on Linux, where musl has no
   // arc4random. A Linux that cannot answer getrandom aborts rather than hand
   // out predictable nonces.
+  void randomBytes(std::span<std::byte> bytes) noexcept;
+  // The same, over `size` bytes at `data`.
   void randomBytes(void* data, std::size_t size) noexcept;
 
 }

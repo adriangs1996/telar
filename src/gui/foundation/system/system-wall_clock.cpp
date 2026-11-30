@@ -9,14 +9,15 @@ namespace telar::gui::inline foundation::inline system {
 
   CalendarSample WallClock::sample() noexcept {
     const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    const auto seconds = std::time(nullptr);
+    [[tbc::unsafe("time given null writes nothing and returns the time")]] const auto seconds = std::time(nullptr);
     if (seconds == static_cast<std::time_t>(-1)) {
       return {.now_ms = milliseconds};
     }
 
     std::tm local{};
     std::tm utc{};
-    if (localtime_r(&seconds, &local) == nullptr || gmtime_r(&seconds, &utc) == nullptr) {
+    [[tbc::unsafe("localtime_r and gmtime_r read seconds and each write one tm into a local")]] const auto converted = localtime_r(&seconds, &local) != nullptr && gmtime_r(&seconds, &utc) != nullptr;
+    if (!converted) {
       return {.now_ms = milliseconds};
     }
 

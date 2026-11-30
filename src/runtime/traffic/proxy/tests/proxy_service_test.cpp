@@ -91,7 +91,10 @@ namespace {
 #endif
       loopback.sin_family = AF_INET;
       loopback.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-      addresses[0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&loopback), sizeof(loopback));
+      [[tbc::unsafe("loopback is a sockaddr_in of this frame, sizeof(loopback) bytes, whose start a sockaddr may alias")]] {
+        addresses[0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&loopback), sizeof(loopback));
+      }
+
       return {.found = 1};
     }
   };

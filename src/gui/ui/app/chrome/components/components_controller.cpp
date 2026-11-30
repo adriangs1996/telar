@@ -176,7 +176,8 @@ namespace telar::gui::qt {
       }
 
       const auto& content = rendered->content;
-      const auto& item = content.nodes()[static_cast<std::size_t>(node)];
+      const std::span<const application::components::Node> nodes = content.nodes();
+      const auto& item = nodes[static_cast<std::size_t>(node)];
 
       return Activation{.action = content.action(item), .url = content.text(item.url), .identity = state.nodes.at(node).toMap().value(u"actionIdentity"_s).toString(), .actions = &rendered->actions};
     };

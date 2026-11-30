@@ -24,7 +24,7 @@ namespace {
   constexpr CFIndex max_candidates = 512;
 
   CTFontRef defaultInstance(CTFontRef font) {
-    NSArray* const axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
+    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without axes, becomes nil")]] NSArray* const axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
     NSMutableDictionary* const defaults = [NSMutableDictionary dictionaryWithCapacity:axes.count];
 
     for (NSDictionary* axis in axes) {
@@ -35,14 +35,16 @@ namespace {
       }
     }
 
-    const NativeReference<CTFontDescriptorRef> reset {
+    [[tbc::unsafe("the attributes are a live NSDictionary, toll-free bridged, and CTFontDescriptorCreateWithAttributes follows the Create rule: reset owns the reference it returns, or null")]] const NativeReference<CTFontDescriptorRef> reset {
       CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef) @{(__bridge id)kCTFontVariationAttribute : defaults})
     };
     if (!reset) {
       return nullptr;
     }
 
-    return CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nullptr, reset.get());
+    [[tbc::unsafe("font is the caller's live font, reset is checked non-null, and CTFontCreateCopyWithAttributes follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const instance = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nullptr, reset.get());
+
+    return instance;
   }
 
   int fillVariation(NSDictionary* variation, telar_font_variation* out) {
@@ -68,14 +70,14 @@ namespace {
   }
 
   int fill(CTFontRef font, telar_font_match* match) {
-    NSDictionary* const variation = CFBridgingRelease(CTFontCopyVariation(font));
-    const NativeReference<CTFontRef> face{variation.count > 0 ? defaultInstance(font) : static_cast<CTFontRef>(CFRetain(font))};
+    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without variation, becomes nil")]] NSDictionary* const variation = CFBridgingRelease(CTFontCopyVariation(font));
+    [[tbc::unsafe("defaultInstance returns a font the caller owns, or null, and CFRetain of the caller's live font returns it with one more reference, so face owns what it is given; CFRetain returns its argument, a CTFont")]] const NativeReference<CTFontRef> face{variation.count > 0 ? defaultInstance(font) : static_cast<CTFontRef>(CFRetain(font))};
     if (!face) {
       return -1;
     }
 
-    NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(face.get()));
-    NSURL* const url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
+    [[tbc::unsafe("face is checked non-null, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(face.get()));
+    [[tbc::unsafe("font is the caller's live font, kCTFontURLAttribute's value is a CFURL or null, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSURL* const url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
     const char* path = url.fileSystemRepresentation;
     const char* name = postscript.UTF8String;
     if (path == nullptr || name == nullptr) {
@@ -108,10 +110,12 @@ namespace {
 
   CTFontRef createFont(const FontQuery& query) {
     if (query.style.length == 0) {
-      return CTFontCreateWithName((__bridge CFStringRef)query.family, lookup_size, nullptr);
+      [[tbc::unsafe("the family is a live NSString, toll-free bridged, and CTFontCreateWithName follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const named = CTFontCreateWithName((__bridge CFStringRef)query.family, lookup_size, nullptr);
+
+      return named;
     }
 
-    const NativeReference<CTFontDescriptorRef> descriptor {
+    [[tbc::unsafe("the attributes are a live NSDictionary, toll-free bridged, and CTFontDescriptorCreateWithAttributes follows the Create rule: descriptor owns the reference it returns, or null")]] const NativeReference<CTFontDescriptorRef> descriptor {
       CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef) @{
         (__bridge id)kCTFontFamilyNameAttribute : query.family,
         (__bridge id)kCTFontStyleNameAttribute : query.style,
@@ -121,18 +125,20 @@ namespace {
       return nullptr;
     }
 
-    return CTFontCreateWithFontDescriptor(descriptor.get(), lookup_size, nullptr);
+    [[tbc::unsafe("descriptor is checked non-null, and CTFontCreateWithFontDescriptor follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const described = CTFontCreateWithFontDescriptor(descriptor.get(), lookup_size, nullptr);
+
+    return described;
   }
 
   int verify(CTFontRef font, const FontQuery& query) {
-    NSString* const resolved = CFBridgingRelease(CTFontCopyFamilyName(font));
+    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const resolved = CFBridgingRelease(CTFontCopyFamilyName(font));
     if ([query.family caseInsensitiveCompare:resolved] != NSOrderedSame) {
       if (query.style.length != 0) {
         return telar_font_family_not_found;
       }
 
-      NSString* const full = CFBridgingRelease(CTFontCopyFullName(font));
-      NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
+      [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const full = CFBridgingRelease(CTFontCopyFullName(font));
+      [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
       if ([query.family caseInsensitiveCompare:full] != NSOrderedSame &&
           [query.family caseInsensitiveCompare:postscript] != NSOrderedSame) {
         return telar_font_family_not_found;
@@ -143,7 +149,7 @@ namespace {
       return telar_font_found;
     }
 
-    NSString* const face = CFBridgingRelease(CTFontCopyName(font, kCTFontStyleNameKey));
+    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without a style name, becomes nil")]] NSString* const face = CFBridgingRelease(CTFontCopyName(font, kCTFontStyleNameKey));
     if (face == nil) {
       return telar_font_style_not_found;
     }
@@ -158,31 +164,39 @@ namespace {
 
     NSMutableData* const units_data = [NSMutableData dataWithLength:text.length * sizeof(unichar)];
     NSMutableData* const glyphs_data = [NSMutableData dataWithLength:text.length * sizeof(CGGlyph)];
-    auto* const glyphs = static_cast<CGGlyph*>(glyphs_data.mutableBytes);
-
-    [text getCharacters:static_cast<unichar*>(units_data.mutableBytes) range:NSMakeRange(0, text.length)];
-    const auto* const units = static_cast<const unichar*>(units_data.bytes);
-
-    return CTFontGetGlyphsForCharacters(font, units, glyphs, static_cast<CFIndex>(text.length));
-  }
-
-  bool monochrome(CTFontRef font) {
-    if ((CTFontGetSymbolicTraits(font) & kCTFontTraitColorGlyphs) != 0U) {
+    if (units_data == nil || glyphs_data == nil) {
       return false;
     }
 
-    const NativeReference<CFArrayRef> tables{CTFontCopyAvailableTables(font, kCTFontTableOptionNoOptions)};
-    if (tables) {
-      for (CFIndex i = 0; i < CFArrayGetCount(tables.get()); i++) {
-        // The array holds each tag in place of a pointer.
-        const auto tag = static_cast<CTFontTableTag>(std::bit_cast<std::uintptr_t>(CFArrayGetValueAtIndex(tables.get(), i)));
-        if (tag == kCTFontTableSbix || tag == kCTFontTableCBDT || tag == kCTFontTableCOLR) {
-          return false;
-        }
+    // Each buffer holds text.length elements, at most max_query_units: checked above.
+    [[tbc::unsafe("units_data and glyphs_data are checked non-nil and hold text.length unichars and CGGlyphs, the most getCharacters and CTFontGetGlyphsForCharacters write, and font is the caller's live font")]] {
+      auto* const glyphs = static_cast<CGGlyph*>(glyphs_data.mutableBytes);
+
+      [text getCharacters:static_cast<unichar*>(units_data.mutableBytes) range:NSMakeRange(0, text.length)];
+      const auto* const units = static_cast<const unichar*>(units_data.bytes);
+
+      return CTFontGetGlyphsForCharacters(font, units, glyphs, static_cast<CFIndex>(text.length));
+    }
+  }
+
+  bool monochrome(CTFontRef font) {
+    [[tbc::unsafe("CTFontGetSymbolicTraits reads the caller's live font")]] const auto traits = CTFontGetSymbolicTraits(font);
+    if ((traits & kCTFontTraitColorGlyphs) != 0U) {
+      return false;
+    }
+
+    [[tbc::unsafe("font is the caller's live font, and CTFontCopyAvailableTables follows the Copy rule: tables owns the reference it returns, or null")]] const NativeReference<CFArrayRef> tables{CTFontCopyAvailableTables(font, kCTFontTableOptionNoOptions)};
+    [[tbc::unsafe("CFArrayGetCount reads tables only when it is non-null")]] const CFIndex count = tables ? CFArrayGetCount(tables.get()) : 0;
+
+    for (CFIndex i = 0; i < count; i++) {
+      // The array holds each tag in place of a pointer.
+      [[tbc::unsafe("i is below count, the size of tables, which is non-null whenever count is positive")]] const auto tag = static_cast<CTFontTableTag>(std::bit_cast<std::uintptr_t>(CFArrayGetValueAtIndex(tables.get(), i)));
+      if (tag == kCTFontTableSbix || tag == kCTFontTableCBDT || tag == kCTFontTableCOLR) {
+        return false;
       }
     }
 
-    NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
+    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
 
     return ![postscript isEqualToString:@"LastResort"] && ![postscript hasPrefix:@"."];
   }
@@ -200,7 +214,9 @@ namespace {
     }
 
     struct stat info{};
-    if (stat(std::data(target.match->path), &info) != 0 || !S_ISREG(info.st_mode) || std::cmp_greater(info.st_size, telar_font_max_bytes)) {
+    // fill zeroed the match before it copied a path shorter than the array.
+    [[tbc::unsafe("the match's path ends with a NUL within its array, and stat fills info, a struct stat of this frame")]] const bool described = stat(std::data(target.match->path), &info) == 0;
+    if (!described || !S_ISREG(info.st_mode) || std::cmp_greater(info.st_size, telar_font_max_bytes)) {
       return -1;
     }
 
@@ -209,12 +225,12 @@ namespace {
 
   // The font Core Text's cascade from Menlo picks for the text.
   int acceptCascaded(NSString* text, FallbackTarget target) {
-    const NativeReference<CTFontRef> base{CTFontCreateWithName(CFSTR("Menlo"), lookup_size, nullptr)};
+    [[tbc::unsafe("CFSTR makes a constant CFString of a literal that lives for the program, and CTFontCreateWithName follows the Create rule: base owns the reference it returns, or null")]] const NativeReference<CTFontRef> base{CTFontCreateWithName(CFSTR("Menlo"), lookup_size, nullptr)};
     if (!base) {
       return -1;
     }
 
-    const NativeReference<CTFontRef> direct{CTFontCreateForString(base.get(), (__bridge CFStringRef)text, CFRangeMake(0, static_cast<CFIndex>(text.length)))};
+    [[tbc::unsafe("base is checked non-null, text is a live NSString, toll-free bridged, the range is all of it, and CTFontCreateForString follows the Create rule: direct owns the reference it returns, or null")]] const NativeReference<CTFontRef> direct{CTFontCreateForString(base.get(), (__bridge CFStringRef)text, CFRangeMake(0, static_cast<CFIndex>(text.length)))};
     if (!direct) {
       return -1;
     }
@@ -225,29 +241,30 @@ namespace {
   // The installed fonts whose character set covers the text, the monospaced ones first.
   int acceptCovering(NSString* text, FallbackTarget target) {
     NSCharacterSet* const set = [NSCharacterSet characterSetWithCharactersInString:text];
-    const NativeReference<CTFontDescriptorRef> query {
+    [[tbc::unsafe("the attributes are a live NSDictionary, toll-free bridged, and CTFontDescriptorCreateWithAttributes follows the Create rule: query owns the reference it returns, or null")]] const NativeReference<CTFontDescriptorRef> query {
       CTFontDescriptorCreateWithAttributes((__bridge CFDictionaryRef) @{(__bridge id)kCTFontCharacterSetAttribute : set})
     };
     if (!query) {
       return -1;
     }
 
-    const NativeReference<CFArrayRef> candidates{CTFontDescriptorCreateMatchingFontDescriptors(query.get(), nullptr)};
+    [[tbc::unsafe("query is checked non-null, and CTFontDescriptorCreateMatchingFontDescriptors follows the Create rule: candidates owns the reference it returns, or null")]] const NativeReference<CFArrayRef> candidates{CTFontDescriptorCreateMatchingFontDescriptors(query.get(), nullptr)};
     if (!candidates) {
       return -1;
     }
 
     int status = -1;
-    const CFIndex count = std::min<CFIndex>(CFArrayGetCount(candidates.get()), max_candidates);
+    [[tbc::unsafe("CFArrayGetCount reads candidates, checked non-null")]] const CFIndex count = std::min<CFIndex>(CFArrayGetCount(candidates.get()), max_candidates);
 
     for (int pass = 0; pass < 2 && status != 0; pass++) {
       for (CFIndex i = 0; i < count && status != 0; i++) {
-        const NativeReference<CTFontRef> font{CTFontCreateWithFontDescriptor(static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(candidates.get(), i)), lookup_size, nullptr)};
+        // The array holds CTFontDescriptors, which follow the Get rule: candidates keeps them.
+        [[tbc::unsafe("i is below count, at most the size of candidates, which holds CTFontDescriptors, and CTFontCreateWithFontDescriptor follows the Create rule: font owns the reference it returns, or null")]] const NativeReference<CTFontRef> font{CTFontCreateWithFontDescriptor(static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(candidates.get(), i)), lookup_size, nullptr)};
         if (!font) {
           continue;
         }
 
-        const bool mono = (CTFontGetSymbolicTraits(font.get()) & kCTFontTraitMonoSpace) != 0;
+        [[tbc::unsafe("CTFontGetSymbolicTraits reads font, checked non-null")]] const bool mono = (CTFontGetSymbolicTraits(font.get()) & kCTFontTraitMonoSpace) != 0;
         if (mono == (pass == 0)) {
           status = accept(font.get(), text, target);
         }
@@ -259,7 +276,7 @@ namespace {
 
 }
 
-int telarGuiFindFont(const char* family, const char* style, telar_font_match* match) { // NOLINT(bugprone-easily-swappable-parameters): font.h's C ABI, which the Linux backend implements too.
+int telarGuiFindFont(const char* family, const char* style, telar_font_match* match) noexcept { // NOLINT(bugprone-easily-swappable-parameters): font.h's C ABI, which the Linux backend implements too.
   @autoreleasepool {
     NSString* const requested = [NSString stringWithUTF8String:family];
     NSString* const face = [NSString stringWithUTF8String:style];
@@ -268,7 +285,7 @@ int telarGuiFindFont(const char* family, const char* style, telar_font_match* ma
     }
 
     const FontQuery query{.family = requested, .style = face};
-    const NativeReference<CTFontRef> font{createFont(query)};
+    [[tbc::unsafe("createFont returns a font the caller owns, or null, which font takes")]] const NativeReference<CTFontRef> font{createFont(query)};
     if (!font) {
       return telar_font_family_not_found;
     }
@@ -282,7 +299,7 @@ int telarGuiFindFont(const char* family, const char* style, telar_font_match* ma
   }
 }
 
-int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context) {
+int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context) noexcept {
   @autoreleasepool {
     NSString* const requested = [NSString stringWithUTF8String:text];
     if (requested == nil || requested.length == 0 || requested.length > max_query_units) {
@@ -298,6 +315,6 @@ int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match,
   }
 }
 
-int telarGuiFindFallbackFont(const char* text, telar_font_match* match) {
+int telarGuiFindFallbackFont(const char* text, telar_font_match* match) noexcept {
   return telarGuiFindValidatedFallbackFont(text, match, nullptr, nullptr);
 }

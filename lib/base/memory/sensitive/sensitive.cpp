@@ -5,15 +5,21 @@ import telar.base.memory.allocators;
 
 namespace telar {
 
-  void eraseSensitive(void* storage, std::size_t length) noexcept {
-    if (length == 0) {
+  void eraseSensitive(std::span<std::byte> bytes) noexcept {
+    if (bytes.empty()) {
       return;
     }
 
-    std::fill_n(static_cast<std::byte*>(storage), length, std::byte{0});
+    std::ranges::fill(bytes, std::byte{0});
     // The memory clobber preserves the wipe after the buffer's final use without forcing byte stores.
-    [[tbc::unsafe("the empty asm only takes storage's address and clobbers memory, so the compiler keeps the wipe")]] {
-      asm volatile("" : : "r"(storage) : "memory"); // NOLINT(portability-no-assembler): no standard call keeps a wipe the compiler sees as dead
+    [[tbc::unsafe("the empty asm only takes the bytes' address and clobbers memory, so the compiler keeps the wipe")]] {
+      asm volatile("" : : "r"(bytes.data()) : "memory"); // NOLINT(portability-no-assembler): no standard call keeps a wipe the compiler sees as dead
+    }
+  }
+
+  void eraseSensitive(void* storage, std::size_t length) noexcept {
+    [[tbc::unsafe("this overload's contract: storage points at length writable bytes, a block an allocator hands back or a buffer its caller owns")]] {
+      eraseSensitive(std::span{static_cast<std::byte*>(storage), length});
     }
   }
 

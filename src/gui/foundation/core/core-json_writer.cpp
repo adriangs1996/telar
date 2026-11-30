@@ -82,7 +82,7 @@ namespace telar::gui::inline foundation::inline core {
         throw std::length_error{"WriteFailed"};
       }
 
-      return static_cast<std::size_t>(result.ptr - output.data());
+      return std::string_view{output.data(), result.ptr}.size();
     }
 
   }
@@ -122,7 +122,7 @@ namespace telar::gui::inline foundation::inline core {
       throw std::length_error{"WriteFailed"};
     }
 
-    append({encoded.data(), static_cast<std::size_t>(result.ptr - encoded.data())});
+    append(std::string_view{encoded.data(), result.ptr});
   }
 
 }

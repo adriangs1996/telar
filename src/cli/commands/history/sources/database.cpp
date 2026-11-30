@@ -11,6 +11,14 @@ namespace telar::runtime::cli::history {
 
   namespace {
 
+    // A column read is undefined without a current row or past the row's columns, and
+    // sqlite3_data_count is 0 without a row.
+    bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("statement is a prepared statement its caller holds")]] {
+        return column >= 0 && column < sqlite3_data_count(statement);
+      }
+    }
+
     constexpr std::string_view sqlite_magic{"SQLite format 3\0", 16};
     constexpr std::int64_t nanoseconds_per_millisecond = 1000000;
     constexpr std::int64_t milliseconds_per_second = 1000;
@@ -24,9 +32,11 @@ namespace telar::runtime::cli::history {
     // directory once and points its runs at them; mcfly keeps no duration.
     struct DatabaseQuery {
       std::string_view sql;
-      std::int64_t milliseconds_per_unit;
-      std::int64_t units_per_millisecond;
-      std::int64_t nanoseconds_per_duration_unit;
+      // Unsigned, so a signed division by one cannot overflow; the largest, a second's
+      // nanoseconds, fits 32 bits.
+      std::uint32_t milliseconds_per_unit;
+      std::uint32_t units_per_millisecond;
+      std::uint32_t nanoseconds_per_duration_unit;
     };
 
     DatabaseQuery query(ImportFormat format) {
@@ -56,22 +66,28 @@ namespace telar::runtime::cli::history {
     // function with side effects.
     class ForeignDatabase {
     public:
-      explicit ForeignDatabase(const char* path) {
-        const auto opened = sqlite3_open_v2(path, &database_, combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOFOLLOW, SQLITE_OPEN_NOMUTEX), nullptr);
+      [[tbc::unchecked("path is a NUL-terminated string")]] explicit ForeignDatabase(const char* path) {
+        [[tbc::unsafe("path is NUL-terminated by the precondition, and sqlite3_open_v2 writes the handle to database_")]] const auto opened = sqlite3_open_v2(path, &database_, combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOFOLLOW, SQLITE_OPEN_NOMUTEX), nullptr);
         if (opened != SQLITE_OK) {
           throw std::runtime_error{"HistoryDatabaseUnreadable"};
         }
 
         // A row past this fails the read instead of making SQLite hold it; one past
         // max_command_bytes is skipped as a histfile's is.
-        sqlite3_limit(database_, SQLITE_LIMIT_LENGTH, static_cast<int>(max_row_bytes));
-        if (sqlite3_exec(database_, "PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;", nullptr, nullptr, nullptr) != SQLITE_OK) {
+        [[tbc::unsafe("database_ is the connection opened above, checked SQLITE_OK")]] {
+          sqlite3_limit(database_, SQLITE_LIMIT_LENGTH, static_cast<int>(max_row_bytes));
+        }
+
+        [[tbc::unsafe("database_ is the connection opened above, the SQL a literal C string, with no callback nor error message to write")]] const bool configured = sqlite3_exec(database_, "PRAGMA trusted_schema = OFF; PRAGMA query_only = ON;", nullptr, nullptr, nullptr) == SQLITE_OK;
+        if (!configured) {
           throw std::runtime_error{"HistoryDatabaseUnreadable"};
         }
       }
 
       ~ForeignDatabase() {
-        sqlite3_close(database_);
+        [[tbc::unsafe("database_ is the connection the constructor opened, closed only here")]] {
+          sqlite3_close(database_);
+        }
       }
 
       ForeignDatabase(const ForeignDatabase&) = delete;
@@ -90,13 +106,16 @@ namespace telar::runtime::cli::history {
     class Rows {
     public:
       Rows(const ForeignDatabase& database, std::string_view sql) {
-        if (sqlite3_prepare_v3(database.handle(), sql.data(), static_cast<int>(sql.size()), 0, &statement_, nullptr) != SQLITE_OK) {
+        [[tbc::unsafe("the database's handle is its open connection, sql holds sql.size() bytes, and the statement is written to statement_")]] const bool prepared = sqlite3_prepare_v3(database.handle(), sql.data(), static_cast<int>(sql.size()), 0, &statement_, nullptr) == SQLITE_OK;
+        if (!prepared) {
           throw std::runtime_error{"HistoryDatabaseSchemaUnknown"};
         }
       }
 
       ~Rows() {
-        sqlite3_finalize(statement_);
+        [[tbc::unsafe("statement_ was prepared for this object alone, and is finalized once, here")]] {
+          sqlite3_finalize(statement_);
+        }
       }
 
       Rows(const Rows&) = delete;
@@ -107,7 +126,7 @@ namespace telar::runtime::cli::history {
       // Whether a row is ready; a command past SQLite's length limit fails the step, and the
       // database is then read no further.
       bool next() {
-        const auto result = sqlite3_step(statement_);
+        [[tbc::unsafe("statement_ is the statement this object holds")]] const auto result = sqlite3_step(statement_);
         if (result == SQLITE_ROW) {
           return true;
         }
@@ -120,20 +139,35 @@ namespace telar::runtime::cli::history {
       }
 
       [[nodiscard]] std::int64_t integer(int column) const noexcept {
-        return sqlite3_column_int64(statement_, column);
+        if (!holdsColumn(statement_, column)) {
+          return 0;
+        }
+
+        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
+          return sqlite3_column_int64(statement_, column);
+        }
       }
 
       [[nodiscard]] bool isNull(int column) const noexcept {
-        return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+        if (!holdsColumn(statement_, column)) {
+          return true;
+        }
+
+        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
+          return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+        }
       }
 
       [[nodiscard]] std::string_view text(int column) const noexcept {
-        if (sqlite3_column_type(statement_, column) == SQLITE_NULL) {
+        if (isNull(column)) {
           return {};
         }
 
-        const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(statement_, column)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite's text is unsigned char
-        const auto size = static_cast<std::size_t>(sqlite3_column_bytes(statement_, column));
+        // SQLite's text holds sqlite3_column_bytes's count of bytes, asked after the text as its
+        // documentation orders, until the statement steps or finalizes, which needs this object
+        // mutably; char may alias its unsigned char.
+        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(statement_, column)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite's text is unsigned char
+        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto size = static_cast<std::size_t>(sqlite3_column_bytes(statement_, column));
 
         return bytes == nullptr ? std::string_view{} : std::string_view{bytes, size};
       }
@@ -174,15 +208,18 @@ namespace telar::runtime::cli::history {
   }
 
   bool sqliteFile(const char* path) noexcept {
-    const FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path is NUL-terminated by the precondition, and without O_CREAT open reads no mode")]] const FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     ds::Array<char, sqlite_magic.size()> header{};
 
-    return file && ::pread(file.get(), header.dataMut(), header.size(), 0) == static_cast<ssize_t>(header.size()) && std::string_view{header.data(), header.size()} == sqlite_magic;
+    [[tbc::unsafe("pread writes at most header.size() bytes into header, and runs only on the descriptor checked open")]] const bool read = file && ::pread(file.get(), header.dataMut(), header.size(), 0) == static_cast<ssize_t>(header.size());
+
+    return read && std::string_view{header.data(), header.size()} == sqlite_magic;
   }
 
   void readDatabase(ImportFormat format, const char* path, ImportSink& sink) {
     struct stat inode{};
-    if (::lstat(path, &inode) != 0) {
+    [[tbc::unsafe("path is NUL-terminated by the precondition, and lstat fills inode, a struct stat of this frame")]] const bool described = ::lstat(path, &inode) == 0;
+    if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
@@ -195,12 +232,13 @@ namespace telar::runtime::cli::history {
       throw std::runtime_error{"HistoryDatabaseTooLarge"};
     }
 
-    if (!sqliteFile(path)) {
+    [[tbc::unsafe("readDatabase's precondition: path is NUL-terminated")]] const bool sqlite = sqliteFile(path);
+    if (!sqlite) {
       throw std::runtime_error{"HistoryDatabaseUnreadable"};
     }
 
     const auto selected = query(format);
-    const ForeignDatabase database{path};
+    [[tbc::unsafe("readDatabase's precondition: path is NUL-terminated")]] const ForeignDatabase database{path};
     Rows rows{database, selected.sql};
 
     while (rows.next()) {

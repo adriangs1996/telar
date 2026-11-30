@@ -32,14 +32,17 @@ namespace telar::gui::qt {
     uint8x16_t premultiplied(uint8x16_t pixels) noexcept {
       constexpr ds::Array<std::uint8_t, vector_bytes> alpha_indices{3, 3, 3, 16, 7, 7, 7, 16, 11, 11, 11, 16, 15, 15, 15, 16};
       constexpr int channel_bits = 8;
-      const auto alphas = vorrq_u8(vqtbl1q_u8(pixels, vld1q_u8(alpha_indices.data())), vreinterpretq_u8_u32(vdupq_n_u32(alpha_mask)));
+      [[tbc::unsafe("vld1q_u8 reads 16 bytes at alpha_indices, an array of vector_bytes, 16")]] const auto indices = vld1q_u8(alpha_indices.data());
+      const auto alphas = vorrq_u8(vqtbl1q_u8(pixels, indices), vreinterpretq_u8_u32(vdupq_n_u32(alpha_mask)));
       auto low = vmull_u8(vget_low_u8(pixels), vget_low_u8(alphas));
       auto high = vmull_high_u8(pixels, alphas);
 
-      low = vsraq_n_u16(low, low, channel_bits);
-      high = vsraq_n_u16(high, high, channel_bits);
+      [[tbc::unsafe("the shift intrinsics compute on vector values with a constant shift in their range and touch no memory")]] {
+        low = vsraq_n_u16(low, low, channel_bits);
+        high = vsraq_n_u16(high, high, channel_bits);
 
-      return vcombine_u8(vrshrn_n_u16(low, channel_bits), vrshrn_n_u16(high, channel_bits));
+        return vcombine_u8(vrshrn_n_u16(low, channel_bits), vrshrn_n_u16(high, channel_bits));
+      }
     }
 
     void convertRow(std::span<const std::uint8_t> input, std::span<std::uint8_t> output, int width) noexcept {
@@ -56,7 +59,10 @@ namespace telar::gui::qt {
         auto all = vdupq_n_u8(channel_maximum);
 
         for (std::size_t index = 0; index < vectors.size(); ++index) {
-          vectors.atMut(index) = vld1q_u8(block_input.subspan(index * vector_bytes, vector_bytes).data());
+          [[tbc::unsafe("vld1q_u8 reads 16 bytes at a subspan of vector_bytes, 16, which hardened subspan bounds")]] {
+            vectors.atMut(index) = vld1q_u8(block_input.subspan(index * vector_bytes, vector_bytes).data());
+          }
+
           all = vandq_u8(all, vectors[index]);
         }
 
@@ -67,7 +73,9 @@ namespace telar::gui::qt {
         }
 
         for (std::size_t index = 0; index < vectors.size(); ++index) {
-          vst1q_u8(block_output.subspan(index * vector_bytes, vector_bytes).data(), vectors[index]);
+          [[tbc::unsafe("vst1q_u8 writes 16 bytes at a subspan of vector_bytes, 16, which hardened subspan bounds")]] {
+            vst1q_u8(block_output.subspan(index * vector_bytes, vector_bytes).data(), vectors[index]);
+          }
         }
       }
 
@@ -140,7 +148,7 @@ namespace telar::gui::qt {
         if (workers.maxThreadCount() > 1 && height >= parallel_parts) {
           const auto first = height / parallel_parts;
           const auto second = first + first;
-          auto first_future = QtConcurrent::run(&workers, [&] noexcept {
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto first_future = QtConcurrent::run(&workers, [&] noexcept {
             convert_rows(first, second);
           });
 
@@ -148,7 +156,7 @@ namespace telar::gui::qt {
             first_future.waitForFinished();
           });
 
-          auto second_future = QtConcurrent::run(&workers, [&] noexcept {
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto second_future = QtConcurrent::run(&workers, [&] noexcept {
             convert_rows(second, height);
           });
 
@@ -159,7 +167,7 @@ namespace telar::gui::qt {
           convert_rows(0, first);
         } else {
           const auto middle = height / 2;
-          auto future = QtConcurrent::run(&workers, [&] noexcept {
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto future = QtConcurrent::run(&workers, [&] noexcept {
             convert_rows(middle, height);
           });
 

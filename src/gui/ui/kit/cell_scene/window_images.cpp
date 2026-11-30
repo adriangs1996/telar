@@ -528,7 +528,7 @@ namespace telar::gui::qt {
       visible.atMut(handle - 1) = true;
     });
 
-    return std::ranges::any_of(residency_.rows(), [this, &visible](auto row) {
+    return std::ranges::any_of(residency_.rows(), [this, &visible](std::uint16_t row) {
       const auto* state = residency_.state(Residency::handleOf(row));
 
       return !visible[row] && state != nullptr && state->stage == application::terminal::graphics::ImageTextureStage::ready && state->used_frame + 1 == residency_.frame();

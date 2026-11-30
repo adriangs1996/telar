@@ -928,7 +928,7 @@ namespace telar::runtime {
   }
 
   bool CommandTextWriter::receive(void* context, const Byte* bytes, std::size_t count) noexcept {
-    auto& writer = *static_cast<CommandTextWriter*>(context);
+    [[tbc::unsafe("context is the userdata ghostty() set, this writer, which the formatter calls back only while formatTerminalSelection runs in the writer's scope")]] auto& writer = *static_cast<CommandTextWriter*>(context);
     const auto copied = std::min(count, writer.destination_.size() - writer.length_);
 
     std::copy_n(bytes, copied, writer.destination_.subspan(writer.length_).begin());
@@ -947,8 +947,11 @@ namespace telar::runtime {
       std::uint16_t column = 0;
       std::uint16_t row = 0;
 
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &column));
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row));
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and CURSOR_X and CURSOR_Y each write one uint16_t")]] {
+        checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &column));
+        checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row));
+      }
+
       return {.x = column, .y = row};
     }
 
@@ -958,7 +961,7 @@ namespace telar::runtime {
 
     ds::Option<GhosttyGridRef> snapshot(const SelectionReference& tracked) {
       auto result = ghosttySized<GhosttyGridRef>();
-      const auto status = ghostty_tracked_grid_ref_snapshot(tracked.get(), &result);
+      [[tbc::unsafe("tracked owns a tracked reference or holds null, which libghostty rejects, and the snapshot writes one sized GhosttyGridRef")]] const auto status = ghostty_tracked_grid_ref_snapshot(tracked.get(), &result);
       if (status == GHOSTTY_NO_VALUE) {
         return ds::none;
       }
@@ -970,12 +973,17 @@ namespace telar::runtime {
     GhosttyPointCoordinate coordinates(GhosttyTerminal terminal, const GhosttyGridRef& reference) {
       GhosttyPointCoordinate result{};
 
-      checkGhostty(ghostty_terminal_point_from_grid_ref(terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &result));
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; the node reference names is only compared with the terminal's, never read")]] {
+        checkGhostty(ghostty_terminal_point_from_grid_ref(terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &result));
+      }
+
       return result;
     }
 
     void set(SelectionReference& tracked, GhosttyTerminal terminal, GhosttyPointTag tag, GhosttyPointCoordinate coordinate) { // NOLINT(misc-const-correctness): ghostty writes through the handle, which tbc reads const as forbidding
-      checkGhostty(ghostty_tracked_grid_ref_set(tracked.get(), terminal, point(tag, coordinate)));
+      [[tbc::unsafe("tracked owns a tracked reference or holds null, and terminal is borrowed for the call or null; libghostty rejects either null and a terminal other than the one that created the reference")]] {
+        checkGhostty(ghostty_tracked_grid_ref_set(tracked.get(), terminal, point(tag, coordinate)));
+      }
     }
 
     GhosttyPointCoordinate leftOf(GhosttyPointCoordinate position) noexcept {
@@ -987,18 +995,21 @@ namespace telar::runtime {
       return left.y < right.y || (left.y == right.y && left.x < right.x);
     }
 
-    GhosttyCell cell(GhosttyGridRef reference, std::uint16_t column) {
+    [[tbc::unchecked("reference is a snapshot taken since its terminal's last update, and column is below that terminal's column count")]] GhosttyCell cell(GhosttyGridRef reference, std::uint16_t column) {
       reference.x = column;
       GhosttyCell result = 0;
 
-      checkGhostty(ghostty_grid_ref_cell(&reference, &result));
+      [[tbc::unsafe("given cell's precondition, reference names a live row of its terminal and column a cell of it, which libghostty does not bound; the call writes one GhosttyCell")]] {
+        checkGhostty(ghostty_grid_ref_cell(&reference, &result));
+      }
+
       return result;
     }
 
     // Whether the row's first `columns` cells hold nothing but blanks.
-    bool blank(GhosttyGridRef row, std::uint16_t columns) {
+    [[tbc::unchecked("row is a snapshot taken since its terminal's last update, and columns is at most that terminal's column count")]] bool blank(GhosttyGridRef row, std::uint16_t columns) {
       for (std::uint16_t column = 0; column < columns; ++column) {
-        const auto value = cell(row, column);
+        [[tbc::unsafe("given blank's precondition, row is fresh and column is below columns, at most the terminal's")]] const auto value = cell(row, column);
         if (cellHasText(value) && cell_layout::codepoint(value) != ' ') {
           return false;
         }
@@ -1007,11 +1018,11 @@ namespace telar::runtime {
       return true;
     }
 
-    bool matches(GhosttyGridRef cursor, std::string_view typed) {
+    [[tbc::unchecked("cursor is the reference of its terminal's cursor, taken since the terminal's last update, and typed is at most cursor.x bytes long")]] bool matches(GhosttyGridRef cursor, std::string_view typed) {
       const auto start = cursor.x - typed.size();
 
       for (std::size_t index = 0; index < typed.size(); ++index) {
-        const auto value = cell(cursor, static_cast<std::uint16_t>(start + index));
+        [[tbc::unsafe("given matches' precondition, cursor is fresh and start + index is below cursor.x, which is below the terminal's column count")]] const auto value = cell(cursor, static_cast<std::uint16_t>(start + index));
         const auto codepoint = cellHasText(value) ? cell_layout::codepoint(value) : ' ';
         if (codepoint != static_cast<unsigned char>(typed[index])) {
           return false;
@@ -1021,11 +1032,13 @@ namespace telar::runtime {
       return true;
     }
 
-    std::uint64_t hash(GhosttyGridRef start, std::uint16_t columns) {
+    [[tbc::unchecked("start is a snapshot taken since its terminal's last update, and columns is at most that terminal's column count")]] std::uint64_t hash(GhosttyGridRef start, std::uint16_t columns) {
       auto result = fnv1a64_basis;
 
       for (auto column = start.x; column < columns; ++column) {
-        result = (result ^ cell(start, column)) * fnv1a64_prime;
+        [[tbc::unsafe("given hash's precondition, start is fresh and column is below columns, at most the terminal's")]] {
+          result = (result ^ cell(start, column)) * fnv1a64_prime;
+        }
       }
 
       return result;
@@ -1036,21 +1049,28 @@ namespace telar::runtime {
   CommandSelection::CommandSelection(GhosttyTerminal terminal) {
     const auto position = point(GHOSTTY_POINT_TAG_ACTIVE, cursor(terminal));
 
-    checkGhostty(ghostty_terminal_grid_ref_track(terminal, position, anchor_.output()));
-    checkGhostty(ghostty_terminal_grid_ref_track(terminal, position, right_prompt_.output()));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and each call writes one tracked reference to a handle that is still empty and owns it from then on")]] {
+      checkGhostty(ghostty_terminal_grid_ref_track(terminal, position, anchor_.output()));
+      checkGhostty(ghostty_terminal_grid_ref_track(terminal, position, right_prompt_.output()));
+    }
   }
 
   bool CommandSelection::primary(CommandScreen screen) {
     GhosttyTerminalScreen active{};
 
-    checkGhostty(ghostty_terminal_get(screen.terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active));
+    [[tbc::unsafe("screen.terminal is borrowed for the call or null, which libghostty rejects, and ACTIVE_SCREEN writes one GhosttyTerminalScreen")]] {
+      checkGhostty(ghostty_terminal_get(screen.terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active));
+    }
+
     return active == GHOSTTY_TERMINAL_SCREEN_PRIMARY;
   }
 
   void CommandSelection::begin(CommandScreen screen) {
     set(anchor_, screen.terminal, GHOSTTY_POINT_TAG_ACTIVE, cursor(screen.terminal));
     erased_ = false;
-    findRightPrompt(screen);
+    [[tbc::unsafe("begin's precondition is findRightPrompt's")]] {
+      findRightPrompt(screen);
+    }
   }
 
   void CommandSelection::rebase(CommandScreen screen, ds::Option<std::string_view> typed) {
@@ -1059,17 +1079,22 @@ namespace telar::runtime {
       return;
     }
 
-    erased_ |= blank(*anchor, screen.columns);
+    [[tbc::unsafe("anchor was just snapshot from this selection's terminal, whose column count screen.columns is by rebase's precondition")]] {
+      erased_ |= blank(*anchor, screen.columns);
+    }
+
     const auto position = cursor(screen.terminal);
     const auto current = gridReference(screen.terminal, GHOSTTY_POINT_TAG_ACTIVE, position);
     auto start = position.x;
 
-    if (typed && !typed->empty() && typed->size() <= position.x && matches(current, *typed)) {
-      start -= typed->size();
-    }
+    [[tbc::unsafe("current is the cursor's fresh reference: typed is checked to be at most position.x long, and start is at most position.x, below the column count")]] {
+      if (typed && !typed->empty() && typed->size() <= position.x && matches(current, *typed)) {
+        start -= typed->size();
+      }
 
-    if (start == 0 || blank(current, start)) {
-      return;
+      if (start == 0 || blank(current, start)) {
+        return;
+      }
     }
 
     const bool same_row = current.node == anchor->node && current.y == anchor->y;
@@ -1079,13 +1104,18 @@ namespace telar::runtime {
 
     set(anchor_, screen.terminal, GHOSTTY_POINT_TAG_ACTIVE, {.x = start, .y = position.y});
     erased_ = false;
-    findRightPrompt(screen);
+    [[tbc::unsafe("rebase's precondition is findRightPrompt's")]] {
+      findRightPrompt(screen);
+    }
   }
 
   tbc::val_a<ds::Option<GhosttySelection>> CommandSelection::select(tbc::val_a<CommandScreen> screen) const {
     const auto anchor = snapshot(anchor_);
-    if (!primary(screen) || !anchor || erased_ || blank(*anchor, screen.columns)) {
-      return ds::none;
+
+    [[tbc::unsafe("anchor was just snapshot from this selection's terminal, whose column count screen.columns is by select's precondition")]] {
+      if (!primary(screen) || !anchor || erased_ || blank(*anchor, screen.columns)) {
+        return ds::none;
+      }
     }
 
     const auto start = coordinates(screen.terminal, *anchor);
@@ -1099,7 +1129,10 @@ namespace telar::runtime {
       finish = {.x = static_cast<std::uint16_t>(screen.columns - 1), .y = start.y + static_cast<std::uint32_t>(maximum_rows)};
     }
 
-    finish = selectionFinish(screen, start, finish);
+    [[tbc::unsafe("select's precondition is selectionFinish's")]] {
+      finish = selectionFinish(screen, start, finish);
+    }
+
     auto selection = ghosttySized<GhosttySelection>();
 
     selection.start = *anchor;
@@ -1113,7 +1146,8 @@ namespace telar::runtime {
     unsigned blank_columns = 0;
 
     for (auto column = anchor.x; column < screen.columns; ++column) {
-      if (!cellHasText(cell(anchor, column))) {
+      [[tbc::unsafe("anchor was just snapshot from this selection's terminal, and column is below screen.columns, its column count by findRightPrompt's precondition")]] const auto value = cell(anchor, column);
+      if (!cellHasText(value)) {
         ++blank_columns;
         continue;
       }
@@ -1125,7 +1159,10 @@ namespace telar::runtime {
 
       anchor.x = column;
       set(right_prompt_, screen.terminal, GHOSTTY_POINT_TAG_SCREEN, coordinates(screen.terminal, anchor));
-      right_prompt_hash_ = hash(anchor, screen.columns);
+      [[tbc::unsafe("set does not update the terminal, so anchor is still fresh, and screen.columns is its column count by findRightPrompt's precondition")]] {
+        right_prompt_hash_ = hash(anchor, screen.columns);
+      }
+
       right_prompt_active_ = true;
       return;
     }
@@ -1138,8 +1175,11 @@ namespace telar::runtime {
     }
 
     const auto position = coordinates(screen.terminal, *right_prompt);
-    if (before(start, position) && before(position, fallback) && hash(*right_prompt, screen.columns) == right_prompt_hash_) {
-      return leftOf(position);
+
+    [[tbc::unsafe("right_prompt was just snapshot from this selection's terminal, whose column count screen.columns is by selectionFinish's precondition")]] {
+      if (before(start, position) && before(position, fallback) && hash(*right_prompt, screen.columns) == right_prompt_hash_) {
+        return leftOf(position);
+      }
     }
 
     return fallback;
@@ -1173,7 +1213,10 @@ namespace telar::runtime {
 
   void CommandBlockRing::TrackedReference::release() noexcept {
     if (handle_ != nullptr) {
-      ghostty_tracked_grid_ref_free(handle_);
+      [[tbc::unsafe("handle_ is the tracked reference this owner holds and has not freed; libghostty frees one after its terminal too")]] {
+        ghostty_tracked_grid_ref_free(handle_);
+      }
+
       handle_ = nullptr;
     }
   }
@@ -1223,7 +1266,10 @@ namespace telar::runtime {
       }
 
       redrawn(now, !taken);
-      selection_.begin(screen());
+      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+        selection_.begin(screen());
+      }
+
       break;
     }
     case 'C':
@@ -1483,11 +1529,17 @@ namespace telar::runtime {
     auto* const terminal = screen().terminal;
     std::uint16_t row = 0;
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and CURSOR_Y writes one uint16_t")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row));
+    }
+
     TrackedReference tracked;
     const GhosttyPoint point{.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = 0, .y = row}}};
-    if (ghostty_terminal_grid_ref_track(terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and the call writes one tracked reference to the empty handle tracked, which owns it from then on")]] {
+      if (ghostty_terminal_grid_ref_track(terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return tracked;
@@ -1496,8 +1548,11 @@ namespace telar::runtime {
   ds::Option<CommandBlockRing::TrackedReference> CommandBlockRing::track(std::uint16_t row) {
     TrackedReference tracked;
     const GhosttyPoint point{.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = 0, .y = row}}};
-    if (ghostty_terminal_grid_ref_track(screen().terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("screen().terminal is borrowed for the call or null, which libghostty rejects, and the call writes one tracked reference to the empty handle tracked, which owns it from then on")]] {
+      if (ghostty_terminal_grid_ref_track(screen().terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return tracked;
@@ -1511,7 +1566,10 @@ namespace telar::runtime {
 
     std::uint16_t cursor_row = 0;
 
-    checkGhostty(ghostty_terminal_get(view.terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_row));
+    [[tbc::unsafe("view.terminal is borrowed for the call or null, which libghostty rejects, and CURSOR_Y writes one uint16_t")]] {
+      checkGhostty(ghostty_terminal_get(view.terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_row));
+    }
+
     const auto bottom = coordinates(view.terminal, gridReference(view.terminal, GHOSTTY_POINT_TAG_ACTIVE, {.x = 0, .y = cursor_row})).y;
 
     // The first B after the A: how tall the shell's prompt is.
@@ -1614,39 +1672,43 @@ namespace telar::runtime {
       GhosttyRow found = 0;
       bool wraps = false;
 
-      return ghostty_grid_ref_row(&reference, &found) == GHOSTTY_SUCCESS && ghostty_row_get(found, GHOSTTY_ROW_DATA_WRAP, &wraps) == GHOSTTY_SUCCESS && wraps;
+      [[tbc::unsafe("reference names a row gridReference found just above, with no update since; the row call writes one GhosttyRow, and WRAP one bool")]] {
+        return ghostty_grid_ref_row(&reference, &found) == GHOSTTY_SUCCESS && ghostty_row_get(found, GHOSTTY_ROW_DATA_WRAP, &wraps) == GHOSTTY_SUCCESS && wraps;
+      }
     }
 
-    char32_t codepointAt(GhosttyGridRef row, std::uint16_t column) {
-      const auto value = cell(row, column);
+    [[tbc::unchecked("row is a snapshot taken since its terminal's last update, and column is below that terminal's column count")]] char32_t codepointAt(GhosttyGridRef row, std::uint16_t column) {
+      [[tbc::unsafe("codepointAt's precondition is cell's")]] const auto value = cell(row, column);
 
       return cellHasText(value) ? static_cast<char32_t>(cell_layout::codepoint(value)) : U' ';
     }
 
     // Whether the row starts as bash reports a job: [<number>], the mark of the current or the
     // previous job or a blank, then two blanks.
-    bool jobReportLine(CommandScreen view, std::uint32_t row) {
+    [[tbc::unchecked("view.columns is the column count of view.terminal")]] bool jobReportLine(CommandScreen view, std::uint32_t row) {
       // [1]+ and the two blanks.
       constexpr std::uint16_t shortest = 6;
       const auto columns = view.columns;
       const auto reference = gridReference(view.terminal, GHOSTTY_POINT_TAG_SCREEN, {.x = 0, .y = row});
       std::uint16_t column = 1;
 
-      if (columns < shortest || codepointAt(reference, 0) != U'[') {
-        return false;
+      [[tbc::unsafe("reference was found just above, with no update since, and each column read is below columns, the terminal's count by the precondition: 0 as columns >= shortest, column by the loop's check, and column to column + 3 as column + 4 <= columns")]] {
+        if (columns < shortest || codepointAt(reference, 0) != U'[') {
+          return false;
+        }
+
+        while (column < columns && codepointAt(reference, column) >= U'0' && codepointAt(reference, column) <= U'9') {
+          ++column;
+        }
+
+        if (column == 1 || column + 4 > columns || codepointAt(reference, column) != U']') {
+          return false;
+        }
+
+        const auto mark = codepointAt(reference, column + 1);
+
+        return (mark == U'+' || mark == U'-' || mark == U' ') && codepointAt(reference, column + 2) == U' ' && codepointAt(reference, column + 3) == U' ';
       }
-
-      while (column < columns && codepointAt(reference, column) >= U'0' && codepointAt(reference, column) <= U'9') {
-        ++column;
-      }
-
-      if (column == 1 || column + 4 > columns || codepointAt(reference, column) != U']') {
-        return false;
-      }
-
-      const auto mark = codepointAt(reference, column + 1);
-
-      return (mark == U'+' || mark == U'-' || mark == U' ') && codepointAt(reference, column + 2) == U' ' && codepointAt(reference, column + 3) == U' ';
     }
 
   }
@@ -1662,8 +1724,10 @@ namespace telar::runtime {
         --first;
       }
 
-      if (!jobReportLine(view, first)) {
-        break;
+      [[tbc::unsafe("view is screen(), built from the terminal at this call: columns is its column count")]] {
+        if (!jobReportLine(view, first)) {
+          break;
+        }
       }
 
       row = first;
@@ -1675,8 +1739,11 @@ namespace telar::runtime {
   ds::Option<CommandBlockRing::TrackedReference> CommandBlockRing::trackScreen(std::uint32_t row) {
     TrackedReference tracked;
     const GhosttyPoint point{.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = 0, .y = row}}};
-    if (ghostty_terminal_grid_ref_track(screen().terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("screen().terminal is borrowed for the call or null, which libghostty rejects, and the call writes one tracked reference to the empty handle tracked, which owns it from then on")]] {
+      if (ghostty_terminal_grid_ref_track(screen().terminal, point, tracked.output()) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return tracked;
@@ -1743,13 +1810,19 @@ namespace telar::runtime {
     }
 
     auto reference = ghosttySized<GhosttyGridRef>();
-    if (ghostty_tracked_grid_ref_snapshot(tracked.get(), &reference) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("tracked owns the non-null tracked reference checked above, which libghostty keeps valid after its terminal is freed, and the snapshot writes one sized GhosttyGridRef")]] {
+      if (ghostty_tracked_grid_ref_snapshot(tracked.get(), &reference) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     GhosttyPointCoordinate coordinate{};
-    if (ghostty_terminal_point_from_grid_ref(screen().terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("screen().terminal is borrowed for the call or null, which libghostty rejects; the node the snapshot names is only compared with the terminal's, never read")]] {
+      if (ghostty_terminal_point_from_grid_ref(screen().terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return coordinate.y;
@@ -1772,9 +1845,12 @@ namespace telar::runtime {
     cover(*first);
 
     TELAR_TRACE("history.captureSelection");
-    const auto selection = selection_.select(screen());
-    if (!selection || !capture(*selection)) {
-      return;
+    [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] const auto selection = selection_.select(screen());
+
+    [[tbc::unsafe("selection was just read by select(screen()), with no update of the terminal since")]] {
+      if (!selection || !capture(*selection)) {
+        return;
+      }
     }
 
     const auto bytes = captured();
@@ -2000,7 +2076,10 @@ namespace telar::runtime {
     }
 
     if (phase_ == Phase::idle) {
-      selection_.begin(screen());
+      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+        selection_.begin(screen());
+      }
+
       input_.reset();
       phase_ = Phase::editing;
     }
@@ -2047,9 +2126,11 @@ namespace telar::runtime {
 
     if (!adoptSubmitted()) {
       TELAR_TRACE("history.captureSelection");
-      const auto selection = selection_.select(screen());
+      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] const auto selection = selection_.select(screen());
 
-      taken = selection ? capture(*selection) : ds::none;
+      [[tbc::unsafe("selection was just read by select(screen()), with no update of the terminal since")]] {
+        taken = selection ? capture(*selection) : ds::none;
+      }
     }
 
     if (!taken) {
@@ -2158,7 +2239,9 @@ namespace telar::runtime {
     }
 
     if (phase_ == Phase::editing) {
-      selection_.rebase(screen(), input_.typedText());
+      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+        selection_.rebase(screen(), input_.typedText());
+      }
     }
 
     CompletionRelay relay{*this, emitter, observation.bytes, committed};
@@ -2223,7 +2306,10 @@ namespace telar::runtime {
     destination.resize(CommandSelection::buffer_bytes);
     CommandTextWriter writer{destination.viewMut()};
 
-    formatTerminalSelection(terminal, selection, true, TrailingSpaces::trimmed, writer.ghostty());
+    [[tbc::unsafe("by the precondition, selection was read from terminal with no change since, and writer.ghostty() gives the formatter writer as its userdata, a local that outlives the call")]] {
+      formatTerminalSelection(terminal, selection, true, TrailingSpaces::trimmed, writer.ghostty());
+    }
+
     const auto captured = writer.finish();
 
     destination.resize(writer.length());
@@ -2240,7 +2326,9 @@ namespace telar::runtime {
   }
 
   ds::Option<bool> CommandBlocks::capture(const GhosttySelection& selection) {
-    return captureCommandText(terminal_, selection, text_);
+    [[tbc::unsafe("capture's precondition is captureCommandText's: screen() views terminal_")]] {
+      return captureCommandText(terminal_, selection, text_);
+    }
   }
 
   std::span<const Byte> CommandBlocks::captured() const noexcept {
@@ -2277,7 +2365,9 @@ namespace telar::runtime {
   }
 
   ds::Option<bool> CommandTracker::capture(const GhosttySelection& selection) {
-    return captureCommandText(terminal_, selection, command_);
+    [[tbc::unsafe("capture's precondition is captureCommandText's: screen() views terminal_")]] {
+      return captureCommandText(terminal_, selection, command_);
+    }
   }
 
   std::span<const Byte> CommandTracker::command() const noexcept {

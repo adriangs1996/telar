@@ -26,6 +26,7 @@ export {
   using ::sqlite3_config;
   using ::sqlite3_context;
   using ::sqlite3_create_function_v2;
+  using ::sqlite3_data_count;
   using ::sqlite3_db_handle;
   using ::sqlite3_errcode;
   using ::sqlite3_errstr;

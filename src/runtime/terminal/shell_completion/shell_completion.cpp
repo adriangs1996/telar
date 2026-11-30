@@ -223,7 +223,7 @@ namespace telar::runtime {
         answers_(memory) {
     for (const auto* name : {"LANG", "LC_ALL", "LC_CTYPE"}) {
       // The runtime does not change its environment once it started.
-      const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
+      [[tbc::unsafe("name is a string literal, and getenv returns null or a NUL-terminated value of the environment, which the runtime does not change once it started")]] const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
       if (value != nullptr) {
         locale_.push({.name = name, .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
       }
@@ -515,11 +515,13 @@ namespace telar::runtime {
     }
 
     std::ranges::copy(folder, std::ranges::copy(base, directory.viewMut().begin()).out);
-    static_cast<void>(::mkdir(directory.data(), S_IRWXU));
     struct stat status{};
 
-    if (::lstat(directory.data(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != ::geteuid() || (status.st_mode & group_or_others_write) != 0) {
-      return {};
+    [[tbc::unsafe("directory is zeroed and its text is checked to leave a byte, so it is a C string, and lstat fills the struct stat it is given")]] {
+      static_cast<void>(::mkdir(directory.data(), S_IRWXU));
+      if (::lstat(directory.data(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != ::geteuid() || (status.st_mode & group_or_others_write) != 0) {
+        return {};
+      }
     }
 
     dump_.assign(std::string_view{directory.data()});

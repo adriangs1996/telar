@@ -35,12 +35,12 @@ namespace telar::gui::platform {
     constexpr CGFloat controls_leading = 16;
     constexpr CGFloat controls_trailing = 16;
 
-    NSWindow* nativeWindow(const QWindow& window) {
+    [[tbc::unchecked("Qt's platform is cocoa")]] NSWindow* nativeWindow(const QWindow& window) {
       if (window.handle() == nullptr) {
         return nil;
       }
 
-      const auto* const handle = std::bit_cast<const void*>(window.winId());
+      [[tbc::unsafe("given the precondition, a window with a handle, checked above, has the address of its NSView as winId")]] const auto* const handle = std::bit_cast<const void*>(window.winId());
       auto* const view = (__bridge NSView*)handle;
 
       return view.window;
@@ -52,14 +52,18 @@ namespace telar::gui::platform {
     // Opt in individual windows without changing their class: Qt/AppKit can already
     // be observing them through KVO. Other Qt windows retain their original layout.
     void configureContentLayout(NSWindow* window) {
-      objc_setAssociatedObject(window, &content_layout_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      [[tbc::unsafe("window is configureWindow's live NSWindow, checked non-nil, the key is the address of a static, and the runtime retains the value")]] {
+        objc_setAssociatedObject(window, &content_layout_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      }
+
       const Class base = window.class;
-      if (objc_getAssociatedObject(base, &content_layout_key) != nil) {
+      [[tbc::unsafe("base is the window's class, which lives for the program, and the key is the address of a static")]] const bool configured = objc_getAssociatedObject(base, &content_layout_key) != nil;
+      if (configured) {
         return;
       }
 
       const SEL selector = @selector(contentLayoutRect);
-      auto* const method = class_getInstanceMethod(base, selector);
+      [[tbc::unsafe("class_getInstanceMethod reads the methods of base, a class that lives for the program, and yields null when it has none of selector")]] auto* const method = class_getInstanceMethod(base, selector);
       if (method == nullptr) {
         return;
       }
@@ -67,12 +71,14 @@ namespace telar::gui::platform {
       // The runtime types every IMP as void(*)(); only the method's own signature can call it.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wcast-function-type-strict"
-      const auto original = reinterpret_cast<NSRect (*)(NSWindow*, SEL)>(method_getImplementation(method)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an IMP must be cast to the method's signature to be called
+      [[tbc::unsafe("method is non-null, and NSWindow declares contentLayoutRect as - (NSRect)contentLayoutRect, so its IMP takes the receiver and the selector and returns an NSRect")]] const auto original = reinterpret_cast<NSRect (*)(NSWindow*, SEL)>(method_getImplementation(method)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): an IMP must be cast to the method's signature to be called
 #pragma clang diagnostic pop
-      const IMP replacement = imp_implementationWithBlock(^NSRect(NSWindow* native) {
+      // objc/runtime.h: the block takes the receiver, then the method's arguments, here none.
+      [[tbc::unsafe("the block has the signature NSRect (NSWindow*) an IMP of - (NSRect)contentLayoutRect needs, and the runtime copies it")]] const IMP replacement = imp_implementationWithBlock(^NSRect(NSWindow* native) {
         auto rect = original(native, selector);
         const auto style = native.styleMask;
-        if (objc_getAssociatedObject(native, &content_layout_key) != nil && (style & NSWindowStyleMaskFullSizeContentView) != 0 && (style & NSWindowStyleMaskFullScreen) == 0) {
+        [[tbc::unsafe("native is the live window AppKit sends the message to, and the key is the address of a static")]] const bool marked = objc_getAssociatedObject(native, &content_layout_key) != nil;
+        if (marked && (style & NSWindowStyleMaskFullSizeContentView) != 0 && (style & NSWindowStyleMaskFullScreen) == 0) {
           rect.origin.y = 0;
           rect.size.height = native.frame.size.height;
         }
@@ -80,12 +86,14 @@ namespace telar::gui::platform {
         return rect;
       });
 
-      class_replaceMethod(base, selector, replacement, method_getTypeEncoding(method));
-      objc_setAssociatedObject(base, &content_layout_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      [[tbc::unsafe("replacement has the signature of method, whose type encoding it is given; base is a class that lives for the program, the key the address of a static, and the runtime retains the value")]] {
+        class_replaceMethod(base, selector, replacement, method_getTypeEncoding(method));
+        objc_setAssociatedObject(base, &content_layout_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+      }
     }
 
     NativeBlurFunctions blurFunctions() noexcept {
-      const auto symbols = telarGuiBlurSymbols();
+      [[tbc::unsafe("telarGuiBlurSymbols looks two symbols up by literal name with dlsym, null when one is missing, and BlurRadius calls them only when both were found")]] const auto symbols = telarGuiBlurSymbols();
 
       return {.connection = symbols.connection, .set_radius = symbols.set_radius};
     }
@@ -122,7 +130,7 @@ namespace telar::gui::platform {
 
     private:
       void apply() {
-        NSWindow* const window = nativeWindow(window_);
+        [[tbc::unsafe("a WindowBlur is made only by configureWindow, which returns first under any platform but cocoa")]] NSWindow* const window = nativeWindow(window_);
         if (window == nil) {
           return;
         }
@@ -186,7 +194,7 @@ namespace telar::gui::platform {
 
       void set(WindowAppearance appearance) {
         height_ = static_cast<CGFloat>(appearance.navigation_height);
-        NSWindow* const window = nativeWindow(window_);
+        [[tbc::unsafe("WindowControls are made and set only by configureWindow, which returns first under any platform but cocoa")]] NSWindow* const window = nativeWindow(window_);
 
         observe(appearance.titlebar ? nil : window);
         apply();
@@ -280,7 +288,8 @@ namespace telar::gui::platform {
 
         bar.size.height = height_;
         bar.origin.y = window.frame.size.height - height_;
-        if (!NSEqualRects(bar, container.frame)) {
+        [[tbc::unsafe("NSEqualRects compares two rectangles passed by value and reads no memory")]] const bool placed = NSEqualRects(bar, container.frame);
+        if (!placed) {
           container.frame = bar;
         }
 
@@ -290,7 +299,8 @@ namespace telar::gui::platform {
         for (const NSWindowButton kind : {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton}) {
           NSButton* const control = [window standardWindowButton:kind];
           const NSPoint origin{.x = horizontal, .y = std::round((height_ - control.frame.size.height) / 2)};
-          if (!NSEqualPoints(origin, control.frame.origin)) {
+          [[tbc::unsafe("NSEqualPoints compares two points passed by value and reads no memory")]] const bool aligned = NSEqualPoints(origin, control.frame.origin);
+          if (!aligned) {
             [control setFrameOrigin:origin];
           }
 
@@ -380,7 +390,7 @@ namespace telar::gui::platform {
       return 0;
     }
 
-    NSWindow* const native_window = nativeWindow(window);
+    [[tbc::unsafe("the platform is cocoa, checked above")]] NSWindow* const native_window = nativeWindow(window);
     if (native_window == nil || (native_window.styleMask & NSWindowStyleMaskFullSizeContentView) == 0 || (native_window.styleMask & NSWindowStyleMaskFullScreen) != 0) {
       return 0;
     }
@@ -396,7 +406,7 @@ namespace telar::gui::platform {
     }
 
     window.create();
-    NSWindow* const native_window = nativeWindow(window);
+    [[tbc::unsafe("the platform is cocoa, checked above")]] NSWindow* const native_window = nativeWindow(window);
     if (native_window == nil) {
       return;
     }

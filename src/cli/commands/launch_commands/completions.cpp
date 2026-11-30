@@ -61,9 +61,10 @@ namespace telar::runtime::cli {
       return fail(path, "name the file after its command, as nmap.ebnf");
     }
 
-    const FileDescriptor file{::open(words[1], combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("words[1] is a word of the command line, a C string, and without O_CREAT open reads no mode")]] const FileDescriptor file{::open(words[1], combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat state{};
-    if (!file || ::fstat(file.get(), &state) != 0) {
+    [[tbc::unsafe("fstat runs only on the descriptor checked open, and fills state, a struct stat of this frame")]] const bool described = file && ::fstat(file.get(), &state) == 0;
+    if (!described) {
       return failWithError(path, sys::lastError());
     }
 
@@ -78,7 +79,7 @@ namespace telar::runtime::cli {
 
     while (done < source.size()) {
       const auto rest = source.viewMut().subspan(done);
-      const auto count = ::read(file.get(), rest.data(), rest.size());
+      [[tbc::unsafe("read writes at most rest.size() bytes into rest, a subspan of source")]] const auto count = ::read(file.get(), rest.data(), rest.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -101,7 +102,10 @@ namespace telar::runtime::cli {
       return fail(path, exception.what());
     }
 
-    std::puts("telar completions: OK");
+    [[tbc::unsafe("puts reads the literal, a C string")]] {
+      std::puts("telar completions: OK");
+    }
+
     return 0;
   }
 

@@ -1055,7 +1055,7 @@ namespace telar::gui::qt {
       template <typename Node, typename Create>
       Node& take(Create&& create) {
         if (next_ != nullptr) {
-          auto* child = static_cast<Node*>(next_);
+          [[tbc::unsafe("updatePaintNode gives each group children of one type, those this take creates, so the child is a Node")]] auto* child = static_cast<Node*>(next_);
 
           next_ = next_->nextSibling();
           return *child;
@@ -1103,7 +1103,7 @@ namespace telar::gui::qt {
   // The root holds two groups, the selection's rectangles and the underlines' lines, so each
   // group's nodes are of one type and are reused in place.
   QSGNode* PromptEditorItem::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    auto* root = previous != nullptr ? previous : new QSGNode;
+    [[tbc::unsafe("the scene graph owns the root updatePaintNode returns and deletes it with the item's node")]] auto* root = previous != nullptr ? previous : new QSGNode;
     if (root->childCount() != 2) {
       clearSceneChildren(*root);
       appendSceneNode<QSGNode>(*root);

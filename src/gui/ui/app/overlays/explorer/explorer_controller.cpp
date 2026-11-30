@@ -1377,7 +1377,7 @@ namespace telar::gui::qt {
 
     // Qt owns the drag from here and deletes it when it ends. It starts once the handler that
     // asked for it returned, since it runs its own loop until the rows are let go.
-    auto* drag = new QDrag{this}; // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it until Qt deletes it when the drag ends.
+    [[tbc::unsafe("the drag's parent, this controller, owns it until Qt deletes it as the drag ends")]] auto* drag = new QDrag{this}; // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it until Qt deletes it when the drag ends.
 
     drag->setMimeData(data.release());
     QTimer::singleShot(0, drag, [drag] {

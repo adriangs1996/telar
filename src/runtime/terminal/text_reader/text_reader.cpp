@@ -32,7 +32,9 @@ namespace telar::runtime {
     // Ghostty takes each callback as a const void*.
     template <typename Function>
     const void* callbackAddress(Function* function) noexcept {
-      return reinterpret_cast<const void*>(function); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty_terminal_set takes a callback as a const void*
+      [[tbc::unsafe("the platforms telar builds for convert a function pointer to void* and back, as POSIX requires, and ghostty casts the value back to the callback type its option names")]] {
+        return reinterpret_cast<const void*>(function); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty_terminal_set takes a callback as a const void*
+      }
     }
 
     // The length of the UTF-8 sequence `first` leads, from its lead byte alone.
@@ -50,6 +52,20 @@ namespace telar::runtime {
       }
 
       return first < four_byte_lead ? 3 : 4;
+    }
+
+    // Moves iterator to its next row; false past the last one, or for a null iterator.
+    bool nextRow(GhosttyRenderStateRowIterator iterator) noexcept {
+      [[tbc::unsafe("iterator is borrowed for the call, or null, which row_iterator_next answers with false")]] {
+        return ghostty_render_state_row_iterator_next(iterator);
+      }
+    }
+
+    // Moves iterator to its next dirty row, whose number it writes to row.
+    bool nextDirtyRow(GhosttyRenderStateRowIterator iterator, std::uint16_t& row) noexcept {
+      [[tbc::unsafe("iterator is borrowed for the call, or null, which row_iterator_next_dirty answers with false, and it writes one uint16_t to row")]] {
+        return ghostty_render_state_row_iterator_next_dirty(iterator, &row);
+      }
     }
 
   }
@@ -74,10 +90,13 @@ namespace telar::runtime {
     status_ = MetadataStatus::complete;
     LinkTable table;
 
-    checkGhostty(ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, static_cast<void*>(&iterator)));
+    [[tbc::unsafe("state and iterator are borrowed for the call, or null, which libghostty rejects; ROW_ITERATOR reads the handle &iterator points to and fills that iterator with the state's rows")]] {
+      checkGhostty(ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, static_cast<void*>(&iterator)));
+    }
+
     std::uint32_t row = 0;
 
-    while (ghostty_render_state_row_iterator_next(iterator)) {
+    while (nextRow(iterator)) {
       if ((row_flags[row] & static_cast<Byte>(RowFlag::hyperlinks)) != 0) {
         captureRow(table, iterator, row * columns);
       }
@@ -134,8 +153,11 @@ namespace telar::runtime {
     auto reference = ghosttySized<GhosttyGridRef>();
     GhosttyCellsView cells{};
 
-    checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_GRID_REF, &reference));
-    checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cells));
+    [[tbc::unsafe("iterator is borrowed for the call, or null, which libghostty rejects; GRID_REF writes one GhosttyGridRef to reference, and CELLS_RAW one GhosttyCellsView to cells")]] {
+      checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_GRID_REF, &reference));
+      checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cells));
+    }
+
     bool continuing = false;
     const auto row_cells = ghosttyCells(cells);
 
@@ -150,7 +172,9 @@ namespace telar::runtime {
       GhosttyString uri{};
       GhosttyString explicit_id{};
       std::uint64_t implicit_id = 0;
-      const auto result = ghostty_grid_ref_hyperlink(&reference, &uri, &explicit_id, &implicit_id);
+      // The strings view the terminal's page, which nothing changes before the capture ends: intern
+      // copies the uri, and the table that keeps the identities is the capture's own.
+      [[tbc::unsafe("reference is the row's grid reference from the render state, and the terminal has not changed since its update; x is a column of the row's cells, and the call writes one string to uri, one to explicit_id and the id to implicit_id")]] const auto result = ghostty_grid_ref_hyperlink(&reference, &uri, &explicit_id, &implicit_id);
       if (result == GHOSTTY_NO_VALUE || uri.len == 0) {
         continuing = false;
         continue;
@@ -271,7 +295,10 @@ namespace telar::runtime {
     if (title_pending) {
       GhosttyString value{};
 
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &value));
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and TITLE writes one GhosttyString, viewing the title, which updateTitle copies before the terminal changes")]] {
+        checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &value));
+      }
+
       updateTitle(textView(ghosttyBytes(value)));
       title_pending = false;
     }
@@ -279,7 +306,10 @@ namespace telar::runtime {
     if (cwd_pending) {
       GhosttyString value{};
 
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_PWD, &value));
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and PWD writes one GhosttyString, viewing the directory, which updateCwd copies before the terminal changes")]] {
+        checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_PWD, &value));
+      }
+
       updateCwd(textView(ghosttyBytes(value)));
       cwd_pending = false;
     }
@@ -616,15 +646,16 @@ namespace telar::runtime {
 
   void FrameSync::appendSpan(std::span<const ScreenCell> cells, std::size_t start, std::size_t& written) {
     auto output = std::span<Byte>{cell_bytes_.viewMut()}.subspan(written);
-    const Byte* begin = output.data();
+    const auto room = output;
 
     encodeScreenCells(cells, output);
     written = cell_bytes_.size() - output.size();
 
+    // The encoder consumed the front of the room.
     spans_.push(FrameSpan{
         .start = static_cast<std::uint32_t>(start),
         .count = static_cast<std::uint32_t>(cells.size()),
-        .cells = {begin, static_cast<std::size_t>(output.data() - begin)},
+        .cells = room.first(room.size() - output.size()),
     });
   }
 
@@ -653,63 +684,87 @@ namespace telar::runtime {
         pending_control_input_(memory, control_input_limit),
         purpose_(purpose) {
     screen_.resize(size.cols, size.rows);
-    checkGhostty(ghostty_terminal_new(allocator_.get(), terminal_.output(), size.cols, size.rows));
-    checkGhostty(ghostty_render_state_new(allocator_.get(), render_state_.output()));
-    checkGhostty(ghostty_render_state_row_iterator_new(allocator_.get(), row_iterator_.output()));
-    checkGhostty(ghostty_render_state_row_cells_new(allocator_.get(), row_cells_.output()));
+    [[tbc::unsafe("allocator_ is declared before the handles, so it outlives the objects they free, and each new writes the object it creates to the handle given")]] {
+      checkGhostty(ghostty_terminal_new(allocator_.get(), terminal_.output(), size.cols, size.rows));
+      checkGhostty(ghostty_render_state_new(allocator_.get(), render_state_.output()));
+      checkGhostty(ghostty_render_state_row_iterator_new(allocator_.get(), row_iterator_.output()));
+      checkGhostty(ghostty_render_state_row_cells_new(allocator_.get(), row_cells_.output()));
+    }
+
     control_.bind(terminal_.get(), render_state_.get(), purpose == TerminalPurpose::separate_media);
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_USERDATA, this));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, callbackAddress(&receiveResponse)));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callbackAddress(&titleChanged)));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_PWD_CHANGED, callbackAddress(&cwdChanged)));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, callbackAddress(&clipboardWrite)));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, callbackAddress(&progressReported)));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_SIZE, callbackAddress(&reportSize)));
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, default_palette_.dataMut()));
+    // Ghostty hands each callback the userdata, this Terminal, which never moves and owns the
+    // terminal that calls them, so it outlives every call.
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal; each callback has the type its option names, and COLOR_PALETTE_DEFAULT writes 256 colors to default_palette_, which holds 256")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_USERDATA, this));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, callbackAddress(&receiveResponse)));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callbackAddress(&titleChanged)));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_PWD_CHANGED, callbackAddress(&cwdChanged)));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, callbackAddress(&clipboardWrite)));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, callbackAddress(&progressReported)));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_SIZE, callbackAddress(&reportSize)));
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, default_palette_.dataMut()));
+    }
+
     const std::size_t scrollback_bytes = 10'000'000;
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and SCROLLBACK_MAX_BYTES reads one size_t")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes));
+    }
 
     const GhosttyColorRgb foreground{.r = 255, .g = 255, .b = 255};
     const GhosttyColorRgb background{.r = 0, .g = 0, .b = 0};
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and each color option reads one GhosttyColorRgb")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background));
+    }
+
     const bool blink = true;
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink));
-    const bool disabled = false;
-    const std::size_t image_storage = purpose == TerminalPurpose::interactive ? graphics_screen_bytes : 0;
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and DEFAULT_CURSOR_BLINK reads one bool")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink));
+    }
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_storage));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &disabled));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, nullptr));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &disabled));
-    if (purpose != TerminalPurpose::interactive) {
-      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_PROTOCOL, &disabled));
+    const bool disabled = false;
+    const std::uint64_t image_storage = purpose == TerminalPurpose::interactive ? graphics_screen_bytes : 0;
+
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal; KITTY_IMAGE_STORAGE_LIMIT reads one uint64_t, the medium and protocol options one bool each, and a null temporary file medium disables it")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_storage));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &disabled));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, nullptr));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &disabled));
+      if (purpose != TerminalPurpose::interactive) {
+        checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_PROTOCOL, &disabled));
+      }
     }
 
     resize(size);
   }
 
   tbc::val_b<std::span<const Byte>> Terminal::encodeKey(GhosttyKey key, GhosttyMods modifiers, tbc::val_b<std::span<Byte>> destination) {
-    GhosttyHandle<GhosttyKeyEncoder, ghostty_key_encoder_free> encoder;
-    GhosttyHandle<GhosttyKeyEvent, ghostty_key_event_free> event;
+    [[tbc::unsafe("ghostty_key_encoder_free takes the encoder its new creates, or null, and the handle calls it once")]] GhosttyHandle<GhosttyKeyEncoder, ghostty_key_encoder_free> encoder;
+    [[tbc::unsafe("ghostty_key_event_free takes the event its new creates, or null, and the handle calls it once")]] GhosttyHandle<GhosttyKeyEvent, ghostty_key_event_free> event;
 
-    checkGhostty(ghostty_key_encoder_new(allocator_.get(), encoder.output()));
-    checkGhostty(ghostty_key_event_new(allocator_.get(), event.output()));
-    ghostty_key_encoder_setopt_from_terminal(encoder.get(), terminal_.get());
-    ghostty_key_event_set_action(event.get(), GHOSTTY_KEY_ACTION_PRESS);
-    ghostty_key_event_set_key(event.get(), key);
-    ghostty_key_event_set_mods(event.get(), modifiers);
-    if (key == GHOSTTY_KEY_C) {
-      ghostty_key_event_set_unshifted_codepoint(event.get(), 'c');
+    // checkGhostty throws when a new fails, so the setters get live objects.
+    [[tbc::unsafe("allocator_ outlives the encoder and the event, which their handles free at the end of this call; each new writes its object to the handle given, and terminal_ is this Terminal's live terminal")]] {
+      checkGhostty(ghostty_key_encoder_new(allocator_.get(), encoder.output()));
+      checkGhostty(ghostty_key_event_new(allocator_.get(), event.output()));
+      ghostty_key_encoder_setopt_from_terminal(encoder.get(), terminal_.get());
+      ghostty_key_event_set_action(event.get(), GHOSTTY_KEY_ACTION_PRESS);
+      ghostty_key_event_set_key(event.get(), key);
+      ghostty_key_event_set_mods(event.get(), modifiers);
+      if (key == GHOSTTY_KEY_C) {
+        ghostty_key_event_set_unshifted_codepoint(event.get(), 'c');
+      }
     }
 
     std::size_t length = 0;
 
-    checkGhostty(ghostty_key_encoder_encode(encoder.get(), event.get(), reinterpret_cast<char*>(destination.data()), destination.size(), &length)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the encoder writes chars, which Byte may alias
+    [[tbc::unsafe("encoder and event are the live objects set up above; the encoder writes at most destination.size() chars, which Byte may alias, into destination, and the length it wrote to length")]] {
+      checkGhostty(ghostty_key_encoder_encode(encoder.get(), event.get(), reinterpret_cast<char*>(destination.data()), destination.size(), &length)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the encoder writes chars, which Byte may alias
+    }
+
     return destination.first(length);
   }
 
@@ -782,9 +837,12 @@ namespace telar::runtime {
     const auto background = colors.background ? GhosttyColorRgb{.r = (*colors.background)[0], .g = (*colors.background)[1], .b = (*colors.background)[2]} : GhosttyColorRgb{};
     const auto cursor = colors.cursor ? GhosttyColorRgb{.r = (*colors.cursor)[0], .g = (*colors.cursor)[1], .b = (*colors.cursor)[2]} : GhosttyColorRgb{};
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, colors.cursor ? &cursor : nullptr));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal; each color option reads one GhosttyColorRgb, and a null cursor color clears it")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &background));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, colors.cursor ? &cursor : nullptr));
+    }
+
     auto palette = default_palette_;
 
     if (colors.palette) {
@@ -793,7 +851,10 @@ namespace telar::runtime {
       }
     }
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data()));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and COLOR_PALETTE reads 256 colors from palette, which holds 256")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data()));
+    }
+
     control_.externalColorsChanged();
     dirty_ = true;
     force_ = true;
@@ -802,7 +863,10 @@ namespace telar::runtime {
   bool Terminal::mode(GhosttyMode mode) const {
     GhosttyTerminalModeConfig query{.mode = mode, .value = false};
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MODE, &query));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and MODE reads the mode query names and writes its value to query")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MODE, &query));
+    }
+
     return query.value;
   }
 
@@ -859,17 +923,23 @@ namespace telar::runtime {
     options.selection = &selection;
     FormatterHandle formatter;
 
-    checkGhostty(ghostty_formatter_terminal_new(allocator(), formatter.output(), terminal_.get(), options));
+    [[tbc::unsafe("allocator_ outlives the formatter, which its handle frees at the end of this call; terminal_ is this Terminal's live terminal, and options.selection points to selection, read from it above with nothing changing it since")]] {
+      checkGhostty(ghostty_formatter_terminal_new(allocator(), formatter.output(), terminal_.get(), options));
+    }
+
     const auto write = [](void* userdata, const std::uint8_t* data, std::size_t length) noexcept {
     // GhosttyWriter hands the bytes as a C pointer and length.
 #pragma clang unsafe_buffer_usage begin
       const std::span<const Byte> bytes{data, length};
 #pragma clang unsafe_buffer_usage end
 
-      return static_cast<Room*>(userdata)->append(bytes);
+      [[tbc::unsafe("the formatter hands back the userdata format is given below, &drawn, a Room")]] {
+        return static_cast<Room*>(userdata)->append(bytes);
+      }
     };
 
-    if (ghostty_formatter_format(formatter.get(), GhosttyWriter{.write = write, .userdata = &drawn}) != GHOSTTY_SUCCESS || drawn.full) {
+    [[tbc::unsafe("formatter is the live formatter created above; it calls write only during the call, while drawn, its userdata, lives")]] const auto formatted = ghostty_formatter_format(formatter.get(), GhosttyWriter{.write = write, .userdata = &drawn});
+    if (formatted != GHOSTTY_SUCCESS || drawn.full) {
       return {};
     }
 
@@ -879,7 +949,10 @@ namespace telar::runtime {
   bool Terminal::outputSettled() const {
     bool ground = false;
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and VT_GROUND writes one bool to ground")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground));
+    }
+
     return ground && control_.ground() && !hasPendingControl() && !mode(GHOSTTY_MODE_SYNC_OUTPUT);
   }
 
@@ -889,13 +962,16 @@ namespace telar::runtime {
       return;
     }
 
-    checkGhostty(ghostty_render_state_update(render_state_.get(), terminal_.get()));
     GhosttyRenderStateDirty damage{};
-
-    checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_DIRTY, &damage));
     auto* iterator = row_iterator_.get();
 
-    checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, static_cast<void*>(&iterator)));
+    // The update leaves the row data read before it stale; the iterator is filled anew after it.
+    [[tbc::unsafe("render_state_, row_iterator_ and terminal_ are this Terminal's live objects; DIRTY writes one GhosttyRenderStateDirty to damage, and ROW_ITERATOR reads the handle &iterator points to and fills that iterator with the updated rows")]] {
+      checkGhostty(ghostty_render_state_update(render_state_.get(), terminal_.get()));
+      checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_DIRTY, &damage));
+      checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, static_cast<void*>(&iterator)));
+    }
+
     const bool recolored = projection_.updateColors(terminal_.get(), render_state_.get());
 
     ++screen_.revision;
@@ -905,7 +981,7 @@ namespace telar::runtime {
     bool metadata_changed = all_rows;
     std::uint16_t row = 0;
 
-    while (all_rows ? ghostty_render_state_row_iterator_next(iterator) : ghostty_render_state_row_iterator_next_dirty(iterator, &row)) {
+    while (all_rows ? nextRow(iterator) : nextDirtyRow(iterator, row)) {
       auto destination = std::span<ScreenCell>{screen_.cells.viewMut()}.subspan(static_cast<std::size_t>(row) * screen_.cols, screen_.cols);
 
       projection_.copyRow(iterator, row_cells_.get(), destination);
@@ -937,7 +1013,10 @@ namespace telar::runtime {
     updateModes();
     updateScroll();
     checkInline();
-    checkGhostty(ghostty_render_state_clean(render_state_.get()));
+    [[tbc::unsafe("render_state_ is this Terminal's live render state")]] {
+      checkGhostty(ghostty_render_state_clean(render_state_.get()));
+    }
+
     dirty_ = false;
     force_ = false;
   }
@@ -945,7 +1024,10 @@ namespace telar::runtime {
   void Terminal::scrollTo(std::uint32_t row) {
     GhosttyTerminalScrollViewport viewport{.tag = GHOSTTY_SCROLL_VIEWPORT_ROW, .value = {.row = row}};
 
-    ghostty_terminal_scroll_viewport(terminal_.get(), viewport);
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and viewport's tag names row, the member set")]] {
+      ghostty_terminal_scroll_viewport(terminal_.get(), viewport);
+    }
+
     dirty_ = true;
     force_ = true;
   }
@@ -953,7 +1035,10 @@ namespace telar::runtime {
   void Terminal::scrollToBottom() {
     GhosttyTerminalScrollViewport viewport{.tag = GHOSTTY_SCROLL_VIEWPORT_BOTTOM, .value = {}};
 
-    ghostty_terminal_scroll_viewport(terminal_.get(), viewport);
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and BOTTOM reads no member of viewport's value")]] {
+      ghostty_terminal_scroll_viewport(terminal_.get(), viewport);
+    }
+
     dirty_ = true;
     force_ = true;
   }
@@ -1050,7 +1135,10 @@ namespace telar::runtime {
   diagnostics::TerminalStorageSnapshot Terminal::storageMetrics() const {
     std::size_t page_bytes = 0;
 
-    checkGhostty(ghostty_terminal_page_bytes(terminal_.get(), &page_bytes));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and page_bytes writes one size_t to page_bytes")]] {
+      checkGhostty(ghostty_terminal_page_bytes(terminal_.get(), &page_bytes));
+    }
+
     return {.page_bytes = page_bytes, .screen_bytes = screen_.cells.size() * sizeof(ScreenCell)};
   }
 #endif
@@ -1114,7 +1202,10 @@ namespace telar::runtime {
     }
 
     screen_.reserve(size.cols, size.rows);
-    checkGhostty(ghostty_terminal_resize(terminal_.get(), size.cols, size.rows, size.cell_width_px, size.cell_height_px));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and resize takes the size by value")]] {
+      checkGhostty(ghostty_terminal_resize(terminal_.get(), size.cols, size.rows, size.cell_width_px, size.cell_height_px));
+    }
+
     if (screen_.cols != size.cols || screen_.rows != size.rows) {
       screen_.resize(size.cols, size.rows);
     }
@@ -1163,26 +1254,33 @@ namespace telar::runtime {
     bool processing_error = false;
 
     // A processing error stays set once raised; the pane fails only when its memory ran out.
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &processing_error));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and VT_PROCESSING_ERROR writes one bool to processing_error")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &processing_error));
+    }
+
     if (processing_error && ghostty_memory_.refusals.load(std::memory_order_relaxed) != 0) {
       throw TerminalError{GHOSTTY_OUT_OF_MEMORY};
     }
   }
 
   void Terminal::titleChanged(GhosttyTerminal /*terminal*/, void* context) noexcept {
-    static_cast<Terminal*>(context)->effects_.title_pending = true;
+    [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] {
+      static_cast<Terminal*>(context)->effects_.title_pending = true;
+    }
   }
 
   void Terminal::cwdChanged(GhosttyTerminal /*terminal*/, void* context) noexcept {
-    static_cast<Terminal*>(context)->effects_.cwd_pending = true;
+    [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] {
+      static_cast<Terminal*>(context)->effects_.cwd_pending = true;
+    }
   }
 
-  GhosttyClipboardWriteResult Terminal::clipboardWrite(GhosttyTerminal /*terminal*/, void* context, const GhosttyClipboardWrite* write) noexcept {
+  void Terminal::clipboardWrite(GhosttyTerminal /*terminal*/, void* context, const GhosttyClipboardWrite* write) noexcept {
     // Clipboard protocols are owned by the native controller. A backend
-    // callback indicates a filter failure and must never bypass its policy.
+    // callback indicates a filter failure and must never bypass its policy:
+    // returning without a reply denies the write.
     (void)context;
     (void)write;
-    return GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
   }
 
   void Terminal::progressReported(GhosttyTerminal /*terminal*/, void* context, const GhosttyTerminalProgressReport* report) noexcept {
@@ -1192,11 +1290,13 @@ namespace telar::runtime {
 
     const auto percent = report->progress >= 0 ? ds::Option<Byte>{static_cast<Byte>(report->progress)} : ds::none;
 
-    static_cast<Terminal*>(context)->effects_.setProgress(static_cast<PaneProgressState>(report->state), percent);
+    [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] {
+      static_cast<Terminal*>(context)->effects_.setProgress(static_cast<PaneProgressState>(report->state), percent);
+    }
   }
 
   bool Terminal::reportSize(GhosttyTerminal /*terminal*/, void* context, GhosttySizeReportSize* output) noexcept {
-    const auto size = static_cast<Terminal*>(context)->size_;
+    [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] const auto size = static_cast<Terminal*>(context)->size_;
     if (size.cell_width_px == 0 || size.cell_height_px == 0) {
       return false;
     }
@@ -1206,7 +1306,7 @@ namespace telar::runtime {
   }
 
   void Terminal::receiveResponse(GhosttyTerminal /*terminal*/, void* context, const Byte* bytes, std::size_t count) noexcept {
-    auto& terminal = *static_cast<Terminal*>(context);
+    [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] auto& terminal = *static_cast<Terminal*>(context);
     // Ghostty hands the response as a C pointer and length.
 #pragma clang unsafe_buffer_usage begin
     const std::span<const Byte> response{bytes, count};
@@ -1226,17 +1326,19 @@ namespace telar::runtime {
   Byte Terminal::readRowFlags(GhosttyRenderStateRowIterator iterator) {
     GhosttyRow row{};
 
-    checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &row));
     bool wrap = false;
     bool continuation = false;
     bool hyperlinks = false;
-
-    checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wrap));
-    checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation));
-    checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_HYPERLINK, &hyperlinks));
     GhosttyRowSemanticPrompt prompt = GHOSTTY_ROW_SEMANTIC_NONE;
 
-    checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt));
+    // A GhosttyRow is the row's bits by value, which ghostty_row_get decodes.
+    [[tbc::unsafe("iterator is borrowed for the call, or null, which libghostty rejects; RAW writes one GhosttyRow to row, each flag one bool, and SEMANTIC_PROMPT one GhosttyRowSemanticPrompt to prompt")]] {
+      checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &row));
+      checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wrap));
+      checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation));
+      checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_HYPERLINK, &hyperlinks));
+      checkGhostty(ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt));
+    }
 
     Byte flags = 0;
 
@@ -1250,7 +1352,10 @@ namespace telar::runtime {
       flags |= static_cast<Byte>(RowFlag::wrap);
       GhosttyCellsView cells{};
 
-      checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cells));
+      [[tbc::unsafe("iterator is borrowed for the call, or null, which libghostty rejects, and CELLS_RAW writes one GhosttyCellsView to cells")]] {
+        checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cells));
+      }
+
       const auto row_cells = ghosttyCells(cells);
       if (!row_cells.empty() && cell_layout::wide(row_cells.back()) == GHOSTTY_CELL_WIDE_SPACER_HEAD) {
         flags |= static_cast<Byte>(RowFlag::wide_padding);
@@ -1312,14 +1417,20 @@ namespace telar::runtime {
   void Terminal::updateCursor() {
     auto cursor = ghosttySized<GhosttyRenderStateCursor>();
 
-    checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor));
+    [[tbc::unsafe("render_state_ is this Terminal's live render state, and CURSOR fills the sized cursor")]] {
+      checkGhostty(ghostty_render_state_get(render_state_.get(), GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor));
+    }
+
     screen_.cursor.visible = cursor.visible && cursor.viewport_has_value;
     screen_.cursor.x = screen_.cursor.visible ? cursor.viewport_x : 0;
     screen_.cursor.y = screen_.cursor.visible ? cursor.viewport_y : 0;
     screen_.cursor.blink = cursor.blinking;
     bool default_shape = false;
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_CURSOR_IS_DEFAULT, &default_shape));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and CURSOR_IS_DEFAULT writes one bool to default_shape")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_CURSOR_IS_DEFAULT, &default_shape));
+    }
+
     if (default_shape || !screen_.cursor.visible) {
       screen_.cursor.shape = CursorShape::default_shape;
       if (!screen_.cursor.visible) {
@@ -1341,19 +1452,25 @@ namespace telar::runtime {
     screen_.input_modes.alternate_scroll = mode(GHOSTTY_MODE_ALT_SCROLL);
     GhosttyTerminalScreen active_screen{};
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active_screen));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and ACTIVE_SCREEN writes one GhosttyTerminalScreen to active_screen")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active_screen));
+    }
+
     screen_.input_modes.alternate_screen = active_screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
     if (!screen_.input_modes.alternate_screen) {
       effects_.closeDocument();
       effects_.placeInline(terminal_.get());
     }
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &screen_.input_modes.kitty_keyboard_flags));
-
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_2, &screen_.input_modes.modify_other_keys_2));
     GhosttyString pointer{};
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE_NAME, &pointer));
+    // The shape's name views a static string of ghostty's.
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal; KITTY_KEYBOARD_FLAGS writes one uint8_t, MODIFY_OTHER_KEYS_2 one bool, and MOUSE_SHAPE_NAME one GhosttyString to pointer")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &screen_.input_modes.kitty_keyboard_flags));
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MODIFY_OTHER_KEYS_2, &screen_.input_modes.modify_other_keys_2));
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE_NAME, &pointer));
+    }
+
     static constexpr ds::Array<std::string_view, 34> shapes{
         "default",
         "context_menu",
@@ -1392,9 +1509,9 @@ namespace telar::runtime {
     };
 
     const auto shape = textView(ghosttyBytes(pointer));
-    const auto* const found = std::ranges::find(shapes, shape);
+    const auto found = static_cast<std::size_t>(std::ranges::distance(shapes.begin(), std::ranges::find(shapes, shape)));
 
-    screen_.pointer_shape = found == shapes.end() ? PointerShape::default_shape : static_cast<PointerShape>(found - shapes.begin());
+    screen_.pointer_shape = found == shapes.size() ? PointerShape::default_shape : static_cast<PointerShape>(found);
 
     screen_.mouse.tracking = mouseTracking(*this);
     screen_.mouse.sgr = mode(GHOSTTY_MODE_SGR_MOUSE);
@@ -1404,7 +1521,10 @@ namespace telar::runtime {
   bool Terminal::primaryScreen() const {
     GhosttyTerminalScreen active{};
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and ACTIVE_SCREEN writes one GhosttyTerminalScreen to active")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active));
+    }
+
     return active == GHOSTTY_TERMINAL_SCREEN_PRIMARY;
   }
 
@@ -1433,7 +1553,7 @@ namespace telar::runtime {
         }
 
         const auto cells = std::span<const ScreenCell>{screen_.cells}.subspan(screen_row * cols, cols);
-        const auto content = std::hash<std::string_view>{}(std::string_view{reinterpret_cast<const char*>(cells.data()), cells.size_bytes()}) | std::size_t{1}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): hashes the cells' bytes, which char may alias
+        [[tbc::unsafe("ScreenCell has unique object representations, so all its bytes are initialized, char may alias them, and the view covers the cells' size_bytes()")]] const auto content = std::hash<std::string_view>{}(std::string_view{reinterpret_cast<const char*>(cells.data()), cells.size_bytes()}) | std::size_t{1}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): hashes the cells' bytes, which char may alias
 
         changed = known != 0 && known != content;
         known = content;
@@ -1468,7 +1588,10 @@ namespace telar::runtime {
   void Terminal::updateScroll() {
     GhosttyTerminalScrollbar scrollbar{};
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scrollbar));
+    [[tbc::unsafe("terminal_ is this Terminal's live terminal, and SCROLLBAR writes one GhosttyTerminalScrollbar to scrollbar")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &scrollbar));
+    }
+
     screen_.scroll.total_rows = static_cast<std::uint32_t>(std::min<std::uint64_t>(scrollbar.total, std::numeric_limits<std::uint32_t>::max()));
     screen_.scroll.offset = static_cast<std::uint32_t>(std::min<std::uint64_t>(scrollbar.offset, std::numeric_limits<std::uint32_t>::max()));
   }
@@ -1549,8 +1672,10 @@ namespace telar::runtime {
     options.extra.screen = ghosttySized<GhosttyFormatterScreenExtra>();
     FormatterHandle formatter;
 
-    checkGhostty(ghostty_formatter_terminal_new(terminal.allocator(), formatter.output(), terminal.handle(), options));
-    checkGhostty(ghostty_formatter_format(formatter.get(), writer));
+    [[tbc::unsafe("terminal's allocator and terminal outlive the formatter, which its handle frees at the end of this call, and the precondition makes selection and writer valid for it")]] {
+      checkGhostty(ghostty_formatter_terminal_new(terminal.allocator(), formatter.output(), terminal.handle(), options));
+      checkGhostty(ghostty_formatter_format(formatter.get(), writer));
+    }
   }
 
   TextReader::TextReader(ConcurrentMemory& memory, Terminal& terminal, std::size_t capacity)
@@ -1576,7 +1701,9 @@ namespace telar::runtime {
 
     selection.start = reference(tag, {.x = 0, .y = rows - count});
     selection.end = reference(tag, {.x = static_cast<std::uint16_t>(terminal_.screen().cols - 1), .y = rows - 1});
-    format(selection, false, TrailingSpaces::kept);
+    [[tbc::unsafe("selection's references were read from terminal_ just above, and nothing has changed it since")]] {
+      format(selection, false, TrailingSpaces::kept);
+    }
   }
 
   void TextReader::copy(const CopySelection& request) {
@@ -1602,7 +1729,9 @@ namespace telar::runtime {
 
     selection.start = reference(GHOSTTY_POINT_TAG_SCREEN, start);
     selection.end = reference(GHOSTTY_POINT_TAG_SCREEN, end);
-    format(selection, true, TrailingSpaces::trimmed);
+    [[tbc::unsafe("selection's references were read from terminal_ just above, and nothing has changed it since")]] {
+      format(selection, true, TrailingSpaces::trimmed);
+    }
   }
 
   std::span<const Byte> TextReader::bytes() const noexcept {
@@ -1626,13 +1755,17 @@ namespace telar::runtime {
   }
 
   bool TextReader::rowIsBlank(GhosttyPointTag tag, std::uint32_t row) const {
-    auto cell_ref = reference(tag, {.x = 0, .y = row});
+    const auto row_start = reference(tag, {.x = 0, .y = row});
+    GhosttyCellsView view{};
 
-    for (std::uint16_t column = 0; column < terminal_.screen().cols; ++column) {
-      cell_ref.x = column;
-      GhosttyCell raw = 0;
+    [[tbc::unsafe("row_start was read from the reader's terminal just above, with nothing changing it since, and the call writes one GhosttyCellsView, the row's cells, to view")]] {
+      checkGhostty(ghostty_grid_ref_cells(&row_start, &view));
+    }
 
-      checkGhostty(ghostty_grid_ref_cell(&cell_ref, &raw));
+    // The view lives until the terminal changes, after this call.
+    const auto cells = ghosttyCells(view);
+
+    for (const auto raw : cells.first(std::min<std::size_t>(cells.size(), terminal_.screen().cols))) {
       if (cellHasText(raw) && cell_layout::codepoint(raw) != ' ') {
         return false;
       }
@@ -1642,7 +1775,9 @@ namespace telar::runtime {
   }
 
   void TextReader::format(const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces) {
-    formatTerminalSelection(terminal_, selection, unwrap, spaces, GhosttyWriter{.write = receive, .userdata = this});
+    [[tbc::unsafe("format's precondition makes selection valid for terminal_, and receive takes this TextReader, which outlives the call")]] {
+      formatTerminalSelection(terminal_, selection, unwrap, spaces, GhosttyWriter{.write = receive, .userdata = this});
+    }
 
     if (!wrapped_) {
       length_ = position_;
@@ -1669,7 +1804,7 @@ namespace telar::runtime {
   }
 
   bool TextReader::receive(void* context, const Byte* bytes, std::size_t count) noexcept {
-    auto& self = *static_cast<TextReader*>(context);
+    [[tbc::unsafe("the formatter hands back the userdata format gives it, this TextReader, during the call")]] auto& self = *static_cast<TextReader*>(context);
     // GhosttyWriter hands the text as a C pointer and length.
 #pragma clang unsafe_buffer_usage begin
     std::span<const Byte> remaining{bytes, count};

@@ -749,8 +749,9 @@ namespace telar::gui::qt {
 
   void MonitorController::cycleSort() {
     auto& view = monitor::relist(monitor::view(store_.sessionMut()));
-    const auto* const found = std::ranges::find(sort_cycle, view.sort);
-    const auto next = (static_cast<std::size_t>(found - sort_cycle.begin()) + 1) % sort_cycle.size();
+    const auto cycle = sort_cycle.view();
+    const auto found = std::ranges::find(cycle, view.sort);
+    const auto next = (static_cast<std::size_t>(found - cycle.begin()) + 1) % cycle.size();
 
     view.sort = sort_cycle[next];
     view.reverse = false;

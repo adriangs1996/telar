@@ -27,7 +27,7 @@ export namespace telar::runtime::control {
     std::ranges::copy(prefix, output.begin());
     const auto digits = output.subspan(prefix.size()).first(output.size() - prefix.size() - 1);
     const auto number = std::to_chars(digits.data(), std::to_address(digits.end()), mode);
-    const auto length = static_cast<std::size_t>(number.ptr - output.data());
+    const auto length = std::string_view{output.data(), number.ptr}.size();
 
     output[length] = final;
     std::forward<Writer>(write)(byteView(std::string_view{std::span<const char>{output}.first(length + 1)}));

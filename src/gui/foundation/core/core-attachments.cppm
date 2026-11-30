@@ -168,7 +168,7 @@ export namespace telar::gui::inline foundation::inline core {
     }
 
     void reserve(std::size_t capacity) {
-      auto* const replacement = static_cast<std::uint8_t*>(memory_->allocate(capacity, alignof(std::uint8_t)));
+      [[tbc::unsafe("the allocator returns capacity bytes aligned for a byte, or null, which the next line checks")]] auto* const replacement = static_cast<std::uint8_t*>(memory_->allocate(capacity, alignof(std::uint8_t)));
       if (replacement == nullptr) {
         throw std::bad_alloc{};
       }

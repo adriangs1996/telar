@@ -67,16 +67,21 @@ namespace telar::runtime::control {
             candidates = matches_ & (std::numeric_limits<std::uint64_t>::max() << ((offset - window_begin_) * match_bits<Set>));
           } else {
 #if defined(__aarch64__) && defined(__AARCH64EL__)
-            const auto bytes = vld1q_u8(input_.subspan(offset).data());
-            const auto matches = vorrq_u8(vceqq_u8(bytes, vdupq_n_u8(enquiry)), vceqq_u8(bytes, vdupq_n_u8(escape)));
-            const auto packed = vshrn_n_u16(vreinterpretq_u16_u8(matches), match_bits<Set>);
+            [[tbc::unsafe("the loop runs while vector_bytes, 16, remain from offset, which vld1q_u8 loads; the shift and lane read compute on registers")]] {
+              const auto bytes = vld1q_u8(input_.subspan(offset).data());
+              const auto matches = vorrq_u8(vceqq_u8(bytes, vdupq_n_u8(enquiry)), vceqq_u8(bytes, vdupq_n_u8(escape)));
+              const auto packed = vshrn_n_u16(vreinterpretq_u16_u8(matches), match_bits<Set>);
 
-            matches_ = vget_lane_u64(vreinterpret_u64_u8(packed), 0);
+              matches_ = vget_lane_u64(vreinterpret_u64_u8(packed), 0);
+            }
 #else
-            const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input_.subspan(offset).data()));
-            const auto matches = _mm_or_si128(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(enquiry)), _mm_cmpeq_epi8(bytes, _mm_set1_epi8(escape)));
-            matches_ = static_cast<unsigned>(_mm_movemask_epi8(matches));
+            [[tbc::unsafe("the loop runs while vector_bytes, 16, remain from offset, which _mm_loadu_si128 loads unaligned")]] {
+              const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input_.subspan(offset).data()));
+              const auto matches = _mm_or_si128(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(enquiry)), _mm_cmpeq_epi8(bytes, _mm_set1_epi8(escape)));
+              matches_ = static_cast<unsigned>(_mm_movemask_epi8(matches));
+            }
 #endif
+
             window_begin_ = offset;
             window_end_ = offset + vector_bytes;
             candidates = matches_;
@@ -172,31 +177,35 @@ namespace telar::runtime::control {
 #if defined(__aarch64__) && defined(__AARCH64EL__)
     using ByteVector = uint8x16_t;
 
-    ByteVector load(const std::uint8_t* input) noexcept {
-      return vld1q_u8(input);
+    [[tbc::unsafe("vld1q_u8 loads 16 bytes, which input holds")]] ByteVector load(std::span<const std::uint8_t, styled_detail::vector_bytes> input) noexcept {
+      return vld1q_u8(input.data());
     }
 
     std::uint64_t stopMask(ByteVector bytes) noexcept {
       const auto controls = vorrq_u8(vceqq_u8(bytes, vdupq_n_u8(styled_detail::enquiry)), vceqq_u8(bytes, vdupq_n_u8(styled_detail::escape)));
       const auto stops = vorrq_u8(controls, vcgeq_u8(bytes, vdupq_n_u8(ascii_detail::non_ascii_first)));
 
-      return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(stops), styled_detail::vector_match_bits)), 0);
+      [[tbc::unsafe("the narrowing shift and the lane read compute on registers and touch no memory")]] {
+        return vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(stops), styled_detail::vector_match_bits)), 0);
+      }
     }
 
     void widenBlock(ByteVector bytes, std::span<std::uint32_t, styled_detail::vector_bytes> output) noexcept {
       const auto low = vmovl_u8(vget_low_u8(bytes));
       const auto high = vmovl_high_u8(bytes);
 
-      vst1q_u32(output.data(), vmovl_u16(vget_low_u16(low)));
-      vst1q_u32(output.subspan<4>().data(), vmovl_high_u16(low));
-      vst1q_u32(output.subspan<8>().data(), vmovl_u16(vget_low_u16(high)));
-      vst1q_u32(output.subspan<12>().data(), vmovl_high_u16(high));
+      [[tbc::unsafe("output holds 16 values, and each vst1q_u32 stores 4 of them, at 0, 4, 8 and 12")]] {
+        vst1q_u32(output.data(), vmovl_u16(vget_low_u16(low)));
+        vst1q_u32(output.subspan<4>().data(), vmovl_high_u16(low));
+        vst1q_u32(output.subspan<8>().data(), vmovl_u16(vget_low_u16(high)));
+        vst1q_u32(output.subspan<12>().data(), vmovl_high_u16(high));
+      }
     }
 #elifdef __SSE2__
     using ByteVector = __m128i;
 
-    ByteVector load(const std::uint8_t* input) noexcept {
-      return _mm_loadu_si128(reinterpret_cast<const __m128i*>(input));
+    [[tbc::unsafe("_mm_loadu_si128 loads 16 bytes unaligned, which input holds")]] ByteVector load(std::span<const std::uint8_t, styled_detail::vector_bytes> input) noexcept {
+      return _mm_loadu_si128(reinterpret_cast<const __m128i*>(input.data()));
     }
 
     std::uint64_t stopMask(ByteVector bytes) noexcept {
@@ -208,10 +217,13 @@ namespace telar::runtime::control {
       const auto zero = _mm_setzero_si128();
       const auto low = _mm_unpacklo_epi8(bytes, zero);
       const auto high = _mm_unpackhi_epi8(bytes, zero);
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data()), _mm_unpacklo_epi16(low, zero));
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<4>().data()), _mm_unpackhi_epi16(low, zero));
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<8>().data()), _mm_unpacklo_epi16(high, zero));
-      _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<12>().data()), _mm_unpackhi_epi16(high, zero));
+
+      [[tbc::unsafe("output holds 16 values, and each unaligned _mm_storeu_si128 stores 4 of them, at 0, 4, 8 and 12")]] {
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.data()), _mm_unpacklo_epi16(low, zero));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<4>().data()), _mm_unpackhi_epi16(low, zero));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<8>().data()), _mm_unpacklo_epi16(high, zero));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(output.subspan<12>().data()), _mm_unpackhi_epi16(high, zero));
+      }
     }
 #endif
 
@@ -223,7 +235,7 @@ namespace telar::runtime::control {
 
 #if (defined(__aarch64__) && defined(__AARCH64EL__)) || defined(__SSE2__)
       if constexpr (Set == Isa::vector) {
-        return stopMask(load(input.data())) == 0 && stopMask(load(input.subspan(styled_detail::vector_bytes).data())) == 0;
+        return stopMask(load(input.first<styled_detail::vector_bytes>())) == 0 && stopMask(load(input.subspan(styled_detail::vector_bytes).first<styled_detail::vector_bytes>())) == 0;
       }
 #endif
 
@@ -238,7 +250,7 @@ namespace telar::runtime::control {
 #if (defined(__aarch64__) && defined(__AARCH64EL__)) || defined(__SSE2__)
       if constexpr (Set == Isa::vector) {
         while (capacity - offset >= styled_detail::vector_bytes) {
-          const auto bytes = load(input.subspan(offset).data());
+          const auto bytes = load(input.subspan(offset).first<styled_detail::vector_bytes>());
           const auto stops = stopMask(bytes);
 
           widenBlock(bytes, output.subspan(offset).first<styled_detail::vector_bytes>());
@@ -274,7 +286,7 @@ namespace telar::runtime::control {
       // remaining input needs stop detection; the C bridge still validates all.
 #if (defined(__aarch64__) && defined(__AARCH64EL__)) || defined(__SSE2__)
       for (std::size_t offset = 0; offset < ascii_detail::gate_bytes; offset += styled_detail::vector_bytes) {
-        widenBlock(load(input.subspan(offset).data()), codepoints.viewMut().subspan(offset).first<styled_detail::vector_bytes>());
+        widenBlock(load(input.subspan(offset).first<styled_detail::vector_bytes>()), codepoints.viewMut().subspan(offset).first<styled_detail::vector_bytes>());
       }
 #else
       std::copy_n(input.data(), ascii_detail::gate_bytes, codepoints.data());
@@ -335,7 +347,9 @@ namespace telar::runtime::control {
     if (separate_media_ && (CheckGraphics || !graphics_cursor_.ground())) {
       graphics_cursor_.feed(terminal_, bytes, size_);
     } else {
-      ghostty_terminal_vt_write(terminal_, bytes.data(), bytes.size());
+      [[tbc::unsafe("terminal_ is the terminal bind lent for region a, or null, which vt_write ignores; ghostty reads bytes.size() bytes at bytes.data()")]] {
+        ghostty_terminal_vt_write(terminal_, bytes.data(), bytes.size());
+      }
     }
 
     if (write_failed_) {
@@ -376,7 +390,10 @@ namespace telar::runtime::control {
 
     bool ground = false;
 
-    checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground));
+    [[tbc::unsafe("VT_GROUND writes a bool to ground; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_VT_GROUND, &ground));
+    }
+
     if (!ground) {
       constexpr ds::Array<std::uint8_t, 2> boundary{0x1b, 0x18};
 
@@ -400,8 +417,11 @@ namespace telar::runtime::control {
     return size_cache_.get(epoch_, [&] {
       auto result = size_;
 
-      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_COLS, &result.cols));
-      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ROWS, &result.rows));
+      [[tbc::unsafe("COLS and ROWS each write a uint16_t, the type of cols and rows; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_COLS, &result.cols));
+        checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ROWS, &result.rows));
+      }
+
       return result;
     });
   }
@@ -412,7 +432,10 @@ namespace telar::runtime::control {
     if (entry.epoch != epoch_ || entry.number != number || entry.ansi != ansi) {
       GhosttyTerminalModeConfig query{.mode = ghostty::mode(number, ansi), .value = false};
 
-      entry.value = ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_MODE, &query) == GHOSTTY_SUCCESS && query.value;
+      [[tbc::unsafe("MODE reads the mode of query, a GhosttyTerminalModeConfig, and writes its value; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        entry.value = ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_MODE, &query) == GHOSTTY_SUCCESS && query.value;
+      }
+
       entry.number = number;
       entry.ansi = ansi;
       entry.epoch = epoch_;
@@ -425,7 +448,10 @@ namespace telar::runtime::control {
   void VtState::setMode(std::uint16_t number, bool enabled) {
     const GhosttyTerminalModeConfig config{.mode = ghostty::mode(number, false), .value = enabled};
 
-    checkGhostty(ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_MODE, &config));
+    [[tbc::unsafe("OPT_MODE reads config, a GhosttyTerminalModeConfig; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      checkGhostty(ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_MODE, &config));
+    }
+
     invalidate();
   }
 
@@ -445,7 +471,10 @@ namespace telar::runtime::control {
   bool VtState::primaryScreen() const {
     GhosttyTerminalScreen screen{};
 
-    checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen));
+    [[tbc::unsafe("ACTIVE_SCREEN writes a GhosttyTerminalScreen to screen; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen));
+    }
+
     return screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY;
   }
 
@@ -455,7 +484,10 @@ namespace telar::runtime::control {
       const ds::Array<GhosttyTerminalData, 4> keys{GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_TOP, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_BOTTOM, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_LEFT, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_RIGHT};
       ds::Array<void*, keys.size()> values{&result.top, &result.bottom, &result.left, &result.right};
 
-      checkGhostty(ghostty_terminal_get_multi(terminal_, keys.size(), keys.data(), values.dataMut(), nullptr));
+      [[tbc::unsafe("keys and values hold four entries each, and each scrolling region key writes a uint16_t, the type of the margin its value points at; ghostty takes a null out_written; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_terminal_get_multi(terminal_, keys.size(), keys.data(), values.dataMut(), nullptr));
+      }
+
       return result;
     });
   }
@@ -464,7 +496,10 @@ namespace telar::runtime::control {
     return keyboard_cache_.get(epoch_, [&] {
       std::uint8_t result = 0;
 
-      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &result));
+      [[tbc::unsafe("KITTY_KEYBOARD_FLAGS writes a uint8_t to result; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &result));
+      }
+
       return result;
     });
   }
@@ -473,17 +508,26 @@ namespace telar::runtime::control {
     return style_cache_.get(epoch_, [&] {
       auto result = ghosttySized<GhosttyStyle>();
 
-      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_CURSOR_STYLE, &result));
+      [[tbc::unsafe("CURSOR_STYLE writes a GhosttyStyle to result, whose size ghosttySized set; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_CURSOR_STYLE, &result));
+      }
+
       return result;
     });
   }
 
   GhosttyRenderStateCursor VtState::visualCursor() const {
     return visual_cursor_cache_.get(epoch_, [&] {
-      checkGhostty(ghostty_render_state_update(render_, terminal_));
+      [[tbc::unsafe("render_ and terminal_ are the render state and terminal bind lent for region a, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_render_state_update(render_, terminal_));
+      }
+
       auto result = ghosttySized<GhosttyRenderStateCursor>();
 
-      checkGhostty(ghostty_render_state_get(render_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &result));
+      [[tbc::unsafe("DATA_CURSOR writes a GhosttyRenderStateCursor to result, whose size ghosttySized set; render_ is bind's render state, or null, which ghostty rejects")]] {
+        checkGhostty(ghostty_render_state_get(render_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &result));
+      }
+
       return result;
     });
   }
@@ -491,7 +535,10 @@ namespace telar::runtime::control {
   ds::Option<GhosttyColorRgb> VtState::color(unsigned selector) {
     if (selector < palette_.size()) {
       if (!palette_valid_) {
-        checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, palette_.dataMut()));
+        [[tbc::unsafe("COLOR_PALETTE writes 256 GhosttyColorRgb, which palette_ holds; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+          checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, palette_.dataMut()));
+        }
+
         palette_valid_ = true;
       }
 
@@ -514,7 +561,10 @@ namespace telar::runtime::control {
 
       GhosttyColorRgb result{};
 
-      colors_.atMut(index) = ghostty_terminal_get(terminal_, key, &result) == GHOSTTY_SUCCESS ? ds::Option{result} : ds::none;
+      [[tbc::unsafe("key is COLOR_FOREGROUND, COLOR_BACKGROUND or COLOR_CURSOR, each writing a GhosttyColorRgb to result; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+        colors_.atMut(index) = ghostty_terminal_get(terminal_, key, &result) == GHOSTTY_SUCCESS ? ds::Option{result} : ds::none;
+      }
+
       color_valid_.atMut(index) = true;
     }
 
@@ -524,8 +574,11 @@ namespace telar::runtime::control {
   ds::Option<GhosttyGridRef> VtState::reference(Position position) const {
     auto result = ghosttySized<GhosttyGridRef>();
     const GhosttyPoint point{.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = position.column, .y = position.row}}};
-    if (ghostty_terminal_grid_ref(terminal_, point, &result) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("grid_ref writes a GhosttyGridRef to result, whose size ghosttySized set; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      if (ghostty_terminal_grid_ref(terminal_, point, &result) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return result;
@@ -534,8 +587,10 @@ namespace telar::runtime::control {
   std::string_view VtState::title() const {
     GhosttyString result{};
 
-    checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_TITLE, &result));
-    return {reinterpret_cast<const char*>(result.ptr), result.len}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty hands the title as a pointer to bytes and a length, which char may alias
+    [[tbc::unsafe("TITLE writes a GhosttyString to result: len bytes at ptr, borrowed until the next mutating terminal call, which char may alias; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_TITLE, &result));
+      return {reinterpret_cast<const char*>(result.ptr), result.len}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty hands the title as a pointer to bytes and a length, which char may alias
+    }
   }
 
   void VtState::writeAscii(std::span<const std::uint32_t> codepoints) {
@@ -547,7 +602,10 @@ namespace telar::runtime::control {
     possibly_pending_input_ = codepoints.back() < first_printable;
     std::size_t consumed = 0;
 
-    checkGhostty(ghostty_terminal_vt_write_ascii(terminal_, codepoints.data(), codepoints.size(), &consumed));
+    [[tbc::unsafe("ghostty reads codepoints.size() values at codepoints.data() and writes consumed; terminal_ is the terminal bind lent for region a, or null, which ghostty rejects")]] {
+      checkGhostty(ghostty_terminal_vt_write_ascii(terminal_, codepoints.data(), codepoints.size(), &consumed));
+    }
+
     if (consumed != codepoints.size()) {
       throw TerminalError{GHOSTTY_INVALID_VALUE};
     }
@@ -579,7 +637,7 @@ namespace telar::runtime::control {
   }
 
   GhosttyTerminalCursorState VtState::readCursorState() const {
-    const auto snapshot = ghostty_terminal_cursor_snapshot(terminal_);
+    [[tbc::unsafe("terminal_ is the terminal bind lent for region a, or null, for which the snapshot is invalid")]] const auto snapshot = ghostty_terminal_cursor_snapshot(terminal_);
     if (!snapshot.valid) {
       throw TerminalError{GHOSTTY_INVALID_VALUE};
     }

@@ -28,7 +28,8 @@ namespace telar::runtime {
       return ProcessActionResult::gone;
     }
 
-    if (::setpriority(PRIO_PROCESS, static_cast<id_t>(process.pid), nice) != 0) {
+    [[tbc::unsafe("setpriority takes a process id and a value, and reads no memory")]] const bool prioritized = ::setpriority(PRIO_PROCESS, static_cast<id_t>(process.pid), nice) == 0;
+    if (!prioritized) {
       return actionFailure(sys::lastError());
     }
 

@@ -43,7 +43,9 @@ export {
     template <typename Value, auto Destroy>
     struct [[tbc::generic]] TlsDeleter {
       inline void operator()(Value* value) const noexcept {
-        Destroy(value);
+        [[tbc::unsafe("std::unique_ptr hands its deleter the non-null pointer it owns, once, and a TlsHandle is built only from a pointer that carries a reference of its own (a _new, a get1, a decode or an up_ref), which Destroy gives back")]] {
+          Destroy(value);
+        }
       }
     };
 
@@ -57,7 +59,7 @@ export {
     using TlsConnection = TlsHandle<SSL, SSL_free>;
 
     // Frees a copy of a trust store's object list and the reference it holds on each object.
-    void freeTlsObjects(stack_st_X509_OBJECT* objects) noexcept;
+    [[tbc::unchecked("objects is null, or a list X509_STORE_get1_objects returned that the caller gives up")]] void freeTlsObjects(stack_st_X509_OBJECT* objects) noexcept;
     // A copy of a trust store's object list, from X509_STORE_get1_objects.
     using TlsObjects = TlsHandle<stack_st_X509_OBJECT, freeTlsObjects>;
 
@@ -99,7 +101,7 @@ export {
     private:
       static void clearBuffer(BIO* buffer) noexcept;
 
-      TlsHandle<BIO, clearBuffer> buffer_{BIO_new(BIO_s_mem())};
+      [[tbc::unsafe("BIO_s_mem returns OpenSSL's static method, and BIO_new returns a new BIO or null, which the handle owns; each constructor checks it non-null")]] TlsHandle<BIO, clearBuffer> buffer_{BIO_new(BIO_s_mem())};
     };
 
   }
@@ -130,11 +132,11 @@ export {
 
     private:
       static CertificatePair create(std::string_view name, std::chrono::seconds lifetime);
-      static void setName(X509_NAME* destination, std::string_view name);
-      static void extension(X509* certificate, int identifier, const char* value, X509* issuer = nullptr);
+      [[tbc::unchecked("destination is a live X509_NAME")]] static void setName(X509_NAME* destination, std::string_view name);
+      [[tbc::unchecked("certificate is a live X509, value a NUL-terminated string, and issuer null or a live X509")]] static void extension(X509* certificate, int identifier, const char* value, X509* issuer = nullptr);
 
       // Signs a certificate with a key; a pair signs its own certificate with its own key.
-      static void sign(TlsCertificate& certificate, EVP_PKEY* issuer);
+      [[tbc::unchecked("certificate holds a certificate, and issuer is a live EVP_PKEY")]] static void sign(TlsCertificate& certificate, EVP_PKEY* issuer);
       static int refusePassword(char*, int, int, void*) noexcept;
     };
 
@@ -224,7 +226,7 @@ export {
 
     private:
       template <std::size_t digest_bytes>
-      ds::Array<char, digest_bytes * 2> fingerprint(const EVP_MD* algorithm) const;
+      [[tbc::unchecked("algorithm is a live EVP_MD")]] ds::Array<char, digest_bytes * 2> fingerprint(const EVP_MD* algorithm) const;
 
     public:
       [[nodiscard]] bool expiresWithin(std::chrono::seconds duration) const;
@@ -281,7 +283,7 @@ export {
 
     class SystemCommand : public TrustCommandRunner {
     public:
-      explicit SystemCommand(ConcurrentMemory& memory, FILE* output) noexcept;
+      [[tbc::unchecked("output is an open stream that outlives the command")]] explicit SystemCommand(ConcurrentMemory& memory, FILE* output) noexcept;
 
       void run(std::span<const std::string_view> arguments) override;
 
@@ -623,16 +625,16 @@ namespace telar::runtime::tls::captured {
 export {
   TELAR_TLS_CONSTANTS(TELAR_TLS_CONSTANT) // NOLINT(readability-identifier-naming): exported under OpenSSL's own names
 
-  void OPENSSL_free(void* pointer);                                                  // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_CTX_set1_verify_cert_store(SSL_CTX* context, X509_STORE* store);          // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_CTX_set_max_proto_version(SSL_CTX* context, int version);                 // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_CTX_set_min_proto_version(SSL_CTX* context, int version);                 // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_CTX_set_mode(SSL_CTX* context, long mode);                                // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_CTX_set_session_cache_mode(SSL_CTX* context, long mode);                  // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_add1_chain_cert(SSL* ssl, X509* certificate);                             // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  void* SSL_get_app_data(const SSL* ssl);                                            // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  int SSL_set_app_data(SSL* ssl, void* data);                                        // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  long SSL_set_tlsext_host_name(SSL* ssl, const char* name);                         // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  int sk_X509_OBJECT_num(const stack_st_X509_OBJECT* objects);                       // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
-  X509_OBJECT* sk_X509_OBJECT_value(const stack_st_X509_OBJECT* objects, int index); // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  [[tbc::unchecked("pointer is null, or memory OpenSSL handed to the caller to free and not yet freed")]] void OPENSSL_free(void* pointer); // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  long SSL_CTX_set1_verify_cert_store(SSL_CTX* context, X509_STORE* store);                                                                 // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  long SSL_CTX_set_max_proto_version(SSL_CTX* context, int version);                                                                        // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  long SSL_CTX_set_min_proto_version(SSL_CTX* context, int version);                                                                        // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  long SSL_CTX_set_mode(SSL_CTX* context, long mode);                                                                                       // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  long SSL_CTX_set_session_cache_mode(SSL_CTX* context, long mode);                                                                         // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  [[tbc::unchecked("certificate is a live X509")]] long SSL_add1_chain_cert(SSL* ssl, X509* certificate);                                   // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  [[tbc::unchecked("ssl is a live SSL")]] void* SSL_get_app_data(const SSL* ssl);                                                           // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  [[tbc::unchecked("ssl is a live SSL")]] int SSL_set_app_data(SSL* ssl, void* data);                                                       // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  [[tbc::unchecked("name is null or a NUL-terminated string")]] long SSL_set_tlsext_host_name(SSL* ssl, const char* name);                  // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  int sk_X509_OBJECT_num(const stack_st_X509_OBJECT* objects);                                                                              // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
+  X509_OBJECT* sk_X509_OBJECT_value(const stack_st_X509_OBJECT* objects, int index);                                                        // NOLINT(readability-identifier-naming): exported under OpenSSL's own name
 }

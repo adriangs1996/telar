@@ -69,29 +69,33 @@ namespace telar::runtime {
       auto remaining_output = output.size();
       const auto* next_input = input.data();
       auto* next_output = output.data();
-      auto state = std::unique_ptr<BrotliEncoderState, decltype(&BrotliEncoderDestroyInstance)>{BrotliEncoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory), &BrotliEncoderDestroyInstance};
+      [[tbc::unsafe("the encoder allocates through memory, which outlives this call, and state destroys the instance once")]] auto state = std::unique_ptr<BrotliEncoderState, decltype(&BrotliEncoderDestroyInstance)>{BrotliEncoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory), &BrotliEncoderDestroyInstance};
       if (!state) {
         throw std::bad_alloc{};
       }
 
-      if (BrotliEncoderSetParameter(state.get(), BROTLI_PARAM_QUALITY, quality) == 0) {
-        throw std::invalid_argument{"Invalid Brotli parameters"};
-      }
-
-      while (BrotliEncoderIsFinished(state.get()) == 0) {
-        const auto before_input = remaining_input;
-        const auto before_output = remaining_output;
-
-        if (BrotliEncoderCompressStream(state.get(), BROTLI_OPERATION_FINISH, &remaining_input, &next_input, &remaining_output, &next_output, nullptr) == 0) {
-          throw std::invalid_argument{"Brotli encoding failed"};
+      // The encoder reads at most remaining_input bytes at next_input and writes at most
+      // remaining_output at next_output, which start as input's and output's and advance together.
+      [[tbc::unsafe("state is not null, and the stream's cursors stay within input and output")]] {
+        if (BrotliEncoderSetParameter(state.get(), BROTLI_PARAM_QUALITY, quality) == 0) {
+          throw std::invalid_argument{"Invalid Brotli parameters"};
         }
 
-        if (BrotliEncoderIsFinished(state.get()) != 0) {
-          break;
-        }
+        while (BrotliEncoderIsFinished(state.get()) == 0) {
+          const auto before_input = remaining_input;
+          const auto before_output = remaining_output;
 
-        if (remaining_output == 0 || (remaining_input == before_input && remaining_output == before_output)) {
-          throw std::length_error{"HTTP entity exceeds its limit"};
+          if (BrotliEncoderCompressStream(state.get(), BROTLI_OPERATION_FINISH, &remaining_input, &next_input, &remaining_output, &next_output, nullptr) == 0) {
+            throw std::invalid_argument{"Brotli encoding failed"};
+          }
+
+          if (BrotliEncoderIsFinished(state.get()) != 0) {
+            break;
+          }
+
+          if (remaining_output == 0 || (remaining_input == before_input && remaining_output == before_output)) {
+            throw std::length_error{"HTTP entity exceeds its limit"};
+          }
         }
       }
 
@@ -104,12 +108,12 @@ namespace telar::runtime {
       auto remaining_output = output.size();
       const auto* next_input = input.data();
       auto* next_output = output.data();
-      auto state = std::unique_ptr<BrotliDecoderState, decltype(&BrotliDecoderDestroyInstance)>{BrotliDecoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory), &BrotliDecoderDestroyInstance};
+      [[tbc::unsafe("the decoder allocates through memory, which outlives this call, and state destroys the instance once")]] auto state = std::unique_ptr<BrotliDecoderState, decltype(&BrotliDecoderDestroyInstance)>{BrotliDecoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory), &BrotliDecoderDestroyInstance};
       if (!state) {
         throw std::bad_alloc{};
       }
 
-      const auto result = BrotliDecoderDecompressStream(state.get(), &remaining_input, &next_input, &remaining_output, &next_output, nullptr);
+      [[tbc::unsafe("state is not null, and the decoder reads at most input.size() bytes of input and writes at most output.size() bytes into output")]] const auto result = BrotliDecoderDecompressStream(state.get(), &remaining_input, &next_input, &remaining_output, &next_output, nullptr);
       if (remaining_output == 0 && result == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT) {
         throw std::length_error{"HTTP entity exceeds its limit"};
       }
@@ -138,10 +142,12 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   HttpContentCodec<Memory>::Flate::~Flate() {
-    if (encoding) {
-      deflateEnd(&stream);
-    } else {
-      inflateEnd(&stream);
+    [[tbc::unsafe("the constructor set up stream, a field of this object, which cannot move, to deflate when encoding and to inflate otherwise, or threw")]] {
+      if (encoding) {
+        deflateEnd(&stream);
+      } else {
+        inflateEnd(&stream);
+      }
     }
   }
 
@@ -269,14 +275,17 @@ namespace telar::runtime {
     for (;;) {
       const auto before_input = stream.avail_in;
       const auto before_output = stream.avail_out;
-      const auto result = encode ? deflate(&stream, Z_FINISH) : inflate(&stream, Z_NO_FLUSH);
+      [[tbc::unsafe("state set stream up for the direction encode names, and its next_in and next_out cover at most input's and output's sizes, which deflate and inflate stay within")]] const auto result = encode ? deflate(&stream, Z_FINISH) : inflate(&stream, Z_NO_FLUSH);
       if (result == Z_STREAM_END) {
         if (stream.avail_in == 0) {
           return output.size() - stream.avail_out;
         }
 
-        if (!encode && gzip && inflateReset2(&stream, window) == Z_OK) {
-          continue;
+        if (!encode && gzip) {
+          [[tbc::unsafe("state set stream up to inflate, as encode is false")]] const bool reset = inflateReset2(&stream, window) == Z_OK;
+          if (reset) {
+            continue;
+          }
         }
 
         throw std::invalid_argument{"Trailing HTTP compressed bytes"};
@@ -305,29 +314,32 @@ namespace telar::runtime {
     const ZSTD_customMem allocator{&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory};
 
     if (encode) {
-      auto state = std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)>{ZSTD_createCCtx_advanced(allocator), &ZSTD_freeCCtx};
+      [[tbc::unsafe("the context allocates through memory, which outlives state, and state frees the context once")]] auto state = std::unique_ptr<ZSTD_CCtx, decltype(&ZSTD_freeCCtx)>{ZSTD_createCCtx_advanced(allocator), &ZSTD_freeCCtx};
       if (!state) {
         throw std::bad_alloc{};
       }
 
-      if (ZSTD_isError(ZSTD_CCtx_setParameter(state.get(), ZSTD_c_checksumFlag, 1)) != 0U) {
+      [[tbc::unsafe("state is not null, and ZSTD_isError reads only the code it is given")]] const bool configured = ZSTD_isError(ZSTD_CCtx_setParameter(state.get(), ZSTD_c_checksumFlag, 1)) == 0U;
+      if (!configured) {
         throw std::invalid_argument{"Invalid Zstd parameters"};
       }
 
-      const auto size = ZSTD_compress2(state.get(), output.data(), output.size(), input.data(), input.size());
-      if (ZSTD_isError(size) != 0U) {
+      [[tbc::unsafe("state is not null, and ZSTD_compress2 writes at most output.size() bytes into output and reads input.size() bytes of input")]] const auto size = ZSTD_compress2(state.get(), output.data(), output.size(), input.data(), input.size());
+      [[tbc::unsafe("ZSTD_isError reads only the code it is given")]] const bool failed = ZSTD_isError(size) != 0U;
+      if (failed) {
         throw std::length_error{"HTTP Zstd encoding exceeds its limit"};
       }
 
       return size;
     }
 
-    auto state = std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)>{ZSTD_createDCtx_advanced(allocator), &ZSTD_freeDCtx};
+    [[tbc::unsafe("the context allocates through memory, which outlives state, and state frees the context once")]] auto state = std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)>{ZSTD_createDCtx_advanced(allocator), &ZSTD_freeDCtx};
     if (!state) {
       throw std::bad_alloc{};
     }
 
-    if (ZSTD_isError(ZSTD_DCtx_setParameter(state.get(), ZSTD_d_windowLogMax, maximum_window_log)) != 0U) {
+    [[tbc::unsafe("state is not null, and ZSTD_isError reads only the code it is given")]] const bool configured = ZSTD_isError(ZSTD_DCtx_setParameter(state.get(), ZSTD_d_windowLogMax, maximum_window_log)) == 0U;
+    if (!configured) {
       throw std::invalid_argument{"Invalid Zstd parameters"};
     }
 
@@ -337,8 +349,9 @@ namespace telar::runtime {
     for (;;) {
       const auto before_input = source.pos;
       const auto before_output = destination.pos;
-      const auto remaining = ZSTD_decompressStream(state.get(), &destination, &source);
-      if (ZSTD_isError(remaining) != 0U) {
+      [[tbc::unsafe("state is not null, and source and destination describe input and output with their sizes, which ZSTD_decompressStream stays within")]] const auto remaining = ZSTD_decompressStream(state.get(), &destination, &source);
+      [[tbc::unsafe("ZSTD_isError reads only the code it is given")]] const bool failed = ZSTD_isError(remaining) != 0U;
+      if (failed) {
         throw std::invalid_argument{"Invalid Zstd entity"};
       }
 
@@ -403,15 +416,17 @@ namespace telar::runtime {
   template <Allocator Memory>
   void HttpFields<Memory>::set(std::string_view name, std::string_view value) {
     validate(name, value);
-    const auto found = std::ranges::find_if(fields_, [&](const Field& field) {
-      return asciiEqualIgnoreCase(field.name(), name);
-    });
-    if (found == fields_.end()) {
+    std::size_t position = 0;
+
+    while (position < fields_.size() && !asciiEqualIgnoreCase(fields_[position].name(), name)) {
+      ++position;
+    }
+
+    if (position == fields_.size()) {
       append(name, value);
       return;
     }
 
-    const auto position = static_cast<std::size_t>(found - fields_.begin());
     auto* const previous = &fields_.atMut(position);
 
     const auto old_bytes = previous->name().size() + previous->value().size();
@@ -1036,7 +1051,7 @@ namespace telar::runtime {
       throw std::length_error{"Invalid HTTP length"};
     }
 
-    append(output, std::string_view{text.data(), static_cast<std::size_t>(result.ptr - text.data())});
+    append(output, std::string_view{text.data(), result.ptr});
   }
 
   template <Allocator Memory>

@@ -389,10 +389,14 @@ export {
         return {
             .hash = std::addressof(hash),
             .update = [](void* target, std::string_view bytes) {
-              static_cast<Hash*>(target)->update(bytes);
+              [[tbc::unsafe("target is this PackageHashing's hash, a Hash of the caller that outlives the inspection, which passes it back unchanged")]] {
+                static_cast<Hash*>(target)->update(bytes);
+              }
             },
             .finish = [](void* target) -> PackageDigest {
-              return static_cast<Hash*>(target)->finish();
+              [[tbc::unsafe("target is this PackageHashing's hash, a Hash of the caller that outlives the inspection, which passes it back unchanged")]] {
+                return static_cast<Hash*>(target)->finish();
+              }
             },
         };
       }

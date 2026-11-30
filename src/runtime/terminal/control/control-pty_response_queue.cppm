@@ -133,7 +133,7 @@ export namespace telar::runtime {
 
       const auto index = (head_ + count_) % message_capacity;
 
-      std::memcpy(bytes_.atMut(index).dataMut(), response.data(), Length);
+      std::ranges::copy(response.view(), bytes_.atMut(index).viewMut().template first<Length>().begin());
       commit(index, std::span<const std::uint8_t>{bytes_[index]}.first(Length));
       return true;
     }

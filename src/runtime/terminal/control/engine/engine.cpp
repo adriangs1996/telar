@@ -680,9 +680,10 @@ namespace telar::runtime::control {
   void Engine::privateModes(const Parameters& parameters) {
     for (std::size_t index = 0; index < parameters.count; ++index) {
       const auto mode = parameters.values[index];
-      const auto* const owned = std::ranges::find(desktop_modes, mode);
-      if (owned != desktop_modes.end()) {
-        const auto slot = static_cast<std::size_t>(owned - desktop_modes.begin());
+      const auto modes = desktop_modes.view();
+      const auto owned = std::ranges::find(modes, mode);
+      if (owned != modes.end()) {
+        const auto slot = static_cast<std::size_t>(owned - modes.begin());
 
         if (parameters.final == 's') {
           saved_desktop_modes_.atMut(slot) = state_.mode(mode);
@@ -992,7 +993,7 @@ namespace telar::runtime::control {
 
     reply_.append(";");
     if (color.tag == GHOSTTY_STYLE_COLOR_PALETTE) {
-      const auto index = color.value.palette;
+      [[tbc::unsafe("the tag is PALETTE, so value holds palette")]] const auto index = color.value.palette;
       if (index < ansi_colors) {
         reply_.number(sgrColor(background, index >= standard_colors) + (index % standard_colors));
       } else {
@@ -1000,12 +1001,14 @@ namespace telar::runtime::control {
         reply_.number(index);
       }
     } else if (color.tag == GHOSTTY_STYLE_COLOR_RGB) {
+      [[tbc::unsafe("the tag is RGB, so value holds rgb")]] const auto rgb = color.value.rgb;
+
       reply_.append(background ? "48:2::" : "38:2::");
-      reply_.number(color.value.rgb.r);
+      reply_.number(rgb.r);
       reply_.append(":");
-      reply_.number(color.value.rgb.g);
+      reply_.number(rgb.g);
       reply_.append(":");
-      reply_.number(color.value.rgb.b);
+      reply_.number(rgb.b);
     }
   }
 

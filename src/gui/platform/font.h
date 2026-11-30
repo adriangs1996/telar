@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/c_abi.h"
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -58,16 +59,16 @@ inline constexpr auto telar_font_style_not_found = static_cast<int>(TelarFontSta
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-int telarGuiFindFont(const char* family, const char* style, telar_font_match* match);
+int telarGuiFindFont(const char* family, const char* style, telar_font_match* match) TELAR_GUI_NOEXCEPT;
 
-int telarGuiFindFallbackFont(const char* text, telar_font_match* match);
+int telarGuiFindFallbackFont(const char* text, telar_font_match* match) TELAR_GUI_NOEXCEPT;
 
 typedef int (*telar_font_validator)(const telar_font_match* match, void* context);
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context);
+int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context) TELAR_GUI_NOEXCEPT;
 // NOLINTEND(readability-redundant-declaration)
 
 #ifdef __cplusplus

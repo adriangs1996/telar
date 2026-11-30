@@ -145,7 +145,7 @@ export namespace telar::gui::qt {
         texture = createTexture(window_, alpha.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
       }
 
-      const auto mask = AlphaMaskRef{new AlphaMask{std::move(alpha), std::move(texture)}};
+      [[tbc::unsafe("the shared pointer takes the new mask's only reference and deletes it with the last")]] const auto mask = AlphaMaskRef{new AlphaMask{std::move(alpha), std::move(texture)}};
       CachedGlyph created;
 
       created.mask = mask;
@@ -178,7 +178,7 @@ export namespace telar::gui::qt {
         painter.fillRect(image.rect(), color);
       }
 
-      auto mask = AlphaMaskRef{new AlphaMask{glyph.mask->alpha, createTexture(window, image)}};
+      [[tbc::unsafe("the shared pointer takes the new mask's only reference and deletes it with the last")]] auto mask = AlphaMaskRef{new AlphaMask{glyph.mask->alpha, createTexture(window, image)}};
 
       glyph.colors.atMut(glyph.next_color) = {.color = color, .mask = mask};
       glyph.next_color = (glyph.next_color + 1) % glyph.colors.size();

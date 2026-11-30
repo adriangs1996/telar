@@ -344,7 +344,9 @@ namespace telar::gui::qt {
 
     for (const auto& name : std::span{package.manifest.actions}.first(package.manifest.action_count)) {
       if (runtime::plugins::stableId(name.view()) == action.action) {
-        return {.package = package, .action = name, .context = context, .configuration_generation = generation_->number(), .package_index = static_cast<std::size_t>(&package - packages.data())};
+        [[tbc::unsafe("resolve returns an element of the packages the catalog was made over, so both pointers lie in that span")]] const auto package_index = static_cast<std::size_t>(&package - packages.data());
+
+        return {.package = package, .action = name, .context = context, .configuration_generation = generation_->number(), .package_index = package_index};
       }
     }
 

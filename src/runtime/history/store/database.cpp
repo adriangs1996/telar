@@ -16,6 +16,14 @@ namespace telar::runtime {
 
   namespace {
 
+    // A column read is undefined without a current row or past the row's columns, and
+    // sqlite3_data_count is 0 without a row.
+    bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("statement is a prepared statement its caller holds")]] {
+        return column >= 0 && column < sqlite3_data_count(statement);
+      }
+    }
+
     ds::Array<char, PATH_MAX> prepareDatabaseFile(const char* path) {
       constexpr mode_t private_file_mode = 0600;
       ds::Array<char, PATH_MAX> canonical{};
@@ -369,15 +377,23 @@ namespace telar::runtime {
   }
 
   std::int64_t Statement::integer(int column) const noexcept {
-    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] {
+    if (!holdsColumn(statement_, column)) {
+      return 0;
+    }
+
+    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
       return sqlite3_column_int64(statement_, column);
     }
   }
 
   std::string_view Statement::text(int column) const {
+    if (!holdsColumn(statement_, column)) {
+      return {};
+    }
+
     // The text is read before its length, as SQLite asks, so the length is the converted text's.
-    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] const auto* bytes = sqlite3_column_text(statement_, column);
-    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] const auto length = sqlite3_column_bytes(statement_, column);
+    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto* bytes = sqlite3_column_text(statement_, column);
+    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto length = sqlite3_column_bytes(statement_, column);
 
     if (bytes == nullptr) {
       [[tbc::unsafe("statement_ belongs to an open connection, which sqlite3_db_handle returns")]] {
@@ -395,7 +411,11 @@ namespace telar::runtime {
   }
 
   bool Statement::isNull(int column) const noexcept {
-    [[tbc::unsafe("statement_ is the statement this object holds, and SQLite answers a column out of range with NULL")]] {
+    if (!holdsColumn(statement_, column)) {
+      return true;
+    }
+
+    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
       return sqlite3_column_type(statement_, column) == SQLITE_NULL;
     }
   }

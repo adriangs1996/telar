@@ -26,7 +26,7 @@ namespace telar::runtime {
       constexpr ds::Array<std::size_t, 4> dashes{8, 13, 18, 23};
       ds::Array<std::uint8_t, uuid_random_bytes> bytes{};
 
-      randomBytes(bytes.dataMut(), bytes.size());
+      randomBytes(std::as_writable_bytes(bytes.viewMut()));
       bytes.atMut(uuid_version_byte) = static_cast<std::uint8_t>((bytes[uuid_version_byte] & low_nibble) | uuid_version_4);
       bytes.atMut(uuid_variant_byte) = static_cast<std::uint8_t>((bytes[uuid_variant_byte] & uuid_variant_keep) | uuid_variant_rfc);
 

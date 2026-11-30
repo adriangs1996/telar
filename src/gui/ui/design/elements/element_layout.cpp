@@ -331,7 +331,10 @@ namespace telar::gui::qt {
   void ElementLayout::itemChange(ItemChange change, const ItemChangeData& value) {
     if (change == ItemChildAddedChange) {
       // Qt's item, which its parent owns, by address.
-      watch(tbc::raw(value.item)); // NOLINT(cppcoreguidelines-pro-type-union-access): Qt hands the added child only through this union.
+      [[tbc::unsafe("Qt sets the union's item for ItemChildAddedChange, the change checked above")]] {
+        watch(tbc::raw(value.item)); // NOLINT(cppcoreguidelines-pro-type-union-access): Qt hands the added child only through this union.
+      }
+
       polish();
     } else if (change == ItemChildRemovedChange) {
       polish();

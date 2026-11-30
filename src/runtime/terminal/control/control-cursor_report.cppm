@@ -16,33 +16,38 @@ export namespace telar::runtime::control {
   [[tbc::generic]] void cursorReport(Reply<Memory>& reply, Position position, bool extended) {
     constexpr std::size_t maximum_cursor_reply = 32;
     ds::Array<char, maximum_cursor_reply> encoded{};
-    // One mutable borrow of the buffer, which `next` walks.
-    const std::span<char> output{encoded.dataMut(), encoded.size()};
-    auto* next = output.data();
+    // One mutable borrow of the buffer, which `length` walks.
+    const auto output = encoded.viewMut();
+    std::size_t length = 0;
+    const auto put = [&](char byte) {
+      output[length++] = byte;
+    };
 
-    *next++ = '\x1b';
-    *next++ = '[';
+    const auto number = [&](unsigned value) {
+      const auto rest = output.subspan(length);
+      const auto result = std::to_chars(rest.data(), std::to_address(rest.end()), value);
+
+      // to_chars reports success as the errc of value 0, which names no error.
+      TELAR_ASSERT(std::to_underlying(result.ec) == 0);
+      length += std::string_view{rest.data(), result.ptr}.size();
+    };
+
+    put('\x1b');
+    put('[');
     if (extended) {
-      *next++ = '?';
+      put('?');
     }
 
-    const auto row = std::to_chars(next, output.data() + output.size(), static_cast<unsigned>(position.row) + 1);
-
-    // to_chars reports success as the errc of value 0, which names no error.
-    TELAR_ASSERT(std::to_underlying(row.ec) == 0);
-    next = row.ptr;
-    *next++ = ';';
-    const auto column = std::to_chars(next, output.data() + output.size(), static_cast<unsigned>(position.column) + 1);
-
-    TELAR_ASSERT(std::to_underlying(column.ec) == 0);
-    next = column.ptr;
+    number(static_cast<unsigned>(position.row) + 1);
+    put(';');
+    number(static_cast<unsigned>(position.column) + 1);
     if (extended) {
-      *next++ = ';';
-      *next++ = '1';
+      put(';');
+      put('1');
     }
 
-    *next++ = 'R';
-    reply.append({output.data(), static_cast<std::size_t>(next - output.data())});
+    put('R');
+    reply.append(std::string_view{std::span<const char>{output}.first(length)});
   }
 
 }

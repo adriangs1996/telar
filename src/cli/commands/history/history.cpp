@@ -31,13 +31,17 @@ namespace telar::runtime::cli::file_transfer {
       }
 
       std::ranges::copy(component, name.dataMut());
-      auto next = ::openat(current, name.data(), directory_flags); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      if (next < 0 && sys::lastError() == ENOENT && create) {
-        if (::mkdirat(current, name.data(), private_directory_mode) != 0 && sys::lastError() != EEXIST) {
-          throw std::runtime_error{sys::errorName(sys::lastError())};
-        }
+      int next = -1;
 
+      [[tbc::unsafe("name starts zeroed and component, checked shorter than it, leaves a NUL after its bytes; without O_CREAT openat reads no mode")]] {
         next = ::openat(current, name.data(), directory_flags); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        if (next < 0 && sys::lastError() == ENOENT && create) {
+          if (::mkdirat(current, name.data(), private_directory_mode) != 0 && sys::lastError() != EEXIST) {
+            throw std::runtime_error{sys::errorName(sys::lastError())};
+          }
+
+          next = ::openat(current, name.data(), directory_flags); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        }
       }
 
       if (next < 0) {
@@ -56,7 +60,7 @@ namespace telar::runtime::cli::file_transfer {
       throw std::runtime_error{"AbsoluteFilePathRequired"};
     }
 
-    FileDescriptor current{::open("/", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("the path is a literal, a C string, and without O_CREAT open reads no mode")]] FileDescriptor current{::open("/", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!current) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -80,7 +84,8 @@ namespace telar::runtime::cli::file_transfer {
     }
 
     struct stat inode{};
-    if (::fstat(current.get(), &inode) != 0) {
+    [[tbc::unsafe("fstat fills inode, a struct stat of this frame")]] const bool described = ::fstat(current.get(), &inode) == 0;
+    if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
@@ -101,13 +106,14 @@ namespace telar::runtime::cli::file_transfer {
   }
 
   FileDescriptor openRegular(int parent, const char* name) {
-    FileDescriptor file{::openat(parent, name, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("name is NUL-terminated by the precondition, and without O_CREAT openat reads no mode")]] FileDescriptor file{::openat(parent, name, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!file) {
       throw std::runtime_error{sys::lastError() == ENOENT ? sys::errorName(ENOENT) : "UnsafeTransferFile"};
     }
 
     struct stat inode{};
-    if (::fstat(file.get(), &inode) != 0 || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid() || inode.st_nlink != 1) {
+    [[tbc::unsafe("fstat fills inode, a struct stat of this frame")]] const bool described = ::fstat(file.get(), &inode) == 0;
+    if (!described || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid() || inode.st_nlink != 1) {
       throw std::runtime_error{"UnsafeTransferFile"};
     }
 
@@ -130,7 +136,7 @@ namespace telar::runtime::cli::file_transfer {
     std::uint64_t total = 0;
 
     for (;;) {
-      const auto count = ::read(ends.input, buffer.dataMut(), buffer.size());
+      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(ends.input, buffer.dataMut(), buffer.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -176,9 +182,10 @@ namespace telar::runtime::cli::file_transfer {
     }
 
     if (options.action == Options::Action::get) {
-      const auto file = openRegular(parent.get(), name.data());
+      [[tbc::unsafe("options.path is the argv word parse took, whose NUL follows name, its suffix")]] const auto file = openRegular(parent.get(), name.data());
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0) {
+      [[tbc::unsafe("fstat fills inode, a struct stat of this frame")]] const bool described = ::fstat(file.get(), &inode) == 0;
+      if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -194,7 +201,7 @@ namespace telar::runtime::cli::file_transfer {
     ds::Array<char, temporary_bytes> temporary{};
 
     std::format_to_n(temporary.dataMut(), temporary.size() - 1, ".telar-file-{:016x}{:016x}", randomIdentity(), randomIdentity());
-    const FileDescriptor file{::openat(parent.get(), temporary.data(), combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("temporary starts zeroed and format_to_n writes at most all its bytes but the last, which stays the NUL, and O_CREAT reads the mode passed after the flags")]] const FileDescriptor file{::openat(parent.get(), temporary.data(), combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!file) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -205,7 +212,8 @@ namespace telar::runtime::cli::file_transfer {
         throw std::runtime_error{"FileTransferInterrupted"};
       }
 
-      if (::fsync(file.get()) != 0) {
+      [[tbc::unsafe("fsync takes the descriptor file owns and reads no memory")]] const bool synced = ::fsync(file.get()) == 0;
+      if (!synced) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -213,9 +221,13 @@ namespace telar::runtime::cli::file_transfer {
       ds::Array<char, reply_bytes> reply{};
       const auto written = std::format_to_n(reply.dataMut(), reply.size(), "{{\"bytes\":{},\"published\":true}}\n", size);
 
-      writeText({reply.data(), static_cast<std::size_t>(written.out - reply.data())});
+      // format_to_n stops at reply.size() characters, where its output iterator ends.
+      writeText({reply.data(), std::min(static_cast<std::size_t>(written.size), reply.size())});
     } catch (...) {
-      ::unlinkat(parent.get(), temporary.data(), 0);
+      [[tbc::unsafe("temporary starts zeroed and format_to_n left its last byte the NUL")]] {
+        ::unlinkat(parent.get(), temporary.data(), 0);
+      }
+
       throw;
     }
   }
@@ -290,8 +302,8 @@ namespace telar::runtime::cli::diagnostics {
     }
 
     // The descriptor beneath a directory stream, which the *at calls take.
-    int directoryDescriptor(DIR* directory) {
-      const int descriptor = ::dirfd(directory);
+    [[tbc::unchecked("directory is an open directory stream")]] int directoryDescriptor(DIR* directory) {
+      [[tbc::unsafe("given its precondition, directory is an open stream")]] const int descriptor = ::dirfd(directory);
       if (descriptor < 0) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
@@ -299,12 +311,18 @@ namespace telar::runtime::cli::diagnostics {
       return descriptor;
     }
 
-    tbc::val_a<ds::Vec<Log, Memory>> findLogs(tbc::mut_a<Memory> memory, DIR* directory, std::string_view base, const DiagnosticsOptions& options) {
+    [[tbc::unchecked("directory is an open directory stream")]] tbc::val_a<ds::Vec<Log, Memory>> findLogs(tbc::mut_a<Memory> memory, DIR* directory, std::string_view base, const DiagnosticsOptions& options) {
       ds::Vec<Log, Memory> logs{memory};
       std::size_t visited = 0;
       std::size_t skipped = 0;
 
-      while (const auto* entry = ::readdir(directory)) { // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+      for (;;) {
+        [[tbc::unsafe("given its precondition, directory is an open stream; the entry readdir returns lives until its next read, and parseLog copies the name before it")]] const auto* entry = ::readdir(directory); // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+        if (entry == nullptr) {
+          break;
+        }
+
+        // readdir ends d_name with a NUL.
         const std::string_view name{std::data(entry->d_name)};
         if (name == "." || name == "..") {
           continue;
@@ -333,12 +351,13 @@ namespace telar::runtime::cli::diagnostics {
       }
 
       if (options.component != DiagnosticsOptions::Component::client && !options.pid) {
-        const int descriptor = directoryDescriptor(directory);
+        [[tbc::unsafe("directory is the open stream this function's precondition names")]] const int descriptor = directoryDescriptor(directory);
 
         for (const auto* const suffix : {".runtime.start.log", ".runtime.log"}) {
           auto name = ds::format(memory, "{}{}", base, suffix);
           struct stat state{};
-          if (::fstatat(descriptor, name.data(), &state, 0) == 0) {
+          [[tbc::unsafe("a String's bytes are followed by a NUL, and fstatat fills state, a struct stat of this frame")]] const bool found = ::fstatat(descriptor, name.data(), &state, 0) == 0;
+          if (found) {
             logs.push({.name = std::move(name), .component = DiagnosticsOptions::Component::runtime, .pid = 0});
           }
         }
@@ -366,13 +385,14 @@ namespace telar::runtime::cli::diagnostics {
     };
 
     tbc::val_a<LogTail> readTail(int directory, const Log& log, tbc::val_a<std::span<char>> bytes) {
-      const FileDescriptor file{::openat(directory, log.name.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      [[tbc::unsafe("a log's name is a String, whose bytes are followed by a NUL, and without O_CREAT openat reads no mode")]] const FileDescriptor file{::openat(directory, log.name.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
       if (!file) {
         throw std::runtime_error{"CannotOpenDiagnosticLog"};
       }
 
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0 || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid()) {
+      [[tbc::unsafe("fstat fills inode, a struct stat of this frame")]] const bool described = ::fstat(file.get(), &inode) == 0;
+      if (!described || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid()) {
         throw std::runtime_error{"UnsafeDiagnosticLog"};
       }
 
@@ -381,7 +401,7 @@ namespace telar::runtime::cli::diagnostics {
 
       while (count < bytes.size()) {
         const auto rest = bytes.subspan(count);
-        const auto read = ::pread(file.get(), rest.data(), rest.size(), offset + static_cast<off_t>(count));
+        [[tbc::unsafe("pread writes at most rest.size() bytes into rest, a subspan of bytes")]] const auto read = ::pread(file.get(), rest.data(), rest.size(), offset + static_cast<off_t>(count));
         if (read < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -431,13 +451,13 @@ namespace telar::runtime::cli::diagnostics {
 
       const Text parent{memory, endpoint.substr(0, slash)};
       const auto base = endpoint.substr(slash + 1);
-      std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(parent.data()), &::closedir};
+      [[tbc::unsafe("parent is a String, whose bytes are followed by a NUL, and the handle closes the stream opendir returns once, only when it is not null")]] std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(parent.data()), &::closedir};
       if (!directory) {
         throw std::runtime_error{sys::lastError() == ENOENT ? "DiagnosticLogsNotFound" : sys::errorName(sys::lastError())};
       }
 
-      const auto logs = findLogs(memory, directory.get(), base, options);
-      const int descriptor = directoryDescriptor(directory.get());
+      [[tbc::unsafe("directory holds the stream opendir returned, checked non-null above and open until it leaves scope")]] const auto logs = findLogs(memory, directory.get(), base, options);
+      [[tbc::unsafe("directory holds the stream opendir returned, checked non-null above and open until it leaves scope")]] const int descriptor = directoryDescriptor(directory.get());
       Text bytes{memory};
       Text output{memory, options.json ? "[" : ""};
 
@@ -569,7 +589,7 @@ namespace telar::runtime::cli::history {
 
     // The shell or tool a file named on the command line comes from, as its name and its first
     // bytes suggest.
-    Kind fileKind(std::string_view file, const char* path) noexcept {
+    [[tbc::unchecked("path is a NUL-terminated string")]] Kind fileKind(std::string_view file, const char* path) noexcept {
       auto name = file;
 
       name.remove_prefix(file.rfind('/') + 1);
@@ -586,7 +606,8 @@ namespace telar::runtime::cli::history {
         return Kind::xonsh;
       }
 
-      if (sqliteFile(path)) {
+      [[tbc::unsafe("fileKind's precondition: path is NUL-terminated")]] const bool sqlite = sqliteFile(path);
+      if (sqlite) {
         if (file.contains("atuin")) {
           return Kind::atuin;
         }
@@ -645,9 +666,10 @@ namespace telar::runtime::cli::history {
       Text path;
     };
 
-    tbc::val_a<ds::Option<Text>> realPath(tbc::mut_a<Memory> memory, const char* path) {
+    [[tbc::unchecked("path is a NUL-terminated string")]] tbc::val_a<ds::Option<Text>> realPath(tbc::mut_a<Memory> memory, const char* path) {
       ds::Array<char, PATH_MAX> resolved{};
-      if (::realpath(path, resolved.dataMut()) == nullptr) {
+      [[tbc::unsafe("path is NUL-terminated by the precondition, and realpath writes at most PATH_MAX bytes, resolved's size, ending them with a NUL")]] const bool found = ::realpath(path, resolved.dataMut()) != nullptr;
+      if (!found) {
         return ds::none;
       }
 
@@ -657,12 +679,12 @@ namespace telar::runtime::cli::history {
     tbc::val_a<ImportPlan> planImport(tbc::mut_a<Memory> memory, const HistoryOptions& options) {
       if (options.import_file) {
         const auto file = *options.import_file;
-        auto path = realPath(memory, file.data());
+        [[tbc::unsafe("import_file is the argv word parse took, which a NUL ends")]] auto path = realPath(memory, file.data());
         if (!path) {
           throw std::runtime_error{sys::errorName(sys::lastError())};
         }
 
-        const auto kind = options.import_kind != Kind::automatic ? options.import_kind : fileKind(path->view(), path->data());
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const auto kind = options.import_kind != Kind::automatic ? options.import_kind : fileKind(path->view(), path->data());
 
         return {.kind = kind, .path = std::move(path.getMut())};
       }
@@ -682,11 +704,13 @@ namespace telar::runtime::cli::history {
         }
 
         const auto named = ds::format(memory, "{}{}", base, candidate.suffix);
-        if (::access(named.data(), F_OK) != 0) {
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool exists = ::access(named.data(), F_OK) == 0;
+        if (!exists) {
           continue;
         }
 
-        if (auto path = realPath(memory, named.data())) {
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] auto path = realPath(memory, named.data());
+        if (path) {
           return {.kind = candidate.kind, .path = std::move(path.getMut())};
         }
       }
@@ -703,7 +727,9 @@ namespace telar::runtime::cli::history {
       case Kind::fish:
         return ImportFormat::fish;
       case Kind::nushell:
-        return sqliteFile(path.data()) ? ImportFormat::nushell_sqlite : ImportFormat::nushell;
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+          return sqliteFile(path.data()) ? ImportFormat::nushell_sqlite : ImportFormat::nushell;
+        }
       case Kind::xonsh:
         return ImportFormat::xonsh;
       case Kind::powershell:
@@ -936,20 +962,26 @@ namespace telar::runtime::cli::history {
 
       switch (format) {
       case ImportFormat::xonsh:
-        readXonsh(memory, plan.path.data(), importer);
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+          readXonsh(memory, plan.path.data(), importer);
+        }
+
         break;
       case ImportFormat::atuin:
       case ImportFormat::mcfly:
       case ImportFormat::histdb:
       case ImportFormat::nushell_sqlite:
-        readDatabase(format, plan.path.data(), importer);
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+          readDatabase(format, plan.path.data(), importer);
+        }
+
         break;
       case ImportFormat::zsh:
       case ImportFormat::bash:
       case ImportFormat::fish:
       case ImportFormat::nushell:
       case ImportFormat::powershell: {
-        const auto file = readHistfile(memory, plan.path.data());
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const auto file = readHistfile(memory, plan.path.data());
 
         truncated = file.truncated;
         parseHistfile(memory, format, file.text.view(), file.truncated, importer);
@@ -1177,7 +1209,7 @@ namespace telar::runtime::cli::history {
 
       for (std::size_t index = 0; index < confirmation_bytes; ++index) {
         char byte = 0;
-        const auto count = ::read(STDIN_FILENO, &byte, 1);
+        [[tbc::unsafe("read writes at most one byte into byte")]] const auto count = ::read(STDIN_FILENO, &byte, 1);
         if (count != 1) {
           return false;
         }
@@ -1309,12 +1341,17 @@ namespace telar::runtime::cli::history {
         const auto seconds = static_cast<std::time_t>(now / milliseconds_per_second);
         std::tm local{};
 
-        ::localtime_r(&seconds, &local);
+        [[tbc::unsafe("localtime_r reads seconds and fills local, both of this frame")]] {
+          ::localtime_r(&seconds, &local);
+        }
+
         local.tm_hour = 0;
         local.tm_min = 0;
         local.tm_sec = 0;
         local.tm_isdst = -1;
-        return static_cast<std::int64_t>(std::mktime(&local)) * milliseconds_per_second;
+        [[tbc::unsafe("mktime normalizes local, a std::tm of this frame")]] {
+          return static_cast<std::int64_t>(std::mktime(&local)) * milliseconds_per_second;
+        }
       }
 
       return options.period_days == 0 ? 0 : now - (static_cast<std::int64_t>(options.period_days) * milliseconds_per_day);
@@ -1454,17 +1491,19 @@ namespace telar::runtime::cli::history {
         return "error: HistoryQueryFailed\n";
       }
 
-      std::unreachable();
+      // Action's fixed underlying type holds values that name no action.
+      std::terminate();
     }
 
     // A workspace named relative to where the command runs, as the store keys directories: its
     // real path when it exists, else the path joined to the working directory.
-    tbc::val_a<std::string_view> workspacePath(tbc::val_a<std::string_view> path, std::string_view working, tbc::mut_a<ds::Array<char, PATH_MAX>> buffer) {
+    [[tbc::unchecked("path is followed by a NUL")]] tbc::val_a<std::string_view> workspacePath(tbc::val_a<std::string_view> path, std::string_view working, tbc::mut_a<ds::Array<char, PATH_MAX>> buffer) {
       if (path.starts_with('/')) {
         return path;
       }
 
-      if (::realpath(path.data(), buffer.dataMut()) != nullptr) {
+      [[tbc::unsafe("given its precondition, path is a C string, and realpath writes at most PATH_MAX bytes, buffer's size, ending them with a NUL")]] const bool resolved = ::realpath(path.data(), buffer.dataMut()) != nullptr;
+      if (resolved) {
         return std::string_view{buffer.data()};
       }
 
@@ -1502,7 +1541,8 @@ namespace telar::runtime::cli::history {
       ds::Array<char, PATH_MAX> directory{};
       ds::Array<char, PATH_MAX> workspace{};
 
-      if ((options.scope == HistoryScope::cwd || options.scope == HistoryScope::workspace) && ::realpath(".", directory.dataMut()) == nullptr) {
+      [[tbc::unsafe("the path is a literal, a C string, and realpath writes at most PATH_MAX bytes, directory's size, ending them with a NUL")]] const bool unresolved = (options.scope == HistoryScope::cwd || options.scope == HistoryScope::workspace) && ::realpath(".", directory.dataMut()) == nullptr;
+      if (unresolved) {
         throw SystemError{"Resolve the working directory"};
       }
 
@@ -1513,7 +1553,10 @@ namespace telar::runtime::cli::history {
         scope = std::string_view{directory.data()};
         break;
       case HistoryScope::workspace:
-        scope = workspacePath(options.scope_value, std::string_view{directory.data()}, workspace);
+        [[tbc::unsafe("scope_value is the word of the command line that parse took, which ends with a NUL")]] {
+          scope = workspacePath(options.scope_value, std::string_view{directory.data()}, workspace);
+        }
+
         break;
       case HistoryScope::pane:
         scope = options.pane_id;
@@ -1697,7 +1740,10 @@ namespace telar::runtime::cli {
       const auto seconds = static_cast<std::time_t>(now_ms / second_ms);
       std::tm local{};
 
-      ::localtime_r(&seconds, &local);
+      [[tbc::unsafe("localtime_r reads seconds and fills local, both of this frame")]] {
+        ::localtime_r(&seconds, &local);
+      }
+
       local.tm_hour = 0;
       local.tm_min = 0;
       local.tm_sec = 0;
@@ -1706,12 +1752,15 @@ namespace telar::runtime::cli {
         --local.tm_mday;
       }
 
-      return static_cast<std::int64_t>(std::mktime(&local)) * second_ms;
+      [[tbc::unsafe("mktime normalizes local, a std::tm of this frame")]] {
+        return static_cast<std::int64_t>(std::mktime(&local)) * second_ms;
+      }
     }
 
+    // Unsigned, so the signed division by one cannot overflow; a week's milliseconds fit 32 bits.
     struct Unit {
       std::string_view suffix;
-      std::int64_t milliseconds;
+      std::uint32_t milliseconds;
     };
 
     constexpr ds::Array<Unit, 5> units{

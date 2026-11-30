@@ -7,6 +7,7 @@ import telar.platform.fs;
 import telar.platform.primitives;
 import telar.base.memory.allocators;
 import telar.sys.posix;
+import telar.wire.vocabulary;
 
 namespace telar::gui::qt {
 
@@ -56,7 +57,7 @@ namespace telar::gui::qt {
 
       const auto text = bytes.view();
 
-      return Choice::parse({reinterpret_cast<const char*>(text.data()), text.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are its text
+      return Choice::parse(textView(text));
     } catch (const runtime::SystemError&) {
       return ds::none;
     }
@@ -73,9 +74,7 @@ namespace telar::gui::qt {
     const auto parent = runtime::openPrivateParent(path);
     ds::Array<char, Choice::file_bytes> buffer{};
     const auto text = choice.format(buffer);
-#pragma clang unsafe_buffer_usage begin
-    const auto written = runtime::writePrivateFile(parent.get(), fileName(path), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, runtime::PrivateFileMode::replace); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, whose size the view gives
-#pragma clang unsafe_buffer_usage end
+    const auto written = runtime::writePrivateFile(parent.get(), fileName(path), byteView(text), runtime::PrivateFileMode::replace);
     if (written != 0) {
       throw runtime::SystemError{"Save the chosen theme", written};
     }
@@ -88,7 +87,8 @@ namespace telar::gui::qt {
       return;
     }
 
-    if (::unlink(path_.constData()) != 0) {
+    [[tbc::unsafe("path_ is a QByteArray, whose data ends in a NUL")]] const auto failed = ::unlink(path_.constData()) != 0;
+    if (failed) {
       const auto error = sys::lastError();
       if (error != ENOENT) {
         throw runtime::SystemError{"Forget the chosen theme", error};

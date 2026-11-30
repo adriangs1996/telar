@@ -524,7 +524,7 @@ namespace telar::remote {
 
     Secret secret{};
 
-    runtime::randomBytes(secret.dataMut(), secret.size());
+    runtime::randomBytes(std::as_writable_bytes(secret.viewMut()));
     codes.rows.atMut(codes.count++) = {
         .digest = digestOf(secret),
         .expires = now() + static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(lifetime).count()),

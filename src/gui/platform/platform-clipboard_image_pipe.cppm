@@ -49,7 +49,7 @@ export {
     class ClipboardImageSource {
     public:
 #ifdef __APPLE__
-      [[nodiscard]] static ClipboardImageSource retainPasteboard(void* pasteboard);
+      [[tbc::unchecked("pasteboard is null or a live NSPasteboard")]] [[nodiscard]] static ClipboardImageSource retainPasteboard(void* pasteboard);
 #endif
       ~ClipboardImageSource();
       ClipboardImageSource(const ClipboardImageSource&) = delete;

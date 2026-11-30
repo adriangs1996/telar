@@ -240,7 +240,8 @@ namespace telar::runtime::cli {
       }
 
       ds::Array<char, PATH_MAX> canonical{};
-      if (::realpath(path.data(), canonical.dataMut()) == nullptr) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, its NUL included, into canonical, which holds that many")]] const bool resolved = ::realpath(path.data(), canonical.dataMut()) != nullptr;
+      if (!resolved) {
         const auto* const error = sys::errorName(sys::lastError());
 
         diagnostic(error, "cannot resolve config '{}': {}", std::string_view{path}, error);

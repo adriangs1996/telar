@@ -1061,6 +1061,7 @@
     "lib/tbc/tests/spec/units/cross_unit/stream.hpp": "Textual spec fixture shared by the cross-unit cases and the unit that defines their bodies",
     "lib/wire/include/telar_wire/codecs/telar_annotations.hpp": "Project macro header: the codec annotations TELAR_THROWS and TELAR_CHANGES; includes nothing",
     "src/gui/features/explorer/tests/explorer_fixture.hpp": "Test or tool support (local textual fixture)",
+    "src/gui/platform/c_abi.h": "Project macro header: TELAR_GUI_NOEXCEPT, noexcept under C++ for the GUI's C bridges; includes nothing",
     "src/gui/platform/clipboard_image_file.h": "Objective-C++ ABI",
     "src/gui/platform/clipboard_image_monitor.hpp": "Objective-C++ ABI",
     "src/gui/platform/file_drag.hpp": "Objective-C++ ABI",
@@ -1095,9 +1096,10 @@
   },
   "macro_headers": [
     "lib/base/include/telar_base/diagnostics/config.hpp",
-    "lib/wire/include/telar_wire/codecs/telar_annotations.hpp",
     "lib/ghostty/include/telar_ghostty/modes.hpp",
-    "lib/platform/include/telar_platform/trace_macro.hpp"
+    "lib/platform/include/telar_platform/trace_macro.hpp",
+    "lib/wire/include/telar_wire/codecs/telar_annotations.hpp",
+    "src/gui/platform/c_abi.h"
   ],
   "implicit_uses": [
     {

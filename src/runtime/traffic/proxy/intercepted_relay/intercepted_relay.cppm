@@ -736,7 +736,12 @@ export {
         write_offset_ += written.bytes;
         waiting_ = StreamReadiness::writable;
         if (!forwarded_head_ && write_offset_ >= head_bytes_) {
-          forwarded_head_ = Http1Head::analyze({reinterpret_cast<const char*>(wire_.data()), head_bytes_}, message_.response, message_.response ? destination_head_ : message_.response_to_head); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the wire's bytes, and no cast-free view reads bytes as text
+          const auto head = std::span{wire_}.first(head_bytes_);
+
+          [[tbc::unsafe("char may alias the wire's bytes, and the view covers the head's span")]] {
+            forwarded_head_ = Http1Head::analyze({reinterpret_cast<const char*>(head.data()), head.size()}, message_.response, message_.response ? destination_head_ : message_.response_to_head); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the wire's bytes, and no cast-free view reads bytes as text
+          }
+
           if (forwarded_head_ && parser_.head() && parser_.head()->closes) {
             forwarded_head_.getMut().closes = true;
           }

@@ -27,9 +27,11 @@ namespace telar::runtime::cli::window {
       if (parsed.ec == std::errc::result_out_of_range) {
         const ds::String<Memory> terminated{output.memory(), encoded};
 
-        // strtod reads the copy up to its NUL, and gives the infinity or denormal from_chars refuses.
+        // strtod gives the infinity or denormal from_chars refuses.
 #pragma clang unsafe_buffer_usage begin
-        value = std::strtod(terminated.data(), nullptr);
+        [[tbc::unsafe("strtod reads terminated, a String, up to the NUL that follows its bytes, and takes no end pointer")]] {
+          value = std::strtod(terminated.data(), nullptr);
+        }
 #pragma clang unsafe_buffer_usage end
       }
 
@@ -41,7 +43,7 @@ namespace telar::runtime::cli::window {
       constexpr std::size_t maximum_float_bytes = 64;
       ds::Array<char, maximum_float_bytes> buffer{};
       const auto formatted = std::to_chars(buffer.dataMut(), std::to_address(buffer.viewMut().end()), value);
-      const std::string_view number{buffer.data(), static_cast<std::size_t>(formatted.ptr - buffer.data())};
+      const std::string_view number{buffer.data(), formatted.ptr};
       const auto exponent_at = number.find('e');
       if (exponent_at == std::string_view::npos) {
         output.append(number);
@@ -152,6 +154,10 @@ namespace telar::runtime::cli::machine {
 
   namespace {
 
+    [[tbc::unsafe("fflush takes stdout, the process's own stream, which the CLI never closes")]] void flushOutput() noexcept {
+      static_cast<void>(std::fflush(stdout));
+    }
+
     constexpr unsigned char first_printable = 0x20;
     constexpr char delete_character = 0x7f;
 
@@ -242,11 +248,11 @@ namespace telar::runtime::cli::machine {
     result.detail = detail;
     if (events) {
       std::print("{{\"event\":\"step\",\"step\":\"{}\",\"status\":\"{}\",\"detail\":{}}}\n", steps[index], statuses[static_cast<std::size_t>(status)], JsonQuoted{.text = detail.view(), .escapes = JsonEscapes::control});
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     } else if (!json) {
       std::print("{:2}. {:<14} {:<10} {}\n", index + 1, titles[index], statuses[static_cast<std::size_t>(status)], detail.view());
       printNotes(step);
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     }
   }
 
@@ -259,20 +265,20 @@ namespace telar::runtime::cli::machine {
     notes.push(Note{.step = step, .text = text});
     if (events) {
       std::print("{{\"event\":\"note\",\"step\":\"{}\",\"text\":{}}}\n", steps[static_cast<std::size_t>(step)], JsonQuoted{.text = text.view(), .escapes = JsonEscapes::control});
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     } else if (!json && results.atCheckedMut(static_cast<std::size_t>(step)).status) {
       std::print("      {}\n", text.view());
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     }
   }
 
   void SetupReport::progressLine(const Line& text) const {
     if (events) {
       std::print("{{\"event\":\"progress\",\"text\":{}}}\n", JsonQuoted{.text = text.view(), .escapes = JsonEscapes::control});
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     } else if (!json) {
       std::print("    ... {}\n", text.view());
-      static_cast<void>(std::fflush(stdout));
+      flushOutput();
     }
   }
 
@@ -351,7 +357,7 @@ namespace telar::runtime::cli::machine {
 
     output.append(events ? "]}}\n" : "]}\n");
     std::print("{}", output.view());
-    static_cast<void>(std::fflush(stdout));
+    flushOutput();
     return outcome.failed ? 1 : 0;
   }
 
@@ -371,7 +377,7 @@ namespace telar::runtime::cli::machine {
         }
 
         pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-        const int ready = ::poll(&input, 1, static_cast<int>(std::min<long long>(left, std::numeric_limits<int>::max())));
+        [[tbc::unsafe("poll reads and updates the one pollfd it is given, input of this frame")]] const int ready = ::poll(&input, 1, static_cast<int>(std::min<long long>(left, std::numeric_limits<int>::max())));
         if (ready < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -381,7 +387,7 @@ namespace telar::runtime::cli::machine {
         }
 
         char byte = 0;
-        const auto count = ::read(STDIN_FILENO, &byte, 1);
+        [[tbc::unsafe("read writes at most one byte into byte")]] const auto count = ::read(STDIN_FILENO, &byte, 1);
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -413,7 +419,7 @@ namespace telar::runtime::cli::machine {
     }
 
     std::print("{{\"event\":\"question\",\"kind\":\"{}\",\"agent\":{},\"text\":{}}}\n", kind, JsonQuoted{.text = agent, .escapes = JsonEscapes::control}, JsonQuoted{.text = text, .escapes = JsonEscapes::control});
-    static_cast<void>(std::fflush(stdout));
+    flushOutput();
 
     // The answer to this question: `{"answer":KIND,"value":true|false|"text"}`. Another line, a
     // window that answers what was not asked, is no answer.
@@ -450,7 +456,7 @@ namespace telar::runtime::cli::machine {
     }
 
     std::print("{{\"event\":\"login\",\"agent\":{},\"url\":{},\"code\":{}}}\n", JsonQuoted{.text = agent, .escapes = JsonEscapes::control}, JsonQuoted{.text = url, .escapes = JsonEscapes::control}, JsonQuoted{.text = code, .escapes = JsonEscapes::control});
-    static_cast<void>(std::fflush(stdout));
+    flushOutput();
   }
 
 }

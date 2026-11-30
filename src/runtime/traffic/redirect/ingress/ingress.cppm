@@ -44,7 +44,9 @@ export {
       static_assert(std::is_trivially_copyable_v<Value>);
 
       if (bytes.size() < sizeof(Value)) {
-        std::abort();
+        [[tbc::unsafe("abort takes no argument and does not return")]] {
+          std::abort();
+        }
       }
 
       Value value{};
@@ -59,7 +61,9 @@ export {
       static_assert(std::is_trivially_copyable_v<Value>);
 
       if (bytes.size() < sizeof(Value)) {
-        std::abort();
+        [[tbc::unsafe("abort takes no argument and does not return")]] {
+          std::abort();
+        }
       }
 
       std::ranges::copy(std::as_bytes(std::span{&value, 1}), bytes.begin());
@@ -102,7 +106,9 @@ export {
       const auto length = std::min(static_cast<std::size_t>(written.size), line.size() - 1);
 
       line.atMut(length) = '\n';
-      static_cast<void>(::write(STDERR_FILENO, line.data(), length + 1));
+      [[tbc::unsafe("length is at most line.size() - 1, so write reads the length + 1 bytes of line up to its newline")]] {
+        static_cast<void>(::write(STDERR_FILENO, line.data(), length + 1));
+      }
     }
 
   }
@@ -597,7 +603,8 @@ export {
       inline static void waitForAnswers(CompletionSignal& signal) {
         constexpr int poll_ms = 20;
         pollfd descriptor{.fd = signal.descriptor(), .events = POLLIN, .revents = 0};
-        if (::poll(&descriptor, 1, poll_ms) < 0 && sys::lastError() != EINTR) {
+        [[tbc::unsafe("poll reads and updates the one pollfd descriptor")]] const auto ready = ::poll(&descriptor, 1, poll_ms);
+        if (ready < 0 && sys::lastError() != EINTR) {
           throw SystemError{"Wait for redirect hostname resolution"};
         }
 
@@ -610,12 +617,14 @@ export {
 
         if (family == AF_INET) {
           const auto ipv4 = addressAs<sockaddr_in>(address.storage);
-          if (address.length != sizeof(sockaddr_in) || (::inet_ntop(AF_INET, &ipv4.sin_addr, host.dataMut(), host.size()) == nullptr)) {
+          [[tbc::unsafe("inet_ntop reads the in_addr of ipv4 and writes at most host.size() bytes into host, its text terminated")]] const bool formatted = address.length == sizeof(sockaddr_in) && ::inet_ntop(AF_INET, &ipv4.sin_addr, host.dataMut(), host.size()) != nullptr;
+          if (!formatted) {
             throw std::invalid_argument{"Invalid resolved IPv4 destination"};
           }
         } else if (family == AF_INET6) {
           const auto ipv6 = addressAs<sockaddr_in6>(address.storage);
-          if (address.length != sizeof(sockaddr_in6) || ipv6.sin6_scope_id != 0 || (::inet_ntop(AF_INET6, &ipv6.sin6_addr, host.dataMut(), host.size()) == nullptr)) {
+          [[tbc::unsafe("inet_ntop reads the in6_addr of ipv6 and writes at most host.size() bytes into host, its text terminated")]] const bool formatted = address.length == sizeof(sockaddr_in6) && ipv6.sin6_scope_id == 0 && ::inet_ntop(AF_INET6, &ipv6.sin6_addr, host.dataMut(), host.size()) != nullptr;
+          if (!formatted) {
             throw std::invalid_argument{"Invalid resolved IPv6 destination"};
           }
         } else {

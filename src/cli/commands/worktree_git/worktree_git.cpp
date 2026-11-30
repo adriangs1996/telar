@@ -207,9 +207,11 @@ namespace telar::runtime::cli::sessions {
     }
 
     // Git's output, handed on as it arrives; a write the terminal refuses does not fail the command.
-    void forward(std::FILE* stream, std::span<const Byte> bytes) {
+    [[tbc::unchecked("stream is an open stream")]] void forward(std::FILE* stream, std::span<const Byte> bytes) {
 #pragma clang unsafe_buffer_usage begin
-      static_cast<void>(std::fwrite(bytes.data(), 1, bytes.size(), stream));
+      [[tbc::unsafe("stream is open by the precondition, and fwrite reads bytes.size() bytes of bytes")]] {
+        static_cast<void>(std::fwrite(bytes.data(), 1, bytes.size(), stream));
+      }
 #pragma clang unsafe_buffer_usage end
     }
 
@@ -273,12 +275,14 @@ namespace telar::runtime::cli::sessions {
   tbc::val_a<Text> realDirectory(tbc::mut_a<Memory> memory, std::string_view path) {
     const Text given{memory, path};
     ds::Array<char, PATH_MAX> resolved{};
-    if (::realpath(given.data(), resolved.dataMut()) == nullptr) {
+    [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, resolved's size, its NUL included")]] const bool found = ::realpath(given.data(), resolved.dataMut()) != nullptr;
+    if (!found) {
       throw Failure{sys::errorName(sys::lastError())};
     }
 
     struct stat state{};
-    if (::stat(resolved.data(), &state) != 0 || !S_ISDIR(state.st_mode)) {
+    [[tbc::unsafe("realpath succeeded, so a NUL within PATH_MAX ends resolved, and stat fills state, a struct stat of this frame")]] const bool described = ::stat(resolved.data(), &state) == 0;
+    if (!described || !S_ISDIR(state.st_mode)) {
       throw Failure{"NotDir"};
     }
 
@@ -384,7 +388,7 @@ namespace telar::runtime::cli::sessions {
     }
 
     void renameWorkspace(Memory& memory, const WorkspaceOptions& options, Output& output) {
-      const auto id = options.target.resolve("TELAR_WORKSPACE_ID");
+      [[tbc::unsafe("the variable's name is a string literal")]] const auto id = options.target.resolve("TELAR_WORKSPACE_ID");
       Channel session{memory, options.socket, false};
 
       wireTabLabel(*options.name);
@@ -401,7 +405,7 @@ namespace telar::runtime::cli::sessions {
     }
 
     void listWorkspaces(Memory& memory, const WorkspaceOptions& options, Output& output) {
-      const auto wanted = options.action == WorkspaceOptions::Action::get ? ds::Option{options.target.resolve("TELAR_WORKSPACE_ID")} : ds::none;
+      [[tbc::unsafe("the variable's name is a string literal")]] const auto wanted = options.action == WorkspaceOptions::Action::get ? ds::Option{options.target.resolve("TELAR_WORKSPACE_ID")} : ds::none;
       Channel session{memory, options.socket, false};
       const auto catalog = session.catalog();
 
@@ -599,7 +603,7 @@ namespace telar::runtime::cli::sessions {
       return *id;
     }
 
-    const auto* const value = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+    [[tbc::unsafe("resolve's precondition: variable is a NUL-terminated string; getenv returns null or a NUL-terminated value of the environment")]] const auto* const value = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
     if (value == nullptr) {
       throw std::runtime_error{"MissingCurrentIdentity"};
     }
@@ -957,7 +961,9 @@ namespace telar::runtime::cli::sessions {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{git_timeout_seconds};
     const auto status = output.streamDiagnostics(command, deadline, [&](std::span<const Byte> bytes) {
       if (stream) {
-        forward(stdout, bytes);
+        [[tbc::unsafe("stdout is the process's standard output stream, open for its life")]] {
+          forward(stdout, bytes);
+        }
       } else {
         if (bytes.size() > listing_bytes - kept.size()) {
           throw Failure{"StreamTooLong"};
@@ -970,7 +976,9 @@ namespace telar::runtime::cli::sessions {
     },
         [&](std::span<const Byte> bytes) {
           if (stream) {
-            forward(stderr, bytes);
+            [[tbc::unsafe("stderr is the process's standard error stream, open for its life")]] {
+              forward(stderr, bytes);
+            }
           } else {
             diagnostics.append(bytes);
           }
@@ -985,7 +993,9 @@ namespace telar::runtime::cli::sessions {
           std::println(stderr, "({} earlier bytes of Git's output omitted)", diagnostics.retainedOffset());
         }
 
-        forward(stderr, tail);
+        [[tbc::unsafe("stderr is the process's standard error stream, open for its life")]] {
+          forward(stderr, tail);
+        }
       }
 
       throw Failure{failure};

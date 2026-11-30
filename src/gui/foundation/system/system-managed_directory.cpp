@@ -18,7 +18,8 @@ namespace telar::gui::inline foundation::inline system {
 
     std::ranges::copy(path, name.viewMut().begin());
     constexpr mode_t owner_only = 0700;
-    if (::mkdir(name.data(), owner_only) != 0 && sys::lastError() != EEXIST) {
+    [[tbc::unsafe("name holds path, checked shorter than the zeroed array, so a NUL ends it")]] const auto failed = ::mkdir(name.data(), owner_only) != 0;
+    if (failed && sys::lastError() != EEXIST) {
       throw runtime::SystemError{"Create managed runtime directory"};
     }
 

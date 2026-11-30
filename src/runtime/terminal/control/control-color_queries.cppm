@@ -156,9 +156,9 @@ export namespace telar::runtime::control {
       }
 
       queue.release();
-      const auto count = static_cast<std::size_t>(std::to_address(item.value.end()) - item.index.data());
 
-      forwardOsc(context, item.operation, {item.index.data(), count});
+      // The index and the value are consecutive fields of one body, so one view spans both.
+      forwardOsc(context, item.operation, std::string_view{item.index.data(), std::to_address(item.value.end())});
     }
 
     void forwardOsc(Context context, unsigned operation, std::string_view payload) {
@@ -174,7 +174,7 @@ export namespace telar::runtime::control {
 
       // to_chars reports success as the errc of value 0, which names no error.
       TELAR_ASSERT(std::to_underlying(number.ec) == 0);
-      auto header_size = static_cast<std::size_t>(number.ptr - output.data());
+      auto header_size = std::string_view{output.data(), number.ptr}.size();
 
       output[header_size++] = ';';
       if (payload.size() <= output.size() - header_size - terminator.size()) {
@@ -197,38 +197,47 @@ export namespace telar::runtime::control {
       constexpr std::size_t longest_item = std::string_view{";foreground=rgb:00/00/00"}.size();
       static_assert(longest_item <= maximum_color_reply);
       ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `position` walks.
-      const std::span<char> output{encoded.dataMut(), encoded.size()};
-      auto* position = output.data();
+      // One mutable borrow of the buffer, which `length` walks.
+      const auto output = encoded.viewMut();
+      std::size_t length = 0;
+      const auto put = [&](char byte) {
+        output[length++] = byte;
+      };
 
-      *position++ = ';';
+      const auto text = [&](std::string_view bytes) {
+        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
+        length += bytes.size();
+      };
+
+      put(';');
       if (selector < VtState::foreground) {
-        const auto number = std::to_chars(position, output.data() + output.size(), selector);
+        const auto rest = output.subspan(length);
+        const auto number = std::to_chars(rest.data(), std::to_address(rest.end()), selector);
 
         // to_chars reports success as the errc of value 0, which names no error.
         TELAR_ASSERT(std::to_underlying(number.ec) == 0);
-        position = number.ptr;
+        length += std::string_view{rest.data(), number.ptr}.size();
       } else {
-        position = std::ranges::copy(key, position).out;
+        text(key);
       }
 
-      *position++ = '=';
+      put('=');
 
       if (const auto color = context.state.color(selector)) {
-        position = std::copy_n("rgb:", 4, position);
+        text("rgb:");
         const ds::Array components{color->r, color->g, color->b};
 
         for (std::size_t index = 0; index < components.size(); ++index) {
           if (index != 0) {
-            *position++ = '/';
+            put('/');
           }
 
-          *position++ = hexadecimal_digits[components[index] >> 4];
-          *position++ = hexadecimal_digits[components[index] & low_nibble];
+          put(hexadecimal_digits[components[index] >> 4]);
+          put(hexadecimal_digits[components[index] & low_nibble]);
         }
       }
 
-      context.reply.append({output.data(), static_cast<std::size_t>(position - output.data())});
+      context.reply.append(std::string_view{std::span<const char>{output}.first(length)});
     }
 
     void traditionalColor(Context context, unsigned operation, ds::Option<unsigned> index, std::string_view terminator) {
@@ -247,46 +256,57 @@ export namespace telar::runtime::control {
       }
 
       ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `position` walks.
-      const std::span<char> output{encoded.dataMut(), encoded.size()};
-      auto* position = std::copy_n("\x1b]", 2, output.data());
+      // One mutable borrow of the buffer, which `length` walks.
+      const auto output = encoded.viewMut();
+      std::size_t length = 0;
+      const auto put = [&](char byte) {
+        output[length++] = byte;
+      };
+
+      const auto text = [&](std::string_view bytes) {
+        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
+        length += bytes.size();
+      };
+
       const auto number = [&](unsigned value) {
-        const auto formatted = std::to_chars(position, output.data() + output.size(), value);
+        const auto rest = output.subspan(length);
+        const auto formatted = std::to_chars(rest.data(), std::to_address(rest.end()), value);
 
         // to_chars reports success as the errc of value 0, which names no error.
         TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
-        position = formatted.ptr;
+        length += std::string_view{rest.data(), formatted.ptr}.size();
       };
 
+      text("\x1b]");
       number(operation);
-      *position++ = ';';
+      put(';');
       if (index) {
         number(*index);
-        *position++ = ';';
+        put(';');
       }
 
-      position = std::copy_n("rgb:", 4, position);
+      text("rgb:");
       const ds::Array components{color->r, color->g, color->b};
       const bool sixteen_bit = context.policy.color_format == ColorFormat::sixteen_bit;
 
       for (std::size_t component = 0; component < components.size(); ++component) {
         if (component != 0) {
-          *position++ = '/';
+          put('/');
         }
 
         const auto high = hexadecimal_digits[components[component] >> 4];
         const auto low = hexadecimal_digits[components[component] & low_nibble];
 
-        *position++ = high;
-        *position++ = low;
+        put(high);
+        put(low);
         if (sixteen_bit) {
-          *position++ = high;
-          *position++ = low;
+          put(high);
+          put(low);
         }
       }
 
-      position = std::ranges::copy(terminator, position).out;
-      context.reply.append({output.data(), static_cast<std::size_t>(position - output.data())});
+      text(terminator);
+      context.reply.append(std::string_view{std::span<const char>{output}.first(length)});
     }
 
     static ds::Option<unsigned> colorKey(std::string_view key) noexcept {

@@ -160,14 +160,15 @@ export namespace telar::gui::application {
   private:
     // The fold that hides `row`, or the number of folds.
     [[nodiscard]] std::size_t containing(std::uint64_t row) const noexcept {
-      const auto after = std::ranges::upper_bound(spans_, row, {}, [](const Span& span) {
+      const auto spans = spans_.view();
+      const auto after = std::ranges::upper_bound(spans, row, {}, [](const Span& span) {
         return static_cast<std::uint64_t>(span.first);
       });
-      if (after == spans_.begin()) {
-        return spans_.size();
+      if (after == spans.begin()) {
+        return spans.size();
       }
 
-      const auto index = static_cast<std::size_t>(after - spans_.begin()) - 1;
+      const auto index = static_cast<std::size_t>(after - spans.begin()) - 1;
 
       return row < spans_[index].end() ? index : spans_.size();
     }

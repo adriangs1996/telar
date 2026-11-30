@@ -84,6 +84,10 @@ namespace telar::runtime::cli::render_command {
           return false;
         }
 
+        if (written == 0) {
+          return false; // a descriptor that takes no byte would never drain bytes
+        }
+
         bytes.remove_prefix(static_cast<std::size_t>(written));
       }
 

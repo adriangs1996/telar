@@ -4,6 +4,7 @@ import std;
 import telar.base.memory.allocators;
 import :pty_response_queue;
 import telar.base.ds;
+import telar.wire.vocabulary;
 
 export namespace telar::runtime::control {
 
@@ -50,29 +51,31 @@ export namespace telar::runtime::control {
         throw std::length_error{"Control reply exceeds its configured limit"};
       }
 
-      if (size_ + text.size() <= inline_.size()) {
-        std::memcpy(inline_.dataMut() + size_, text.data(), text.size());
+      const auto bytes = byteView(text);
+      if (size_ + bytes.size() <= inline_.size()) {
+        std::ranges::copy(bytes, inline_.viewMut().subspan(size_, bytes.size()).begin());
       } else {
         if (overflow_.empty()) {
-          overflow_.reserve(std::max(inline_.size() * 2, size_ + text.size()));
-          overflow_.extend({inline_.begin(), inline_.begin() + size_});
+          overflow_.reserve(std::max(inline_.size() * 2, size_ + bytes.size()));
+          overflow_.extend(inline_.view().first(size_));
         }
 
-        if (size_ + text.size() > overflow_.capacity()) {
-          overflow_.reserve(std::min(maximum_bytes, std::max(size_ + text.size(), overflow_.capacity() * 2)));
+        if (size_ + bytes.size() > overflow_.capacity()) {
+          overflow_.reserve(std::min(maximum_bytes, std::max(size_ + bytes.size(), overflow_.capacity() * 2)));
         }
 
-        overflow_.extend({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the bytes may alias char, and no cast-free view reads text as bytes
+        overflow_.extend(bytes);
       }
 
-      size_ += text.size();
+      size_ += bytes.size();
     }
 
     void number(std::uint64_t value) {
       ds::Array<char, std::numeric_limits<std::uint64_t>::digits10 + 1> bytes{};
-      const auto formatted = std::to_chars(bytes.dataMut(), bytes.dataMut() + bytes.size(), value);
+      const auto output = bytes.viewMut();
+      const auto formatted = std::to_chars(output.data(), std::to_address(output.end()), value);
 
-      append({bytes.data(), static_cast<std::size_t>(formatted.ptr - bytes.data())});
+      append(std::string_view{bytes.data(), formatted.ptr});
     }
 
     void hex(std::uint64_t value, HexFormat format) {
@@ -96,7 +99,9 @@ export namespace telar::runtime::control {
         bytes.atMut(--offset) = '0';
       }
 
-      append({bytes.data() + offset, bytes.size() - offset});
+      const auto spelled = bytes.view().subspan(offset);
+
+      append(std::string_view{spelled.begin(), spelled.end()});
     }
 
     template <typename Sink>

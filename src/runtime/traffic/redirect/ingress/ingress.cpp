@@ -43,8 +43,14 @@ namespace telar::runtime::redirect {
   ds::Option<sockaddr_storage> socketAddress(int socket, SocketEnd end) noexcept {
     sockaddr_storage address{};
     socklen_t length = sizeof(address);
-    auto* const generic = reinterpret_cast<sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
-    const auto result = end == SocketEnd::local ? ::getsockname(socket, generic, &length) : ::getpeername(socket, generic, &length);
+    int result = 0;
+
+    [[tbc::unsafe("generic views address, a sockaddr_storage that holds every family, and the call writes at most length, its size, bytes into it")]] {
+      auto* const generic = reinterpret_cast<sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+
+      result = end == SocketEnd::local ? ::getsockname(socket, generic, &length) : ::getpeername(socket, generic, &length);
+    }
+
     if (result != 0) {
       return ds::none;
     }
@@ -96,21 +102,29 @@ namespace telar::runtime::redirect {
     in_addr ipv4{};
     in6_addr ipv6{};
 
-    if (::inet_pton(AF_INET, terminated.data(), &ipv4) == 1) {
+    // terminated holds host, shorter than its size, and the zeroed bytes after it end it.
+    [[tbc::unsafe("terminated is NUL-terminated, and inet_pton writes at most an in_addr into ipv4")]] const bool numeric_ipv4 = ::inet_pton(AF_INET, terminated.data(), &ipv4) == 1;
+    [[tbc::unsafe("terminated is NUL-terminated, and inet_pton writes at most an in6_addr into ipv6")]] const bool numeric_ipv6 = !numeric_ipv4 && ::inet_pton(AF_INET6, terminated.data(), &ipv6) == 1;
+
+    if (numeric_ipv4) {
       const auto address = ntohl(ipv4.s_addr);
       if (address == INADDR_ANY || address == INADDR_BROADCAST || IN_MULTICAST(address)) {
         throw std::invalid_argument{"Redirect target must be unicast"};
       }
 
       result.endpoint = NetworkAddress::ipv4(ipv4);
-      ::inet_ntop(AF_INET, &ipv4, terminated.dataMut(), terminated.size());
-    } else if (::inet_pton(AF_INET6, terminated.data(), &ipv6) == 1) {
+      [[tbc::unsafe("inet_ntop reads the in_addr ipv4 and writes at most terminated.size() bytes into terminated, its text terminated")]] {
+        ::inet_ntop(AF_INET, &ipv4, terminated.dataMut(), terminated.size());
+      }
+    } else if (numeric_ipv6) {
       if (IN6_IS_ADDR_UNSPECIFIED(&ipv6) || IN6_IS_ADDR_MULTICAST(&ipv6) || IN6_IS_ADDR_LINKLOCAL(&ipv6) || IN6_IS_ADDR_V4MAPPED(&ipv6)) {
         throw std::invalid_argument{"Redirect IPv6 target must be unicast without a scope"};
       }
 
       result.endpoint = NetworkAddress::ipv6(ipv6);
-      ::inet_ntop(AF_INET6, &ipv6, terminated.dataMut(), terminated.size());
+      [[tbc::unsafe("inet_ntop reads the in6_addr ipv6 and writes at most terminated.size() bytes into terminated, its text terminated")]] {
+        ::inet_ntop(AF_INET6, &ipv6, terminated.dataMut(), terminated.size());
+      }
     } else {
       throw std::invalid_argument{"Redirect target must be a numeric IP address"};
     }
@@ -122,34 +136,42 @@ namespace telar::runtime::redirect {
   }
 
   Discovery::Discovery()
-      : injection_(nullptr, &pcap_close) {
+      : injection_(nullptr, nullptr) {
     // Injection captures nothing: the snapshot length only has to be valid.
     constexpr int snapshot_bytes = 64;
     ds::Array<char, PCAP_ERRBUF_SIZE> error{};
 
-    injection_.reset(pcap_open_live("lo0", snapshot_bytes, 0, 1, error.dataMut()));
+    [[tbc::unsafe("pcap_open_live reads the literal device name and writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and injection_ closes the handle it returns once")]] {
+      injection_ = decltype(injection_){pcap_open_live("lo0", snapshot_bytes, 0, 1, error.dataMut()), &pcap_close};
+    }
+
     if (!injection_) {
       throw std::runtime_error{error.data()};
     }
 
-    if (pcap_datalink(injection_.get()) != DLT_NULL) {
+    [[tbc::unsafe("injection_ holds an open handle, checked above")]] const bool loopback = pcap_datalink(injection_.get()) == DLT_NULL;
+    if (!loopback) {
       throw std::runtime_error{"Loopback injection requires DLT_NULL"};
     }
 
-    const auto descriptor = pcap_fileno(injection_.get());
+    [[tbc::unsafe("injection_ holds an open handle, checked above")]] const auto descriptor = pcap_fileno(injection_.get());
 
     setCloseOnExec(descriptor);
     unsigned complete = 1;
-    constexpr unsigned long complete_headers = sys::ioctlWrite<unsigned int>('B', 117); // Darwin BIOCSHDRCMPLT
-    if (::ioctl(descriptor, complete_headers, &complete) != 0) {                        // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    constexpr unsigned long complete_headers = sys::ioctlWrite<unsigned int>('B', 117);                                                             // Darwin BIOCSHDRCMPLT
+    [[tbc::unsafe("BIOCSHDRCMPLT reads one unsigned int, complete")]] const bool completed = ::ioctl(descriptor, complete_headers, &complete) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    if (!completed) {
       throw SystemError{"Configure complete loopback injection headers"};
     }
 
     constexpr auto return_constant = static_cast<unsigned short>(combineFlags(BPF_RET, BPF_K));
     bpf_insn reject = BPF_STMT(return_constant, 0);
     bpf_program filter{.bf_len = 1, .bf_insns = &reject};
-    if (pcap_setfilter(injection_.get(), &filter) != 0) {
-      throw std::runtime_error{pcap_geterr(injection_.get())};
+    [[tbc::unsafe("injection_ holds an open handle, and filter points at its one instruction, reject, which pcap_setfilter copies")]] const bool filtered = pcap_setfilter(injection_.get(), &filter) == 0;
+    if (!filtered) {
+      [[tbc::unsafe("pcap_geterr returns the NUL-terminated message injection_ holds, which the exception copies")]] {
+        throw std::runtime_error{pcap_geterr(injection_.get())};
+      }
     }
   }
 
@@ -162,7 +184,7 @@ namespace telar::runtime::redirect {
   }
 
   tbc::val_a<std::span<Byte>> Discovery::receive(tbc::val_a<std::span<Byte>> bytes) {
-    const auto size = ::read(tunnel_.descriptor(), bytes.data(), bytes.size());
+    [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto size = ::read(tunnel_.descriptor(), bytes.data(), bytes.size());
     if (size < 0 && socketWouldBlock(sys::lastError())) {
       return {};
     }
@@ -184,9 +206,11 @@ namespace telar::runtime::redirect {
 
     storeValue(std::as_writable_bytes(frame), family);
 
-    const auto count = pcap_inject(injection_.get(), frame.data(), frame.size());
+    [[tbc::unsafe("the constructor opened injection_ or threw, and pcap_inject reads frame.size() bytes of frame")]] const auto count = pcap_inject(injection_.get(), frame.data(), frame.size());
     if (count < 0 || static_cast<std::size_t>(count) != frame.size()) {
-      throw std::runtime_error{pcap_geterr(injection_.get())};
+      [[tbc::unsafe("pcap_geterr returns the NUL-terminated message injection_ holds, which the exception copies")]] {
+        throw std::runtime_error{pcap_geterr(injection_.get())};
+      }
     }
   }
 
@@ -220,10 +244,13 @@ namespace telar::runtime::redirect {
     message.msg_iovlen = 1;
     message.msg_control = control.dataMut();
     message.msg_controllen = control.size();
-    auto written = ::sendmsg(channel, &message, 0);
+    ssize_t written = 0;
 
-    while (written < 0 && sys::lastError() == EINTR) {
+    [[tbc::unsafe("message's one vector covers frame and its control the control.size() bytes of control, both alive across the calls")]] {
       written = ::sendmsg(channel, &message, 0);
+      while (written < 0 && sys::lastError() == EINTR) {
+        written = ::sendmsg(channel, &message, 0);
+      }
     }
 
     if (written <= 0) {
@@ -233,7 +260,10 @@ namespace telar::runtime::redirect {
     auto remaining = std::span<const Byte>{frame}.subspan(static_cast<std::size_t>(written));
 
     while (!remaining.empty()) {
-      written = ::send(channel, remaining.data(), remaining.size(), 0);
+      [[tbc::unsafe("send reads at most remaining.size() bytes of remaining, a subspan of frame")]] {
+        written = ::send(channel, remaining.data(), remaining.size(), 0);
+      }
+
       if (written < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -245,7 +275,9 @@ namespace telar::runtime::redirect {
       remaining = remaining.subspan(static_cast<std::size_t>(written));
     }
 
-    ::shutdown(channel, SHUT_WR);
+    [[tbc::unsafe("shutdown takes a descriptor and a flag, and reads no memory")]] {
+      ::shutdown(channel, SHUT_WR);
+    }
   }
 
   bool Incoming::receive(int channel) {
@@ -260,7 +292,7 @@ namespace telar::runtime::redirect {
     message.msg_iovlen = 1;
     message.msg_control = control.dataMut();
     message.msg_controllen = control.size();
-    const auto count = ::recvmsg(channel, &message, 0);
+    [[tbc::unsafe("message's one vector covers unread, a subspan of bytes_, and its control the control.size() bytes of control, and recvmsg writes within them")]] const auto count = ::recvmsg(channel, &message, 0);
     if (count < 0) {
       if (socketWouldBlock(sys::lastError())) {
         return false;
@@ -273,7 +305,7 @@ namespace telar::runtime::redirect {
     const auto control_bytes = std::as_bytes(control.view());
 
     for (auto* header = CMSG_FIRSTHDR(&message); header != nullptr; header = CMSG_NXTHDR(&message, header)) {
-      const auto data = static_cast<std::size_t>(CMSG_DATA(header) - control.data());
+      const auto data = std::span<const Byte>{control.data(), CMSG_DATA(header)}.size();
       const auto descriptors = rightsCount(*header, control_bytes, data);
       if (!descriptors) {
         invalid = true;
@@ -378,7 +410,8 @@ namespace telar::runtime::redirect {
     for (const auto& socket : sockets_) {
       int type = 0;
       socklen_t length = sizeof(type);
-      if (::getsockopt(socket.get(), SOL_SOCKET, SO_TYPE, &type, &length) != 0 || type != SOCK_STREAM) {
+      [[tbc::unsafe("getsockopt writes at most length, sizeof(type), bytes into type")]] const bool described = ::getsockopt(socket.get(), SOL_SOCKET, SO_TYPE, &type, &length) == 0;
+      if (!described || type != SOCK_STREAM) {
         throw EncodingError{"Redirect handoff requires connected TCP sockets"};
       }
 

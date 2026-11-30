@@ -293,7 +293,7 @@ namespace telar::runtime::cli::window {
     // The pane the command was run in, whose tab is where its editor is looked for; zero
     // outside a pane.
     std::uint64_t callingPane() noexcept {
-      const char* named = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): the CLI reads its environment on its one thread
+      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment, which the CLI does not change while it reads it")]] const char* named = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): the CLI reads its environment on its one thread
 
       return named == nullptr ? 0 : parseExact<std::uint64_t>(named).valueOr(0);
     }
@@ -685,7 +685,10 @@ namespace telar::runtime::cli::window {
 
       arguments.atMut(0) = tbc::raw(const_cast<char*>(helper.cStr())); // NOLINT(cppcoreguidelines-pro-type-const-cast): execv takes char* const[] for C's sake and never writes through them
       std::ranges::copy(words, arguments.viewMut().begin() + 1);
-      ::execv(helper.cStr(), arguments.dataMut());
+      [[tbc::unsafe("an ExecutablePath ends its path with a NUL, and arguments holds it, then the words, argv's NUL-terminated strings, then the null pointers of its zeroed rest, which words.size() + 2 <= its size leaves")]] {
+        ::execv(helper.cStr(), arguments.dataMut());
+      }
+
       throw SystemError{"Execute telar-config-check"};
     }
 

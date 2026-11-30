@@ -51,7 +51,9 @@ export namespace telar::runtime {
 
     ~GhosttyHandle() {
       if (handle_ != nullptr) {
-        Release(handle_);
+        [[tbc::unsafe("handle_ is the object libghostty created through output(), not yet released: the owner neither copies nor moves, and Release is the free paired with Handle")]] {
+          Release(handle_);
+        }
       }
     }
 
@@ -91,7 +93,9 @@ export namespace telar::runtime {
     }
 
     tbc::mut_a<Memory> memory() const noexcept {
-      return *static_cast<Memory*>(allocator_.ctx);
+      [[tbc::unsafe("the constructor set ctx to &memory, a Memory of region a, and nothing changes it")]] {
+        return *static_cast<Memory*>(allocator_.ctx);
+      }
     }
 
   private:
@@ -102,7 +106,9 @@ export namespace telar::runtime {
         return nullptr;
       }
 
-      return static_cast<Memory*>(context)->allocate(size, std::size_t{1} << alignment);
+      [[tbc::unsafe("libghostty passes back the ctx this bridge set, a Memory of region a, which outlives the terminals built over the bridge")]] {
+        return static_cast<Memory*>(context)->allocate(size, std::size_t{1} << alignment);
+      }
     }
 
     static bool resize(void* /*context*/, void* /*memory*/, std::size_t /*size*/, std::uint8_t /*alignment*/, std::size_t /*new_size*/, std::uintptr_t /*return_address*/) noexcept { // NOLINT(readability-function-size): GhosttyAllocatorVtable's C signature takes six parameters
@@ -114,7 +120,9 @@ export namespace telar::runtime {
     }
 
     static void deallocate(void* context, void* pointer, std::size_t size, std::uint8_t alignment, std::uintptr_t /*return_address*/) noexcept {
-      static_cast<Memory*>(context)->deallocate(pointer, size, std::size_t{1} << alignment);
+      [[tbc::unsafe("libghostty passes back the ctx this bridge set, a Memory of region a, and a block that Memory allocated with this size and alignment")]] {
+        static_cast<Memory*>(context)->deallocate(pointer, size, std::size_t{1} << alignment);
+      }
     }
 
     inline static constexpr GhosttyAllocatorVtable callbacks{

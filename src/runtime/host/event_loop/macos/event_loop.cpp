@@ -34,18 +34,22 @@ namespace telar::runtime {
     }
 
     // kevent carries the caller's token in its pointer-sized udata.
-    void* tokenData(std::uint64_t token) noexcept {
+    [[tbc::unsafe("the pointer only carries the token through kevent, which returns udata unchanged and never reads through it")]] void* tokenData(std::uint64_t token) noexcept {
       return reinterpret_cast<void*>(token); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr): kevent's udata is the only field that carries the token
     }
 
-    std::uint64_t dataToken(const void* data) noexcept {
+    [[tbc::unsafe("converting a pointer to its address reads no memory")]] std::uint64_t dataToken(const void* data) noexcept {
       return reinterpret_cast<std::uintptr_t>(data); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): kevent's udata is the only field that carries the token
+    }
+
+    [[tbc::unsafe("kqueue takes no argument and reads no memory")]] int createQueue() noexcept {
+      return ::kqueue();
     }
 
   }
 
   Kqueue::Kqueue()
-      : queue_(::kqueue()) {
+      : queue_(createQueue()) {
     if (!queue_) {
       throw SystemError{"create runtime event queue"};
     }
@@ -58,7 +62,8 @@ namespace telar::runtime {
       : Kqueue() {}
 
   void Kqueue::change(const struct kevent& event) {
-    if (::kevent(queue_.get(), &event, 1, nullptr, 0, nullptr) != 0) {
+    [[tbc::unsafe("kevent reads 1 change, event, and is given no event list to write")]] const bool changed = ::kevent(queue_.get(), &event, 1, nullptr, 0, nullptr) == 0;
+    if (!changed) {
       throw SystemError{"register runtime event"};
     }
   }
@@ -86,7 +91,9 @@ namespace telar::runtime {
 
     EV_SET(&events.atMut(0), static_cast<std::uintptr_t>(descriptor), EVFILT_READ, EV_DELETE, 0, 0, nullptr);
     EV_SET(&events.atMut(1), static_cast<std::uintptr_t>(descriptor), EVFILT_WRITE, EV_DELETE, 0, 0, nullptr);
-    ::kevent(queue_.get(), events.data(), static_cast<int>(events.size()), nullptr, 0, nullptr);
+    [[tbc::unsafe("kevent reads events.size() changes of events and is given no event list to write")]] {
+      ::kevent(queue_.get(), events.data(), static_cast<int>(events.size()), nullptr, 0, nullptr);
+    }
   }
 
   void Kqueue::watchSignal(int signal_number) {
@@ -95,7 +102,9 @@ namespace telar::runtime {
     EV_SET(&event, static_cast<std::uintptr_t>(signal_number), EVFILT_SIGNAL, interestFlags(true), 0, 0, nullptr);
     change(event);
     // Ignoring SIGCHLD discards the wait status; the event loop must reap it.
-    static_cast<void>(::signal(signal_number, signal_number == SIGCHLD ? +[](int) {} : SIG_IGN));
+    [[tbc::unsafe("signal takes a number and a handler that does nothing, which is async-signal-safe")]] {
+      static_cast<void>(::signal(signal_number, signal_number == SIGCHLD ? +[](int) {} : SIG_IGN));
+    }
   }
 
   tbc::val_a<std::span<const Event>> Kqueue::wait(std::chrono::nanoseconds timeout, tbc::val_a<std::span<Event>> events) {
@@ -103,7 +112,7 @@ namespace telar::runtime {
     timeout = std::max(timeout, std::chrono::nanoseconds::zero());
     const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(timeout);
     const timespec duration{.tv_sec = seconds.count(), .tv_nsec = (timeout - seconds).count()};
-    const int count = ::kevent(queue_.get(), nullptr, 0, kernel_events_.dataMut(), static_cast<int>(kernel_events_.size()), &duration);
+    [[tbc::unsafe("kevent reads duration and writes at most kernel_events_.size() events into kernel_events_")]] const int count = ::kevent(queue_.get(), nullptr, 0, kernel_events_.dataMut(), static_cast<int>(kernel_events_.size()), &duration);
 
     if (count < 0) {
       if (sys::lastError() == EINTR) {

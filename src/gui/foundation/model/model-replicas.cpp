@@ -334,11 +334,12 @@ namespace telar::gui::inline foundation::inline model {
 
   template <Allocator Memory>
   std::size_t WorkspaceReplica<Memory>::indexOf(std::uint64_t identity) const noexcept {
-    const auto row = std::ranges::find_if(entries_, [identity](const auto& entry) {
+    const auto entries = entries_.view();
+    const auto row = std::ranges::find_if(entries, [identity](const auto& entry) {
       return entry.location.kind == WorkspaceLocation::Kind::workspace && entry.location.id == identity;
     });
 
-    return row == entries_.end() ? entries_.size() : static_cast<std::size_t>(row - entries_.begin());
+    return static_cast<std::size_t>(row - entries.begin());
   }
 
   template <Allocator Memory>

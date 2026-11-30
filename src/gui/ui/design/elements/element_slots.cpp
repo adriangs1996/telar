@@ -216,14 +216,15 @@ namespace telar::gui::qt {
   }
 
   const ElementSlots::Instance* ElementSlots::find(QStringView slot, const QString& key) const {
-    const auto* const found = std::ranges::find_if(application::components::slot_names, [&](std::string_view name) {
+    const auto names = application::components::slot_names.view();
+    const auto found = std::ranges::find_if(names, [&](std::string_view name) {
       return slot == QLatin1StringView{name.data(), static_cast<qsizetype>(name.size())};
     });
-    if (found == application::components::slot_names.end()) {
+    if (found == names.end()) {
       return nullptr;
     }
 
-    const auto entry = instances_.constFind(identity(static_cast<application::components::Slot>(found - application::components::slot_names.begin()), key));
+    const auto entry = instances_.constFind(identity(static_cast<application::components::Slot>(found - names.begin()), key));
 
     return entry == instances_.cend() ? nullptr : &*entry;
   }

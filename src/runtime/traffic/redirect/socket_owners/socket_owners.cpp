@@ -24,6 +24,11 @@ namespace telar::runtime::redirect {
       return sameBytes(addressAs<sockaddr_in6>(left).sin6_addr, addressAs<sockaddr_in6>(right).sin6_addr);
     }
 
+    // The deleter of the list getifaddrs returns.
+    [[tbc::unsafe("addresses is a list getifaddrs returned, which its one owner frees once")]] void freeAddresses(ifaddrs* addresses) noexcept {
+      freeifaddrs(addresses);
+    }
+
   }
 
 #ifdef __APPLE__
@@ -36,9 +41,10 @@ namespace telar::runtime::redirect {
 #endif
 
   LocalAddresses::LocalAddresses()
-      : addresses_(nullptr, &freeifaddrs) {
+      : addresses_(nullptr, &freeAddresses) {
     ifaddrs* addresses = nullptr;
-    if (::getifaddrs(&addresses) != 0) {
+    [[tbc::unsafe("getifaddrs writes the list's head into addresses, a pointer of this frame")]] const auto status = ::getifaddrs(&addresses);
+    if (status != 0) {
       throw SystemError{"Read local redirect addresses"};
     }
 
@@ -53,7 +59,7 @@ namespace telar::runtime::redirect {
 
       // getifaddrs hands each address as its family's whole sockaddr.
       const auto family = interface->ifa_addr->sa_family;
-      const auto local = NetworkAddress::copy(interface->ifa_addr, static_cast<socklen_t>(family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6)));
+      [[tbc::unsafe("the family is the target's, IPv4 or IPv6, and getifaddrs hands each address as its family's whole sockaddr, whose size is passed")]] const auto local = NetworkAddress::copy(interface->ifa_addr, static_cast<socklen_t>(family == AF_INET ? sizeof(sockaddr_in) : sizeof(sockaddr_in6)));
       if (local && sameHost(local->storage, target.endpoint.storage)) {
         return true;
       }
@@ -223,7 +229,9 @@ namespace telar::runtime::redirect {
       }
 
       if (attempt != 2) {
-        ::poll(nullptr, 0, 1);
+        [[tbc::unsafe("poll over no descriptors reads no memory and only waits")]] {
+          ::poll(nullptr, 0, 1);
+        }
       }
     }
 
@@ -290,7 +298,8 @@ namespace telar::runtime::redirect {
   void SocketAccounts::refresh() {
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
       std::size_t needed = 0;
-      if (::sysctlbyname("net.inet.tcp.pcblist64", nullptr, &needed, nullptr, 0) != 0) {
+      [[tbc::unsafe("the name is a NUL-terminated literal, and a null buffer asks sysctlbyname only for the size, which it writes into needed")]] const auto queried = ::sysctlbyname("net.inet.tcp.pcblist64", nullptr, &needed, nullptr, 0);
+      if (queried != 0) {
         throw SystemError{"Query TCP account snapshot"};
       }
 
@@ -303,7 +312,8 @@ namespace telar::runtime::redirect {
       }
 
       size_ = snapshot_->bytes().size();
-      if (::sysctlbyname("net.inet.tcp.pcblist64", snapshot_.getMut().bytesMut().data(), &size_, nullptr, 0) == 0) {
+      [[tbc::unsafe("the name is a NUL-terminated literal, and sysctlbyname writes at most size_ bytes, the snapshot's size, into the snapshot")]] const auto read = ::sysctlbyname("net.inet.tcp.pcblist64", snapshot_.getMut().bytesMut().data(), &size_, nullptr, 0);
+      if (read == 0) {
         return;
       }
 
@@ -468,7 +478,9 @@ namespace telar::runtime::redirect {
       const auto local = addressAs<sockaddr_in>(flow.source.endpoint.storage).sin_addr;
       const auto remote = addressAs<sockaddr_in>(flow.destination.endpoint.storage).sin_addr;
 
-      return socket.insi_laddr.ina_46.i46a_addr4.s_addr == local.s_addr && socket.insi_faddr.ina_46.i46a_addr4.s_addr == remote.s_addr; // NOLINT(cppcoreguidelines-pro-type-union-access): Darwin's in_sockinfo keeps either family's address in a union
+      [[tbc::unsafe("insi_vflag has INI_IPV4, checked above, so each address union holds an IPv4 address")]] const bool same = socket.insi_laddr.ina_46.i46a_addr4.s_addr == local.s_addr && socket.insi_faddr.ina_46.i46a_addr4.s_addr == remote.s_addr; // NOLINT(cppcoreguidelines-pro-type-union-access): Darwin's in_sockinfo keeps either family's address in a union
+
+      return same;
     }
 
     if (family == AF_INET6 && anyFlag(socket.insi_vflag, INI_IPV6)) {
@@ -492,7 +504,8 @@ namespace telar::runtime::redirect {
       }
 
       socket_fdinfo information{};
-      if (::proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &information, sizeof(information)) != sizeof(information)) {
+      [[tbc::unsafe("proc_pidfdinfo writes at most sizeof(information) bytes into information, a socket_fdinfo of this frame")]] const auto written = ::proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &information, sizeof(information));
+      if (written != sizeof(information)) {
         if (sys::lastError() != EBADF && sys::lastError() != ESRCH) {
           complete = false;
         }
@@ -505,7 +518,7 @@ namespace telar::runtime::redirect {
         return false;
       }
 
-      const auto& tcp = socket.soi_proto.pri_tcp; // NOLINT(cppcoreguidelines-pro-type-union-access): Darwin's socket_info keeps each protocol's state in a union that soi_kind selects
+      [[tbc::unsafe("soi_kind is SOCKINFO_TCP, checked above, which selects pri_tcp")]] const auto& tcp = socket.soi_proto.pri_tcp; // NOLINT(cppcoreguidelines-pro-type-union-access): Darwin's socket_info keeps each protocol's state in a union that soi_kind selects
 
       return tcp.tcpsi_state != TSI_S_CLOSED && tcp.tcpsi_state != TSI_S_LISTEN && matchesMacosSocket(tcp.tcpsi_ini, flow);
     }
@@ -521,7 +534,7 @@ namespace telar::runtime::redirect {
         continue;
       }
 
-      const auto bytes = ::proc_pidinfo(selected.pid, PROC_PIDLISTFDS, 0, descriptors_.dataMut(), sizeof(descriptors_));
+      [[tbc::unsafe("proc_pidinfo writes at most sizeof(descriptors_) bytes into descriptors_, whose values span exactly that many")]] const auto bytes = ::proc_pidinfo(selected.pid, PROC_PIDLISTFDS, 0, descriptors_.dataMut(), sizeof(descriptors_));
       if (bytes <= 0 || std::cmp_greater_equal(bytes, sizeof(descriptors_)) || static_cast<std::size_t>(bytes) % sizeof(proc_fdinfo) != 0) {
         result.complete = false;
         continue;
@@ -622,7 +635,7 @@ namespace telar::runtime::redirect {
       ds::Array<char, error_text_bytes> text{};
       // strerror_r writes at most the size it is given.
 #pragma clang unsafe_buffer_usage begin
-      const auto* const message = ::strerror_r(code, text.dataMut(), text.size()) == 0 ? text.data() : "Unknown error";
+      [[tbc::unsafe("strerror_r writes at most text.size() bytes into text, ending the message with a NUL when it succeeds")]] const auto* const message = ::strerror_r(code, text.dataMut(), text.size()) == 0 ? text.data() : "Unknown error";
 #pragma clang unsafe_buffer_usage end
 
       writeErrorLine("telar redirect: incoming origin connection failed: {}", message);
@@ -651,13 +664,15 @@ namespace telar::runtime::redirect {
 
     if (local.storage.ss_family == AF_INET6) {
       const int enabled = 1;
-      if (::setsockopt(socket_.get(), IPPROTO_IPV6, IPV6_V6ONLY, &enabled, sizeof(enabled)) != 0) {
+      [[tbc::unsafe("setsockopt reads sizeof(enabled) bytes of enabled, an int of this frame")]] const auto configured = ::setsockopt(socket_.get(), IPPROTO_IPV6, IPV6_V6ONLY, &enabled, sizeof(enabled));
+      if (configured != 0) {
         throw SystemError{"Configure IPv6 redirect listener"};
       }
     }
 
     constexpr int listen_backlog = 128;
-    if (::bind(socket_.get(), local.address(), local.length) != 0 || ::listen(socket_.get(), listen_backlog) != 0) {
+    [[tbc::unsafe("local.address() points at local's storage, which holds local.length bytes")]] const bool listening = ::bind(socket_.get(), local.address(), local.length) == 0 && ::listen(socket_.get(), listen_backlog) == 0;
+    if (!listening) {
       throw SystemError{"Bind transparent redirect listener"};
     }
 
@@ -678,7 +693,7 @@ namespace telar::runtime::redirect {
   }
 
   FileDescriptor Listener::accept() const {
-    FileDescriptor child{::accept(socket_.get(), nullptr, nullptr)};
+    [[tbc::unsafe("accept with a null address and length writes no address")]] FileDescriptor child{::accept(socket_.get(), nullptr, nullptr)};
     if (child) {
       configureProxySocket(child.get());
     } else if (!socketWouldBlock(sys::lastError())) {
@@ -689,10 +704,13 @@ namespace telar::runtime::redirect {
   }
 
   ShutdownSignals::ShutdownSignals() {
-    sigemptyset(&selected_);
-    sigaddset(&selected_, SIGINT);
-    sigaddset(&selected_, SIGTERM);
-    const auto result = ::pthread_sigmask(SIG_BLOCK, &selected_, &previous_);
+    [[tbc::unsafe("sigemptyset and sigaddset write selected_, a sigset_t of this object")]] {
+      sigemptyset(&selected_);
+      sigaddset(&selected_, SIGINT);
+      sigaddset(&selected_, SIGTERM);
+    }
+
+    [[tbc::unsafe("pthread_sigmask reads selected_ and writes previous_, sigset_t fields of this object")]] const auto result = ::pthread_sigmask(SIG_BLOCK, &selected_, &previous_);
     if (result != 0) {
       throw SystemError{"Block redirect shutdown signals", result};
     }
@@ -701,19 +719,25 @@ namespace telar::runtime::redirect {
   ShutdownSignals::~ShutdownSignals() {
     // Consume the handled shutdown signal before restoring the old mask.
     sigset_t pending{};
-    if (::sigpending(&pending) == 0 && ((sigismember(&pending, SIGINT) != 0) || (sigismember(&pending, SIGTERM) != 0))) {
-      int received = 0;
 
-      ::sigwait(&selected_, &received);
+    [[tbc::unsafe("sigpending writes pending, a sigset_t of this frame, and sigwait reads selected_ and writes received, an int of this frame")]] {
+      if (::sigpending(&pending) == 0 && ((sigismember(&pending, SIGINT) != 0) || (sigismember(&pending, SIGTERM) != 0))) {
+        int received = 0;
+
+        ::sigwait(&selected_, &received);
+      }
     }
 
-    ::pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+    [[tbc::unsafe("pthread_sigmask reads previous_, the mask the constructor saved, and writes no old mask")]] {
+      ::pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+    }
   }
 
   bool ShutdownSignals::stopping() noexcept {
     sigset_t pending{};
+    [[tbc::unsafe("sigpending writes pending, a sigset_t of this frame, and sigismember reads it")]] const bool stopping = ::sigpending(&pending) == 0 && ((sigismember(&pending, SIGINT) != 0) || (sigismember(&pending, SIGTERM) != 0));
 
-    return ::sigpending(&pending) == 0 && ((sigismember(&pending, SIGINT) != 0) || (sigismember(&pending, SIGTERM) != 0));
+    return stopping;
   }
 
   Helper::Helper(Memory& memory, std::string_view endpoint, std::span<const Target> targets, std::span<const ProcessIdentity> processes, Direction direction)
@@ -815,7 +839,7 @@ namespace telar::runtime::redirect {
       pollEvents(descriptors, monitor.get());
       if (anyFlag(descriptors[0].revents, POLLIN)) {
         Byte request = 0;
-        const auto received = ::recv(monitor.get(), &request, 1, 0);
+        [[tbc::unsafe("recv writes at most 1 byte into request, a Byte of this frame")]] const auto received = ::recv(monitor.get(), &request, 1, 0);
         if (received == 1 && request != stop_request) {
           throw EncodingError{"Invalid redirect stop request"};
         }
@@ -846,7 +870,9 @@ namespace telar::runtime::redirect {
     session.stop();
     const auto stopped = static_cast<Byte>(MonitorUpdate::stopped);
 
-    ::send(monitor.get(), &stopped, 1, 0);
+    [[tbc::unsafe("send reads 1 byte of stopped, a Byte of this frame")]] {
+      ::send(monitor.get(), &stopped, 1, 0);
+    }
   }
 
   void Helper::greet(int monitor) {
@@ -900,7 +926,8 @@ namespace telar::runtime::redirect {
     }
 
     constexpr int poll_ms = 100;
-    if (::poll(descriptors.dataMut(), descriptors.size(), poll_ms) < 0 && sys::lastError() != EINTR) {
+    [[tbc::unsafe("poll reads and writes descriptors.size() pollfd values of descriptors")]] const auto ready = ::poll(descriptors.dataMut(), descriptors.size(), poll_ms);
+    if (ready < 0 && sys::lastError() != EINTR) {
       throw SystemError{"Poll transparent TCP helper"};
     }
   }
@@ -945,7 +972,8 @@ namespace telar::runtime::redirect {
         const auto connected = std::move(pending.getMut());
 
         pending.reset();
-        if (::getsockopt(connected.connection.origin.get(), SOL_SOCKET, SO_ERROR, &failure, &length) == 0 && failure == 0) {
+        [[tbc::unsafe("getsockopt writes at most length bytes, sizeof(failure), into failure, an int of this frame")]] const bool queried = ::getsockopt(connected.connection.origin.get(), SOL_SOCKET, SO_ERROR, &failure, &length) == 0;
+        if (queried && failure == 0) {
           handoff(connected.connection, connected.flow);
         } else if (flows_[connected.flow]->incoming) {
           reportOriginFailure((failure != 0) ? failure : sys::lastError());
@@ -1038,8 +1066,9 @@ namespace telar::runtime::redirect {
     while (!bytes.empty()) {
       pollfd descriptor{.fd = socket, .events = POLLIN, .revents = 0};
       constexpr int poll_ms = 50;
-      if (::poll(&descriptor, 1, poll_ms) > 0) {
-        const auto count = ::recv(socket, bytes.data(), bytes.size(), MSG_DONTWAIT);
+      [[tbc::unsafe("poll reads and writes descriptor, one pollfd of this frame")]] const auto ready = ::poll(&descriptor, 1, poll_ms);
+      if (ready > 0) {
+        [[tbc::unsafe("recv writes at most bytes.size() bytes into bytes")]] const auto count = ::recv(socket, bytes.data(), bytes.size(), MSG_DONTWAIT);
         if (count > 0) {
           bytes = bytes.subspan(static_cast<std::size_t>(count));
         } else if (count == 0 || !socketWouldBlock(sys::lastError())) {
@@ -1091,7 +1120,8 @@ namespace telar::runtime::redirect {
       }
 
       Connection connection{.child = std::move(child), .origin = openOriginSocket(target.endpoint.storage.ss_family), .target = target};
-      if (::connect(connection.origin.get(), target.endpoint.address(), target.endpoint.length) == 0) {
+      [[tbc::unsafe("target.endpoint.address() points at the endpoint's storage, which holds its length bytes")]] const bool connected = ::connect(connection.origin.get(), target.endpoint.address(), target.endpoint.length) == 0;
+      if (connected) {
         handoff(connection, index);
       } else if (sys::lastError() == EINPROGRESS || sys::lastError() == EINTR) {
         slot->emplace(Pending{.connection = std::move(connection), .deadline = std::chrono::steady_clock::now() + connection_grace, .flow = index});

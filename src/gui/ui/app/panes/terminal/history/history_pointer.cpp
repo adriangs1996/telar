@@ -398,7 +398,8 @@ namespace telar::gui::qt {
   void HistoryController::step(std::int32_t delta) {
     auto& session = store_.sessionMut();
 
-    for (std::int32_t remaining = std::abs(delta); remaining > 0; --remaining) {
+    // Negated rather than std::abs, which C leaves undefined for INT32_MIN; that wraps, and no step is taken.
+    for (std::int32_t remaining = delta < 0 ? -delta : delta; remaining > 0; --remaining) {
       if (busy()) {
         pending_moves_ = delta < 0 ? -remaining : remaining;
         break;

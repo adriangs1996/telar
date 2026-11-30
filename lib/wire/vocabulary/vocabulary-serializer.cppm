@@ -190,7 +190,9 @@ export {
         auto* output = tbc::raw(const_cast<ElementCodec::value_type*>(values.data()));
 
         for (std::size_t i = 0; i < values.size(); ++i) {
-          output[i] = decodeValue<ElementCodec>(input, storage);
+          [[tbc::unsafe("SpanCountField allocated values.size() mutable objects at output, in the caller's storage, and i is below that count")]] auto& item = output[i];
+
+          item = decodeValue<ElementCodec>(input, storage);
         }
       }
 

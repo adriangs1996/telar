@@ -56,7 +56,9 @@ export namespace telar::gui::qt {
 
   private:
     [[tbc::generic]] static bool handle(void* receiver, std::string_view event_type, const void* message) {
-      return static_cast<Receiver*>(receiver)->handleNativeScroll(event_type, message);
+      [[tbc::unsafe("receiver is the Receiver this filter was made with, which holds the filter and so outlives it, and nativeEventFilter passes it back unchanged")]] {
+        return static_cast<Receiver*>(receiver)->handleNativeScroll(event_type, message);
+      }
     }
   };
 

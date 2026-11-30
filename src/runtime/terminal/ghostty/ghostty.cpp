@@ -20,8 +20,11 @@ namespace telar::runtime {
   TrackedRow TrackedRow::active(GhosttyTerminal terminal, std::uint32_t row) noexcept {
     TrackedRow tracked;
     const GhosttyPoint point{.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = 0, .y = row}}};
-    if (ghostty_terminal_grid_ref_track(terminal, point, &tracked.ref_) != GHOSTTY_SUCCESS) {
-      tracked.ref_ = nullptr;
+
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and the call writes one tracked reference, which tracked now owns, to ref_")]] {
+      if (ghostty_terminal_grid_ref_track(terminal, point, &tracked.ref_) != GHOSTTY_SUCCESS) {
+        tracked.ref_ = nullptr;
+      }
     }
 
     return tracked;
@@ -45,13 +48,19 @@ namespace telar::runtime {
 
   ds::Option<std::uint32_t> TrackedRow::row(GhosttyTerminal terminal) const noexcept {
     auto reference = ghosttySized<GhosttyGridRef>();
-    if (ref_ == nullptr || ghostty_tracked_grid_ref_snapshot(ref_, &reference) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("ref_ is the tracked reference this row owns, which libghostty keeps valid after its terminal is freed, and the snapshot writes one sized GhosttyGridRef")]] {
+      if (ref_ == nullptr || ghostty_tracked_grid_ref_snapshot(ref_, &reference) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     GhosttyPointCoordinate coordinate{};
-    if (ghostty_terminal_point_from_grid_ref(terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS) {
-      return ds::none;
+
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; the snapshot is read before any update of the terminal, and the node it names is only compared, never read")]] {
+      if (ghostty_terminal_point_from_grid_ref(terminal, &reference, GHOSTTY_POINT_TAG_SCREEN, &coordinate) != GHOSTTY_SUCCESS) {
+        return ds::none;
+      }
     }
 
     return coordinate.y;
@@ -59,7 +68,10 @@ namespace telar::runtime {
 
   void TrackedRow::release() noexcept {
     if (ref_ != nullptr) {
-      ghostty_tracked_grid_ref_free(ref_);
+      [[tbc::unsafe("ref_ is the tracked reference this row owns and has not freed; libghostty frees one after its terminal too")]] {
+        ghostty_tracked_grid_ref_free(ref_);
+      }
+
       ref_ = nullptr;
     }
   }

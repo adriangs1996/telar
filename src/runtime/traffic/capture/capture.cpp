@@ -17,6 +17,11 @@ namespace telar::runtime::traffic {
     constexpr auto channel_closed = static_cast<unsigned>(POLLHUP) | static_cast<unsigned>(POLLERR) | static_cast<unsigned>(POLLNVAL);
     constexpr auto interface_up = static_cast<bpf_u_int32>(PCAP_IF_UP);
 
+    // The deleter of a device's handle.
+    [[tbc::unsafe("handle is one pcap_create opened, which the device owns alone and closes once")]] void closeHandle(pcap_t* handle) noexcept {
+      pcap_close(handle);
+    }
+
   }
 
   void KernelDrops::observe(Sample& previous, std::uint32_t buffer, std::uint32_t interface) noexcept {
@@ -34,7 +39,7 @@ namespace telar::runtime::traffic {
   }
 
   Capture::Device::Device(pcap_t* value, std::string_view interface, std::uint32_t identity)
-      : handle(value, &pcap_close),
+      : handle(value, &closeHandle),
         index(identity) {
     name.assign(interface);
   }
@@ -71,11 +76,14 @@ namespace telar::runtime::traffic {
 
       descriptors.atMut(0) = {.fd = channel_.socket.get(), .events = POLLIN, .revents = 0};
       for (std::size_t index = 0; index < devices_.size(); ++index) {
-        descriptors.atMut(index + 1) = {.fd = devices_[index] ? pcap_get_selectable_fd(devices_[index]->handle.get()) : -1, .events = POLLIN, .revents = 0};
+        [[tbc::unsafe("a device owns its handle, open until the device closes")]] {
+          descriptors.atMut(index + 1) = {.fd = devices_[index] ? pcap_get_selectable_fd(devices_[index]->handle.get()) : -1, .events = POLLIN, .revents = 0};
+        }
       }
 
       constexpr int poll_ms = 100;
-      if (::poll(descriptors.dataMut(), descriptors.size(), poll_ms) < 0 && sys::lastError() != EINTR) {
+      [[tbc::unsafe("poll reads and writes descriptors.size() pollfd values of descriptors")]] const auto ready = ::poll(descriptors.dataMut(), descriptors.size(), poll_ms);
+      if (ready < 0 && sys::lastError() != EINTR) {
         throw SystemError{"Poll packet capture"};
       }
 
@@ -94,7 +102,7 @@ namespace telar::runtime::traffic {
 
   void Capture::offline(const char* path) {
     ds::Array<char, PCAP_ERRBUF_SIZE> error{};
-    const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(path, error.dataMut()), &pcap_close};
+    [[tbc::unsafe("path is the C string this function takes, pcap_open_offline writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and file closes the handle it opened once")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(path, error.dataMut()), &pcap_close};
     if (!file) {
       throw std::runtime_error{error.data()};
     }
@@ -104,17 +112,21 @@ namespace telar::runtime::traffic {
     for (;;) {
       pcap_pkthdr* header = nullptr;
       const u_char* bytes = nullptr;
-      const auto result = pcap_next_ex(file.get(), &header, &bytes);
+      [[tbc::unsafe("file owns its open handle, and pcap_next_ex writes the packet's header and bytes pointers into these locals")]] const auto result = pcap_next_ex(file.get(), &header, &bytes);
       if (result == PCAP_ERROR_BREAK) {
         return;
       }
 
       if (result < 0) {
-        throw std::runtime_error{pcap_geterr(file.get())};
+        [[tbc::unsafe("pcap_geterr's text, NUL-terminated, lives in the handle file owns, and runtime_error copies it")]] {
+          throw std::runtime_error{pcap_geterr(file.get())};
+        }
       }
 
       if (result > 0) {
-        channel_.packet(static_cast<std::uint32_t>(pcap_datalink(file.get())), *header, bytes, "offline", 0);
+        [[tbc::unsafe("file owns its open handle, and the packet pcap_next_ex returned stays valid until its next call")]] {
+          channel_.packet(static_cast<std::uint32_t>(pcap_datalink(file.get())), *header, bytes, "offline", 0);
+        }
       }
 
       drainControl();
@@ -122,23 +134,29 @@ namespace telar::runtime::traffic {
   }
 
   Capture::Signals::Signals() {
-    sigemptyset(&selected_);
-    sigaddset(&selected_, SIGTERM);
-    sigaddset(&selected_, SIGINT);
-    const auto result = pthread_sigmask(SIG_BLOCK, &selected_, &previous_);
+    [[tbc::unsafe("sigemptyset and sigaddset write selected_, a sigset_t of this object")]] {
+      sigemptyset(&selected_);
+      sigaddset(&selected_, SIGTERM);
+      sigaddset(&selected_, SIGINT);
+    }
+
+    [[tbc::unsafe("pthread_sigmask reads selected_ and writes previous_, sigset_t fields of this object")]] const auto result = pthread_sigmask(SIG_BLOCK, &selected_, &previous_);
     if (result != 0) {
       throw SystemError{"Block capture shutdown signals", result};
     }
   }
 
   Capture::Signals::~Signals() {
-    pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+    [[tbc::unsafe("pthread_sigmask reads previous_, the mask the constructor saved, and writes no old mask")]] {
+      pthread_sigmask(SIG_SETMASK, &previous_, nullptr);
+    }
   }
 
   bool Capture::Signals::stopped() noexcept {
     sigset_t pending{};
+    [[tbc::unsafe("sigpending writes pending, a sigset_t of this frame, and sigismember reads it")]] const bool stopped = ::sigpending(&pending) == 0 && ((sigismember(&pending, SIGTERM) != 0) || (sigismember(&pending, SIGINT) != 0));
 
-    return ::sigpending(&pending) == 0 && ((sigismember(&pending, SIGTERM) != 0) || (sigismember(&pending, SIGINT) != 0));
+    return stopped;
   }
 
   void Capture::greet(Role role) {
@@ -150,7 +168,7 @@ namespace telar::runtime::traffic {
 
   void Capture::drainControl() {
     ds::Array<Byte, Limits::metadata_bytes> bytes; // NOLINT(cppcoreguidelines-pro-type-member-init): offline capture drains after every packet, and recv writes what is read
-    const auto count = ::recv(channel_.socket.get(), bytes.dataMut(), bytes.size(), MSG_DONTWAIT);
+    [[tbc::unsafe("recv writes at most bytes.size() bytes into bytes")]] const auto count = ::recv(channel_.socket.get(), bytes.dataMut(), bytes.size(), MSG_DONTWAIT);
     if (count == 0 || (count < 0 && !socketWouldBlock(sys::lastError()))) {
       throw SystemError{"Traffic runtime disconnected", ECONNRESET};
     }
@@ -172,7 +190,7 @@ namespace telar::runtime::traffic {
     // Once any part of a frame is written it must finish, or close the channel.
     // Only a wholly unsent frame may be dropped under capture backpressure.
     const auto bytes = std::span<const Byte>{frame}.first(prefix.size() + payload.size());
-    const auto count = ::send(socket.get(), bytes.data(), bytes.size(), 0);
+    [[tbc::unsafe("send reads at most bytes.size() bytes of bytes, a prefix of the frame")]] const auto count = ::send(socket.get(), bytes.data(), bytes.size(), 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       ++dropped;
       return;
@@ -194,8 +212,11 @@ namespace telar::runtime::traffic {
       pollfd descriptor{.fd = socket.get(), .events = POLLOUT, .revents = 0};
       constexpr int write_poll_ms = 20;
 
-      ::poll(&descriptor, 1, write_poll_ms);
-      const auto written = ::send(socket.get(), remaining.data(), remaining.size(), 0);
+      [[tbc::unsafe("poll reads and writes descriptor, one pollfd of this frame")]] {
+        ::poll(&descriptor, 1, write_poll_ms);
+      }
+
+      [[tbc::unsafe("send reads at most remaining.size() bytes of remaining, a subspan of the frame")]] const auto written = ::send(socket.get(), remaining.data(), remaining.size(), 0);
       if (written > 0) {
         remaining = remaining.subspan(static_cast<std::size_t>(written));
       } else if (written == 0 || !socketWouldBlock(sys::lastError())) {
@@ -215,11 +236,12 @@ namespace telar::runtime::traffic {
   void Capture::discover() {
     pcap_if_t* raw = nullptr;
     ds::Array<char, PCAP_ERRBUF_SIZE> error{};
-    if (pcap_findalldevs(&raw, error.dataMut()) < 0) {
+    [[tbc::unsafe("pcap_findalldevs writes the list's head into raw and at most PCAP_ERRBUF_SIZE bytes, error's size, into error")]] const auto found = pcap_findalldevs(&raw, error.dataMut());
+    if (found < 0) {
       throw std::runtime_error{error.data()};
     }
 
-    const std::unique_ptr<pcap_if_t, decltype(&pcap_freealldevs)> interfaces{raw, &pcap_freealldevs};
+    [[tbc::unsafe("interfaces frees the list pcap_findalldevs returned, once")]] const std::unique_ptr<pcap_if_t, decltype(&pcap_freealldevs)> interfaces{raw, &pcap_freealldevs};
 
     for (auto& device : devices_.viewMut()) {
       if (device) {
@@ -229,7 +251,7 @@ namespace telar::runtime::traffic {
 
     for (const auto* interface = raw; interface != nullptr; interface = interface->next) {
       const std::string_view name{interface->name};
-      const auto index = ::if_nametoindex(interface->name);
+      [[tbc::unsafe("pcap_findalldevs ends each interface's name with a NUL")]] const auto index = ::if_nametoindex(interface->name);
       if ((interface->flags & interface_up) == 0 || name.size() > Limits::interface_bytes || index == 0) {
         continue;
       }
@@ -280,7 +302,7 @@ namespace telar::runtime::traffic {
 
     auto& slot = devices_.atMut(static_cast<std::size_t>(free - devices.begin()));
 
-    pcap_t* handle = pcap_create(interface.name, error.dataMut());
+    [[tbc::unsafe("pcap_findalldevs ends the interface's name with a NUL, and pcap_create writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error")]] pcap_t* handle = pcap_create(interface.name, error.dataMut());
     if (handle == nullptr) {
       channel_.notice(Kind::interface_error, name, error.data(), index);
       return;
@@ -290,13 +312,17 @@ namespace telar::runtime::traffic {
     auto& capture = slot.getMut();
     constexpr int read_timeout_ms = 50;
     constexpr int kernel_buffer_bytes = 1024 * 1024;
-    if (pcap_set_snaplen(handle, Limits::packet_bytes) != 0 || pcap_set_promisc(handle, 0) != 0 || pcap_set_timeout(handle, read_timeout_ms) != 0 || pcap_set_buffer_size(handle, kernel_buffer_bytes) != 0 || pcap_set_immediate_mode(handle, 1) != 0 || pcap_activate(handle) < 0 || pcap_setnonblock(handle, 1, error.dataMut()) != 0) {
-      channel_.notice(Kind::interface_error, name, pcap_geterr(handle), index);
-      slot.reset();
-      return;
+
+    [[tbc::unsafe("handle is the open handle slot owns, pcap_setnonblock writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and pcap_geterr's NUL-terminated text lives in the handle until slot closes it, after notice sends it")]] {
+      if (pcap_set_snaplen(handle, Limits::packet_bytes) != 0 || pcap_set_promisc(handle, 0) != 0 || pcap_set_timeout(handle, read_timeout_ms) != 0 || pcap_set_buffer_size(handle, kernel_buffer_bytes) != 0 || pcap_set_immediate_mode(handle, 1) != 0 || pcap_activate(handle) < 0 || pcap_setnonblock(handle, 1, error.dataMut()) != 0) {
+        channel_.notice(Kind::interface_error, name, pcap_geterr(handle), index);
+        slot.reset();
+        return;
+      }
     }
 
-    if (::if_nametoindex(interface.name) != index) {
+    [[tbc::unsafe("pcap_findalldevs ends the interface's name with a NUL")]] const auto current = ::if_nametoindex(interface.name);
+    if (current != index) {
       channel_.notice(Kind::interface_error, name, "Interface changed during capture activation", index);
       slot.reset();
       return;
@@ -311,18 +337,21 @@ namespace telar::runtime::traffic {
     auto* handle = devices_[slot]->handle.get();
     const auto name = devices_[slot]->name;
     const auto index = devices_[slot]->index;
-    const auto link_type = static_cast<std::uint32_t>(pcap_datalink(handle));
+    [[tbc::unsafe("the device in slot owns handle, open until the device closes")]] const auto link_type = static_cast<std::uint32_t>(pcap_datalink(handle));
 
     for (std::size_t round = 0; round < batch_packets; ++round) {
       pcap_pkthdr* header = nullptr;
       const u_char* bytes = nullptr;
-      const auto result = pcap_next_ex(handle, &header, &bytes);
+      [[tbc::unsafe("the device in slot owns handle, and pcap_next_ex writes the packet's header and bytes pointers into these locals")]] const auto result = pcap_next_ex(handle, &header, &bytes);
       if (result == 0) {
         return true;
       }
 
       if (result < 0) {
-        channel_.notice(Kind::interface_error, name.view(), pcap_geterr(handle), index);
+        [[tbc::unsafe("pcap_geterr's NUL-terminated text lives in handle, which stays open while notice sends it")]] {
+          channel_.notice(Kind::interface_error, name.view(), pcap_geterr(handle), index);
+        }
+
         return false;
       }
 
@@ -359,7 +388,8 @@ namespace telar::runtime::traffic {
 
   void Capture::sample(KernelDrops& drops, Device& device) noexcept {
     pcap_stat value{};
-    if (pcap_stats(device.handle.get(), &value) == 0) {
+    [[tbc::unsafe("the device owns its open handle, and pcap_stats writes value, a pcap_stat of this frame")]] const auto read = pcap_stats(device.handle.get(), &value);
+    if (read == 0) {
       drops.observe(device.drops, value.ps_drop, value.ps_ifdrop);
     }
   }

@@ -49,39 +49,45 @@ export namespace telar::runtime::control {
     static_assert(sizeof(size.cell_width_px) == sizeof(std::uint16_t));
     ds::Array<char, maximum_reply_bytes> encoded{};
     constexpr std::string_view prefix = sizeReportPrefix(Kind);
-    // One mutable borrow of the buffer, which `next` walks.
-    const std::span<char> output{encoded.dataMut(), encoded.size()};
-    auto* next = std::ranges::copy(prefix, output.data()).out;
+    // One mutable borrow of the buffer, which `length` walks.
+    const auto output = encoded.viewMut();
+    std::size_t length = prefix.size();
+    const auto put = [&](char byte) {
+      output[length++] = byte;
+    };
+
     const auto number = [&](std::uint32_t value) {
-      const auto result = std::to_chars(next, output.data() + output.size(), value);
+      const auto rest = output.subspan(length);
+      const auto result = std::to_chars(rest.data(), std::to_address(rest.end()), value);
 
       // to_chars reports success as the errc of value 0, which names no error.
       TELAR_ASSERT(std::to_underlying(result.ec) == 0);
-      next = result.ptr;
+      length += std::string_view{rest.data(), result.ptr}.size();
     };
 
+    std::ranges::copy(prefix, output.first(prefix.size()).begin());
     if constexpr (Kind == SizeReport::pixels) {
       number(static_cast<std::uint32_t>(size.rows) * size.cell_height_px);
-      *next++ = ';';
+      put(';');
       number(static_cast<std::uint32_t>(size.cols) * size.cell_width_px);
     } else if constexpr (Kind == SizeReport::cell) {
       number(size.cell_height_px);
-      *next++ = ';';
+      put(';');
       number(size.cell_width_px);
     } else {
       number(size.rows);
-      *next++ = ';';
+      put(';');
       number(size.cols);
       if constexpr (Kind == SizeReport::event) {
-        *next++ = ';';
+        put(';');
         number(static_cast<std::uint32_t>(size.rows) * size.cell_height_px);
-        *next++ = ';';
+        put(';');
         number(static_cast<std::uint32_t>(size.cols) * size.cell_width_px);
       }
     }
 
-    *next++ = 't';
-    reply.append({output.data(), static_cast<std::size_t>(next - output.data())});
+    put('t');
+    reply.append(std::string_view{std::span<const char>{output}.first(length)});
   }
 
 }

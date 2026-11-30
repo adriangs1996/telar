@@ -18,7 +18,7 @@ namespace telar::runtime {
 
   }
 
-  tbc::val_a<std::span<char>> charsOf(tbc::val_a<std::span<std::uint8_t>> bytes) noexcept {
+  [[tbc::unsafe("char may alias the bytes, and the span covers the bytes' size")]] tbc::val_a<std::span<char>> charsOf(tbc::val_a<std::span<std::uint8_t>> bytes) noexcept {
 #pragma clang unsafe_buffer_usage begin
     return {reinterpret_cast<char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view writes bytes as text
 #pragma clang unsafe_buffer_usage end
@@ -93,7 +93,7 @@ namespace telar::runtime {
     const auto digits = destination.subspan(prefix.size() + hexadecimal_bytes + address.size());
     const auto* const end = std::to_chars(digits.data(), std::to_address(digits.end()), port).ptr;
 
-    return std::string_view{destination.data(), static_cast<std::size_t>(end - destination.data())};
+    return std::string_view{destination.data(), end};
   }
 
   ProxySecret::ProxySecret() noexcept = default;

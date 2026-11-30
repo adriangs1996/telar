@@ -10,7 +10,7 @@ namespace telar::runtime {
       : bytes_(memory, maximum_bytes + 1) {
     const auto storage = bytes_.appendUninitialized(maximum_bytes + 1);
 #pragma clang unsafe_buffer_usage begin
-    const std::span<char> destination{reinterpret_cast<char*>(storage.data()), storage.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view writes bytes as text
+    [[tbc::unsafe("char may alias the bytes of storage, and the span covers its size bytes")]] const std::span<char> destination{reinterpret_cast<char*>(storage.data()), storage.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view writes bytes as text
 #pragma clang unsafe_buffer_usage end
 
     for (const auto path : paths) {

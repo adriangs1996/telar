@@ -22,7 +22,7 @@ namespace telar::gui::platform {
       SensitiveBytes<ApplicationAllocator> bytes;
       std::exception_ptr failure;
 
-      static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept {
+      [[tbc::unsafe("ImageIO's data consumer passes back write_context, the PngWriter read() keeps live through the call, and size readable bytes at writer_bytes")]] static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept {
         return append(*static_cast<PngWriter*>(writer_context), cBytes(static_cast<const std::byte*>(writer_bytes), size));
       }
 
@@ -71,7 +71,7 @@ namespace telar::gui::platform {
 
   ClipboardImageSource ClipboardImageSource::snapshot([[maybe_unused]] ApplicationAllocator& memory) {
     std::int64_t revision = 0;
-    void* const native = telarGuiClipboardGeneralPasteboard(&revision);
+    [[tbc::unsafe("telarGuiClipboardGeneralPasteboard writes revision, a local, and returns the pasteboard retained, or null, which the source made of it releases once")]] void* const native = telarGuiClipboardGeneralPasteboard(&revision);
     if (native == nullptr) {
       throw ClipboardImageFailure{ClipboardImageError::no_image};
     }
@@ -81,7 +81,7 @@ namespace telar::gui::platform {
 
   ClipboardImageSource ClipboardImageSource::retainPasteboard(void* pasteboard) {
     std::int64_t revision = 0;
-    void* const native = telarGuiClipboardRetainPasteboard(pasteboard, &revision);
+    [[tbc::unsafe("pasteboard is null or a live NSPasteboard, the precondition; telarGuiClipboardRetainPasteboard writes revision, a local, and returns it retained, or null, which the source made of it releases once")]] void* const native = telarGuiClipboardRetainPasteboard(pasteboard, &revision);
     if (native == nullptr) {
       throw ClipboardImageFailure{ClipboardImageError::no_image};
     }
@@ -109,7 +109,10 @@ namespace telar::gui::platform {
 
   void ClipboardImageSource::clear() noexcept {
     if (native_ != nullptr) {
-      telarGuiClipboardReleasePasteboard(native_);
+      [[tbc::unsafe("native_ is the retained pasteboard this source owns, released once: it is cleared after, and a move clears the source it leaves")]] {
+        telarGuiClipboardReleasePasteboard(native_);
+      }
+
       native_ = nullptr;
     }
   }
@@ -125,7 +128,7 @@ namespace telar::gui::platform {
     };
 
     TelarGuiClipboardDimensions dimensions{.width = 0, .height = 0};
-    const auto status = telarGuiClipboardReadPng(native_, &read_request, &dimensions);
+    [[tbc::unsafe("native_ is the pasteboard this source retains, or null after a move, which the read reports as changed; read_request and dimensions are locals, and the callback is PngWriter::write, noexcept, with writer, which lives through the call, as its context")]] const auto status = telarGuiClipboardReadPng(native_, &read_request, &dimensions);
 
     if (writer.failure != nullptr) {
       try {

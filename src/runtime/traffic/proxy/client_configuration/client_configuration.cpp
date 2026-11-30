@@ -15,7 +15,9 @@ namespace telar::runtime {
   template <Allocator Memory>
   void ProxyClientConfiguration::apply(Command<Memory>& command) const {
     environment(&command, [](void* target, std::string_view name, std::string_view value) {
-      static_cast<Command<Memory>*>(target)->setEnvironment({.name = name, .value = value});
+      [[tbc::unsafe("environment passes back the target given above, this Command")]] {
+        static_cast<Command<Memory>*>(target)->setEnvironment({.name = name, .value = value});
+      }
     });
   }
 

@@ -290,8 +290,9 @@ export {
       [[tbc::generic]] static void failure(Entry& entry, std::string_view reason, Report report) {
         entry.storage.reset();
         auto event = entry.event;
+        const std::string_view name{entry.key.name.data(), entry.key.name.size()};
 
-        event.interface = {entry.key.name.data(), strnlen(entry.key.name.data(), entry.key.name.size())};
+        event.interface = name.substr(0, name.find('\0'));
         report(event, reason);
       }
 
@@ -706,12 +707,13 @@ export {
         item.client = client.view();
         item.server = server.view();
         SensitiveBuffer<Limits::frame_bytes> output;
+        const std::string_view name{key.name.data(), key.name.size()};
 
         event.kind = notice.kind;
         event.session = key.session;
         event.offline = flow.offline;
         event.interface_index = key.interface;
-        event.interface = std::string_view{key.name.data(), strnlen(key.name.data(), key.name.size())};
+        event.interface = name.substr(0, name.find('\0'));
         event.bytes = FlowCodec::encode(output.bytes(), item);
         emit(event);
       }

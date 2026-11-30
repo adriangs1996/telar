@@ -67,12 +67,10 @@ namespace telar::runtime {
 
 namespace telar::runtime {
 
-  void randomBytes(void* data, std::size_t size) noexcept {
+  void randomBytes(std::span<std::byte> bytes) noexcept {
 #ifdef __linux__
-    auto* cursor = static_cast<unsigned char*>(data);
-
-    while (size != 0) {
-      const auto count = ::getrandom(cursor, size, 0);
+    while (!bytes.empty()) {
+      [[tbc::unsafe("getrandom writes at most bytes.size() bytes at bytes.data() and returns how many")]] const auto count = ::getrandom(bytes.data(), bytes.size(), 0);
       if (count < 0) {
         if (sys::lastError() == EINTR) {
           continue;
@@ -81,12 +79,19 @@ namespace telar::runtime {
         std::abort();
       }
 
-      cursor += count;
-      size -= static_cast<std::size_t>(count);
+      bytes = bytes.subspan(static_cast<std::size_t>(count));
     }
 #else
-    ::arc4random_buf(data, size);
+    [[tbc::unsafe("arc4random_buf writes exactly bytes.size() bytes at bytes.data()")]] {
+      ::arc4random_buf(bytes.data(), bytes.size());
+    }
 #endif
+  }
+
+  void randomBytes(void* data, std::size_t size) noexcept {
+    [[tbc::unsafe("this overload's contract: data points at size writable bytes its caller owns")]] {
+      randomBytes(std::span{static_cast<std::byte*>(data), size});
+    }
   }
 
 }

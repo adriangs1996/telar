@@ -154,7 +154,9 @@ export {
         auto&& visitor = std::forward<Visitor>(visit);
 
         visitNames(state, std::addressof(visitor), [](void* target, std::string_view name) {
-          (*static_cast<Target*>(target))(name);
+          [[tbc::unsafe("target is the visitor's address, which visitNames hands back unchanged while it runs")]] {
+            (*static_cast<Target*>(target))(name);
+          }
         });
       }
 
@@ -248,7 +250,9 @@ export {
         auto&& consumer = std::forward<Consumer>(consume);
 
         visitFields(std::addressof(consumer), [](void* target, std::string_view name, const Value& value) {
-          (*static_cast<Target*>(target))(name, value);
+          [[tbc::unsafe("target is the consumer's address, which visitFields hands back unchanged while it runs")]] {
+            (*static_cast<Target*>(target))(name, value);
+          }
         });
       }
 

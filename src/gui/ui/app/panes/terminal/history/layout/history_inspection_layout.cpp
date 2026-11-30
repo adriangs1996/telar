@@ -21,9 +21,10 @@ namespace telar::gui::qt {
 
     PaletteRole color(const QString& name) {
       const auto encoded = name.toUtf8();
-      const auto* const found = std::ranges::find(palette_names, bytes(encoded));
+      const auto names = palette_names.view();
+      const auto found = std::ranges::find(names, bytes(encoded));
 
-      return found == palette_names.end() ? PaletteRole::text : static_cast<PaletteRole>(found - palette_names.begin());
+      return found == names.end() ? PaletteRole::text : static_cast<PaletteRole>(found - names.begin());
     }
 
   }

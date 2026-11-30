@@ -221,7 +221,7 @@ export {
 
       [[nodiscard]] std::uint32_t normalize(std::uint32_t codepoint) const noexcept;
 
-      bool searchRow(GhosttyTerminal terminal, std::uint32_t row);
+      [[tbc::unchecked("columns_ is the column count of terminal, which no update changes during the call")]] bool searchRow(GhosttyTerminal terminal, std::uint32_t row);
 
       using Clock = std::chrono::steady_clock;
       static constexpr std::size_t maximum_rows = 50000;

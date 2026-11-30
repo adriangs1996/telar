@@ -67,7 +67,7 @@ export {
 
         output = std::ranges::copy(ellipsis, output).out;
 
-        return {buffer.data(), static_cast<std::size_t>(output - buffer.begin())};
+        return std::string_view{buffer.data(), output};
       }
 
     private:

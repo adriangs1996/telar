@@ -25,7 +25,7 @@ export {
 
     class SystemNameResolver {
     public:
-      static ResolutionSummary resolve(const char* hostname, std::span<NetworkAddress> addresses) noexcept;
+      [[tbc::unchecked("hostname is a NUL-terminated string")]] static ResolutionSummary resolve(const char* hostname, std::span<NetworkAddress> addresses) noexcept;
     };
 
   }
@@ -257,7 +257,7 @@ export {
 #if TELAR_DEBUG
         const auto started = trace::now();
 #endif
-        const auto summary = Resolver::resolve(row.hostname.data(), row.result.addresses.viewMut());
+        [[tbc::unsafe("request wrote the hostname into row.hostname, one byte longer than its maximum, and a NUL after it")]] const auto summary = Resolver::resolve(row.hostname.data(), row.result.addresses.viewMut());
         const Lock lock;
 
         if (row.waiters == 0) {

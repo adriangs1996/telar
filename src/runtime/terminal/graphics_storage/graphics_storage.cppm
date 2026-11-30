@@ -56,11 +56,11 @@ export {
     private:
       void enforceScreen(GhosttyTerminal terminal);
 
-      ds::Option<std::uint32_t> oldestImage(GhosttyKittyGraphics storage, bool placed);
+      [[tbc::unchecked("storage is a live screen's kitty graphics, not null")]] ds::Option<std::uint32_t> oldestImage(GhosttyKittyGraphics storage, bool placed);
 
-      GhosttyKittyGraphicsPlacementIterator placements(GhosttyKittyGraphics storage);
+      [[tbc::unchecked("storage is a live screen's kitty graphics, not null")]] GhosttyKittyGraphicsPlacementIterator placements(GhosttyKittyGraphics storage);
 
-      static bool visible(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyKittyGraphics storage, GhosttyTerminal terminal);
+      [[tbc::unchecked("storage is a live screen's kitty graphics, not null, and iterator is on one of its placements")]] static bool visible(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyKittyGraphics storage, GhosttyTerminal terminal);
 
       GhosttyAllocatorBridge<Memory> allocator_;
       GhosttyHandle<GhosttyKittyGraphicsImageIterator, ghostty_kitty_graphics_image_iterator_free> images_;
@@ -111,9 +111,9 @@ export {
 
     private:
       // The pixels are the terminal's, which the allocator maps: the view borrows the allocator, region `a`.
-      static tbc::val_a<ds::Option<GraphicsImageView>> readImage(tbc::mut_a<Memory> memory, GhosttyKittyGraphicsImage image);
+      [[tbc::unchecked("image is null or an image the terminal has not changed since it was looked up")]] static tbc::val_a<ds::Option<GraphicsImageView>> readImage(tbc::mut_a<Memory> memory, GhosttyKittyGraphicsImage image);
 
-      ds::Option<GraphicsPlacement> readPlacement(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyKittyGraphics storage, GhosttyTerminal terminal);
+      [[tbc::unchecked("storage is a live screen's kitty graphics, not null, and iterator is on one of its placements")]] ds::Option<GraphicsPlacement> readPlacement(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyKittyGraphics storage, GhosttyTerminal terminal);
 
       GhosttyAllocatorBridge<Memory> allocator_;
       GraphicsStorageLimits<Memory> limits_;

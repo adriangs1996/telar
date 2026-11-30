@@ -70,7 +70,7 @@ export {
 
     FileDescriptor openParent(std::string_view path);
 
-    FileDescriptor openRegular(int parent, const char* name);
+    [[tbc::unchecked("name is a NUL-terminated string")]] FileDescriptor openRegular(int parent, const char* name);
 
     // The descriptors a copy reads and writes.
     struct CopyEnds {

@@ -103,7 +103,9 @@ namespace {
       socklen_t length = sizeof(address);
       check((peer ? ::getpeername(descriptor, reinterpret_cast<sockaddr*>(&address), &length) : ::getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &length)) == 0);
       redirect::Target target;
-      target.endpoint = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), length);
+      [[tbc::unsafe("address is a sockaddr_storage of this frame, whose start a sockaddr may alias, and the call above wrote an IP address of length bytes, within its size, into it")]] {
+        target.endpoint = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), length);
+      }
       ds::Array<char, INET6_ADDRSTRLEN> host{};
       if (address.ss_family == AF_INET) {
         const auto& v4 = reinterpret_cast<const sockaddr_in&>(address);

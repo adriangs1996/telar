@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/c_abi.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -53,17 +54,17 @@ typedef struct TelarGuiClipboardReadRequest {
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void* telarGuiClipboardGeneralPasteboard(int64_t* revision);
+void* telarGuiClipboardGeneralPasteboard(int64_t* revision) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void* telarGuiClipboardRetainPasteboard(const void* pasteboard, int64_t* revision);
+void* telarGuiClipboardRetainPasteboard(const void* pasteboard, int64_t* revision) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void telarGuiClipboardReleasePasteboard(const void* native);
+void telarGuiClipboardReleasePasteboard(const void* native) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
@@ -72,7 +73,7 @@ uint8_t telarGuiClipboardReadPng(
     const void* native,
     const TelarGuiClipboardReadRequest* request,
     TelarGuiClipboardDimensions* dimensions
-);
+) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 }

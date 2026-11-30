@@ -1339,7 +1339,7 @@ namespace telar::runtime::plugins {
       }
 
       channel.send(encoded);
-      eraseSensitive(buffer.data(), encoded.size());
+      eraseSensitive(std::as_writable_bytes(buffer.first(encoded.size())));
     }
   }
 

@@ -106,7 +106,7 @@ export {
 
       static Target parse(std::string_view value);
 
-      std::uint64_t resolve(const char* variable) const;
+      [[tbc::unchecked("variable is a NUL-terminated string")]] std::uint64_t resolve(const char* variable) const;
     };
 
     struct WorkspaceOptions {

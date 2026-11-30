@@ -446,10 +446,11 @@ namespace telar::runtime::cli::history {
       std::uint64_t size;
     };
 
-    RegularFile openRegular(const char* path) {
-      FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unchecked("path is a NUL-terminated string")]] RegularFile openRegular(const char* path) {
+      [[tbc::unsafe("path is NUL-terminated by the precondition, and without O_CREAT open reads no mode")]] FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       struct stat inode{};
-      if (!file || ::fstat(file.get(), &inode) != 0) {
+      [[tbc::unsafe("fstat runs only on the descriptor checked open, and fills inode, a struct stat of this frame")]] const bool described = file && ::fstat(file.get(), &inode) == 0;
+      if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -463,7 +464,7 @@ namespace telar::runtime::cli::history {
   }
 
   tbc::val_a<Histfile> readHistfile(tbc::mut_a<Memory> memory, const char* path) {
-    const auto file = openRegular(path);
+    [[tbc::unsafe("readHistfile's precondition: path is NUL-terminated")]] const auto file = openRegular(path);
     const auto offset = file.size > max_histfile_bytes ? file.size - max_histfile_bytes : 0;
     Histfile result{.text = ds::String<Memory>{memory}};
     std::size_t used = 0;
@@ -471,7 +472,7 @@ namespace telar::runtime::cli::history {
     result.text.resizeForOverwrite(static_cast<std::size_t>(file.size - offset));
     while (used < result.text.size()) {
       const auto rest = result.text.viewMut().subspan(used);
-      const auto count = ::pread(file.descriptor.get(), rest.data(), rest.size(), static_cast<off_t>(offset + used));
+      [[tbc::unsafe("pread writes at most rest.size() bytes into rest, a subspan of the text")]] const auto count = ::pread(file.descriptor.get(), rest.data(), rest.size(), static_cast<off_t>(offset + used));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -628,12 +629,13 @@ namespace telar::runtime::cli::history {
 
   void readXonsh(Memory& memory, const char* path, ImportSink& sink) {
     struct stat inode{};
-    if (::lstat(path, &inode) != 0) {
+    [[tbc::unsafe("path is NUL-terminated by the precondition, and lstat fills inode, a struct stat of this frame")]] const bool described = ::lstat(path, &inode) == 0;
+    if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
     if (!S_ISDIR(inode.st_mode)) {
-      const auto file = readHistfile(memory, path);
+      [[tbc::unsafe("readXonsh's precondition: path is NUL-terminated")]] const auto file = readHistfile(memory, path);
       if (file.truncated) {
         throw std::runtime_error{"HistfileTooLarge"};
       }
@@ -642,7 +644,7 @@ namespace telar::runtime::cli::history {
       return;
     }
 
-    std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(path), &::closedir};
+    [[tbc::unsafe("path is NUL-terminated by the precondition, and the handle closes the stream opendir returns once, only when it is not null")]] std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(path), &::closedir};
     if (!directory) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -651,7 +653,13 @@ namespace telar::runtime::cli::history {
     ds::Vec<ds::String<Memory>, Memory> names{memory};
     std::size_t visited = 0;
 
-    while (const auto* entry = ::readdir(directory.get())) { // NOLINT(concurrency-mt-unsafe): this stream is the call's own
+    for (;;) {
+      [[tbc::unsafe("directory holds the stream opendir returned, checked non-null above; the entry lives until its next read, and the name is copied before it")]] const auto* entry = ::readdir(directory.get()); // NOLINT(concurrency-mt-unsafe): this stream is the call's own
+      if (entry == nullptr) {
+        break;
+      }
+
+      // readdir ends d_name with a NUL.
       const std::string_view name{std::data(entry->d_name)};
       if (!name.ends_with(".json") || entry->d_type != DT_REG) {
         continue;
@@ -674,7 +682,7 @@ namespace telar::runtime::cli::history {
 
     for (std::size_t index = 0; index < names.size(); ++index) {
       try {
-        const auto file = readHistfile(memory, names[index].data());
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const auto file = readHistfile(memory, names[index].data());
 
         sessions.push({.name = index, .started = sessionStart(file.text.view())});
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): a session xonsh cannot be read is skipped; the others still import
@@ -684,7 +692,7 @@ namespace telar::runtime::cli::history {
     std::ranges::stable_sort(sessions.viewMut(), {}, &Session::started);
     for (const auto& session : sessions) {
       try {
-        const auto file = readHistfile(memory, names[session.name].data());
+        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const auto file = readHistfile(memory, names[session.name].data());
 
         parseXonshSession(memory, file.text.view(), sink);
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): a session xonsh left half written is skipped; the others still import

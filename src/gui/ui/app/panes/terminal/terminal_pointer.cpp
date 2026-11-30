@@ -311,7 +311,8 @@ namespace telar::gui::qt {
     case WheelRoute::report: {
       const auto modifiers = mouseModifiers(event.modifiers());
 
-      for (int step = 0; step < std::abs(lines); ++step) {
+      // Negated rather than std::abs, which C leaves undefined for INT32_MIN; that wraps, and no step is taken.
+      for (int step = 0; step < (lines < 0 ? -lines : lines); ++step) {
         mousePacket((lines < 0 ? application::terminal::input::MouseEncoder::wheel_up : application::terminal::input::MouseEncoder::wheel_down) | modifiers, event.position(), false);
       }
 
@@ -321,7 +322,7 @@ namespace telar::gui::qt {
       KeyEncoder encoder;
       const auto bytes = encoder.alternateScroll(rows < 0, current->screen.modes());
 
-      for (int step = 0; step < std::abs(rows); ++step) {
+      for (int step = 0; step < (rows < 0 ? -rows : rows); ++step) {
         send(QByteArray{bytes.data(), static_cast<qsizetype>(bytes.size())});
       }
 

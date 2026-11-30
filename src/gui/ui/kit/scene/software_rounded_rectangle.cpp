@@ -150,7 +150,7 @@ namespace telar::gui::qt {
       }
 
       void render(const RenderState* state) override {
-        auto* painter = static_cast<QPainter*>(window_.rendererInterface()->getResource(&window_, QSGRendererInterface::PainterResource));
+        [[tbc::unsafe("the software renderer's PainterResource is the QPainter it renders with, or null, checked next")]] auto* painter = static_cast<QPainter*>(window_.rendererInterface()->getResource(&window_, QSGRendererInterface::PainterResource));
         if (painter == nullptr || matrix() == nullptr) {
           return;
         }

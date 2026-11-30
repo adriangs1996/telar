@@ -51,7 +51,7 @@ namespace telar::runtime::cli::integration {
   }
 
   tbc::val_a<ds::Option<ds::String<Memory>>> read(tbc::mut_a<Memory> memory, const ds::String<Memory>& path, std::size_t maximum_bytes) {
-    const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("a String's bytes are followed by a NUL, and without O_CREAT open reads no mode")]] const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!file) {
       if (sys::lastError() == ENOENT) {
         return ds::none;
@@ -61,7 +61,8 @@ namespace telar::runtime::cli::integration {
     }
 
     struct stat state{};
-    if (::fstat(file.get(), &state) == 0 && std::cmp_greater_equal(state.st_size, maximum_bytes)) {
+    [[tbc::unsafe("fstat fills state, a struct stat of this frame")]] const bool described = ::fstat(file.get(), &state) == 0;
+    if (described && std::cmp_greater_equal(state.st_size, maximum_bytes)) {
       throw CommandError{"StreamTooLong"};
     }
 
@@ -81,7 +82,8 @@ namespace telar::runtime::cli::integration {
       for (std::size_t index = 1; index < path.size(); ++index) {
         if (directory[index] == '/') {
           directory.atMut(index) = '\0';
-          if (::mkdir(directory.data(), directory_mode) != 0 && sys::lastError() != EEXIST) {
+          [[tbc::unsafe("directory holds the NUL written at index just above")]] const bool failed = ::mkdir(directory.data(), directory_mode) != 0 && sys::lastError() != EEXIST;
+          if (failed) {
             throw SystemError{"Create integration directory"};
           }
 
@@ -97,12 +99,14 @@ namespace telar::runtime::cli::integration {
 
       if (preserve_settings) {
         ds::Array<char, PATH_MAX> resolved{};
-        if (::realpath(path.data(), resolved.dataMut()) != nullptr) {
+        [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, resolved's size, ending them with a NUL")]] const bool found = ::realpath(path.data(), resolved.dataMut()) != nullptr;
+        if (found) {
           target.assign(resolved.data());
         }
 
         struct stat state{};
-        if (::stat(target.data(), &state) == 0) {
+        [[tbc::unsafe("a String's bytes are followed by a NUL, and stat fills state, a struct stat of this frame")]] const bool described = ::stat(target.data(), &state) == 0;
+        if (described) {
           permissions = static_cast<mode_t>(state.st_mode & permission_bits);
         }
       }
@@ -111,7 +115,7 @@ namespace telar::runtime::cli::integration {
       createParents(target);
       const auto separator = target.view().rfind('/');
       const ds::String<Memory> parent{memory, std::string_view{target.data(), separator == 0 ? 1 : separator}};
-      const FileDescriptor directory{::open(parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and without O_CREAT open reads no mode")]] const FileDescriptor directory{::open(parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (!directory) {
         throw SystemError{"Open integration directory"};
       }
@@ -119,13 +123,14 @@ namespace telar::runtime::cli::integration {
       const auto name = std::string_view{target}.substr(separator + 1);
       // The file takes the text as bytes, whose size the text gives.
 #pragma clang unsafe_buffer_usage begin
-      const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(source.data()), source.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view reads text as bytes
+      [[tbc::unsafe("the span covers the source.size() chars of source, each one byte, which std::uint8_t may alias")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(source.data()), source.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view reads text as bytes
 #pragma clang unsafe_buffer_usage end
       if (const int error = writePrivateFile(directory.get(), name, bytes, PrivateFileMode::replace)) {
         throw SystemError{"Publish integration file", error};
       }
 
-      if (permissions && ::chmod(target.data(), *permissions) != 0) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool unrestored = permissions && ::chmod(target.data(), *permissions) != 0;
+      if (unrestored) {
         throw SystemError{"Restore integration settings permissions"};
       }
     }
@@ -146,7 +151,8 @@ namespace telar::runtime::cli::integration {
         return "foreign";
       }
 
-      std::unreachable();
+      // Ownership's fixed underlying type holds values that name no ownership.
+      std::terminate();
     }
 
     Ownership ownershipOf(bool present, bool owned) noexcept {
@@ -191,7 +197,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       // Enough of a skill file to hold its header and telar's marker.
       constexpr std::size_t skill_head_bytes = 1024;
       struct stat state{};
-      if (::stat(path.data(), &state) != 0) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and stat fills state, a struct stat of this frame")]] const bool described = ::stat(path.data(), &state) == 0;
+      if (!described) {
         return sys::lastError() == ENOENT ? Ownership::absent : Ownership::foreign;
       }
 
@@ -240,7 +247,9 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         try {
           const auto path = skillPath(memory, root, skill);
           if (skillOwnership(path, skill) == Ownership::owned) {
-            ::unlink(path.data());
+            [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+              ::unlink(path.data());
+            }
           }
         } catch (...) { // NOLINT(bugprone-empty-catch): removing the skills is best effort; one that stays is the user's to delete.
         }
@@ -325,7 +334,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     }
 
     if (existing) {
-      if (::unlink(path.data()) != 0) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool removed = ::unlink(path.data()) == 0;
+      if (!removed) {
         throw SystemError{"Remove integration extension"};
       }
 
@@ -357,11 +367,13 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       ds::Array<char, PATH_MAX> legacy_path{};
       ds::Array<char, PATH_MAX> current_path{};
 
-      if (::realpath(legacy.data(), legacy_path.dataMut()) == nullptr) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, legacy_path's size, ending them with a NUL")]] const bool found = ::realpath(legacy.data(), legacy_path.dataMut()) != nullptr;
+      if (!found) {
         return ds::none;
       }
 
-      if (::realpath(current.data(), current_path.dataMut()) != nullptr && std::string_view{legacy_path.data()} == current_path.data()) {
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, current_path's size, ending them with a NUL")]] const bool resolved = ::realpath(current.data(), current_path.dataMut()) != nullptr;
+      if (resolved && std::string_view{legacy_path.data()} == current_path.data()) {
         return ds::none;
       }
 
@@ -551,7 +563,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     void removeStaleNeovimFilesIn(Memory& memory, std::string_view site, std::string_view directory) {
       const auto path = joinPath(memory, {.directory = site, .name = directory});
       // A directory that cannot be opened or read throws, and the caller skips it.
-      DirectoryStream listing{FileDescriptor{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("a String's bytes are followed by a NUL, and without O_CREAT open reads no mode")]] DirectoryStream listing{FileDescriptor{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
 
       while (const auto* entry = listing.next()) {
         const std::string_view name{std::data(entry->d_name)};
@@ -562,7 +574,10 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         const auto stale = joinPath(memory, {.directory = path, .name = name});
         const auto existing = packagedNeovimFile(directory, name) ? ds::Option<ds::String<Memory>>{} : read(memory, stale, maximum_neovim_file_bytes);
         if (existing && existing->view().starts_with(neovim_marker)) {
-          ::unlink(stale.data());
+          [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+            ::unlink(stale.data());
+          }
+
           std::println("telar integration: neovim {} removed, no longer part of the plugin", stale.view());
         }
       }
@@ -608,7 +623,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         }
 
         if (options.action == IntegrationAction::uninstall) {
-          if (existing && ::unlink(path.data()) != 0) {
+          [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool failed = existing && ::unlink(path.data()) != 0;
+          if (failed) {
             throw SystemError{"Remove integration file"};
           }
 
@@ -663,7 +679,10 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         nullptr,
     };
 
-    ::execv("/bin/sh", words.dataMut());
+    [[tbc::unsafe("the path is a literal, and words ends with a null after C strings each followed by its NUL: literals, a string_view of a literal and c_str's; execv writes none of them")]] {
+      ::execv("/bin/sh", words.dataMut());
+    }
+
     std::println(stderr, "telar integration: /bin/sh could not be started");
     return 1;
   }

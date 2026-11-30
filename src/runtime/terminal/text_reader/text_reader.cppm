@@ -504,7 +504,7 @@ export {
 
       static void cwdChanged(GhosttyTerminal, void* context) noexcept;
 
-      static GhosttyClipboardWriteResult clipboardWrite(GhosttyTerminal, void* context, const GhosttyClipboardWrite* write) noexcept;
+      static void clipboardWrite(GhosttyTerminal, void* context, const GhosttyClipboardWrite* write) noexcept;
 
       static void progressReported(GhosttyTerminal, void* context, const GhosttyTerminalProgressReport* report) noexcept;
 
@@ -624,7 +624,7 @@ export {
 
     // Plain text of `selection`. Pane reads keep the spaces a program wrote, as
     // Ghostty's `Screen.dumpString`; copies trim them, as `Screen.selectionString`.
-    void formatTerminalSelection(const Terminal& terminal, const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces, GhosttyWriter writer);
+    [[tbc::unchecked("selection's references were read from terminal, which has not changed since, and writer.write takes writer.userdata while the call runs")]] void formatTerminalSelection(const Terminal& terminal, const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces, GhosttyWriter writer);
 
   }
 }
@@ -654,7 +654,7 @@ export {
 
       [[nodiscard]] bool rowIsBlank(GhosttyPointTag tag, std::uint32_t row) const;
 
-      void format(const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces);
+      [[tbc::unchecked("selection's references were read from the reader's terminal, which has not changed since")]] void format(const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces);
 
       static bool receive(void* context, const Byte* bytes, std::size_t count) noexcept;
 

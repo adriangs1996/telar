@@ -14,7 +14,11 @@ namespace telar::runtime {
   }
 
   std::string_view ConnectHead::text() noexcept {
-    return {reinterpret_cast<const char*>(storage_.bytes().data()), reader_.length()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the head's bytes, and no cast-free view reads bytes as text
+    const auto head = storage_.bytes().first(reader_.length());
+
+    [[tbc::unsafe("char may alias the head's bytes, and the view covers the span's size")]] {
+      return {reinterpret_cast<const char*>(head.data()), head.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the head's bytes, and no cast-free view reads bytes as text
+    }
   }
 
   void ConnectHead::erase() noexcept {

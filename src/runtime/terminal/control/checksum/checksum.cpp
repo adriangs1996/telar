@@ -98,7 +98,10 @@ namespace telar::runtime::control {
         reference.x = static_cast<std::uint16_t>(cell.column);
         auto style = ghosttySized<GhosttyStyle>();
 
-        checkGhostty(ghostty_grid_ref_style(&reference, &style));
+        [[tbc::unsafe("the ref is state.reference's for this row, read before any terminal mutation, and x a column below the row's cell count, which grid_ref_style does not check; it writes the sized GhosttyStyle")]] {
+          checkGhostty(ghostty_grid_ref_style(&reference, &style));
+        }
+
         attributes = styleAttributes(style);
         extended = style.faint || style.italic || style.strikethrough || style.underline == 2;
         id = cell.id;
@@ -240,7 +243,10 @@ namespace telar::runtime::control {
     constexpr bool graphemes = no_trim && !full;
     GhosttyCellsView view{};
 
-    checkGhostty(ghostty_grid_ref_cells(&reference, &view));
+    [[tbc::unsafe("the ref is state.reference's for this row, read before any terminal mutation; grid_ref_cells writes the row's cell view to view")]] {
+      checkGhostty(ghostty_grid_ref_cells(&reference, &view));
+    }
+
     checkRowStorage(view);
     // Ghostty hands the row's cells as a C pointer and length.
 #pragma clang unsafe_buffer_usage begin
@@ -319,7 +325,7 @@ namespace telar::runtime::control {
           .consumed_columns = 0,
       };
 
-      const auto status = ghostty_grid_ref_grapheme_batch(&reference, columns.data(), columns.size(), &batch);
+      [[tbc::unsafe("the ref is state.reference's for this row, read before any terminal mutation; ghostty reads columns.size() columns at columns.data(), checks each against the row, and writes at most capacity points to points")]] const auto status = ghostty_grid_ref_grapheme_batch(&reference, columns.data(), columns.size(), &batch);
       if (status != GHOSTTY_OUT_OF_SPACE) {
         checkGhostty(status);
       }
@@ -351,7 +357,7 @@ namespace telar::runtime::control {
     constexpr std::size_t inline_grapheme_points = 16;
     ds::Array<std::uint32_t, inline_grapheme_points> inline_points; // NOLINT(cppcoreguidelines-pro-type-member-init): ghostty writes the points it reports before they are read
     std::size_t count = 0;
-    auto status = ghostty_grid_ref_graphemes(&reference, inline_points.dataMut(), inline_points.size(), &count);
+    [[tbc::unsafe("the ref is state.reference's for this row, read before any terminal mutation, and x a column below the row's cell count, which grid_ref_graphemes does not check; it writes at most inline_points.size() points")]] auto status = ghostty_grid_ref_graphemes(&reference, inline_points.dataMut(), inline_points.size(), &count);
     std::span<const std::uint32_t> points = std::span<const std::uint32_t>{inline_points}.first(std::min(count, inline_points.size()));
 
     if (status == GHOSTTY_OUT_OF_SPACE) {
@@ -360,7 +366,10 @@ namespace telar::runtime::control {
       }
 
       graphemes_.resize(count);
-      status = ghostty_grid_ref_graphemes(&reference, graphemes_.dataMut(), graphemes_.size(), &count);
+      [[tbc::unsafe("the same ref as above; ghostty writes at most graphemes_.size() points")]] {
+        status = ghostty_grid_ref_graphemes(&reference, graphemes_.dataMut(), graphemes_.size(), &count);
+      }
+
       points = std::span<const std::uint32_t>{graphemes_}.first(count);
     }
 

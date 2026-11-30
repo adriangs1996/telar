@@ -144,7 +144,7 @@ namespace telar::runtime {
         restored_final_message(memory),
         extent(settings.size),
         body(std::in_place_type<TerminalBody>, memory, identity, command, settings) {
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     launch.capture(command.arguments(), command.restorable());
     const auto executable = std::string_view{command.arguments().front()};
 
@@ -160,7 +160,7 @@ namespace telar::runtime {
         restored_final_message(memory),
         extent(size),
         body(std::in_place_type<NvimBody>, memory, size) {
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     foreground.assign("nvim");
     // What a restored session starts it with again.
     launch.capture(command.arguments(), command.restorable());
@@ -178,7 +178,7 @@ namespace telar::runtime {
         body(std::in_place_type<ExplorerBody>, memory) {
     using namespace std::string_view_literals;
 
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     foreground.assign("explorer");
     // What a session written to disk names it by, as a pane that runs a program is named by its
     // arguments.

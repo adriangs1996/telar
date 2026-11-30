@@ -1795,9 +1795,9 @@ export {
           constexpr std::size_t maximum_digits = 20;
 
           ds::Array<char, maximum_digits> digits{};
-          const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), value);
+          const auto written = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
 
-          consume(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+          consume(std::string_view{digits.data(), written.ptr});
         }
       }
 

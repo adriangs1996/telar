@@ -394,14 +394,19 @@ namespace telar::runtime::cli::hooks {
 
     ds::Option<AgentPlanStatus> planStatus(std::string_view text) noexcept {
       constexpr ds::Array names{"pending", "in_progress", "completed", "deleted"};
-      const auto* const found = std::ranges::find(names, text);
 
       // Antigravity's update_steps calls a completed step done.
       if (text == "done") {
         return AgentPlanStatus::completed;
       }
 
-      return found == names.end() ? ds::none : ds::Option{static_cast<AgentPlanStatus>(found - names.begin())};
+      for (std::size_t index = 0; index < names.size(); ++index) {
+        if (text == names[index]) {
+          return static_cast<AgentPlanStatus>(index);
+        }
+      }
+
+      return ds::none;
     }
 
     // Where a tool that rewrites the whole plan keeps its steps: the list, a step's text and the
@@ -518,11 +523,15 @@ namespace telar::runtime::cli::hooks {
     ds::Option<std::size_t> readTail(std::string_view path, ds::String<Memory>& tail) {
       constexpr std::size_t tail_bytes = std::size_t{512} * 1024;
       ds::Array<char, PATH_MAX> terminated{};
+      if (path.size() >= terminated.size()) {
+        return ds::none;
+      }
 
       std::ranges::copy(path, terminated.viewMut().begin());
-      const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("terminated starts zeroed and path, checked shorter than it, leaves a NUL after its bytes; without O_CREAT open reads no mode")]] const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       struct stat status{};
-      if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
+      [[tbc::unsafe("fstat runs only on the descriptor checked open, and fills status, a struct stat of this frame")]] const bool described = file && ::fstat(file.get(), &status) == 0;
+      if (!described || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
         return ds::none;
       }
 
@@ -534,7 +543,7 @@ namespace telar::runtime::cli::hooks {
 
       while (held < tail.size()) {
         const auto rest = tail.viewMut().subspan(held);
-        const auto received = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(start) + static_cast<off_t>(held));
+        [[tbc::unsafe("pread writes at most rest.size() bytes into rest, a subspan of tail")]] const auto received = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(start) + static_cast<off_t>(held));
         if (received < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -890,7 +899,8 @@ namespace telar::runtime::cli::hooks {
       ds::Array<char, PATH_MAX> current{};
       auto cwd = input.text("cwd");
       if (cwd.empty()) {
-        if (::getcwd(current.dataMut(), current.size()) == nullptr) {
+        [[tbc::unsafe("getcwd writes at most current.size() bytes, a NUL among them, to current")]] const bool resolved = ::getcwd(current.dataMut(), current.size()) != nullptr;
+        if (!resolved) {
           throw SystemError{"Read working directory"};
         }
 
@@ -1193,7 +1203,7 @@ namespace telar::runtime::cli::hooks {
     ds::Array<char, chunk_bytes> buffer{};
 
     for (;;) {
-      const auto count = ::read(descriptor, buffer.dataMut(), buffer.size());
+      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(descriptor, buffer.dataMut(), buffer.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -1336,7 +1346,7 @@ namespace telar::runtime::cli::hooks {
         return {};
       }
 
-      DirectoryStream directory{FileDescriptor{::open(home->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+      [[tbc::unsafe("join and copy follow the path they return with a NUL in root_, and without O_CREAT open reads no mode")]] DirectoryStream directory{FileDescriptor{::open(home->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
       ds::Option<std::uint32_t> best;
 
       while (const auto* entry = directory.next()) {
@@ -1423,7 +1433,7 @@ namespace telar::runtime::cli::hooks {
       return ds::none;
     }
 
-    DirectoryStream directory{FileDescriptor{::open(chats->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+    [[tbc::unsafe("join follows the path it returns with a NUL in path_, and without O_CREAT open reads no mode")]] DirectoryStream directory{FileDescriptor{::open(chats->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
     constexpr std::size_t maximum_directories = 4096;
 
     for (std::size_t count = 0; count < maximum_directories; ++count) {
@@ -1454,7 +1464,9 @@ namespace telar::runtime::cli::hooks {
     path_.atMut(length) = '\0';
     struct stat status{};
 
-    return ::lstat(path_.data(), &status) == 0 && S_ISREG(status.st_mode) ? ds::Option{std::string_view{path_.data(), length}} : ds::none;
+    [[tbc::unsafe("path_ holds the NUL written at length just above, and lstat fills status, a struct stat of this frame")]] const bool described = ::lstat(path_.data(), &status) == 0;
+
+    return described && S_ISREG(status.st_mode) ? ds::Option{std::string_view{path_.data(), length}} : ds::none;
   }
 
   tbc::val_a<ds::Option<std::string_view>> SessionFiles::copy(std::string_view value, tbc::val_a<std::span<char>> buffer) noexcept {

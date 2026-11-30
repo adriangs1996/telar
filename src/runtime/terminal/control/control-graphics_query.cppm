@@ -168,39 +168,46 @@ export namespace telar::runtime::control {
       constexpr std::string_view terminator = "\x1b\\";
       static_assert(maximum_reply_bytes > maximum_prefix_bytes + terminator.size());
       ds::Array<char, maximum_reply_bytes> encoded{};
-      // One mutable borrow of the buffer, which `next` walks.
-      const std::span<char> output{encoded.dataMut(), encoded.size()};
-      auto* next = std::ranges::copy(image_prefix, output.data()).out;
+      // One mutable borrow of the buffer, which `length` walks.
+      const auto output = encoded.viewMut();
+      std::size_t length = 0;
+      const auto text = [&](std::string_view bytes) {
+        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
+        length += bytes.size();
+      };
+
       const auto identifier = [&](std::uint32_t value) {
-        const auto formatted = std::to_chars(next, output.data() + maximum_prefix_bytes, value);
+        const auto rest = output.first(maximum_prefix_bytes).subspan(length);
+        const auto formatted = std::to_chars(rest.data(), std::to_address(rest.end()), value);
 
         // to_chars reports success as the errc of value 0, which names no error.
         TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
-        next = formatted.ptr;
+        length += std::string_view{rest.data(), formatted.ptr}.size();
       };
 
+      text(image_prefix);
       identifier(request.image);
       if (request.number != 0) {
-        next = std::ranges::copy(number_prefix, next).out;
+        text(number_prefix);
         identifier(request.number);
       }
 
       if (request.placement != 0) {
-        next = std::ranges::copy(placement_prefix, next).out;
+        text(placement_prefix);
         identifier(request.placement);
       }
 
-      *next++ = ';';
+      text(";");
 
       // Result strings are internal diagnostics. Keep the bound explicit if a
       // future validator adds a longer message; only initialized bytes escape.
-      if (result.size() > static_cast<std::size_t>(output.data() + output.size() - next) - terminator.size()) {
+      if (result.size() > output.size() - length - terminator.size()) {
         throw std::length_error{"Graphics query reply exceeds its configured limit"};
       }
 
-      next = std::ranges::copy(result, next).out;
-      next = std::ranges::copy(terminator, next).out;
-      reply.append({output.data(), static_cast<std::size_t>(next - output.data())});
+      text(result);
+      text(terminator);
+      reply.append(std::string_view{std::span<const char>{output}.first(length)});
     }
 
     std::string_view validate(const GraphicsQuery& request) {
@@ -246,8 +253,11 @@ export namespace telar::runtime::control {
       } else {
         auto descriptor = GraphicsChildSharedMemory::openDecoded(decoded_, name.viewMut());
         struct stat metadata{};
-        if (descriptor && ::fstat(descriptor.get(), &metadata) == 0 && metadata.st_uid == ::getuid() && metadata.st_size > 0) {
-          file = GraphicsChildFile{std::move(descriptor), static_cast<std::uint64_t>(metadata.st_size)};
+
+        [[tbc::unsafe("fstat runs only on a valid descriptor, the shared memory object openDecoded opened, and fills the struct stat it is given fills the struct stat it is given")]] {
+          if (descriptor && ::fstat(descriptor.get(), &metadata) == 0 && metadata.st_uid == ::getuid() && metadata.st_size > 0) {
+            file = GraphicsChildFile{std::move(descriptor), static_cast<std::uint64_t>(metadata.st_size)};
+          }
         }
       }
 
@@ -263,6 +273,8 @@ export namespace telar::runtime::control {
         }
       }
 
+      [[tbc::unsafe("char may alias the bytes of name, which end in a NUL: the array starts zeroed and openDecoded writes at most its size - 1 bytes and a NUL")]] const char* const shared_name = request.medium == 's' ? reinterpret_cast<const char*>(name.data()) : nullptr; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_unlink takes the name openDecoded wrote as bytes, and char may alias them
+
       struct SharedCleanup {
         const char* name;
 
@@ -275,11 +287,13 @@ export namespace telar::runtime::control {
         SharedCleanup& operator=(SharedCleanup&&) = delete;
 
         ~SharedCleanup() {
-          if (name != nullptr) {
-            ::shm_unlink(name);
+          [[tbc::unsafe("name is null or the NUL-terminated name in readMedium's array, which is declared before this guard and outlives it")]] {
+            if (name != nullptr) {
+              ::shm_unlink(name);
+            }
           }
         }
-      } shared{request.medium == 's' ? reinterpret_cast<const char*>(name.data()) : nullptr}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_unlink takes the name openDecoded wrote as bytes, and char may alias them
+      } shared{shared_name};
 
       auto count = request.length != 0 ? request.length : file->size - request.offset;
 
@@ -331,7 +345,9 @@ export namespace telar::runtime::control {
         Inflater& operator=(Inflater&&) = delete;
 
         ~Inflater() {
-          ::inflateEnd(&stream);
+          [[tbc::unsafe("stream is the z_stream inflateInit set up, which only this guard ends")]] {
+            ::inflateEnd(&stream);
+          }
         }
       } owner{stream};
 
@@ -348,9 +364,12 @@ export namespace telar::runtime::control {
         const auto start = inflated.size();
 
         inflated.resize(std::min(target.limit, start + inflate_chunk_bytes));
-        stream.next_out = inflated.dataMut() + start;
+        stream.next_out = inflated.viewMut().subspan(start).data();
         stream.avail_out = static_cast<uInt>(inflated.size() - start);
-        status = ::inflate(&stream, Z_NO_FLUSH);
+        [[tbc::unsafe("next_in and avail_in cover data, and next_out and avail_out the bytes of inflated after start, set just above")]] {
+          status = ::inflate(&stream, Z_NO_FLUSH);
+        }
+
         inflated.resize(inflated.size() - stream.avail_out);
       }
 
@@ -368,7 +387,10 @@ export namespace telar::runtime::control {
       }
 
       // ghostty's allocator, which C reaches by address, frees the image it decoded.
-      ghostty_free(tbc::raw(allocator.get()), image.data, image.data_len);
+      [[tbc::unsafe("decodePngImage allocated image.data's data_len bytes from this allocator and handed them to the caller, which frees them once here")]] {
+        ghostty_free(tbc::raw(allocator.get()), image.data, image.data_len);
+      }
+
       return image.width > maximum_dimension || image.height > maximum_dimension ? "EINVAL: dimensions too large" : "OK";
     }
 
@@ -403,20 +425,24 @@ export namespace telar::runtime::control {
       }
 
       const auto bytes = (static_cast<std::size_t>(count) * size) + sizeof(InflateAllocation);
-      auto* allocation = static_cast<InflateAllocation*>(static_cast<QueryMemory*>(context)->allocate(bytes, alignof(InflateAllocation)));
+      [[tbc::unsafe("zlib passes back opaque, which inflate sets to its target's QueryMemory, and allocate returns null or bytes aligned for the header")]] auto* allocation = static_cast<InflateAllocation*>(static_cast<QueryMemory*>(context)->allocate(bytes, alignof(InflateAllocation)));
       if (allocation == nullptr) {
         return nullptr;
       }
 
-      allocation->bytes = bytes;
-      return allocation + 1;
+      [[tbc::unsafe("the block holds the header and count * size bytes after it, so the header and the end of it lie inside")]] {
+        allocation->bytes = bytes;
+        return allocation + 1;
+      }
     }
 
     static void freeInflate(void* context, void* pointer) noexcept { // NOLINT(bugprone-easily-swappable-parameters): zlib's free_func signature
       if (pointer != nullptr) {
-        auto* allocation = static_cast<InflateAllocation*>(pointer) - 1;
+        [[tbc::unsafe("zlib frees only what allocateInflate returned, one header past a block of opaque's QueryMemory whose size the header holds")]] {
+          auto* allocation = static_cast<InflateAllocation*>(pointer) - 1;
 
-        static_cast<QueryMemory*>(context)->deallocate(allocation, allocation->bytes, alignof(InflateAllocation));
+          static_cast<QueryMemory*>(context)->deallocate(allocation, allocation->bytes, alignof(InflateAllocation));
+        }
       }
     }
 

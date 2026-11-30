@@ -1044,11 +1044,12 @@ namespace telar::gui::qt {
   // from the screen's first row `first` while the view draws the screen's own.
   ds::Option<std::size_t> TerminalItem::drawnRowOf(std::uint64_t row, std::uint64_t first) const {
     if (!view_rows_.empty()) {
-      const auto* const found = std::ranges::find_if(view_rows_, [row](const ViewRow& view) {
+      const auto rows = view_rows_.view();
+      const auto found = std::ranges::find_if(rows, [row](const ViewRow& view) {
         return view.exists && view.row == row;
       });
 
-      return found == view_rows_.end() ? ds::none : ds::Option{static_cast<std::size_t>(found - view_rows_.begin())};
+      return found == rows.end() ? ds::none : ds::Option{static_cast<std::size_t>(found - rows.begin())};
     }
 
     const auto* current = pane();

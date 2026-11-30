@@ -234,11 +234,11 @@ namespace {
 
 }
 
-TelarGuiFileDrag* telarGuiFileDragCreate(void) {
+TelarGuiFileDrag* telarGuiFileDragCreate(void) noexcept {
   return std::make_unique<TelarGuiFileDrag>().release();
 }
 
-void telarGuiFileDragDestroy(TelarGuiFileDrag* self) {
+void telarGuiFileDragDestroy(TelarGuiFileDrag* self) noexcept {
   if (self == nullptr) {
     return;
   }
@@ -253,7 +253,7 @@ void telarGuiFileDragDestroy(TelarGuiFileDrag* self) {
   }
 }
 
-void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size) {
+void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size) noexcept {
   if (self == nullptr) {
     return;
   }
@@ -270,7 +270,7 @@ void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const ch
   handler(failure.empty() ? nil : failureOf(textOf(failure)));
 }
 
-bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) {
+bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) noexcept {
   if (self == nullptr || request == nullptr) {
     return false;
   }
@@ -319,6 +319,6 @@ bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest*
   }
 }
 
-const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self) {
+const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self) noexcept {
   return self == nullptr ? nullptr : (__bridge const void*)self->writers;
 }
