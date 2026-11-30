@@ -2056,6 +2056,12 @@ export {
       telar,
     };
 
+    // Whether the shell draws its own prompt beside telar's editor, or prints only its marks.
+    enum class PromptShellPrompt : std::uint8_t {
+      hide,
+      keep,
+    };
+
     enum class PromptSkin : std::uint8_t {
       halo,
       glass,
@@ -2080,6 +2086,7 @@ export {
     };
 
     inline constexpr ds::Array<std::string_view, 2> prompt_mode_names{"classic", "telar"};
+    inline constexpr ds::Array<std::string_view, 2> prompt_shell_prompt_names{"hide", "keep"};
     inline constexpr ds::Array<std::string_view, 3> prompt_skin_names{"halo", "glass", "ink"};
     inline constexpr ds::Array<std::string_view, 3> prompt_motion_names{"spring", "ease", "none"};
     inline constexpr ds::Array<std::string_view, 2> prompt_keymap_names{"emacs", "vim"};
@@ -2102,6 +2109,7 @@ export {
     // The `client.prompt` table as read: each field the configuration sets, within its bounds.
     struct PromptSettings {
       ds::Option<PromptMode> mode;
+      ds::Option<PromptShellPrompt> shell_prompt;
       ds::Option<PromptSkin> skin;
       ds::Option<PromptMotion> motion;
       ds::Option<PromptKeymap> keymap;

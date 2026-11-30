@@ -1914,6 +1914,13 @@ namespace telar::runtime {
 
     void mark(CommandMark mark) override {
       mark_end_ = mark.end;
+      // A command a client's editor submitted starts at the shell's mark: a prompt of many lines
+      // the shell draws again before it (as on a resize) holds line breaks of its own.
+      if (mark.action == 'C' && tracker_.phase_ == Phase::awaiting_commit && tracker_.hasSubmitted()) {
+        tracker_.commit(emitter_);
+        committed_ = true;
+      }
+
       // The command starts here: what the line editor drew as it gave the line up (its last
       // redraw, the bracketed paste's end) is the shell's, not the command's output.
       if (mark.action == 'C') {
@@ -2028,7 +2035,10 @@ namespace telar::runtime {
   void CommandTrackerCore::output(CommandByteObservation observation, CapturedCommandEmitter& emitter) {
     TELAR_TRACE("history.captureOutput");
     while (!observation.bytes.empty()) {
-      const auto boundary = phase_ == Phase::awaiting_commit ? std::ranges::find(observation.bytes, '\n') : observation.bytes.end();
+      // A submitted command with the shell's marks starts at its C mark, which the scan commits;
+      // a typed one at the line break that ends its line.
+      const bool by_mark = phase_ == Phase::awaiting_commit && hasSubmitted() && zones_.markersReady();
+      const auto boundary = phase_ == Phase::awaiting_commit && !by_mark ? std::ranges::find(observation.bytes, '\n') : observation.bytes.end();
       const bool committed = boundary != observation.bytes.end();
       const auto count = committed ? static_cast<std::size_t>(boundary - observation.bytes.begin()) + 1 : observation.bytes.size();
       const auto part = observation.bytes.first(count);
@@ -2234,13 +2244,25 @@ namespace telar::runtime {
   CommandBlocks::CommandBlocks(ConcurrentMemory& memory, Terminal& terminal)
       : CommandBlockRing(memory, terminal.handle()),
         terminal_(terminal),
-        text_(memory) {}
+        text_(memory),
+        submitted_(memory) {}
+
+  void CommandBlocks::submitCommand(std::span<const Byte> text) {
+    submitted_.clear();
+    submitted_.extend({text.begin(), text.end()});
+  }
 
   CommandScreen CommandBlocks::screen() const noexcept {
     return commandScreen(terminal_);
   }
 
-  ds::Option<bool> CommandBlocks::capture(const GhosttySelection& selection) {
+  ds::Option<bool> CommandBlocks::capture(const GhosttySelection& selection) { // NOLINT(bugprone-exception-escape): both Vecs draw from the ring's one memory, so the swap hands storage over without allocating
+    if (!submitted_.empty()) {
+      std::swap(text_, submitted_);
+      submitted_.clear();
+      return false;
+    }
+
     return captureCommandText(terminal_, selection, text_);
   }
 
@@ -2301,6 +2323,10 @@ namespace telar::runtime {
 
   void CommandTracker::clearSubmitted() noexcept {
     submitted_.clear();
+  }
+
+  bool CommandTracker::hasSubmitted() const noexcept {
+    return !submitted_.empty();
   }
 
   std::span<std::uint8_t> CommandTracker::outputStorage() noexcept {

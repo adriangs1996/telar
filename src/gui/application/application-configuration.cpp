@@ -177,6 +177,10 @@ namespace telar::gui::application {
       prompt.mode = mapped<PromptMode>(*settings.mode);
     }
 
+    if (settings.shell_prompt) {
+      prompt.shell_prompt = mapped<PromptShellPrompt>(*settings.shell_prompt);
+    }
+
     if (settings.motion) {
       prompt.motion = mapped<PromptMotion>(*settings.motion);
     }
@@ -1160,7 +1164,7 @@ namespace telar::gui::application::configuration {
 
   void configure(Session& session, const Configuration& configuration) {
     auto& shown = session.configuration;
-    const bool prompt_changed = shown.prompt.mode != configuration.prompt.mode;
+    const bool prompt_changed = shown.prompt.mode != configuration.prompt.mode || shown.prompt.shell_prompt != configuration.prompt.shell_prompt;
     const bool theme_changed = shown.theme != configuration.theme;
 
     shown = configuration;

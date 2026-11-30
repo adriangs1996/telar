@@ -612,6 +612,9 @@ namespace telar::runtime {
 
   void TerminalBody::submitCommand(std::span<const Byte> text) {
     observer->bytes(ObservationKind::command, text, shellForeground());
+    if (blocks) {
+      blocks.getMut().submitCommand(text);
+    }
   }
 
   void TerminalBody::resumeControl() {

@@ -115,6 +115,37 @@ namespace {
     return prompt::KeyPress{.key = prompt::Key::character, .character = character, .modifiers = {.control = true}};
   }
 
+  void keptShellPromptStillEdits() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openFirstPane(client, transport);
+    FrameBody frame;
+
+    frame.pane_id = 1;
+    frame.frame_id = 1;
+    frame.scroll.total_rows = 1;
+    frame.input_modes.bracketed_paste = true;
+    deliverSingleCell(client, frame);
+    static_cast<void>(deliver(client, atPrompt()));
+    auto configuration = client.configuration;
+
+    configuration.prompt.mode = PromptMode::telar;
+    application::configuration::configure(client, configuration);
+    check(prompt::surface(client, 1) == prompt::Surface::editor, "telar's editor edits beside the shell's own prompt");
+    check(transport.count(ClientTag::configure_shell_prompt) == 2 && !transport.last<ConfigureShellPrompt>().bare, "telar's mode keeps the prompt by default, not bare in the shells the client opens next");
+
+    configuration.prompt.shell_prompt = PromptShellPrompt::hide;
+    application::configuration::configure(client, configuration);
+    check(transport.count(ClientTag::configure_shell_prompt) == 3 && transport.last<ConfigureShellPrompt>().bare, "hiding the shell's prompt again asks for bare prompts");
+
+    const auto before = transport.sent.size();
+
+    typeKeys(client, "ls");
+    check(enter(client) == prompt::Outcome::run && transport.commandsSince(before) == std::vector<std::string>{"ls"}, "the editor runs its command whatever the shell draws");
+  }
+
   void lineRunsCommands() {
     SystemAllocator memory;
     Transport transport;
@@ -135,9 +166,10 @@ namespace {
     auto configuration = client.configuration;
 
     configuration.prompt.mode = PromptMode::telar;
+    configuration.prompt.shell_prompt = PromptShellPrompt::hide;
     application::configuration::configure(client, configuration);
     check(prompt::surface(client, 1) == prompt::Surface::editor, "telar mode edits at the shell's prompt");
-    check(transport.count(ClientTag::configure_shell_prompt) == 2 && transport.last<ConfigureShellPrompt>().bare, "telar mode asks for bare prompts in the shells it opens next");
+    check(transport.count(ClientTag::configure_shell_prompt) == 2 && transport.last<ConfigureShellPrompt>().bare, "a hidden prompt asks for bare prompts in the shells it opens next");
     application::configuration::configure(client, configuration);
     check(transport.count(ClientTag::configure_shell_prompt) == 2, "an unchanged mode is not sent again");
 
@@ -1961,6 +1993,7 @@ command = "switch" : "Switch branches" , { @branch } | "status" : "Show the work
   }
 
   const telar::testing::Case case_line_runs_commands{"prompt_session.line_runs_commands", lineRunsCommands};
+  const telar::testing::Case case_kept_shell_prompt_still_edits{"prompt_session.kept_shell_prompt_still_edits", keptShellPromptStillEdits};
   const telar::testing::Case case_refused_command_stays_in_the_editor{"prompt_session.refused_command_stays_in_the_editor", refusedCommandStaysInTheEditor};
   const telar::testing::Case case_history_loads_without_suggestions{"prompt_session.history_loads_without_suggestions", historyLoadsWithoutSuggestions};
   const telar::testing::Case case_paste_too_large_tells_the_limit{"prompt_session.paste_too_large_tells_the_limit", pasteTooLargeTellsTheLimit};

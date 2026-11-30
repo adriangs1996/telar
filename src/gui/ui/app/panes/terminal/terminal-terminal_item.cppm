@@ -124,6 +124,16 @@ export namespace telar::gui::qt {
       return cursor_row_;
     }
 
+    [[tbc::hot_path]] [[nodiscard]] inline int cursorColumn() const noexcept {
+      return cursor_column_;
+    }
+
+    // The shell draws its own prompt in telar's mode: the editor follows it on its last row,
+    // and a command's separator leaves its rows alone.
+    [[tbc::hot_path]] [[nodiscard]] inline bool keepsShellPrompt() const noexcept {
+      return keeps_shell_prompt_;
+    }
+
     [[tbc::hot_path]] [[nodiscard]] inline int rows() const noexcept {
       return rows_;
     }
@@ -428,6 +438,8 @@ export namespace telar::gui::qt {
     TerminalController* controller_ = nullptr;
     std::uint64_t pane_id_ = 0;
     ds::Vec<std::uint8_t, Memory> hidden_rows_{adapter_};
+    // The drawn row the shell's prompt ends on, painted only up to where telar's editor follows it.
+    ds::Option<CellPosition> prompt_cut_ = ds::none;
     QVariantList separators_;
     ListModel separator_rows_;
     QVariantList documents_;
@@ -439,6 +451,8 @@ export namespace telar::gui::qt {
     int prompt_row_ = -1;
     int prompt_top_ = -1;
     int cursor_row_ = -1;
+    int cursor_column_ = -1;
+    bool keeps_shell_prompt_ = false;
     int rows_ = 0;
     int rows_below_ = 0;
     QSizeF shown_cell_;
@@ -596,6 +610,8 @@ export namespace telar::gui::qt {
         telar::qt::property("cell", &TerminalItem::cellSize).withNotify(&TerminalItem::blocksChanged),
         telar::qt::property("promptTop", &TerminalItem::promptTop).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("cursorRow", &TerminalItem::cursorRow).withNotify(&TerminalItem::placeChanged),
+        telar::qt::property("cursorColumn", &TerminalItem::cursorColumn).withNotify(&TerminalItem::placeChanged),
+        telar::qt::property("keepsShellPrompt", &TerminalItem::keepsShellPrompt).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("rows", &TerminalItem::rows).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("rowsBelow", &TerminalItem::rowsBelow).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("scrollShift", &TerminalItem::scrollShift).withNotify(&TerminalItem::scrollChanged),

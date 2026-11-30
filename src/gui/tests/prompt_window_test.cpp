@@ -1048,7 +1048,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       QFile file{config};
 
       QVERIFY(file.open(QIODevice::WriteOnly));
-      file.write("return {api_version=2,client={prompt={mode='telar'}}}");
+      file.write("return {api_version=2,client={prompt={mode='telar',shell_prompt='hide'}}}");
       file.close();
       application.loadConfiguration(config, {}, {});
       QVERIFY2(application.status()->error().isEmpty(), qPrintable(application.status()->error()));
@@ -1462,6 +1462,47 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
           },
           "return {api_version=2,runtime={history={output='bounded'}}}"
       );
+    }
+
+    // With the shell's prompt kept, zsh draws it, its right prompt too, and the editor follows it
+    // on its last row from the shell's cursor, without a row of context; the command it sends
+    // runs, and its separator leaves the prompt in view.
+    [[qt::slot]] static void editorFollowsAKeptPrompt() {
+      withRealShell("return {api_version=2,client={prompt={mode='telar',shell_prompt='keep'}}}", [](ApplicationController& application, QQuickWindow& window, TerminalItem& terminal, QQuickItem& line, std::uint64_t pane, const QTemporaryDir&) {
+        constexpr int prompt_columns = 6;
+
+        runCommand(application, terminal, pane, "PS1='kept> ' RPROMPT='[rp]'");
+        QTRY_VERIFY2_WITH_TIMEOUT(terminal.promptRow() >= 0 && terminal.cursorColumn() == prompt_columns, qPrintable(screenText(application.pane(pane)->screen)), runtime_wait_ms);
+        QVERIFY(terminal.keepsShellPrompt());
+        const auto lines = screenText(application.pane(pane)->screen).split(QLatin1Char('\n'));
+        const auto& prompt = lines.value(terminal.promptRow());
+
+        QVERIFY2(prompt.startsWith(QStringLiteral("kept> ")) && prompt.contains(QStringLiteral("[rp]")), qPrintable(prompt));
+        QTRY_COMPARE_WITH_TIMEOUT(line.property("anchor").toInt(), terminal.promptRow(), wait_ms);
+        QVERIFY(!line.property("contextShown").toBool());
+        const auto* editor = line.findChild<PromptEditorItem*>();
+        const auto cell = line.property("cell").toReal();
+
+        QVERIFY(editor != nullptr && cell > 0);
+        QCOMPARE(qRound((editor->x() / cell) + 2), prompt_columns);
+        type(terminal, "echo kept");
+        QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+        shoot(window, QStringLiteral("kept-prompt-editing"));
+        runCommand(application, terminal, pane, "");
+        QTRY_VERIFY_WITH_TIMEOUT(screenText(application.pane(pane)->screen).contains(QStringLiteral("kept> echo kept")), runtime_wait_ms);
+        QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+        shoot(window, QStringLiteral("kept-prompt-ran"));
+        // A prompt of two lines: the history still hears the command end, as one the shell draws
+        // again before the command puts a line break where a typed command would start.
+        runCommand(application, terminal, pane, "PS1=$'kept\\n> '");
+        runCommand(application, terminal, pane, "echo two lines");
+        application.history()->search(QStringLiteral("two lines"));
+        QTRY_VERIFY_WITH_TIMEOUT(!application.history()->loading() && application.history()->rows()->rowCount() == 1, runtime_wait_ms);
+        const auto record = application.history()->rows()->data(application.history()->rows()->index(0, 0), ListModel::record_role).toMap();
+
+        QVERIFY2(!record.value(QStringLiteral("running")).toBool(), "the command the editor sent ended in the history");
+        QVERIFY2(application.pane(pane)->blocks.back().command == "echo two lines", "the block holds the command the editor sent, not the prompt beside it");
+      });
     }
 
     // A command prints for a while; a wheel notch up stops following it, and wheel notches back

@@ -45,7 +45,8 @@ _telar_flush() {
   # Output a background job printed while zsh waited here, without the job report after which
   # zsh draws its prompt again (NO_NOTIFY), sits where the prompt was: drawn again, the prompt
   # starts below it, as the command telar's editor runs does. Only telar's mode, whose prompt is
-  # a mark alone, costs nothing to draw.
+  # a mark alone, costs nothing to draw. A prompt the shell keeps is not drawn again: one of many
+  # lines puts a line break before the command's, where the history would read it start.
   [[ -n $_telar_mode ]] && builtin zle reset-prompt
   builtin return 0
 }
@@ -96,10 +97,12 @@ _telar_prompt() {
   if [[ -n $_telar_mode ]]; then
     # Only the input mark, so no theme spends time drawing what telar's editor covers.
     PS1=$_telar_input_mark RPROMPT=
-    [[ ${SPROMPT-} == "$_telar_start_mark"* ]] || SPROMPT=$_telar_start_mark${SPROMPT-"zsh: correct '%R' to '%r' [nyae]? "}
   else
     [[ $PS1 == *$_telar_input_mark ]] || PS1=${PS1//$_telar_input_mark}$_telar_input_mark
   fi
+  # The correction's question starts the command, so its answer reaches zsh, not telar's editor,
+  # whether the editor covers the prompt or follows the one the shell keeps.
+  [[ ${SPROMPT-} == "$_telar_start_mark"* ]] || SPROMPT=$_telar_start_mark${SPROMPT-"zsh: correct '%R' to '%r' [nyae]? "}
   # The user's mark, or zsh's own when none is set, after telar's.
   [[ ${PROMPT_EOL_MARK-} == "$_telar_end_mark"* ]] || PROMPT_EOL_MARK=$_telar_end_mark${PROMPT_EOL_MARK-'%B%S%#%s%b'}
   # Bound again at every prompt, in every keymap a line may be edited in, so a configuration that
