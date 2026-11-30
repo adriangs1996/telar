@@ -87,8 +87,8 @@ namespace {
   }
 
   // The source is a Core Foundation object it retains, depending on no argument.
-  tbc::val_static<NativeSource> sourceFromFile(const char* path, std::uint64_t max_source_bytes, std::uint8_t& failure) {
-    [[tbc::unsafe("path is the NUL-terminated fileSystemRepresentation of a URL the caller holds, and the descriptor open returns, or -1, is owned by descriptor alone")]] const OwnedDescriptor descriptor{telarGuiOpenClipboardImageFile(path)};
+  [[tbc::unchecked("path is a NUL-terminated string")]] tbc::val_static<NativeSource> sourceFromFile(const char* path, std::uint64_t max_source_bytes, std::uint8_t& failure) {
+    [[tbc::unsafe("by the precondition path ends in a NUL, and the descriptor open returns, or -1, is owned by descriptor alone")]] const OwnedDescriptor descriptor{telarGuiOpenClipboardImageFile(path)};
     if (!descriptor) {
       return NativeSource{};
     }
@@ -143,13 +143,13 @@ namespace {
     return source;
   }
 
-  tbc::val_static<NativeSource> fileSource(std::span<const TelarGuiClipboardPath> paths, std::uint64_t max_source_bytes, std::uint8_t& failure) {
+  [[tbc::unchecked("each path's data is null or followed by a NUL")]] tbc::val_static<NativeSource> fileSource(std::span<const TelarGuiClipboardPath> paths, std::uint64_t max_source_bytes, std::uint8_t& failure) {
     for (const auto& path : paths) {
       if (path.data == nullptr) {
         continue;
       }
 
-      auto source = sourceFromFile(path.data, max_source_bytes, failure);
+      [[tbc::unsafe("by the precondition path.data, checked non-null, is followed by a NUL")]] auto source = sourceFromFile(path.data, max_source_bytes, failure);
       if (source.get() != nullptr || failure == telar_gui_clipboard_bad_alloc) {
         return source;
       }
@@ -292,13 +292,13 @@ uint8_t telarGuiClipboardEncode(
     std::span<const TelarGuiClipboardPath> paths;
     std::span<const UInt8> data;
 
-    [[tbc::unsafe("the caller's request holds path_count paths at paths and data_size bytes at data, which live through the call")]] {
+    [[tbc::unsafe("by the precondition request holds path_count paths at paths and data_size bytes at data, which live through the call")]] {
       paths = cBytes(request->paths, request->paths == nullptr ? 0 : request->path_count);
       data = cBytes(static_cast<const UInt8*>(request->data), request->data == nullptr ? 0 : request->data_size);
     }
 
     std::uint8_t failure = telar_gui_clipboard_no_image;
-    const auto file_source = fileSource(paths, request->max_source_bytes, failure);
+    [[tbc::unsafe("by the precondition each path is followed by a NUL")]] const auto file_source = fileSource(paths, request->max_source_bytes, failure);
 
     if (failure == telar_gui_clipboard_bad_alloc) {
       return failure;

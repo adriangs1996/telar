@@ -4,15 +4,16 @@ import std;
 import telar.tbc;
 import :font_source;
 import telar.gui.foundation.fonts;
-import telar.base.ds;
 import telar.gui.foundation.core;
 
 export namespace telar::gui::qt {
 
   class FontAsset {
   public:
+    // Shares the bytes the font was read into, which no one writes after, so it copies nothing:
+    // a font of up to 64 MiB is adopted on the window's thread.
     [[tbc::hot_path]] inline explicit FontAsset(const FontData& data)
-        : bytes_(memory_, byteSpan(data.bytes)),
+        : bytes_(data.bytes),
           match_(data.match) {}
 
     ~FontAsset() = default;
@@ -22,7 +23,7 @@ export namespace telar::gui::qt {
     FontAsset& operator=(FontAsset&&) = delete;
 
     [[tbc::hot_path]] [[nodiscard]] inline std::span<const std::uint8_t> bytes() const noexcept {
-      return bytes_;
+      return byteSpan(bytes_);
     }
 
     [[tbc::hot_path]] [[nodiscard]] inline const fonts::FontMatch& match() const noexcept {
@@ -30,9 +31,7 @@ export namespace telar::gui::qt {
     }
 
   private:
-    SystemAllocator memory_;
-    // Allocated from memory_, which the asset owns.
-    tbc::val_self<ds::Vec<std::uint8_t, SystemAllocator>> bytes_;
+    const QByteArray bytes_;
     fonts::FontMatch match_;
   };
 

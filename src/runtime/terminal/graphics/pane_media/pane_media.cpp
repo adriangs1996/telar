@@ -35,7 +35,8 @@ namespace telar::runtime {
       return length + std::string_view{digits.data(), end}.size();
     }
 
-    // A private mode set or reset passes on to the media terminal, but for the desktop's own modes.
+    // A private mode set or reset passes on to the media terminal, but for the desktop's own modes
+    // and the one that lets DECCOLM resize it.
     bool forwardPrivateModes(MediaTerminal& terminal, control::Sequence sequence) {
       const auto parameters = control::Parameters::parse(sequence.body());
       if (!parameters || parameters->colon || parameters->modifiers() != "?" || (parameters->final != 'h' && parameters->final != 'l' && parameters->final != 's' && parameters->final != 'r')) {
@@ -43,7 +44,7 @@ namespace telar::runtime {
       }
 
       for (const auto mode : std::span{parameters->values}.first(parameters->count)) {
-        if (std::ranges::find(control::desktop_modes, mode) == control::desktop_modes.end()) {
+        if (mode != control::column_switch_mode && std::ranges::find(control::desktop_modes, mode) == control::desktop_modes.end()) {
           control::forwardPrivateMode(mode, parameters->final, [&terminal](auto command) {
             terminal.ordinary(command);
           });

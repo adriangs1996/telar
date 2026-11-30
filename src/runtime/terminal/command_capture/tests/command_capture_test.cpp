@@ -416,7 +416,10 @@ namespace {
     Terminal terminal{memory, {200, 4, 8, 16}, TerminalPurpose::observation};
 
     terminal.feed(byteSpan("\x1b[?40h\x1b[?3l"));
-    check(commandScreen(terminal).columns == 200 && terminal.screen().cols == 200);
+    std::uint16_t columns = 0;
+
+    check(ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_COLS, &columns) == GHOSTTY_SUCCESS);
+    check(columns == 200 && terminal.screen().cols == 200 && commandScreen(terminal).columns == 200);
   }
 
   void testOscFragments() {

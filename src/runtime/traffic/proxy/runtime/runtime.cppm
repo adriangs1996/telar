@@ -3127,12 +3127,17 @@ export {
     // secret and its observations, so it stays where it was built; other threads only stop it and read
     // atomics, which is audited here.
     //
-    // Send and Sync, as Rust's `unsafe impl` would say, when Poller and Resolver are:
+    // Send and Sync, as Rust's `unsafe impl` would say, when Poller is Send and Resolver is Send and
+    // Sync. The marker asks each argument for the trait asked of the class, so an event loop that is
+    // only Send, as Kqueue, makes tbc see this class as not Sync: stricter than it needs, never looser.
     // - poller_, slots_, occupied_, refusal_, refusal_watch_, accept_after_ and generation_ are the
     //   worker's alone once the constructor registered the poller's descriptors; worker_ is the
     //   owner's, and the destructor joins it before any member is destroyed.
-    // - memory_ is a ConcurrentMemory; options_, secret_, interception_ and listener_ are written
-    //   before the worker starts and only read after.
+    // - memory_ is a ConcurrentMemory; options_ and secret_ are written before the worker starts and
+    //   only read after; interception_ is a TlsInterception, which another thread may suspend and
+    //   replace and which synchronizes that itself.
+    // - listener_'s socket is the worker's, which closes it on exit; other threads read only its
+    //   port, which no one writes after construction.
     // - observations_ counts atomically and hands captures to a CaptureProducer that locks;
     //   adoptions_ is a channel that locks; *flows_ is a FlowControl, which proxy threads share;
     //   resolutions_ registers with the resolutions' mutex; the signals are pipes; active_,

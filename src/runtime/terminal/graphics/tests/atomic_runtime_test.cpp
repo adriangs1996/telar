@@ -193,6 +193,18 @@ namespace {
     check(budget.used() == 0);
   }
 
+  // The media terminal drops mode 40 as the pane's does, so after DECCOLM an image lands where the
+  // pane's cursor is, past the 80 columns DECCOLM would have left.
+  void testColumnModeKeepsMediaSize(ConcurrentMemory& memory) {
+    MediaBudget budget{GraphicsLimits::maximum_global_bytes};
+    PaneMedia media{memory, budget, GraphicsLimits{}, TerminalSize{200, 24, 8, 16}};
+
+    process(media, "\x1b[?40h\x1b[?3l\x1b[4;151H\x1b_Ga=T,f=24,s=1,v=1,i=5,q=2;AAAA\x1b\\");
+    const auto placements = media.terminal()->graphics().placements();
+
+    check(placements.size() == 1 && placements.front().x == 150 && placements.front().y == 3);
+  }
+
   void testMappingOwnership(ConcurrentMemory& memory) {
     MediaBudget budget{8192};
     MediaAllocator allocator{memory, budget, 8192};
@@ -264,6 +276,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
 
     testMappingOwnership(memory);
+    testColumnModeKeepsMediaSize(memory);
     for (const auto medium : {GraphicsInputMedium::file, GraphicsInputMedium::shared_memory}) {
       for (const bool shared : {false, true}) {
         testAtomicPipeline(memory, medium, shared);

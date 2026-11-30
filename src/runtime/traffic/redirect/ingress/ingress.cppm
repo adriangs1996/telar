@@ -239,8 +239,9 @@ export {
     // its owner share it.
     // - listener_ and peers_ are the worker's alone once the constructor built them; worker_ is
     //   the owner's, and the destructor joins it before any member is destroyed.
-    // - sink_ is lent by an owner that shares it with the worker, so a Sink is one whose shared use
-    //   is synchronized.
+    // - sink_ is lent by an owner that shares it with the worker, which calls adopt on it, so the
+    //   real condition on Sink is Sync. The marker asks Sink for Send only, so that Sync is this
+    //   comment's promise, which each Sink upholds by synchronizing adopt.
     // - wake_ is a pipe, which the kernel serializes; stopping_, stop_requested_ and status_ are
     //   atomic.
     //

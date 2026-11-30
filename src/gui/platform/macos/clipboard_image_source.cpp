@@ -169,7 +169,7 @@ namespace telar::gui::platform {
     };
 
     TelarGuiClipboardDimensions dimensions{.width = 0, .height = 0};
-    [[tbc::unsafe("encode_request names paths, a local, and data_, which this source keeps, both live through the call; dimensions is a local, and the callback is ByteWriter::write, noexcept, with writer, which lives through the call, as its context")]] const auto status = telarGuiClipboardEncode(&encode_request, &dimensions);
+    [[tbc::unsafe("encode_request names paths, a local whose entries view paths_, ds::Strings whose bytes are followed by a NUL, and data_, which this source keeps, all live through the call; dimensions is a local, and the callback is ByteWriter::write, noexcept, with writer, which lives through the call, as its context")]] const auto status = telarGuiClipboardEncode(&encode_request, &dimensions);
 
     writer.failure.rethrow(ClipboardImageError::png_bytes);
     if (status != telar_gui_clipboard_ok) {

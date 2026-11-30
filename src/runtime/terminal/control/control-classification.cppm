@@ -13,6 +13,10 @@ export namespace telar::runtime::control {
   using telar::textView;
 
   inline constexpr ds::Array<std::uint16_t, 5> desktop_modes{1004, 2031, 2033, 2048, 5522};
+  // Lets DECCOLM resize the terminal to 80 or 132 columns. A pane's size is its layout's, and
+  // telar's cached size would no longer be libghostty's, so no terminal of telar's ever sets it:
+  // DECCOLM is ignored, and DECRQM reports the mode permanently reset.
+  inline constexpr std::uint16_t column_switch_mode = 40;
 
   // Generic over the caller's writer, so it stays here. The final byte is a char and nothing that
   // converts to one, so a mode number cannot take its place.

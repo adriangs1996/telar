@@ -47,7 +47,8 @@ export {
     // - service_ is built before the thread starts, which happens-before the thread's body; then
     //   only the thread calls observe. The owner calls stop only in the destructor, and every
     //   ObservationService's stop is empty, sets an atomic flag or closes a locked channel, which
-    //   is safe beside a running observe.
+    //   is safe beside a running observe. That is a promise of each service the concept does not
+    //   state and no check enforces: a new service whose stop does more must keep it.
     // - request_, result_, busy_ and stopping_ are read and written under mutex_ on both sides;
     //   processing_ is the thread's alone. A result that views processing_ or the service is
     //   consumed on the owner's thread before its next submit lets the thread replace either.
@@ -411,7 +412,9 @@ export {
     // thread and its owner share it, and each member is either one side's alone or synchronized.
     // - memory_ is a ConcurrentAllocator, which any number of threads may call at once.
     // - service_ is lent by an owner that may call it beside the thread (acceptsInternal and stop
-    //   here, its own queries elsewhere), so a Service is one whose shared use is synchronized.
+    //   here, its own queries elsewhere), so the real condition on Service is Sync. The marker asks
+    //   Service for Send only, the trait it asks of the class, so that Sync is this comment's
+    //   promise, which each Service upholds by synchronizing what both threads call.
     // - requests_, batch_, overflow_, completions_, outstanding_, stopping_, the active_ request
     //   and queue_metrics_ are read and written under mutex_ on both sides; a Job taken out of the
     //   queues is the thread's alone until its reply is queued under mutex_ again.

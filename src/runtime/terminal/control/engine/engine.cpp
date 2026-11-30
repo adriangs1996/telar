@@ -790,7 +790,7 @@ namespace telar::runtime::control {
   bool Engine::knownMode(std::uint16_t value, bool ansi) noexcept {
     // KAM, IRM, SRM and LNM.
     constexpr ds::Array<std::uint16_t, 4> ansi_modes{2, 4, 12, 20};
-    constexpr ds::Array<std::uint16_t, 38> private_modes{1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 40, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2033, 2048};
+    constexpr ds::Array<std::uint16_t, 37> private_modes{1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2033, 2048};
 
     if (ansi) {
       return std::ranges::contains(ansi_modes, value);
@@ -822,7 +822,7 @@ namespace telar::runtime::control {
       report = paste_events_ ? ModeStatus::set : ModeStatus::reset;
     } else if (knownMode(value, ansi)) {
       report = state_.mode(value, ansi) ? ModeStatus::set : ModeStatus::reset;
-    } else if ((!ansi && value == erase_color_mode) || (ansi && std::ranges::contains(permanently_reset_ansi_modes, value))) {
+    } else if ((!ansi && (value == erase_color_mode || value == column_switch_mode)) || (ansi && std::ranges::contains(permanently_reset_ansi_modes, value))) {
       report = ModeStatus::permanently_reset;
     }
 
