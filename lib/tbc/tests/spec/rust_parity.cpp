@@ -522,7 +522,9 @@ void paritySpawnOwnsCopy() {
 // SCENARIO: The task captures a local by reference.
 void parityAsyncBorrowsLocal() {
   int count = 0;
-  auto pending = std::async(std::launch::async, [&count] { return ++count; }); // expected-error [tbc-escaping-capture]
+  auto pending = std::async(std::launch::async, [&count] { // expected-error [tbc-escaping-capture]
+    return ++count;
+  });
 
   spec::read(&pending);
 }
@@ -537,7 +539,9 @@ void parityAsyncBorrowsLocal() {
 // SCENARIO: The local is captured by value; accept.
 void parityAsyncOwnsCopy() {
   const int count = 0;
-  auto pending = std::async(std::launch::async, [count] { return count + 1; });
+  auto pending = std::async(std::launch::async, [count] {
+    return count + 1;
+  });
 
   spec::read(&pending);
 }
@@ -752,7 +756,9 @@ struct ParityStopCache {
 // CONTRACT: What a task returns comes back from another thread, so it is Send, as spawn requires T: Send.
 // SCENARIO: std::async returns a Counted, which is not Send.
 void parityAsyncResultNotSend() {
-  auto pending = std::async(std::launch::async, [] { return parity::Counted{}; }); // expected-error [tbc-not-send]
+  auto pending = std::async(std::launch::async, [] { // expected-error [tbc-not-send]
+    return parity::Counted{};
+  });
 
   spec::read(&pending);
 }
@@ -766,7 +772,9 @@ void parityAsyncResultNotSend() {
 // CONTRACT: A task may return a Send value.
 // SCENARIO: std::async returns an int; accept.
 void parityAsyncResultSend() {
-  auto pending = std::async(std::launch::async, [] { return 1; });
+  auto pending = std::async(std::launch::async, [] {
+    return 1;
+  });
 
   spec::read(&pending);
 }

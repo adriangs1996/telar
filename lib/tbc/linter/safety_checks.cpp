@@ -956,6 +956,7 @@ namespace tbc_lint {
         }
 
         const auto qualified = callee.getQualifiedNameAsString();
+
         return qualified == "QtConcurrent::run" || qualified == "QThreadPool::start" || qualified == "QThreadPool::tryStart" || qualified == "QThread::create";
       }
 
@@ -965,6 +966,7 @@ namespace tbc_lint {
       static bool placesTask(clang::QualType type) {
         type = type.getNonReferenceType().getCanonicalType();
         const auto* pointee = type->getPointeeCXXRecordDecl();
+
         return pointee != nullptr && pointee->getIdentifier() != nullptr && pointee->getName() == "QThreadPool";
       }
 
