@@ -1186,7 +1186,8 @@ FocusScope {
 
                                         required property var modelData
 
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        // Made before the row takes it, as the chips of who touched it are.
+                                        y: Math.round(((parent?.height ?? height) - height) / 2)
                                         width: hereText.implicitWidth + 8 * root.ratio
                                         height: Math.round((root.tinyGrid.cellHeight ?? 14) + 2 * root.ratio)
 

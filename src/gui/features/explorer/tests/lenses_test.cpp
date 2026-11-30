@@ -136,7 +136,7 @@ namespace {
     check(!lenses(explorer.view, explorer.state, explorer.context())[4].counted, "git is asked for them only once a window shows them");
     explorer.type("5gt");
     check(window(explorer.view).lens == Lens::worktrees && countOf(explorer, 4) == 3, "the fifth lens counts the worktrees of the repository");
-    check(explorer.names() == Names{"~/telar/", "~/telar/.claude/worktrees/fix-panes/", "~/telar-wt/docs-pass/"}, "each by where it is, from the home, in the order git lists them");
+    check(explorer.names() == Names{"telar/", "telar/.claude/worktrees/fix-panes/", "telar-wt/docs-pass/"}, "each by where it is from the directory that holds the repository's own, in the order git lists them");
     check(explorer.row("telar").note.view() == "lifetime-speed · here" && explorer.row("fix-panes").note.view() == "fix-panes" && explorer.row("docs-pass").note.view() == "detached 31d2299b4000 · locked", "with the branch it has out, or its commit, and what git says of it");
 
     // A pane counts in the deepest worktree its directory is in: the agent in the nested one,
@@ -152,7 +152,7 @@ namespace {
     explorer.disk.worktrees.push_back({.path = added, .branch = "hotfix", .head = "c0ffee000000"});
     stir(explorer.state);
     explorer.answer();
-    check(countOf(explorer, 4) == 4 && explorer.names().back() == "~/telar-wt/hotfix/", "a worktree added since shows once a pane did something");
+    check(countOf(explorer, 4) == 4 && explorer.names().back() == "telar-wt/hotfix/", "a worktree added since shows once a pane did something");
     explorer.disk.worktrees.pop_back();
     stir(explorer.state);
     explorer.answer();
@@ -180,7 +180,7 @@ namespace {
     explorer.enter("only");
 
     filter(explorer, "LIFE");
-    check(explorer.names() == Names{"~/telar/"}, "a filter finds a worktree by its branch");
+    check(explorer.names() == Names{"telar/"}, "a filter finds a worktree by its branch");
     cancel(explorer.view, explorer.state, explorer.context());
 
     // What changes the files or git's index of the repository is not done to a worktree.

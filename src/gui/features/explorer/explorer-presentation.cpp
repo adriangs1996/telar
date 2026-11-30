@@ -584,9 +584,11 @@ namespace telar::gui::features::explorer {
       write(look.note, "{}{}{}", workspace, workspace.empty() || cwd.empty() ? "" : " · ", cwd);
     }
 
-    // A worktree: where it is, from the home, and the branch it has out after its name; the
-    // panes that work in it, each counted in the deepest worktree that holds its directory, as on
-    // a directory's row.
+    // A worktree: where it is, and the branch it has out after its name; the panes that work in
+    // it, each counted in the deepest worktree that holds its directory, as on a directory's row.
+    // It is shown from the directory that holds the repository's own, as worktrees are made
+    // beside it or below it and the end of a path is what tells one from another; one elsewhere
+    // from the home.
     void worktreeLook(RowLook& look, const Seen& seen) {
       const auto& worktrees = seen.state.worktrees;
       if (seen.row.item >= worktrees.items.size()) {
@@ -597,8 +599,10 @@ namespace telar::gui::features::explorer {
       const auto path = worktrees.path(checkout);
       const auto branch = worktrees.branch(checkout);
       const auto& roster = seen.context.roster;
+      const auto* own = std::ranges::find(worktrees.items, true, &Checkout::main);
+      const auto base = own == worktrees.items.end() ? std::string_view{} : parentOf(worktrees.path(*own));
       bool tilde = false;
-      const auto below = withoutHome(path, seen.context.home, tilde);
+      const auto below = base.size() > 1 && within(path, base) ? path.substr(base.size() + 1) : withoutHome(path, seen.context.home, tilde);
 
       if (const auto slash = below.find_last_of('/'); slash == std::string_view::npos) {
         put(look.name, tilde ? std::string_view{"~"} : below);
