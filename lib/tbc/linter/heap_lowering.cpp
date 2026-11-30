@@ -71,8 +71,9 @@ namespace tbc_lint {
     // does not translate exactly, it rejects with the first such construct as the reason.
     class heap_lowering {
     public:
-      explicit heap_lowering(clang::ASTContext& context)
-          : context_(context) {}
+      heap_lowering(clang::ASTContext& context, bool strict_aliasing)
+          : context_(context),
+            strict_aliasing_(strict_aliasing) {}
 
       std::string lower(const clang::FunctionDecl& function, std::vector<const clang::FunctionDecl*>& callees) {
         const auto name = coreIdentifier(function, context_);
@@ -143,6 +144,13 @@ namespace tbc_lint {
 
     private:
       void lowerFunction(const clang::FunctionDecl& function) {
+        // A load needs a cell of its own type, which holds only where LLVM assumes no access apart from
+        // another by its type, as -fno-strict-aliasing makes it.
+        if (strict_aliasing_) {
+          fail("a unit compiled with strict aliasing, which typed cells do not model, without -fno-strict-aliasing");
+          return;
+        }
+
         // A defaulted function's body is the compiler's, which the AST does not spell.
         if (function.isDefaulted() || !function.doesThisDeclarationHaveABody()) {
           fail("a function whose body the compiler writes");
@@ -176,7 +184,9 @@ namespace tbc_lint {
         // `this`, as the Itanium ABI orders them. One it returns in registers, trivially copyable, Clang
         // constructs in the callee's own storage, whose bytes the caller copies into its object; tbc-heap
         // has no aggregate values, so it too is constructed at the caller's pointer, the copy being the
-        // bytes the callee wrote.
+        // bytes the callee wrote. On an unwind the caller's object differs: in memory the pointer is
+        // `dead_on_unwind`, so LLVM may have written any of it, and in registers nothing was copied, while
+        // tbc-heap keeps what the callee wrote; a theorem's unwind says nothing of the result's bytes.
         if (const auto* record = result->getAsCXXRecordDecl()) {
           if (record->canPassInRegisters() && !record->isTriviallyCopyable()) {
             fail("a result the ABI returns in registers that is not trivially copyable");
@@ -714,12 +724,14 @@ namespace tbc_lint {
       }
 
       // A local holding `pointer + index` elements of `type`, the GEP Clang emits: tbc-heap's offset of
-      // `index` times the element's size, the pointer evaluated first. The offset must stay within the
-      // pointer's block, else it is undefined, where Clang's GEP, which -fwrapv keeps from being
-      // inbounds, wraps; a dereference past the block is undefined in both.
+      // `index` times the element's size, the pointer evaluated first. Clang's GEP is inbounds, -fwrapv
+      // or not (only -fwrapv-pointer drops it), so a result outside its object is poison; tbc-heap's
+      // offset is undefined outside [0, size] of a live block, and no block is larger than PTRDIFF_MAX,
+      // so every offset it defines is one the GEP computes without overflow. A variable-length array's
+      // size is no constant of the layout, which getTypeSizeInChars gives as 0.
       std::optional<std::size_t> elementAt(const clang::Expr* pointer, const clang::Expr* index, clang::QualType type) {
-        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType()) {
-          return missing("pointer arithmetic on what is not a complete object type by an integer");
+        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType()) {
+          return missing("pointer arithmetic on what is not a complete object type of constant size by an integer");
         }
 
         auto base = operand(pointer);
@@ -1666,16 +1678,17 @@ namespace tbc_lint {
         }
 
         // The exception's construction, and its destruction when a handler ends, are not lowered: each must
-        // be trivial, or the library's, whose body the unit does not have and which is taken to have no
-        // effect tbc-heap models, as std::bad_alloc's.
+        // be trivial, or, of a class a system header declares, the library's, whose body the unit does not
+        // have and which is taken to have no effect tbc-heap models, as std::bad_alloc's.
         const auto* record = made->getConstructor()->getParent();
         const auto* destructor = record->getDestructor();
-        const auto opaque = [](const clang::FunctionDecl* function) {
-          return function == nullptr || function->isTrivial() || !function->hasBody();
+        const bool library = context_.getSourceManager().isInSystemHeader(record->getLocation());
+        const auto opaque = [&](const clang::FunctionDecl* function) {
+          return function == nullptr || function->isTrivial() || (library && !function->hasBody());
         };
 
         if (!opaque(made->getConstructor()) || !opaque(destructor)) {
-          return fail("a throw of a class whose constructor or destructor the unit defines and is not trivial");
+          return fail("a throw of a class whose constructor or destructor is neither trivial nor a system library's it does not define");
         }
 
         unwindTo();
@@ -1731,6 +1744,11 @@ namespace tbc_lint {
         // A call that never returns ends the path; tbc-heap has no such function to call.
         if (call.getDirectCallee() != nullptr && call.getDirectCallee()->isNoReturn()) {
           return fail("a call of a function that does not return");
+        }
+
+        // A record result is constructed at a pointer the caller passes, which a discarded one has not.
+        if (call.getCallReturnType(context_)->isRecordType()) {
+          return fail("a call whose record result is discarded");
         }
 
         return callStatement(call, nullptr, {});
@@ -2102,6 +2120,7 @@ namespace tbc_lint {
       }
 
       clang::ASTContext& context_;
+      bool strict_aliasing_;
       std::vector<std::string> types_;
       std::size_t params_ = 0;
       std::optional<std::size_t> this_;
@@ -2129,12 +2148,16 @@ namespace tbc_lint {
     };
   }
 
-  std::string lowerToHeap(const clang::FunctionDecl& function, clang::ASTContext& context, std::vector<const clang::FunctionDecl*>& callees) {
-    return heap_lowering(context).lower(function, callees);
+  std::string lowerToHeap(const clang::FunctionDecl& function, clang::ASTContext& context, bool strict_aliasing, std::vector<const clang::FunctionDecl*>& callees) {
+    return heap_lowering(context, strict_aliasing).lower(function, callees);
   }
 
   heap_emitter::heap_emitter(std::string output)
       : output_(std::move(output)) {}
+
+  void heap_emitter::compiledWith(const clang::CodeGenOptions& options) {
+    strict_aliasing_ = !options.RelaxedAliasing;
+  }
 
   void heap_emitter::registerMatchers(clang::ast_matchers::MatchFinder& finder) {
     using namespace clang::ast_matchers;
@@ -2198,7 +2221,7 @@ namespace tbc_lint {
         continue;
       }
 
-      out << lowerToHeap(*definition, *context_, callees) << '\n';
+      out << lowerToHeap(*definition, *context_, strict_aliasing_, callees) << '\n';
       for (const auto* callee : callees) {
         if (found_.insert(callee->getCanonicalDecl()).second) {
           roots_.push_back(callee);

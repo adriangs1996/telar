@@ -14,9 +14,14 @@ permissions and `Res`, and nothing tbc-core proves depends on it.
 - **Typed cells.** A cell lives at a byte offset and holds an integer of `bits` bits or a pointer of
   8 bytes. A store erases every cell it overlaps; a load needs an exact cell of the type it loads,
   else it is undefined behavior. That is stricter than C++ under `-fno-strict-aliasing`, on purpose:
-  reading an `int` through a `char` or reading half a pointer is undefined here.
+  reading an `int` through a `char` or reading half a pointer is undefined here. It is a model of
+  `-fno-strict-aliasing` only: with strict aliasing LLVM may reorder a store past another of a different
+  type to the same bytes, which a later load here sees in order. The lowering rejects a unit compiled
+  without the flag.
 - **Pointers** carry their block, a byte offset and a tag. Arithmetic stays within `[0, size]` of a
-  live block, else it is undefined; `null + 0` is `null`. `==` and `!=` are defined for two nulls,
+  live block, else it is undefined; `null + 0` is `null`. Clang emits it as an `inbounds` GEP, with or
+  without `-fwrapv` (only `-fwrapv-pointer` drops it), whose result outside its object is poison: an
+  offset defined here is one the GEP computes, as no block is larger than `PTRDIFF_MAX` (`Extern.run`). `==` and `!=` are defined for two nulls,
   for null and a pointer into a live block, for two pointers into one live block (by offset), and
   for pointers into two live blocks when both point inside them (not one past the end). `<` and `<=`
   are defined only for two pointers into one live block: with null they are undefined.
@@ -55,12 +60,17 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
   `malloc`, `noescape`, `restrict` parameters and `this`, `[[assume]]`), not the ones Clang gives every
   reference. Two more it gives on its own, which the theorems carry as hypotheses or weaken for: a
   record result's pointer is `sret noalias`, so a call whose arguments reach the result's object is
-  undefined there (the preconditions keep the result apart, `MakePre`), and a destructor's `this` is
-  `dead_on_return`, so LLVM may drop its stores to the object (`DtorPost` says nothing of its bytes).
+  undefined there (the preconditions keep the result apart, `MakePre`), and `dead_on_unwind`, so on an
+  unwind its bytes are poison there, where here they hold what the callee wrote; and a destructor's
+  `this` is `dead_on_return`, so LLVM may drop its stores to the object (`DtorPost` says nothing of its
+  bytes). A record returned in registers is constructed here at the caller's pointer, where Clang's
+  code writes the callee's own storage and copies it only on a return. So a theorem's unwind says
+  nothing of a result's bytes (`MakePost`).
 - **Exceptions.** `throw T{}` unwinds by the type's name; the exception object, its allocation, and its
   constructor and destructor, run by the runtime when a handler ends, are not modeled. The lowering
-  accepts only a type whose constructor and destructor are trivial or the library's, whose bodies the
-  unit does not have (`std::bad_alloc`'s, in libc++abi), and those are taken to have no effect.
+  accepts only a type whose constructor and destructor are trivial or, for a class a system header
+  declares, the library's, whose bodies the unit does not have (`std::bad_alloc`'s, in libc++abi), and
+  those are taken to have no effect.
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
@@ -73,8 +83,9 @@ reads the cells, and would change with them.
 
 ## What is trusted
 
-That `tbc` lowers the C++ into this language faithfully, and that Clang and LLVM compile the C++ as
-this semantics runs it.
+That `tbc` lowers the C++ into this language faithfully; that Clang and LLVM compile the C++ as this
+semantics runs it; and that libc's `malloc`, `free`, `posix_memalign` and `memcpy` do what `Extern.run`
+says.
 -/
 
 namespace TbcHeap
@@ -373,7 +384,9 @@ def enomem : Int := 12
 what it returns.
 
 - `malloc n`: as the oracle says, a fresh uninitialized heap block of `n` bytes, `n ≤ PTRDIFF_MAX`,
-  accessed through its root; or null.
+  accessed through its root; or null. No allocation is larger: LLVM's LangRef ("Allocated Objects")
+  makes an object larger than the largest signed integer of the index type undefined, and a 64-bit
+  address space for user code (at most 2^57 bytes) holds none; the pointer arithmetic above rests on it.
 - `free p`: null does nothing; the start of a live heap block ends it, as a write through `p`'s tag;
   anything else is undefined.
 - `posix_memalign p a n`: an alignment that is not a power of two multiple of 8 returns `EINVAL`;

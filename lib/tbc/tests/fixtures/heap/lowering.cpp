@@ -233,7 +233,8 @@ struct Slot {
     ++count_;
   }
 
-  // Signed overflow is undefined without -fwrapv, which this fixture is not compiled with.
+  // Signed overflow is undefined without -fwrapv, which the expectations are lowered without; the test
+  // lowers it with -fwrapv too, where it wraps.
   // EXPECT: unsupported Slot<int>::bump(int &)
   static void bump(Value& value) noexcept {
     ++value;
@@ -473,4 +474,28 @@ inline int returned(bool early) {
 
   keep(2, nullptr);
   return 0;
+}
+
+// An exception class whose constructor and destructor another unit defines, which the lowering cannot
+// see to be without effect: only a system library's are trusted.
+struct Far {
+  Far() noexcept;
+  ~Far();
+};
+
+// EXPECT: unsupported throwFar()
+inline void throwFar() {
+  throw Far{};
+}
+
+// A record result is constructed at the caller's pointer, which a discarded call does not pass.
+// EXPECT: unsupported discardPaired()
+inline void discardPaired() {
+  paired();
+}
+
+// A variable-length array's size is not a constant of the layout.
+// EXPECT: unsupported vla(int, int (*)[n], unsigned long)
+inline void* vla(int n, int (*pointer)[n], unsigned long index) {
+  return pointer + index;
 }

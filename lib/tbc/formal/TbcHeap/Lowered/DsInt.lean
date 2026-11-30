@@ -538,14 +538,14 @@ def grownCapacityFn : Func :=
 def allocateFn : Func :=
   { name := "_ZN5telar2dsW5telarW4baseW2ds3VecIiNS_S2_W6memoryW10allocators15SystemAllocatorEE8allocateEm"
     display := "telar::ds::Vec<int, telar::SystemAllocator>::allocate(std::size_t)"
-    locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val .ptr, .val .ptr, .val (.int ⟨64, false⟩), .val .ptr, .val (.int ⟨1, false⟩)]
+    locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val .ptr, .val .ptr, .val (.int ⟨64, false⟩), .val .ptr, .val (.int ⟨1, false⟩)]
     params := 2
     blocks :=
-      [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.var 1))), .live 3, .call (some (.var 3)) "_ZNSt3__114numeric_limitsImE3maxB9fqe230105Ev" [], .live 4, .assign (.var 4) (.binop .div ⟨64, false⟩ (.copy (.var 3)) (.const 4)), .live 5, .assign (.var 5) (.binop .lt ⟨64, false⟩ (.copy (.var 4)) (.copy (.var 2)))], term := .branch (.copy (.var 5)) 1 2, unwind := none },
+      [ { stmts := [.live 2, .assign (.var 2) (.binop .lt ⟨64, false⟩ (.const 2305843009213693951) (.copy (.var 1)))], term := .branch (.copy (.var 2)) 1 2, unwind := none },
         { stmts := [], term := .throw "std::bad_array_new_length", unwind := none },
-        { stmts := [.live 6, .live 7, .assign (.var 7) (.use (.copy (.«at» 0 0 .ptr))), .live 8, .assign (.var 8) (.binop .mul ⟨64, false⟩ (.copy (.var 1)) (.const 4)), .live 9, .call (some (.var 9)) "_ZN5telarW5telarW4baseW6memoryW10allocators15SystemAllocator8allocateEmm" [(.copy (.var 8)), (.const 4)], .assign (.var 6) (.use (.copy (.var 9))), .live 10, .assign (.var 10) (.ptrcmp .eq (.copy (.var 6)) .null)], term := .branch (.copy (.var 10)) 3 4, unwind := none },
+        { stmts := [.live 3, .live 4, .assign (.var 4) (.use (.copy (.«at» 0 0 .ptr))), .live 5, .assign (.var 5) (.binop .mul ⟨64, false⟩ (.copy (.var 1)) (.const 4)), .live 6, .call (some (.var 6)) "_ZN5telarW5telarW4baseW6memoryW10allocators15SystemAllocator8allocateEmm" [(.copy (.var 5)), (.const 4)], .assign (.var 3) (.use (.copy (.var 6))), .live 7, .assign (.var 7) (.ptrcmp .eq (.copy (.var 3)) .null)], term := .branch (.copy (.var 7)) 3 4, unwind := none },
         { stmts := [], term := .throw "std::bad_alloc", unwind := none },
-        { stmts := [], term := .ret (some (.copy (.var 6))), unwind := none } ] }
+        { stmts := [], term := .ret (some (.copy (.var 3))), unwind := none } ] }
 
 /-- `telar::ds::Vec<int, telar::SystemAllocator>::deallocate(int *, std::size_t)` -/
 def deallocateFn : Func :=
@@ -690,15 +690,6 @@ def exchangeFn_2 : Func :=
     blocks :=
       [ { stmts := [.live 2, .call (some (.var 2)) "_ZNSt3__110__exchangeB9fqe230105ImiEET_RS1_OT0_" [(.copy (.var 0)), (.copy (.var 1))]], term := .ret (some (.copy (.var 2))), unwind := none } ] }
 
-/-- `std::__1::numeric_limits<unsigned long>::max()` -/
-def maxFn : Func :=
-  { name := "_ZNSt3__114numeric_limitsImE3maxB9fqe230105Ev"
-    display := "std::__1::numeric_limits<unsigned long>::max()"
-    locals := [.val (.int ⟨64, false⟩)]
-    params := 0
-    blocks :=
-      [ { stmts := [.live 0, .call (some (.var 0)) "_ZNSt3__123__libcpp_numeric_limitsImLb1EE3maxB9fqe230105Ev" []], term := .ret (some (.copy (.var 0))), unwind := none } ] }
-
 /-- `telar::SystemAllocator::allocate(std::size_t, std::size_t)` -/
 def allocateFn_2 : Func :=
   { name := "_ZN5telarW5telarW4baseW6memoryW10allocators15SystemAllocator8allocateEmm"
@@ -741,15 +732,6 @@ def __exchangeFn_2 : Func :=
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.«at» 0 0 (.int ⟨64, false⟩)))), .live 3, .assign (.var 3) (.cast ⟨64, false⟩ (.copy (.«at» 1 0 (.int ⟨32, true⟩)))), .assign (.«at» 0 0 (.int ⟨64, false⟩)) (.use (.copy (.var 3)))], term := .ret (some (.copy (.var 2))), unwind := none } ] }
 
-/-- `std::__libcpp_numeric_limits<unsigned long>::max()` -/
-def maxFn_2 : Func :=
-  { name := "_ZNSt3__123__libcpp_numeric_limitsImLb1EE3maxB9fqe230105Ev"
-    display := "std::__libcpp_numeric_limits<unsigned long>::max()"
-    locals := []
-    params := 0
-    blocks :=
-      [ { stmts := [], term := .ret (some (.const 18446744073709551615)), unwind := none } ] }
-
 /-- Every item of the file, in order. -/
 def items : List Item :=
   [ .func OptionFn,
@@ -763,7 +745,7 @@ def items : List Item :=
     .func operator_boolFn,
     .func getFn,
     .func getMutFn,
-    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class whose constructor or destructor the unit defines and is not trivial",
+    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class whose constructor or destructor is neither trivial nor a system library's it does not define",
     .func operator_Fn,
     .func operator_Fn_2,
     .func valueOrFn,
@@ -843,14 +825,12 @@ def items : List Item :=
     .unsupported "_ZNSt3__131uninitialized_value_construct_nB9fqe230105IPimEET_S2_T0_" "std::__1::uninitialized_value_construct_n<int *, unsigned long>(int *, unsigned long)" "a declaration that is not a scalar variable",
     .unsupported "_ZNSt3__120uninitialized_fill_nB9fqe230105IPimiEET_S2_T0_RKT1_" "std::__1::uninitialized_fill_n<int *, unsigned long, int>(int *, unsigned long, const int &)" "a declaration that is not a scalar variable",
     .unsupported "_ZNSt3__14moveB9fqe230105IPiS1_EET0_T_S3_S2_" "std::__1::move<int *, int *>(int *, int *, int *)" "the object MaterializeTemporaryExpr",
-    .func maxFn,
     .func allocateFn_2,
     .func __destroy_atFn,
     .func __exchangeFn,
-    .func __exchangeFn_2,
-    .func maxFn_2 ]
+    .func __exchangeFn_2 ]
 
 /-- The functions of the file, which may call one another. -/
-def program : Program := ⟨[OptionFn, hasValueFn, operator_boolFn, getFn, getMutFn, operator_Fn, operator_Fn_2, valueOrFn, resetFn, takeFn, emplaceFn, BoxFn, operator_Fn_3, _BoxFn, hasValueFn_2, operator_boolFn_2, resetFn_2, fromRawFn, intoRawFn, getFn_2, getMutFn_2, operator_Fn_4, operator_Fn_5, BoxFn_2, dropFn, makeBoxFn, VecFn, VecFn_2, _VecFn, sizeFn, capacityFn, emptyFn, operator__Fn, atMutFn, frontMutFn, backFn, backMutFn, dataFn, dataMutFn, beginFn, endFn, memoryFn, reserveFn, pushFn, popFn, truncateFn, clearFn, resizeFn, resizeFn_2, removeFn, shrinkToFitFn, grownCapacityFn, allocateFn, deallocateFn, reallocateFn, relocateFn, copyFn, releaseFn, emplaceFn_2, destroy_atFn, OptionFn_2, rawFn, construct_atFn, exchangeFn, deallocateFn_2, allocateBytesFn, exchangeFn_2, maxFn, allocateFn_2, __destroy_atFn, __exchangeFn, __exchangeFn_2, maxFn_2]⟩
+def program : Program := ⟨[OptionFn, hasValueFn, operator_boolFn, getFn, getMutFn, operator_Fn, operator_Fn_2, valueOrFn, resetFn, takeFn, emplaceFn, BoxFn, operator_Fn_3, _BoxFn, hasValueFn_2, operator_boolFn_2, resetFn_2, fromRawFn, intoRawFn, getFn_2, getMutFn_2, operator_Fn_4, operator_Fn_5, BoxFn_2, dropFn, makeBoxFn, VecFn, VecFn_2, _VecFn, sizeFn, capacityFn, emptyFn, operator__Fn, atMutFn, frontMutFn, backFn, backMutFn, dataFn, dataMutFn, beginFn, endFn, memoryFn, reserveFn, pushFn, popFn, truncateFn, clearFn, resizeFn, resizeFn_2, removeFn, shrinkToFitFn, grownCapacityFn, allocateFn, deallocateFn, reallocateFn, relocateFn, copyFn, releaseFn, emplaceFn_2, destroy_atFn, OptionFn_2, rawFn, construct_atFn, exchangeFn, deallocateFn_2, allocateBytesFn, exchangeFn_2, allocateFn_2, __destroy_atFn, __exchangeFn, __exchangeFn_2]⟩
 
 end TbcHeap.Lowered.DsInt

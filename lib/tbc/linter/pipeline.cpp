@@ -234,8 +234,12 @@ namespace tbc_lint {
 
   unit_pipeline::~unit_pipeline() = default;
 
-  std::unique_ptr<clang::ASTConsumer> unit_pipeline::createConsumer() {
+  std::unique_ptr<clang::ASTConsumer> unit_pipeline::createConsumer(const clang::CodeGenOptions& options) {
     std::vector<std::unique_ptr<clang::ASTConsumer>> consumers;
+
+    if (heap_) {
+      heap_->compiledWith(options);
+    }
 
     if (settings_.interface_bodies && settings_.interfaces != nullptr) {
       consumers.push_back(std::make_unique<interface_body_check>(*settings_.interfaces, settings_.errors));

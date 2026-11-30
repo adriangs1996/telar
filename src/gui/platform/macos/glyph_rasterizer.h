@@ -45,7 +45,8 @@ typedef struct telar_glyph_rasterizer telar_glyph_rasterizer; // NOLINT(readabil
 #endif
 TELAR_GUI_UNCHECKED("options->font holds font_len bytes, and the atlas storage its bytes, that outlive the rasterizer") telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_options* options) TELAR_GUI_NOEXCEPT;
 
-TELAR_GUI_UNCHECKED("self is null or a rasterizer telarGlyphRasterizerCreate made, destroyed once") void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) TELAR_GUI_NOEXCEPT;
+TELAR_GUI_UNCHECKED("self is null or a rasterizer telarGlyphRasterizerCreate made, destroyed once")
+void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) TELAR_GUI_NOEXCEPT;
 int telarGlyphRasterizerSelect(telar_glyph_rasterizer* self, uint32_t pixel_height) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus

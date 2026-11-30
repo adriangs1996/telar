@@ -141,80 +141,6 @@ theorem raw_correct (P : Program) (q : Value) : Triple P rawFn (RawPre q) (RawPo
   exact ⟨rfl, Untouched.release (fun b lt => enter_low lt) (enter_fresh fresh) (by rw [enter_next]; omega)
     (enter_confined fresh) enter_above⟩
 
-/-! ## `std::numeric_limits<std::size_t>::max()` -/
-
-/-- The largest `std::size_t`. -/
-def sizeMax : Int := 2 ^ 64 - 1
-
-/-- What a function of no arguments needs: a fresh memory. -/
-def NoArgs (m : Mem) (vs : List Value) : Prop := m.Fresh ∧ vs = []
-
-/-- It returns `std::size_t`'s largest value, and touches nothing. -/
-def MaxPost (m : Mem) (_ : List Value) : Outcome → Mem → Prop
-  | .ret (some v), m' => v = .int sizeMax ∧ Untouched m m'
-  | _, _ => False
-
-/-- libc++'s `__libcpp_numeric_limits<unsigned long, true>::max()`, which returns its `__max`, a constant
-Clang reads as its value. -/
-theorem max2_correct (P : Program) : Triple P maxFn_2 NoArgs MaxPost := by
-  intro orc m vs k ⟨fresh, hvs⟩
-  subst hvs
-  have hrun : P.run orc 1 (maxFn_2.call m [] k) =
-      { mem := (m.allocLocals maxFn_2.locals []).1.release (entry maxFn_2 m), made := k, stack := [],
-        status := .ret (some (.int sizeMax)) } := by
-    rw [enter_call k rfl, run_one]; exact step_ret rfl rfl rfl (operand_const _)
-  refine ⟨1, .ret (some (.int sizeMax)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
-  rw [hrun]
-  exact ⟨rfl, Untouched.release (fun b lt => enter_low lt) (enter_fresh fresh) (by rw [enter_next]; omega)
-    (enter_confined fresh) enter_above⟩
-
-/-- `std::numeric_limits<unsigned long>::max()`, which returns what the base's `max()` does. -/
-theorem max_correct (P : Program) (found : P.find maxFn_2.name = some maxFn_2) : Triple P maxFn NoArgs MaxPost := by
-  intro orc m vs k ⟨fresh, hvs⟩
-  subst hvs
-  let mE := (m.allocLocals maxFn.locals []).1
-  let fr := entry maxFn m
-  have nextE : mE.next = m.next + 1 := enter_next
-  have h0 : fr.locals[0]? = some m.next := by simp [fr, entry, maxFn]
-  have step1 := step_live (P := P) (o := orc) (m := mE) (k := k) (more := []) (fr := fr) (x := 0) (ty := u64) rfl h0 rfl
-  have s1 := live_slot (m := mE) (fr := fr) (x := 0) (ty := u64) h0 rfl
-  let m1 := (mE.endBlock m.next).alloc (Blk.fresh .«local» u64.width)
-  let fr1 : Frame := { fr with locals := fr.locals.set 0 mE.next }.next
-  have fresh1 : m1.Fresh := ((enter_fresh fresh).endBlock _).alloc _
-  have next1 : m1.next = m.next + 2 := by simp [m1, nextE]
-  have low1 : ∀ b, b < m.next → m1.blocks b = m.blocks b := fun b lt => by
-    rw [Mem.alloc_other _ _ (by simp [nextE]; omega), Mem.endBlock_other _ (by omega), enter_low lt]
-  obtain ⟨n2, r2, m2, hp, ha⟩ := call_rule (o := orc) (s := { mem := m1, made := k, stack := [fr1], status := .running })
-    (max2_correct P) rfl rfl rfl rfl found ⟨fresh1, rfl⟩
-  cases r2 with
-  | trap => exact hp.elim
-  | unwind _ => exact hp.elim
-  | ret rv =>
-  cases rv with
-  | none => exact hp.elim
-  | some w =>
-  obtain ⟨rfl, un⟩ := hp
-  obtain ⟨k2, hs2⟩ := ha.ret_ex
-  have s2 : Slot m2 fr1 0 mE.next u64 := s1.of_block_eq (un.low _ (by rw [next1, nextE]; omega))
-  obtain ⟨m3, hw3, v3, o3, n3, f3, a3⟩ := s2.store (v := .int sizeMax) (by simp [MemTy.admits, TbcCore.IntTy.holds, sizeMax])
-  have step3 : P.step orc { mem := m2, made := k2, stack := [fr1], status := .ret (some (.int sizeMax)) } =
-      { mem := m3, made := k2, stack := [fr1.next], status := .running } := step_resume_some rfl hw3
-  have step4 : P.step orc { mem := m3, made := k2, stack := [fr1.next], status := .running } =
-      { mem := m3.release fr1.next, made := k2, stack := [], status := .ret (some (.int sizeMax)) } :=
-    step_ret rfl rfl rfl v3.next.operand
-  have hrun : P.run orc (1 + n2 + 2) (maxFn.call m [] k) =
-      { mem := m3.release fr1.next, made := k2, stack := [], status := .ret (some (.int sizeMax)) } := by
-    rw [enter_call k rfl, run_add, run_add, run_one, step1, hs2, run_two, step3, step4]
-  refine ⟨_, .ret (some (.int sizeMax)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
-  rw [hrun]
-  have un2 := un.next
-  rw [next1] at un2
-  have c1 : Confined m.next m1 (fr.locals.set 0 mE.next) := (enter_confined fresh).live h0 _
-  have c3 : Confined m.next m3 fr1.next.locals := ((c1.call (un.keeps .null 0) un.gone).of_alive a3)
-  refine ⟨rfl, Untouched.release (fun b lt => ?_) (f3 un.fresh) (by rw [n3]; omega) c3
-    (above_set enter_above (by rw [nextE]; omega))⟩
-  rw [o3 b (by rw [nextE]; omega), un.low b (by rw [next1]; omega), low1 b lt]
-
 /-! ## `Option<int>::Option()` -/
 
 /-- What the constructor needs: a fresh memory, and `this`, through a tag that may write its 8 bytes. -/
@@ -1284,20 +1210,22 @@ theorem eq_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
   · rw [ite_eq_right (by omega), ite_eq_right h]
 
 /-- What `pop()` needs: a fresh memory; the result's place, the root of a block of the caller with 8
-bytes there, apart from the `Vec`'s block and its storage, as Clang passes the result `sret noalias`
-where the ABI returns it in memory; and `this` designating a `Vec`. -/
+bytes there, in a block apart from the `Vec`'s and its storage's, as the proof keeps objects apart by
+block (an `Option<int>` is returned in registers, so no `sret noalias` asks for it); and `this`
+designating a `Vec`. -/
 def PopPre (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [r, .ptr pb off 0] ∧ VecAt m pb off v l ∧
     ∃ rb roff nr, r = .ptr rb roff 0 ∧ m.Root rb nr ∧ roff + 8 ≤ nr ∧ rb ≠ pb ∧ ∀ hb, Owns m pb off hb → rb ≠ hb
 
 /-- It returns, `Vec.pop` gives the `Vec`'s model and the `Option`, the last value or none; the `Vec`
 holds the list without its last value, and the result is an `Option<int>` modeled by the `Option`; only
-the two objects and the `Vec`'s storage changed below the call. It neither traps nor throws. -/
+the two objects and the `Vec`'s storage changed below the call, and the storage is the block it was. It
+neither traps nor throws. -/
 def PopPost (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ v' o ox, v.pop = .ok (v', o) ∧ o = l.getLast? ∧ VecAt m' pb off v' l.dropLast ∧ ox.Rep o ∧
-      OptMut m' r ox o ∧ KeepsOut m.next m m' [(.ptr pb off 0, 32), (r, 8)] (Owns m pb off) ∧ m'.Fresh ∧
-      m'.DeadFrom m.next ∧ m.next ≤ m'.next
+      OptMut m' r ox o ∧ KeepsOut m.next m m' [(.ptr pb off 0, 32), (r, 8)] (Owns m pb off) ∧
+      (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
 theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionFn)
@@ -1418,13 +1346,17 @@ theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionF
     have l0 : l = [] := List.eq_nil_of_length_eq_zero (by rw [← h.rep.1]; exact z)
     subst l0
     refine ⟨v, none, emptyOpt, by simp [TbcDs.Vec.pop, z], rfl, ?_, ⟨rfl, rfl⟩, ?_,
-      kF.weaken' (by simp; exact Or.inl (Or.inr (Within.refl _ _))) (by simp), freshF, deadF, nextF⟩
+      kF.weaken' (by simp; exact Or.inl (Or.inr (Within.refl _ _))) (by simp), fun hb o => ?_, freshF, deadF, nextF⟩
     · refine h.of_reads (fun o ty _ => kF.read pb _ 0 ty plt id (by
           simp only [List.mem_singleton, forall_eq]; exact fun _ _ _ e => by cases e; exact Or.inl (Ne.symm rne)))
         (fun n' r' => kF.root pb n' plt id r') fun hb o _ ha => ha.of_keepsOut kF (ha.lt fresh) id ?_
       simp only [List.mem_singleton, forall_eq]
       intro b' o' t' e; cases e; exact (rnh hb o).symm
     · exact OptMut.of_block_eq om (release_low I6.above rlt)
+    · unfold Owns at o ⊢
+      rw [kF.read pb _ 0 .ptr plt id (by
+        simp only [List.mem_singleton, forall_eq]; exact fun _ _ _ e => by cases e; exact Or.inl (Ne.symm rne))]
+      exact o
   · -- Not empty: the last value moves out into the result, and its slot ends.
     have c0 : c = 0 := by simp [c, z]
     obtain ⟨it, ri, hi⟩ := h.items
@@ -1723,7 +1655,7 @@ theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionF
       · intro _ _ _ e; cases e; exact Or.inl hne
       · intro _ _ _ e; rw [hq] at e; cases e; rw [i32_width]; omega
     refine ⟨v', some x, ox, hpop, hl'', ⟨rep'', ⟨n, kF.root pb n plt id root, fits⟩, ?_, ⟨.ptr hb 0 0, ?_, Or.inr ⟨hb, rfl,
-      hne, haF⟩⟩, rsF, ?_, h.bound⟩, om12.opt.rep, ?_, kF.weaken' ?_ (by simp), freshF, deadF, nextF⟩
+      hne, haF⟩⟩, rsF, ?_, h.bound⟩, om12.opt.rep, ?_, kF.weaken' ?_ (by simp), fun hb' o => ?_, freshF, deadF, nextF⟩
     · obtain ⟨q', rq', aq'⟩ := h.memory
       refine ⟨q', ?_, aq'⟩
       have := kF.read pb (off + 0) 0 .ptr plt id (outs1 0 .ptr (by simp [ptr_width]))
@@ -1743,6 +1675,8 @@ theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionF
       · exact Or.inl ⟨_, by simp, Within.refl _ _⟩
       · exact Or.inl ⟨(.ptr pb off 0, 32), by simp, fun _ _ _ e => by cases e; exact ⟨off, 0, rfl, by omega, by omega⟩⟩
       · exact Or.inr fun qb _ _ e => by rw [hq] at e; cases e; exact ri
+    · unfold Owns at o ⊢
+      rw [kF.read pb _ 0 .ptr plt id (outs1 8 .ptr (by simp [ptr_width]))]; exact o
 
 /-! ## `grownCapacity` -/
 
@@ -2133,17 +2067,8 @@ theorem reloc_correct (P : Program) (nm : P.find "memcpy" = none) (s t : Value) 
 
 /-! ## `Vec::allocate` -/
 
-theorem div_eval {a : Nat} (ha : a < 2 ^ 64) :
-    TbcCore.BinOp.eval .div ⟨64, false⟩ a 4 = .ok ((a / 4 : Nat) : Int) := by
-  have e1 : (a : Int) % 2 ^ 64 = a := Int.emod_eq_of_lt (by omega) (by omega)
-  simp only [TbcCore.BinOp.eval, TbcCore.IntTy.divide, TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1]
-  have e4 : (4 : Int) % 2 ^ 64 = 4 := by decide
-  rw [e4]
-  simp
-  omega
-
-/-- The most `int`s an allocation's byte count holds: `std::numeric_limits<std::size_t>::max() / 4`. -/
-def maxCount : Nat := (2 ^ 64 - 1) / 4
+/-- The most `int`s an allocation holds: `maximum_capacity`, `PTRDIFF_MAX / 4`, as no object is larger. -/
+def maxCount : Nat := (2 ^ 63 - 1) / 4
 
 /-- A frame from `m` that has allocated `hb` keeps it alive with its locals. -/
 theorem Inv.alloc {rs : List (Value × Nat)} {own : Nat → Prop} {m m1 m2 : Mem} {l : List Nat} {n : Nat} {hb : Nat}
@@ -2180,7 +2105,7 @@ structure AllocV (m m' : Mem) (n : Nat) (v : Value) : Prop where
   small : n ≤ ptrdiffMax
 
 /-- It returns a fresh heap block of `4 * count` bytes, or throws: `std::bad_array_new_length` when the
-count's bytes do not fit a `std::size_t`, `std::bad_alloc` when `malloc` gives null; either way it only
+count's bytes pass `PTRDIFF_MAX`, `std::bad_alloc` when `malloc` gives null; either way it only
 loaded and allocated nothing. It never traps. -/
 def VAllocPost (c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => c ≤ maxCount ∧ AllocV m m' (4 * c) v
@@ -2189,8 +2114,7 @@ def VAllocPost (c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | _, _ => False
 
 set_option maxHeartbeats 1600000 in
-theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.find maxFn.name = some maxFn)
-    (found_m2 : P.find maxFn_2.name = some maxFn_2) (found_a : P.find allocateFn_2.name = some allocateFn_2)
+theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.find allocateFn_2.name = some allocateFn_2)
     (pb off c : Nat) : Triple P allocateFn (VAllocPre pb off c) (VAllocPost c) := by
   intro orc m vs k ⟨fresh, hvs, ⟨n, root, fits⟩, ⟨q, rq, adq⟩, cl⟩
   subst hvs
@@ -2199,201 +2123,125 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.
     simp [Func.accepts, allocateFn, MemTy.admits, TbcCore.IntTy.holds]; omega
   let mE := (m.allocLocals allocateFn.locals [.ptr pb off 0, .int c]).1
   let fr := entry allocateFn m
-  have nextE : mE.next = m.next + 11 := by rw [enter_next]; rfl
+  have nextE : mE.next = m.next + 8 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr pb off 0) := enter_param rfl rfl
   have v1 : Val mE fr 1 (m.next + 1) u64 (.int c) := enter_param rfl rfl
   have I0 : Inv [] (fun _ => False) m mE fr.locals := Inv.enter fresh
-  -- `live 2`, `count` held in it.
+  -- `live 2`, `maximum_capacity < count` into it.
   have h2 : fr.locals[2]? = some (m.next + 2) := by simp [fr, allocateFn]
-  have step1 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr) (m := mE) (ty := u64)
+  have step1 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr) (m := mE) (ty := bool)
     (by simp [fr, allocateFn]) h2 (by simp [fr, allocateFn])
-  let m1 := (mE.endBlock (m.next + 2)).alloc (Blk.fresh .«local» u64.width)
+  let m1 := (mE.endBlock (m.next + 2)).alloc (Blk.fresh .«local» bool.width)
   have e_m1 : m1.next = mE.next + 1 := by simp [m1]
   let fr1 : Frame := { fr with locals := fr.locals.set 2 mE.next }.next
   have I1 : Inv [] (fun _ => False) m m1 fr1.locals := I0.live h2 _
   have v11 : Val m1 fr1 1 (m.next + 1) u64 (.int c) := v1.live (by decide) (by nx) (by nx)
-  obtain ⟨m2, hw2, v22, o2, n2, f2, a2⟩ := (live_slot h2 (by simp [fr, allocateFn]) : Slot m1 fr1 2 mE.next u64).store
-    (v := .int c) (by simp [MemTy.admits, TbcCore.IntTy.holds]; omega)
+  let d : Int := if maxCount < c then 1 else 0
+  obtain ⟨m2, hw2, v22, o2, n2, f2, a2⟩ := (live_slot h2 (by simp [fr, allocateFn]) : Slot m1 fr1 2 mE.next bool).store
+    (v := .int d) (by simp only [d]; split <;> rfl)
+  have mc : (2305843009213693951 : Int) = ((maxCount : Nat) : Int) := by simp [maxCount]
   have step2 : P.step orc { mem := m1, made := k, stack := [fr1], status := .running } =
       { mem := m2, made := k, stack := [fr1.next], status := .running } :=
-    step_stmt (by simp [fr1, fr, allocateFn]) (by simp) (exec_assign (rvalue_use v11.operand) hw2)
+    step_stmt (by simp [fr1, fr, allocateFn]) (by simp)
+      (exec_assign (rvalue_binop' (op := .lt) (ty := ⟨64, false⟩) (int_const (2305843009213693951 : Int)) v11.int
+        (by rw [mc]; exact lt_eval (by simp [maxCount]) cl)) hw2)
   have I2 : Inv [] (fun _ => False) m m2 fr1.locals := I1.local_ (fun b lt => o2 b (by nx)) (f2 I1.fresh) a2 (by nx)
-  -- `live 3`, `std::numeric_limits<std::size_t>::max()` into it.
-  let fr2 := fr1.next
-  have h3 : fr2.locals[3]? = some (m.next + 3) := by simp [fr2, fr1, fr, allocateFn]
-  have step3 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr2) (m := m2) (ty := u64)
-    (by simp [fr2, fr1, fr, allocateFn]) h3 (by simp [fr2, fr1, fr, allocateFn])
-  let m3 := (m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» u64.width)
-  have e_m3 : m3.next = m2.next + 1 := by simp [m3]
-  let fr3 : Frame := { fr2 with locals := fr2.locals.set 3 m2.next }.next
-  have I3 : Inv [] (fun _ => False) m m3 fr3.locals := I2.live h3 _
-  obtain ⟨n4, r4, m4, hp4, ha4⟩ := call_rule (o := orc) (s := { mem := m3, made := k, stack := [fr3], status := .running })
-    (dest := some (.var 3)) (args := []) (max_correct P found_m2) rfl rfl (by simp [fr3, fr2, fr1, fr, allocateFn, maxFn]) rfl found_m
-    ⟨I3.fresh, rfl⟩
-  cases r4 with
-  | trap => exact hp4.elim
-  | unwind _ => exact hp4.elim
-  | ret rv4 =>
-  cases rv4 with
-  | none => exact hp4.elim
-  | some w4 =>
-  obtain ⟨rfl, un4⟩ := hp4
-  obtain ⟨k4, hs4⟩ := ha4.ret_ex
-  have I4 : Inv [] (fun _ => False) m m4 fr3.locals :=
-    I3.call (KeepsOut.of_eq fun b lt => un4.low b lt) un4.gone un4.fresh un4.next
-  obtain ⟨m5, hw5, v35, o5, n5, f5, a5⟩ := ((live_slot h3 (by simp [fr2, fr1, fr, allocateFn]) :
-    Slot m3 fr3 3 m2.next u64).of_block_eq (un4.low _ (by nx))).store (v := .int sizeMax)
-      (by simp [MemTy.admits, TbcCore.IntTy.holds, sizeMax])
-  have stepR4 : P.step orc { mem := m4, made := k4, stack := [fr3], status := .ret (some (.int sizeMax)) } =
-      { mem := m5, made := k4, stack := [fr3.next], status := .running } :=
-    step_resume_some (g := maxFn.name) (args := []) (by simp [fr3, fr2, fr1, fr, allocateFn, maxFn]) hw5
-  have I5 : Inv [] (fun _ => False) m m5 fr3.locals := I4.local_ (fun b lt => o5 b (by nx)) (f5 I4.fresh) a5 (by nx)
-  have n4' : m4.next ≥ m3.next := un4.next
-  -- `live 4`, `max / sizeof(int)` into it.
-  let fr4 := fr3.next
-  have h4 : fr4.locals[4]? = some (m.next + 4) := by simp [fr4, fr3, fr2, fr1, fr, allocateFn]
-  have step5 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr4) (m := m5) (ty := u64)
-    (by simp [fr4, fr3, fr2, fr1, fr, allocateFn]) h4 (by simp [fr4, fr3, fr2, fr1, fr, allocateFn])
-  let m6 := (m5.endBlock (m.next + 4)).alloc (Blk.fresh .«local» u64.width)
-  have e_m6 : m6.next = m5.next + 1 := by simp [m6]
-  let fr6 : Frame := { fr4 with locals := fr4.locals.set 4 m5.next }.next
-  have I6 : Inv [] (fun _ => False) m m6 fr6.locals := I5.live h4 _
-  have v36 : Val m6 fr6 3 m2.next u64 (.int sizeMax) := v35.next.live (by decide) (by nx) (by nx)
-  obtain ⟨m7, hw7, v47, o7, n7, f7, a7⟩ := (live_slot h4 (by simp [fr4, fr3, fr2, fr1, fr, allocateFn]) :
-    Slot m6 fr6 4 m5.next u64).store (v := .int ((sizeMax.toNat / 4 : Nat) : Int))
-      (by simp [MemTy.admits, TbcCore.IntTy.holds, sizeMax])
-  have step6 : P.step orc { mem := m6, made := k4, stack := [fr6], status := .running } =
-      { mem := m7, made := k4, stack := [fr6.next], status := .running } :=
-    step_stmt (by simp [fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) (by simp)
-      (exec_assign (rvalue_binop' v36.int (int_const 4) (div_eval (a := sizeMax.toNat) (by simp [sizeMax]))) hw7)
-  have I7 : Inv [] (fun _ => False) m m7 fr6.locals := I6.local_ (fun b lt => o7 b (by nx)) (f7 I6.fresh) a7 (by nx)
-  -- `live 5`, `max / sizeof(int) < count` into it.
-  let fr7 := fr6.next
-  have h5 : fr7.locals[5]? = some (m.next + 5) := by simp [fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
-  have step7 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr7) (m := m7) (ty := bool)
-    (by simp [fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h5 (by simp [fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-  let m8 := (m7.endBlock (m.next + 5)).alloc (Blk.fresh .«local» bool.width)
-  have e_m8 : m8.next = m7.next + 1 := by simp [m8]
-  let fr8 : Frame := { fr7 with locals := fr7.locals.set 5 m7.next }.next
-  have I8 : Inv [] (fun _ => False) m m8 fr8.locals := I7.live h5 _
-  have v48 : Val m8 fr8 4 m5.next u64 (.int ((sizeMax.toNat / 4 : Nat) : Int)) :=
-    v47.next.live (by decide) (by nx) (by nx)
-  have v28 : Val m8 fr8 2 mE.next u64 (.int c) :=
-    ((((((v22.next.live (by decide) (by nx) (by nx)).of_block_eq (un4.low _ (by nx))).of_block_eq (o5 _ (by nx))).next.live
-      (by decide) (by nx) (by nx)).of_block_eq (o7 _ (by nx))).next).live (by decide) (by nx) (by nx)
-  have mc : sizeMax.toNat / 4 = maxCount := by simp [sizeMax, maxCount]
-  let d : Int := if maxCount < c then 1 else 0
-  obtain ⟨m9, hw9, v59, o9, n9, f9, a9⟩ := (live_slot h5 (by simp [fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) :
-    Slot m8 fr8 5 m7.next bool).store (v := .int d) (by simp only [d]; split <;> rfl)
-  have step8 : P.step orc { mem := m8, made := k4, stack := [fr8], status := .running } =
-      { mem := m9, made := k4, stack := [fr8.next], status := .running } :=
-    step_stmt (by simp [fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) (by simp)
-      (exec_assign (rvalue_binop' (op := .lt) (ty := ⟨64, false⟩) v48.int v28.int
-        (by rw [mc]; exact lt_eval (by simp [maxCount]) cl)) hw9)
-  have I9 : Inv [] (fun _ => False) m m9 fr8.locals := I8.local_ (fun b lt => o9 b (by nx)) (f9 I8.fresh) a9 (by nx)
-  let fr9 := fr8.next.jump (if d = 0 then 2 else 1)
-  have step9 : P.step orc { mem := m9, made := k4, stack := [fr8.next], status := .running } =
-      { mem := m9, made := k4, stack := [fr9], status := .running } :=
-    step_branch' (by simp [fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) v59.next.int
-  have hrun : ∀ j, P.run orc (3 + (n4 + (1 + (1 + (1 + (1 + (1 + (1 + j)))))))) (allocateFn.call m [.ptr pb off 0, .int c] k) =
-      P.run orc j { mem := m9, made := k4, stack := [fr9], status := .running } := by
+  let fr9 := fr1.next.jump (if d = 0 then 2 else 1)
+  have step3 : P.step orc { mem := m2, made := k, stack := [fr1.next], status := .running } =
+      { mem := m2, made := k, stack := [fr9], status := .running } :=
+    step_branch' (by simp [fr1, fr, allocateFn]) v22.next.int
+  have hrun : ∀ j, P.run orc (3 + j) (allocateFn.call m [.ptr pb off 0, .int c] k) =
+      P.run orc j { mem := m2, made := k, stack := [fr9], status := .running } := by
     intro j
-    rw [enter_call k acc, run_add, run_three, step1, step2, step3, run_add, hs4, run_add, run_one, stepR4, run_add, run_one,
-      step5, run_add, run_one, step6, run_add, run_one, step7, run_add, run_one, step8, run_add, run_one, step9]
+    rw [enter_call k acc, run_add, run_three, step1, step2, step3]
   by_cases big : maxCount < c
   · -- `throw std::bad_array_new_length{}`.
     have d1 : d = 1 := by simp [d, big]
-    have hT : P.run orc 2 { mem := m9, made := k4, stack := [fr9], status := .running } =
-        { mem := m9.release fr9, made := k4, stack := [], status := .unwind "std::bad_array_new_length" } := by
-      rw [run_two, step_throw' (e := "std::bad_array_new_length")
-        (by simp [fr9, d1, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])]
-      exact step_unwind_out' (by simp [fr9, d1, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
+    have hT : P.run orc 2 { mem := m2, made := k, stack := [fr9], status := .running } =
+        { mem := m2.release fr9, made := k, stack := [], status := .unwind "std::bad_array_new_length" } := by
+      rw [run_two, step_throw' (e := "std::bad_array_new_length") (by simp [fr9, d1, fr1, fr, allocateFn])]
+      exact step_unwind_out' (by simp [fr9, d1, fr1, fr, allocateFn])
     refine ⟨_, .unwind "std::bad_array_new_length", by rw [hrun, hT]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun, hT]
-    obtain ⟨kF, freshF, deadF, nextF⟩ := I9.release (fr := fr9) rfl
+    obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := fr9) rfl
     exact ⟨Or.inl ⟨rfl, big⟩, Loads.of_all kF.all freshF nextF deadF⟩
   · have d0 : d = 0 := by simp [d, big]
-    -- `live 6`, `live 7`, `memory_` into the latter.
-    have h6 : fr9.locals[6]? = some (m.next + 6) := by simp [fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
-    have step10 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr9) (m := m9) (ty := .ptr)
-      (by simp [fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h6
-      (by simp [fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    let m10 := (m9.endBlock (m.next + 6)).alloc (Blk.fresh .«local» MemTy.ptr.width)
-    have e_m10 : m10.next = m9.next + 1 := by simp [m10]
-    let fr10 : Frame := { fr9 with locals := fr9.locals.set 6 m9.next }.next
-    have I10 : Inv [] (fun _ => False) m m10 fr10.locals := I9.live h6 _
-    have s610 : Slot m10 fr10 6 m9.next .ptr := live_slot h6 (by simp [fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    have h7 : fr10.locals[7]? = some (m.next + 7) := by simp [fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
-    have step11 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr10) (m := m10) (ty := .ptr)
-      (by simp [fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h7
-      (by simp [fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    let m11 := (m10.endBlock (m.next + 7)).alloc (Blk.fresh .«local» MemTy.ptr.width)
+    -- `live 3`, `live 4`, `memory_` into the latter.
+    have h6 : fr9.locals[3]? = some (m.next + 3) := by simp [fr9, fr1, fr, allocateFn]
+    have step10 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr9) (m := m2) (ty := .ptr)
+      (by simp [fr9, d0, fr1, fr, allocateFn]) h6
+      (by simp [fr9, fr1, fr, allocateFn])
+    let m10 := (m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)
+    have e_m10 : m10.next = m2.next + 1 := by simp [m10]
+    let fr10 : Frame := { fr9 with locals := fr9.locals.set 3 m2.next }.next
+    have I10 : Inv [] (fun _ => False) m m10 fr10.locals := I2.live h6 _
+    have s610 : Slot m10 fr10 3 m2.next .ptr := live_slot h6 (by simp [fr9, fr1, fr, allocateFn])
+    have h7 : fr10.locals[4]? = some (m.next + 4) := by simp [fr10, fr9, fr1, fr, allocateFn]
+    have step11 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr10) (m := m10) (ty := .ptr)
+      (by simp [fr10, fr9, d0, fr1, fr, allocateFn]) h7
+      (by simp [fr10, fr9, fr1, fr, allocateFn])
+    let m11 := (m10.endBlock (m.next + 4)).alloc (Blk.fresh .«local» MemTy.ptr.width)
     have e_m11 : m11.next = m10.next + 1 := by simp [m11]
-    let fr11 : Frame := { fr10 with locals := fr10.locals.set 7 m10.next }.next
+    let fr11 : Frame := { fr10 with locals := fr10.locals.set 4 m10.next }.next
     have I11 : Inv [] (fun _ => False) m m11 fr11.locals := I10.live h7 _
     have v011 : Val m11 fr11 0 (m.next + 0) .ptr (.ptr pb off 0) :=
-      ((((((((((v0.live (by decide) (by nx) (by nx)).of_block_eq (o2 _ (by nx))).next.live (by decide) (by nx) (by nx)).of_block_eq
-        (un4.low _ (by nx))).of_block_eq (o5 _ (by nx))).next.live (by decide) (by nx) (by nx)).of_block_eq (o7 _ (by nx))).next.live
-        (by decide) (by nx) (by nx)).of_block_eq (o9 _ (by nx))).next.jump _).live (by decide) (by nx) (by nx) |>.live
-          (by decide) (by nx) (by nx)
+      ((((v0.live (by decide) (by nx) (by nx)).of_block_eq (o2 _ (by nx))).next.jump _).live (by decide) (by nx) (by nx)).live
+        (by decide) (by nx) (by nx)
     have v111 : Val m11 fr11 1 (m.next + 1) u64 (.int c) :=
-      (((((((((v11.of_block_eq (o2 _ (by nx))).next.live (by decide) (by nx) (by nx)).of_block_eq
-        (un4.low _ (by nx))).of_block_eq (o5 _ (by nx))).next.live (by decide) (by nx) (by nx)).of_block_eq (o7 _ (by nx))).next.live
-        (by decide) (by nx) (by nx)).of_block_eq (o9 _ (by nx))).next.jump _).live (by decide) (by nx) (by nx) |>.live
-          (by decide) (by nx) (by nx)
+      (((v11.of_block_eq (o2 _ (by nx))).next.jump _).live (by decide) (by nx) (by nx)).live (by decide) (by nx) (by nx)
     have rq11 : m11.read (.ptr pb (off + 0) 0) .ptr = some q := by
       rw [Nat.add_zero, I11.keeps.read pb _ 0 .ptr plt id (by simp)]; exact rq
     obtain ⟨m11a, op11, hl11, -, nx11, -, -⟩ :=
       operand_field v011.loc v011.own v011.read ((I11.keeps.root pb n plt id root).canRead off) rq11
     obtain ⟨m12, hw12, -, o12, n12, f12, a12⟩ := ((live_slot h7 (by
-      simp [fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) : Slot m11 fr11 7 m10.next .ptr).of_load hl11).store
+      simp [fr10, fr9, fr1, fr, allocateFn]) : Slot m11 fr11 4 m10.next .ptr).of_load hl11).store
         (v := q) adq
-    have step12 : P.step orc { mem := m11, made := k4, stack := [fr11], status := .running } =
-        { mem := m12, made := k4, stack := [fr11.next], status := .running } :=
-      step_stmt (by simp [fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) (by simp)
+    have step12 : P.step orc { mem := m11, made := k, stack := [fr11], status := .running } =
+        { mem := m12, made := k, stack := [fr11.next], status := .running } :=
+      step_stmt (by simp [fr11, fr10, fr9, d0, fr1, fr, allocateFn]) (by simp)
         (exec_assign (rvalue_use op11) hw12)
     have I12 : Inv [] (fun _ => False) m m12 fr11.locals :=
       (I11.load hl11).local_ (fun b lt => o12 b (by nx)) (f12 (I11.load hl11).fresh) a12 (by nx)
     -- `live 8`, `count * sizeof(int)` into it.
     let fr12 := fr11.next
-    have h8 : fr12.locals[8]? = some (m.next + 8) := by
-      simp [fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
-    have step13 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr12) (m := m12) (ty := u64)
-      (by simp [fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h8
-      (by simp [fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    let m13 := (m12.endBlock (m.next + 8)).alloc (Blk.fresh .«local» u64.width)
+    have h8 : fr12.locals[5]? = some (m.next + 5) := by
+      simp [fr12, fr11, fr10, fr9, fr1, fr, allocateFn]
+    have step13 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr12) (m := m12) (ty := u64)
+      (by simp [fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn]) h8
+      (by simp [fr12, fr11, fr10, fr9, fr1, fr, allocateFn])
+    let m13 := (m12.endBlock (m.next + 5)).alloc (Blk.fresh .«local» u64.width)
     have e_m13 : m13.next = m12.next + 1 := by simp [m13]
-    let fr13 : Frame := { fr12 with locals := fr12.locals.set 8 m12.next }.next
+    let fr13 : Frame := { fr12 with locals := fr12.locals.set 5 m12.next }.next
     have I13 : Inv [] (fun _ => False) m m13 fr13.locals := I12.live h8 _
     have v113 : Val m13 fr13 1 (m.next + 1) u64 (.int c) :=
       (((v111.of_load hl11).of_block_eq (o12 _ (by nx))).next).live (by decide) (by nx) (by nx)
     have c4 : c * 4 < 2 ^ 64 := by simp [maxCount] at big; omega
     obtain ⟨m14, hw14, v814, o14, n14, f14, a14⟩ := (live_slot h8 (by
-      simp [fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) : Slot m13 fr13 8 m12.next u64).store
+      simp [fr12, fr11, fr10, fr9, fr1, fr, allocateFn]) : Slot m13 fr13 5 m12.next u64).store
         (v := .int ((c * 4 : Nat) : Int)) (by simp [MemTy.admits, TbcCore.IntTy.holds]; omega)
-    have step14 : P.step orc { mem := m13, made := k4, stack := [fr13], status := .running } =
-        { mem := m14, made := k4, stack := [fr13.next], status := .running } :=
-      step_stmt (by simp [fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) (by simp)
+    have step14 : P.step orc { mem := m13, made := k, stack := [fr13], status := .running } =
+        { mem := m14, made := k, stack := [fr13.next], status := .running } :=
+      step_stmt (by simp [fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn]) (by simp)
         (exec_assign (rvalue_binop' v113.int (int_const 4) (mul_eval (a := c) (b := 4) cl (by omega) c4)) hw14)
     have I14 : Inv [] (fun _ => False) m m14 fr13.locals := I13.local_ (fun b lt => o14 b (by nx)) (f14 I13.fresh) a14 (by nx)
     -- `live 9`, `SystemAllocator::allocate(count * sizeof(int), alignof(int))` into it.
     let fr14 := fr13.next
-    have h9 : fr14.locals[9]? = some (m.next + 9) := by
-      simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
-    have step15 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := fr14) (m := m14) (ty := .ptr)
-      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h9
-      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    let m15 := (m14.endBlock (m.next + 9)).alloc (Blk.fresh .«local» MemTy.ptr.width)
+    have h9 : fr14.locals[6]? = some (m.next + 6) := by
+      simp [fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn]
+    have step15 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr14) (m := m14) (ty := .ptr)
+      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn]) h9
+      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn])
+    let m15 := (m14.endBlock (m.next + 6)).alloc (Blk.fresh .«local» MemTy.ptr.width)
     have e_m15 : m15.next = m14.next + 1 := by simp [m15]
-    let fr15 : Frame := { fr14 with locals := fr14.locals.set 9 m14.next }.next
+    let fr15 : Frame := { fr14 with locals := fr14.locals.set 6 m14.next }.next
     have I15 : Inv [] (fun _ => False) m m15 fr15.locals := I14.live h9 _
-    have v815 : Val m15 fr15 8 m12.next u64 (.int ((c * 4 : Nat) : Int)) := v814.next.live (by decide) (by nx) (by nx)
-    have ev15 : m15.operands fr15 [.copy (.var 8), .const 4] = .ok (m15, [.int ((c * 4 : Nat) : Int), .int 4]) := by
+    have v815 : Val m15 fr15 5 m12.next u64 (.int ((c * 4 : Nat) : Int)) := v814.next.live (by decide) (by nx) (by nx)
+    have ev15 : m15.operands fr15 [.copy (.var 5), .const 4] = .ok (m15, [.int ((c * 4 : Nat) : Int), .int 4]) := by
       simp only [Mem.operands, v815.operand, operand_const, Res.ok_bind, Res.pure_eq]
     obtain ⟨n16, r16, m16, hp16, ha16⟩ := call_rule (o := orc)
-      (s := { mem := m15, made := k4, stack := [fr15], status := .running }) (dest := some (.var 9))
+      (s := { mem := m15, made := k, stack := [fr15], status := .running }) (dest := some (.var 6))
       (allocate_correct P nf ((c * 4 : Nat) : Int) 4) rfl rfl
-      (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn, allocateFn_2])
+      (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn, allocateFn_2])
       ev15 found_a ⟨I15.fresh, rfl, by omega, by omega, by decide, by decide⟩
     cases r16 with
     | trap => exact hp16.elim
@@ -2408,36 +2256,36 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.
     obtain ⟨k16, hs16⟩ := ha16.ret_ex
     have n16' : m15.next ≤ m16.next := al.next
     have adw : MemTy.ptr.admits w = true := by rcases al.result with ⟨rfl, -⟩ | ⟨hb, -, rfl, -⟩ <;> rfl
-    have n15 : m15.next ≥ m.next + 11 := by nx
+    have n15 : m15.next ≥ m.next + 8 := by nx
     obtain ⟨m17, hw17, v917, o17, n17, f17, a17⟩ := ((live_slot h9 (by
-      simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) :
-        Slot m15 fr15 9 m14.next .ptr).of_block_eq (al.low _ (by nx))).store (v := w) adw
+      simp [fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn]) :
+        Slot m15 fr15 6 m14.next .ptr).of_block_eq (al.low _ (by nx))).store (v := w) adw
     have stepR16 : P.step orc { mem := m16, made := k16, stack := [fr15], status := .ret (some w) } =
         { mem := m17, made := k16, stack := [fr15.next], status := .running } :=
-      step_resume_some (g := allocateFn_2.name) (args := [.copy (.var 8), .const 4])
-        (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn,
+      step_resume_some (g := allocateFn_2.name) (args := [.copy (.var 5), .const 4])
+        (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn,
           allocateFn_2]) hw17
     -- `storage`, the variable, takes it.
-    have s617 : Slot m17 fr15.next 6 m9.next .ptr :=
+    have s617 : Slot m17 fr15.next 3 m2.next .ptr :=
       ((((((((s610.live (by decide) (by nx) (by nx)).of_load hl11).of_block_eq (o12 _ (by nx))).next.live (by decide) (by nx)
         (by nx)).of_block_eq (o14 _ (by nx))).next.live (by decide) (by nx) (by nx)).of_block_eq (al.low _ (by nx))).of_block_eq
           (o17 _ (by nx))).next
     obtain ⟨m18, hw18, v618, o18, n18, f18, a18⟩ := s617.store (v := w) adw
     have step17 : P.step orc { mem := m17, made := k16, stack := [fr15.next], status := .running } =
         { mem := m18, made := k16, stack := [fr15.next.next], status := .running } :=
-      step_stmt (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
+      step_stmt (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn])
         (by simp) (exec_assign (rvalue_use v917.next.operand) hw18)
     -- `live 10`, `storage == nullptr` into it.
     let fr17 := fr15.next.next
-    have h10 : fr17.locals[10]? = some (m.next + 10) := by
-      simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]
+    have h10 : fr17.locals[7]? = some (m.next + 7) := by
+      simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn]
     have step18 := step_live (P := P) (o := orc) (k := k16) (more := []) (fr := fr17) (m := m18) (ty := bool)
-      (by simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) h10
-      (by simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])
-    let m19 := (m18.endBlock (m.next + 10)).alloc (Blk.fresh .«local» bool.width)
+      (by simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn]) h10
+      (by simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn])
+    let m19 := (m18.endBlock (m.next + 7)).alloc (Blk.fresh .«local» bool.width)
     have e_m19 : m19.next = m18.next + 1 := by simp [m19]
-    let fr19 : Frame := { fr17 with locals := fr17.locals.set 10 m18.next }.next
-    have v619 : Val m19 fr19 6 m9.next .ptr w := v618.next.live (by decide) (by nx) (by nx)
+    let fr19 : Frame := { fr17 with locals := fr17.locals.set 7 m18.next }.next
+    have v619 : Val m19 fr19 3 m2.next .ptr w := v618.next.live (by decide) (by nx) (by nx)
     let e : Int := if w = .null then 1 else 0
     have alive : ∀ hb, w = .ptr hb 0 0 → (m19.blocks hb).alive = true := fun hb ew => by
       rcases al.result with ⟨e0, -⟩ | ⟨hb', le, e1, blk, -⟩
@@ -2451,19 +2299,19 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.
       · rfl
       · simp [e, Mem.ptrCmp, ptrEq_ptr_null (alive hb rfl)]
     obtain ⟨m20, hw20, v1020, o20, n20, f20, a20⟩ := (live_slot h10 (by
-      simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn]) :
-        Slot m19 fr19 10 m18.next bool).store (v := .int e) (by simp only [e]; split <;> rfl)
+      simp [fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr1, fr, allocateFn]) :
+        Slot m19 fr19 7 m18.next bool).store (v := .int e) (by simp only [e]; split <;> rfl)
     have step19 : P.step orc { mem := m19, made := k16, stack := [fr19], status := .running } =
         { mem := m20, made := k16, stack := [fr19.next], status := .running } :=
-      step_stmt (by simp [fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr,
+      step_stmt (by simp [fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr,
         allocateFn]) (by simp) (exec_assign (rvalue_ptrcmp' v619.operand operand_null hc) hw20)
     let frB := fr19.next.jump (if e = 0 then 4 else 3)
     have step20 : P.step orc { mem := m20, made := k16, stack := [fr19.next], status := .running } =
         { mem := m20, made := k16, stack := [frB], status := .running } :=
-      step_branch' (by simp [fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr,
+      step_branch' (by simp [fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr,
         allocateFn]) v1020.next.int
-    have hrunB : ∀ j, P.run orc (3 + (n4 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (1 + (n16 +
-        (1 + (1 + (1 + (1 + (1 + j)))))))))))))))))))) (allocateFn.call m [.ptr pb off 0, .int c] k) =
+    have hrunB : ∀ j, P.run orc (3 + (1 + (1 + (1 + (1 + (1 + (1 + (n16 + (1 + (1 + (1 + (1 + (1 + j)))))))))))))
+        (allocateFn.call m [.ptr pb off 0, .int c] k) =
         P.run orc j { mem := m20, made := k16, stack := [frB], status := .running } := by
       intro j
       rw [hrun, run_add, run_one, step10, run_add, run_one, step11, run_add, run_one, step12, run_add, run_one, step13,
@@ -2482,9 +2330,8 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.
       have hT : P.run orc 2 { mem := m20, made := k16, stack := [frB], status := .running } =
           { mem := m20.release frB, made := k16, stack := [], status := .unwind "std::bad_alloc" } := by
         rw [run_two, step_throw' (e := "std::bad_alloc") (by simp [frB, e1, fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10,
-          fr9, d0, fr8, fr7, fr6, fr4, fr3, fr2, fr1, fr, allocateFn])]
-        exact step_unwind_out' (by simp [frB, e1, fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4,
-          fr3, fr2, fr1, fr, allocateFn])
+          fr9, d0, fr1, fr, allocateFn])]
+        exact step_unwind_out' (by simp [frB, e1, fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn])
       refine ⟨_, .unwind "std::bad_alloc", by rw [hrunB, hT]; exact ⟨rfl, rfl⟩, ?_⟩
       rw [hrunB, hT]
       obtain ⟨kF, freshF, deadF, nextF⟩ := I20.release (fr := frB) rfl
@@ -2496,18 +2343,17 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_m : P.
       have hblt : hb < m16.next := Nat.lt_of_not_le fun h' => by have := al.fresh hb h'; rw [blk] at this; cases this
       have n18' : m18.next = m16.next := by rw [n18, n17]
       have I20 : Inv [] (fun _ => False) m m20 (hb :: fr19.locals) :=
-        ((I17 _ I16).live (x := 11) h10 _).local_ (fun b lt => o20 b (by nx)) (f20 ((I17 _ I16).live (x := 11) h10 _).fresh)
+        ((I17 _ I16).live (x := 8) h10 _).local_ (fun b lt => o20 b (by nx)) (f20 ((I17 _ I16).live (x := 8) h10 _).fresh)
           a20 (by nx)
       have stepE : P.run orc 1 { mem := m20, made := k16, stack := [frB], status := .running } =
           { mem := m20.release frB, made := k16, stack := [], status := .ret (some (.ptr hb 0 0)) } := by
         rw [run_one]
-        exact step_ret' (by simp [frB, e0, fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr8, fr7, fr6, fr4, fr3,
-          fr2, fr1, fr, allocateFn]) ((v619.of_block_eq (o20 _ (by nx))).retarget (fr' := frB) rfl rfl).operand
+        exact step_ret' (by simp [frB, e0, fr19, fr17, fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn]) ((v619.of_block_eq (o20 _ (by nx))).retarget (fr' := frB) rfl rfl).operand
       refine ⟨_, .ret (some (.ptr hb 0 0)), by rw [hrunB, stepE]; exact ⟨rfl, rfl⟩, ?_⟩
       rw [hrunB, stepE]
       obtain ⟨kF, freshF, deadF, nextF, hbF⟩ := I20.release_but (fr := frB) rfl (Inv.not_mem_set hn (by omega))
       refine ⟨Nat.le_of_not_lt big, ⟨kF.all, freshF, nextF, ⟨hb, by have := n15; omega, rfl, ?_, deadF⟩,
-        by have := al.small (by simp); omega⟩⟩
+        by simp only [maxCount, ptrdiffMax] at big ⊢; omega⟩⟩
       rw [hbF, o20 _ (by nx), Mem.alloc_other _ _ (by nx), Mem.endBlock_other _ (by nx), o18 _ (by nx), o17 _ (by nx), blk,
         show c * 4 = 4 * c by omega]
 

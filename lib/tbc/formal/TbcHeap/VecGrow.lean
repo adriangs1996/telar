@@ -69,8 +69,8 @@ def ReallocPre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : 
 
 /-- On a return, the `Vec` holds its values in storage of `count` of them, its allocator as it was; its
 old storage freed; nothing else below the call changed but its 32 bytes; the only block alive from
-`m.next` on its new storage. On an exception, `std::bad_array_new_length` when `count`'s bytes do not
-fit a `std::size_t`, `std::bad_alloc` when `malloc` gives null, the `Vec` as it was and nothing
+`m.next` on its new storage. On an exception, `std::bad_array_new_length` when `count`'s bytes pass
+`PTRDIFF_MAX`, `std::bad_alloc` when `malloc` gives null, the `Vec` as it was and nothing
 allocated. It never traps. -/
 def ReallocPost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
@@ -86,7 +86,7 @@ def ReallocPost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m :
 
 set_option maxHeartbeats 3200000 in
 theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
-    (nm : P.find "memcpy" = none) (found_m : P.find maxFn.name = some maxFn) (found_m2 : P.find maxFn_2.name = some maxFn_2)
+    (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
     (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
     (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
@@ -152,7 +152,7 @@ theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
   have ev3 : m3.operands fr4 [.copy (.var 0), .copy (.var 1)] = .ok (m3, [.ptr pb off 0, .int c]) := by
     simp only [Mem.operands, v03.operand, v13.operand, Res.ok_bind, Res.pure_eq]
   obtain ⟨n4, r4, m4, hp4, ha4⟩ := call_rule (o := orc) (s := { mem := m3, made := k, stack := [fr4], status := .running })
-    (dest := some (.var 3)) (valloc_correct P nf found_m found_m2 found_a2 pb off c) rfl rfl
+    (dest := some (.var 3)) (valloc_correct P nf found_a2 pb off c) rfl rfl
     (by simp [fr4, fr3, fr1, fr, reallocateFn, allocateFn]) ev3 found_a
     ⟨I3.fresh, rfl, ⟨n, rootI _ _ I3, by omega⟩, ⟨q, by rw [← Nat.add_zero off, rdI _ _ I3, Nat.add_zero]; exact rq, adq⟩, cl⟩
   have hrun : ∀ j, P.run orc (4 + (n4 + j)) (reallocateFn.call m [.ptr pb off 0, .int c] k) =
@@ -582,14 +582,16 @@ def ReservePre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : 
 
 /-- On a return, the `Vec` is modeled by what `Vec.reserve` gives, holding the same list, its allocator as
 it was; past the capacity, its old storage freed; nothing else below the call changed but its 32 bytes;
-the only block alive from `m.next` on its storage. On an exception, past the capacity: as
-`reallocate`'s. It never traps. -/
+the only block alive from `m.next` on its storage. Within the capacity it only loads, so its storage is
+the block it was and nothing is allocated: a pointer into it stays valid. On an exception, past the
+capacity: as `reallocate`'s. It never traps. -/
 def ReservePost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ v', v.reserve c = .ok v' ∧ VecAt m' pb off v' l ∧
       m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (Owns m pb off) ∧
-      (v.raw.cap < c → ∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧ m'.Fresh ∧
+      (v.raw.cap < c → ∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧ (c ≤ v.raw.cap → Loads m m') ∧
+      m'.Fresh ∧
       (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b) ∧ m.next ≤ m'.next
   | .unwind e, m' => v.raw.cap < c ∧
       ((e = "std::bad_array_new_length" ∧ maxCount < c) ∨ (e = "std::bad_alloc" ∧ c ≤ maxCount)) ∧

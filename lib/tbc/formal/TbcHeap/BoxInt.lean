@@ -21,7 +21,8 @@ callees' triples:
 - `ctor_correct`: the constructor stores the value and the allocator, and writes only its 16 bytes.
 - `makeBox_correct`: on `malloc`'s success the result is a `Box` modeled by `BoxM.make y`, its value
   in a fresh heap block of 4 bytes holding `y`; on `malloc`'s null, `std::bad_alloc` unwinds out of it
-  with every block as it was and none allocated, so nothing leaks. `TbcDs`'s `BoxM.make` cannot fail:
+  with every block as it was but the result's bytes, which Clang passes `dead_on_unwind`, and none
+  allocated, so nothing leaks. `TbcDs`'s `BoxM.make` cannot fail:
   that half of the theorem is new specification, the model's silence on allocation made explicit.
   The argument lies in another block than the result, which Clang passes `sret noalias`.
   The `try`/`catch (...)` around `std::construct_at` is never entered: `construct_at<int>` never
@@ -664,15 +665,15 @@ def MakePre (r q z : Value) (y : Int) (m : Mem) (vs : List Value) : Prop :=
 /-- On `malloc`'s success: the result is a `Box` modeled by what `BoxM.make y` gives, its value in a
 fresh heap block of 4 bytes holding `y`, the only block from `m.next` on alive, with `memory` as its
 allocator; the rest of memory is as it was but for the result's 16 bytes. On `malloc`'s null:
-`std::bad_alloc` unwinds out of it, every block below `m.next` as it was and none from there alive,
-so nothing leaks. It never traps. `TbcDs`'s `BoxM.make` does not fail: the allocation's failure is
+`std::bad_alloc` unwinds out of it, every block below `m.next` as it was but for the result's 16
+bytes, of which it says nothing, as their pointer is `dead_on_unwind`, and none from there alive, so
+nothing leaks. It never traps. `TbcDs`'s `BoxM.make` does not fail: the allocation's failure is
 this theorem's alone. -/
 def MakePost (r q : Value) (y : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => ∃ bx hb, TbcDs.BoxM.make y = .ok bx ∧ BoxAt m' r bx (some y) ∧
       m'.read r .ptr = some (.ptr hb 0 0) ∧ m'.read (r.shift 8) .ptr = some q ∧ m.next ≤ hb ∧
       Keeps m.next m m' r 16 ∧ m'.Fresh ∧ ∀ b, m.next ≤ b → b ≠ hb → (m'.blocks b).alive = false
-  | .unwind e, m' => e = "std::bad_alloc" ∧ (∀ b, b < m.next → m'.blocks b = m.blocks b) ∧ m'.Fresh ∧
-      m'.DeadFrom m.next
+  | .unwind e, m' => e = "std::bad_alloc" ∧ Keeps m.next m m' r 16 ∧ m'.Fresh ∧ m'.DeadFrom m.next
   | _, _ => False
 
 theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
@@ -757,7 +758,7 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
       rcases al.confined conf2 with ⟨-, c⟩ | ⟨hb, e, -⟩
       · exact c
       · cases e
-    refine ⟨rfl, fun b lt => ?_, al.fresh.release _, conf3.release⟩
+    refine ⟨rfl, Keeps.of_blocks fun b lt => ?_, al.fresh.release _, conf3.release⟩
     rw [Mem.release_other _ _ (by rw [locs2]; simp; omega), al.low _ (by omega), lowM b lt]
   | ret rv =>
   cases rv with

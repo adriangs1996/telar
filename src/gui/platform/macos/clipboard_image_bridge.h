@@ -82,8 +82,7 @@ typedef struct TelarGuiClipboardEncodeRequest {
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-TELAR_GUI_UNCHECKED("pasteboard is null or a live NSPasteboard read on the thread that owns it; request's callbacks are noexcept and live, with their contexts, through the call")
-uint8_t telarGuiClipboardSnapshot(
+TELAR_GUI_UNCHECKED("pasteboard is null or a live NSPasteboard read on the thread that owns it; request's callbacks are noexcept and live, with their contexts, through the call") uint8_t telarGuiClipboardSnapshot(
     const void* pasteboard,
     const TelarGuiClipboardSnapshotRequest* request,
     uint8_t* data_failure
@@ -94,8 +93,7 @@ uint8_t telarGuiClipboardSnapshot(
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-TELAR_GUI_UNCHECKED("request names path_count paths, each followed by a NUL, data_size bytes at data, and a noexcept write callback with its context, all live through the call")
-uint8_t telarGuiClipboardEncode(
+TELAR_GUI_UNCHECKED("request names path_count paths, each followed by a NUL, data_size bytes at data, and a noexcept write callback with its context, all live through the call") uint8_t telarGuiClipboardEncode(
     const TelarGuiClipboardEncodeRequest* request,
     TelarGuiClipboardDimensions* dimensions
 ) TELAR_GUI_NOEXCEPT;

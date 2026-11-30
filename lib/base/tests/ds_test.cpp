@@ -799,15 +799,18 @@ namespace {
       other.truncate(10);
       check(other.size() == 4);
 
-      bool thrown = false;
+      // Bytes past a std::size_t, and past PTRDIFF_MAX though a std::size_t holds them.
+      for (const auto count : {std::numeric_limits<std::size_t>::max() / 2, static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(int) + 1}) {
+        bool thrown = false;
 
-      try {
-        other.reserve(std::numeric_limits<std::size_t>::max() / 2);
-      } catch (const std::bad_array_new_length&) {
-        thrown = true;
+        try {
+          other.reserve(count);
+        } catch (const std::bad_array_new_length&) {
+          thrown = true;
+        }
+
+        check(thrown && other.size() == 4);
       }
-
-      check(thrown && other.size() == 4);
     }
 
     {

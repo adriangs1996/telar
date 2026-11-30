@@ -73,7 +73,7 @@ namespace tbc_lint {
     unit_pipeline(unit_pipeline&&) = delete;
     unit_pipeline& operator=(unit_pipeline&&) = delete;
 
-    [[nodiscard]] std::unique_ptr<clang::ASTConsumer> createConsumer();
+    [[nodiscard]] std::unique_ptr<clang::ASTConsumer> createConsumer(const clang::CodeGenOptions& options);
 
   private:
     class borrow_check;

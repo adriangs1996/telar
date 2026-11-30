@@ -63,8 +63,8 @@ namespace {
         : pipeline_(pipeline) {}
 
   protected:
-    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance&, llvm::StringRef) override {
-      return pipeline_.createConsumer();
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance& compiler, llvm::StringRef) override {
+      return pipeline_.createConsumer(compiler.getCodeGenOpts());
     }
 
   private:

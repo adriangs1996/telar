@@ -39,7 +39,8 @@ namespace {
     plugin_consumer(
         const tbc_lint::pipeline_settings& base,
         llvm::StringSet<> allowed_modules,
-        const std::vector<std::string>& allowed_folders
+        const std::vector<std::string>& allowed_folders,
+        const clang::CodeGenOptions& options
     )
         : interfaces_(std::move(allowed_modules)),
           containers_(allowed_folders) {
@@ -50,7 +51,7 @@ namespace {
       settings.checked = &checked_;
       settings.containers = &containers_;
       pipeline_ = std::make_unique<tbc_lint::unit_pipeline>(settings);
-      inner_ = pipeline_->createConsumer();
+      inner_ = pipeline_->createConsumer(options);
     }
 
     void Initialize(clang::ASTContext& context) override {
@@ -292,7 +293,7 @@ namespace {
       std::vector<std::unique_ptr<clang::ASTConsumer>> consumers;
 
       if (settings.lifetime || settings.bounds || settings.blank_lines || settings.interface_bodies || settings.standard_containers || settings.safety || !settings.core_output.empty()) {
-        consumers.push_back(std::make_unique<plugin_consumer>(settings, allowed_modules_, allowed_folders_));
+        consumers.push_back(std::make_unique<plugin_consumer>(settings, allowed_modules_, allowed_folders_, compiler.getCodeGenOpts()));
       }
 
       // Every unit, in the lifetime scope or not: one that only declares a certified function gives

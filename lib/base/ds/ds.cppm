@@ -866,8 +866,7 @@ export {
 
     private:
       // Doubles the capacity, so that n appends move each value a constant number of times on average.
-      // The largest of the three by two comparisons, which tbc lowers (formal/TbcHeap/VecInt.lean): libc++'s
-      // std::max compares through its comparator's operator(), and over an initializer list loops over a stack array.
+      // Two comparisons, which tbc lowers (formal/TbcHeap/VecInt.lean): not std::max's initializer list, nor minimum_capacity bound to its reference.
       [[nodiscard]] std::size_t grownCapacity(std::size_t required) const noexcept {
         auto grown = capacity_ * 2;
         if (grown < required) { // NOLINT(readability-use-std-min-max): see above
@@ -882,7 +881,7 @@ export {
       }
 
       [[tbc::unsafe("the allocator returns storage for count values of their alignment, or throws")]] [[nodiscard]] Value* allocate(std::size_t count) {
-        if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
+        if (count > maximum_capacity) {
           throw std::bad_array_new_length{};
         }
 
@@ -955,6 +954,9 @@ export {
 
       // Small Vecs grow straight to a cache line's worth of values rather than through 1, 2 and 4.
       static constexpr std::size_t minimum_capacity = std::max<std::size_t>(1, 64 / sizeof(Value));
+      // No object is larger than PTRDIFF_MAX bytes, so that the difference of two pointers into it fits, as
+      // Rust's RawVec refuses a larger layout rather than leaving it to the allocator.
+      static constexpr std::size_t maximum_capacity = static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(Value);
 
       tbc::val_a<Memory*> memory_;
       // The values live in storage from the allocator, region `a`, as a Rust `Vec<'a, T>` in an arena keeps them.
