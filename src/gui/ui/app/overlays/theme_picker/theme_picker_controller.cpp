@@ -120,11 +120,10 @@ namespace telar::gui::qt {
   }
 
   void ThemePickerController::move(int delta) {
-    if (!open_ || themes_.isEmpty()) {
+    const auto count = static_cast<int>(themes_.size());
+    if (!open_ || count <= 0) {
       return;
     }
-
-    const auto count = static_cast<int>(themes_.size());
 
     focusTheme((((focus_ + delta) % count) + count) % count);
   }

@@ -121,12 +121,12 @@ namespace telar::gui::features::workbench {
     const auto* current = active ? find(tabs, *active) : nullptr;
     const auto candidates = sorted.view().first(count);
     const auto found = std::ranges::find(candidates, current);
-    if (count == 0 || found == candidates.end()) {
+    const auto size = static_cast<std::int64_t>(count);
+    if (size <= 0 || found == candidates.end()) {
       return ds::none;
     }
 
     const auto index = static_cast<std::int64_t>(found - candidates.begin());
-    const auto size = static_cast<std::int64_t>(count);
     const auto next = (((index + offset) % size) + size) % size;
 
     return sorted[static_cast<std::size_t>(next)]->location;

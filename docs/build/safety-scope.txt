@@ -169,9 +169,11 @@ lib/wire/vocabulary/vocabulary.cpp
 lib/wire/vocabulary/vocabulary.cppm
 lib/wire/worktrees/worktrees.cpp
 lib/wire/worktrees/worktrees.cppm
+src/cli/commands/history/history.cpp
 src/cli/commands/history/history.cppm
 src/cli/commands/history/output/output.cpp
 src/cli/commands/history/output/output.cppm
+src/cli/commands/history/sources/database.cpp
 src/cli/commands/history/sources/sources.cpp
 src/cli/commands/history/sources/sources.cppm
 src/cli/commands/hook/hook.cpp
@@ -337,6 +339,7 @@ src/gui/features/explorer/explorer-presentation.cpp
 src/gui/features/explorer/explorer-presentation.cppm
 src/gui/features/explorer/explorer-transfers.cpp
 src/gui/features/explorer/explorer-transfers.cppm
+src/gui/features/explorer/explorer-view.cpp
 src/gui/features/explorer/explorer-view.cppm
 src/gui/features/explorer/explorer.cppm
 src/gui/features/history/history-browser.cpp
@@ -355,6 +358,7 @@ src/gui/features/history/history-pins.cpp
 src/gui/features/history/history-pins.cppm
 src/gui/features/history/history-pointer.cpp
 src/gui/features/history/history-pointer.cppm
+src/gui/features/history/history-typing.cpp
 src/gui/features/history/history-typing.cppm
 src/gui/features/history/history.cpp
 src/gui/features/history/history.cppm
@@ -519,6 +523,7 @@ src/gui/features/workbench/workbench-progress.cpp
 src/gui/features/workbench/workbench-progress.cppm
 src/gui/features/workbench/workbench-tabs.cpp
 src/gui/features/workbench/workbench-tabs.cppm
+src/gui/features/workbench/workbench.cpp
 src/gui/features/workbench/workbench.cppm
 src/gui/foundation/actions/actions-action.cpp
 src/gui/foundation/actions/actions-action.cppm
@@ -717,6 +722,7 @@ src/gui/ui/app/chrome/components/components-component_surface_state.cppm
 src/gui/ui/app/chrome/components/components-components_controller.cppm
 src/gui/ui/app/chrome/components/components-pick_controller.cppm
 src/gui/ui/app/chrome/components/components.cppm
+src/gui/ui/app/chrome/components/components_controller.cpp
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome-machine_chrome_controller.cppm
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome-machine_chrome_layout.cppm
 src/gui/ui/app/chrome/components/machine_chrome/machine_chrome.cppm
@@ -765,6 +771,7 @@ src/gui/ui/app/overlays/palette/palette_controller.cpp
 src/gui/ui/app/overlays/peek/peek.cppm
 src/gui/ui/app/overlays/peek/peek_controller.cpp
 src/gui/ui/app/overlays/theme_picker/theme_picker.cppm
+src/gui/ui/app/overlays/theme_picker/theme_picker_controller.cpp
 src/gui/ui/app/overlays/workspace_form/workspace_form.cppm
 src/gui/ui/app/overlays/workspace_form/workspace_form_controller.cpp
 src/gui/ui/app/panes/attachments/attachment_image.cpp
@@ -1090,6 +1097,7 @@ src/runtime/host/event_loop/event_loop.cppm
 src/runtime/host/event_loop/macos/event_loop.cpp
 src/runtime/host/frameworks/frameworks.cppm
 src/runtime/host/host_metrics/host_metrics.cppm
+src/runtime/host/host_metrics/macos/host_metrics.cpp
 src/runtime/host/launch_program/launch_program.cpp
 src/runtime/host/launch_program/launch_program.cppm
 src/runtime/host/local_listener/local_listener.cpp

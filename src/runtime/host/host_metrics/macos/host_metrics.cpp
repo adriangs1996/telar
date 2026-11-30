@@ -67,13 +67,19 @@ namespace telar::runtime {
 
         [[tbc::unsafe("description is a live CFDictionary of information, and the keys are constant CFStrings")]] const auto current = integerValue(description, power_source_keys::current_capacity);
         [[tbc::unsafe("description is a live CFDictionary of information, and the keys are constant CFStrings")]] const auto maximum = integerValue(description, power_source_keys::max_capacity);
-        if (!current || !maximum || *current < 0 || *maximum <= 0) {
+        if (!current || !maximum) {
+          continue;
+        }
+
+        const auto level = static_cast<std::int64_t>(*current);
+        const auto capacity = static_cast<std::int64_t>(*maximum);
+        if (level < 0 || capacity <= 0) {
           continue;
         }
 
         constexpr std::int64_t full_percent = 100;
 
-        return static_cast<std::uint8_t>(std::min<std::int64_t>(full_percent, static_cast<std::int64_t>(*current) * full_percent / *maximum));
+        return static_cast<std::uint8_t>(std::min<std::int64_t>(full_percent, level * full_percent / capacity));
       }
 
       return ds::none;

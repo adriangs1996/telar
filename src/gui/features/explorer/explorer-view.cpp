@@ -1611,8 +1611,12 @@ namespace telar::gui::features::explorer {
       const std::int64_t step = delta < 0 ? -1 : 1;
       auto index = static_cast<std::int64_t>(window.cursor);
 
+      if (count <= 0) {
+        return;
+      }
+
       // Each row is looked at once at most for each step, so a list with nothing to select ends.
-      for (auto left = delta < 0 ? -delta : delta; left > 0 && count > 0; --left) {
+      for (auto left = delta < 0 ? -delta : delta; left > 0; --left) {
         for (std::int64_t seen = 0; seen < count; ++seen) {
           index = (index + step + count) % count;
           if (selectable(window.rows[static_cast<std::size_t>(index)].kind)) {

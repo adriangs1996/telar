@@ -89,13 +89,15 @@ namespace telar::gui::qt {
         }
       }
 
-      if (!found) {
+      // A minute or a second, so never -1, but the guard is what shows it.
+      const auto milliseconds = period.count();
+      if (!found || milliseconds <= 0) {
         return Clock::time_point::max();
       }
 
       const auto wall = QDateTime::currentMSecsSinceEpoch();
 
-      return Clock::now() + std::chrono::milliseconds{period.count() - (wall % period.count())};
+      return Clock::now() + std::chrono::milliseconds{milliseconds - (wall % milliseconds)};
     }
 
   }
