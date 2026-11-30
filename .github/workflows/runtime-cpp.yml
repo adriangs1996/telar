@@ -118,6 +118,15 @@ jobs:
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/safety.cmake
 
+      # The checker lib/tbc/formal proves sound certifies every function the lowering covers, and a
+      # rejection fails the job (lib/tbc/docs/rust-parity.md, phase 4).
+      - uses: ./.github/actions/lean
+        if: matrix.configuration == 'Release'
+
+      - name: Certify with the proven checker
+        if: matrix.configuration == 'Release'
+        run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" -P cmake/scripts/certify.cmake
+
       # clang-tidy over the units of this tree, in the configuration `just lint` checks, with tbc's
       # plugin, which keeps each unit from walking what it imports.
       - name: Lint
