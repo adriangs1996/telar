@@ -189,6 +189,10 @@ export namespace telar::runtime::control {
     void apc(Sequence sequence);
 
     static constexpr unsigned paste_events_mode = 5522;
+    // Lets DECCOLM resize the terminal to 80 or 132 columns. A pane's size is its layout's, and
+    // telar's cached size would no longer be libghostty's, so the mode is never set: DECCOLM is
+    // ignored, as xterm does by default.
+    static constexpr unsigned column_switch_mode = 40;
     static constexpr unsigned focus_events_mode = 1004;
     static constexpr unsigned visibility_mode = 2033;
     static constexpr unsigned size_events_mode = 2048;

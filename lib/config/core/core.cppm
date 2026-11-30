@@ -156,7 +156,7 @@ export {
       static IntegrationProvider describe(AgentProvider provider);
 
       // The path lives in the memory it is written to, region `a`.
-      tbc::val_a<ds::String<Memory>> root(tbc::mut_a<Memory> memory, const EnvironmentSource& source, bool legacy = false) const;
+      [[tbc::unchecked("environment is null or a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> root(tbc::mut_a<Memory> memory, const EnvironmentSource& source, bool legacy = false) const;
 
     private:
       static constexpr auto claude_events = ds::Array<std::string_view, 10>{"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "StopFailure", "Notification", "SessionEnd", "CwdChanged"};

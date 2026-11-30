@@ -234,6 +234,33 @@ namespace tbc_lint {
       return false;
     }
 
+    // Whether a class is the standard library's, in std or in a namespace nested in it, as
+    // std::chrono or std::filesystem: isInStdNamespace sees only the first.
+    bool standardRecord(const clang::CXXRecordDecl& record) {
+      for (const auto* context = record.getDeclContext(); context != nullptr; context = context->getParent()) {
+        if (context->isStdNamespace()) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    // Whether the class is declared directly in a namespace of that name, inline ones looked through.
+    bool namespaceNamed(const clang::CXXRecordDecl& record, llvm::StringRef name) {
+      const auto* context = record.getDeclContext();
+
+      while (const auto* space = llvm::dyn_cast<clang::NamespaceDecl>(context)) {
+        if (!space->isInline()) {
+          return space->getIdentifier() != nullptr && space->getName() == name;
+        }
+
+        context = space->getParent();
+      }
+
+      return false;
+    }
+
     // Send and Sync, inferred over a type's instantiated layout (docs/rust-parity.md, "Send and
     // Sync"). A lambda's closure is a class whose fields are its captures.
     class auto_traits {
@@ -345,11 +372,20 @@ namespace tbc_lint {
           return wanted != trait::sync && argumentsHold(*record, wanted);
         }
 
-        if (record->isInStdNamespace()) {
+        if (standardRecord(*record)) {
           // A standard type is neither Send nor Sync until it is migrated, except a synchronization
           // primitive, whose atomic of a pointer is the pointer it holds. It owns unless it views.
           if (wanted == trait::owns) {
             return !nativeView(type) && !rangeView(type) && argumentsHold(*record, wanted);
+          }
+
+          // A duration holds one count of its Rep, and a time point one duration: each has the
+          // traits of that argument. Their ratio and clock arguments are empty tags.
+          if (const auto* specialization = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record); specialization != nullptr && record->getIdentifier() != nullptr && (record->getName() == "duration" || record->getName() == "time_point") && namespaceNamed(*record, "chrono")) {
+            const auto& arguments = specialization->getTemplateArgs();
+            const unsigned held = record->getName() == "duration" ? 0 : 1;
+
+            return arguments.size() > held && arguments[held].getKind() == clang::TemplateArgument::Type && holds(arguments[held].getAsType(), wanted);
           }
 
           // A stop_token and a stop_source share their state through an atomic count, and the standard

@@ -28,6 +28,6 @@ export namespace telar::runtime::cli {
 
   void runServer(ConcurrentMemory& memory, const ServerOptions& options);
 
-  void runTraffic(Memory& memory, std::span<char* const> arguments);
+  [[tbc::unchecked("each of arguments is a NUL-terminated string, alive through the call")]] void runTraffic(Memory& memory, std::span<char* const> arguments);
 
 }

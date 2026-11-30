@@ -2,8 +2,10 @@
 #include "support.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <future>
 #include <new>
 #include <stop_token>
@@ -683,6 +685,49 @@ void paritySharedPointerNotSend(SharedArena& arena) {
 void parityStopTokenSend(std::stop_source& source) {
   parity::spawn([token = source.get_token()] {
     spec::read(&token);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.duration_send
+// PAIR: parity.g5.nested_standard
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A duration holds one count of its Rep, and a time point one duration, so each has its Rep's traits.
+// SCENARIO: A task owns a std::chrono::milliseconds and a steady_clock time point; accept.
+void parityDurationSend() {
+  parity::spawn([timeout = std::chrono::milliseconds{5}, start = std::chrono::steady_clock::time_point{}] {
+    spec::read(&timeout);
+    spec::read(&start);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.nested_standard_not_send
+// PAIR: parity.g5.nested_standard
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A standard type in a namespace nested in std is standard too, so it is not Send until migrated, though its fields would be.
+// SCENARIO: A task owns a std::filesystem::file_status, which holds two enumerations; reject.
+void parityNestedStandardNotSend(const std::filesystem::file_status& status) {
+  parity::spawn([copy = status] { // expected-error [tbc-not-send]
+    spec::read(&copy);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.duration_of_counted_not_send
+// PAIR: parity.g5.nested_standard
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A duration is Send only when its Rep is.
+// SCENARIO: A task owns a duration whose Rep is Counted, which is not Send; reject.
+void parityDurationOfCountedNotSend() {
+  parity::spawn([span = std::chrono::duration<parity::Counted>{}] { // expected-error [tbc-not-send]
+    spec::read(&span);
   });
 }
 

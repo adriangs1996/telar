@@ -76,7 +76,9 @@ export {
       { memory.deallocate(pointer, size, alignment) } noexcept -> std::same_as<void>;
     };
 
-    class [[tbc::shared]] SystemAllocator {
+    // Send and Sync, as Rust's System allocator is: it holds nothing, and its functions call the
+    // C allocator, which any number of threads may call at once.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] SystemAllocator {
     public:
       static constexpr bool thread_safe = true;
 
@@ -285,8 +287,13 @@ export {
         std::conditional_t<ConcurrentAllocator<Upstream>, ConcurrentMemory, Memory>>;
 
     // Puts any allocator, test fakes included, behind Memory. It keeps the allocator by reference.
+    //
+    // Send and Sync as Upstream is: it holds only that reference, and each call forwards to the
+    // upstream, so it is called from other threads exactly when the upstream is. The marker asks
+    // Upstream for the trait it declares, Send for Send, where a reference sent to another thread
+    // needs Sync; the upstreams that declare Send, SystemAllocator, declare Sync too.
     template <Allocator Upstream>
-    class [[tbc::shared]] [[tbc::generic]] MemoryAdapter final : public MemoryInterface<Upstream> {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] MemoryAdapter final : public MemoryInterface<Upstream> {
     public:
       // constexpr, so that a unit declaring an adapter instantiates the constructor, and with it the
       // overrides, rather than only the unit that emits the vtable.

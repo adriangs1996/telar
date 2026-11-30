@@ -78,11 +78,15 @@ export {
       class Lock {
       public:
         inline Lock() noexcept {
-          ::pthread_mutex_lock(&state.mutex);
+          [[tbc::unsafe("state.mutex is a static mutex PTHREAD_MUTEX_INITIALIZER initialized and nothing destroys, and this thread does not hold it yet: no Lock outlives its scope or nests in another")]] {
+            ::pthread_mutex_lock(&state.mutex);
+          }
         }
 
         inline ~Lock() {
-          ::pthread_mutex_unlock(&state.mutex);
+          [[tbc::unsafe("this thread locked state.mutex in the constructor of this Lock, which neither moves nor copies")]] {
+            ::pthread_mutex_unlock(&state.mutex);
+          }
         }
 
         Lock(const Lock&) = delete;
@@ -177,7 +181,7 @@ export {
         Notifications& operator=(Notifications&&) = delete;
 
       private:
-        std::size_t index_;
+        std::size_t index_ = 0;
       };
 
       inline static ds::Option<Ticket> request(std::string_view hostname) noexcept {
@@ -229,31 +233,36 @@ export {
       }
 
     private:
+      // The thread is detached and takes the row it resolves, a row of the static state, which lives
+      // as long as the process. While the row is resolving only the thread writes its result; the
+      // others read it, under state.mutex, once the thread marked it resolved under the same mutex.
       inline static int start(Row& row) noexcept {
         pthread_attr_t attributes;
-        const int initialized = ::pthread_attr_init(&attributes);
+        [[tbc::unsafe("pthread_attr_init initializes the attributes it is given")]] const int initialized = ::pthread_attr_init(&attributes);
         if (initialized != 0) {
           return initialized;
         }
 
-        int error = ::pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-        if (error == 0) {
-          error = ::pthread_attr_setstacksize(&attributes, worker_stack_bytes);
+        [[tbc::unsafe("attributes was initialized above and is destroyed once, after its last use; pthread_create writes the thread's id into thread and runs resolve, which is noexcept, on &row, a row of the static state that outlives any thread")]] {
+          int error = ::pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+          if (error == 0) {
+            error = ::pthread_attr_setstacksize(&attributes, worker_stack_bytes);
+          }
+
+          if (error == 0) {
+            pthread_t thread{};
+
+            error = ::pthread_create(&thread, &attributes, &resolve, &row);
+          }
+
+          ::pthread_attr_destroy(&attributes);
+          return error;
         }
-
-        if (error == 0) {
-          pthread_t thread{};
-
-          error = ::pthread_create(&thread, &attributes, &resolve, &row);
-        }
-
-        ::pthread_attr_destroy(&attributes);
-        return error;
       }
 
       inline static void* resolve(void* context) noexcept {
         setThreadName("telar.proxy.dns");
-        auto& row = *static_cast<Row*>(context);
+        [[tbc::unsafe("start passes pthread_create &row, a Row of the static state, as the context it hands resolve")]] auto& row = *static_cast<Row*>(context);
 #if TELAR_DEBUG
         const auto started = trace::now();
 #endif

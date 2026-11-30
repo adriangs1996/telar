@@ -385,7 +385,7 @@ namespace telar::runtime::cli {
     // The plugins, the tap and the control backend share the one traffic service.
     auto* const shared_traffic = traffic_service ? &traffic_service.getMut() : nullptr;
 
-    plugins::Service plugin_service{memory, tap_configuration.specifications(), executable.cStr(), options.trace, shared_traffic};
+    plugins::Service plugin_service{memory, tap_configuration.specifications(), executable.view(), options.trace, shared_traffic};
 
     if (!tap_configuration.specifications().empty()) {
       plugin_service.watchTrust(plugins::Paths::trust(memory, process_environment));
@@ -553,7 +553,7 @@ namespace telar::runtime::cli {
     traffic::Capture capture{memory, traffic::connect(path)};
 
     if (file != nullptr) {
-      [[tbc::unsafe("file is one of arguments, the process's arguments, which the C runtime ends with a NUL")]] {
+      [[tbc::unsafe("runTraffic's precondition: file, one of arguments, is a NUL-terminated string alive through the call")]] {
         capture.offline(file);
       }
     } else {

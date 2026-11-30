@@ -221,9 +221,9 @@ namespace telar::runtime {
         dump_(memory),
         locale_(memory),
         answers_(memory) {
-    for (const auto* name : {"LANG", "LC_ALL", "LC_CTYPE"}) {
+    for (std::uint8_t name = 0; name < locale_names.size(); ++name) {
       // The runtime does not change its environment once it started.
-      [[tbc::unsafe("name is a string literal, and getenv returns null or a NUL-terminated value of the environment, which the runtime does not change once it started")]] const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
+      [[tbc::unsafe("each name is a string literal, and getenv returns null or a NUL-terminated value of the environment, which the runtime does not change once it started")]] const char* value = std::getenv(locale_names[name].data()); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
       if (value != nullptr) {
         locale_.push({.name = name, .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
       }
@@ -343,7 +343,7 @@ namespace telar::runtime {
     environment.push({.name = "HOME", .value = request.home.view()});
     environment.push({.name = "TERM", .value = "dumb"});
     for (const auto& [name, value] : locale_) {
-      environment.push({.name = name, .value = value.view()});
+      environment.push({.name = locale_names[name], .value = value.view()});
     }
 
     Command command{memory_, Launch{.cwd = request.directory.view(), .arguments = words.view().first(count), .environment_mode = EnvironmentMode::replace, .environment = environment.view()}, CommandPurpose::configured_helper};
@@ -390,7 +390,7 @@ namespace telar::runtime {
     environment.push({.name = "HOME", .value = request.home.view()});
     environment.push({.name = "TERM", .value = "dumb"});
     for (const auto& [name, value] : locale_) {
-      environment.push({.name = name, .value = value.view()});
+      environment.push({.name = locale_names[name], .value = value.view()});
     }
 
     // The data, a line each: the directory, then the line or the word.

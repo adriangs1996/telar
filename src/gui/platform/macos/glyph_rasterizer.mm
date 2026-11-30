@@ -115,7 +115,7 @@ namespace {
 }
 
 void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) noexcept {
-  [[tbc::unsafe("self is null or the rasterizer telarGlyphRasterizerCreate released from a unique_ptr, and its owners, GlyphRasterizer::Deleter and the tests' unique_ptr, pass it here once")]] {
+  [[tbc::unsafe("by the precondition self is null or a rasterizer telarGlyphRasterizerCreate released from a unique_ptr, destroyed once, here")]] {
     std::default_delete<const telar_glyph_rasterizer>{}(self);
   }
 }
@@ -133,7 +133,7 @@ telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_
 
   self->side = options->side;
   self->thicken = options->thicken != 0;
-  [[tbc::unsafe("telarGlyphRasterizerCreate's C contract is createFontFromData's, and GlyphRasterizer, its caller, labels the font bytes with the rasterizer's lifetime; createFontFromData follows the Create rule, so vary is handed a font this function owns, or null; vary returns a font the caller owns, or null, and base takes it")]] {
+  [[tbc::unsafe("telarGlyphRasterizerCreate's precondition is createFontFromData's; createFontFromData follows the Create rule, so vary is handed a font this function owns, or null; vary returns a font the caller owns, or null, and base takes it")]] {
     self->base.reset(vary(createFontFromData(options), options->variation));
   }
 

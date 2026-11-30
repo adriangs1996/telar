@@ -51,7 +51,10 @@ auto main(int argc, char** argv) -> int {
     Memory& memory = budget_memory;
 
     if (command == "traffic") {
-      cli::runTraffic(memory, args.subspan<2>());
+      [[tbc::unsafe("args are the process's arguments, each a NUL-terminated string the C runtime keeps for the process")]] {
+        cli::runTraffic(memory, args.subspan<2>());
+      }
+
       return 0;
     }
 

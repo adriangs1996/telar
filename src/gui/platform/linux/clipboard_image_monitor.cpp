@@ -72,13 +72,17 @@ namespace telar::gui::platform {
 
     if (native_.available()) {
       if (board != nullptr && board->ownsClipboard() && native_.acceptsLocalSelection(qtSeatGlobal())) {
-        return ClipboardImageSource::snapshot(memory_);
+        [[tbc::unsafe("this snapshot runs on the GUI thread, its own precondition")]] {
+          return ClipboardImageSource::snapshot(memory_);
+        }
       }
 
       return ClipboardImageSource::fromPipe(memory_, native_.capture());
     }
 
-    return ClipboardImageSource::snapshot(memory_);
+    [[tbc::unsafe("this snapshot runs on the GUI thread, its own precondition")]] {
+      return ClipboardImageSource::snapshot(memory_);
+    }
   }
 
 }

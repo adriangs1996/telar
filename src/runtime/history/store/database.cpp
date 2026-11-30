@@ -77,7 +77,7 @@ namespace telar::runtime {
 
       ds::Array<char, PATH_MAX> terminated{};
 
-      std::ranges::copy(path, terminated.viewMut().begin());
+      std::ranges::copy(path, terminated.viewMut().first(path.size()).begin());
       return terminated;
     }
 

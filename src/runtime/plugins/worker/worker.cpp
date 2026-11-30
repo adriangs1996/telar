@@ -232,11 +232,11 @@ namespace telar::runtime::plugins {
   template <Allocator Memory>
   Session<Memory>::Session(Memory& memory, const SessionOptions& options)
       : memory_(memory),
-        process_(spawn(options)),
+        process_(spawn(memory, options)),
         stream_(PipeEnds{.input = process_.output(), .output = process_.input()}, SessionIo{process_, options.cancellation}),
         channel_(stream_),
         timeout_(options.timeout),
-        tracing_(options.trace_path != nullptr) {}
+        tracing_(!options.trace_path.empty()) {}
 
   template <Allocator Memory>
   Session<Memory>::~Session() {
@@ -313,13 +313,17 @@ namespace telar::runtime::plugins {
   }
 
   template <Allocator Memory>
-  PipeProcess Session<Memory>::spawn(const SessionOptions& options) {
-    const TapWorkerOptions worker{.entry = options.entry, .traffic = options.traffic, .trace_path = options.trace_path};
-    const auto arguments = TapWorkerOptions::arguments(worker, options.executable);
+  PipeProcess Session<Memory>::spawn(Memory& memory, const SessionOptions& options) {
+    // Copies of the texts the worker's argv names, each followed by the NUL a String keeps.
+    const ds::String<Memory> executable{memory, options.executable};
+    const ds::String<Memory> entry{memory, options.entry};
+    const ds::String<Memory> trace_path{memory, options.trace_path};
+    const TapWorkerOptions worker{.entry = entry.data(), .traffic = options.traffic, .trace_path = trace_path.empty() ? nullptr : trace_path.data()};
+    const auto arguments = TapWorkerOptions::arguments(worker, executable.data());
     const ds::Array<char*, 1> environment{nullptr};
 
-    [[tbc::unsafe("ensureSession, the one maker of SessionOptions, passes the server's ExecutablePath, NUL-terminated, and the bytes of Strings, each followed by a NUL; arguments views them and ends in a null, and environment holds only the null")]] {
-      return PipeProcess{SpawnSpec{.executable = options.executable, .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
+    [[tbc::unsafe("executable, entry and trace_path are Strings of this frame, each followed by a NUL and alive through the call; arguments views them and literals and ends in a null, and environment holds only the null")]] {
+      return PipeProcess{SpawnSpec{.executable = executable.data(), .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
     }
   }
 
@@ -855,6 +859,10 @@ namespace telar::runtime::plugins {
     return frame;
   }
 
+  SteadyClock::time_point SteadyClock::now() noexcept {
+    return std::chrono::steady_clock::now();
+  }
+
   template <WorkerClock Clock>
   Worker<Clock>::Worker(ConcurrentMemory& memory, const ServiceSpec& specification, ResultQueue<ConcurrentMemory>& results, TapBudget& budget, WorkerLaunch launch)
       : memory_(memory),
@@ -863,10 +871,14 @@ namespace telar::runtime::plugins {
         budget_(budget),
         launch_(launch),
         entry_(memory, specification.entry.view()),
-        trace_path_(memory),
-        thread_([this] {
-          run();
-        }) {}
+        trace_path_(memory) {
+    // Started once every member it reads is built, as thread_ comes last.
+    [[tbc::unsafe("the thread borrows the worker, which neither moves nor copies, and whose destructor joins the thread before any member is destroyed")]] {
+      thread_ = std::jthread{[&worker = *this] {
+        worker.run();
+      }};
+    }
+  }
 
   template <WorkerClock Clock>
   Worker<Clock>::~Worker() {
@@ -1064,7 +1076,7 @@ namespace telar::runtime::plugins {
     }
 
     prepareTrace();
-    session_.emplace(memory_, SessionOptions{.executable = launch_.executable, .entry = entry_.data(), .cancellation = cancellation_, .timeout = launch_.timeout, .trace_path = trace_path_.empty() ? nullptr : trace_path_.data(), .traffic = traffic});
+    session_.emplace(memory_, SessionOptions{.executable = launch_.executable, .entry = entry_.view(), .cancellation = cancellation_, .timeout = launch_.timeout, .trace_path = trace_path_.view(), .traffic = traffic});
   }
 
   template <WorkerClock Clock>
@@ -1122,6 +1134,6 @@ namespace telar::runtime::plugins {
   template class ResultQueue<ConcurrentMemory>;
   template class Session<Memory>;
   template class Session<ConcurrentMemory>;
-  template class Worker<std::chrono::steady_clock>;
+  template class Worker<SteadyClock>;
 
 }

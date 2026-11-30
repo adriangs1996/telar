@@ -82,7 +82,7 @@ namespace telar::remote {
     // type when it names none.
     class TerminalEnvironment {
     public:
-      [[tbc::unchecked("term ends in a NUL")]] TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
+      [[tbc::unchecked("term ends in a NUL, and its storage outlives the environment, whose data() names it")]] TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
           : entries_(memory) {
         bool named = false;
 
@@ -196,9 +196,11 @@ namespace telar::remote {
       try {
         // The descriptor crosses as a number, and is the thread's once the thread has started:
         // one that could not start leaves the connection here, which closes it.
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get()] {
-          answer(FileDescriptor{descriptor});
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] {
+          runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
+            server.answer(FileDescriptor{descriptor});
+          }).detach();
+        }
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -211,9 +213,11 @@ namespace telar::remote {
     for (auto socket = sharing_ ? acceptConnection(sharing_.get()) : FileDescriptor{}; socket; socket = acceptConnection(sharing_.get())) {
       connections_.fetch_add(1);
       try {
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get()] {
-          share(FileDescriptor{descriptor});
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] {
+          runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
+            server.share(FileDescriptor{descriptor});
+          }).detach();
+        }
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -361,7 +365,7 @@ namespace telar::remote {
     try {
       if (request.terminal) {
         auto term = ds::toArray("TERM=xterm-256color");
-        [[tbc::unsafe("term is the literal's bytes with its NUL")]] const TerminalEnvironment environment{memory_, term.viewMut()};
+        [[tbc::unsafe("term is the literal's bytes with its NUL, a local declared before environment, so it outlives it")]] const TerminalEnvironment environment{memory_, term.viewMut()};
 
         specification.environment = environment.data();
         [[tbc::unsafe("terminated leaves a NUL after shell and home, flag and command end in one, arguments ends in a null, and environment holds environ's C strings and term, then a null")]] runtime::PtyProcess process{specification};

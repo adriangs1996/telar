@@ -293,7 +293,9 @@ namespace telar::git {
       auto&& visitor = std::forward<Output>(output);
 
       return visitParents(commit, maximum, tbc::raw(const_cast<std::remove_const_t<Target>*>(std::addressof(visitor))), [](void* target, std::uint32_t parent) {
-        (*static_cast<Target*>(target))(parent);
+        [[tbc::unsafe("target is the output's address, which visitParents hands back unchanged while it runs")]] {
+          (*static_cast<Target*>(target))(parent);
+        }
       });
     }
 

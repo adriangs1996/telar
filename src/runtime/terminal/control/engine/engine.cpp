@@ -680,6 +680,10 @@ namespace telar::runtime::control {
   void Engine::privateModes(const Parameters& parameters) {
     for (std::size_t index = 0; index < parameters.count; ++index) {
       const auto mode = parameters.values[index];
+      if (mode == column_switch_mode) {
+        continue;
+      }
+
       const auto modes = desktop_modes.view();
       const auto owned = std::ranges::find(modes, mode);
       if (owned != modes.end()) {

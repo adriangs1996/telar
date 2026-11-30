@@ -383,7 +383,7 @@ export {
       inline void inspect(Time now) noexcept {
         if (!hello_->tls()) {
           std::uint8_t byte = 0;
-          const auto count = ::recv(adopted_origin_.get(), &byte, 1, MSG_PEEK);
+          [[tbc::unsafe("recv writes at most one byte, into byte, a local")]] const auto count = ::recv(adopted_origin_.get(), &byte, 1, MSG_PEEK);
           if (count > 0) {
             state_ = State::established;
             return;

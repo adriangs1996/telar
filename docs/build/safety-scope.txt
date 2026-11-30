@@ -56,6 +56,7 @@ lib/git/git-config.cpp
 lib/git/git-config.cppm
 lib/git/git-format.cpp
 lib/git/git-format.cppm
+lib/git/git-history.cpp
 lib/git/git-history.cppm
 lib/git/git-objects.cpp
 lib/git/git-objects.cppm
@@ -109,7 +110,9 @@ lib/remote/channel/channel.cpp
 lib/remote/channel/channel.cppm
 lib/remote/identity/identity.cpp
 lib/remote/identity/identity.cppm
+lib/remote/link/link.cpp
 lib/remote/link/link.cppm
+lib/remote/serve/serve.cpp
 lib/remote/serve/serve.cppm
 lib/remote/streams/streams.cpp
 lib/remote/streams/streams.cppm
@@ -679,6 +682,7 @@ src/gui/foundation/text/text-text_fit.cppm
 src/gui/foundation/text/text.cppm
 src/gui/main.cpp
 src/gui/platform/macos/clipboard_image_source.cpp
+src/gui/platform/macos/clipboard_image_source.mm
 src/gui/platform/macos/file_drag.cpp
 src/gui/platform/macos/file_drag.mm
 src/gui/platform/macos/font.mm
@@ -785,6 +789,7 @@ src/gui/ui/app/panes/attachments/clipboard/attachment_preview.cpp
 src/gui/ui/app/panes/attachments/clipboard/clipboard-attachment_preview.cppm
 src/gui/ui/app/panes/attachments/clipboard/clipboard-clipboard_images.cppm
 src/gui/ui/app/panes/attachments/clipboard/clipboard.cppm
+src/gui/ui/app/panes/attachments/clipboard/clipboard_images.cpp
 src/gui/ui/app/panes/documents/document_view.cpp
 src/gui/ui/app/panes/documents/documents-document_view.cppm
 src/gui/ui/app/panes/documents/documents-documents_controller.cppm
@@ -906,6 +911,7 @@ src/gui/ui/kit/cell_scene/cell_scene-terminal_scene.cppm
 src/gui/ui/kit/cell_scene/cell_scene-window_images.cppm
 src/gui/ui/kit/cell_scene/cell_scene.cppm
 src/gui/ui/kit/cell_scene/graphics_scene.cpp
+src/gui/ui/kit/cell_scene/image_resource.cpp
 src/gui/ui/kit/cell_scene/terminal_scene.cpp
 src/gui/ui/kit/cell_scene/window_images.cpp
 src/gui/ui/kit/config/config-appearance.cppm
@@ -937,6 +943,7 @@ src/gui/ui/kit/fonts/fonts-window_font_catalog.cppm
 src/gui/ui/kit/fonts/fonts.cppm
 src/gui/ui/kit/fonts/resident_fonts.cpp
 src/gui/ui/kit/fonts/terminal_font.cpp
+src/gui/ui/kit/fonts/window_font_catalog.cpp
 src/gui/ui/kit/input/history_scroll_events.cpp
 src/gui/ui/kit/input/input-history_scroll_events.cppm
 src/gui/ui/kit/input/input-key_adapter.cppm
@@ -1050,7 +1057,9 @@ src/runtime/core/model/client_layouts/client_layouts.cppm
 src/runtime/core/model/slot_store/slot_store.cpp
 src/runtime/core/model/slot_store/slot_store.cppm
 src/runtime/core/persistence/session_store/session_store.cpp
+src/runtime/core/persistence/session_store/session_store.cppm
 src/runtime/core/runtime/runtime.cppm
+src/runtime/core/runtime_telemetry/runtime_telemetry.cpp
 src/runtime/core/runtime_telemetry/runtime_telemetry.cppm
 src/runtime/diagnostics/line/line.cpp
 src/runtime/diagnostics/line/line.cppm
@@ -1080,6 +1089,7 @@ src/runtime/history/event/event.cpp
 src/runtime/history/event/event.cppm
 src/runtime/history/index/index.cpp
 src/runtime/history/index/index.cppm
+src/runtime/history/match_pool/match_pool.cpp
 src/runtime/history/match_pool/match_pool.cppm
 src/runtime/history/matching/matching.cpp
 src/runtime/history/matching/matching.cppm
@@ -1144,9 +1154,11 @@ src/runtime/paths/text_search/text_search.cpp
 src/runtime/paths/text_search/text_search.cppm
 src/runtime/plugins/run_worker/run_worker.cpp
 src/runtime/plugins/run_worker/run_worker.cppm
+src/runtime/plugins/service/service.cpp
 src/runtime/plugins/service/service.cppm
 src/runtime/plugins/tap_configuration/tap_configuration.cpp
 src/runtime/plugins/tap_configuration/tap_configuration.cppm
+src/runtime/plugins/worker/worker.cpp
 src/runtime/plugins/worker/worker.cppm
 src/runtime/server/config/loader/loader.cpp
 src/runtime/server/config/loader/loader.cppm
@@ -1206,12 +1218,15 @@ src/runtime/terminal/osc_scanner/osc_scanner.cppm
 src/runtime/terminal/png_decoder.cpp
 src/runtime/terminal/shell_completion/remote/remote.cpp
 src/runtime/terminal/shell_completion/remote/remote.cppm
+src/runtime/terminal/shell_completion/shell_completion.cpp
 src/runtime/terminal/shell_completion/shell_completion.cppm
+src/runtime/terminal/shell_integration/git_context/git_context.cpp
 src/runtime/terminal/shell_integration/git_context/git_context.cppm
 src/runtime/terminal/shell_integration/shell_integration.cpp
 src/runtime/terminal/shell_integration/shell_integration.cppm
 src/runtime/terminal/shell_integration/token/token.cpp
 src/runtime/terminal/shell_integration/token/token.cppm
+src/runtime/terminal/shell_integration/words/words.cpp
 src/runtime/terminal/shell_integration/words/words.cppm
 src/runtime/terminal/text_reader/cell_projection.cpp
 src/runtime/terminal/text_reader/text_reader.cpp
@@ -1220,6 +1235,8 @@ src/runtime/traffic/capture/capture.cpp
 src/runtime/traffic/capture/capture.cppm
 src/runtime/traffic/capture_analysis/capture_analysis.cpp
 src/runtime/traffic/capture_analysis/capture_analysis.cppm
+src/runtime/traffic/control_backend/control_backend.cpp
+src/runtime/traffic/control_backend/control_backend.cppm
 src/runtime/traffic/control_protocol/control_protocol.cpp
 src/runtime/traffic/control_protocol/control_protocol.cppm
 src/runtime/traffic/exchange_capture/pipeline/pipeline.cpp
@@ -1240,10 +1257,12 @@ src/runtime/traffic/proxy/authenticate/authenticate.cpp
 src/runtime/traffic/proxy/authenticate/authenticate.cppm
 src/runtime/traffic/proxy/client_configuration/client_configuration.cpp
 src/runtime/traffic/proxy/client_configuration/client_configuration.cppm
+src/runtime/traffic/proxy/http2_capture_streams/http2_capture_streams.cpp
 src/runtime/traffic/proxy/http2_capture_streams/http2_capture_streams.cppm
 src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cpp
 src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm
 src/runtime/traffic/proxy/relay_direction/relay_direction.cppm
+src/runtime/traffic/proxy/runtime/runtime.cpp
 src/runtime/traffic/proxy/runtime/runtime.cppm
 src/runtime/traffic/redirect/direction/direction.cpp
 src/runtime/traffic/redirect/direction/direction.cppm

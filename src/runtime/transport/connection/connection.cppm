@@ -604,7 +604,7 @@ export {
           return;
         }
 
-        const auto count = ::write(descriptor_.get(), bytes.data(), bytes.size());
+        [[tbc::unsafe("write reads bytes.size() bytes, what bytes views of the output")]] const auto count = ::write(descriptor_.get(), bytes.data(), bytes.size());
         if (count > 0) {
           output_.consume(static_cast<std::size_t>(count));
           return;

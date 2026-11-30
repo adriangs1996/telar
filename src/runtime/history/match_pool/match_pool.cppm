@@ -10,7 +10,17 @@ import telar.base.ds;
 // first search that needs them and kept, so no search creates a thread.
 export namespace telar::runtime {
 
-  class [[tbc::shared]] HistoryMatchPool {
+  // Send and Sync, as Rust's `unsafe impl` would say: the helpers and the asking thread share the
+  // pool, and each member is either the asker's alone or synchronized.
+  // - workers_, started_, helpers_started_ and helpers_ are the asking thread's alone: no helper
+  //   reads them, and the destructor joins every helper started before any member is destroyed.
+  // - call_, context_ and chunks_ are written under mutex_ before generation_ is advanced, and a
+  //   helper reads them only after it saw that generation under mutex_; they are written again only
+  //   once every helper counted itself out of busy_ under mutex_.
+  // - busy_, generation_ and stopping_ are read and written under mutex_ on every side; next_ is
+  //   atomic; mutex_, wake_ and finished_ synchronize themselves.
+  // - *context_ is the work run lends, which run's caller makes safe to call from several threads.
+  class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] HistoryMatchPool {
   public:
     static constexpr std::size_t maximum_workers = 8;
 
@@ -27,9 +37,10 @@ export namespace telar::runtime {
 
     // Calls work(worker, chunk) once for each chunk below `chunks`, `worker` below workers() and
     // the same for one thread throughout. Returns once every call returned. A pool whose helpers
-    // cannot start runs every chunk on the asking thread.
+    // cannot start runs every chunk on the asking thread. Calls run at once on several threads, and
+    // nothing checks that Work bears it, so the caller says why it does.
     template <typename Work>
-    [[tbc::generic]] inline void run(std::size_t chunks, Work& work) {
+    [[tbc::unchecked("work may be called from several threads at once, each with its own worker")]] [[tbc::generic]] inline void run(std::size_t chunks, Work& work) {
       const Call call = [](void* context, std::size_t worker, std::size_t chunk) {
         [[tbc::unsafe("dispatch hands call only the context run gave it, &work, which lives until dispatch returns")]] {
           (*static_cast<Work*>(context))(worker, chunk);

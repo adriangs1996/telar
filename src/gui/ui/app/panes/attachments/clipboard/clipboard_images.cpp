@@ -78,9 +78,9 @@ namespace telar::gui::qt {
     busy_ = true;
     running_ = job;
     try {
-      auto source = clipboard_.snapshot();
+      [[tbc::unsafe("start runs on the GUI thread: the AttachmentShelf that owns this object, a GUI object, calls capture, and startQueued runs through a queued connection to this object, which lives there")]] auto source = clipboard_.snapshot();
 
-      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_ goes")]] {
+      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_, which the snapshot and the task allocate from, goes")]] {
         task_.setFuture(QtConcurrent::run(&worker_pool_, [&memory = memory_, job, snapshot = std::move(source)] mutable {
           return prepare(memory, job, std::move(snapshot));
         }));

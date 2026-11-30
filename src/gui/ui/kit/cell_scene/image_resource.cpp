@@ -87,6 +87,53 @@ namespace telar::gui::qt {
       }
     }
 
+    // Rows [begin, end) of one conversion: `input` views them in the source and `output` in the
+    // destination, each bounded to those rows, so blocks of disjoint ranges share no byte.
+    //
+    // Send, as Rust's &[u8] and &mut [u8] are; std::span is not modeled (D9), so it is declared.
+    // A block's spans view the pixels of two QImages, not the images: a worker reads its source
+    // rows, which no thread writes while the conversion runs, and writes its output rows, which no
+    // other block reaches, since convertedPixels makes one block per disjoint range of rows and
+    // moves it into the task that converts it. That thread waits for every task before the scope
+    // that holds both images ends.
+    struct [[tbc::send]] RowBlock {
+      std::span<const std::uint8_t> input;
+      std::span<std::uint8_t> output;
+      std::size_t input_stride = 0;
+      std::size_t output_stride = 0;
+      std::size_t rows = 0;
+      int width = 0;
+
+      // Each image holds height rows of its stride, so rows [begin, end) lie within both.
+      static tbc::val_a<RowBlock> of(
+          tbc::val_a<std::span<const std::uint8_t>> input,
+          std::size_t input_stride,
+          tbc::val_a<std::span<std::uint8_t>> output,
+          std::size_t output_stride,
+          int width,
+          int begin,
+          int end
+      ) noexcept {
+        const auto first = static_cast<std::size_t>(begin);
+        const auto count = static_cast<std::size_t>(end - begin);
+
+        return {
+            .input = input.subspan(first * input_stride, count * input_stride),
+            .output = output.subspan(first * output_stride, count * output_stride),
+            .input_stride = input_stride,
+            .output_stride = output_stride,
+            .rows = count,
+            .width = width,
+        };
+      }
+
+      void convert() noexcept {
+        for (std::size_t row = 0; row < rows; ++row) {
+          convertRow(input.subspan(row * input_stride), output.subspan(row * output_stride), width);
+        }
+      }
+    };
+
     QThreadPool& conversionWorkers() {
       struct [[tbc::shared]] Workers {
         QThreadPool pool;
@@ -135,10 +182,8 @@ namespace telar::gui::qt {
       const auto output_stride = static_cast<std::size_t>(retained.bytesPerLine());
       const auto width = source.width();
       const auto height = source.height();
-      const auto convert_rows = [&](int begin, int end) noexcept {
-        for (int row = begin; row < end; ++row) {
-          convertRow(input_bytes.subspan(static_cast<std::size_t>(row) * input_stride), output_bytes.subspan(static_cast<std::size_t>(row) * output_stride), width);
-        }
+      const auto block_of = [&](int begin, int end) {
+        return RowBlock::of(input_bytes, input_stride, output_bytes, output_stride, width, begin, end);
       };
 
       constexpr qsizetype parallel_bytes = qsizetype{1024} * 1024;
@@ -148,37 +193,37 @@ namespace telar::gui::qt {
         if (workers.maxThreadCount() > 1 && height >= parallel_parts) {
           const auto first = height / parallel_parts;
           const auto second = first + first;
-          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto first_future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(first, second);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto first_future = QtConcurrent::run(&workers, [block = block_of(first, second)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish_first = qScopeGuard([&] {
             first_future.waitForFinished();
           });
 
-          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto second_future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(second, height);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto second_future = QtConcurrent::run(&workers, [block = block_of(second, height)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish_second = qScopeGuard([&] {
             second_future.waitForFinished();
           });
 
-          convert_rows(0, first);
+          block_of(0, first).convert();
         } else {
           const auto middle = height / 2;
-          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows, spans and bounds it borrows outlive it; each task writes only its own rows of retained")]] auto future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(middle, height);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto future = QtConcurrent::run(&workers, [block = block_of(middle, height)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish = qScopeGuard([&] {
             future.waitForFinished();
           });
 
-          convert_rows(0, middle);
+          block_of(0, middle).convert();
         }
       } else {
-        convert_rows(0, height);
+        block_of(0, height).convert();
       }
 
       return retained;

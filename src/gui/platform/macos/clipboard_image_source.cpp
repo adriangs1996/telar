@@ -18,27 +18,68 @@ namespace telar::gui::platform {
 #pragma clang unsafe_buffer_usage end
     }
 
-    struct PngWriter {
-      SensitiveBytes<ApplicationAllocator> bytes;
+    // A native callback's failure, kept to rethrow once the native call returned: no exception
+    // unwinds through the C and Objective-C frames that called it.
+    struct CallbackFailure {
       std::exception_ptr failure;
 
-      [[tbc::unsafe("ImageIO's data consumer passes back write_context, the PngWriter read() keeps live through the call, and size readable bytes at writer_bytes")]] static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept {
-        return append(*static_cast<PngWriter*>(writer_context), cBytes(static_cast<const std::byte*>(writer_bytes), size));
-      }
-
-      static std::size_t append(PngWriter& writer, std::span<const std::byte> bytes) noexcept {
-        if (writer.failure != nullptr) {
+      template <typename Append>
+      std::size_t run(std::size_t size, Append&& append) noexcept {
+        if (failure != nullptr) {
           return 0;
         }
 
         try {
-          writer.bytes.append(bytes, AttachmentLimits::maximum_png_bytes);
+          std::forward<Append>(append)();
         } catch (...) {
-          writer.failure = std::current_exception();
+          failure = std::current_exception();
           return 0;
         }
 
-        return bytes.size();
+        return size;
+      }
+
+      // Rethrows the failure; a buffer past its limit as `too_large`.
+      void rethrow(ClipboardImageError too_large) const {
+        if (failure == nullptr) {
+          return;
+        }
+
+        try {
+          std::rethrow_exception(failure);
+        } catch (const std::length_error&) {
+          throw ClipboardImageFailure{too_large};
+        }
+      }
+    };
+
+    struct ByteWriter {
+      SensitiveBytes<ApplicationAllocator>& bytes;
+      std::size_t limit;
+      CallbackFailure failure{};
+
+      [[tbc::unsafe("ImageIO's data consumer and the snapshot pass back the context, the ByteWriter their caller keeps live through the call, and size readable bytes at writer_bytes")]] static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept {
+        auto& writer = *static_cast<ByteWriter*>(writer_context);
+        const auto appended = cBytes(static_cast<const std::byte*>(writer_bytes), size);
+
+        return writer.failure.run(size, [&] {
+          writer.bytes.append(appended, writer.limit);
+        });
+      }
+    };
+
+    struct PathWriter {
+      ApplicationAllocator& memory;
+      ds::Vec<ds::String<ApplicationAllocator>, ApplicationAllocator>& paths;
+      CallbackFailure failure{};
+
+      [[tbc::unsafe("the snapshot passes back the context, the PathWriter copyPasteboard keeps live through the call, and size readable bytes at path")]] static std::size_t write(void* writer_context, const void* path, std::size_t size) noexcept {
+        auto& writer = *static_cast<PathWriter*>(writer_context);
+        const std::string_view text{static_cast<const char*>(path), size};
+
+        return writer.failure.run(size, [&] {
+          writer.paths.push(ds::String<ApplicationAllocator>{writer.memory, text});
+        });
       }
     };
 
@@ -65,89 +106,82 @@ namespace telar::gui::platform {
 
   }
 
-  ClipboardImageSource::ClipboardImageSource(void* native, std::int64_t revision) noexcept
-      : native_(native),
-        revision_(revision) {}
+  ClipboardImageSource::ClipboardImageSource(tbc::mut_a<ApplicationAllocator> memory) noexcept
+      : paths_(memory),
+        data_(memory) {}
 
-  ClipboardImageSource ClipboardImageSource::snapshot([[maybe_unused]] ApplicationAllocator& memory) {
-    std::int64_t revision = 0;
-    [[tbc::unsafe("telarGuiClipboardGeneralPasteboard writes revision, a local, and returns the pasteboard retained, or null, which the source made of it releases once")]] void* const native = telarGuiClipboardGeneralPasteboard(&revision);
-    if (native == nullptr) {
-      throw ClipboardImageFailure{ClipboardImageError::no_image};
-    }
-
-    return ClipboardImageSource{native, revision};
-  }
-
-  ClipboardImageSource ClipboardImageSource::retainPasteboard(void* pasteboard) {
-    std::int64_t revision = 0;
-    [[tbc::unsafe("pasteboard is null or a live NSPasteboard, the precondition; telarGuiClipboardRetainPasteboard writes revision, a local, and returns it retained, or null, which the source made of it releases once")]] void* const native = telarGuiClipboardRetainPasteboard(pasteboard, &revision);
-    if (native == nullptr) {
-      throw ClipboardImageFailure{ClipboardImageError::no_image};
-    }
-
-    return ClipboardImageSource{native, revision};
-  }
-
-  ClipboardImageSource::~ClipboardImageSource() {
-    clear();
-  }
-
-  ClipboardImageSource::ClipboardImageSource(ClipboardImageSource&& other) noexcept
-      : native_(std::exchange(other.native_, nullptr)),
-        revision_(other.revision_) {}
-
-  ClipboardImageSource& ClipboardImageSource::operator=(ClipboardImageSource&& other) noexcept {
-    if (this != &other) {
-      clear();
-      native_ = std::exchange(other.native_, nullptr);
-      revision_ = other.revision_;
-    }
-
-    return *this;
-  }
-
-  void ClipboardImageSource::clear() noexcept {
-    if (native_ != nullptr) {
-      [[tbc::unsafe("native_ is the retained pasteboard this source owns, released once: it is cleared after, and a move clears the source it leaves")]] {
-        telarGuiClipboardReleasePasteboard(native_);
-      }
-
-      native_ = nullptr;
-    }
-  }
-
-  tbc::val_a<AttachmentCapture<ApplicationAllocator>> ClipboardImageSource::read(tbc::mut_a<ApplicationAllocator> memory, ClipboardCaptureRequest request) const {
-    PngWriter writer{.bytes = SensitiveBytes<ApplicationAllocator>{memory}, .failure = nullptr};
-    const TelarGuiClipboardReadRequest read_request{
-        .revision = revision_,
+  ClipboardImageSource ClipboardImageSource::copyPasteboard(tbc::mut_a<ApplicationAllocator> memory, void* pasteboard) {
+    ClipboardImageSource source{memory};
+    PathWriter paths{.memory = memory, .paths = source.paths_};
+    ByteWriter data{.bytes = source.data_, .limit = AttachmentLimits::maximum_source_bytes};
+    const TelarGuiClipboardSnapshotRequest request{
         .max_source_bytes = AttachmentLimits::maximum_source_bytes,
-        .max_pixels = AttachmentLimits::maximum_pixels,
-        .write_callback = &PngWriter::write,
-        .write_context = tbc::raw(&writer),
+        .path_callback = &PathWriter::write,
+        .path_context = tbc::raw(&paths),
+        .data_callback = &ByteWriter::write,
+        .data_context = tbc::raw(&data),
     };
 
-    TelarGuiClipboardDimensions dimensions{.width = 0, .height = 0};
-    [[tbc::unsafe("native_ is the pasteboard this source retains, or null after a move, which the read reports as changed; read_request and dimensions are locals, and the callback is PngWriter::write, noexcept, with writer, which lives through the call, as its context")]] const auto status = telarGuiClipboardReadPng(native_, &read_request, &dimensions);
+    std::uint8_t data_failure = telar_gui_clipboard_no_image;
+    [[tbc::unsafe("pasteboard is null or a live NSPasteboard read on the thread that owns it, the precondition; request and data_failure are locals, and the callbacks are noexcept writers whose contexts, paths and data, live through the call")]] const auto status = telarGuiClipboardSnapshot(pasteboard, &request, &data_failure);
 
-    if (writer.failure != nullptr) {
-      try {
-        std::rethrow_exception(writer.failure);
-      } catch (const std::length_error&) {
-        throw ClipboardImageFailure{ClipboardImageError::png_bytes};
-      }
-    }
-
+    paths.failure.rethrow(ClipboardImageError::read_failed);
+    data.failure.rethrow(ClipboardImageError::source_bytes);
     if (status != telar_gui_clipboard_ok) {
       throwClipboardStatus(status);
     }
 
-    if (writer.bytes.size() == 0) {
+    source.data_failure_ = data_failure;
+    return source;
+  }
+
+  ClipboardImageSource ClipboardImageSource::snapshot(tbc::mut_a<ApplicationAllocator> memory) {
+    [[tbc::unsafe("null names the general pasteboard, which the GUI thread owns, and snapshot runs on it, its own precondition")]] {
+      return copyPasteboard(memory, nullptr);
+    }
+  }
+
+  ClipboardImageSource::~ClipboardImageSource() = default;
+  ClipboardImageSource::ClipboardImageSource(ClipboardImageSource&& other) noexcept = default;
+  ClipboardImageSource& ClipboardImageSource::operator=(ClipboardImageSource&& other) noexcept = default;
+
+  tbc::val_a<AttachmentCapture<ApplicationAllocator>> ClipboardImageSource::read(tbc::mut_a<ApplicationAllocator> memory, ClipboardCaptureRequest request) const {
+    ds::Vec<TelarGuiClipboardPath, ApplicationAllocator> paths{memory};
+
+    paths.reserve(paths_.size());
+    for (const auto& path : paths_.view()) {
+      paths.push({.data = path.data(), .size = path.size()});
+    }
+
+    SensitiveBytes<ApplicationAllocator> png{memory};
+    ByteWriter writer{.bytes = png, .limit = AttachmentLimits::maximum_png_bytes};
+    const auto data = data_.view();
+    const TelarGuiClipboardEncodeRequest encode_request{
+        .paths = paths.view().data(),
+        .path_count = paths.size(),
+        .data = data.data(),
+        .data_size = data.size(),
+        .data_failure = data_failure_,
+        .max_source_bytes = AttachmentLimits::maximum_source_bytes,
+        .max_pixels = AttachmentLimits::maximum_pixels,
+        .write_callback = &ByteWriter::write,
+        .write_context = tbc::raw(&writer),
+    };
+
+    TelarGuiClipboardDimensions dimensions{.width = 0, .height = 0};
+    [[tbc::unsafe("encode_request names paths, a local, and data_, which this source keeps, both live through the call; dimensions is a local, and the callback is ByteWriter::write, noexcept, with writer, which lives through the call, as its context")]] const auto status = telarGuiClipboardEncode(&encode_request, &dimensions);
+
+    writer.failure.rethrow(ClipboardImageError::png_bytes);
+    if (status != telar_gui_clipboard_ok) {
+      throwClipboardStatus(status);
+    }
+
+    if (png.size() == 0) {
       throw ClipboardImageFailure{ClipboardImageError::read_failed};
     }
 
     request.capture.target.validate();
-    return {.request = request, .png = std::move(writer.bytes), .width = dimensions.width, .height = dimensions.height};
+    return {.request = request, .png = std::move(png), .width = dimensions.width, .height = dimensions.height};
   }
 
 }

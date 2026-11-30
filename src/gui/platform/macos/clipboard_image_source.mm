@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utility>
@@ -66,29 +67,48 @@ namespace {
     int value_;
   };
 
+  // An image source over a copy of `bytes`, null when they hold no image. ImageIO borrows lazily,
+  // so the source keeps an immutable copy the caller's bytes do not outlive.
+  tbc::val_static<NativeSource> sourceFromBytes(std::span<const UInt8> bytes, std::uint8_t& failure) {
+    [[tbc::unsafe("CFDataCreate copies bytes.size() bytes from bytes, which holds that many, and follows the Create rule: copy owns the reference it returns, or null")]] const NativeReference<CFDataRef> copy{CFDataCreate(nullptr, bytes.data(), static_cast<CFIndex>(bytes.size()))};
+    if (copy.get() == nullptr) {
+      failure = telar_gui_clipboard_bad_alloc;
+      return NativeSource{};
+    }
+
+    [[tbc::unsafe("copy is a live CFData checked non-null, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] NativeSource source{CGImageSourceCreateWithData(copy.get(), nullptr)};
+    [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool empty = source.get() != nullptr && CGImageSourceGetCount(source.get()) == 0;
+
+    if (empty) {
+      source.reset();
+    }
+
+    return source;
+  }
+
   // The source is a Core Foundation object it retains, depending on no argument.
   tbc::val_static<NativeSource> sourceFromFile(const char* path, std::uint64_t max_source_bytes, std::uint8_t& failure) {
     [[tbc::unsafe("path is the NUL-terminated fileSystemRepresentation of a URL the caller holds, and the descriptor open returns, or -1, is owned by descriptor alone")]] const OwnedDescriptor descriptor{telarGuiOpenClipboardImageFile(path)};
     if (!descriptor) {
-      return NativeSource{nullptr};
+      return NativeSource{};
     }
 
     struct stat status{};
     [[tbc::unsafe("fstat fills status, a struct stat of this frame, from the descriptor checked open above")]] const bool described = ::fstat(descriptor.get(), &status) == 0;
     if (!described || !S_ISREG(status.st_mode) || status.st_uid != ::geteuid() || status.st_size <= 0) {
-      return NativeSource{nullptr};
+      return NativeSource{};
     }
 
     if (std::cmp_greater(status.st_size, max_source_bytes)) {
       failure = telar_gui_clipboard_source_bytes;
-      return NativeSource{nullptr};
+      return NativeSource{};
     }
 
     // A capacity of st_size bytes, positive and at most max_source_bytes: checked above.
     [[tbc::unsafe("CFDataCreateMutable follows the Create rule: data owns the reference it returns, or null")]] const NativeReference<CFMutableDataRef> data{CFDataCreateMutable(nullptr, status.st_size)};
     if (data.get() == nullptr) {
       failure = telar_gui_clipboard_bad_alloc;
-      return NativeSource{nullptr};
+      return NativeSource{};
     }
 
     const auto size = static_cast<std::size_t>(status.st_size);
@@ -111,73 +131,39 @@ namespace {
       if (count <= 0) {
         eraseBytes(std::as_writable_bytes(bytes));
         failure = telar_gui_clipboard_read_failed;
-        return NativeSource{nullptr};
+        return NativeSource{};
       }
 
       offset += static_cast<std::size_t>(count);
     }
 
-    // ImageIO borrows lazily. Keep an immutable copy before clearing the read.
-    [[tbc::unsafe("CFDataCreate copies st_size bytes from bytes, which holds that many, and follows the Create rule: copy owns the reference it returns, or null")]] const NativeReference<CFDataRef> copy{CFDataCreate(nullptr, bytes.data(), status.st_size)};
+    auto source = sourceFromBytes(bytes, failure);
 
     eraseBytes(std::as_writable_bytes(bytes));
-    if (copy.get() == nullptr) {
-      failure = telar_gui_clipboard_bad_alloc;
-      return NativeSource{nullptr};
-    }
-
-    [[tbc::unsafe("copy is a live CFData checked non-null, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] NativeSource source{CGImageSourceCreateWithData(copy.get(), nullptr)};
-    [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool empty = source.get() != nullptr && CGImageSourceGetCount(source.get()) == 0;
-
-    if (empty) {
-      source.reset();
-    }
-
     return source;
   }
 
-  tbc::val_static<NativeSource> fileSource(NSPasteboard* board, std::uint64_t max_source_bytes, std::uint8_t& failure) {
-    constexpr NSUInteger maximum_files = 16;
-    const NSArray* const urls = [board readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
-
-    for (NSUInteger index = 0; index < std::min(maximum_files, urls.count); ++index) {
-      NSURL* const url = urls[index];
-      const char* const path = url.fileSystemRepresentation;
-      if (path == nullptr) {
+  tbc::val_static<NativeSource> fileSource(std::span<const TelarGuiClipboardPath> paths, std::uint64_t max_source_bytes, std::uint8_t& failure) {
+    for (const auto& path : paths) {
+      if (path.data == nullptr) {
         continue;
       }
 
-      auto source = sourceFromFile(path, max_source_bytes, failure);
+      auto source = sourceFromFile(path.data, max_source_bytes, failure);
       if (source.get() != nullptr || failure == telar_gui_clipboard_bad_alloc) {
         return source;
       }
     }
 
-    return NativeSource{nullptr};
+    return NativeSource{};
   }
 
-  tbc::val_static<NativeSource> dataSource(NSPasteboard* board, std::uint64_t max_source_bytes, std::uint8_t& failure) {
-    for (NSPasteboardType kind in @[ NSPasteboardTypePNG, NSPasteboardTypeTIFF, @"public.jpeg" ]) {
-      NSData* const data = [board dataForType:kind];
-      if (data == nil || data.length == 0) {
-        continue;
-      }
+  // Whether `data` holds an image ImageIO reads, by its header alone.
+  bool holdsImage(NSData* data) {
+    [[tbc::unsafe("data is a live NSData, toll-free bridged to CFData, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] const NativeSource source{CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr)};
+    [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool images = source.get() != nullptr && CGImageSourceGetCount(source.get()) != 0;
 
-      if (data.length > max_source_bytes) {
-        failure = telar_gui_clipboard_source_bytes;
-        continue;
-      }
-
-      failure = telar_gui_clipboard_read_failed;
-      [[tbc::unsafe("data is a live NSData, toll-free bridged to CFData, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] NativeSource source{CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr)};
-      [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool images = source.get() != nullptr && CGImageSourceGetCount(source.get()) != 0;
-
-      if (images) {
-        return source;
-      }
-    }
-
-    return NativeSource{nullptr};
+    return images;
   }
 
   std::uint8_t readDimensions(CGImageSourceRef source, std::uint64_t max_pixels, TelarGuiClipboardDimensions& out) {
@@ -230,34 +216,72 @@ namespace {
 
 }
 
-void* telarGuiClipboardGeneralPasteboard(int64_t* revision) noexcept {
-  return telarGuiClipboardRetainPasteboard((__bridge const void*)NSPasteboard.generalPasteboard, revision);
-}
-
-void* telarGuiClipboardRetainPasteboard(const void* pasteboard, int64_t* revision) noexcept {
-  auto* const board = (__bridge NSPasteboard*)pasteboard;
-  if (board == nil) {
-    return nullptr;
+uint8_t telarGuiClipboardSnapshot(
+    const void* pasteboard,
+    const TelarGuiClipboardSnapshotRequest* request,
+    uint8_t* data_failure
+) noexcept {
+  if (request == nullptr || data_failure == nullptr) {
+    return telar_gui_clipboard_read_failed;
   }
 
-  if (revision != nullptr) {
-    *revision = board.changeCount;
-  }
-
-  return (__bridge_retained void*)board;
-}
-
-void telarGuiClipboardReleasePasteboard(const void* native) noexcept {
-  if (native != nullptr) {
-    [[tbc::unsafe("native is the reference telarGuiClipboardRetainPasteboard returned by __bridge_retained, and its owner releases it once")]] {
-      CFRelease(native);
+  @autoreleasepool {
+    NSPasteboard* const board = pasteboard == nullptr ? NSPasteboard.generalPasteboard : (__bridge NSPasteboard*)pasteboard;
+    if (board == nil) {
+      return telar_gui_clipboard_no_image;
     }
+
+    const NSInteger revision = board.changeCount;
+    constexpr NSUInteger maximum_files = 16;
+    const NSArray* const urls = [board readObjectsForClasses:@[ NSURL.class ] options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+
+    for (NSUInteger index = 0; index < std::min(maximum_files, urls.count); ++index) {
+      NSURL* const url = urls[index];
+      const char* const path = url.fileSystemRepresentation;
+      if (path == nullptr) {
+        continue;
+      }
+
+      [[tbc::unsafe("fileSystemRepresentation returns a NUL-terminated string the URL keeps while this pool lives, and path_callback, the caller's, reads size bytes at it")]] {
+        const std::string_view text{path};
+        if (request->path_callback == nullptr || request->path_callback(request->path_context, text.data(), text.size()) != text.size()) {
+          return telar_gui_clipboard_read_failed;
+        }
+      }
+    }
+
+    *data_failure = telar_gui_clipboard_no_image;
+    for (NSPasteboardType kind in @[ NSPasteboardTypePNG, NSPasteboardTypeTIFF, @"public.jpeg" ]) {
+      NSData* const data = [board dataForType:kind];
+      if (data == nil || data.length == 0) {
+        continue;
+      }
+
+      if (data.length > request->max_source_bytes) {
+        *data_failure = telar_gui_clipboard_source_bytes;
+        continue;
+      }
+
+      *data_failure = telar_gui_clipboard_read_failed;
+      if (!holdsImage(data)) {
+        continue;
+      }
+
+      [[tbc::unsafe("data is a live NSData of data.length bytes at data.bytes, and data_callback, the caller's, reads that many")]] {
+        if (request->data_callback == nullptr || request->data_callback(request->data_context, data.bytes, data.length) != data.length) {
+          return telar_gui_clipboard_read_failed;
+        }
+      }
+
+      break;
+    }
+
+    return board.changeCount == revision ? telar_gui_clipboard_ok : telar_gui_clipboard_changed;
   }
 }
 
-uint8_t telarGuiClipboardReadPng(
-    const void* native,
-    const TelarGuiClipboardReadRequest* request,
+uint8_t telarGuiClipboardEncode(
+    const TelarGuiClipboardEncodeRequest* request,
     TelarGuiClipboardDimensions* dimensions
 ) noexcept {
   if (request == nullptr) {
@@ -265,26 +289,34 @@ uint8_t telarGuiClipboardReadPng(
   }
 
   @autoreleasepool {
-    auto* const board = (__bridge NSPasteboard*)native;
-    if (board == nil || board.changeCount != request->revision) {
-      return telar_gui_clipboard_changed;
+    std::span<const TelarGuiClipboardPath> paths;
+    std::span<const UInt8> data;
+
+    [[tbc::unsafe("the caller's request holds path_count paths at paths and data_size bytes at data, which live through the call")]] {
+      paths = cBytes(request->paths, request->paths == nullptr ? 0 : request->path_count);
+      data = cBytes(static_cast<const UInt8*>(request->data), request->data == nullptr ? 0 : request->data_size);
     }
 
     std::uint8_t failure = telar_gui_clipboard_no_image;
-    const auto file_source = fileSource(board, request->max_source_bytes, failure);
+    const auto file_source = fileSource(paths, request->max_source_bytes, failure);
 
     if (failure == telar_gui_clipboard_bad_alloc) {
       return failure;
     }
 
-    const auto data_source = file_source.get() == nullptr ? dataSource(board, request->max_source_bytes, failure) : NativeSource{nullptr};
+    // The order the snapshot's representations were read in: those left out first, then the one it kept.
+    if (file_source.get() == nullptr && request->data_failure != telar_gui_clipboard_no_image) {
+      failure = request->data_failure;
+    }
+
+    if (file_source.get() == nullptr && !data.empty()) {
+      failure = telar_gui_clipboard_read_failed;
+    }
+
+    const auto data_source = file_source.get() == nullptr && !data.empty() ? sourceFromBytes(data, failure) : NativeSource{};
     auto* const active = file_source.get() != nullptr ? file_source.get() : data_source.get();
     if (active == nullptr) {
       return failure;
-    }
-
-    if (board.changeCount != request->revision) {
-      return telar_gui_clipboard_changed;
     }
 
     TelarGuiClipboardDimensions measured{.width = 0, .height = 0};

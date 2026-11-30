@@ -300,7 +300,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
   int extensionCommand(Memory& memory, const IntegrationOptions& options, const EnvironmentSource& environment, std::string_view executable) {
     const auto provider = Provider::describe(options.provider);
     const auto extension = Extension::describe(options.provider);
-    const auto root = provider.root(memory, environment);
+    [[tbc::unsafe("provider comes from describe, which sets environment to a string literal or null")]] const auto root = provider.root(memory, environment);
     const auto path = options.settings.empty() ? joinPath(memory, {.directory = root, .name = provider.file}) : ds::String<Memory>{memory, options.settings};
     const auto rendered = extension.render(memory, executable);
     const auto existing = read(memory, path, Extension::maximum_bytes);
@@ -357,14 +357,14 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
 
     constexpr std::size_t maximum_settings_bytes = std::size_t{4} * 1024 * 1024;
 
-    tbc::val_a<ds::Option<ds::String<Memory>>> legacySettings(tbc::mut_a<Memory> memory, Provider provider, const EnvironmentSource& environment) {
-      [[tbc::unsafe("provider.environment, checked non-null first, is a string literal, as describe, the one maker of an IntegrationProvider, sets it, and HOME is a literal")]] const bool unset = provider.environment == nullptr || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty();
+    [[tbc::unchecked("provider.environment is null or a NUL-terminated string")]] tbc::val_a<ds::Option<ds::String<Memory>>> legacySettings(tbc::mut_a<Memory> memory, Provider provider, const EnvironmentSource& environment) {
+      [[tbc::unsafe("by the precondition provider.environment, checked non-null first, is NUL-terminated, and HOME is a literal")]] const bool unset = provider.environment == nullptr || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty();
       if (unset) {
         return ds::none;
       }
 
-      const auto current = joinPath(memory, {.directory = provider.root(memory, environment), .name = provider.file});
-      auto legacy = joinPath(memory, {.directory = provider.root(memory, environment, true), .name = provider.file});
+      [[tbc::unsafe("root's precondition is this function's")]] const auto current = joinPath(memory, {.directory = provider.root(memory, environment), .name = provider.file});
+      [[tbc::unsafe("root's precondition is this function's")]] auto legacy = joinPath(memory, {.directory = provider.root(memory, environment, true), .name = provider.file});
       ds::Array<char, PATH_MAX> legacy_path{};
       ds::Array<char, PATH_MAX> current_path{};
 
@@ -408,16 +408,18 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     }
 
     // The settings file the command reads: the one given, the legacy one, or the provider's.
-    tbc::val_a<ds::Option<ds::String<Memory>>> settingsPath(tbc::mut_a<Memory> memory, const IntegrationOptions& options, Provider provider, const EnvironmentSource& environment) {
+    [[tbc::unchecked("provider.environment is null or a NUL-terminated string")]] tbc::val_a<ds::Option<ds::String<Memory>>> settingsPath(tbc::mut_a<Memory> memory, const IntegrationOptions& options, Provider provider, const EnvironmentSource& environment) {
       if (!options.settings.empty()) {
         return ds::String<Memory>{memory, options.settings};
       }
 
-      if (!options.legacy) {
-        return joinPath(memory, {.directory = provider.root(memory, environment), .name = provider.file});
-      }
+      [[tbc::unsafe("root's and legacySettings' precondition is this function's")]] {
+        if (!options.legacy) {
+          return joinPath(memory, {.directory = provider.root(memory, environment), .name = provider.file});
+        }
 
-      return legacySettings(memory, provider, environment);
+        return legacySettings(memory, provider, environment);
+      }
     }
 
     void reportHookEvents(const HookSettings& hooks, const JsonNode<Memory>& settings, Provider provider) {
@@ -440,7 +442,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
 
   int settingsCommand(Memory& memory, const IntegrationOptions& options, const EnvironmentSource& environment, std::string_view executable) {
     const auto provider = Provider::describe(options.provider);
-    const auto path = settingsPath(memory, options, provider, environment);
+    [[tbc::unsafe("provider comes from describe, which sets environment to a string literal or null")]] const auto path = settingsPath(memory, options, provider, environment);
     if (!path) {
       // Only a legacy file goes missing: the others are named whether they exist or not.
       std::println(stderr, "telar integration: no {} settings under the home directory differ from the ones in use", provider.name);
@@ -473,7 +475,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       reportHookEvents(hooks, *settings, provider);
       reportSkills(memory, root);
       if (options.settings.empty()) {
-        if (const auto legacy = legacySettings(memory, provider, environment)) {
+        [[tbc::unsafe("provider comes from describe, which sets environment to a string literal or null")]] const auto legacy = legacySettings(memory, provider, environment);
+        if (legacy) {
           reportLegacy(memory, *legacy, hooks, provider);
         }
       }

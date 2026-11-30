@@ -397,9 +397,11 @@ namespace telar::remote {
       try {
         // The descriptor crosses as a number, and is the thread's once the thread has started:
         // one that could not start leaves the connection here, which closes it.
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get(), role] {
-          answer(FileDescriptor{descriptor}, role);
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] {
+          runtime::startThread("Start a gateway connection", [&link = *this, descriptor = socket.get(), role] {
+            link.answer(FileDescriptor{descriptor}, role);
+          }).detach();
+        }
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -562,9 +564,11 @@ namespace telar::remote {
     entry.watched = true;
     threads_.fetch_add(1);
     try {
-      runtime::startThread("Start a gateway connection", [this, machine] {
-        watch(machine);
-      }).detach();
+      [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] {
+        runtime::startThread("Start a gateway connection", [&link = *this, machine] {
+          link.watch(machine);
+        }).detach();
+      }
     } catch (const SystemError&) {
       entry.watched = false;
       threads_.fetch_sub(1);
@@ -707,26 +711,28 @@ namespace telar::remote {
     }
 
     try {
-      runtime::startThread("Start a gateway connection", [this, machine, endpoint] {
-        ds::Option<Channel> channel;
+      [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] {
+        runtime::startThread("Start a gateway connection", [&link = *this, machine, endpoint] {
+          ds::Option<Channel> channel;
 
-        try {
-          channel.emplace(Channel::dial(contexts_, endpoint, Service::run, Clock::now() + dial_timeout));
-        } catch (const std::exception&) {
-          channel.reset();
-        }
+          try {
+            channel.emplace(Channel::dial(link.contexts_, endpoint, Service::run, Clock::now() + dial_timeout));
+          } catch (const std::exception&) {
+            channel.reset();
+          }
 
-        {
-          const std::scoped_lock lock{mutex_};
-          auto& entry = machines_.atMut(machine);
+          {
+            const std::scoped_lock lock{link.mutex_};
+            auto& entry = link.machines_.atMut(machine);
 
-          entry.ready = std::move(channel);
-          entry.ready_since = Clock::now();
-          entry.readying = false;
-        }
+            entry.ready = std::move(channel);
+            entry.ready_since = Clock::now();
+            entry.readying = false;
+          }
 
-        threads_.fetch_sub(1);
-      }).detach();
+          link.threads_.fetch_sub(1);
+        }).detach();
+      }
     } catch (const SystemError&) {
       const std::scoped_lock lock{mutex_};
 

@@ -474,7 +474,7 @@ namespace telar::runtime {
       }
 
       if (const auto cells = cursor_.observe(*command, size.cell_width_px, size.cell_height_px)) {
-        advance(terminal, *cells, size);
+        advance(terminal, *cells);
       }
 
       remaining = remaining.subspan(command->end);
@@ -485,26 +485,28 @@ namespace telar::runtime {
     }
   }
 
-  void GraphicsCursor::advance(GhosttyTerminal terminal, DisplayCells cells, TerminalSize size) {
+  void GraphicsCursor::advance(GhosttyTerminal terminal, DisplayCells cells) {
+    std::uint16_t columns = 0;
+    std::uint16_t lines = 0;
     std::uint16_t x = 0;
     std::uint16_t y = 0;
     std::uint16_t top = 0;
     std::uint16_t bottom = 0;
     std::uint16_t left = 0;
     std::uint16_t right = 0;
-    constexpr ds::Array keys{GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_TOP, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_BOTTOM, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_LEFT, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_RIGHT};
-    ds::Array<void*, keys.size()> values{&x, &y, &top, &bottom, &left, &right};
+    constexpr ds::Array keys{GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_ROWS, GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_TOP, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_BOTTOM, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_LEFT, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_RIGHT};
+    ds::Array<void*, keys.size()> values{&columns, &lines, &x, &y, &top, &bottom, &left, &right};
 
     [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; values holds keys.size() pointers, each to the uint16_t, a CellCountInt, its key writes")]] {
       checkGhostty(ghostty_terminal_get_multi(terminal, keys.size(), keys.data(), values.dataMut(), nullptr));
     }
 
     const auto target_x = static_cast<std::uint64_t>(x) + cells.columns;
-    const bool wraps = target_x >= size.cols;
+    const bool wraps = target_x >= columns;
     const auto requested_rows = static_cast<std::uint64_t>(cells.rows - 1) + static_cast<std::uint64_t>(wraps);
     const bool inside = y >= top && y <= bottom && x >= left && x <= right;
     const std::uint64_t rows_before_scroll = inside ? static_cast<std::uint64_t>(bottom) - y : 0;
-    const auto rows = std::min<std::uint64_t>(requested_rows, rows_before_scroll + size.rows);
+    const auto rows = std::min<std::uint64_t>(requested_rows, rows_before_scroll + lines);
 
     [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects")]] {
       for (std::uint64_t row = 0; row < rows; ++row) {

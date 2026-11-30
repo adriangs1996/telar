@@ -118,7 +118,6 @@ export {
   using ::attrreference_t;
   using ::devname_r;
   using ::getattrlist;
-  using ::getmntinfo;
   using ::getmntinfo_r_np;
   using ::getpeereid;
   using ::posix_spawn_file_actions_addchdir;

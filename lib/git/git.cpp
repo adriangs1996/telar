@@ -172,7 +172,7 @@ namespace telar::git {
       : branch(memory),
         upstream_name(memory) {}
 
-  StatusReader::StatusReader(Memory& memory, Limits limits)
+  StatusReader::StatusReader(ConcurrentMemory& memory, Limits limits)
       : memory_(memory),
         limits_(limits),
         status_(memory),

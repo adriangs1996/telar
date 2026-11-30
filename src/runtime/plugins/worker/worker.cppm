@@ -272,12 +272,14 @@ export {
       static tbc::val_a<ds::Array<char*, argument_capacity>> arguments(tbc::ref_a<TapWorkerOptions> options, tbc::val_a<const char*> executable) noexcept;
     };
 
+    // The texts are views: the session copies them into Strings of its own, whose NUL the worker's
+    // argv needs. No trace when trace_path is empty.
     struct SessionOptions {
-      const char* executable = nullptr;
-      const char* entry = nullptr;
+      std::string_view executable;
+      std::string_view entry;
       const CancellationSignal& cancellation;
       std::chrono::milliseconds timeout = Limits::reply_deadline;
-      const char* trace_path = nullptr;
+      std::string_view trace_path;
       bool traffic = false;
     };
 
@@ -304,7 +306,7 @@ export {
       [[nodiscard]] int outputDescriptor() const noexcept;
 
     private:
-      static PipeProcess spawn(const SessionOptions& options);
+      static PipeProcess spawn(Memory& memory, const SessionOptions& options);
 
       static void requireEvent(std::uint64_t expected, std::uint64_t received);
 
@@ -835,7 +837,7 @@ export {
   namespace telar::runtime::plugins {
 
     struct WorkerLaunch {
-      const char* executable;
+      std::string_view executable;
       CancellationSignal& cancellation;
       std::chrono::milliseconds timeout = Limits::reply_deadline;
       std::string_view trace_prefix;
@@ -854,13 +856,32 @@ export {
       { Clock::now() } noexcept -> std::same_as<typename Clock::time_point>;
     };
 
+    // The steady clock, as a type of telar's own: a Worker is Send as its clock is, and the safety
+    // check takes a standard type for neither Send nor Sync (rust-parity.md, D9).
+    struct SteadyClock {
+      using time_point = std::chrono::steady_clock::time_point;
+
+      static time_point now() noexcept;
+    };
+
     // A package's worker thread. The proxy submits exchanges, the runtime reads metrics and the trust
     // monitor revokes it from their own threads: what they touch is atomic or a synchronized channel, and
     // the session, the bridge and the thread's state belong to its thread alone. That split is audited
     // here, so the worker is [[tbc::shared]]; its thread keeps `this`, so it stays where it was built. Built in
     // worker.cpp for the steady clock.
-    template <WorkerClock Clock = std::chrono::steady_clock>
-    class [[tbc::shared]] Worker {
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when its clock is:
+    // - specification_ and launch_ are written before the thread starts and only read after; the
+    //   permission they share is atomic, and launch_.traffic is a PackagePort, which proxy threads
+    //   already share.
+    // - requests_ and *results_ are channels that lock; the exchanges they carry are counted
+    //   atomically and only read once published. budget_, cancellation_ and wake_ are atomics or
+    //   pipes, and so are the counters below them.
+    // - entry_, trace_path_, session_, bridge_, session_number_, callback_errors_base_ and
+    //   restarts_ are the thread's alone: stop resets session_ and bridge_ only once it joined it.
+    // - thread_ is the owner's alone, and the destructor joins it before any member is destroyed.
+    template <WorkerClock Clock = SteadyClock>
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] Worker {
     public:
       using Shared = std::shared_ptr<SharedExchange>;
 
@@ -929,7 +950,7 @@ export {
       std::jthread thread_;
     };
 
-    extern template class Worker<std::chrono::steady_clock>;
+    extern template class Worker<SteadyClock>;
 
   }
 }

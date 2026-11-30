@@ -1625,7 +1625,7 @@ namespace telar::gui::features::explorer {
         }
       }
 
-      if (count > 0 && selectable(window.rows[static_cast<std::size_t>(index)].kind)) {
+      if (selectable(window.rows[static_cast<std::size_t>(index)].kind)) {
         choose(window, state, context, static_cast<std::size_t>(index));
       }
     }

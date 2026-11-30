@@ -550,9 +550,11 @@ namespace telar::runtime::traffic {
         recordings_(memory),
         allow_interception_(allow_interception) {
     randomBytes(std::as_writable_bytes(std::span{&session_, 1}));
-    thread_ = startThread("Start traffic service", [this] {
-      run();
-    });
+    [[tbc::unsafe("the thread borrows the service, which neither moves nor copies, and whose destructor joins the thread before any member is destroyed")]] {
+      thread_ = startThread("Start traffic service", [&service = *this] {
+        service.run();
+      });
+    }
   }
 
   Service::~Service() {

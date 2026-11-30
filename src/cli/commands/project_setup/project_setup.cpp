@@ -1715,20 +1715,22 @@ namespace telar::runtime::cli::project_setup {
       std::string_view candidate;
 
       // Whether `token` of the completion begins within the recipe's own text.
-      [[nodiscard]] bool within(std::string_view token) const noexcept {
-        [[tbc::unsafe("token is a view the JSON parser gave of candidate, the text it parsed, so it begins at or past candidate's start")]] const auto offset = std::string_view{candidate.data(), token.data()}.size();
+      [[nodiscard]] [[tbc::unchecked("token is a view the JSON parser gave of candidate")]] bool within(std::string_view token) const noexcept {
+        [[tbc::unsafe("by within's precondition token views candidate, so it begins at or past candidate's start")]] const auto offset = std::string_view{candidate.data(), token.data()}.size();
 
         return offset < text.size();
       }
     };
 
     // Whether each element of the recipe's argv that began within its text is a string.
-    bool argvElementsAreStrings(const CompletedRecipe& recipe, JsonValue value) {
+    [[tbc::unchecked("value is one the JSON parser gave of recipe.candidate")]] bool argvElementsAreStrings(const CompletedRecipe& recipe, JsonValue value) {
       bool strings = true;
 
       value.eachElement([&](JsonValue element) {
-        if (recipe.within(element.encoded()) && !element.encoded().starts_with('"')) {
-          strings = false;
+        [[tbc::unsafe("element is an element of value, which by the precondition the parser gave of recipe.candidate, so it views candidate too")]] {
+          if (recipe.within(element.encoded()) && !element.encoded().starts_with('"')) {
+            strings = false;
+          }
         }
       });
 
@@ -1737,19 +1739,20 @@ namespace telar::runtime::cli::project_setup {
 
     // The diagnostic a member of the completed recipe gives, if any.
     template <Allocator Memory>
-    tbc::val_static<const char*> memberDiagnostic(Memory& memory, const CompletedRecipe& recipe, JsonValue key, JsonValue value) {
+    [[tbc::unchecked("key and value are a member the JSON parser gave of recipe.candidate")]] tbc::val_static<const char*> memberDiagnostic(Memory& memory, const CompletedRecipe& recipe, JsonValue key, JsonValue value) {
       const char* diagnostic = nullptr;
       ds::String<Memory> name{memory};
 
       key.string(name);
-      [[tbc::unsafe("key is a member the JSON parser gave of recipe.candidate, the text it parsed, so its encoding begins at or past candidate's start")]] const auto key_start = std::string_view{recipe.candidate.data(), key.encoded().data()}.size();
+      [[tbc::unsafe("by memberDiagnostic's precondition key views recipe.candidate, so its encoding begins at or past candidate's start")]] const auto key_start = std::string_view{recipe.candidate.data(), key.encoded().data()}.size();
       const auto key_end = key_start + key.encoded().size();
       if (key_end <= recipe.text.size() && name != "version" && name != "argv") {
         diagnostic = "UnknownField";
       }
 
-      const auto token_started = recipe.within(value.encoded());
-      if (token_started && name == "argv" && (!value.encoded().starts_with('[') || !argvElementsAreStrings(recipe, value))) {
+      [[tbc::unsafe("by memberDiagnostic's precondition value views recipe.candidate")]] const auto token_started = recipe.within(value.encoded());
+      [[tbc::unsafe("by memberDiagnostic's precondition value is one the parser gave of recipe.candidate")]] const bool argv_strings = !token_started || name != "argv" || !value.encoded().starts_with('[') || argvElementsAreStrings(recipe, value);
+      if (token_started && name == "argv" && (!value.encoded().starts_with('[') || !argv_strings)) {
         diagnostic = "UnexpectedToken";
       }
 
@@ -1769,8 +1772,10 @@ namespace telar::runtime::cli::project_setup {
 
       if (completed.encoded().starts_with('{')) {
         completed.eachMember([&](JsonValue key, JsonValue value) {
-          if (const auto* const found = memberDiagnostic(memory, recipe, key, value)) {
-            diagnostic = found;
+          [[tbc::unsafe("completed is JsonValue::parse of candidate, recipe.candidate, so its members view it")]] {
+            if (const auto* const found = memberDiagnostic(memory, recipe, key, value)) {
+              diagnostic = found;
+            }
           }
         });
       }

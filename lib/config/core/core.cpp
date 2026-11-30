@@ -292,7 +292,7 @@ namespace telar::runtime::config {
     ds::String<Memory> result{memory};
 
     if (environment != nullptr && !legacy) {
-      [[tbc::unsafe("environment is a string literal, as describe, the one maker of an IntegrationProvider, sets it, and is checked non-null")]] {
+      [[tbc::unsafe("by root's precondition environment is NUL-terminated, and it is checked non-null")]] {
         result.assign(source.lookup(environment));
       }
 

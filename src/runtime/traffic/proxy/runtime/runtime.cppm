@@ -3126,8 +3126,20 @@ export {
     // The proxy's worker thread. It keeps `this`, and the connections it accepts keep its options, its
     // secret and its observations, so it stays where it was built; other threads only stop it and read
     // atomics, which is audited here.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when Poller and Resolver are:
+    // - poller_, slots_, occupied_, refusal_, refusal_watch_, accept_after_ and generation_ are the
+    //   worker's alone once the constructor registered the poller's descriptors; worker_ is the
+    //   owner's, and the destructor joins it before any member is destroyed.
+    // - memory_ is a ConcurrentMemory; options_, secret_, interception_ and listener_ are written
+    //   before the worker starts and only read after.
+    // - observations_ counts atomically and hands captures to a CaptureProducer that locks;
+    //   adoptions_ is a channel that locks; *flows_ is a FlowControl, which proxy threads share;
+    //   resolutions_ registers with the resolutions' mutex; the signals are pipes; active_,
+    //   limit_drops_, stopping_ and failed_ are atomic.
+    //
     // Generic over the caller's event loop and resolver.
-    class [[tbc::shared]] [[tbc::generic]] ProxyService {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] ProxyService {
     public:
       inline explicit ProxyService(ConcurrentMemory& memory, ProxyServiceParts parts, ProxyListener listener, traffic::FlowControl* flows = nullptr)
           : memory_(memory),
@@ -3147,11 +3159,13 @@ export {
           poller_.watch(flows_->descriptor(), flow_token);
         }
 
-        worker_ = std::thread{
-            [this] {
-              run();
-            },
-        };
+        [[tbc::unsafe("the worker borrows the service, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
+          worker_ = std::thread{
+              [&service = *this] {
+                service.run();
+              },
+          };
+        }
       }
 
       inline ~ProxyService() {
@@ -3626,7 +3640,7 @@ export {
 
         raiseDescriptorLimit();
         createPrivateDirectory(path);
-        FileDescriptor directory{::open(path.data(), combineFlags(O_DIRECTORY, O_RDONLY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        [[tbc::unsafe("path is a ds::String, whose bytes are followed by a NUL, and without O_CREAT open reads no mode")]] FileDescriptor directory{::open(path.data(), combineFlags(O_DIRECTORY, O_RDONLY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (!directory) {
           throw SystemError{"Open proxy authority directory"};
         }
@@ -3839,10 +3853,13 @@ export {
         constexpr rlim_t wanted = (ProxyConnectionPolicy::capacity * descriptors_per_connection) + NameResolutions<Resolver>::capacity + reserved_descriptors;
         constexpr rlim_t descriptor_limit = 1024;
         static_assert(wanted == descriptor_limit);
-        rlimit limit;
-        if (::getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
-          limit.rlim_cur = std::min(limit.rlim_max, wanted);
-          ::setrlimit(RLIMIT_NOFILE, &limit);
+        rlimit limit{};
+
+        [[tbc::unsafe("getrlimit writes one rlimit, into limit, and setrlimit reads the one getrlimit filled")]] {
+          if (::getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
+            limit.rlim_cur = std::min(limit.rlim_max, wanted);
+            ::setrlimit(RLIMIT_NOFILE, &limit);
+          }
         }
       }
 

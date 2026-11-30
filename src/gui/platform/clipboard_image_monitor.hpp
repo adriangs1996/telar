@@ -22,7 +22,7 @@ namespace telar::gui::platform {
     explicit ClipboardImageMonitor(ApplicationAllocator& memory);
     ~ClipboardImageMonitor();
     void cancel() noexcept;
-    [[nodiscard]] ClipboardImageSource snapshot();
+    [[tbc::unchecked("called on the GUI thread, which owns the clipboard")]] [[nodiscard]] ClipboardImageSource snapshot();
 #else
     explicit ClipboardImageMonitor(ApplicationAllocator& memory) noexcept
         : memory_(memory) {}
@@ -31,8 +31,10 @@ namespace telar::gui::platform {
 
     void cancel() noexcept {}
 
-    [[nodiscard]] ClipboardImageSource snapshot() {
-      return ClipboardImageSource::snapshot(memory_);
+    [[tbc::unchecked("called on the GUI thread, which owns the clipboard")]] [[nodiscard]] ClipboardImageSource snapshot() {
+      [[tbc::unsafe("this snapshot runs on the GUI thread, its own precondition")]] {
+        return ClipboardImageSource::snapshot(memory_);
+      }
     }
 #endif
     ClipboardImageMonitor(const ClipboardImageMonitor&) = delete;

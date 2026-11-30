@@ -243,7 +243,7 @@ void telarGuiFileDragDestroy(TelarGuiFileDrag* self) noexcept {
     return;
   }
 
-  [[tbc::unsafe("self is the drag telarGuiFileDragCreate released from a unique_ptr, and FileDrag::Native, its one owner, destroys it once")]] const std::unique_ptr<TelarGuiFileDrag> owned{self};
+  [[tbc::unsafe("by the precondition self is a drag telarGuiFileDragCreate released from a unique_ptr, destroyed once, here")]] const std::unique_ptr<TelarGuiFileDrag> owned{self};
 
   forsake(owned->source);
   const std::string_view closed{"the window closed before the file arrived"};
@@ -284,7 +284,7 @@ bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest*
     source.rows = self;
     source.view = view;
 #pragma clang unsafe_buffer_usage begin
-    [[tbc::unsafe("FileDrag::give, the one caller, passes rows of row_count entries that live through the call, or null")]] const std::span<const TelarGuiDraggedOut> row_span{request->rows, request->rows == nullptr ? 0 : request->row_count};
+    [[tbc::unsafe("by the precondition rows holds row_count entries that live through the call, or is null")]] const std::span<const TelarGuiDraggedOut> row_span{request->rows, request->rows == nullptr ? 0 : request->row_count};
 #pragma clang unsafe_buffer_usage end
 
     for (const auto& row : row_span) {

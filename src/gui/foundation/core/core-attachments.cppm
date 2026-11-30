@@ -53,8 +53,18 @@ export namespace telar::gui::inline foundation::inline core {
     AttachmentMarkerPolicy marker_policy = AttachmentMarkerPolicy::ordered;
   };
 
+  // Owned bytes, erased before they are released, as a ds::Vec of bytes that erases.
+  //
+  // Send and Sync as its allocator is, as ds::Vec<u8, A> is. data_ is the one pointer to its
+  // storage: copies are deleted and a move takes it, leaving the source empty, so the thread that
+  // holds the object is the only one that writes or frees the bytes. A const member only reads
+  // them, so shared objects are read, never written, from any thread. memory_ is only called to
+  // allocate and release, from the thread that holds the object: an allocator other threads keep
+  // using is safe to call there when it is Sync. The marker asks the argument for the trait it
+  // declares, Send for Send, as ds::Vec's does; the allocators that declare Send, ConcurrentMemory,
+  // declare Sync too.
   template <Allocator Memory>
-  class [[tbc::generic]] SensitiveBytes {
+  class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] SensitiveBytes {
   public:
     explicit SensitiveBytes(Memory& memory) noexcept
         : memory_(&memory) {}

@@ -45,11 +45,16 @@ export {
     };
 
     // Snapshot on the GUI thread; materialize and encode on one joined worker.
-    // The source retains native clipboard ownership without retaining a window.
+    //
+    // On macOS the snapshot copies what the pasteboard offers, the paths of its file URLs and the
+    // bytes of one image representation, so the worker reads files and decodes bytes the source
+    // owns and never reaches the pasteboard, which Apple documents no thread safety for. Elsewhere
+    // the source retains native clipboard ownership without retaining a window.
     class ClipboardImageSource {
     public:
 #ifdef __APPLE__
-      [[tbc::unchecked("pasteboard is null or a live NSPasteboard")]] [[nodiscard]] static ClipboardImageSource retainPasteboard(void* pasteboard);
+      // The source copies what it reads into memory, region `a`.
+      [[tbc::unchecked("pasteboard is null or a live NSPasteboard, read on the thread that owns it")]] [[nodiscard]] static tbc::val_a<ClipboardImageSource> copyPasteboard(tbc::mut_a<ApplicationAllocator> memory, void* pasteboard);
 #endif
       ~ClipboardImageSource();
       ClipboardImageSource(const ClipboardImageSource&) = delete;
@@ -59,17 +64,27 @@ export {
 
       // The capture is allocated from memory.
       [[nodiscard]] tbc::val_a<AttachmentCapture<ApplicationAllocator>> read(tbc::mut_a<ApplicationAllocator> memory, ClipboardCaptureRequest request) const;
-      [[nodiscard]] static ClipboardImageSource snapshot(ApplicationAllocator& memory);
+      // The source keeps what it copies in memory, region `a`.
+      [[tbc::unchecked("called on the GUI thread, which owns the clipboard")]] [[nodiscard]] static tbc::val_a<ClipboardImageSource> snapshot(tbc::mut_a<ApplicationAllocator> memory);
 #ifndef __APPLE__
       [[nodiscard]] static ClipboardImageSource fromPipe(ApplicationAllocator& memory, runtime::FileDescriptor descriptor, std::shared_ptr<ClipboardImageTransfer> status = {});
 #endif
 
     private:
+#ifdef __APPLE__
+      explicit ClipboardImageSource(tbc::mut_a<ApplicationAllocator> memory) noexcept;
+
+      tbc::val_a<ds::Vec<ds::String<ApplicationAllocator>, ApplicationAllocator>> paths_;
+      tbc::val_a<SensitiveBytes<ApplicationAllocator>> data_;
+      // What the representations the snapshot left out report, as the native status codes do.
+      std::uint8_t data_failure_ = 0;
+#else
       explicit ClipboardImageSource(void* native, std::int64_t revision) noexcept;
       void clear() noexcept;
 
       void* native_ = nullptr;
       std::int64_t revision_ = 0;
+#endif
     };
 
     struct ClipboardImagePipeLimits {

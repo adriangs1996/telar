@@ -93,7 +93,10 @@ export namespace telar::runtime::control {
           const auto value = takeField(remaining);
 
           palette_offset_ = body.size() - remaining.size();
-          paletteItem(context, {.operation = *operation, .index = index, .value = value, .terminator = sequence.terminator()}, queue);
+          [[tbc::unsafe("index and then value are two takeField cuts of remaining, one body")]] {
+            paletteItem(context, {.operation = *operation, .index = index, .value = value, .terminator = sequence.terminator()}, queue);
+          }
+
           if (context.reply.size() > PtyResponseQueue::message_byte_capacity - maximum_color_reply) {
             break;
           }
@@ -141,7 +144,7 @@ export namespace telar::runtime::control {
     // A query is answered in the reply; a color set is forwarded once the queue no longer holds
     // the parser's input.
     template <typename Sink>
-    void paletteItem(Context context, PaletteItem item, Sink& queue) {
+    [[tbc::unchecked("item.index and then item.value were cut, in that order, from one body")]] void paletteItem(Context context, PaletteItem item, Sink& queue) {
       const auto index = decimal(item.index);
       if (!index || *index >= VtState::palette_colors || item.value.empty()) {
         return;
@@ -157,7 +160,7 @@ export namespace telar::runtime::control {
 
       queue.release();
 
-      [[tbc::unsafe("palette, paletteItem's one caller, cuts item.index and then item.value from one body with takeField, so the value ends after the index begins, within that body")]] const std::string_view fields{item.index.data(), std::to_address(item.value.end())};
+      [[tbc::unsafe("by paletteItem's precondition item.index and then item.value lie in one body, so the value ends after the index begins, within it")]] const std::string_view fields{item.index.data(), std::to_address(item.value.end())};
 
       forwardOsc(context, item.operation, fields);
     }

@@ -105,7 +105,7 @@ export {
         explicit Lookup(const Environment& source) noexcept
             : source_(source) {}
 
-        [[nodiscard]] std::string_view lookup(const char* name) const override {
+        [[nodiscard]] [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override {
           return source_(name).valueOr(std::string_view{});
         }
 

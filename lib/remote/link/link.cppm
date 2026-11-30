@@ -41,7 +41,15 @@ export {
 export {
   namespace telar::remote {
 
-    class Link {
+    // Send and Sync, as Rust's `unsafe impl` would say: run's thread and the connection threads it
+    // starts share the link, and each member is either read-only once built or synchronized.
+    // - state_, paths_, identity_, contexts_, control_ and control_file_ are written by the
+    //   constructor and only read after; contexts_ hands its TLS contexts to SSL_new, which
+    //   OpenSSL lets threads call on one context at once.
+    // - machines_ and forwards_ are read and written under mutex_ on every thread, and so is the
+    //   Channel a ready machine keeps.
+    // - wake_ is a pipe, which the kernel serializes; threads_ and stopping_ are atomic.
+    class [[tbc::send]] [[tbc::sync]] Link {
     public:
       static constexpr std::size_t maximum_machines = 16;
       static constexpr std::size_t maximum_forwards = 64;

@@ -49,12 +49,12 @@ TelarGuiFileDrag* telarGuiFileDragCreate(void) TELAR_GUI_NOEXCEPT;
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void telarGuiFileDragDestroy(TelarGuiFileDrag* self) TELAR_GUI_NOEXCEPT;
+TELAR_GUI_UNCHECKED("self is null or a drag telarGuiFileDragCreate made, destroyed once") void telarGuiFileDragDestroy(TelarGuiFileDrag* self) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) TELAR_GUI_NOEXCEPT;
+TELAR_GUI_UNCHECKED("self is a live drag, and request's rows hold row_count entries and its view is a live NSView, through the call") bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]

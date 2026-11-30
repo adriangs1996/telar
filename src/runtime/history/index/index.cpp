@@ -640,7 +640,9 @@ namespace telar::runtime {
       }
     };
 
-    pool_.run(chunks, work);
+    [[tbc::unsafe("each call writes only the keys of its own chunk and the scratch of its own worker, and only reads the candidates, the records, the texts and the const matcher")]] {
+      pool_.run(chunks, work);
+    }
   }
 
   ds::Option<std::size_t> HistoryIndex::cachedEntry(const HistoryMatcher& matcher) const noexcept {
