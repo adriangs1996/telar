@@ -1,0 +1,111 @@
+import TbcCore.Text
+import TbcHeap.Syntax
+
+/-!
+# The textual form of tbc-heap
+
+A superset of tbc-core's S-expressions, read with tbc-core's reader, one `heapfunc` per function:
+
+```
+(heapfunc ID "NAME" (locals TY ...) (params N) BLOCK ...)
+TY       := SCALAR | (obj BYTES)
+SCALAR   := (int BITS signed) | (int BITS unsigned) | (ptr)
+BLOCK    := (block (STMT ...) TERM) | (block (STMT ...) TERM (unwind L))
+STMT     := (assign PLACE RVALUE) | (kill PLACE) | (live X) | (dead X) | (call DEST ID OPERAND ...)
+DEST     := _ | PLACE
+PLACE    := (var X) | (at X OFF SCALAR)
+OPERAND  := (const N) | (copy PLACE) | (null) | (addr X)
+RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (cast INT OPERAND)
+          | (offset OPERAND OPERAND SCALE) | (ptrcmp OP OPERAND OPERAND)
+OP       := add | sub | mul | div | rem | lt | le | eq | ne
+TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (ret) | (unreachable)
+          | (trap "REASON") | (throw "TYPE") | (resume)
+```
+
+`(at X OFF SCALAR)` is the object of type SCALAR at the pointer local X holds plus OFF bytes. ID
+is the callee's identifier as in tbc-core; `malloc`, `free` and `memcpy` name the externals. A
+function that cannot be lowered is written `(unsupported ID "NAME" "reason")`.
+-/
+
+namespace TbcHeap
+
+open TbcCore (Sexp nat int intTy binOp quoted)
+
+def memTy : Sexp → Except String MemTy
+  | .list [.atom "ptr"] => .ok .ptr
+  | s => do pure (.int (← intTy s))
+
+def localTy : Sexp → Except String LocalTy
+  | .list [.atom "obj", n] => do pure (.obj (← nat n))
+  | s => do pure (.val (← memTy s))
+
+def place : Sexp → Except String Place
+  | .list [.atom "var", x] => do pure (.var (← nat x))
+  | .list [.atom "at", x, off, t] => do pure (.«at» (← nat x) (← nat off) (← memTy t))
+  | s => .error s!"expected a place, not {repr s}"
+
+def operand : Sexp → Except String Operand
+  | .list [.atom "const", n] => do pure (.const (← int n))
+  | .list [.atom "copy", p] => do pure (.copy (← place p))
+  | .list [.atom "null"] => .ok .null
+  | .list [.atom "addr", x] => do pure (.addr (← nat x))
+  | s => .error s!"expected an operand, not {repr s}"
+
+def rvalue : Sexp → Except String Rvalue
+  | .list [.atom "use", o] => do pure (.use (← operand o))
+  | .list [.atom "binop", op, t, a, b] =>
+    do pure (.binop (← binOp op) (← intTy t) (← operand a) (← operand b))
+  | .list [.atom "cast", t, o] => do pure (.cast (← intTy t) (← operand o))
+  | .list [.atom "offset", p, i, scale] => do pure (.offset (← operand p) (← operand i) (← nat scale))
+  | .list [.atom "ptrcmp", op, a, b] => do pure (.ptrcmp (← binOp op) (← operand a) (← operand b))
+  | s => .error s!"expected an rvalue, not {repr s}"
+
+def dest : Sexp → Except String (Option Place)
+  | .atom "_" => .ok none
+  | s => do pure (some (← place s))
+
+def stmt : Sexp → Except String Stmt
+  | .list [.atom "assign", p, rv] => do pure (.assign (← place p) (← rvalue rv))
+  | .list [.atom "kill", p] => do pure (.kill (← place p))
+  | .list [.atom "live", x] => do pure (.live (← nat x))
+  | .list [.atom "dead", x] => do pure (.dead (← nat x))
+  | .list (.atom "call" :: d :: .atom g :: args) => do pure (.call (← dest d) g (← args.mapM operand))
+  | s => .error s!"expected a statement, not {repr s}"
+
+def terminator : Sexp → Except String Terminator
+  | .list [.atom "goto", l] => do pure (.goto (← nat l))
+  | .list [.atom "branch", c, yes, no] => do pure (.branch (← operand c) (← nat yes) (← nat no))
+  | .list [.atom "ret", o] => do pure (.ret (some (← operand o)))
+  | .list [.atom "ret"] => .ok (.ret none)
+  | .list [.atom "unreachable"] => .ok .unreachable
+  | .list [.atom "trap", r] => do pure (.trap (← quoted r))
+  | .list [.atom "throw", e] => do pure (.throw (← quoted e))
+  | .list [.atom "resume"] => .ok .resume
+  | s => .error s!"expected a terminator, not {repr s}"
+
+def block : Sexp → Except String Block
+  | .list [.atom "block", .list ss, t] => do
+    pure { stmts := ← ss.mapM stmt, term := ← terminator t }
+  | .list [.atom "block", .list ss, t, .list [.atom "unwind", l]] => do
+    pure { stmts := ← ss.mapM stmt, term := ← terminator t, unwind := some (← nat l) }
+  | s => .error s!"expected a block, not {repr s}"
+
+/-- One item of a file: a function, or one that could not be lowered and why. -/
+inductive Item where
+  | func (f : Func)
+  | unsupported (name display reason : String)
+  deriving DecidableEq, Repr
+
+def item : Sexp → Except String Item
+  | .list (.atom "heapfunc" :: .atom name :: display :: .list (.atom "locals" :: ts) ::
+      .list [.atom "params", n] :: bs) => do
+    pure (.func { name, display := ← quoted display, locals := ← ts.mapM localTy, params := ← nat n,
+                  blocks := ← bs.mapM block })
+  | .list [.atom "unsupported", .atom name, display, reason] => do
+    pure (.unsupported name (← quoted display) (← quoted reason))
+  | s => .error s!"expected a function, not {repr s}"
+
+def parseItems (input : String) : Except String (List Item) := do
+  (← Sexp.parseAll input).mapM item
+
+end TbcHeap
