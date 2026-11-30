@@ -63,6 +63,13 @@ if(TBC_BUILD_LINTER)
     set_tests_properties(tbc-plugin PROPERTIES TIMEOUT 120)
   endif()
 
+  if(TARGET tbc-plugin AND TBC_LAKE)
+    add_test(NAME tbc-frame-attributes
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/frame_attributes_test.py"
+        "$<TARGET_FILE:tbc-plugin>" "$<TARGET_FILE:tbc-lint>" "${tbc_clang}" "${CMAKE_OSX_SYSROOT}" "${TBC_VERIFY}")
+    set_tests_properties(tbc-frame-attributes PROPERTIES TIMEOUT 240)
+  endif()
+
   if(TARGET tbc-tidy-scope AND tbc_clang_tidy)
     add_test(NAME tbc-tidy-scope
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tidy_scope_test.py"

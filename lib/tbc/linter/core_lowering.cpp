@@ -75,23 +75,12 @@ namespace tbc_lint {
         return text;
       }
 
-    private:
-      struct block {
-        std::vector<std::string> statements;
-        std::string terminator;
-      };
-
-      struct loop {
-        std::size_t next;
-        std::size_t exit;
-        std::size_t depth;
-      };
-
       // The function's mangled name, which tells overloads apart and spells nothing tbc-core's reader
       // treats specially; `main` and a C function keep their own. `main` and a function of internal
-      // linkage share it with others of other units, so their identifier names the unit too, in
-      // characters tbc-core's reader keeps in one atom. The emitter tells apart what still collides
-      // within a unit, as the closures one numbering names alike.
+      // linkage share it with others of other units, and so does a weak definition, one candidate the
+      // linker may replace with another unit's: their identifier names the unit too, in characters
+      // tbc-core's reader keeps in one atom. The emitter tells apart what still collides within a
+      // unit, as the closures one numbering names alike.
       std::string identifier(const clang::FunctionDecl& function) {
         const std::unique_ptr<clang::MangleContext> mangler(context_.createMangleContext());
         std::string name;
@@ -115,7 +104,11 @@ namespace tbc_lint {
           out << function.getName();
         }
 
-        if (!function.isExternallyVisible() || function.isMain()) {
+        const bool weak = llvm::any_of(function.redecls(), [](const clang::FunctionDecl* declaration) {
+          return declaration->isWeak();
+        });
+
+        if (!function.isExternallyVisible() || function.isMain() || weak) {
           const auto& sources = context_.getSourceManager();
           const auto unit = sources.getFileEntryRefForID(sources.getMainFileID());
 
@@ -127,6 +120,18 @@ namespace tbc_lint {
 
         return name;
       }
+
+    private:
+      struct block {
+        std::vector<std::string> statements;
+        std::string terminator;
+      };
+
+      struct loop {
+        std::size_t next;
+        std::size_t exit;
+        std::size_t depth;
+      };
 
       // Text between quotes, which tbc-core's reader ends at the next quote.
       static std::string quoted(std::string text) {
@@ -159,9 +164,12 @@ namespace tbc_lint {
 
         while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
           // A field of a union shares its bytes with the others, one that is a reference or a pointer
-          // reaches beyond the object, and a mutable one may change under a `&self`.
+          // reaches beyond the object, and a mutable one may change under a `&self`. A field of an
+          // object with a virtual base may lie in it, at an offset its vtable gives.
           const auto* field = llvm::dyn_cast<clang::FieldDecl>(step->getMemberDecl());
-          if (field == nullptr || field->getParent()->isUnion() || field->getType()->isReferenceType() || field->getType()->isAnyPointerType() || field->isMutable()) {
+          const auto object = step->isArrow() ? step->getBase()->getType()->getPointeeType() : step->getBase()->getType();
+          const auto* holder = object.isNull() ? nullptr : object->getAsCXXRecordDecl();
+          if (field == nullptr || holder == nullptr || holder->getNumVBases() != 0 || field->getParent()->isUnion() || field->getType()->isReferenceType() || field->getType()->isAnyPointerType() || field->isMutable()) {
             return std::nullopt;
           }
 
@@ -297,6 +305,13 @@ namespace tbc_lint {
             return;
           }
 
+          // The object of a class with a virtual function or a virtual base holds a vtable pointer,
+          // which the code reads to find a virtual base, and which no field passed in stands for.
+          if (method->getParent()->isPolymorphic() || method->getParent()->getNumVBases() != 0) {
+            fail("a method of a class with a virtual function or a virtual base");
+            return;
+          }
+
           const auto named = thisFields(*method);
           if (!named) {
             fail("a use of this other than its integer fields and its methods");
@@ -392,6 +407,11 @@ namespace tbc_lint {
       }
 
       [[nodiscard]] std::optional<std::string> intType(clang::QualType type) const {
+        // A volatile access is one the program sees, which tbc-core reads as a plain one.
+        if (type.isVolatileQualified()) {
+          return std::nullopt;
+        }
+
         // An enumeration with a fixed underlying type holds every value of that type, as a C++
         // scoped enumeration does; one without may hold fewer, which tbc-core cannot say.
         if (const auto* enumeration = type->getAs<clang::EnumType>()) {
@@ -413,11 +433,11 @@ namespace tbc_lint {
       }
 
       // A record of plain data: integers, enumerations, floating values and records of them, without a
-      // pointer, a reference, a virtual function, or an annotation that it manages what it holds. Such
-      // a record reaches nothing beyond its own bytes.
+      // pointer, a reference, a virtual function, a destructor that does anything, or an annotation
+      // that it manages what it holds. Such a record reaches nothing beyond its own bytes.
       static bool plainRecord(const clang::CXXRecordDecl& record, unsigned depth = 0) {
         const auto* definition = record.getDefinition();
-        if (definition == nullptr || depth > 8 || definition->isUnion() || definition->isLambda() || definition->isPolymorphic() || definition->isInStdNamespace()) {
+        if (definition == nullptr || depth > 8 || definition->isUnion() || definition->isLambda() || definition->isPolymorphic() || definition->isInStdNamespace() || !definition->hasTrivialDestructor()) {
           return false;
         }
 
@@ -451,11 +471,13 @@ namespace tbc_lint {
 
       // An object tbc-core holds without seeing into it: a record of plain data, which borrows
       // nothing. Its storage and permissions are a local's, its value one tbc-core never reads, and
-      // what it does it does in the calls it is given to. Its destructor touches only its own bytes,
-      // so tbc-core omits it, and a dead local stays dead to every reference.
+      // what it does it does in the calls it is given to. Its destructor is trivial, so tbc-core omits
+      // it, and a dead local stays dead to every reference. A copy or a move of it is a constructor's
+      // or an assignment operator's call in the code, trivial or not, so the lowering writes it.
+      // A volatile one is accessed otherwise than tbc-core says.
       [[nodiscard]] std::optional<std::string> objectType(clang::QualType type) const {
         const auto* record = type->getAsCXXRecordDecl();
-        if (record == nullptr || !plainRecord(*record)) {
+        if (record == nullptr || type.isVolatileQualified() || !plainRecord(*record)) {
           return std::nullopt;
         }
 
@@ -487,7 +509,7 @@ namespace tbc_lint {
         }
 
         const auto pointee = type->getPointeeType();
-        if (!pointee->isIntegerType() || pointee->isEnumeralType()) {
+        if (!pointee->isIntegerType() || pointee->isEnumeralType() || pointee.isVolatileQualified()) {
           return std::nullopt;
         }
 
@@ -643,6 +665,29 @@ namespace tbc_lint {
         }
       }
 
+      // Whether evaluating the expression calls a function: a call that is neither a builtin, which
+      // the code folds, nor inside a constant expression, whose value the code holds.
+      static bool callsAtRuntime(const clang::Stmt& statement) {
+        llvm::SmallVector<const clang::Stmt*, 16> pending{&statement};
+
+        while (!pending.empty()) {
+          const auto* node = pending.pop_back_val();
+          if (node == nullptr || llvm::isa<clang::ConstantExpr>(node)) {
+            continue;
+          }
+
+          if (const auto* call = llvm::dyn_cast<clang::CallExpr>(node); call != nullptr && call->getBuiltinCallee() == 0) {
+            return true;
+          }
+
+          for (const auto* child : node->children()) {
+            pending.push_back(child);
+          }
+        }
+
+        return false;
+      }
+
       // An integer operand: a constant, a copy of a place, or a temporary holding the value of a
       // computation.
       std::optional<std::string> operand(const clang::Expr* expression) {
@@ -656,7 +701,9 @@ namespace tbc_lint {
           }
         }
 
-        if (intType(expression->getType()) && !expression->isValueDependent()) {
+        // A call outside a constant expression is one the code makes, constexpr or not, so it is not
+        // folded.
+        if (intType(expression->getType()) && !expression->isValueDependent() && !callsAtRuntime(*expression)) {
           if (const auto value = expression->getIntegerConstantExpr(context_)) {
             return "(const " + llvm::toString(*value, 10) + ")";
           }
@@ -1573,6 +1620,10 @@ namespace tbc_lint {
 
   std::string lowerToCore(const clang::FunctionDecl& function, clang::ASTContext& context) {
     return lowering(context).lower(function);
+  }
+
+  std::string coreIdentifier(const clang::FunctionDecl& function, clang::ASTContext& context) {
+    return lowering(context).identifier(function);
   }
 
   core_emitter::core_emitter(std::string output)

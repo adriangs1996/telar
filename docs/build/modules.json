@@ -1046,6 +1046,7 @@
     "lib/tbc/linter/const_overloads.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/core_lowering.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/exclusive_borrows.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/frame_attributes.hpp": "Private Clang AST and LLVM pass adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/interface_bodies.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/lifetime_analysis.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/pipeline.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",

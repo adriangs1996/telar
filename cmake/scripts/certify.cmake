@@ -8,6 +8,12 @@
 # checks each function with tbc-verify, the checker lib/tbc/formal proves sound. A function the
 # checker rejects fails the run: what tbc-core cannot express yet is reported as unsupported, with
 # the first construct it lacks, and does not.
+#
+# It also writes frame.txt, the certified functions whose body makes no call, which a tree configured
+# with TELAR_EMIT_CERTIFIED_ATTRIBUTES gives LLVM's memory(argmem: readwrite) and nofree
+# (cmake/TelarBuild.cmake).
+# The list survives the run and is rewritten only when it changes, since every unit of such a tree
+# depends on it.
 cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH cmake_directory)
 cmake_path(GET cmake_directory PARENT_PATH project)
 include("${project}/lib/tbc/cmake/tbcLifetimeCheck.cmake")
@@ -32,7 +38,12 @@ endif()
 
 file(STRINGS "${scope}" sources)
 set(output "${BUILD_DIRECTORY}/certify")
-file(REMOVE_RECURSE "${output}")
+set(frame "${output}/frame.txt")
+file(GLOB previous "${output}/*")
+list(REMOVE_ITEM previous "${frame}")
+if(previous)
+  file(REMOVE_RECURSE ${previous})
+endif()
 file(MAKE_DIRECTORY "${output}")
 
 # The empty safety scope runs no check: the run only lowers.
@@ -107,3 +118,20 @@ if(NOT verified EQUAL 0 OR rejected_count GREATER 0)
   endforeach()
   message(FATAL_ERROR "tbc-verify rejected ${rejected_count} functions")
 endif()
+
+# A function's entry is its tbc-core text, which the plugin compares with the lowering of the
+# definition it compiles: a list older than the code attaches nothing to what changed.
+execute_process(
+  COMMAND "${TBC_VERIFY}" frame ${cores}
+  RESULT_VARIABLE framed
+  OUTPUT_VARIABLE frame_text
+  ERROR_VARIABLE frame_errors)
+if(NOT framed EQUAL 0 OR frame_errors)
+  message(FATAL_ERROR "tbc-verify could not list the call-free functions:\n${frame_errors}")
+endif()
+file(WRITE "${output}/frame.next" "${frame_text}")
+file(COPY_FILE "${output}/frame.next" "${frame}" ONLY_IF_DIFFERENT)
+file(REMOVE "${output}/frame.next")
+string(REGEX MATCHALL "(^|\n)[(]func " framed_functions "${frame_text}")
+list(LENGTH framed_functions framed_count)
+message(STATUS "tbc-verify: ${framed_count} certified functions make no call; they are in ${frame}")

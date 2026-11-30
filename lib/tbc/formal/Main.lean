@@ -1,4 +1,5 @@
 import TbcCore
+import Std.Data.HashMap
 
 /-!
 # tbc-verify
@@ -7,6 +8,12 @@ The verified checker and the interpreter of tbc-core.
 
 `tbc-verify check FILE...` checks every function of each file and prints `accepted ID NAME`,
 `rejected ID NAME` or `unsupported ID NAME: REASON`; it fails when one is rejected.
+
+`tbc-verify frame FILE...` prints, as `tbc` wrote it, every function the checker accepts whose body
+makes no call and ends no parameter's storage, and whose ID is its mangled name alone and given no
+other text by any item: the functions `Func.frame` gives LLVM's `memory(argmem: readwrite)` and
+`Func.frame_nofree` its `nofree`, which the build's pass attaches to a definition whose lowering is
+still this text (`lib/tbc/linter/frame_attributes.cpp`).
 
 `tbc-verify run FILE ID ARG...` runs one function, named by its ID, on integer arguments and prints `done N`,
 `trap`, `ub` or `fuel`, when it runs a million steps without finishing.
@@ -32,6 +39,43 @@ def check (paths : List String) : IO UInt32 := do
           rejected := true
       | .unsupported name display reason => IO.println s!"unsupported {name} {display}: {reason}"
   pure (if rejected then 1 else 0)
+
+/-- The items of a file with the text `tbc` wrote of each: an item begins on a line that begins with
+`(`, and its other lines are indented. -/
+def chunks (text : String) : List String :=
+  let close (acc : Array String) (cur : String) := if cur.isEmpty then acc else acc.push cur
+  let (acc, cur) := (text.splitOn "\n").foldl (init := (#[], "")) fun (acc, cur) line =>
+    if line.startsWith "(" then (close acc cur, line)
+    else if line.isEmpty then (acc, cur)
+    else (acc, cur ++ "\n" ++ line)
+  (close acc cur).toList
+
+/-- The call-free functions the checker accepts that end no parameter's storage, each once, in the
+order the files give them. An ID that names a unit or a closure's number is left out: the pass finds
+a function by its symbol alone. So is an ID that any two items give different texts, whatever their
+verdicts: two programs of one tree may each define a function of that name, and the pass, which
+cannot tell them apart, would vouch for one with the other's text. -/
+def frame (paths : List String) : IO UInt32 := do
+  let mut texts : Std.HashMap String String := {}
+  let mut order : Array String := #[]
+  let mut ambiguous : Std.HashMap String Unit := {}
+  for path in paths do
+    for text in chunks (← IO.FS.readFile path) do
+      let (name, framed) ← match parseItems text with
+        | .ok [.func f] =>
+          pure (f.name, f.check && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
+        | .ok [.unsupported name ..] => pure (name, false)
+        | .ok _ => throw (IO.userError s!"{path}: an item that is not one function: {text.take 80}")
+        | .error e => throw (IO.userError s!"{path}: {e}")
+      match texts[name]? with
+      | some known => if known != text then ambiguous := ambiguous.insert name ()
+      | none =>
+        texts := texts.insert name text
+        if framed then order := order.push name
+  for name in order do
+    if !ambiguous.contains name then
+      if let some text := texts[name]? then IO.println text
+  pure 0
 
 /-- Calls as the functions of the file run them, `depth` calls deep; a function the file does not
 have traps, and a `&mut` argument is left 0. -/
@@ -68,8 +112,9 @@ def run (path name : String) (args : List String) : IO UInt32 := do
 
 def main : List String → IO UInt32
   | "check" :: paths => check paths
+  | "frame" :: paths => frame paths
   | ["run", path, name] => run path name []
   | "run" :: path :: name :: args => run path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify run FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify run FILE NAME ARG..."
     pure 2

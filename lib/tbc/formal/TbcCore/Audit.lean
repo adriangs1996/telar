@@ -1,5 +1,6 @@
 import TbcCore.Soundness
 import TbcCore.NoAlias
+import TbcCore.Frame
 
 /-!
 # What the theorems rest on
@@ -62,3 +63,57 @@ end TbcCore.Audit
 /-- info: 'TbcCore.Func.noalias' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcCore.Func.noalias
+
+/-- info: 'TbcCore.Func.frame' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.frame
+
+/-- info: 'TbcCore.Func.frame_load' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.frame_load
+
+/-- info: 'TbcCore.Func.frame_store' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.frame_store
+
+/-- info: 'TbcCore.Func.frame_status' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.frame_status
+
+/-- info: 'TbcCore.Func.frame_nofree' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcCore.Func.frame_nofree
+
+/-! ## The frame theorem is not vacuous
+
+Its hypotheses hold of a function as the lowering gives one with a reference parameter: `void
+bump(int& x) { x = x + 1; }`, its referent passed in as local 0 and borrowed on entry. A call makes a
+function fall outside them, and so does one that ends a parameter's storage, which the checker
+accepts and which `frame_nofree` needs to leave out: its referent is dead once the call returns. -/
+
+namespace TbcCore.Audit
+
+open TbcCore
+
+private def bump : Func :=
+  { name := "bump", display := "bump", locals := [.int i32, .ref .unique, .int i32], params := 1
+    blocks := [{ stmts := [.assign (.var 1) (.borrow .unique 0),
+                           .assign (.var 2) (.binop .add i32 (.copy (.deref 1)) (.const 1)),
+                           .assign (.deref 1) (.use (.copy (.var 2)))]
+                 term := .ret (.const 0) }] }
+
+private def calling : Func :=
+  { name := "calling", display := "calling", locals := [.int i32], params := 0
+    blocks := [{ stmts := [.assign (.var 0) (.call "g" i32 [])], term := .ret (.copy (.var 0)) }] }
+
+/-- `StorageDead` of the parameter local, which the lowering never writes. -/
+private def kills : Func :=
+  { name := "kills", display := "kills", locals := [.int i32], params := 1
+    blocks := [{ stmts := [.dead 0], term := .ret (.const 0) }] }
+
+example : bump.check = true ∧ bump.callFree = true ∧ bump.keepsParams = true := by decide
+example : calling.check = true ∧ calling.callFree = false := by decide
+example : kills.check = true ∧ kills.callFree = true ∧ kills.keepsParams = false := by decide
+example : ((kills.run 2 (kills.start [5])).mem.allocs 0).alive = false := by decide
+
+end TbcCore.Audit

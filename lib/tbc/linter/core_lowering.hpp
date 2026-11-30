@@ -14,6 +14,9 @@ namespace tbc_lint {
   // gives a semantics, and whose checker is proven sound against it.
   [[nodiscard]] std::string lowerToCore(const clang::FunctionDecl& function, clang::ASTContext& context);
 
+  // The ID `lowerToCore` gives the function, without lowering it.
+  [[nodiscard]] std::string coreIdentifier(const clang::FunctionDecl& function, clang::ASTContext& context);
+
   // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
   [[nodiscard]] std::string coreFileName(std::string source);
 

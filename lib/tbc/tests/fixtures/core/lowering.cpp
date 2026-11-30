@@ -324,3 +324,71 @@ struct Either {
     return value.part;
   }
 };
+
+// The code finds a field of a virtual base through the vtable, which no field passed in stands
+// for, so a method of a class with a virtual base is left out, as is any method of a class with a
+// virtual function, whose object holds the vtable pointer.
+struct Shared {
+  int count;
+};
+
+struct Derived : virtual Shared {
+  int own;
+
+  // EXPECT: Derived::base unsupported
+  [[nodiscard]] int base() const {
+    return count;
+  }
+};
+
+struct Shape {
+  int sides;
+
+  // EXPECT: Shape::kind unsupported
+  [[nodiscard]] virtual int kind() const {
+    return 1;
+  }
+
+  // EXPECT: Shape::edges unsupported
+  [[nodiscard]] int edges() const {
+    return sides;
+  }
+};
+
+// The lowering leaves a destructor's call out, so a local whose destructor does anything is left
+// out with it.
+struct Guard {
+  int depth;
+
+  // EXPECT: Guard::~Guard unsupported
+  ~Guard() {
+    depth = 0;
+  }
+};
+
+// EXPECT: guarded unsupported
+int guarded(int value) {
+  Guard guard;
+
+  return value;
+}
+
+// A volatile access is one the program sees, which tbc-core would read as a plain one.
+// EXPECT: readsVolatile unsupported
+int readsVolatile(volatile int& value) {
+  return value;
+}
+
+// A call of a constexpr function outside a constant expression is a call the code makes: it is
+// lowered as one, not folded to its value.
+// EXPECT: triple accepted
+// RUN: triple 5
+constexpr int triple(int value) {
+  return value * 3;
+}
+
+// EXPECT: tripledFour accepted
+// RUN: tripledFour 1
+int tripledFour(int value) {
+  return triple(4) + value;
+}

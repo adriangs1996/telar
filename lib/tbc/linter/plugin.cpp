@@ -1,6 +1,7 @@
 #include "attributes.hpp"
 #include "blank_lines.hpp"
 #include "checked_definitions.hpp"
+#include "frame_attributes.hpp"
 #include "interface_bodies.hpp"
 #include "pipeline.hpp"
 #include "standard_containers.hpp"
@@ -11,6 +12,7 @@
 #include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/FrontendAction.h>
 #include <clang/Frontend/FrontendPluginRegistry.h>
+#include <clang/Frontend/MultiplexConsumer.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringRef.h>
@@ -154,6 +156,16 @@ namespace {
           continue;
         }
 
+        // The call-free certified functions (frame_attributes.hpp), for the pass this image also is.
+        if (arg.consume_front("frame=")) {
+          if (auto error = tbc_lint::loadFrameList(arg)) {
+            return report_error(llvm::toString(std::move(error)));
+          }
+
+          frame_ = true;
+          continue;
+        }
+
         if (arg.consume_front("header-filter=")) {
           if (std::string error; !arg.empty() && !llvm::Regex(arg).isValid(error)) {
             return report_error("invalid header-filter: " + error);
@@ -214,7 +226,8 @@ namespace {
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance& compiler, llvm::StringRef file) override {
       // Pure C / Objective-C units (and clang-tidy runs setting TBC_PLUGIN_DISABLE) still receive
-      // custom ParsedAttrInfo attributes (e.g. [[tbc::raw]]), while C++ AST checks are skipped.
+      // custom ParsedAttrInfo attributes (e.g. [[tbc::raw]]), while C++ AST checks are skipped. The
+      // frame list is loaded, but without its consumer the pass attaches nothing.
       if (!compiler.getLangOpts().CPlusPlus || std::getenv("TBC_PLUGIN_DISABLE") != nullptr) {
         return std::make_unique<clang::ASTConsumer>();
       }
@@ -276,11 +289,27 @@ namespace {
           .core_output = core_directory_.empty() ? std::string() : core_directory_ + "/" + tbc_lint::coreFileName(file.str()),
       };
 
-      if (!settings.lifetime && !settings.bounds && !settings.blank_lines && !settings.interface_bodies && !settings.standard_containers && !settings.safety && settings.core_output.empty()) {
+      std::vector<std::unique_ptr<clang::ASTConsumer>> consumers;
+
+      if (settings.lifetime || settings.bounds || settings.blank_lines || settings.interface_bodies || settings.standard_containers || settings.safety || !settings.core_output.empty()) {
+        consumers.push_back(std::make_unique<plugin_consumer>(settings, allowed_modules_, allowed_folders_));
+      }
+
+      // Every unit, in the lifetime scope or not: one that only declares a certified function gives
+      // its declaration the attribute too.
+      if (frame_) {
+        consumers.push_back(tbc_lint::createFrameConsumer(compiler));
+      }
+
+      if (consumers.empty()) {
         return std::make_unique<clang::ASTConsumer>();
       }
 
-      return std::make_unique<plugin_consumer>(settings, allowed_modules_, allowed_folders_);
+      if (consumers.size() == 1) {
+        return std::move(consumers.front());
+      }
+
+      return std::make_unique<clang::MultiplexConsumer>(std::move(consumers));
     }
 
   private:
@@ -291,6 +320,7 @@ namespace {
     bool standard_containers_ = false;
     bool safety_ = false;
     bool errors_ = false;
+    bool frame_ = false;
     std::string header_filter_;
     std::string core_directory_;
     llvm::StringSet<> allowed_modules_;

@@ -59,7 +59,9 @@ endif()
 # clang and clang-tidy load plugins into their own processes and resolve LLVM's and Clang's symbols
 # there, so the plugins link neither. An instrumented plugin does not load into a host that is not.
 if(NOT TBC_SANITIZERS)
-  add_library(tbc-plugin MODULE linter/plugin.cpp $<TARGET_OBJECTS:tbc-core>)
+  # The plugin is also an LLVM pass plugin (linter/frame_attributes.cpp), loaded again with
+  # -fpass-plugin, so the pass reads what the frontend found in the same image.
+  add_library(tbc-plugin MODULE linter/plugin.cpp linter/frame_attributes.cpp $<TARGET_OBJECTS:tbc-core>)
   set_target_properties(tbc-plugin PROPERTIES PREFIX "" SUFFIX ".so")
   target_include_directories(tbc-plugin SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
   target_compile_options(tbc-plugin PRIVATE ${tbc_llvm_definitions})
