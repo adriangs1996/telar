@@ -1,6 +1,7 @@
 import TbcHeap.Option
 import TbcHeap.OptionInt
 import TbcHeap.BoxInt
+import TbcHeap.VecPush
 import Lean
 
 /-!
@@ -152,6 +153,30 @@ here. -/
 /-- info: 'TbcHeap.Lowered.BoxInt.moveAssign_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.BoxInt.moveAssign_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.index_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.index_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.atMut_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.atMut_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.dtor_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.dtor_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.pop_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.pop_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.reserve_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.reserve_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.push_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.push_program
 
 /-- info: 'TbcHeap.call_rule' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

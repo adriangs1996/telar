@@ -4,6 +4,7 @@
 // tbc-verify reads the result.
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <new>
 
 int external(int value);
@@ -194,6 +195,90 @@ struct Slot {
     return pointer;
   }
 
+  // Unsigned arithmetic wraps, as tbc-core's operations do; a division's divisor is a constant other
+  // than 0.
+  // EXPECT: heapfunc Slot<int>::scaled(unsigned long) const
+  // HOLDS: Slot<int>::scaled(unsigned long) const (binop mul (int 64 unsigned) (copy (var 1)) (const 4))
+  // HOLDS: Slot<int>::scaled(unsigned long) const (binop div (int 64 unsigned)
+  unsigned long scaled(unsigned long count) const {
+    return count * sizeof(Value) / 2 + count - 1;
+  }
+
+  // EXPECT: unsupported Slot<int>::divided(unsigned long, unsigned long) const
+  unsigned long divided(unsigned long count, unsigned long by) const {
+    return count / by;
+  }
+
+  // An element at a variable index, as the GEP Clang emits: the pointer, plus the index times 4.
+  // EXPECT: heapfunc Slot<int>::at(int *, unsigned long)
+  // HOLDS: Slot<int>::at(int *, unsigned long) (offset (copy (var 1)) (copy (var 2)) 4)
+  Value& at(Value* values, unsigned long index) {
+    return values[index];
+  }
+
+  // EXPECT: heapfunc Slot<int>::past(int *, unsigned long)
+  // HOLDS: Slot<int>::past(int *, unsigned long) (offset (copy (var 1)) (copy (var 2)) 4)
+  Value* past(Value* values, unsigned long count) {
+    return values + count;
+  }
+
+  // EXPECT: unsupported Slot<int>::before(int *, unsigned long)
+  Value* before(Value* values, unsigned long count) {
+    return values - count;
+  }
+
+  // EXPECT: heapfunc Slot<int>::count()
+  // HOLDS: Slot<int>::count() (assign (at 0 24 (int 64 unsigned)) (binop add (int 64 unsigned) (copy (at 0 24 (int 64 unsigned))) (const 1)))
+  void count() {
+    ++count_;
+  }
+
+  // Signed overflow is undefined without -fwrapv, which this fixture is not compiled with.
+  // EXPECT: unsupported Slot<int>::bump(int &)
+  static void bump(Value& value) noexcept {
+    ++value;
+  }
+
+  // A constant variable Clang reads as its value; a const variable that is not one is loaded.
+  // EXPECT: heapfunc Slot<int>::capped(unsigned long) const
+  // HOLDS: Slot<int>::capped(unsigned long) const (binop lt (int 64 unsigned) (copy (var 2)) (const 16))
+  // HOLDS: Slot<int>::capped(unsigned long) const (ret (copy (var 2)))
+  unsigned long capped(unsigned long count) const {
+    const auto given = count;
+    if (given < limit) {
+      return limit;
+    }
+
+    return given;
+  }
+
+  // memcpy is one of tbc-heap's externals.
+  // EXPECT: heapfunc Slot<int>::copied(int *)
+  // HOLDS: Slot<int>::copied(int *) (call _ memcpy (copy (var 1)) (copy (var 2)) (const 4))
+  void copied(Value* target) {
+    std::memcpy(target, &value_, sizeof(Value));
+  }
+
+  // An argument read before a later one's call is held: Clang evaluates them left to right.
+  // EXPECT: heapfunc Slot<int>::forward()
+  // HOLDS: Slot<int>::forward() (assign (var 1) (use (copy (at 0 16 (ptr)))))
+  // HOLDS: Slot<int>::forward() (copy (var 1)) (copy (var 2)))
+  void forward() {
+    relay(side_, side());
+  }
+
+  // EXPECT: heapfunc Slot<int>::relay(Side *, Side *)
+  static void relay(Side* /*first*/, Side* /*second*/) noexcept {}
+
+  // A parameter's storage lasts as long as its frame: its address may be passed.
+  // EXPECT: heapfunc Slot<int>::moved(int)
+  // HOLDS: Slot<int>::moved(int) (copy (var 0)) (addr 1))
+  Value& moved(Value value) {
+    return put(static_cast<Value&&>(value));
+  }
+
+  static constexpr unsigned long limit = 16;
+
   union {
     char empty_;
     Value value_;
@@ -202,10 +287,190 @@ struct Slot {
   bool full_ = false;
   Value& ref_;
   Side* side_;
+  unsigned long count_;
 };
+
+// A trivially copyable record the ABI returns in registers, constructed at the caller's pointer as one
+// returned in memory is. Its constructor writes the member of the anonymous union it names.
+struct Pair {
+  // EXPECT: heapfunc Pair::Pair()
+  // HOLDS: Pair::Pair() (assign (at 0 0 (int 8 signed)) (use (const 0)))
+  // HOLDS: Pair::Pair() (assign (at 0 4 (int 1 unsigned)) (use (const 0)))
+  Pair() noexcept
+      : empty_() {}
+
+  union {
+    char empty_;
+    int value_;
+  };
+
+  bool full_ = false;
+};
+
+// The named return value is the result itself, at the caller's pointer, and its return does nothing
+// more; a static_assert does nothing at run time.
+// EXPECT: heapfunc paired()
+// HOLDS: paired() (call _ _ZN4PairC1Ev (copy (var 0)))
+// HOLDS: paired() (assign (at 0 4 (int 1 unsigned)) (use (const 1)))) (ret))
+inline Pair paired() {
+  static_assert(sizeof(Pair) == 8);
+
+  Pair made;
+
+  made.full_ = true;
+  return made;
+}
 
 template struct Slot<int>;
 
 // EXPECT: unsupported external(int)
 // EXPECT: unsupported nothing()
 // EXPECT: unsupported Side::twice(int)
+// EXPECT: unsupported side()
+
+int quiet(int value) noexcept;
+void other();
+void done(int* pointer);
+int& bump(int* pointer);
+void keep(const int& value, const int** out);
+int pick(const int& value) noexcept;
+
+// EXPECT: unsupported quiet(int)
+// EXPECT: unsupported bump(int *)
+// EXPECT: unsupported keep(const int &, const int **)
+// EXPECT: unsupported pick(const int &)
+
+// The right operand of `=` is read before the left operand's call.
+// EXPECT: heapfunc assignOrder(int *)
+// HOLDS: assignOrder(int *) (assign (var 1) (use (copy (at 0 0 (int 32 signed))))) (live 2) (call (var 2) _Z4bumpPi
+// HOLDS: assignOrder(int *) (assign (at 2 0 (int 32 signed)) (use (copy (var 1))))
+inline void assignOrder(int* pointer) {
+  bump(pointer) = *pointer;
+}
+
+// A thrown class whose constructor or destructor has effects the lowering does not spell.
+struct Loud {
+  // EXPECT: heapfunc Loud::Loud()
+  Loud() noexcept {
+    static_cast<void>(quiet(7));
+  }
+};
+
+struct Counted {
+  int value = quiet(5);
+};
+
+struct Noisy {
+  // EXPECT: heapfunc Noisy::~Noisy()
+  ~Noisy() {
+    static_cast<void>(quiet(9));
+  }
+};
+
+// EXPECT: unsupported thrower()
+inline void thrower() {
+  throw Loud{};
+}
+
+// EXPECT: unsupported throwCounted()
+inline void throwCounted() {
+  throw Counted();
+}
+
+// EXPECT: unsupported throwNoisy()
+inline void throwNoisy() {
+  throw Noisy{};
+}
+
+// A constructor's function-try-block catches what its initializers throw and rethrows.
+struct Guarded {
+  // EXPECT: unsupported Guarded::Guarded(int *)
+  explicit Guarded(int* pointer) try
+      : value_(*pointer) {
+    other();
+  } catch (...) {
+    std::free(pointer);
+  }
+
+  int value_;
+};
+
+// A polymorphic class's constructor stores its vtable pointer.
+struct Poly {
+  // EXPECT: unsupported Poly::Poly()
+  Poly() noexcept
+      : value_(1) {}
+
+  virtual void act();
+
+  int value_;
+};
+
+// Attributes Clang emits as facts LLVM may assume.
+struct Narrow {
+  // EXPECT: unsupported Narrow::set(int *)
+  void set(int* value) __restrict__ {
+    value_ = 1;
+    *value = 2;
+  }
+
+  int value_;
+};
+
+// EXPECT: unsupported mallocLike(int *)
+__attribute__((malloc)) inline int* mallocLike(int* pointer) {
+  return pointer;
+}
+
+// EXPECT: unsupported unescaped(int *, int **)
+inline void unescaped(__attribute__((noescape)) int* pointer, int** out) {
+  *out = pointer;
+}
+
+// A block-scope extern is not a local; a cleanup function runs where the variable's scope ends.
+// EXPECT: unsupported setShared()
+inline void setShared() {
+  extern int shared;
+
+  shared = 1;
+}
+
+// EXPECT: unsupported cleaned()
+inline int cleaned() {
+  int value __attribute__((cleanup(done))) = 0;
+
+  return value;
+}
+
+// A variable of a function-try-block's block ends before its handler, so its address may not escape.
+// EXPECT: unsupported escape(int **)
+inline void escape(int** out) try {
+  int value = 1;
+
+  *out = &value;
+  other();
+} catch (...) {
+  **out = 2;
+}
+
+// A temporary bound to a reference in a try block ends on the unwind edge too.
+// EXPECT: unsupported tempInTry(const int **, int *)
+inline void tempInTry(const int** out, int* sink) {
+  try {
+    keep(1, out);
+  } catch (...) {
+    *sink = **out;
+  }
+}
+
+// A return ends the temporaries of its full-expression with the frame, so none ends on another path.
+// EXPECT: heapfunc returned(bool)
+// HOLDS: returned(bool) (call _ _Z4keepRKiPPS_ (addr 3) (null)) (dead 3)) (ret (const 0))
+inline int returned(bool early) {
+  if (early) {
+    return pick(1);
+  }
+
+  keep(2, nullptr);
+  return 0;
+}

@@ -866,8 +866,19 @@ export {
 
     private:
       // Doubles the capacity, so that n appends move each value a constant number of times on average.
+      // The largest of the three by two comparisons, which tbc lowers (formal/TbcHeap/VecInt.lean): libc++'s
+      // std::max compares through its comparator's operator(), and over an initializer list loops over a stack array.
       [[nodiscard]] std::size_t grownCapacity(std::size_t required) const noexcept {
-        return std::max({required, capacity_ * 2, minimum_capacity});
+        auto grown = capacity_ * 2;
+        if (grown < required) { // NOLINT(readability-use-std-min-max): see above
+          grown = required;
+        }
+
+        if (grown < minimum_capacity) { // NOLINT(readability-use-std-min-max): see above
+          grown = minimum_capacity;
+        }
+
+        return grown;
       }
 
       [[tbc::unsafe("the allocator returns storage for count values of their alignment, or throws")]] [[nodiscard]] Value* allocate(std::size_t count) {

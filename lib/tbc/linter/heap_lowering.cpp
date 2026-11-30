@@ -163,19 +163,23 @@ namespace tbc_lint {
         }
 
         // Attributes from which Clang emits facts LLVM may assume, which tbc-heap would not make
-        // undefined when they are false; a function that does not return, whose end is undefined.
-        if (function.isNoReturn() || function.hasAttr<clang::ConstAttr>() || function.hasAttr<clang::PureAttr>() || function.hasAttr<clang::NonNullAttr>() || function.hasAttr<clang::ReturnsNonNullAttr>() || function.hasAttr<clang::AssumeAlignedAttr>() || function.hasAttr<clang::AllocAlignAttr>() || llvm::any_of(function.parameters(), [](const clang::ParmVarDecl* parameter) {
-              return parameter->hasAttr<clang::NonNullAttr>() || parameter->getType().getCanonicalType().isRestrictQualified() || parameter->getOriginalType().getCanonicalType().isRestrictQualified();
+        // undefined when they are false: `malloc` (a noalias result), a `restrict` `this` or parameter,
+        // `noescape`; a function that does not return, whose end is undefined.
+        if (function.isNoReturn() || function.hasAttr<clang::ConstAttr>() || function.hasAttr<clang::PureAttr>() || function.hasAttr<clang::NonNullAttr>() || function.hasAttr<clang::ReturnsNonNullAttr>() || function.hasAttr<clang::AssumeAlignedAttr>() || function.hasAttr<clang::AllocAlignAttr>() || function.hasAttr<clang::RestrictAttr>() || (method != nullptr && method->getMethodQualifiers().hasRestrict()) || llvm::any_of(function.parameters(), [](const clang::ParmVarDecl* parameter) {
+              return parameter->hasAttr<clang::NonNullAttr>() || parameter->hasAttr<clang::NoEscapeAttr>() || parameter->getType().getCanonicalType().isRestrictQualified() || parameter->getOriginalType().getCanonicalType().isRestrictQualified();
             })) {
           fail("a function that does not return, or whose attributes or restrict parameters LLVM may assume");
           return;
         }
 
         // A record the ABI returns in memory is constructed at a pointer the caller passes, first, before
-        // `this`, as the Itanium ABI orders them; one it returns in registers is not a value tbc-heap has.
+        // `this`, as the Itanium ABI orders them. One it returns in registers, trivially copyable, Clang
+        // constructs in the callee's own storage, whose bytes the caller copies into its object; tbc-heap
+        // has no aggregate values, so it too is constructed at the caller's pointer, the copy being the
+        // bytes the callee wrote.
         if (const auto* record = result->getAsCXXRecordDecl()) {
-          if (record->canPassInRegisters()) {
-            fail("a result that is neither a scalar nor a reference");
+          if (record->canPassInRegisters() && !record->isTriviallyCopyable()) {
+            fail("a result the ABI returns in registers that is not trivially copyable");
             return;
           }
 
@@ -203,7 +207,11 @@ namespace tbc_lint {
             return;
           }
 
-          locals_[parameter] = addLocal(*type);
+          // A parameter's storage lasts as long as its frame, so its address may be taken.
+          const auto local = addLocal(*type);
+
+          locals_[parameter] = local;
+          framed_.insert(local);
         }
 
         params_ = types_.size();
@@ -214,6 +222,21 @@ namespace tbc_lint {
         terminates_ = context_.getLangOpts().CXXExceptions && prototype != nullptr && prototype->isNothrow();
         current_ = newBlock();
         open_ = true;
+        // A constructor's or destructor's function-try-block catches what its member initializers or its
+        // members' destruction throw, and rethrows at its handler's end; a polymorphic class's stores its
+        // vtable pointer. Neither is spelled in the body.
+        if (llvm::isa<clang::CXXConstructorDecl>(function) || llvm::isa<clang::CXXDestructorDecl>(function)) {
+          if (llvm::isa<clang::CXXTryStmt>(function.getBody())) {
+            fail("a function-try-block of a constructor or a destructor");
+            return;
+          }
+
+          if (method->getParent()->isPolymorphic()) {
+            fail("a constructor or a destructor of a polymorphic class, which stores the vtable pointer");
+            return;
+          }
+        }
+
         if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function); constructor != nullptr && !initializers(*constructor)) {
           return;
         }
@@ -232,7 +255,9 @@ namespace tbc_lint {
 
       // A constructor's member initializers, in the order Clang runs them, each a store of its value at
       // the field's offset from `this`; a constructor of a class with a base or a field that is not a
-      // scalar is not translated, as their construction is a call the initializers do not spell.
+      // scalar is not translated, as their construction is a call the initializers do not spell. An
+      // anonymous union of scalars, as Option's, is one: its members lie at its offset, and only the one
+      // an initializer names is written, as the union's trivial construction writes nothing.
       bool initializers(const clang::CXXConstructorDecl& constructor) {
         const auto& record = *constructor.getParent();
         if (record.getNumBases() != 0 || constructor.isDelegatingConstructor() || constructor.isInheritingConstructor() || !this_) {
@@ -242,7 +267,7 @@ namespace tbc_lint {
         const auto self = *this_;
 
         for (const auto* field : record.fields()) {
-          if (!memType(field->getType()) || field->getType()->isReferenceType()) {
+          if (!scalarField(*field) && !scalarUnion(*field)) {
             return fail("a constructor of a class with a field that is not a scalar");
           }
         }
@@ -253,10 +278,15 @@ namespace tbc_lint {
             return fail("a constructor initializer that is not a field's");
           }
 
-          const auto offset = fieldOffset(*member);
+          const auto offset = memberOffset(record, *member);
           const auto type = memType(member->getType());
-          if (!offset || !type) {
+
+          if (!offset) {
             return false;
+          }
+
+          if (!type || member->getType()->isReferenceType()) {
+            return fail("a constructor initializer of a field that is not a scalar");
           }
 
           const auto value = initialValue(initializer->getInit(), member->getType());
@@ -269,6 +299,47 @@ namespace tbc_lint {
         }
 
         return true;
+      }
+
+      [[nodiscard]] bool scalarField(const clang::FieldDecl& field) const {
+        return memType(field.getType()) && !field.getType()->isReferenceType();
+      }
+
+      // An anonymous union whose members are scalars, which no default member initializer constructs.
+      [[nodiscard]] bool scalarUnion(const clang::FieldDecl& field) const {
+        const auto* nested = field.getType()->getAsRecordDecl();
+
+        return nested != nullptr && nested->isUnion() && nested->isAnonymousStructOrUnion() && !field.hasInClassInitializer() && llvm::all_of(nested->fields(), [&](const clang::FieldDecl* member) {
+          return scalarField(*member) && !member->hasInClassInitializer();
+        });
+      }
+
+      // The offset of a field from the start of `record`: its own, plus that of the anonymous union or
+      // struct of `record` that holds it, as Clang's code computes it through that member.
+      std::optional<std::uint64_t> memberOffset(const clang::CXXRecordDecl& record, const clang::ValueDecl& member) {
+        auto offset = fieldOffset(member);
+        const auto* field = llvm::dyn_cast<clang::FieldDecl>(&member);
+        if (!offset || field == nullptr || field->getParent() == &record) {
+          return offset;
+        }
+
+        const auto* holder = field->getParent();
+        if (!holder->isAnonymousStructOrUnion() || holder->getParent() != &record) {
+          return missing("a field of a nested record that is not an anonymous member of the class");
+        }
+
+        for (const auto* outer : record.fields()) {
+          if (outer->getType()->getAsRecordDecl() == holder) {
+            const auto base = fieldOffset(*outer);
+            if (!base) {
+              return std::nullopt;
+            }
+
+            return *base + *offset;
+          }
+        }
+
+        return missing("a field of an anonymous member the class does not hold");
       }
 
       // The value a scalar is initialized with: an expression, the field's default initializer, or the
@@ -595,6 +666,10 @@ namespace tbc_lint {
         }
 
         if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
+          if (nrvo_ != nullptr && result_slot_ && reference->getDecl() == nrvo_) {
+            return designation{.local = *result_slot_, .offset = 0, .field = false};
+          }
+
           const auto found = locals_.find(reference->getDecl());
           if (found == locals_.end()) {
             return missing("a variable that is not a parameter");
@@ -616,7 +691,91 @@ namespace tbc_lint {
           return designation{.local = *result, .offset = 0, .field = false};
         }
 
+        if (const auto* subscript = llvm::dyn_cast<clang::ArraySubscriptExpr>(expression)) {
+          return element(*subscript);
+        }
+
         return missing(std::string("the object ") + expression->getStmtClassName());
+      }
+
+      // `p[i]` of a pointer `p`: the object at `p + i`, as `elementAt` computes it. Clang evaluates the
+      // operands in the order they are written; `i[p]` is not translated.
+      std::optional<designation> element(const clang::ArraySubscriptExpr& subscript) {
+        if (!subscript.getLHS()->getType()->isPointerType()) {
+          return missing("a subscript whose first operand is not a pointer");
+        }
+
+        const auto pointer = elementAt(subscript.getLHS(), subscript.getRHS(), subscript.getType());
+        if (!pointer) {
+          return std::nullopt;
+        }
+
+        return designation{.local = *pointer, .offset = 0, .field = false};
+      }
+
+      // A local holding `pointer + index` elements of `type`, the GEP Clang emits: tbc-heap's offset of
+      // `index` times the element's size, the pointer evaluated first. The offset must stay within the
+      // pointer's block, else it is undefined, where Clang's GEP, which -fwrapv keeps from being
+      // inbounds, wraps; a dereference past the block is undefined in both.
+      std::optional<std::size_t> elementAt(const clang::Expr* pointer, const clang::Expr* index, clang::QualType type) {
+        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType()) {
+          return missing("pointer arithmetic on what is not a complete object type by an integer");
+        }
+
+        auto base = operand(pointer);
+        if (!base) {
+          return std::nullopt;
+        }
+
+        if (effects(*index)) {
+          hold(*base);
+        }
+
+        const auto offset = operand(index);
+        if (!offset) {
+          return std::nullopt;
+        }
+
+        const auto size = context_.getTypeSizeInChars(type).getQuantity();
+        const auto local = temporary("(ptr)");
+
+        emit("(assign " + var(local) + " (offset " + *base + " " + *offset + " " + std::to_string(size) + "))");
+        return local;
+      }
+
+      // An operand that reads memory, held in a temporary before an expression whose effects could change
+      // what it reads, as Clang's code holds the value it loaded. A local whose address is never taken,
+      // a temporary of the lowering's or a variable of an inner block, nothing else changes.
+      void hold(std::string& value) {
+        const auto copied = localCopied(value);
+        if (!value.starts_with("(copy ") || (copied && !framed_.contains(*copied))) {
+          return;
+        }
+
+        const auto local = temporary(operandType(value));
+
+        emit("(assign " + var(local) + " (use " + value + "))");
+        value = copyOf(local);
+      }
+
+      // The type of an operand `(copy (var X))` or `(copy (at X OFFSET TYPE))`.
+      [[nodiscard]] std::string operandType(llvm::StringRef text) const {
+        if (const auto local = localCopied(text)) {
+          return types_[*local];
+        }
+
+        // `(copy (at X OFFSET ` comes before the type, and `))` after it.
+        text.consume_front("(copy (at ");
+        text = text.drop_until([](char character) {
+                     return character == ' ';
+                   })
+                   .drop_front();
+        text = text.drop_until([](char character) {
+                     return character == ' ';
+                   })
+                   .drop_front();
+        text.consume_back("))");
+        return text.str();
       }
 
       // The place a scalar glvalue designates: a parameter's own local, or a cell at a pointer local plus
@@ -650,8 +809,20 @@ namespace tbc_lint {
           return materialized(*made);
         }
 
-        // A variable's own storage: a block of the frame, through its root.
-        if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(bare(expression)); reference != nullptr && !reference->getDecl()->getType()->isReferenceType()) {
+        // `std::move(x)` designates what `x` does.
+        const auto* target = bare(expression);
+
+        while (const auto* argument = identityArgument(target)) {
+          target = bare(argument);
+        }
+
+        // A variable's own storage: a block of the frame, through its root; the named return value's, the
+        // result's.
+        if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(target); reference != nullptr && !reference->getDecl()->getType()->isReferenceType()) {
+          if (nrvo_ != nullptr && result_slot_ && reference->getDecl() == nrvo_) {
+            return copyOf(*result_slot_);
+          }
+
           const auto found = locals_.find(reference->getDecl());
           if (found == locals_.end() || !framed_.contains(found->second)) {
             return missing("the address of a variable whose storage may end before its frame's");
@@ -682,6 +853,11 @@ namespace tbc_lint {
         const auto type = memType(made.getType());
         if (made.getExtendingDecl() != nullptr || !type || made.getType()->isRecordType()) {
           return missing("a temporary that is not a scalar, or whose lifetime a reference extends");
+        }
+
+        // Its storage ends on the unwind edge as well, before the handler, which `dead` does not spell.
+        if (!handlers_.empty()) {
+          return missing("a temporary bound to a reference in a try block");
         }
 
         const auto value = operand(made.getSubExpr());
@@ -734,6 +910,10 @@ namespace tbc_lint {
 
         if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(expression); binary != nullptr && binary->isComparisonOp() && binary->getOpcode() != clang::BO_Cmp) {
           return comparison(*binary);
+        }
+
+        if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(expression); binary != nullptr && (binary->isAdditiveOp() || binary->isMultiplicativeOp())) {
+          return arithmetic(*binary);
         }
 
         if (const auto* conditional = llvm::dyn_cast<clang::ConditionalOperator>(expression)) {
@@ -850,6 +1030,86 @@ namespace tbc_lint {
         return copyOf(local);
       }
 
+      // `a + b`, `a - b`, `a * b`, `a / b` and `a % b` of two integers of the type the usual conversions
+      // give them, in a temporary, as tbc-core's operations on that type compute them: modulo 2^bits, as
+      // unsigned arithmetic is and signed arithmetic under -fwrapv, without which signed overflow is
+      // undefined and the operation is not translated. A division by zero traps in tbc-core, which
+      // Clang's does only with a trapping sanitizer, so the divisor must be a constant other than 0. A
+      // pointer plus an integer is the pointer that many elements further (`elementAt`).
+      std::optional<std::string> arithmetic(const clang::BinaryOperator& binary) {
+        const auto* left = binary.getLHS();
+        const auto* right = binary.getRHS();
+        const auto opcode = binary.getOpcode();
+
+        if (opcode == clang::BO_Add && (left->getType()->isPointerType() || right->getType()->isPointerType())) {
+          if (!left->getType()->isPointerType()) {
+            return missing("an integer plus a pointer, written in that order");
+          }
+
+          const auto local = elementAt(left, right, left->getType()->getPointeeType());
+          if (!local) {
+            return std::nullopt;
+          }
+
+          return copyOf(*local);
+        }
+
+        const auto computed = binary.getType().getCanonicalType().getUnqualifiedType();
+        const auto type = memType(computed);
+        if (!type || !computed->isIntegerType() || computed->isBooleanType() || left->getType().getCanonicalType().getUnqualifiedType() != computed || right->getType().getCanonicalType().getUnqualifiedType() != computed) {
+          return missing("arithmetic on what is not two integers of one type");
+        }
+
+        if (computed->isSignedIntegerType() && !context_.getLangOpts().isSignedOverflowDefined()) {
+          return missing("signed arithmetic whose overflow is undefined, without -fwrapv");
+        }
+
+        if (opcode == clang::BO_Div || opcode == clang::BO_Rem) {
+          const auto divisor = right->getIntegerConstantExpr(context_);
+          if (!divisor || divisor->isZero()) {
+            return missing("a division by what is not a constant other than 0");
+          }
+        }
+
+        auto first = operand(left);
+        if (!first) {
+          return std::nullopt;
+        }
+
+        if (effects(*right)) {
+          hold(*first);
+        }
+
+        const auto second = operand(right);
+        if (!second) {
+          return std::nullopt;
+        }
+
+        const char* op = "add";
+
+        switch (opcode) {
+        case clang::BO_Sub:
+          op = "sub";
+          break;
+        case clang::BO_Mul:
+          op = "mul";
+          break;
+        case clang::BO_Div:
+          op = "div";
+          break;
+        case clang::BO_Rem:
+          op = "rem";
+          break;
+        default:
+          break;
+        }
+
+        const auto local = temporary(*type);
+
+        emit("(assign " + var(local) + " (binop " + op + " " + *type + " " + *first + " " + *second + "))");
+        return copyOf(local);
+      }
+
       // `c ? a : b` of a scalar: a local each arm assigns, read where they join.
       std::optional<std::string> choice(const clang::ConditionalOperator& conditional) {
         const auto type = memType(conditional.getType());
@@ -887,6 +1147,10 @@ namespace tbc_lint {
 
         switch (cast.getCastKind()) {
         case clang::CK_LValueToRValue: {
+          if (auto constant = constantVariable(inner)) {
+            return constant;
+          }
+
           const auto loaded = place(inner);
           if (!loaded) {
             return std::nullopt;
@@ -953,6 +1217,31 @@ namespace tbc_lint {
         default:
           return missing(std::string("the conversion ") + cast.getCastKindName());
         }
+      }
+
+      // A variable Clang's code generation reads as its value rather than loading it, as
+      // CodeGenFunction::tryEmitAsConstant does: not a parameter, of an integer type const and not
+      // volatile, whose value the constant evaluator gives, as `std::numeric_limits<T>::__max` and a
+      // `static constexpr` member. A const variable whose initializer is not constant is loaded.
+      std::optional<std::string> constantVariable(const clang::Expr* expression) {
+        const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression->IgnoreParens());
+        const auto* declared = reference == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(reference->getDecl());
+        if (declared == nullptr || llvm::isa<clang::ParmVarDecl>(declared) || reference->refersToEnclosingVariableOrCapture()) {
+          return std::nullopt;
+        }
+
+        const auto type = declared->getType().getCanonicalType();
+        const auto qualifiers = type.getLocalQualifiers();
+        if (!qualifiers.hasConst() || qualifiers.hasVolatile() || !type->isIntegerType() || type->isEnumeralType()) {
+          return std::nullopt;
+        }
+
+        clang::Expr::EvalResult result;
+        if (!reference->EvaluateAsRValue(result, context_) || result.HasSideEffects || !result.Val.isInt()) {
+          return std::nullopt;
+        }
+
+        return "(const " + llvm::toString(result.Val.getInt(), 10) + ")";
       }
 
       // `::new (p) T(v)` with the reserved placement operator new, which allocates nothing: a store of
@@ -1035,14 +1324,15 @@ namespace tbc_lint {
         return local;
       }
 
-      // The C library's allocation functions, which tbc-heap's externals of the same names give their
-      // semantics: a call of one is a call of the external, with no body to lower.
+      // The C library's allocation functions and memcpy, which tbc-heap's externals of the same names give
+      // their semantics: a call of one is a call of the external, with no body to lower. Clang emits
+      // memcpy as llvm.memcpy, whose ranges may not overlap unless equal; tbc-heap's may not overlap.
       static std::optional<std::string_view> external(const clang::FunctionDecl& callee) {
         if (!callee.isExternC() || !callee.getDeclContext()->getRedeclContext()->isTranslationUnit() || callee.getIdentifier() == nullptr) {
           return std::nullopt;
         }
 
-        for (const std::string_view name : {"malloc", "free", "posix_memalign"}) {
+        for (const std::string_view name : {"malloc", "free", "posix_memalign", "memcpy"}) {
           if (callee.getName() == llvm::StringRef(name)) {
             return name;
           }
@@ -1146,8 +1436,8 @@ namespace tbc_lint {
         return true;
       }
 
-      // The arguments of a call, after those `arguments` holds: an argument read before the others'
-      // effects would be wrong, so none may have effects.
+      // The arguments of a call, after those `arguments` holds, left to right, as Clang evaluates them
+      // for the Itanium ABI: what an earlier one reads is held before a later one's effects.
       bool lowerArguments(const clang::FunctionDecl& callee, llvm::ArrayRef<const clang::Expr*> given, llvm::SmallVectorImpl<std::string>& arguments) {
         if (given.size() != callee.getNumParams()) {
           return fail("a call whose arguments are not its parameters");
@@ -1155,8 +1445,14 @@ namespace tbc_lint {
 
         for (std::size_t index = 0; index < given.size(); ++index) {
           const auto* argument = given[index];
-          if (llvm::isa<clang::CXXDefaultArgExpr>(argument) || effects(*argument)) {
-            return fail("an argument that is a default argument or has side effects");
+          if (llvm::isa<clang::CXXDefaultArgExpr>(argument)) {
+            return fail("a default argument");
+          }
+
+          if (effects(*argument)) {
+            for (auto& earlier : arguments) {
+              hold(earlier);
+            }
           }
 
           const auto parameter = callee.getParamDecl(static_cast<unsigned>(index))->getType();
@@ -1280,8 +1576,13 @@ namespace tbc_lint {
         }
 
         if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(expression); binary != nullptr && binary->getOpcode() == clang::BO_Assign) {
-          // The right operand is sequenced before the left, and a store evaluates its value first.
-          const auto value = operand(binary->getRHS());
+          // The right operand is sequenced before the left, and a store evaluates its value first: what
+          // it reads is held before the left operand's effects.
+          auto value = operand(binary->getRHS());
+          if (value && effects(*binary->getLHS())) {
+            hold(*value);
+          }
+
           const auto target = value ? place(binary->getLHS()) : std::nullopt;
           if (!target) {
             return false;
@@ -1289,6 +1590,10 @@ namespace tbc_lint {
 
           emit("(assign " + *target + " (use " + *value + "))");
           return true;
+        }
+
+        if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(expression); unary != nullptr && unary->isIncrementDecrementOp()) {
+          return step(*unary);
         }
 
         if (const auto* call = llvm::dyn_cast<clang::CallExpr>(expression)) {
@@ -1304,6 +1609,28 @@ namespace tbc_lint {
         }
 
         return fail(std::string("the expression statement ") + expression->getStmtClassName());
+      }
+
+      // `++x`, `x++`, `--x` or `x--` of an integer whose value is discarded: the place read and written
+      // back plus or minus 1, wrapping as `arithmetic` does.
+      bool step(const clang::UnaryOperator& unary) {
+        const auto type = unary.getSubExpr()->getType().getCanonicalType();
+        if (!type->isIntegerType() || type->isBooleanType() || type->isEnumeralType()) {
+          return fail("an increment or decrement of what is not an integer");
+        }
+
+        if (type->isSignedIntegerType() && !context_.getLangOpts().isSignedOverflowDefined()) {
+          return fail("a signed increment or decrement whose overflow is undefined, without -fwrapv");
+        }
+
+        const auto target = place(unary.getSubExpr());
+        const auto cell = memType(type);
+        if (!target || !cell) {
+          return false;
+        }
+
+        emit("(assign " + *target + " (binop " + (unary.isIncrementOp() ? "add " : "sub ") + *cell + " (copy " + *target + ") (const 1)))");
+        return true;
       }
 
       // `throw T{}` of a class whose default constructor does not throw: the exception, by its type,
@@ -1336,6 +1663,19 @@ namespace tbc_lint {
         const auto* type = made == nullptr ? nullptr : made->getConstructor()->getType()->getAs<clang::FunctionProtoType>();
         if (made == nullptr || made->getNumArgs() != 0 || made->isElidable() || type == nullptr || !type->isNothrow()) {
           return fail("a throw of what is not a class built by a default constructor that does not throw");
+        }
+
+        // The exception's construction, and its destruction when a handler ends, are not lowered: each must
+        // be trivial, or the library's, whose body the unit does not have and which is taken to have no
+        // effect tbc-heap models, as std::bad_alloc's.
+        const auto* record = made->getConstructor()->getParent();
+        const auto* destructor = record->getDestructor();
+        const auto opaque = [](const clang::FunctionDecl* function) {
+          return function == nullptr || function->isTrivial() || !function->hasBody();
+        };
+
+        if (!opaque(made->getConstructor()) || !opaque(destructor)) {
+          return fail("a throw of a class whose constructor or destructor the unit defines and is not trivial");
         }
 
         unwindTo();
@@ -1412,9 +1752,10 @@ namespace tbc_lint {
           return lowered;
         }
 
+        // A static_assert holds at compile time and does nothing at run time.
         if (const auto* declarations = llvm::dyn_cast<clang::DeclStmt>(statement)) {
           return llvm::all_of(declarations->decls(), [&](const clang::Decl* declaration) {
-            return variable(declaration);
+            return llvm::isa<clang::StaticAssertDecl>(declaration) || variable(declaration);
           });
         }
 
@@ -1439,13 +1780,16 @@ namespace tbc_lint {
         if (const auto* returned = llvm::dyn_cast<clang::ReturnStmt>(statement)) {
           const auto* value = returned->getRetValue();
 
-          if (result_slot_) {
+          // The named return value is constructed at the result's pointer already: Clang's return does
+          // nothing more.
+          const bool named = result_slot_ && value != nullptr && nrvo_ != nullptr && returned->getNRVOCandidate() == nrvo_;
+          if (result_slot_ && !named) {
             if (value == nullptr || !construct(value, *result_slot_)) {
               return value == nullptr ? fail("a return of no value from a function returning a record") : false;
             }
 
             terminate({.text = "(ret)"});
-          } else if (value == nullptr) {
+          } else if (named || value == nullptr) {
             terminate({.text = "(ret)"});
           } else {
             // A reference is returned as the address of what it designates.
@@ -1457,6 +1801,8 @@ namespace tbc_lint {
             terminate({.text = "(ret " + *result + ")"});
           }
 
+          // The return ends the frame's locals, its temporaries among them.
+          ending_.clear();
           startBlock(newBlock());
           return true;
         }
@@ -1520,8 +1866,17 @@ namespace tbc_lint {
       // block, where its storage lasts as long as the frame's.
       bool variable(const clang::Decl* declaration) {
         const auto* declared = llvm::dyn_cast<clang::VarDecl>(declaration);
-        if (declared == nullptr || !declared->isLocalVarDecl() || declared->isStaticLocal() || declared->getType()->isReferenceType()) {
+        if (declared == nullptr || !declared->isLocalVarDecl() || declared->isStaticLocal() || declared->hasExternalStorage() || declared->getType()->isReferenceType()) {
           return fail("a declaration that is not a scalar variable");
+        }
+
+        // `cleanup` calls a function where the variable's scope ends, which the lowering does not spell.
+        if (declared->hasAttr<clang::CleanupAttr>()) {
+          return fail("a variable with a cleanup function");
+        }
+
+        if (declared->isNRVOVariable()) {
+          return namedResult(*declared);
         }
 
         const auto type = memType(declared->getType());
@@ -1531,8 +1886,9 @@ namespace tbc_lint {
 
         const auto local = temporary(*type);
 
+        // A variable of a function-try-block's block ends before its handler runs, as Clang's does.
         locals_[declared] = local;
-        if (scope_ == 1) {
+        if (scope_ == 1 && handlers_.empty() && catching_ == 0) {
           framed_.insert(local);
         }
 
@@ -1554,6 +1910,31 @@ namespace tbc_lint {
           }
 
           emit("(assign " + var(local) + " (use " + *value + "))");
+        }
+
+        endFullExpression();
+        return true;
+      }
+
+      // The variable a function returns by the named return value optimization, as Clang's code generation
+      // applies it: the variable is the result itself, constructed at the caller's pointer, and every
+      // return of it does nothing more. Its destructor must be trivial, as Clang keeps a flag for one that
+      // is not, which runs it on a path that does not return the variable.
+      bool namedResult(const clang::VarDecl& declared) {
+        const auto* record = declared.getType()->getAsCXXRecordDecl();
+        if (!result_slot_ || nrvo_ != nullptr || !context_.getLangOpts().ElideConstructors || record == nullptr || !record->hasTrivialDestructor()) {
+          return fail("a named return value without elision, or whose destructor is not trivial");
+        }
+
+        nrvo_ = &declared;
+
+        const auto* initializer = declared.getInit();
+        if (initializer == nullptr) {
+          return true;
+        }
+
+        if (!construct(initializer, *result_slot_)) {
+          return false;
         }
 
         endFullExpression();
@@ -1733,6 +2114,8 @@ namespace tbc_lint {
       std::optional<std::size_t> terminate_block_;
       // The pointer a record result is constructed at, the caller's.
       std::optional<std::size_t> result_slot_;
+      // The variable constructed at the result's pointer by the named return value optimization.
+      const clang::VarDecl* nrvo_ = nullptr;
       // The handlers of the try blocks the lowering is in, innermost last, and how many handlers it is in.
       std::vector<std::size_t> handlers_;
       std::size_t catching_ = 0;
@@ -1761,8 +2144,9 @@ namespace tbc_lint {
   }
 
   // A root is an instantiation whose point of instantiation is in the unit's own file, where an explicit
-  // instantiation names it, wherever its template is defined, or a function the file defines, as
-  // SystemAllocator's methods, which another unit's instantiations call.
+  // instantiation names it, wherever its template is defined, a member of a class the file instantiates
+  // explicitly, or a function the file defines, as SystemAllocator's methods, which another unit's
+  // instantiations call.
   void heap_emitter::run(const clang::ast_matchers::MatchFinder::MatchResult& result) {
     context_ = result.Context;
 
@@ -1774,8 +2158,16 @@ namespace tbc_lint {
       }
     } else {
       const auto& sources = context_->getSourceManager();
-      const auto instantiated = function->getPointOfInstantiation();
-      if (instantiated.isInvalid() || !sources.isInMainFile(sources.getExpansionLoc(instantiated))) {
+      const auto inMain = [&](clang::SourceLocation location) {
+        return location.isValid() && sources.isInMainFile(sources.getExpansionLoc(location));
+      };
+
+      // A member of a class the file instantiates explicitly, which another member's body may have
+      // instantiated first, where it calls it.
+      const auto* owner = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(function->getDeclContext());
+      const bool explicitMember = owner != nullptr && owner->getSpecializationKind() == clang::TSK_ExplicitInstantiationDefinition && function->getTemplateSpecializationKind() == clang::TSK_ExplicitInstantiationDefinition && inMain(owner->getTemplateKeywordLoc());
+
+      if (!inMain(function->getPointOfInstantiation()) && !explicitMember) {
         return;
       }
     }

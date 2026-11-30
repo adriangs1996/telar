@@ -52,14 +52,24 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
   `dereferenceable` in Clang's code, so binding one to null or to a dead object is undefined there; here
   a reference is a pointer, and `T& bind(T* p) { return *p; }` is defined on null. The lowering rejects
   the attributes a function spells (`nonnull`, `returns_nonnull`, `assume_aligned`, `const`, `pure`,
-  `restrict` parameters, `[[assume]]`), not the ones Clang gives every reference.
+  `malloc`, `noescape`, `restrict` parameters and `this`, `[[assume]]`), not the ones Clang gives every
+  reference. Two more it gives on its own, which the theorems carry as hypotheses or weaken for: a
+  record result's pointer is `sret noalias`, so a call whose arguments reach the result's object is
+  undefined there (the preconditions keep the result apart, `MakePre`), and a destructor's `this` is
+  `dead_on_return`, so LLVM may drop its stores to the object (`DtorPost` says nothing of its bytes).
+- **Exceptions.** `throw T{}` unwinds by the type's name; the exception object, its allocation, and its
+  constructor and destructor, run by the runtime when a handler ends, are not modeled. The lowering
+  accepts only a type whose constructor and destructor are trivial or the library's, whose bodies the
+  unit does not have (`std::bad_alloc`'s, in libc++abi), and those are taken to have no effect.
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
-also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`) state and use memory only
-through the lemmas of this file, of `TbcHeap/Write.lean` and the memory lemmas of
-`TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`, `alloc_*`, `Root`, `Own`, `Fresh` and the
-frame lemmas), never through the definitions of `Mem.read`, `Mem.alloc` or a block's cells, so that
-the cells may later become bytes without changing those proofs.
+also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
+`VecGrow.lean`, `VecPush.lean`) state and use memory only through the lemmas of this file, of
+`TbcHeap/Write.lean` and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`,
+`alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,
+`Mem.alloc` or a block's cells, so that the cells may later become bytes without changing those proofs.
+`memcpy_ok` in `TbcHeap/Exec.lean`, which states what `memcpy` reads after its copy, is the exception: it
+reads the cells, and would change with them.
 
 ## What is trusted
 

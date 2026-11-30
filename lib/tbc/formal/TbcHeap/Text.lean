@@ -122,7 +122,22 @@ def Func.callees (f : Func) : List String :=
 /-- The reason a unit gives a function it calls but does not define. -/
 def noBody : String := "a function whose body the unit does not have"
 
-/-- The program of several units: the first unit's items, a function another unit defines in place of
+/-- A name two units give different bodies, as two definitions of one inline function compiled with
+other flags, or the first such: then which body runs depends on the unit, and no program is made. -/
+def conflict (units : List (List Item)) : Option String :=
+  let funcs := units.flatten.filterMap fun i => match i with
+    | .func f => some f
+    | _ => none
+  funcs.findSome? fun f => if funcs.any (fun g => g.name == f.name && g != f) then some f.name else none
+
+/-- `h` returning `n`, as two units may compile one inline function differently. -/
+private def returning (n : Int) : Item :=
+  .func { name := "h", display := "h()", locals := [], params := 0, blocks := [{ stmts := [], term := .ret (some (.const n)) }] }
+
+#guard conflict [[returning 1], [returning 2]] = some "h"
+#guard conflict [[returning 1], [returning 1, .unsupported "h" "h()" noBody]] = none
+
+/-- The program of several units, which `conflict` finds none in: the first unit's items, a function another unit defines in place of
 the first's `noBody` item for it, and then, transitively, what the functions so far call that only
 another unit has, a definition before a `noBody` item. The other units' other items are left out, as
 what they hold beyond the calls may differ with the build's configuration. -/

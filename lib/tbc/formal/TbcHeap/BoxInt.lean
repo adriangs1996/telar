@@ -23,13 +23,16 @@ callees' triples:
   in a fresh heap block of 4 bytes holding `y`; on `malloc`'s null, `std::bad_alloc` unwinds out of it
   with every block as it was and none allocated, so nothing leaks. `TbcDs`'s `BoxM.make` cannot fail:
   that half of the theorem is new specification, the model's silence on allocation made explicit.
+  The argument lies in another block than the result, which Clang passes `sret noalias`.
   The `try`/`catch (...)` around `std::construct_at` is never entered: `construct_at<int>` never
   throws, by its own triple.
 - `get_correct`: `get` returns the value's block exactly when `BoxM.get` gives a value, which a load
   through it reads; traps exactly when `BoxM.get` traps; only reads.
-- `drop_correct`, `dtor_correct`, `reset_correct`: the `Box` is modeled by what `BoxM.drop` gives,
-  null, its allocator as it was; the value's block, ended by `std::destroy_at`, is freed through
-  `free`; nothing else below the call changes but `this`'s 16 bytes (`KeepsBut`).
+- `drop_correct`, `reset_correct`: the `Box` is modeled by what `BoxM.drop` gives, null, its allocator
+  as it was; the value's block, ended by `std::destroy_at`, is freed through `free`; nothing else below
+  the call changes but `this`'s 16 bytes (`KeepsBut`). `dtor_correct` states the same but of the object's
+  own bytes, which Clang marks `dead_on_return(16)`, so that what the destructor stores in them may be
+  dropped: `BoxM.drop`'s result is the model's alone (`DtorPost`).
 - `exchange_correct`: `std::exchange(p, nullptr)`, through libc++'s `std::__exchange`, returns the old
   pointer and leaves null, writing only those 8 bytes.
 - `moveAssign_correct`: `operator=(Box&&)` from itself changes nothing; from another `Box`, apart from
@@ -65,6 +68,8 @@ structure Alloc (m m' : Mem) (n : Nat) (v : Value) : Prop where
   result : (v = .null ∧ m'.DeadFrom m.next) ∨
     ∃ hb, m.next ≤ hb ∧ v = .ptr hb 0 0 ∧ m'.blocks hb = Blk.fresh .heap n ∧
       ∀ b, m.next ≤ b → b ≠ hb → (m'.blocks b).alive = false
+  /-- `malloc` gives no block larger than `PTRDIFF_MAX`. -/
+  small : v ≠ .null → n ≤ ptrdiffMax
 
 /-- What `allocate(size, alignment)` needs: a fresh memory, a size, and an alignment no larger than
 `max_align_t`'s, 8 on this target. -/
@@ -78,21 +83,21 @@ def AllocPost (n : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | _, _ => False
 
 theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int) :
-    Triple P allocateFn (AllocPre n a) (AllocPost n) := by
+    Triple P allocateFn_2 (AllocPre n a) (AllocPost n) := by
   intro orc m vs k ⟨fresh, hvs, n0, n1, a0, a1⟩
   subst hvs
-  have acc : allocateFn.accepts [.int n, .int a] = true := by
-    simp [Func.accepts, allocateFn, MemTy.admits, TbcCore.IntTy.holds]
+  have acc : allocateFn_2.accepts [.int n, .int a] = true := by
+    simp [Func.accepts, allocateFn_2, MemTy.admits, TbcCore.IntTy.holds]
     omega
   let N := m.next
-  let mE := (m.allocLocals allocateFn.locals [.int n, .int a]).1
-  let fr : Frame := { func := allocateFn, locals := List.range' N 8 }
-  have hcall : allocateFn.call m [.int n, .int a] k = { mem := mE, made := k, stack := [fr], status := .running } :=
+  let mE := (m.allocLocals allocateFn_2.locals [.int n, .int a]).1
+  let fr : Frame := { func := allocateFn_2, locals := List.range' N 8 }
+  have hcall : allocateFn_2.call m [.int n, .int a] k = { mem := mE, made := k, stack := [fr], status := .running } :=
     call_of_accepts k acc
   have nextE : mE.next = N + 8 := allocLocals_next _ _ _
   have lowE : ∀ b, (b < N ∨ N + 8 ≤ b) → mE.blocks b = m.blocks b := fun b h => allocLocals_other _ _ _ b h
-  have e0 := allocLocals_at m allocateFn.locals [.int n, .int a] 0 _ rfl
-  have e1 := allocLocals_at m allocateFn.locals [.int n, .int a] 1 _ rfl
+  have e0 := allocLocals_at m allocateFn_2.locals [.int n, .int a] 0 _ rfl
+  have e1 := allocLocals_at m allocateFn_2.locals [.int n, .int a] 1 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE u64 (.int n) N e0
   obtain ⟨own1, -, rd1⟩ := param_block mE u64 (.int a) (N + 1) e1
@@ -126,7 +131,7 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
     step_stmt rfl (by simp) (exec_assign (rvalue_binop (int_var at1 own11 rd11) rfl le8) (write_var at2 hs2))
   have step3 : P.step orc { mem := m2, made := k, stack := [fr1.next], status := .running } =
       { mem := m2, made := k, stack := [fr1.next.jump 1], status := .running } := by
-    have := step_branch (P := P) (o := orc) (k := k) (more := []) (fr := fr1.next) (blk := allocateFn.blocks[0])
+    have := step_branch (P := P) (o := orc) (k := k) (more := []) (fr := fr1.next) (blk := allocateFn_2.blocks[0])
       (c := .copy (.var 2)) (yes := 1) (no := 2) rfl rfl rfl (int_var at2.next own28 rd28)
     simpa using this
   -- `live 3` and `malloc(size)` into it.
@@ -167,7 +172,7 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
       (∀ b, b < N → m4.blocks b = m.blocks b) → Confined N m4 ((N + 10) :: fr4.locals) →
       P.step orc { mem := m3, made := k, stack := [fr4], status := .running } =
         { mem := m4, made := k', stack := [fr4], status := .ret (some v) } →
-      ∃ mF, P.run orc 7 (allocateFn.call m [.int n, .int a] k) =
+      ∃ mF, P.run orc 7 (allocateFn_2.call m [.int n, .int a] k) =
           { mem := mF, made := k', stack := [], status := .ret (some v) } ∧
         (∀ b, b < N → mF.blocks b = m.blocks b) ∧ mF.Fresh ∧ N ≤ mF.next ∧
         (∀ b, N ≤ b → b ≠ N + 10 → (mF.blocks b).alive = false) ∧
@@ -209,7 +214,7 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
       (by have := conf3.alloc (Blk.fresh .heap n.toNat); rwa [next3] at this) step5
     refine ⟨7, .ret (some (.ptr m3.next 0 0)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun]
-    refine ⟨lowF', freshF, nextF, Or.inr ⟨N + 10, by omega, by rw [next3], ?_, deadF⟩⟩
+    refine ⟨lowF', freshF, nextF, Or.inr ⟨N + 10, by omega, by rw [next3], ?_, deadF⟩, fun _ => ok.2⟩
     rw [hbF _ rfl, ← next3, Mem.alloc_same]
   · let m4 := m3
     have hr : Extern.run orc k m3 .malloc [.int n] = .ok (m3, k + 1, some .null) := by
@@ -222,7 +227,7 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
         exact List.mem_cons_of_mem _ (conf3 b le al)) step5
     refine ⟨7, .ret (some .null), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun]
-    refine ⟨lowF', freshF, nextF, Or.inl ⟨rfl, fun b le => ?_⟩⟩
+    refine ⟨lowF', freshF, nextF, Or.inl ⟨rfl, fun b le => ?_⟩, fun h => absurd rfl h⟩
     by_cases e : b = N + 10
     · rw [hbF _ e, e]
       exact fresh3 _ (by omega)
@@ -252,23 +257,23 @@ def FreePost (p : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | _, _ => False
 
 theorem deallocate_correct (P : Program) (nf : P.find "free" = none) (p : Value) :
-    Triple P deallocateFn (FreePre p) (FreePost p) := by
+    Triple P deallocateFn_2 (FreePre p) (FreePost p) := by
   intro orc m vs k ⟨fresh, s, a, hvs, s0, s1, a0, a1, hp⟩
   subst hvs
   have adm : MemTy.ptr.admits p = true := by
     rcases hp with rfl | ⟨hb, t, rfl, -⟩ <;> rfl
-  have acc : deallocateFn.accepts [p, .int s, .int a] = true := by
-    simp [Func.accepts, deallocateFn, adm]
+  have acc : deallocateFn_2.accepts [p, .int s, .int a] = true := by
+    simp [Func.accepts, deallocateFn_2, adm]
     simp [MemTy.admits, TbcCore.IntTy.holds]
     omega
   let N := m.next
-  let mE := (m.allocLocals deallocateFn.locals [p, .int s, .int a]).1
-  let fr : Frame := { func := deallocateFn, locals := List.range' N 3 }
-  have hcall : deallocateFn.call m [p, .int s, .int a] k = { mem := mE, made := k, stack := [fr], status := .running } :=
+  let mE := (m.allocLocals deallocateFn_2.locals [p, .int s, .int a]).1
+  let fr : Frame := { func := deallocateFn_2, locals := List.range' N 3 }
+  have hcall : deallocateFn_2.call m [p, .int s, .int a] k = { mem := mE, made := k, stack := [fr], status := .running } :=
     call_of_accepts k acc
   have nextE : mE.next = N + 3 := allocLocals_next _ _ _
   have lowE : ∀ b, (b < N ∨ N + 3 ≤ b) → mE.blocks b = m.blocks b := fun b h => allocLocals_other _ _ _ b h
-  have e0 := allocLocals_at m deallocateFn.locals [p, .int s, .int a] 0 _ rfl
+  have e0 := allocLocals_at m deallocateFn_2.locals [p, .int s, .int a] 0 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE .ptr p N e0
   have freshE : mE.Fresh := fresh.allocLocals _ _
@@ -278,7 +283,7 @@ theorem deallocate_correct (P : Program) (nf : P.find "free" = none) (p : Value)
   have conf : ∀ m' : Mem, m'.Fresh → m'.next = N + 3 → (m'.release fr).DeadFrom N := fun m' f e =>
     Confined.release (Confined.of_fresh f fun b le lt => by rw [e] at lt; simp only [fr, List.mem_range'_1]; omega)
   have finish : ∀ m' : Mem, Extern.run orc k mE .free [p] = .ok (m', k, none) →
-      P.run orc 3 (deallocateFn.call m [p, .int s, .int a] k) =
+      P.run orc 3 (deallocateFn_2.call m [p, .int s, .int a] k) =
         { mem := m'.release fr.next, made := k, stack := [], status := .ret none } := by
     intro m' hr
     rw [hcall]
@@ -346,7 +351,7 @@ def BytesPost (n : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | _, _ => False
 
 theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
-    (found : P.find allocateFn.name = some allocateFn) (q : Value) (n a : Int) :
+    (found : P.find allocateFn_2.name = some allocateFn_2) (q : Value) (n a : Int) :
     Triple P allocateBytesFn (BytesPre q n a) (BytesPost n) := by
   intro orc m vs k ⟨fresh, hvs, adm, n0, n1, a0, a1⟩
   subst hvs
@@ -488,7 +493,7 @@ theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
     simp only [show ((1 : Int) = 0) = False by simp, ite_false] at e lowF freshF nextF
     refine ⟨1 + n2 + 1 + 3 + 2, .unwind "std::bad_alloc", by rw [e, stepT]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [e, stepT]
-    refine ⟨rfl, lowF, freshF, nextF, Or.inl ⟨rfl, ?_⟩⟩
+    refine ⟨rfl, lowF, freshF, nextF, Or.inl ⟨rfl, ?_⟩, fun h => absurd rfl h⟩
     rw [← locF'] at conf5
     simpa using conf5.release
   · -- `allocate` gave a block: `allocateBytes` returns it.
@@ -509,7 +514,7 @@ theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
     simp only [ite_true] at e lowF freshF nextF locF
     refine ⟨1 + n2 + 1 + 3 + 1, .ret (some (.ptr hb 0 0)), by rw [e, stepR']; exact ⟨rfl, rfl⟩, ?_⟩
     rw [e, stepR']
-    refine ⟨⟨lowF, freshF, nextF, Or.inr ⟨hb, by omega, rfl, ?_, ?_⟩⟩, by simp⟩
+    refine ⟨⟨lowF, freshF, nextF, Or.inr ⟨hb, by omega, rfl, ?_, ?_⟩, fun _ => al.small (by simp)⟩, by simp⟩
     · rw [Mem.release_other _ _ (by rw [locF]; simp; omega), o5 _ (by rw [n3]; omega),
         low4 _ (by omega) (by rw [n3]; omega), o3 _ (by omega), blk]
     · rw [← locF'] at conf5
@@ -648,10 +653,13 @@ theorem fresh_heap {m : Mem} {hb : Nat} (h : m.blocks hb = Blk.fresh .heap 4) :
 /-! ## `makeBox<int, SystemAllocator, int>` -/
 
 /-- What `makeBox(memory, value)` needs: a fresh memory; the result's place, the root of a block of the
-caller with 16 bytes there; any allocator pointer; and the argument designating `y`, an `int`. -/
+caller with 16 bytes there; any allocator pointer; and the argument designating `y`, an `int`, in
+another block than the result's: Clang marks the result's pointer `sret noalias`, so a call whose
+argument lies in the result's object is undefined there. -/
 def MakePre (r q z : Value) (y : Int) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [r, q, z] ∧ (∃ rb off n, r = .ptr rb off 0 ∧ m.Root rb n ∧ off + 16 ≤ n) ∧
-    MemTy.ptr.admits q = true ∧ m.read z i32 = some (.int y) ∧ i32.admits (.int y) = true ∧ m.CanRead z
+    MemTy.ptr.admits q = true ∧ m.read z i32 = some (.int y) ∧ i32.admits (.int y) = true ∧ m.CanRead z ∧
+    TbcHeap.Lowered.OptionInt.Disjoint r z
 
 /-- On `malloc`'s success: the result is a `Box` modeled by what `BoxM.make y` gives, its value in a
 fresh heap block of 4 bytes holding `y`, the only block from `m.next` on alive, with `memory` as its
@@ -668,12 +676,12 @@ def MakePost (r q : Value) (y : Int) (m : Mem) (_ : List Value) : Outcome → Me
   | _, _ => False
 
 theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
-    (found_a : P.find allocateFn.name = some allocateFn)
+    (found_a : P.find allocateFn_2.name = some allocateFn_2)
     (found_b : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_c : P.find construct_atFn.name = some construct_atFn)
     (found_k : P.find BoxFn_2.name = some BoxFn_2) (r q z : Value) (y : Int) :
     Triple P makeBoxFn (MakePre r q z y) (MakePost r q y) := by
-  intro orc m vs k ⟨fresh, hvs, ⟨rb, roff, rn, hr, root, rfits⟩, aq, hz, ay, cz⟩
+  intro orc m vs k ⟨fresh, hvs, ⟨rb, roff, rn, hr, root, rfits⟩, aq, hz, ay, cz, _⟩
   subst hvs hr
   obtain ⟨zb, zoff, zt, rfl⟩ := cz.ptr
   have zlt : zb < m.next := fresh.lt_of_canRead cz
@@ -1192,7 +1200,7 @@ def DropPost (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) (m : Mem) (_ : L
 theorem drop_correct (P : Program) (nf : P.find "free" = none)
     (found_d : P.find TbcHeap.Lowered.DsInt.destroy_atFn.name = some TbcHeap.Lowered.DsInt.destroy_atFn)
     (found_dd : P.find __destroy_atFn.name = some __destroy_atFn)
-    (found_f : P.find deallocateFn.name = some deallocateFn) (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
+    (found_f : P.find deallocateFn_2.name = some deallocateFn_2) (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
     Triple P dropFn (DropPre p bx x) (DropPost p bx x) := by
   intro orc m vs k ⟨fresh, hvs, h⟩
   subst hvs
@@ -1524,7 +1532,7 @@ theorem drops_correct (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp
     (nf : P.find "free" = none)
     (found_d : P.find TbcHeap.Lowered.DsInt.destroy_atFn.name = some TbcHeap.Lowered.DsInt.destroy_atFn)
     (found_dd : P.find __destroy_atFn.name = some __destroy_atFn)
-    (found_f : P.find deallocateFn.name = some deallocateFn) (found : P.find dropFn.name = some dropFn)
+    (found_f : P.find deallocateFn_2.name = some deallocateFn_2) (found : P.find dropFn.name = some dropFn)
     (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
     Triple P f (DropPre p bx x) (DropPost p bx x) := by
   intro orc m vs k ⟨fresh, hvs, h⟩
@@ -1612,18 +1620,38 @@ theorem drops_correct (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp
     · rw [Mem.release_other _ _ (by simp [fr, Frame.next, List.range']; omega)]
       exact dead1 b (by rw [nextE]; omega)
 
+/-- What the destructor leaves: what `drop` does, but nothing of the object's own 16 bytes. Clang marks
+`this` of a destructor `dead_on_return(16)`, so LLVM may drop the stores `drop` makes to them: after the
+call they hold nothing a caller may read. `BoxM.drop` gives the model's `Box`, which no memory represents
+any more. -/
+def DtorPost (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+  | .ret none, m' => ∃ bx', bx.drop = .ok bx' ∧ KeepsBut m.next m m' p (Gone m p x) ∧
+      (∀ hb, Gone m p x hb → (m'.blocks hb).alive = false) ∧ m'.Fresh ∧ m'.DeadFrom m.next
+  | _, _ => False
+
 theorem dtor_correct (P : Program) (nf : P.find "free" = none)
     (found_d : P.find TbcHeap.Lowered.DsInt.destroy_atFn.name = some TbcHeap.Lowered.DsInt.destroy_atFn)
     (found_dd : P.find __destroy_atFn.name = some __destroy_atFn)
-    (found_f : P.find deallocateFn.name = some deallocateFn) (found : P.find dropFn.name = some dropFn)
+    (found_f : P.find deallocateFn_2.name = some deallocateFn_2) (found : P.find dropFn.name = some dropFn)
     (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
-    Triple P _BoxFn (DropPre p bx x) (DropPost p bx x) :=
-  drops_correct P _BoxFn rfl rfl rfl nf found_d found_dd found_f found p bx x
+    Triple P _BoxFn (DropPre p bx x) (DtorPost p bx x) := by
+  intro orc m vs k hpre
+  obtain ⟨n, r, he, hp⟩ := drops_correct P _BoxFn rfl rfl rfl nf found_d found_dd found_f found p bx x orc m vs k hpre
+  refine ⟨n, r, he, ?_⟩
+  cases r with
+  | ret v =>
+    cases v with
+    | none =>
+      obtain ⟨bx', hd, -, -, kb, freed, fresh', dead'⟩ := hp
+      exact ⟨bx', hd, kb, freed, fresh', dead'⟩
+    | some _ => exact hp.elim
+  | trap => exact hp.elim
+  | unwind _ => exact hp.elim
 
 theorem reset_correct (P : Program) (nf : P.find "free" = none)
     (found_d : P.find TbcHeap.Lowered.DsInt.destroy_atFn.name = some TbcHeap.Lowered.DsInt.destroy_atFn)
     (found_dd : P.find __destroy_atFn.name = some __destroy_atFn)
-    (found_f : P.find deallocateFn.name = some deallocateFn) (found : P.find dropFn.name = some dropFn)
+    (found_f : P.find deallocateFn_2.name = some deallocateFn_2) (found : P.find dropFn.name = some dropFn)
     (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
     Triple P resetFn_2 (DropPre p bx x) (DropPost p bx x) :=
   drops_correct P resetFn_2 rfl rfl rfl nf found_d found_dd found_f found p bx x
@@ -1876,7 +1904,7 @@ theorem moveAssign_correct (P : Program) (nf : P.find "free" = none)
     (found_x : P.find exchangeFn.name = some exchangeFn) (found_xx : P.find __exchangeFn.name = some __exchangeFn)
     (found_d : P.find TbcHeap.Lowered.DsInt.destroy_atFn.name = some TbcHeap.Lowered.DsInt.destroy_atFn)
     (found_dd : P.find __destroy_atFn.name = some __destroy_atFn)
-    (found_f : P.find deallocateFn.name = some deallocateFn) (found : P.find dropFn.name = some dropFn)
+    (found_f : P.find deallocateFn_2.name = some deallocateFn_2) (found : P.find dropFn.name = some dropFn)
     (p o : Value) (bx bo : TbcDs.BoxM Int) (x xo : Option Int) :
     Triple P operator_Fn_3 (MovePre p o bx bo x xo) (MovePost p o bx bo x xo) := by
   intro orc m vs k ⟨fresh, hvs, hp, ho, sep⟩
@@ -2400,10 +2428,10 @@ theorem moveAssign_correct (P : Program) (nf : P.find "free" = none)
 `free`: the hypotheses of the theorems above hold of `program`. -/
 theorem program_finds :
     program.find "malloc" = none ∧ program.find "free" = none ∧
-      program.find allocateFn.name = some allocateFn ∧ program.find allocateBytesFn.name = some allocateBytesFn ∧
+      program.find allocateFn_2.name = some allocateFn_2 ∧ program.find allocateBytesFn.name = some allocateBytesFn ∧
       program.find construct_atFn.name = some construct_atFn ∧ program.find BoxFn_2.name = some BoxFn_2 ∧
       program.find destroy_atFn.name = some destroy_atFn ∧ program.find __destroy_atFn.name = some __destroy_atFn ∧
-      program.find deallocateFn.name = some deallocateFn ∧ program.find dropFn.name = some dropFn := by
+      program.find deallocateFn_2.name = some deallocateFn_2 ∧ program.find dropFn.name = some dropFn := by
   decide +kernel
 
 theorem makeBox_program (r q z : Value) (y : Int) : Triple program makeBoxFn (MakePre r q z y) (MakePost r q y) :=
@@ -2415,7 +2443,7 @@ theorem get_program (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
   get_correct program p bx x
 
 theorem dtor_program (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
-    Triple program _BoxFn (DropPre p bx x) (DropPost p bx x) :=
+    Triple program _BoxFn (DropPre p bx x) (DtorPost p bx x) :=
   have h := program_finds
   dtor_correct program h.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2 p bx x
 
