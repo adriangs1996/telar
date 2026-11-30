@@ -23,6 +23,7 @@ import telar.runtime.core.media_service;
 import telar.runtime.core.runtime;
 import telar.runtime.traffic.capture;
 import telar.runtime.traffic.control_backend;
+import telar.runtime.traffic.proxy_control;
 import :tap;
 import telar.plugins;
 import telar.runtime.host.event_loop;

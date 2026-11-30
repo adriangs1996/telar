@@ -973,7 +973,7 @@ WHERE status = 2
 
       Statement statement{database_, sql};
 
-      bindPruneFilters(statement, matched, keys_, scope_key_);
+      bindPruneFilters(statement, matched, keys_, prune_scope_key_);
       if (request.keep_runs != 0) {
         statement.bind(query_parameter::keep, std::int64_t{request.keep_runs});
       }
@@ -1031,7 +1031,7 @@ WHERE status = 2
       for (std::int64_t read = page_rows; read == page_rows;) {
         page.rows.reset();
         page.rows.bind(rewrite_parameter::after, after);
-        bindPruneFilters(page.rows, request, keys_, scope_key_);
+        bindPruneFilters(page.rows, request, keys_, prune_scope_key_);
         page.rows.bind(rewrite_parameter::limit, page_rows);
         read = rewritePage(page, after);
       }

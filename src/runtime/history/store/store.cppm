@@ -739,7 +739,8 @@ export {
     // - path_ and host_ are written by the constructor alone and only read after; lanes_ is
     //   written by separateLanes, which the owner calls before either worker starts.
     // - the members under "The writer's" are the writer's alone, and those under "The reader's"
-    //   the reader's; database_ is the writer's, and on an in-memory history, which has no
+    //   the reader's, each lane binding a scope through its own key, prune_scope_key_ or
+    //   scope_key_; database_ is the writer's, and on an in-memory history, which has no
     //   reader_, the reader reaches it only under shared_connection_, as the writer then does.
     // - indexed_ and prepared_ are written by the constructor, or by upgrade on the writer before
     //   it stores upgraded_ with release; the reader reads indexed_ only once readable or warm
@@ -924,6 +925,11 @@ export {
       std::int64_t deduplicated_id_ = 0;
       std::uint32_t deduplicated_keep_ = 0;
       bool vacuum_checked_ = false;
+      // The statement publish reads a command's facts with.
+      ds::Option<Statement> facts_;
+      // The key a prune or a rewrite binds its scope with, apart from the reader's scope_key_: the
+      // two lanes bind at once, and SQLite reads the bound key until the statement is reset.
+      FixedText<PATH_MAX> prune_scope_key_;
       HistoryIndexFeed feed_;
       HistoryNotices notices_;
 
@@ -932,7 +938,6 @@ export {
       HistoryIndex index_;
       ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory> applying_;
       ds::Option<Statement> detail_;
-      ds::Option<Statement> facts_;
       // The matcher's arena, made with the first query.
       ds::Option<HistoryMatchWork> match_scratch_;
       ds::String<ConcurrentMemory> plain_;

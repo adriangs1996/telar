@@ -16,7 +16,7 @@ import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.runtime.host.stream_read_buffer;
 import telar.runtime.host.event_loop;
 import telar.runtime.traffic.control_protocol;
-import telar.runtime.traffic.control_backend;
+import telar.runtime.traffic.proxy_control;
 import telar.runtime.traffic.proxy.relay_direction;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;

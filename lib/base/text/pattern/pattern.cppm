@@ -148,7 +148,7 @@ export namespace telar::runtime {
     using ByteSet = ds::Array<std::uint64_t, 4>;
 
     // What a pattern compiles into, on the heap: a pattern that holds none, as the unused slots
-    // of a configuration's list, costs a pointer.
+    // of a configuration's list, costs its Box: a pointer and its allocator's.
     struct Program {
       ds::Array<Instruction, maximum_instructions> instructions{};
       std::size_t instruction_count = 0;
