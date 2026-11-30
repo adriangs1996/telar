@@ -336,7 +336,7 @@ namespace telar::gui::application {
 
   // The runtime's messages by tag, each with what applies it. One the window has no use for is
   // in ignored_messages.
-  consteval Session::DispatchTable Session::routed() {
+  consteval Session::DispatchTable Session::routed() { // NOLINT(readability-function-size): one entry per message, as serverTagName
     constexpr auto by_tag = []<typename... Messages>(std::type_identity<Messages>...) consteval -> DispatchTable {
       static_assert((std::same_as<std::remove_const_t<decltype(MessageSchema<Messages>::tag)>, ServerTag> && ...), "only the runtime's messages");
       DispatchTable table{};
