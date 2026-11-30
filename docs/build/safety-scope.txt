@@ -922,6 +922,7 @@ src/gui/ui/kit/config/config-plugin_packages.cppm
 src/gui/ui/kit/config/config-theme_choice_file.cppm
 src/gui/ui/kit/config/config.cppm
 src/gui/ui/kit/config/configuration_loader.cpp
+src/gui/ui/kit/config/configuration_source.cpp
 src/gui/ui/kit/config/lua_host.cpp
 src/gui/ui/kit/config/theme_choice_file.cpp
 src/gui/ui/kit/fonts/bundled_fonts.cpp
@@ -1268,6 +1269,7 @@ src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm
 src/runtime/traffic/proxy/relay_direction/relay_direction.cppm
 src/runtime/traffic/proxy/runtime/runtime.cpp
 src/runtime/traffic/proxy/runtime/runtime.cppm
+src/runtime/traffic/proxy_control/proxy_control.cppm
 src/runtime/traffic/redirect/direction/direction.cpp
 src/runtime/traffic/redirect/direction/direction.cppm
 src/runtime/traffic/redirect/ingress/ingress.cpp

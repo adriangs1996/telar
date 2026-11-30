@@ -250,7 +250,7 @@ namespace telar::gui::qt {
       throw std::runtime_error{"ConfigurationNotLoaded"};
     }
 
-    const auto found = arguments_.constFind({reference, QByteArray{field}});
+    const auto found = arguments_.constFind({.reference = reference, .field = QByteArray{field}});
     if (found == arguments_.cend()) {
       throw std::invalid_argument{"Command is no longer configured"};
     }

@@ -138,7 +138,7 @@ namespace telar::gui::qt {
         arguments.append(QByteArray{argument.data(), static_cast<qsizetype>(argument.size())});
       });
 
-      result.arguments.insert({reference, QByteArray{field}}, arguments);
+      result.arguments.insert({.reference = reference, .field = QByteArray{field}}, arguments);
     };
 
     const auto& definitions = generation.components().definitions();
