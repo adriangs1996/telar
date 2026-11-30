@@ -54,6 +54,7 @@ namespace {
     bool capture = false;
     std::string_view engine;
     std::string_view clipboard_write = "allow";
+    std::string_view clipboard_read = "ask";
 
     for (int index = 4; index < argc; ++index) {
       const std::string_view flag{argv[index]};
@@ -69,6 +70,10 @@ namespace {
 
       if (flag == "--clipboard-write" && index + 1 < argc) {
         clipboard_write = argv[++index];
+      }
+
+      if (flag == "--clipboard-read" && index + 1 < argc) {
+        clipboard_read = argv[++index];
       }
     }
 
@@ -116,6 +121,8 @@ namespace {
 
     options.control_policy.clipboard_write = clipboard_write == "deny" ? control::Access::deny : clipboard_write == "ask" ? control::Access::ask
                                                                                                                           : control::Access::allow;
+    options.control_policy.clipboard_read = clipboard_read == "deny" ? control::Access::deny : clipboard_read == "allow" ? control::Access::allow
+                                                                                                                       : control::Access::ask;
 
     // The shells it starts mark their prompts with telar's scripts, installed in the directory.
     const auto scripts = shell ? ShellIntegration<ConcurrentMemory>::install(memory, directory + "/scripts") : ds::String<ConcurrentMemory>{memory};
@@ -146,6 +153,7 @@ export {
     bool data_home = false;
     // What the runtime lets programs do to the clipboard: allow, ask or deny.
     std::string clipboard_write = "allow";
+    std::string clipboard_read = "ask";
     // Integrates the shells its panes start, with the scripts telar ships.
     bool shell_integration = false;
     // Keeps a bounded tail of each command's output in the history.
@@ -222,6 +230,8 @@ export {
 
       arguments.push_back("--clipboard-write");
       arguments.push_back(options_.clipboard_write.c_str());
+      arguments.push_back("--clipboard-read");
+      arguments.push_back(options_.clipboard_read.c_str());
       if (!options_.suggestion_engine.empty()) {
         arguments.push_back("--suggest");
         arguments.push_back(options_.suggestion_engine.c_str());

@@ -352,7 +352,8 @@ namespace telar::runtime {
   NvimBody::NvimBody(ConcurrentMemory& memory, TerminalSize size)
       // Neovim leaves its command line, its completion menu, its messages and its tabs to the
       // client, which draws each natively.
-      : editor(memory, {.columns = size.cols, .rows = size.rows}, {.command_line = true, .completion = true, .messages = true, .tabs = true}) {}
+      : editor(memory, {.columns = size.cols, .rows = size.rows}, {.command_line = true, .completion = true, .messages = true, .tabs = true}),
+        clipboard(memory) {}
 
   pid_t NvimBody::start(Command<ConcurrentMemory>& command, TerminalSize size) {
     process.emplace(command.specification(size));

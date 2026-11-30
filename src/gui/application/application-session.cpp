@@ -305,9 +305,6 @@ namespace telar::gui::application {
         ServerTag::worktree_registered,
         ServerTag::limit_list,
         ServerTag::execution_reply,
-        ServerTag::clipboard_desktop_request,
-        ServerTag::clipboard_desktop_execute,
-        ServerTag::clipboard_desktop_cancel,
         ServerTag::runtime_clipboard_chunk,
         ServerTag::pane_theme,
         ServerTag::history_workspaces,
@@ -431,6 +428,9 @@ namespace telar::gui::application {
         std::type_identity<NvimOpenFiles>{},
         std::type_identity<NvimExplore>{},
         std::type_identity<NvimLink>{},
+        std::type_identity<ClipboardDesktopRequest>{},
+        std::type_identity<ClipboardDesktopExecute>{},
+        std::type_identity<CancelClipboardDesktop>{},
         std::type_identity<TextResults>{},
         std::type_identity<ProxyStatus>{},
         std::type_identity<RequestFailed>{},
@@ -744,6 +744,18 @@ namespace telar::gui::application {
     return nvim::receive(*this, message);
   }
 
+  Change Session::apply(const ClipboardDesktopRequest& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const ClipboardDesktopExecute& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const CancelClipboardDesktop& message) {
+    return nvim::receive(*this, message);
+  }
+
   Change Session::apply(const NvimOpenFiles& message) {
     return nvim::receive(*this, message);
   }
@@ -957,6 +969,7 @@ namespace telar::gui::application {
   template void Session::Link::send<ClosePane>(const ClosePane& message);
   template void Session::Link::send<CloseTab>(const CloseTab& message);
   template void Session::Link::send<CompleteClientCommand>(const CompleteClientCommand& message);
+  template void Session::Link::send<CompleteClipboardDesktop>(const CompleteClipboardDesktop& message);
   template void Session::Link::send<CompletePaneFocus>(const CompletePaneFocus& message);
   template void Session::Link::send<CompleteWords>(const CompleteWords& message);
   template void Session::Link::send<ConfigureFrameInterval>(const ConfigureFrameInterval& message);

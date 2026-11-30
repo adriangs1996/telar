@@ -51,6 +51,8 @@ export {
       bool bell = false;
       // Something was yanked to a clipboard register: see NvimEditor::clipboard().
       bool copied = false;
+      // Something put a clipboard register: Neovim waits for answerClipboard().
+      bool clipboard_read = false;
       // The buffers asked for arrived: see NvimEditor::buffers().
       bool listed = false;
       // The editor had no window on that side of its current one.
@@ -149,6 +151,9 @@ export {
       bool theme(const TerminalTheme& colors);
       // Moves to the window on a side; `takePulse().navigated` says there was none.
       bool navigate(PaneDirection direction);
+      // Answers Neovim's read of the clipboard with an OSC 52 reply, or with nothing when the
+      // clipboard was not read. True once it is queued, or when no Neovim waits for it.
+      bool answerClipboard(std::span<const std::uint8_t> reply);
       // A file was moved from `from` to `target`: the buffer that shows it, if one does, shows it
       // under its new name, with its changes and its undo. Nothing is written for it.
       bool follow(std::string_view from, std::string_view target);

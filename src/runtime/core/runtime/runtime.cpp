@@ -2991,6 +2991,55 @@ namespace telar::runtime {
     client_layouts_.publishPlaces(message.request_id, requireClient(clients_, identity));
   }
 
+  namespace {
+
+    // Takes the reply to an editor's read of the clipboard as a terminal's response queue does.
+    struct ClipboardAnswer {
+      NvimEditor& editor;
+
+      bool tryPush(std::span<const std::uint8_t> bytes) {
+        return editor.answerClipboard(bytes);
+      }
+
+      template <typename Owner>
+      bool tryPushOwned(std::span<const std::uint8_t> bytes, const Owner& /*owner*/) {
+        return editor.answerClipboard(bytes);
+      }
+    };
+
+  }
+
+  // Neovim put a clipboard register, and waits: the driver's clipboard is read as the policy
+  // lets a terminal's program read it, and Neovim is answered with what was read, or with nothing
+  // once nothing is under way.
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::readClipboard(PaneRef<NvimBody> pane, bool asked) {
+    auto& clipboard = pane.body.clipboard;
+    if (!asked && !pane.body.clipboard_read && !clipboard.cancellation()) {
+      return;
+    }
+
+    ClipboardService::advance(clients_, pane, Clock::now());
+    if (asked) {
+      pane.body.clipboard_read = true;
+      clipboard.traditional("c;?", panes_.controlPolicy());
+      ClipboardService::advance(clients_, pane, Clock::now());
+    }
+
+    if (!pane.body.clipboard_read) {
+      return;
+    }
+
+    if (clipboard.hasReply()) {
+      ClipboardAnswer answer{pane.body.editor};
+
+      pane.body.clipboard_read = !clipboard.publish(answer);
+    } else if (!clipboard.route()) {
+      pane.body.clipboard_read = !pane.body.editor.answerClipboard({});
+    }
+  }
+
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::relay(PaneRef<NvimBody> pane) {
@@ -2998,6 +3047,8 @@ namespace telar::runtime {
     if (pulse.listed) {
       answerBuffers(pane);
     }
+
+    readClipboard(pane, pulse.clipboard_read);
 
     auto* driver = clients_.find(pane.body.driver);
     if (driver == nullptr || driver->attachment(pane.core.id) == nullptr) {
@@ -3212,9 +3263,13 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
-    if (const auto pane = ClipboardService::complete(model_.panes, requireClient(clients_, identity), message)) {
+    auto& sender = requireClient(clients_, identity);
+    if (const auto pane = ClipboardService::complete(model_.panes, sender, message)) {
       panes_.flushInput(*pane);
       media_.updateReadInterest(*pane);
+    } else {
+      // The editor is answered, and the read executed, on its next refresh.
+      static_cast<void>(ClipboardService::completeEditor(model_.panes, sender, message));
     }
   }
 

@@ -750,6 +750,9 @@ export {
       Change apply(const NvimOpenFiles& message);
       Change apply(const NvimExplore& message);
       Change apply(const NvimLink& message);
+      Change apply(const ClipboardDesktopRequest& message);
+      Change apply(const ClipboardDesktopExecute& message);
+      Change apply(const CancelClipboardDesktop& message);
       Change apply(const TextResults& message);
 
       Change apply(const ProxyStatus& message);
