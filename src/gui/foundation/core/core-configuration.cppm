@@ -61,6 +61,13 @@ export {
       telar,
     };
 
+    // In telar's mode, whether the shell draws its own prompt, which the editor follows on its
+    // last row, or prints only its marks, which the editor stands in for.
+    enum class PromptShellPrompt : std::uint8_t {
+      hide,
+      keep,
+    };
+
     enum class PromptMotion : std::uint8_t {
       spring,
       ease,
@@ -128,6 +135,7 @@ export {
       static constexpr std::uint8_t maximum_max_lines = 64;
 
       PromptMode mode = PromptMode::classic;
+      PromptShellPrompt shell_prompt = PromptShellPrompt::keep;
       PromptMotion motion = PromptMotion::spring;
       PromptKeymap keymap = PromptKeymap::emacs;
       bool ghost = true;

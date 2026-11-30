@@ -141,6 +141,10 @@ export namespace telar::gui::application::workbench {
   // A tab of its own for an editor on `files`.
   TabCreationOutcome createEditorTab(Session& session, std::span<const std::string_view> files = {});
 
+  // A tab of its own for an editor that works in `directory`, open on it: a project, as a
+  // worktree is, beside the tab in view.
+  TabCreationOutcome createEditorTabAt(Session& session, std::string_view directory);
+
   bool closePane(Session& session, std::uint64_t pane_id);
 
   // Whether the runtime was asked to close the pane and has not yet said it did.

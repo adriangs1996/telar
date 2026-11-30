@@ -67,3 +67,9 @@ target_link_libraries(telar-moc PRIVATE qt_moc_options clang-cpp)
 if(TARGET LLVM)
   target_link_libraries(telar-moc PRIVATE LLVM)
 endif()
+
+# The dispatch the generator emits, which needs neither Clang nor Qt.
+enable_testing()
+add_executable(qt-moc-emit-test tests/emit_moc_test.cpp src/emit_moc.cpp)
+target_compile_options(qt-moc-emit-test PRIVATE -Wall -Wextra -Wpedantic -Wno-missing-designated-field-initializers)
+add_test(NAME qt_moc.emit_moc COMMAND qt-moc-emit-test)

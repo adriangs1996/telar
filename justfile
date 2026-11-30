@@ -123,7 +123,8 @@ tbc-plugin: tbc-configure
 # Build the Clang plugin and LibTooling generator for Qt C++23 modules ([[qt::...]]).
 qt-moc:
     "{{ cpp }}" configure qt-moc -B tools/qt_moc/out/release --config Release
-    "{{ cpp }}" build qt-moc -B tools/qt_moc/out/release -- --target telar-qt-plugin telar-moc
+    "{{ cpp }}" build qt-moc -B tools/qt_moc/out/release -- --target telar-qt-plugin telar-moc qt-moc-emit-test
+    "{{ cpp }}" exec -- ctest --test-dir tools/qt_moc/out/release --output-on-failure
 
 # Lower the code the lifetime check covers to tbc-core and check every function with the checker
 # lib/tbc/formal proves sound: `just certify`. Fails when it rejects one; what tbc-core cannot

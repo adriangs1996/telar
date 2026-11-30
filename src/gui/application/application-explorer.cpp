@@ -3,6 +3,7 @@ module telar.gui.application;
 import std;
 
 import telar.base.ds;
+import telar.client;
 import telar.tbc;
 import telar.config.client;
 import telar.gui.features.explorer;
@@ -194,6 +195,7 @@ namespace telar::gui::application::explorer {
       }
 
       session.explorer.finds = session.speaks(ClientTag::find_paths);
+      session.explorer.lists_worktrees = session.speaks(ClientTag::query_worktrees);
       while (session.ready()) {
         const auto need = feature::need(view, session.explorer, machine);
         // A search follows what is typed, and waits for no answer on files to be asked.
@@ -214,6 +216,9 @@ namespace telar::gui::application::explorer {
           break;
         case feature::NeedKind::changes:
           request = session.link.ask(QueryChanges{.path = need->path});
+          break;
+        case feature::NeedKind::worktrees:
+          request = session.link.ask(QueryWorktrees{.path = need->path});
           break;
         case feature::NeedKind::inspection:
           request = session.link.ask(InspectFile{.path = need->path});
@@ -237,6 +242,20 @@ namespace telar::gui::application::explorer {
 
         feature::asked(session.explorer, *need, *request);
       }
+    }
+
+    // The windows the runtime keeps of the explorer, in `windows`: how many. A runtime older than
+    // the lens of worktrees keeps a window on it as one on the tree, which it knows.
+    std::size_t kept(tbc::mut_a<feature::KeptWindows> windows, const Session& session, tbc::ref_a<View> view, tbc::ref_a<Context> context) {
+      const auto count = feature::keptWindows(windows, view, context);
+
+      if (!session.speaks(handshake::worktree_lens)) {
+        for (auto& window : windows.viewMut().first(count)) {
+          window.lens = window.lens == ExplorerLens::worktrees ? ExplorerLens::tree : window.lens;
+        }
+      }
+
+      return count;
     }
 
     // Types `text` at the pane: in telar's own line when the pane edits there.
@@ -272,7 +291,7 @@ namespace telar::gui::application::explorer {
       }
 
       feature::KeptWindows windows{};
-      const auto count = feature::keptWindows(windows, view, context);
+      const auto count = kept(windows, session, view, context);
       if (count == 0 || standing(session) != 0 || !workbench::splitExplorer(session, {.windows = windows.view().first(count), .current = static_cast<std::uint8_t>(view.current), .side_by_side = view.side_by_side})) {
         feature::refuse(view, "The explorer cannot stand beside the panes now");
         return;
@@ -596,7 +615,7 @@ namespace telar::gui::application::explorer {
       }
 
       feature::KeptWindows windows{};
-      const auto count = feature::keptWindows(windows, view, context);
+      const auto count = kept(windows, session, view, context);
 
       session.link.send(KeepExplorer{.pane_id = view.host, .layout = {.windows = windows.view().first(count), .current = static_cast<std::uint8_t>(view.current), .side_by_side = view.side_by_side}});
       view.kept_mark = mark;
@@ -940,6 +959,7 @@ namespace telar::gui::application::explorer {
 
       return leave(view);
     case ActionKind::open:
+    case ActionKind::edit_directory:
       // The session of the machine the files are on opens them.
       return leave(view);
     case ActionKind::change_directory: {
@@ -973,6 +993,15 @@ namespace telar::gui::application::explorer {
     // of that machine does it, which the one that shows cannot.
     constexpr bool elsewhere(const Context& context, const Action& action) noexcept {
       return action.machine == context.host && context.host != context.shown;
+    }
+
+    // Says that no editor opened on the machine of `context`, and `why`: false, as `send` says it.
+    bool noEditor(Session& session, View& view, const Context& context, std::string_view why) {
+      ds::String<Memory> said{session.memory};
+
+      ds::formatTo(said, "No editor opens on {}: {}", context.machine, why);
+      feature::refuse(view, said.view());
+      return false;
     }
 
   }
@@ -1015,15 +1044,9 @@ namespace telar::gui::application::explorer {
       return true;
     case ActionKind::open:
       // From the pane the keys named when it is of this session, else from its focused one.
-      if (action.machine == context.host && !edit(session, view, context.host == context.shown ? action.pane : 0)) {
-        ds::String<Memory> said{session.memory};
-
-        ds::formatTo(said, "No editor opens on {}: its runtime has none, or no tab to put it in", context.machine);
-        feature::refuse(view, said.view());
-        return false;
-      }
-
-      return true;
+      return action.machine != context.host || edit(session, view, context.host == context.shown ? action.pane : 0) || noEditor(session, view, context, "its runtime has none, or no tab to put it in");
+    case ActionKind::edit_directory:
+      return action.machine != context.host || workbench::createEditorTabAt(session, view.text.view()) == TabCreationOutcome::requested || noEditor(session, view, context, "its runtime has none, or no tab is in view there");
     case ActionKind::apply:
       apply(session, view, context.host, action.overwrite);
       return true;

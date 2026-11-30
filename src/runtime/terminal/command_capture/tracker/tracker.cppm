@@ -707,6 +707,11 @@ export namespace telar::runtime {
   public:
     CommandBlocks(ConcurrentMemory& memory, Terminal& terminal);
 
+    // The command the runtime types at the prompt for a client's editor: the next block's command
+    // is this text instead of the rows it is read from, which also hold what the shell draws
+    // beside the line, as zsh's right prompt.
+    void submitCommand(std::span<const Byte> text);
+
   private:
     [[nodiscard]] CommandScreen screen() const noexcept override;
     [[tbc::unchecked("selection's references were read from the terminal screen() views, which has not changed since")]] ds::Option<bool> capture(const GhosttySelection& selection) override;
@@ -714,6 +719,7 @@ export namespace telar::runtime {
 
     Terminal& terminal_;
     ds::Vec<Byte, ConcurrentMemory> text_;
+    ds::Vec<Byte, ConcurrentMemory> submitted_;
   };
 
   // Captures the commands typed at a pane's prompt, with their directory, duration, status and
@@ -769,6 +775,7 @@ export namespace telar::runtime {
     // size. False when no text was submitted.
     virtual bool adoptSubmitted() noexcept = 0;
     virtual void clearSubmitted() noexcept = 0;
+    [[nodiscard]] virtual bool hasSubmitted() const noexcept = 0;
 
     // Empty while output capture is off.
     virtual std::span<std::uint8_t> outputStorage() noexcept = 0;
@@ -845,6 +852,7 @@ export namespace telar::runtime {
     void clearCommand() noexcept override;
     bool adoptSubmitted() noexcept override;
     void clearSubmitted() noexcept override;
+    [[nodiscard]] bool hasSubmitted() const noexcept override;
     std::span<std::uint8_t> outputStorage() noexcept override;
 
     Terminal& terminal_;

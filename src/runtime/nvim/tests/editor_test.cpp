@@ -333,10 +333,22 @@ namespace {
       check(tell(editor, "telar_directory", 1, [](msgpack::Writer& writer) {
         writer.string("/srv/project");
       }));
+      check(tell(editor, "telar_clipboard_read", 0, [](msgpack::Writer&) {}));
 
       const auto pulse = editor.takePulse();
 
       check(pulse.copied && editor.clipboard() == "two\nlines", "what was yanked is kept for the clipboard");
+      check(pulse.clipboard_read, "a put of a clipboard register asks for the clipboard");
+      drain(editor);
+
+      const std::string_view reply = "\x1b]52;c;aGk=\x1b\\";
+
+      check(editor.answerClipboard({reinterpret_cast<const Byte*>(reply.data()), reply.size()}));
+
+      const auto answered = drain(editor);
+      const auto sent = answered.empty() ? std::string_view{} : std::string_view{reinterpret_cast<const char*>(answered.front().parameters.data()), answered.front().parameters.size()};
+
+      check(answered.size() == 1 && answered.front().method == "nvim_exec_lua" && sent.contains("__telar_clipboard(...)") && sent.contains(reply), "the reply reaches what waits in Neovim");
       check(pulse.navigated && *pulse.navigated == PaneDirection::left && pulse.pick && *pulse.pick == NvimPickSource::text);
       check(pulse.listed && editor.buffers().token == 7 && editor.buffers().names.size() == 2, "a name a client could not list is left out");
       check(editor.screen().directory() == "/srv/project" && pulse.flushed, "the directory is published at once when no redraw is under way");

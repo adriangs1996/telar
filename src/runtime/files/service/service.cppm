@@ -21,7 +21,7 @@ export namespace telar::runtime {
   public:
     explicit FileService(ConcurrentMemory& memory);
 
-    // Answers the request `payload` encodes: a listing, a measure, a repository's changes, a
+    // Answers the request `payload` encodes: a listing, a measure, a repository's changes or worktrees, a
     // preview, or a change to the files.
     void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {});
 

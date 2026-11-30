@@ -283,7 +283,8 @@ export namespace telar::gui::application::explorer {
   Effect deliver(Session& session, View& view, const Context& context, const Action& action);
 
   // What an action asks of the runtime of the session's machine: its part of the plan, the
-  // plan taken back, a commit, the files to open in an editor there, a mention or a split for
+  // plan taken back, a commit, the files to open in an editor there, or a worktree to open in an
+  // editor tab of its own, a mention or a split for
   // the tab that machine has in view, from a window that is not on the machine that shows, or
   // the focus for a pane of it the lens of panes listed.
   // False when it was to open them and no editor did: the view says so, and the action is not

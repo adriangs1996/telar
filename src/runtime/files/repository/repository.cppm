@@ -8,6 +8,7 @@ import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
+import telar.tbc;
 
 export namespace telar::runtime {
 
@@ -19,6 +20,48 @@ export namespace telar::runtime {
     FileState unstaged = FileState::unchanged;
 
     [[nodiscard]] static ds::Option<StatusRecord> parse(std::string_view record);
+  };
+
+  // What `git worktree list --porcelain -z` says, a record at a time: the checkouts it names, as a
+  // reply carries them.
+  class WorktreeListing {
+  public:
+    explicit WorktreeListing(ConcurrentMemory& memory);
+
+    void clear() noexcept;
+
+    // Takes one record; false once the checkouts are as many as a reply carries.
+    bool take(std::string_view record);
+
+    // The checkouts of `listing` that have a working tree, in git's order: its first one is the
+    // repository's own. They view the texts of `listing`.
+    static void list(tbc::ref_a<WorktreeListing> listing, tbc::mut_a<ds::Vec<RepositoryWorktree, ConcurrentMemory>> listed);
+
+    [[nodiscard]] bool truncated() const noexcept;
+    [[nodiscard]] bool empty() const noexcept;
+
+  private:
+    // A checkout taken: where its texts are in `text_`.
+    struct Checkout {
+      std::uint32_t path = 0;
+      std::uint16_t path_size = 0;
+      std::uint32_t branch = 0;
+      std::uint16_t branch_size = 0;
+      std::uint32_t head = 0;
+      std::uint16_t head_size = 0;
+      bool locked = false;
+      bool prunable = false;
+      bool bare = false;
+    };
+
+    [[nodiscard]] std::string_view textOf(std::uint32_t offset, std::uint16_t size) const noexcept;
+
+    ds::Vec<char, ConcurrentMemory> text_;
+    ds::Vec<Checkout, ConcurrentMemory> checkouts_;
+    // A checkout whose `worktree` record was too long to read: the records after it, up to the
+    // next checkout, are of none taken.
+    bool orphan_ = false;
+    bool truncated_ = false;
   };
 
   // Reads what git holds of a repository and of one of its paths, with the git the path index
@@ -38,6 +81,10 @@ export namespace telar::runtime {
     // Sends the RepositoryChanges of the repository `request.path` is in; one with an empty root
     // for a path outside any, or where git does not run.
     void changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+
+    // Sends the RepositoryWorktrees of the repository `request.path` is in, as `git worktree list`
+    // names them; one with an empty root for a path outside any, or where git does not run.
+    void worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
     // Sends the FileInspection of `request.path`. Throws RequestError for a path that is not
     // absolute or does not exist.
@@ -92,6 +139,8 @@ export namespace telar::runtime {
     bool oversized_ = false;
     ds::Vec<char, ConcurrentMemory> text_;
     ds::Vec<Change, ConcurrentMemory> changes_;
+    WorktreeListing listing_;
+
     // Where the last numstat record found its path: git writes both lists in the same order.
     std::size_t cursor_ = 0;
     ds::String<ConcurrentMemory> root_;

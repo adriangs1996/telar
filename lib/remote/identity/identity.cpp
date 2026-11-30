@@ -434,6 +434,27 @@ namespace telar::remote {
     return clients;
   }
 
+  AuthorizedClients::Stamp AuthorizedClients::stamp(int directory) noexcept {
+    struct stat status{};
+    [[tbc::unsafe("clients_file is a string literal, so it ends with a NUL, and fstatat writes status, a struct stat of this frame")]] const bool described = ::fstatat(directory, clients_file.data(), &status, AT_SYMLINK_NOFOLLOW) == 0;
+    if (!described) {
+      return {};
+    }
+
+#ifdef __APPLE__
+    const auto& modified = status.st_mtimespec;
+#else
+    const auto& modified = status.st_mtim;
+#endif
+    constexpr std::int64_t nanoseconds_per_second = 1'000'000'000;
+
+    return {
+        .inode = static_cast<std::uint64_t>(status.st_ino),
+        .size = static_cast<std::uint64_t>(status.st_size),
+        .modified_ns = (static_cast<std::int64_t>(modified.tv_sec) * nanoseconds_per_second) + modified.tv_nsec,
+    };
+  }
+
   bool AuthorizedClients::admits(const PublicKey& key) const noexcept {
     bool found = false;
 
@@ -540,6 +561,11 @@ namespace telar::remote {
 
   bool PairingCodes::redeem(int directory, const Secret& secret) {
     const StateLock lock{directory};
+
+    return redeem(directory, secret, lock);
+  }
+
+  bool PairingCodes::redeem(int directory, const Secret& secret, const StateLock& /*held*/) {
     auto codes = Codes::load(directory);
     const auto digest = digestOf(secret);
     std::size_t kept = 0;

@@ -236,7 +236,8 @@ export {
     // viewed, as Rust's `launch.cwd = own(&mut storage, directory)` does.
     tbc::val_a<std::string_view> ownDirectory(tbc::mut_a<LaunchDirectory> storage, std::string_view directory);
 
-    // The launch with the directory of the pane it names as its source, copied into `directory`.
+    // The launch with the directory of the pane it names as its source, or its `~` resolved to this
+    // runtime's home, copied into `directory`.
     tbc::val_a<Launch> resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<LaunchDirectory> directory, LaunchDirectoryScope scope = {});
 
   }
@@ -761,6 +762,7 @@ export {
       void handle(std::uint64_t identity, const ListDirectory& message);
       void handle(std::uint64_t identity, const MeasureDirectory& message);
       void handle(std::uint64_t identity, const QueryChanges& message);
+      void handle(std::uint64_t identity, const QueryWorktrees& message);
       void handle(std::uint64_t identity, const InspectFile& message);
       void handle(std::uint64_t identity, const ChangeFiles& message);
       void handle(std::uint64_t identity, const UndoFileChanges& message);
@@ -776,6 +778,7 @@ export {
       void handle(std::uint64_t identity, const QueryPlaces& message);
       // What an editor told the runtime besides what it drew, to the client that drives it.
       void relay(PaneRef<NvimBody> pane);
+      void readClipboard(PaneRef<NvimBody> pane, bool asked);
       // Answers a client's question about an editor's buffers with the ones its query matches.
       void answerBuffers(PaneRef<NvimBody> pane);
 
@@ -1000,6 +1003,8 @@ export {
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
       static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
       Clock::time_point next_pane_poll_;
+      // Whether the listener's read interest is off while it rests after running out of descriptors.
+      bool listener_resting_ = false;
       // Set when SIGCHLD arrives; true at first so a child that exited before the loop is reaped.
       bool children_exited_ = true;
     };

@@ -76,6 +76,13 @@ namespace telar::gui::features::explorer {
       return directory;
     }
 
+    // The piece of `text` a listing keeps a path or a name in.
+    tbc::val_a<std::string_view> sliceOf(tbc::ref_a<ds::Vec<char, Memory>> text, std::uint32_t offset, std::uint16_t size) noexcept {
+      const auto part = text.view().subspan(offset, size);
+
+      return {part.data(), part.size()};
+    }
+
     void settle(State& state) noexcept {
       if (state.in_flight != 0) {
         --state.in_flight;
@@ -167,9 +174,40 @@ namespace telar::gui::features::explorer {
         changes(memory) {}
 
   std::string_view Repository::path(const Change& change) const noexcept {
-    const auto part = text.view().subspan(change.path, change.path_size);
+    return sliceOf(text, change.path, change.path_size);
+  }
 
-    return {part.data(), part.size()};
+  Worktrees::Worktrees(Memory& memory)
+      : asked(memory),
+        text(memory),
+        items(memory) {}
+
+  std::string_view Worktrees::path(const Checkout& checkout) const noexcept {
+    return sliceOf(text, checkout.path, checkout.path_size);
+  }
+
+  std::string_view Worktrees::branch(const Checkout& checkout) const noexcept {
+    return sliceOf(text, checkout.branch, checkout.branch_size);
+  }
+
+  std::string_view Worktrees::head(const Checkout& checkout) const noexcept {
+    return sliceOf(text, checkout.head, checkout.head_size);
+  }
+
+  std::string_view Worktrees::holder(std::string_view path) const noexcept {
+    std::string_view deepest;
+
+    for (const auto& checkout : items) {
+      const auto top = this->path(checkout);
+
+      deepest = top.size() > deepest.size() && within(path, top) ? top : deepest;
+    }
+
+    return deepest;
+  }
+
+  bool Worktrees::covers(std::string_view path) const noexcept {
+    return asked.view() == path || !holder(path).empty();
   }
 
   Touches::Touches(Memory& memory)
@@ -177,9 +215,7 @@ namespace telar::gui::features::explorer {
         items(memory) {}
 
   std::string_view Touches::path(const Touch& touch) const noexcept {
-    const auto part = text.view().subspan(touch.path, touch.path_size);
-
-    return {part.data(), part.size()};
+    return sliceOf(text, touch.path, touch.path_size);
   }
 
   Search::Search(Memory& memory)
@@ -189,9 +225,7 @@ namespace telar::gui::features::explorer {
         matches(memory) {}
 
   std::string_view Search::path(const Match& match) const noexcept {
-    const auto part = text.view().subspan(match.path, match.path_size);
-
-    return {part.data(), part.size()};
+    return sliceOf(text, match.path, match.path_size);
   }
 
   bool Search::of(std::string_view directory, std::string_view text_asked) const noexcept {
@@ -210,6 +244,7 @@ namespace telar::gui::features::explorer {
       : memory(made_in),
         directories(made_in),
         repository(made_in),
+        worktrees(made_in),
         inspections(made_in),
         search(made_in),
         touches(made_in),
@@ -337,6 +372,8 @@ namespace telar::gui::features::explorer {
       return !state.located && state.locating == 0;
     case NeedKind::touches:
       return state.touches.waiting == 0 && (!state.touches.known || state.touches.stale);
+    case NeedKind::worktrees:
+      return state.lists_worktrees && state.worktrees.waiting == 0 && (!state.worktrees.known || state.worktrees.stale || !state.worktrees.covers(need.path));
     }
 
     return false;
@@ -393,6 +430,12 @@ namespace telar::gui::features::explorer {
     case NeedKind::changes:
       state.repository.asked.assign(need.path);
       state.repository.waiting = request_id;
+      break;
+    case NeedKind::worktrees:
+      // What is held is of another repository: the answer is new, whatever it lists.
+      state.worktrees.known = state.worktrees.known && state.worktrees.covers(need.path);
+      state.worktrees.asked.assign(need.path);
+      state.worktrees.waiting = request_id;
       break;
     case NeedKind::inspection: {
       auto& inspection = keepInspection(state, need.path);
@@ -542,6 +585,57 @@ namespace telar::gui::features::explorer {
     repository.known = true;
     repository.stale = false;
     repository.waiting = 0;
+    settle(state);
+    return true;
+  }
+
+  bool receive(State& state, const RepositoryWorktrees& answer) {
+    auto& worktrees = state.worktrees;
+    if (worktrees.waiting == 0 || worktrees.waiting != answer.request_id) {
+      return false;
+    }
+
+    // An answer that lists what the one before it did builds no row again: it comes each time
+    // a pane did something.
+    const bool same = worktrees.known && worktrees.truncated == answer.truncated && std::ranges::equal(worktrees.items, answer.worktrees, [&](const Checkout& held, const RepositoryWorktree& told) {
+      return held.main == told.main && held.locked == told.locked && held.prunable == told.prunable && worktrees.path(held) == told.path && worktrees.branch(held) == told.branch && worktrees.head(held) == told.head;
+    });
+
+    worktrees.known = true;
+    worktrees.stale = false;
+    worktrees.waiting = 0;
+    if (same) {
+      if (state.in_flight != 0) {
+        --state.in_flight;
+      }
+
+      return true;
+    }
+
+    const auto keep = [&](std::string_view text) {
+      const auto offset = static_cast<std::uint32_t>(worktrees.text.size());
+
+      worktrees.text.extend(std::span<const char>{text});
+      return offset;
+    };
+
+    worktrees.truncated = answer.truncated;
+    worktrees.text.clear();
+    worktrees.items.clear();
+    for (const auto& told : answer.worktrees) {
+      worktrees.items.push({
+          .path = keep(told.path),
+          .path_size = static_cast<std::uint16_t>(told.path.size()),
+          .branch = keep(told.branch),
+          .branch_size = static_cast<std::uint16_t>(told.branch.size()),
+          .head = keep(told.head),
+          .head_size = static_cast<std::uint16_t>(told.head.size()),
+          .main = told.main,
+          .locked = told.locked,
+          .prunable = told.prunable,
+      });
+    }
+
     settle(state);
     return true;
   }
@@ -933,6 +1027,15 @@ namespace telar::gui::features::explorer {
       ours = true;
     }
 
+    // Worktrees the runtime refused are none, until the window asks again.
+    if (request != 0 && state.worktrees.waiting == request) {
+      state.worktrees.waiting = 0;
+      state.worktrees.known = true;
+      state.worktrees.stale = false;
+      state.worktrees.items.clear();
+      ours = true;
+    }
+
     for (auto& inspection : state.inspections.viewMut()) {
       if (inspection->waiting == request) {
         inspection.getMut().waiting = 0;
@@ -1000,6 +1103,8 @@ namespace telar::gui::features::explorer {
 
   void stir(State& state) noexcept {
     state.touches.stale = state.touches.known;
+    // A command may have added or removed a worktree, as `git worktree add` does.
+    state.worktrees.stale = state.worktrees.known;
   }
 
   void reset(State& state) noexcept {
@@ -1013,6 +1118,8 @@ namespace telar::gui::features::explorer {
 
     state.repository.waiting = 0;
     state.repository.stale = true;
+    state.worktrees.waiting = 0;
+    state.worktrees.stale = true;
     state.search.waiting = 0;
     state.search.known = false;
     state.locating = 0;

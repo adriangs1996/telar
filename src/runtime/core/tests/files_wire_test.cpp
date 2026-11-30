@@ -61,6 +61,10 @@ namespace {
 
     check(changes.root.empty() && changes.changes.empty(), "a directory outside any repository has no changes");
 
+    const auto worktrees = explorer.exchange<RepositoryWorktrees>(QueryWorktrees{.request_id = 30, .path = work});
+
+    check(worktrees.path == work && worktrees.worktrees.empty(), "and no worktrees");
+
     bool refused = false;
 
     try {

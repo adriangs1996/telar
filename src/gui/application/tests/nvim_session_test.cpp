@@ -22,6 +22,7 @@ import telar.gui.application;
 import telar.gui.features.explorer;
 import telar.gui.foundation.terminal;
 import telar.wire.clients;
+import telar.wire.clipboard;
 import telar.wire.editor;
 import telar.wire.layout;
 import telar.wire.nvim;
@@ -371,6 +372,55 @@ namespace {
     check(transport.count(ClientTag::nvim_prompt_reply) == 1, "and is sent once");
   }
 
+  // The runtime reads the window's clipboard for its editor: the person is asked in the editor
+  // first, and the window answers with what its clipboard holds. A read it may not make is
+  // refused at once.
+  void clipboardReadIsAllowedInTheEditor() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openEditor(client, transport);
+    const ds::Array<std::string_view, 1> text{"text/plain"};
+    const ClipboardTicket ticket{.pane_id = editor_pane, .pane_generation = 1, .client_generation = 1, .nonce = 9};
+
+    check(deliver(client, ClipboardDesktopRequest{.ticket = ticket, .prompt = true, .mimes = text}) == application::Change::editor, "a read to allow is something to show");
+
+    const auto* editor = application::nvim::editor(client, editor_pane);
+
+    check(application::nvim::shownPrompt(*editor).id == 9 && application::nvim::shownPrompt(*editor).choices.size() == 2 && transport.count(ClientTag::complete_clipboard_desktop) == 0, "the editor asks the person, in place of its prompt");
+    application::nvim::answer(client, editor_pane, true, 0);
+
+    const auto allowed = transport.last<CompleteClipboardDesktop>();
+
+    check(allowed.prepared && allowed.status == ClipboardDesktopStatus::success && allowed.ticket == ticket && application::nvim::shownPrompt(*editor).id != 9, "allowed, the read is ready and the question closes");
+    check(!application::nvim::readsClipboard(client, editor_pane), "nothing is read before the runtime executes it");
+    deliver(client, ClipboardDesktopExecute{.ticket = ticket});
+    check(application::nvim::readsClipboard(client, editor_pane));
+    application::nvim::giveClipboard(client, editor_pane, "hi");
+
+    const auto read = transport.last<CompleteClipboardDesktop>();
+
+    check(!read.prepared && read.status == ClipboardDesktopStatus::success && read.contents.size() == 1 && read.contents[0].mime == "text/plain" && read.contents[0].data.size() == 2, "the clipboard's text answers the read, once");
+    check(!application::nvim::readsClipboard(client, editor_pane));
+
+    const ClipboardTicket other{.pane_id = editor_pane, .pane_generation = 1, .client_generation = 1, .nonce = 10};
+
+    deliver(client, ClipboardDesktopRequest{.ticket = other, .prompt = true, .mimes = text});
+    application::nvim::answer(client, editor_pane, false);
+    check(transport.last<CompleteClipboardDesktop>().status == ClipboardDesktopStatus::denied, "dismissed, it is denied");
+
+    deliver(client, ClipboardDesktopRequest{.ticket = ticket, .prompt = true, .mimes = text});
+    check(deliver(client, CancelClipboardDesktop{.ticket = ticket}) == application::Change::editor && application::nvim::shownPrompt(*editor).id != 9, "withdrawn, the question closes");
+
+    const auto before = transport.count(ClientTag::complete_clipboard_desktop);
+
+    deliver(client, ClipboardDesktopRequest{.ticket = ticket, .mimes = text});
+    check(transport.count(ClientTag::complete_clipboard_desktop) == before + 1 && transport.last<CompleteClipboardDesktop>().prepared, "a read the policy allows is ready without asking");
+    deliver(client, ClipboardDesktopRequest{.ticket = {.pane_id = 1, .pane_generation = 1, .client_generation = 1, .nonce = 11}, .mimes = text});
+    check(transport.last<CompleteClipboardDesktop>().status == ClipboardDesktopStatus::unsupported, "a terminal's read is not this window's to make");
+  }
+
   void editorTabIsATabLikeAnyOther() {
     SystemAllocator memory;
     Transport transport;
@@ -440,6 +490,7 @@ namespace {
   const telar::testing::Case case_explorer{"nvim_session.editor_tells_the_explorer", editorTellsTheExplorer};
   const telar::testing::Case case_lost{"nvim_session.lost_frame_asks_for_the_screen_once", lostFrameAsksForTheScreenOnce};
   const telar::testing::Case case_prompt{"nvim_session.prompt_is_answered_through_the_session", promptIsAnsweredThroughTheSession};
+  const telar::testing::Case case_clipboard{"nvim_session.clipboard_read_is_allowed_in_the_editor", clipboardReadIsAllowedInTheEditor};
   const telar::testing::Case case_tab{"nvim_session.editor_tab_is_a_tab_like_any_other", editorTabIsATabLikeAnyOther};
   const telar::testing::Case case_configuration{"nvim_session.configuration_is_brought_to_the_machine", configurationIsBroughtToTheMachine};
 

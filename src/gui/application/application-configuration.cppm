@@ -54,6 +54,7 @@ export {
       // The enums follow the configuration's name tables.
       static_assert(std::to_underlying(FontHinting::full) == std::to_underlying(runtime::config::FontHinting::full));
       static_assert(std::to_underlying(PromptMode::telar) == std::to_underlying(runtime::config::PromptMode::telar));
+      static_assert(std::to_underlying(PromptShellPrompt::keep) == std::to_underlying(runtime::config::PromptShellPrompt::keep));
       static_assert(std::to_underlying(PromptMotion::none) == std::to_underlying(runtime::config::PromptMotion::none));
       static_assert(std::to_underlying(PromptKeymap::vim) == std::to_underlying(runtime::config::PromptKeymap::vim));
       static_assert(std::to_underlying(CursorShape::hollow) == std::to_underlying(runtime::config::CursorStyle::hollow) + 1);

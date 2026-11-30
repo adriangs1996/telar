@@ -41,6 +41,8 @@ export {
       // The entries one listing carries, and the directories one measure names.
       static constexpr std::uint16_t maximum_entries = 512;
       static constexpr std::uint16_t maximum_changes = 1024;
+      // The worktrees one listing of a repository carries.
+      static constexpr std::uint8_t maximum_worktrees = 128;
       static constexpr std::uint8_t maximum_operations = 64;
       // An operation over a target that exists answers for both: what was there, and what took its
       // place.
@@ -248,6 +250,58 @@ export {
               Field<&RepositoryChanges::ahead, u32, "ahead">,
               Field<&RepositoryChanges::truncated, BoolByte, "truncated">,
               Field<&RepositoryChanges::changes, CountedSpan<u16, ValueCodec<FileChange>, FileLimits::maximum_changes>, "changes">> {};
+
+    // Asks for the worktrees git lists of the repository `path` is in.
+    struct QueryWorktrees {
+      std::uint64_t request_id{};
+      std::string_view path;
+    };
+
+    template <>
+    struct MessageSchema<QueryWorktrees>
+        : Schema<Direction::client, ClientTag::query_worktrees, Field<&QueryWorktrees::request_id, NonzeroU64, "request_id">, Field<&QueryWorktrees::path, Text16<FileLimits::path_bytes, false>, "path">> {};
+
+    // A checkout of a repository as `git worktree list` names it: where it is, the branch it has
+    // out, empty on a detached head, and the commit it is at. `main` is the repository's own
+    // working tree; a `locked` one is kept from `git worktree prune`, and a `prunable` one has
+    // lost its directory.
+    struct RepositoryWorktree {
+      std::string_view path;
+      std::string_view branch;
+      std::string_view head;
+      bool main{};
+      bool locked{};
+      bool prunable{};
+    };
+
+    template <>
+    struct BodySchema<RepositoryWorktree>
+        : Serializer<
+              Field<&RepositoryWorktree::path, Text16<FileLimits::path_bytes, false>, "path">,
+              Field<&RepositoryWorktree::branch, Text16<FileLimits::branch_bytes>, "branch">,
+              Field<&RepositoryWorktree::head, DisplayText16<FileLimits::commit_bytes>, "head">,
+              Field<&RepositoryWorktree::main, BoolByte, "main">,
+              Field<&RepositoryWorktree::locked, BoolByte, "locked">,
+              Field<&RepositoryWorktree::prunable, BoolByte, "prunable">> {};
+
+    // The worktrees of the repository of the path asked, in the order git lists them: the main
+    // one first. None outside a repository.
+    struct RepositoryWorktrees {
+      std::uint64_t request_id{};
+      std::string_view path;
+      bool truncated{};
+      std::span<const RepositoryWorktree> worktrees;
+    };
+
+    template <>
+    struct MessageSchema<RepositoryWorktrees>
+        : Schema<
+              Direction::server,
+              ServerTag::repository_worktrees,
+              Field<&RepositoryWorktrees::request_id, NonzeroU64, "request_id">,
+              Field<&RepositoryWorktrees::path, Text16<FileLimits::path_bytes, false>, "path">,
+              Field<&RepositoryWorktrees::truncated, BoolByte, "truncated">,
+              Field<&RepositoryWorktrees::worktrees, CountedSpan<u8, ValueCodec<RepositoryWorktree>, FileLimits::maximum_worktrees>, "worktrees">> {};
 
     // Asks for what a preview shows of one path.
     struct InspectFile {
@@ -697,12 +751,14 @@ export {
               Field<&PlacesKept::jump, u16, "jump">> {};
 
     // What a window of the explorer lists: the tree below its root, what git says changed, the
-    // files the panes touched lately, or the panes.
+    // files the panes touched lately, the panes, or the worktrees of the root's repository.
+    // `worktrees` came with cqp00017; an older runtime is given `tree` instead.
     enum class ExplorerLens : Byte {
       tree = 0,
       changes = 1,
       touched = 2,
       panes = 3,
+      worktrees = 4,
     };
 
     // What orders the rows of a window.
@@ -742,7 +798,7 @@ export {
               Field<&ExplorerWindow::machine, Text16<FileLimits::name_bytes>, "machine">,
               Field<&ExplorerWindow::root, Text16<FileLimits::path_bytes>, "root">,
               Field<&ExplorerWindow::selected, Text16<FileLimits::path_bytes>, "selected">,
-              Field<&ExplorerWindow::lens, EnumByte<ExplorerLens, std::to_underlying(ExplorerLens::panes)>, "lens">,
+              Field<&ExplorerWindow::lens, EnumByte<ExplorerLens, std::to_underlying(ExplorerLens::worktrees)>, "lens">,
               Field<&ExplorerWindow::sort, EnumByte<ExplorerSort, std::to_underlying(ExplorerSort::modified)>, "sort">,
               Field<&ExplorerWindow::scope, EnumByte<ExplorerScope, std::to_underlying(ExplorerScope::machine)>, "scope">,
               Field<&ExplorerWindow::follow, BoolByte, "follow">,

@@ -39,10 +39,11 @@ export namespace telar::gui::features::explorer {
   };
 
   // What a window lists, as the runtime keeps it for an explorer that stands as a pane: the tree,
-  // what git says changed, the files the panes touched lately, the newest first, or the panes.
+  // what git says changed, the files the panes touched lately, the newest first, the panes, or
+  // the worktrees of the root's repository.
   using Lens = ExplorerLens;
 
-  inline constexpr std::size_t lens_count = 4;
+  inline constexpr std::size_t lens_count = 5;
 
   // Where a window that follows the focused pane roots itself: at the pane's directory, at the
   // workspace's, or at the home of the machine.
@@ -221,6 +222,8 @@ export namespace telar::gui::features::explorer {
     change,
     // A pane of the tab, in the panes lens.
     pane,
+    // A worktree of the repository, in the worktrees lens: a directory to go to.
+    worktree,
     // A path the runtime found below the root for the window's filter.
     match,
   };
@@ -258,7 +261,8 @@ export namespace telar::gui::features::explorer {
     std::uint32_t holder = 0;
     std::uint32_t entry = 0;
     // Another row: its text among the window's, and what it stands for: the change of the
-    // repository, the pane of the context, or the id of the change that adds it.
+    // repository, the pane of the context, the worktree of the cache, or the id of the change
+    // that adds it.
     std::uint32_t text = 0;
     std::uint32_t text_size = 0;
     std::uint32_t item = 0;
@@ -643,6 +647,8 @@ export namespace telar::gui::features::explorer {
     change_directory,
     // Split the tab with a shell in the directory in `text`.
     split,
+    // Open an editor, in a tab of its own, on the directory in `text`.
+    edit_directory,
     // Put `text` on the clipboard.
     copy,
     focus_pane,

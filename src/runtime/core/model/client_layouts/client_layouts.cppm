@@ -12,6 +12,7 @@ import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.host.process_probe;
 import telar.runtime.terminal.osc_scanner;
 import telar.runtime.terminal.text_reader;
+import telar.runtime.terminal.control.clipboard;
 import telar.runtime.transport.connection;
 import telar.runtime.core.model.slot_store;
 import telar.runtime.nvim.editor;
@@ -485,6 +486,10 @@ export {
       std::uint64_t directory_at = 0;
       // The client that last drove the editor: what Neovim says back is for it.
       std::uint64_t driver = 0;
+      // Neovim's reads of the clipboard, asked of the driver as a terminal's OSC 52 reads are
+      // asked of the client that shows it; Neovim waits for the answer while `clipboard_read`.
+      control::Clipboard clipboard;
+      bool clipboard_read = false;
 
       // A client's question about the editor's buffers, until Neovim lists them.
       struct BufferQuery {

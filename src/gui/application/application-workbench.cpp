@@ -42,7 +42,7 @@ namespace telar::gui::application::workbench {
       // Where an editor's cursor starts in its first file, counted from one.
       std::uint32_t line = 0;
       std::uint32_t column = 0;
-      // Where a terminal starts, instead of where the pane it splits works.
+      // Where a terminal starts, or a tab's editor works, instead of where the focused pane works.
       std::string_view directory;
       // The windows of an explorer, when the pane is one.
       const ExplorerLayout* explorer = nullptr;
@@ -121,7 +121,7 @@ namespace telar::gui::application::workbench {
       }
 
       if (added.editor) {
-        session.link.sendTabOperation(RequestKind::create_tab, CreateNvimPane{.location = tab->location, .new_tab = true, .size = feature::launchSize(session.workbench), .cwd = pane->cwd, .files = added.files});
+        session.link.sendTabOperation(RequestKind::create_tab, CreateNvimPane{.location = tab->location, .new_tab = true, .size = feature::launchSize(session.workbench), .cwd = added.directory.empty() ? std::string_view{pane->cwd} : added.directory, .files = added.files});
       } else {
         session.link.sendTabOperation(RequestKind::create_tab, CreateTab{.workspace = tab->location.workspace, .label = label, .size = feature::launchSize(session.workbench), .launch = launch});
       }
@@ -455,6 +455,16 @@ namespace telar::gui::application::workbench {
     }
 
     return requestTab(session, {}, {.editor = true, .files = files});
+  }
+
+  TabCreationOutcome createEditorTabAt(Session& session, std::string_view directory) {
+    const ds::Array<std::string_view, 1> files{directory};
+
+    if (directory.empty() || !session.speaks(ClientTag::create_nvim_pane)) {
+      return TabCreationOutcome::unavailable;
+    }
+
+    return requestTab(session, {}, {.editor = true, .files = files.view(), .directory = directory});
   }
 
   bool closing(const Session& session, std::uint64_t pane_id) noexcept {

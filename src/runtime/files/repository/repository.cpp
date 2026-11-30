@@ -13,6 +13,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.base.text;
 import telar.base.text.utf8;
+import telar.tbc;
 
 namespace telar::runtime {
 
@@ -204,6 +205,7 @@ namespace telar::runtime {
         record_(memory),
         text_(memory),
         changes_(memory),
+        listing_(memory),
         root_(memory),
         branch_(memory),
         commit_(memory),
@@ -485,6 +487,161 @@ namespace telar::runtime {
         .ahead = ahead_,
         .truncated = truncated_,
         .changes = listed.view(),
+    });
+  }
+
+  WorktreeListing::WorktreeListing(ConcurrentMemory& memory)
+      : text_(memory),
+        checkouts_(memory) {}
+
+  void WorktreeListing::clear() noexcept {
+    text_.clear();
+    checkouts_.clear();
+    orphan_ = false;
+    truncated_ = false;
+  }
+
+  bool WorktreeListing::truncated() const noexcept {
+    return truncated_;
+  }
+
+  bool WorktreeListing::empty() const noexcept {
+    return checkouts_.empty();
+  }
+
+  std::string_view WorktreeListing::textOf(std::uint32_t offset, std::uint16_t size) const noexcept {
+    const auto part = text_.view().subspan(offset, size);
+
+    return {part.data(), part.size()};
+  }
+
+  bool WorktreeListing::take(std::string_view record) {
+    constexpr std::string_view worktree = "worktree ";
+    constexpr std::string_view head = "HEAD ";
+    constexpr std::string_view branch = "branch ";
+    constexpr std::string_view heads = "refs/heads/";
+    // What a reader of the hash needs: git writes 40 or 64 hex digits.
+    constexpr std::size_t head_bytes = 12;
+
+    const auto append = [&](std::string_view text) {
+      const auto offset = static_cast<std::uint32_t>(text_.size());
+
+      text_.extend(std::span<const char>{text});
+      return offset;
+    };
+
+    if (record.starts_with(worktree)) {
+      if (checkouts_.size() == FileLimits::maximum_worktrees) {
+        truncated_ = true;
+        return false;
+      }
+
+      auto path = record.substr(worktree.size());
+
+      // A path a reply cannot carry whole is not listed: cut, it would name another directory.
+      path = path.size() > FileLimits::path_bytes ? std::string_view{} : path;
+      checkouts_.push({.path = append(path), .path_size = static_cast<std::uint16_t>(path.size())});
+      orphan_ = false;
+      return true;
+    }
+
+    if (checkouts_.empty() || orphan_) {
+      return true;
+    }
+
+    auto& checkout = checkouts_.atMut(checkouts_.size() - 1);
+
+    if (record.starts_with(head)) {
+      // Each checkout names its commit once: a second one is of a checkout whose `worktree`
+      // record was passed over, too long to read.
+      if (checkout.head_size != 0) {
+        orphan_ = true;
+        return true;
+      }
+
+      const auto hash = record.substr(head.size(), head_bytes);
+
+      checkout.head = append(hash);
+      checkout.head_size = static_cast<std::uint16_t>(hash.size());
+    } else if (record.starts_with(branch)) {
+      auto name = record.substr(branch.size());
+
+      name.remove_prefix(name.starts_with(heads) ? heads.size() : 0);
+      if (name.size() <= FileLimits::branch_bytes && valid(name)) {
+        checkout.branch = append(name);
+        checkout.branch_size = static_cast<std::uint16_t>(name.size());
+      }
+    } else if (record == "bare") {
+      checkout.bare = true;
+    } else if (record == "locked" || record.starts_with("locked ")) {
+      checkout.locked = true;
+    } else if (record == "prunable" || record.starts_with("prunable ")) {
+      checkout.prunable = true;
+    }
+
+    return true;
+  }
+
+  void WorktreeListing::list(tbc::ref_a<WorktreeListing> listing, tbc::mut_a<ds::Vec<RepositoryWorktree, ConcurrentMemory>> listed) {
+    listed.reserve(listing.checkouts_.size());
+    for (std::size_t index = 0; index < listing.checkouts_.size(); ++index) {
+      const auto& checkout = listing.checkouts_[index];
+      // A bare repository has no working tree to go to.
+      if (checkout.bare || checkout.path_size == 0) {
+        continue;
+      }
+
+      listed.push({
+          .path = listing.textOf(checkout.path, checkout.path_size),
+          .branch = listing.textOf(checkout.branch, checkout.branch_size),
+          .head = listing.textOf(checkout.head, checkout.head_size),
+          // git lists the repository's own working tree first.
+          .main = index == 0,
+          .locked = checkout.locked,
+          .prunable = checkout.prunable,
+      });
+    }
+  }
+
+  void RepositoryReader::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    if (!request.path.starts_with('/')) {
+      throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
+    }
+
+    record_.clear();
+    oversized_ = false;
+    listing_.clear();
+
+    const auto deadline = Clock::now() + status_time;
+    bool cut = false;
+
+    try {
+      GitRepository git{memory_, request.path, deadline, cancelled};
+
+      // `-z` ends each record with a NUL, so that no path can write a record of its own. Outside
+      // a repository git lists nothing.
+      static_cast<void>(git.stream({"worktree", "list", "--porcelain", "-z"}, [&](std::span<const Byte> bytes) {
+        return feed(bytes, [&](std::string_view record) {
+          return listing_.take(record);
+        });
+      },
+          deadline));
+    } catch (const SystemError&) {
+      listing_.clear();
+    } catch (const RequestError&) {
+      // Outside a repository, with a git too old for `-z`, or out of time: what was read by
+      // then is what there is.
+      cut = !listing_.empty();
+    }
+
+    ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory_};
+
+    WorktreeListing::list(listing_, listed);
+    reply.send(RepositoryWorktrees{
+        .request_id = request.request_id,
+        .path = request.path,
+        .truncated = cut || listing_.truncated(),
+        .worktrees = listed.view(),
     });
   }
 

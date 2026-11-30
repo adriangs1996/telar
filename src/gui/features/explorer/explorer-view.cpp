@@ -65,7 +65,12 @@ namespace telar::gui::features::explorer {
     }
 
     constexpr bool selectable(RowKind kind) noexcept {
-      return kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::match;
+      return kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::worktree || kind == RowKind::match;
+    }
+
+    // Whether a lens lists the files of the machine: the panes and the worktrees are no files.
+    constexpr bool listsFiles(Lens lens) noexcept {
+      return lens != Lens::panes && lens != Lens::worktrees;
     }
 
     // A row that names a file or a directory of the machine by its path.
@@ -139,6 +144,7 @@ namespace telar::gui::features::explorer {
       case RowKind::added:
       case RowKind::change:
       case RowKind::pane:
+      case RowKind::worktree:
       case RowKind::match:
         return RowHeights::entry;
       case RowKind::header:
@@ -642,6 +648,39 @@ namespace telar::gui::features::explorer {
       }
     }
 
+    // The worktrees of the repository the window's root is in, as git lists them: each a
+    // directory to go to, found by its path or its branch.
+    void buildWorktrees(Window& window, const State& state) {
+      const auto& worktrees = state.worktrees;
+
+      if (!state.lists_worktrees) {
+        window.loading = false;
+        pushText(window, {.kind = RowKind::note}, "the runtime of this machine lists no worktrees");
+        return;
+      }
+
+      // What the cache holds is of another repository until the answer for this root arrives.
+      window.loading = !worktrees.known || !worktrees.covers(window.root.view());
+      if (window.loading) {
+        return;
+      }
+
+      for (std::size_t index = 0; index < worktrees.items.size(); ++index) {
+        const auto& checkout = worktrees.items[index];
+        const auto path = worktrees.path(checkout);
+
+        if (holdsFolded(path, window.filter.view()) || holdsFolded(worktrees.branch(checkout), window.filter.view())) {
+          pushText(window, {.kind = RowKind::worktree, .directory = true, .item = static_cast<std::uint32_t>(index)}, path);
+        }
+      }
+
+      if (window.rows.empty()) {
+        pushText(window, {.kind = RowKind::note}, worktrees.items.empty() ? "not in a git repository" : "no worktree matches");
+      } else if (worktrees.truncated) {
+        pushText(window, {.kind = RowKind::note}, "git lists more worktrees than shown");
+      }
+    }
+
     // The first row `window` may show with the row `last` whole in its room: as far above it as
     // fits. It walks the rows of one page, however many the window has.
     std::size_t topFor(const Window& window, std::size_t last) noexcept {
@@ -900,6 +939,9 @@ namespace telar::gui::features::explorer {
         break;
       case Lens::panes:
         buildPanes(window, context);
+        break;
+      case Lens::worktrees:
+        buildWorktrees(window, state);
         break;
       }
 
@@ -1571,6 +1613,12 @@ namespace telar::gui::features::explorer {
       }
 
       break;
+    case RowKind::worktree:
+      if (row.item < state.worktrees.items.size()) {
+        path.assign(state.worktrees.path(state.worktrees.items[row.item]));
+      }
+
+      break;
     case RowKind::added:
     case RowKind::header:
     case RowKind::note:
@@ -1986,7 +2034,8 @@ namespace telar::gui::features::explorer {
         Text path{view.memory};
 
         pathOf(path, window, state, context, row);
-        if (path.empty() || row.kind == RowKind::pane) {
+        // A pane, or a worktree, which `git worktree remove` takes away and not a plan.
+        if (path.empty() || row.kind == RowKind::pane || row.kind == RowKind::worktree) {
           continue;
         }
 
@@ -2220,6 +2269,12 @@ namespace telar::gui::features::explorer {
     Action index(View& view, const State& state, const Context& context, PlanVerb verb) {
       const auto& window = windowAt(view.windows, view.current);
 
+      // A worktree is a checkout of its own: its index is not the one of the window's root.
+      if (window.lens == Lens::worktrees) {
+        say(view, "A worktree's changes are staged from its tree: <CR> goes there", Tone::error);
+        return {};
+      }
+
       gather(view, state, context, false);
       view.plan.clear();
       for (const auto& path : view.paths) {
@@ -2272,6 +2327,11 @@ namespace telar::gui::features::explorer {
 
     void discard(View& view, const State& state, const Context& context) {
       const auto& window = windowAt(view.windows, view.current);
+
+      if (window.lens == Lens::worktrees) {
+        say(view, "A worktree's changes are discarded from its tree: <CR> goes there", Tone::error);
+        return;
+      }
 
       gatherUnstaged(view, state, context);
       leaveVisual(view);
@@ -2956,6 +3016,15 @@ namespace telar::gui::features::explorer {
 
     // `gf`: the files chosen open in the editor of the tab.
     Action openFiles(View& view, const State& state, const Context& context) {
+      const auto& window = windowAt(view.windows, view.current);
+
+      // A worktree opens as a project does: an editor of its own, in a tab beside this one.
+      if (!window.rows.empty() && window.rows[window.cursor].kind == RowKind::worktree) {
+        pathOf(view.text, window, state, context, window.rows[window.cursor]);
+        leaveVisual(view);
+        return view.text.empty() ? Action{} : Action{.kind = ActionKind::edit_directory, .machine = window.machine};
+      }
+
       gather(view, state, context, true);
       leaveVisual(view);
       if (view.paths.empty()) {
@@ -2975,6 +3044,11 @@ namespace telar::gui::features::explorer {
       }
 
       const auto& row = window.rows[window.cursor];
+      // A worktree is gone into, as a directory of the tree is.
+      if (row.kind == RowKind::worktree) {
+        return enter(view, state, context);
+      }
+
       if (row.kind != RowKind::entry || !row.directory) {
         // What `.` repeats then is the opening.
         view.last = Command::open;
@@ -3856,6 +3930,10 @@ namespace telar::gui::features::explorer {
         return Lens::panes;
       }
 
+      if (name == "worktrees") {
+        return Lens::worktrees;
+      }
+
       return ds::none;
     }
 
@@ -4036,7 +4114,7 @@ namespace telar::gui::features::explorer {
     }
 
     // The names the command line takes, as `<Tab>` completes them.
-    constexpr ds::Array<std::string_view, 31> command_names{
+    constexpr ds::Array<std::string_view, 32> command_names{
         "cancel",
         "cd",
         "changes",
@@ -4067,6 +4145,7 @@ namespace telar::gui::features::explorer {
         "w!",
         "wa",
         "wq",
+        "worktrees",
         "write",
     };
 
@@ -4598,8 +4677,8 @@ namespace telar::gui::features::explorer {
     // The listings the windows of `machine` lack, or with `sizes` the sizes their trees do.
     tbc::val_a<ds::Option<Need>> treeNeed(tbc::ref_a<View> view, const State& state, std::uint64_t machine, bool sizes) {
       for (const auto& window : view.windows) {
-        // Every lens but the panes' reads the directories; the tree alone shows their sizes.
-        const bool reads = sizes ? window->lens == Lens::tree : window->lens != Lens::panes;
+        // Every lens that lists files reads the directories; the tree alone shows their sizes.
+        const bool reads = sizes ? window->lens == Lens::tree : listsFiles(window->lens);
         if (window->machine != machine || !reads) {
           continue;
         }
@@ -4685,6 +4764,26 @@ namespace telar::gui::features::explorer {
       return nullptr;
     }
 
+    // The window of `machine` on the lens of worktrees that git is asked about: the one that takes
+    // the keys when it is one, else the first; none when no window is.
+    tbc::val_a<const Window*> worktreesWindow(tbc::ref_a<View> view, std::uint64_t machine) noexcept {
+      const auto lists = [&](const Window& window) {
+        return window.machine == machine && window.lens == Lens::worktrees;
+      };
+
+      if (view.current < view.windows.size() && lists(*view.windows[view.current])) {
+        return &view.windows[view.current].get();
+      }
+
+      for (const auto& window : view.windows) {
+        if (lists(*window)) {
+          return &window.get();
+        }
+      }
+
+      return nullptr;
+    }
+
     // The previews the windows of `machine` lack: of each selection, and of each diff unfolded.
     tbc::val_a<ds::Option<Need>> previewNeed(tbc::ref_a<View> view, const State& state, std::uint64_t machine) {
       for (const auto& window : view.windows) {
@@ -4692,7 +4791,7 @@ namespace telar::gui::features::explorer {
           continue;
         }
 
-        if (window->lens != Lens::panes && !window->rows.empty() && window->rows[window->cursor].kind != RowKind::added) {
+        if (listsFiles(window->lens) && !window->rows.empty() && window->rows[window->cursor].kind != RowKind::added) {
           if (auto wanted = lacking(state, NeedKind::inspection, window->selected.view())) {
             return wanted;
           }
@@ -4748,6 +4847,13 @@ namespace telar::gui::features::explorer {
       return wanted;
     }
 
+    // The worktrees of one window on their lens alone, for the same reason.
+    if (const auto* listing = worktreesWindow(view, machine)) {
+      if (auto wanted = lacking(state, NeedKind::worktrees, listing->root.view())) {
+        return wanted;
+      }
+    }
+
     if (auto wanted = openedNeed(view, state, machine)) {
       return wanted;
     }
@@ -4766,7 +4872,7 @@ namespace telar::gui::features::explorer {
 
     // Last, who touched what: for the lens of it, and for the chips of the rows that list files.
     const bool lists = std::ranges::any_of(view.windows, [&](const ds::Box<Window, Memory>& window) {
-      return window->machine == machine && window->lens != Lens::panes;
+      return window->machine == machine && listsFiles(window->lens);
     });
 
     if (lists && lacks(state, {.kind = NeedKind::touches})) {
@@ -4894,6 +5000,21 @@ namespace telar::gui::features::explorer {
         addLine(menu, MenuEntry::rule);
         addLine(menu, MenuEntry::write);
       }
+    }
+
+    // The menu of a worktree: to go there, an editor or a shell on it, and its path.
+    void fillWorktree(Menu& menu, const View& view, const Context& context) {
+      const auto* pane = focusedPane(context);
+
+      addLine(menu, MenuEntry::hand);
+      addLine(menu, MenuEntry::open);
+      addLine(menu, MenuEntry::mention, std::ranges::contains(context.panes, PaneKind::agent, &PaneFact::kind));
+      addLine(menu, MenuEntry::rule);
+      addLine(menu, MenuEntry::shell_here);
+      addLine(menu, MenuEntry::change_directory, pane != nullptr && pane->kind == PaneKind::shell);
+      addLine(menu, MenuEntry::window_here, view.windows.size() < ViewLimits::windows);
+      addLine(menu, MenuEntry::rule);
+      addLine(menu, MenuEntry::copy);
     }
 
     void closeMenu(View& view) noexcept {
@@ -5532,6 +5653,8 @@ namespace telar::gui::features::explorer {
 
     if (kind == RowKind::added) {
       fillAdded(menu);
+    } else if (kind == RowKind::worktree) {
+      fillWorktree(menu, view, context);
     } else if (namesPath(kind)) {
       fillRow(menu, view, state, context);
     } else {

@@ -403,6 +403,8 @@ end
 
     if (method == "telar_clipboard") {
       copied(reader);
+    } else if (method == "telar_clipboard_read") {
+      pulse_.clipboard_read = true;
     } else if (method == "telar_open") {
       opened(reader);
     } else if (method == "telar_directory") {
@@ -911,6 +913,23 @@ end
       writer.string(script);
       writer.array(1);
       writer.string(sideName(direction));
+    });
+  }
+
+  bool NvimEditor::answerClipboard(std::span<const std::uint8_t> reply) {
+    constexpr std::string_view script = "__telar_clipboard(...)";
+    constexpr std::size_t room = 64;
+
+    if (state_ != NvimState::attached) {
+      return true;
+    }
+
+    const auto text = textView(reply);
+
+    return request(output_, {.id = next_request_++, .method = "nvim_exec_lua", .parameters = 2, .room = room + text.size()}, [&](msgpack::Writer& writer) {
+      writer.string(script);
+      writer.array(1);
+      writer.string(text);
     });
   }
 

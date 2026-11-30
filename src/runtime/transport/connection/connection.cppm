@@ -268,6 +268,7 @@ export {
       case ServerTag::directory_contents:
       case ServerTag::directory_sizes:
       case ServerTag::repository_changes:
+      case ServerTag::repository_worktrees:
       case ServerTag::file_inspection:
       case ServerTag::files_changed:
       case ServerTag::changes_committed:

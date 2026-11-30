@@ -51,6 +51,9 @@ export namespace telar::gui::qt {
     // Rows painted empty, one flag per row: the shell's own prompt while telar's editor stands
     // in for it, and the prompts of the commands it ran, which their separators stand in for.
     std::span<const std::uint8_t> hidden_rows;
+    // A drawn row painted only up to a column: the row the shell's own prompt ends on while
+    // telar's editor follows it there, past which the editor and the shell's right prompt sit.
+    ds::Option<CellPosition> cut = ds::none;
     // How far each row has come into view, 0 to 1, while a command's first lines of output
     // enter one after another; empty when every row is in place.
     std::span<const float> revealed_rows;
@@ -152,6 +155,11 @@ export namespace telar::gui::qt {
       return row < hidden_rows.size() && hidden_rows[row] != 0;
     }
 
+    // The columns of drawn row `row` painted, at most `columns`.
+    [[tbc::hot_path]] [[nodiscard]] inline std::size_t paintedColumns(std::size_t row, std::size_t columns) const noexcept {
+      return cut && cut->y == row ? std::min<std::size_t>(cut->x, columns) : columns;
+    }
+
     [[tbc::hot_path]] [[nodiscard]] inline float revealed(std::size_t row) const noexcept {
       return row < revealed_rows.size() ? revealed_rows[row] : 1.0F;
     }
@@ -189,6 +197,7 @@ export namespace telar::gui::qt {
       CellSelection selection{};
       ds::Option<std::size_t> cursor = ds::none;
       std::uint64_t source = 0;
+      std::size_t painted = 0;
       bool hidden = false;
     };
 

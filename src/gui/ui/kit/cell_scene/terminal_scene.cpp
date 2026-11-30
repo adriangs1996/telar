@@ -266,7 +266,7 @@ namespace telar::gui::qt {
     text_.begin(row_bounds, frame.scale, frame.bounds, std::move(previous));
     const auto cursor_column = cursorColumn(frame, row_index, columns_);
 
-    const auto cells = frame.row(row_index).first(std::min<std::size_t>(columns_, frame.row(row_index).size()));
+    const auto cells = frame.row(row_index).first(std::min<std::size_t>(frame.paintedColumns(row_index, columns_), frame.row(row_index).size()));
     const auto selection_row = frame.selectionRow(row_index);
     const auto grouped_text = text_.prepare(cells, {.pixel_height = frame.grid.pixel_height, .cell_width = frame.grid.width, .cursor = cursor_column, .selection = !selection_row ? CellSelection{} : frame.selection, .first_cell = selection_row.valueOr(0) * frame.screen.columns()});
     auto decorations = std::make_unique<QSGNode>();
@@ -312,6 +312,7 @@ namespace telar::gui::qt {
     row.appearance = frame.appearance;
     row.selection = selection_row ? frame.selection.within(*selection_row * frame.screen.columns(), frame.screen.columns()) : CellSelection{};
     row.cursor = cursor_column;
+    row.painted = frame.paintedColumns(row_index, columns_);
   }
 
   void TerminalScene::synchronize(QQuickWindow& window, const TerminalPresentation& frame) {
@@ -373,7 +374,7 @@ namespace telar::gui::qt {
       const bool shown = std::exchange(row.hidden, false);
       const auto selection_row = frame.selectionRow(position);
       const auto selection = selection_row ? frame.selection.within(*selection_row * frame.screen.columns(), frame.screen.columns()) : CellSelection{};
-      if (shown || glyphs_changed || bounds_ != frame.bounds || row.revision != frame.rowRevision(position) || row.source != frame.rowSource(position) || row.appearance != frame.appearance || row.selection != selection || row.cursor != cursorColumn(frame, position, columns_)) {
+      if (shown || glyphs_changed || bounds_ != frame.bounds || row.revision != frame.rowRevision(position) || row.source != frame.rowSource(position) || row.appearance != frame.appearance || row.selection != selection || row.cursor != cursorColumn(frame, position, columns_) || row.painted != frame.paintedColumns(position, columns_)) {
         paintRow(frame, static_cast<std::size_t>(index));
       }
     }
@@ -461,7 +462,7 @@ namespace telar::gui::qt {
     }
 
     const auto drawn = frame.drawnRow(cursor.y);
-    if (!drawn || std::cmp_greater_equal(*drawn, row_nodes_.size()) || cursor.x >= columns_ || frame.hidden(*drawn)) {
+    if (!drawn || std::cmp_greater_equal(*drawn, row_nodes_.size()) || cursor.x >= frame.paintedColumns(*drawn, columns_) || frame.hidden(*drawn)) {
       return;
     }
 

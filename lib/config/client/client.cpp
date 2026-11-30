@@ -2158,7 +2158,7 @@ namespace telar::runtime::config {
   }
 
   tbc::val_a<lua::Value> PromptReader::begin(const lua::Value& table, PromptSettings& settings) {
-    table.onlyFields({"mode", "skin", "motion", "ghost", "macos_option_as_alt", "keymap", "max_lines", "up_scope", "expand_aliases", "bindings"});
+    table.onlyFields({"mode", "shell_prompt", "skin", "motion", "ghost", "macos_option_as_alt", "keymap", "max_lines", "up_scope", "expand_aliases", "bindings"});
     settings.mode = optionalChoice<PromptMode>(table.field("mode"), prompt_mode_names);
     return table.field("bindings");
   }
@@ -2193,6 +2193,7 @@ namespace telar::runtime::config {
   }
 
   void PromptReader::finish(const lua::Value& table, PromptSettings& settings) {
+    settings.shell_prompt = optionalChoice<PromptShellPrompt>(table.field("shell_prompt"), prompt_shell_prompt_names);
     settings.skin = optionalChoice<PromptSkin>(table.field("skin"), prompt_skin_names);
     settings.motion = optionalChoice<PromptMotion>(table.field("motion"), prompt_motion_names);
     settings.keymap = optionalChoice<PromptKeymap>(table.field("keymap"), prompt_keymap_names);

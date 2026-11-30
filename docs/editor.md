@@ -152,7 +152,10 @@ by it again. `vim.g.telar_tint` takes the options of the theme's engine, such as
   `allow`, as it is unless configured. With `ask` or `deny` nothing is copied, as for a
   terminal's program. Pasting the clipboard with the window's own shortcut reaches Neovim as
   one change.
-  `"+p` puts back the last text yanked in the editor; it does not read the clipboard.
+  `"+p` reads that clipboard as the runtime's `clipboard_read` policy says. With `ask`, the
+  default, the editor asks first, by its cursor, whether to paste it; with `allow` it never
+  asks. Denied, under `deny`, or with no window typing in the editor, `"+p` puts back the last
+  text yanked in the editor.
 - A link of the web or of mail opens on the machine you type on, wherever Neovim runs: `gx`,
   Command and a click, and anything a plugin opens with `vim.ui.open`. One link opens for each
   thing you do, while Neovim does it, so nothing in the editor opens links by itself. A file opens on the host, as

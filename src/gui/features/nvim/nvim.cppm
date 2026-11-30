@@ -11,6 +11,7 @@ import telar.base.memory.allocators;
 import telar.tbc;
 import telar.gui.foundation.core;
 import telar.gui.foundation.terminal;
+import telar.wire.clipboard;
 import telar.wire.editor;
 import telar.wire.nvim;
 import telar.wire.pane_io;
@@ -303,6 +304,14 @@ export namespace telar::gui::features::nvim {
     bool operator==(const EditorCursor&) const = default;
   };
 
+  // A read of this window's clipboard the runtime asks for an editor: the person allows it first
+  // while `asking`, and the window reads its clipboard once the runtime executes it.
+  struct ClipboardRead {
+    ClipboardTicket ticket;
+    bool asking = false;
+    bool executing = false;
+  };
+
   // One editor pane as the window draws it. Each `*_revision` changes when what it names does,
   // so a view redraws only what changed.
   struct Editor {
@@ -329,6 +338,9 @@ export namespace telar::gui::features::nvim {
     // is no such line, and the window draws what Neovim drew.
     ds::Option<std::uint16_t> status_row;
     Prompt prompt;
+    // What the window asks the person before the clipboard is read, shown in place of `prompt`.
+    ds::Option<ClipboardRead> clipboard;
+    Prompt consent;
     Picker picker;
     // A link the editor opened, until the window opens it.
     ds::String<Memory> link;
@@ -456,6 +468,27 @@ export namespace telar::gui::features::nvim {
   // The reply to the prompt the editor shows, which is then closed here: the runtime confirms
   // it with a prompt of its own. None when the editor shows no prompt.
   [[nodiscard]] tbc::val_a<ds::Option<NvimPromptReply>> answer(State& state, std::uint64_t pane_id, bool accepted, std::uint32_t index, tbc::val_a<std::string_view> text);
+
+  // The prompt the editor shows: the window's question about the clipboard, while it asks one.
+  [[nodiscard]] const Prompt& shownPrompt(const Editor& editor) noexcept;
+
+  // The runtime asks to read the clipboard for an editor. What to answer at once: the read made
+  // ready when the person need not be asked, or refused when it is not a read of text for an
+  // editor. None while the editor asks the person, in its consent.
+  [[nodiscard]] tbc::val_static<ds::Option<CompleteClipboardDesktop>> request(State& state, const ClipboardDesktopRequest& message);
+
+  // The person's answer to the consent the editor shows; none when it shows none. The first
+  // choice allows the read.
+  [[nodiscard]] tbc::val_static<ds::Option<CompleteClipboardDesktop>> allow(State& state, std::uint64_t pane_id, bool accepted, std::uint32_t index);
+
+  // The runtime executes the read the person allowed: false when it names none of an editor.
+  bool execute(State& state, const ClipboardDesktopExecute& message) noexcept;
+
+  // The read the window is to answer with what its clipboard holds, once.
+  [[nodiscard]] ds::Option<ClipboardTicket> takeRead(State& state, std::uint64_t pane_id) noexcept;
+
+  // The runtime withdrew the read: true when an editor stopped asking the person about it.
+  bool withdraw(State& state, const CancelClipboardDesktop& message) noexcept;
 
   // Opens the picker of an editor on a source, under a directory, or gives the one it has
   // another source. False for a pane that is no editor.

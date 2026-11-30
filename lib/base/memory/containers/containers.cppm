@@ -197,6 +197,7 @@ export {
         consumed_ += count;
         if (consumed_ == written_) {
           clear();
+          release();
         }
       }
 
@@ -266,7 +267,21 @@ export {
         return size() == 0;
       }
 
+      // The most a drained queue keeps: one a burst grew past it gives its buffer back, and the
+      // next append reserves again.
+      static constexpr std::size_t retained_capacity = std::size_t{256} * 1024;
+
     private:
+      inline void release() noexcept {
+        if (capacity_ <= retained_capacity) {
+          return;
+        }
+
+        memory_.deallocate(bytes_, capacity_, alignof(std::uint8_t));
+        bytes_ = nullptr;
+        capacity_ = 0;
+      }
+
       [[tbc::unsafe("the readable bytes are within the storage, and memmove lets them overlap; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline void compact() noexcept {
         if (consumed_ != 0) {
           const auto remaining = size();

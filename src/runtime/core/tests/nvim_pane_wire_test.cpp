@@ -115,6 +115,12 @@ namespace {
           return;
         }
 
+        // A put of a clipboard register.
+        if (keys == "<F3>") {
+          tell("telar_clipboard_read", 0, [](msgpack::Writer&) {});
+          return;
+        }
+
         if (keys == "<F4>") {
           tell("telar_open", 1, [](msgpack::Writer& writer) {
             writer.string("https://example.com/docs");
@@ -236,6 +242,13 @@ namespace {
         const std::filesystem::path target{reader.string().valueOr("")};
 
         draw("moved " + from.filename().string() + ">" + target.filename().string() + (std::filesystem::weakly_canonical(from.parent_path()) == std::filesystem::weakly_canonical(target.parent_path()) ? "" : " elsewhere"), false);
+      } else if (source.starts_with("__telar_clipboard")) {
+        // The base64 of the OSC 52 reply, between its selection and its terminator.
+        const auto reply = std::string{reader.string().valueOr("")};
+        const auto start = reply.find(";c;");
+        const auto text = start == std::string::npos ? std::string{"none"} : reply.substr(start + 3, reply.find('\x1b', start) - start - 3);
+
+        draw("clipboard " + (text.empty() ? std::string{"empty"} : text), false);
       } else if (source.starts_with("__telar_theme")) {
         ++themes_;
       } else if (source.starts_with("__telar_navigate")) {
@@ -840,6 +853,51 @@ namespace {
     }
   }
 
+  // A put of a clipboard register reads the clipboard of the client that drives the editor, which
+  // asks the person first under the default `ask`. Denied, Neovim is told the clipboard is empty;
+  // under `deny`, the client is never asked.
+  void testPutReadsTheDriversClipboard() {
+    {
+      EditorHost editor_host;
+      ProtocolPeer peer{editor_host.host->socket()};
+      const auto terminal = openTerminal(peer);
+      auto editor = openEditor(peer, terminal);
+
+      editor.until(peer, "ready");
+      peer.deadline(std::chrono::seconds{10});
+      peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F3>")});
+
+      const auto request = peer.receive<ClipboardDesktopRequest>();
+
+      check(request.ticket.pane_id == editor.pane && !request.write && request.prompt && request.mimes.size() == 1 && request.mimes[0] == "text/plain", "the driver is asked to read its clipboard, and to ask first");
+      peer.send(CompleteClipboardDesktop{.ticket = request.ticket, .status = ClipboardDesktopStatus::success, .prepared = true});
+
+      const auto execute = peer.receive<ClipboardDesktopExecute>();
+      const ds::Array<ClipboardRepresentation, 1> contents{ClipboardRepresentation{.mime = "text/plain", .data = bytes("hi")}};
+
+      check(execute.ticket == request.ticket, "the read the person allowed is executed");
+      peer.send(CompleteClipboardDesktop{.ticket = request.ticket, .status = ClipboardDesktopStatus::success, .contents = contents.view()});
+      editor.until(peer, "clipboard aGk=");
+
+      peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F3>")});
+
+      const auto again = peer.receive<ClipboardDesktopRequest>();
+
+      peer.send(CompleteClipboardDesktop{.ticket = again.ticket, .status = ClipboardDesktopStatus::denied, .prepared = true});
+      editor.until(peer, "clipboard empty");
+    }
+
+    EditorHost editor_host{true, {.clipboard_read = "deny"}};
+    ProtocolPeer peer{editor_host.host->socket()};
+    const auto terminal = openTerminal(peer);
+    auto editor = openEditor(peer, terminal);
+
+    editor.until(peer, "ready");
+    peer.deadline(std::chrono::seconds{10});
+    peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F3>")});
+    editor.until(peer, "clipboard none");
+  }
+
   // The editor's colorscheme is the theme of the client that owns its workspace, when it
   // attaches and whenever that client changes it.
   void testEditorTakesTheWindowsTheme() {
@@ -1053,6 +1111,7 @@ namespace {
   const telar::testing::Case case_explorer{"nvim_pane_wire.editor_and_explorer_know_of_each_other", testEditorAndExplorerKnowOfEachOther};
   const telar::testing::Case case_newest{"nvim_pane_wire.newest_buffers_query_is_answered", testNewestBuffersQueryIsAnswered};
   const telar::testing::Case case_policy{"nvim_pane_wire.yank_follows_the_clipboard_policy", testYankFollowsTheClipboardPolicy};
+  const telar::testing::Case case_put{"nvim_pane_wire.put_reads_the_drivers_clipboard", testPutReadsTheDriversClipboard};
   const telar::testing::Case case_theme{"nvim_pane_wire.editor_takes_the_windows_theme", testEditorTakesTheWindowsTheme};
   const telar::testing::Case case_session{"nvim_pane_wire.editor_returns_with_the_session", testEditorReturnsWithTheSession};
   const telar::testing::Case case_configuration_replaces{"nvim_pane_wire.configuration_replaces_the_machines", testConfigurationReplacesTheMachines};

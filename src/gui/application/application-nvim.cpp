@@ -8,6 +8,7 @@ import telar.gui.features.terminal.links;
 import telar.base.text;
 import telar.base.memory.allocators;
 import telar.gui.foundation.system;
+import telar.wire.clipboard;
 import telar.wire.editor;
 import telar.wire.nvim;
 import telar.wire.pane_io;
@@ -96,6 +97,13 @@ namespace telar::gui::application::nvim {
 
   void answer(Session& session, std::uint64_t pane_id, bool accepted, std::uint32_t index, std::string_view text) {
     if (!reaches(session, pane_id) || text.size() > max_nvim_line_bytes) {
+      return;
+    }
+
+    // The window's own question about the clipboard is answered to the runtime's read.
+    if (const auto allowed = feature::allow(session.nvim, pane_id, accepted, index)) {
+      session.link.send(*allowed);
+      Access::changedPane(session) = pane_id;
       return;
     }
 
@@ -408,6 +416,45 @@ namespace telar::gui::application::nvim {
 
   Change receive(Session& session, const NvimLink& message) {
     return feature::link(session.nvim, message.pane_id, message.uri) ? shown(session, message.pane_id) : Change::none;
+  }
+
+  Change receive(Session& session, const ClipboardDesktopRequest& message) {
+    if (const auto reply = feature::request(session.nvim, message)) {
+      session.link.send(*reply);
+      return Change::none;
+    }
+
+    return shown(session, message.ticket.pane_id);
+  }
+
+  Change receive(Session& session, const ClipboardDesktopExecute& message) {
+    return feature::execute(session.nvim, message) ? shown(session, message.ticket.pane_id) : Change::none;
+  }
+
+  Change receive(Session& session, const CancelClipboardDesktop& message) {
+    return feature::withdraw(session.nvim, message) ? shown(session, message.ticket.pane_id) : Change::none;
+  }
+
+  bool readsClipboard(const Session& session, std::uint64_t pane_id) noexcept {
+    const auto* editor = feature::find(session.nvim, pane_id);
+
+    return editor != nullptr && editor->clipboard && editor->clipboard->executing;
+  }
+
+  void giveClipboard(Session& session, std::uint64_t pane_id, std::string_view text) {
+    const auto ticket = feature::takeRead(session.nvim, pane_id);
+    if (!ticket) {
+      return;
+    }
+
+    if (text.size() > clipboard_content_limit) {
+      session.link.send(CompleteClipboardDesktop{.ticket = *ticket, .status = ClipboardDesktopStatus::failure});
+      return;
+    }
+
+    const ds::Array<ClipboardRepresentation, 1> contents{ClipboardRepresentation{.mime = "text/plain", .data = byteView(text)}};
+
+    session.link.send(CompleteClipboardDesktop{.ticket = *ticket, .status = ClipboardDesktopStatus::success, .contents = std::span{contents.view()}.first(text.empty() ? 0 : 1)});
   }
 
   ds::Option<features::terminal::links::LinkTarget> takeLink(Session& session, std::uint64_t pane_id) {

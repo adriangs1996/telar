@@ -125,11 +125,9 @@ namespace telar::runtime {
     }
 
     // Sends the routed client the pane's request, or once it is announced, the execution it settled on.
-    void sendRequest(ClientSession& client, PaneRef<TerminalBody> pane) {
-      auto& clipboard = pane.body.terminal.clipboardControl();
-
+    void sendRequest(ClientSession& client, control::Clipboard& clipboard, const Pane& pane) {
       try {
-        if (const auto request = clipboard.request(pane.core.id, pane.core.generation)) {
+        if (const auto request = clipboard.request(pane.id, pane.generation)) {
           client.connection.send(*request);
           clipboard.announced();
         } else {
@@ -189,7 +187,7 @@ namespace telar::runtime {
       if (client == nullptr || client->generation != route->generation || !eligible(*client, pane)) {
         configure(clients, pane);
       } else {
-        sendRequest(*client, pane);
+        sendRequest(*client, pane.body.terminal.clipboardControl(), pane.core);
       }
     }
 
@@ -215,6 +213,39 @@ namespace telar::runtime {
 
     pane.getMut().body.resumeControl();
     return *pane;
+  }
+
+  void ClipboardService::advance(ClientStore& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now) {
+    auto& clipboard = pane.body.clipboard;
+    auto* driver = clients.find(pane.body.driver);
+    ds::Option<control::ClipboardRoute> route;
+
+    if (driver != nullptr && driver->role == ClientRole::interactive && !driver->connection.flags().closing && driver->attachment(pane.core.id) != nullptr && !pane.core.close_requested) {
+      route = control::ClipboardRoute{.client = driver->id, .generation = driver->generation};
+    }
+
+    // A driver that left, or another one, withdraws what was asked of the one before.
+    clipboard.routes(route ? std::span{&*route, 1} : std::span<const control::ClipboardRoute>{}, route);
+    clipboard.expire(now);
+    if (const auto cancellation = clipboard.cancellation()) {
+      sendCancellation(clients.find(cancellation->route.client), *cancellation, clipboard);
+    }
+
+    if (driver != nullptr && route && clipboard.route()) {
+      sendRequest(*driver, clipboard, pane.core);
+    }
+  }
+
+  bool ClipboardService::completeEditor(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion) {
+    auto pane = asNvim(findPane(panes, {.id = completion.ticket.pane_id, .generation = completion.ticket.pane_generation}));
+    if (!pane || sender.generation != completion.ticket.client_generation || sender.id != pane.getMut().body.driver) {
+      return false;
+    }
+
+    auto& clipboard = pane.getMut().body.clipboard;
+
+    clipboard.expire(std::chrono::steady_clock::now());
+    return clipboard.complete({.client = sender.id, .generation = sender.generation}, completion);
   }
 
   bool ClipboardService::precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept {
