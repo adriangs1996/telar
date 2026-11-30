@@ -21,6 +21,10 @@ that race. The theorem is about a partition of ownership: it has no notion of `S
 which the model replaces by the locations they reach, and it leaves out detached threads, nested
 spawns, transfers of ownership after the spawn, mutexes, orderings other than sequential
 consistency, and interior mutability behind a `&T`.
+
+`TbcConc.Typed.raceFree` supersedes it: types whose `Send` and `Sync` are computed structurally, an
+executable interleaving semantics, a type checker, and the theorem over every reachable state. This
+file is kept as the untyped sketch of the same partition, which `docs/rust-parity.md` cites.
 -/
 
 namespace TbcConc
