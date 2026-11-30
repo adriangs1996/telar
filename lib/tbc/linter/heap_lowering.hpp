@@ -17,7 +17,7 @@ namespace tbc_lint {
   [[nodiscard]] std::string lowerToHeap(const clang::FunctionDecl& function, clang::ASTContext& context, std::vector<const clang::FunctionDecl*>& callees);
 
   // Writes, to one file per unit, the tbc-heap form of every template instantiation the unit's own
-  // file instantiates and of every function they call, transitively.
+  // file instantiates, of every function it defines, and of every function they call, transitively.
   class heap_emitter final : public clang::ast_matchers::MatchFinder::MatchCallback {
   public:
     explicit heap_emitter(std::string output);

@@ -23,7 +23,8 @@ TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (ret) | (unreachab
 ```
 
 `(at X OFF SCALAR)` is the object of type SCALAR at the pointer local X holds plus OFF bytes. ID
-is the callee's identifier as in tbc-core; `malloc`, `free` and `memcpy` name the externals. A
+is the callee's identifier as in tbc-core; `malloc`, `free`, `posix_memalign` and `memcpy` name the
+externals. A
 function that cannot be lowered is written `(unsupported ID "NAME" "reason")`.
 -/
 
@@ -107,5 +108,46 @@ def item : Sexp → Except String Item
 
 def parseItems (input : String) : Except String (List Item) := do
   (← Sexp.parseAll input).mapM item
+
+def Item.name : Item → String
+  | .func f => f.name
+  | .unsupported name .. => name
+
+/-- The functions a function calls, by name. -/
+def Func.callees (f : Func) : List String :=
+  f.blocks.flatMap fun b => b.stmts.filterMap fun
+    | .call _ g _ => some g
+    | _ => none
+
+/-- The reason a unit gives a function it calls but does not define. -/
+def noBody : String := "a function whose body the unit does not have"
+
+/-- The program of several units: the first unit's items, a function another unit defines in place of
+the first's `noBody` item for it, and then, transitively, what the functions so far call that only
+another unit has, a definition before a `noBody` item. The other units' other items are left out, as
+what they hold beyond the calls may differ with the build's configuration. -/
+def mergeItems (units : List (List Item)) : List Item :=
+  match units with
+  | [] => []
+  | first :: rest =>
+    let others := rest.flatten
+    let defined (g : String) : Option Item :=
+      match others.find? (fun i => match i with | .func f => f.name == g | _ => false) with
+      | some i => some i
+      | none => others.find? (·.name == g)
+    let start := first.map fun i => match i with
+      | .unsupported name _ reason => if reason == noBody then (defined name).getD i else i
+      | i => i
+    -- Each round adds at least one item or stops, and there are at most `others.length` to add.
+    let grow := fun (items : List Item) =>
+      let called := items.flatMap fun i => match i with
+        | .func f => f.callees
+        | _ => []
+      called.foldl (init := items) fun acc g =>
+        if acc.any (·.name == g) then acc
+        else match defined g with
+          | some i => acc ++ [i]
+          | none => acc
+    (List.range (others.length + 1)).foldl (init := start) fun acc _ => grow acc
 
 end TbcHeap

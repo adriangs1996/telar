@@ -1,5 +1,6 @@
 import TbcHeap.Option
 import TbcHeap.OptionInt
+import TbcHeap.BoxInt
 import Lean
 
 /-!
@@ -9,7 +10,7 @@ The build fails if a declaration of tbc-heap rests on more than Lean's standard 
 `Classical.choice`, `Quot.sound`): a `sorry` shows up here as `sorryAx`, an added axiom as itself,
 and `native_decide` as `Lean.ofReduceBool`. The parse of `getText` into `getFn` is checked by
 `#guard` in `TbcHeap/Option.lean`, which evaluates it when the file builds; that the lowering of the
-current code is the terms of `TbcHeap/Lowered/OptionInt.lean`, by the test `tbc.heap`
+current code is the terms of `TbcHeap/Lowered/DsInt.lean`, by the test `tbc.heap`
 (`tbc-verify match`).
 -/
 
@@ -67,6 +68,90 @@ here. -/
 /-- info: 'TbcHeap.Lowered.OptionInt.emplace_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.OptionInt.emplace_not_ub
+
+/-- info: 'TbcHeap.Lowered.BoxInt.allocate_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.allocate_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.deallocate_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.deallocate_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.allocateBytes_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.allocateBytes_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.ctor_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.ctor_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.makeBox_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.makeBox_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.get_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.get_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.drop_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.drop_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.dtor_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.dtor_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.reset_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.reset_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.program_finds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.program_finds
+
+/-- info: 'TbcHeap.Lowered.BoxInt.makeBox_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.makeBox_program
+
+/-- info: 'TbcHeap.Lowered.BoxInt.get_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.get_program
+
+/-- info: 'TbcHeap.Lowered.BoxInt.dtor_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.dtor_program
+
+/-- info: 'TbcHeap.Lowered.BoxInt.makeBox_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.makeBox_not_ub
+
+/-- info: 'TbcHeap.Lowered.BoxInt.exchange_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.exchange_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.__exchange_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.__exchange_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.moveAssign_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.moveAssign_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.moveAssign_takes_first' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.moveAssign_takes_first
+
+/-- info: 'TbcHeap.Lowered.BoxInt.drops_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.drops_correct
+
+/-- info: 'TbcHeap.Lowered.BoxInt.program_finds_exchange' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.program_finds_exchange
+
+/-- info: 'TbcHeap.Lowered.BoxInt.moveAssign_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.moveAssign_program
 
 /-- info: 'TbcHeap.call_rule' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in

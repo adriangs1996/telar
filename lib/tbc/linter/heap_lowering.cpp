@@ -12,6 +12,7 @@
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/APSInt.h>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/raw_ostream.h>
@@ -142,15 +143,9 @@ namespace tbc_lint {
 
     private:
       void lowerFunction(const clang::FunctionDecl& function) {
-        // A defaulted function's body is the compiler's, which the AST does not spell; a constructor's
-        // initializers and a destructor's member destructions are not statements of its body.
+        // A defaulted function's body is the compiler's, which the AST does not spell.
         if (function.isDefaulted() || !function.doesThisDeclarationHaveABody()) {
           fail("a function whose body the compiler writes");
-          return;
-        }
-
-        if (llvm::isa<clang::CXXConstructorDecl>(function) || llvm::isa<clang::CXXDestructorDecl>(function)) {
-          fail("a constructor or a destructor");
           return;
         }
 
@@ -159,20 +154,45 @@ namespace tbc_lint {
           return;
         }
 
+        const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
+        const auto result = function.getReturnType();
+
+        if (method != nullptr && method->isExplicitObjectMemberFunction()) {
+          fail("a method with an explicit object parameter");
+          return;
+        }
+
+        // Attributes from which Clang emits facts LLVM may assume, which tbc-heap would not make
+        // undefined when they are false; a function that does not return, whose end is undefined.
+        if (function.isNoReturn() || function.hasAttr<clang::ConstAttr>() || function.hasAttr<clang::PureAttr>() || function.hasAttr<clang::NonNullAttr>() || function.hasAttr<clang::ReturnsNonNullAttr>() || function.hasAttr<clang::AssumeAlignedAttr>() || function.hasAttr<clang::AllocAlignAttr>() || llvm::any_of(function.parameters(), [](const clang::ParmVarDecl* parameter) {
+              return parameter->hasAttr<clang::NonNullAttr>() || parameter->getType().getCanonicalType().isRestrictQualified() || parameter->getOriginalType().getCanonicalType().isRestrictQualified();
+            })) {
+          fail("a function that does not return, or whose attributes or restrict parameters LLVM may assume");
+          return;
+        }
+
+        // A record the ABI returns in memory is constructed at a pointer the caller passes, first, before
+        // `this`, as the Itanium ABI orders them; one it returns in registers is not a value tbc-heap has.
+        if (const auto* record = result->getAsCXXRecordDecl()) {
+          if (record->canPassInRegisters()) {
+            fail("a result that is neither a scalar nor a reference");
+            return;
+          }
+
+          result_slot_ = addLocal("(ptr)");
+        } else if (!result->isVoidType() && !memType(result)) {
+          fail("a result that is neither a scalar nor a reference");
+          return;
+        }
+
         // `this` is the first parameter, a pointer, as the Itanium ABI passes it.
-        if (const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(&function); method != nullptr && method->isInstance()) {
+        if (method != nullptr && method->isInstance()) {
           if (method->getParent()->getNumVBases() != 0) {
             fail("a method of a class with a virtual base, whose fields lie at offsets its vtable gives");
             return;
           }
 
           this_ = addLocal("(ptr)");
-        }
-
-        const auto result = function.getReturnType();
-        if (!result->isVoidType() && !memType(result)) {
-          fail("a result that is neither a scalar nor a reference");
-          return;
         }
 
         reference_result_ = result->isReferenceType();
@@ -194,11 +214,101 @@ namespace tbc_lint {
         terminates_ = context_.getLangOpts().CXXExceptions && prototype != nullptr && prototype->isNothrow();
         current_ = newBlock();
         open_ = true;
+        if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function); constructor != nullptr && !initializers(*constructor)) {
+          return;
+        }
+
+        if (llvm::isa<clang::CXXDestructorDecl>(function) && !trivialMembers(*method->getParent())) {
+          return;
+        }
+
+        scope_ = 0;
         if (!statement(function.getBody())) {
           return;
         }
 
-        terminate({.text = result->isVoidType() ? "(ret)" : std::string(falls_off)});
+        terminate({.text = result->isVoidType() || result_slot_ ? "(ret)" : std::string(falls_off)});
+      }
+
+      // A constructor's member initializers, in the order Clang runs them, each a store of its value at
+      // the field's offset from `this`; a constructor of a class with a base or a field that is not a
+      // scalar is not translated, as their construction is a call the initializers do not spell.
+      bool initializers(const clang::CXXConstructorDecl& constructor) {
+        const auto& record = *constructor.getParent();
+        if (record.getNumBases() != 0 || constructor.isDelegatingConstructor() || constructor.isInheritingConstructor() || !this_) {
+          return fail("a constructor of a class with a base, or one that delegates or inherits");
+        }
+
+        const auto self = *this_;
+
+        for (const auto* field : record.fields()) {
+          if (!memType(field->getType()) || field->getType()->isReferenceType()) {
+            return fail("a constructor of a class with a field that is not a scalar");
+          }
+        }
+
+        for (const auto* initializer : constructor.inits()) {
+          const auto* member = initializer->getAnyMember();
+          if (member == nullptr || initializer->getInit() == nullptr) {
+            return fail("a constructor initializer that is not a field's");
+          }
+
+          const auto offset = fieldOffset(*member);
+          const auto type = memType(member->getType());
+          if (!offset || !type) {
+            return false;
+          }
+
+          const auto value = initialValue(initializer->getInit(), member->getType());
+          if (!value) {
+            return false;
+          }
+
+          emit("(assign (at " + std::to_string(self) + " " + std::to_string(*offset) + " " + *type + ") (use " + *value + "))");
+          endFullExpression();
+        }
+
+        return true;
+      }
+
+      // The value a scalar is initialized with: an expression, the field's default initializer, or the
+      // zero of value-initialization.
+      std::optional<std::string> initialValue(const clang::Expr* initializer, clang::QualType type) {
+        initializer = initializer->IgnoreParens();
+        if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(initializer); cleanups != nullptr && cleanups->getNumObjects() == 0 && !cleanups->cleanupsHaveSideEffects()) {
+          initializer = cleanups->getSubExpr()->IgnoreParens();
+        }
+
+        if (const auto* fallback = llvm::dyn_cast<clang::CXXDefaultInitExpr>(initializer)) {
+          return initialValue(fallback->getExpr(), type);
+        }
+
+        if (llvm::isa<clang::ImplicitValueInitExpr>(initializer)) {
+          return type->isPointerType() || type->isNullPtrType() ? std::string("(null)") : std::string("(const 0)");
+        }
+
+        if (llvm::isa<clang::InitListExpr>(initializer) || llvm::isa<clang::ParenListExpr>(initializer)) {
+          return missing("an initializer list of a scalar");
+        }
+
+        return type->isReferenceType() ? address(initializer) : operand(initializer);
+      }
+
+      // A destructor runs its body, then destroys its fields and bases; tbc-heap translates it when the
+      // destruction after the body does nothing.
+      bool trivialMembers(const clang::CXXRecordDecl& record) {
+        if (record.getNumBases() != 0) {
+          return fail("a destructor of a class with a base");
+        }
+
+        for (const auto* field : record.fields()) {
+          const auto* nested = field->getType()->getBaseElementTypeUnsafe()->getAsCXXRecordDecl();
+          if (nested != nullptr && !nested->hasTrivialDestructor()) {
+            return fail("a destructor of a class with a field whose destructor is not trivial");
+          }
+        }
+
+        return true;
       }
 
       bool fail(std::string reason) {
@@ -227,11 +337,13 @@ namespace tbc_lint {
           return std::nullopt;
         }
 
-        if (type->isPointerType()) {
+        // std::nullptr_t, whose one value is a null pointer.
+        if (type->isPointerType() || type->isNullPtrType()) {
           return "(ptr)";
         }
 
-        if (!type->isIntegerType() || type->isEnumeralType()) {
+        // A _BitInt's storage is wider than its bits, which tbc-heap's cells are not.
+        if (!type->isIntegerType() || type->isEnumeralType() || type->isBitIntType()) {
           return std::nullopt;
         }
 
@@ -351,6 +463,28 @@ namespace tbc_lint {
         return false;
       }
 
+      // Whether the expression makes a temporary that a destructor ends.
+      static bool destroysTemporary(const clang::Stmt& statement) {
+        llvm::SmallVector<const clang::Stmt*, 16> pending{&statement};
+
+        while (!pending.empty()) {
+          const auto* node = pending.pop_back_val();
+          if (node == nullptr) {
+            continue;
+          }
+
+          if (llvm::isa<clang::CXXBindTemporaryExpr>(node)) {
+            return true;
+          }
+
+          for (const auto* child : node->children()) {
+            pending.push_back(child);
+          }
+        }
+
+        return false;
+      }
+
       // The byte offset of a field within its record, as the record's layout gives it.
       std::optional<std::uint64_t> fieldOffset(const clang::ValueDecl& member) {
         llvm::SmallVector<const clang::FieldDecl*, 2> fields;
@@ -430,21 +564,25 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
+          std::optional<designation> field;
+
           if (member->isArrow()) {
-            const auto base = pointerLocal(member->getBase());
-            if (!base) {
-              return std::nullopt;
+            if (const auto base = pointerLocal(member->getBase())) {
+              field = designation{.local = *base, .offset = *offset, .field = true};
             }
-
-            return designation{.local = *base, .offset = *offset, .field = true};
+          } else if (const auto base = object(member->getBase())) {
+            field = designation{.local = base->local, .offset = base->offset + *offset, .field = true};
           }
 
-          const auto base = object(member->getBase());
-          if (!base) {
-            return std::nullopt;
+          if (!field || !member->getMemberDecl()->getType()->isReferenceType()) {
+            return field;
           }
 
-          return designation{.local = base->local, .offset = base->offset + *offset, .field = true};
+          // A reference field holds a pointer, which Clang loads: the object is what it points to.
+          const auto local = temporary("(ptr)");
+
+          emit("(assign " + var(local) + " (use (copy (at " + std::to_string(field->local) + " " + std::to_string(field->offset) + " (ptr)))))");
+          return designation{.local = local, .offset = 0, .field = false};
         }
 
         if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(expression); unary != nullptr && unary->getOpcode() == clang::UO_Deref) {
@@ -508,6 +646,20 @@ namespace tbc_lint {
 
       // The address of the object a glvalue designates, as an operand.
       std::optional<std::string> address(const clang::Expr* expression) {
+        if (const auto* made = llvm::dyn_cast<clang::MaterializeTemporaryExpr>(bare(expression))) {
+          return materialized(*made);
+        }
+
+        // A variable's own storage: a block of the frame, through its root.
+        if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(bare(expression)); reference != nullptr && !reference->getDecl()->getType()->isReferenceType()) {
+          const auto found = locals_.find(reference->getDecl());
+          if (found == locals_.end() || !framed_.contains(found->second)) {
+            return missing("the address of a variable whose storage may end before its frame's");
+          }
+
+          return "(addr " + std::to_string(found->second) + ")";
+        }
+
         const auto designated = object(expression);
         if (!designated) {
           return std::nullopt;
@@ -524,10 +676,44 @@ namespace tbc_lint {
         return copyOf(local);
       }
 
+      // A scalar temporary a reference binds to, as `nullptr` passed to `std::exchange`'s `U&&`: a local
+      // holding the value, whose storage ends with the full-expression (`endFullExpression`).
+      std::optional<std::string> materialized(const clang::MaterializeTemporaryExpr& made) {
+        const auto type = memType(made.getType());
+        if (made.getExtendingDecl() != nullptr || !type || made.getType()->isRecordType()) {
+          return missing("a temporary that is not a scalar, or whose lifetime a reference extends");
+        }
+
+        const auto value = operand(made.getSubExpr());
+        if (!value) {
+          return std::nullopt;
+        }
+
+        const auto local = temporary(*type);
+
+        emit("(assign " + var(local) + " (use " + *value + "))");
+        ending_.push_back(local);
+        return "(addr " + std::to_string(local) + ")";
+      }
+
+      // The temporaries a reference bound in the full-expression end with it.
+      void endFullExpression() {
+        for (const auto local : ending_) {
+          emit("(dead " + std::to_string(local) + ")");
+        }
+
+        ending_.clear();
+      }
+
       // A scalar prvalue as an operand: a constant, a load of a place, or a temporary holding what a
-      // conversion, a call or a new-expression computes.
+      // conversion, a comparison, a conditional, a call or a new-expression computes.
       std::optional<std::string> operand(const clang::Expr* expression) {
         expression = expression->IgnoreParens();
+        // A full-expression whose temporaries are scalars, which end with it (`endFullExpression`).
+        if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expression); cleanups != nullptr && cleanups->getNumObjects() == 0 && !destroysTemporary(*cleanups->getSubExpr())) {
+          return operand(cleanups->getSubExpr());
+        }
+
         if (const auto* constant = llvm::dyn_cast<clang::ConstantExpr>(expression); constant != nullptr && constant->hasAPValueResult() && constant->getAPValueResult().isInt()) {
           return "(const " + llvm::toString(constant->getAPValueResult().getInt(), 10) + ")";
         }
@@ -539,6 +725,19 @@ namespace tbc_lint {
 
         if (llvm::isa<clang::CXXNullPtrLiteralExpr>(expression)) {
           return std::string("(null)");
+        }
+
+        // `sizeof` and `alignof` of a type, constants of the layout.
+        if (const auto* trait = llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(expression); trait != nullptr && (trait->getKind() == clang::UETT_SizeOf || trait->getKind() == clang::UETT_AlignOf) && trait->isArgumentType() && !trait->getArgumentType()->isVariablyModifiedType()) {
+          return "(const " + llvm::toString(trait->EvaluateKnownConstInt(context_), 10) + ")";
+        }
+
+        if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(expression); binary != nullptr && binary->isComparisonOp() && binary->getOpcode() != clang::BO_Cmp) {
+          return comparison(*binary);
+        }
+
+        if (const auto* conditional = llvm::dyn_cast<clang::ConditionalOperator>(expression)) {
+          return choice(*conditional);
         }
 
         if (llvm::isa<clang::CXXThisExpr>(expression)) {
@@ -589,6 +788,100 @@ namespace tbc_lint {
         return missing(std::string("the expression ") + expression->getStmtClassName());
       }
 
+      // `a == b` and the other comparisons, of two integers of the type the usual conversions give them,
+      // or of two pointers: 1 or 0 in a bool. `a > b` is `b < a`. An operand read before the other's
+      // effects is held first, as Clang evaluates the left one first.
+      std::optional<std::string> comparison(const clang::BinaryOperator& binary) {
+        const auto* left = binary.getLHS();
+        const auto* right = binary.getRHS();
+        const bool pointers = left->getType()->isPointerType() || left->getType()->isNullPtrType();
+        const auto type = memType(left->getType());
+        if (!type || (!pointers && !left->getType()->isIntegerType()) || left->getType().getCanonicalType().getUnqualifiedType() != right->getType().getCanonicalType().getUnqualifiedType()) {
+          return missing("a comparison of what is not two integers of one type or two pointers");
+        }
+
+        auto first = operand(left);
+        if (!first) {
+          return std::nullopt;
+        }
+
+        if (effects(*right) && !first->starts_with("(const ") && *first != "(null)") {
+          const auto held = temporary(*type);
+
+          emit("(assign " + var(held) + " (use " + *first + "))");
+          first = copyOf(held);
+        }
+
+        const auto second = operand(right);
+        if (!second) {
+          return std::nullopt;
+        }
+
+        std::string op;
+        bool swap = false;
+
+        switch (binary.getOpcode()) {
+        case clang::BO_EQ:
+          op = "eq";
+          break;
+        case clang::BO_NE:
+          op = "ne";
+          break;
+        case clang::BO_LT:
+          op = "lt";
+          break;
+        case clang::BO_LE:
+          op = "le";
+          break;
+        case clang::BO_GT:
+          op = "lt";
+          swap = true;
+          break;
+        default:
+          op = "le";
+          swap = true;
+          break;
+        }
+
+        const auto& [a, b] = swap ? std::pair{*second, *first} : std::pair{*first, *second};
+        const auto local = temporary("(int 1 unsigned)");
+
+        emit("(assign " + var(local) + (pointers ? " (ptrcmp " + op + " " : " (binop " + op + " " + *type + " ") + a + " " + b + "))");
+        return copyOf(local);
+      }
+
+      // `c ? a : b` of a scalar: a local each arm assigns, read where they join.
+      std::optional<std::string> choice(const clang::ConditionalOperator& conditional) {
+        const auto type = memType(conditional.getType());
+        if (!type || conditional.isGLValue()) {
+          return missing("a conditional that is not a scalar value");
+        }
+
+        const auto local = temporary(*type);
+        const auto yes = newBlock();
+        const auto no = newBlock();
+        const auto join = newBlock();
+
+        if (!branch(conditional.getCond(), yes, no)) {
+          return std::nullopt;
+        }
+
+        for (const auto& [target, arm] : {std::pair{yes, conditional.getTrueExpr()}, std::pair{no, conditional.getFalseExpr()}}) {
+          startBlock(target);
+
+          const auto value = operand(arm);
+          if (!value) {
+            return std::nullopt;
+          }
+
+          emit("(assign " + var(local) + " (use " + *value + "))");
+          jump(join);
+        }
+
+        startBlock(join);
+        return copyOf(local);
+      }
+
       std::optional<std::string> conversion(const clang::CastExpr& cast) {
         const auto* inner = cast.getSubExpr();
 
@@ -609,8 +902,28 @@ namespace tbc_lint {
           }
 
           return operand(inner);
-        case clang::CK_NullToPointer:
+        // A null pointer constant is null, and so is an object of std::nullptr_t, which the conversion
+        // designates but does not read (CWG 2140).
+        case clang::CK_NullToPointer: {
+          const auto* designated = inner->IgnoreParens();
+
+          for (const auto* load = llvm::dyn_cast<clang::ImplicitCastExpr>(designated); load != nullptr && load->getCastKind() == clang::CK_LValueToRValue; load = llvm::dyn_cast<clang::ImplicitCastExpr>(designated)) {
+            designated = load->getSubExpr()->IgnoreParens();
+          }
+
+          if (designated->isGLValue()) {
+            if (!place(designated)) {
+              return std::nullopt;
+            }
+          } else if (!llvm::isa<clang::CXXNullPtrLiteralExpr>(designated) && !llvm::isa<clang::GNUNullExpr>(designated) && !designated->getType()->isIntegerType()) {
+            // A computed std::nullptr_t, as a call returning one, is evaluated for its effects.
+            if (!operand(designated)) {
+              return std::nullopt;
+            }
+          }
+
           return std::string("(null)");
+        }
         // A conversion to bool is a comparison with 0: tbc-heap's cast to one unsigned bit keeps the
         // lowest bit instead.
         case clang::CK_IntegralToBoolean: {
@@ -722,16 +1035,34 @@ namespace tbc_lint {
         return local;
       }
 
-      // A call of a function whose body the program has: `(call DEST ID ARGS)`, `this` first, a reference
-      // argument as the address of what it designates. Its result goes to a new temporary when `result`
-      // asks for one.
-      bool callStatement(const clang::CallExpr& call, std::size_t* result, const std::string& type) {
+      // The C library's allocation functions, which tbc-heap's externals of the same names give their
+      // semantics: a call of one is a call of the external, with no body to lower.
+      static std::optional<std::string_view> external(const clang::FunctionDecl& callee) {
+        if (!callee.isExternC() || !callee.getDeclContext()->getRedeclContext()->isTranslationUnit() || callee.getIdentifier() == nullptr) {
+          return std::nullopt;
+        }
+
+        for (const std::string_view name : {"malloc", "free", "posix_memalign"}) {
+          if (callee.getName() == llvm::StringRef(name)) {
+            return name;
+          }
+        }
+
+        return std::nullopt;
+      }
+
+      // A call of a function whose body the program has, or of an external: `(call DEST ID ARGS)`,
+      // `this` first, a reference argument as the address of what it designates. Its result goes to a new
+      // temporary when `result` asks for one, or to the local `into`. A static method called through an
+      // object evaluates the object first, as Clang does, and passes none.
+      bool callStatement(const clang::CallExpr& call, std::size_t* result, const std::string& type, std::optional<std::size_t> into = std::nullopt) {
         const auto* callee = call.getDirectCallee();
         if (callee == nullptr) {
           return fail("an indirect call");
         }
 
-        if (call.getBuiltinCallee() != 0) {
+        const auto library = external(*callee);
+        if (call.getBuiltinCallee() != 0 && !library) {
           return fail("the builtin " + callee->getNameAsString());
         }
 
@@ -745,6 +1076,10 @@ namespace tbc_lint {
 
         llvm::SmallVector<std::string, 4> arguments;
         const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(callee);
+
+        if (method != nullptr && method->isExplicitObjectMemberFunction()) {
+          return fail("a call of a method with an explicit object parameter");
+        }
 
         if (const auto* member = llvm::dyn_cast<clang::CXXMemberCallExpr>(&call)) {
           if (method == nullptr || !method->isInstance()) {
@@ -769,19 +1104,62 @@ namespace tbc_lint {
           arguments.push_back(*self);
         } else if (method != nullptr && method->isInstance()) {
           return fail("a call of an instance method that is not a member call");
+        } else if (const auto* chosen = llvm::dyn_cast<clang::MemberExpr>(call.getCallee()->IgnoreParenImpCasts())) {
+          // `p->f()` or `o.f()` of a static method: the pointer is read, the object only designated.
+          const auto* base = chosen->getBase();
+          if (effects(*base)) {
+            return fail("a member call on an object whose evaluation has side effects");
+          }
+
+          if (chosen->isArrow()) {
+            const auto self = operand(base);
+            if (!self) {
+              return false;
+            }
+
+            if (!localCopied(*self) && !self->starts_with("(const ") && *self != "(null)") {
+              emit("(assign " + var(temporary("(ptr)")) + " (use " + *self + "))");
+            }
+          } else if (!object(base)) {
+            return false;
+          }
         }
 
-        if (call.getNumArgs() != callee->getNumParams()) {
+        if (!lowerArguments(*callee, {call.getArgs(), call.getNumArgs()}, arguments)) {
+          return false;
+        }
+
+        std::string destination = "_";
+
+        if (into) {
+          destination = var(*into);
+        } else if (result != nullptr) {
+          *result = temporary(type);
+          destination = var(*result);
+        }
+
+        emitCall(*callee, destination, arguments);
+        if (!library) {
+          callees_.push_back(callee);
+        }
+
+        return true;
+      }
+
+      // The arguments of a call, after those `arguments` holds: an argument read before the others'
+      // effects would be wrong, so none may have effects.
+      bool lowerArguments(const clang::FunctionDecl& callee, llvm::ArrayRef<const clang::Expr*> given, llvm::SmallVectorImpl<std::string>& arguments) {
+        if (given.size() != callee.getNumParams()) {
           return fail("a call whose arguments are not its parameters");
         }
 
-        for (unsigned index = 0; index < call.getNumArgs(); ++index) {
-          const auto* argument = call.getArg(index);
+        for (std::size_t index = 0; index < given.size(); ++index) {
+          const auto* argument = given[index];
           if (llvm::isa<clang::CXXDefaultArgExpr>(argument) || effects(*argument)) {
             return fail("an argument that is a default argument or has side effects");
           }
 
-          const auto parameter = callee->getParamDecl(index)->getType();
+          const auto parameter = callee.getParamDecl(static_cast<unsigned>(index))->getType();
           const auto value = parameter->isReferenceType() ? address(argument) : operand(argument);
           if (!value) {
             return false;
@@ -790,32 +1168,38 @@ namespace tbc_lint {
           arguments.push_back(*value);
         }
 
-        std::string destination = "_";
+        return true;
+      }
 
-        if (result != nullptr) {
-          *result = temporary(type);
-          destination = var(*result);
-        }
-
-        std::string text = "(call " + destination + " " + coreIdentifier(*callee, context_);
+      // `(call DEST ID ARGS)`. A call that may throw unwinds to the innermost handler, out of the
+      // function, or into std::terminate out of a noexcept one.
+      void emitCall(const clang::FunctionDecl& callee, const std::string& destination, llvm::ArrayRef<std::string> arguments) {
+        const auto library = external(callee);
+        std::string text = "(call " + destination + " " + (library ? std::string(*library) : coreIdentifier(callee, context_));
 
         for (const auto& argument : arguments) {
           text += " " + argument;
         }
 
         emit(text + ")");
-        callees_.push_back(callee);
 
-        // A call that may throw unwinds out of the function, or into std::terminate out of a noexcept one.
-        const auto* prototype = callee->getType()->getAs<clang::FunctionProtoType>();
-        if (terminates_ && (prototype == nullptr || !prototype->isNothrow())) {
-          blocks_[current_].unwind = terminateBlock();
+        const auto* prototype = callee.getType()->getAs<clang::FunctionProtoType>();
+        if (prototype == nullptr || !prototype->isNothrow()) {
+          unwindTo();
         }
-
-        return true;
       }
 
-      // The landing pad of a noexcept function: std::terminate, which stops the program.
+      // The block may unwind: to the innermost handler, to std::terminate in a noexcept function, or out.
+      void unwindTo() {
+        if (!handlers_.empty()) {
+          blocks_[current_].unwind = handlers_.back();
+        } else if (terminates_) {
+          blocks_[current_].unwind = terminateBlock();
+        }
+      }
+
+      // The landing pad of a noexcept function: std::terminate, which runs the terminate handler and stops
+      // the program.
       std::size_t terminateBlock() {
         if (!terminate_block_) {
           terminate_block_ = newBlock();
@@ -844,6 +1228,10 @@ namespace tbc_lint {
           return false;
         }
 
+        if (!ending_.empty()) {
+          return fail("a temporary bound to a reference in a condition");
+        }
+
         terminate({.kind = terminator::shape::branch, .text = *value, .yes = yes, .no = no});
         return true;
       }
@@ -852,6 +1240,11 @@ namespace tbc_lint {
       bool discard(const clang::Expr* expression) {
         expression = expression->IgnoreParens();
         if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expression); cleanups != nullptr && cleanups->getNumObjects() == 0 && !cleanups->cleanupsHaveSideEffects()) {
+          return discard(cleanups->getSubExpr());
+        }
+
+        // A throw keeps the cleanup of the exception object it initializes, which `raise` reads.
+        if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expression); cleanups != nullptr && cleanups->getNumObjects() == 0 && llvm::isa<clang::CXXThrowExpr>(cleanups->getSubExpr()->IgnoreParens())) {
           return discard(cleanups->getSubExpr());
         }
 
@@ -906,7 +1299,49 @@ namespace tbc_lint {
           return placement(*made).has_value();
         }
 
+        if (const auto* thrown = llvm::dyn_cast<clang::CXXThrowExpr>(expression)) {
+          return raise(*thrown);
+        }
+
         return fail(std::string("the expression statement ") + expression->getStmtClassName());
+      }
+
+      // `throw T{}` of a class whose default constructor does not throw: the exception, by its type,
+      // unwinds to the innermost handler, out of the function, or into std::terminate out of a noexcept
+      // one; the exception object is not modeled. `throw;` in a handler throws the exception it caught
+      // on, out of the function.
+      bool raise(const clang::CXXThrowExpr& thrown) {
+        const auto* value = thrown.getSubExpr();
+        if (value == nullptr) {
+          if (catching_ == 0 || !handlers_.empty() || terminates_) {
+            return fail("a rethrow outside a handler, or one a handler or std::terminate would catch");
+          }
+
+          terminate({.text = "(resume)"});
+          startBlock(newBlock());
+          return true;
+        }
+
+        // The exception object is constructed in place, and destroyed by the runtime once caught.
+        value = value->IgnoreParens();
+        if (const auto* bound = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(value)) {
+          value = bound->getSubExpr()->IgnoreParens();
+        }
+
+        if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(value); cast != nullptr && cast->getCastKind() == clang::CK_NoOp) {
+          value = cast->getSubExpr()->IgnoreParens();
+        }
+
+        const auto* made = llvm::dyn_cast<clang::CXXConstructExpr>(value);
+        const auto* type = made == nullptr ? nullptr : made->getConstructor()->getType()->getAs<clang::FunctionProtoType>();
+        if (made == nullptr || made->getNumArgs() != 0 || made->isElidable() || type == nullptr || !type->isNothrow()) {
+          return fail("a throw of what is not a class built by a default constructor that does not throw");
+        }
+
+        unwindTo();
+        terminate({.text = "(throw " + quoted(thrown.getSubExpr()->getType().getUnqualifiedType().getAsString(context_.getPrintingPolicy())) + ")"});
+        startBlock(newBlock());
+        return true;
       }
 
       bool callEffect(const clang::CallExpr& call) {
@@ -967,20 +1402,50 @@ namespace tbc_lint {
         }
 
         if (const auto* compound = llvm::dyn_cast<clang::CompoundStmt>(statement)) {
-          return llvm::all_of(compound->body(), [&](const clang::Stmt* child) {
+          ++scope_;
+
+          const bool lowered = llvm::all_of(compound->body(), [&](const clang::Stmt* child) {
             return this->statement(child);
+          });
+
+          --scope_;
+          return lowered;
+        }
+
+        if (const auto* declarations = llvm::dyn_cast<clang::DeclStmt>(statement)) {
+          return llvm::all_of(declarations->decls(), [&](const clang::Decl* declaration) {
+            return variable(declaration);
           });
         }
 
-        // `[[likely]]` and `[[unlikely]]` change the code's layout, not what it does.
+        if (const auto* attempt = llvm::dyn_cast<clang::CXXTryStmt>(statement)) {
+          return tryCatch(*attempt);
+        }
+
+        // `[[likely]]` and `[[unlikely]]` change the code's layout, not what it does, and tbc's own
+        // annotations, as `[[tbc::unsafe]]`, nothing. Any other, as `[[assume]]`, which Clang emits as
+        // llvm.assume and so makes undefined what tbc-heap would define, is not translated.
         if (const auto* attributed = llvm::dyn_cast<clang::AttributedStmt>(statement)) {
+          for (const auto* attribute : attributed->getAttrs()) {
+            const auto* annotation = llvm::dyn_cast<clang::AnnotateAttr>(attribute);
+            if (!llvm::isa<clang::LikelyAttr>(attribute) && !llvm::isa<clang::UnlikelyAttr>(attribute) && (annotation == nullptr || !annotation->getAnnotation().starts_with("tbc::"))) {
+              return fail(std::string("the statement attribute ") + attribute->getSpelling());
+            }
+          }
+
           return this->statement(attributed->getSubStmt());
         }
 
         if (const auto* returned = llvm::dyn_cast<clang::ReturnStmt>(statement)) {
           const auto* value = returned->getRetValue();
 
-          if (value == nullptr) {
+          if (result_slot_) {
+            if (value == nullptr || !construct(value, *result_slot_)) {
+              return value == nullptr ? fail("a return of no value from a function returning a record") : false;
+            }
+
+            terminate({.text = "(ret)"});
+          } else if (value == nullptr) {
             terminate({.text = "(ret)"});
           } else {
             // A reference is returned as the address of what it designates.
@@ -1039,10 +1504,135 @@ namespace tbc_lint {
         }
 
         if (const auto* expression = llvm::dyn_cast<clang::Expr>(statement)) {
-          return discard(expression);
+          if (!discard(expression)) {
+            return false;
+          }
+
+          endFullExpression();
+          return true;
         }
 
         return fail(std::string("the statement ") + statement->getStmtClassName());
+      }
+
+      // A scalar variable: its storage begins at its declaration, as MIR's StorageLive, and holds its
+      // initializer's value. Its address may be taken only when it is declared in the function's outer
+      // block, where its storage lasts as long as the frame's.
+      bool variable(const clang::Decl* declaration) {
+        const auto* declared = llvm::dyn_cast<clang::VarDecl>(declaration);
+        if (declared == nullptr || !declared->isLocalVarDecl() || declared->isStaticLocal() || declared->getType()->isReferenceType()) {
+          return fail("a declaration that is not a scalar variable");
+        }
+
+        const auto type = memType(declared->getType());
+        if (!type) {
+          return fail("a declaration that is not a scalar variable");
+        }
+
+        const auto local = temporary(*type);
+
+        locals_[declared] = local;
+        if (scope_ == 1) {
+          framed_.insert(local);
+        }
+
+        const auto* initializer = declared->getInit();
+        if (initializer == nullptr) {
+          return true;
+        }
+
+        // A call's result goes to the variable itself.
+        initializer = initializer->IgnoreParens();
+        if (const auto* call = llvm::dyn_cast<clang::CallExpr>(initializer); call != nullptr && identityArgument(call) == nullptr && memType(call->getCallReturnType(context_)) == type && !call->getCallReturnType(context_)->isReferenceType()) {
+          if (!callStatement(*call, nullptr, *type, local)) {
+            return false;
+          }
+        } else {
+          const auto value = initialValue(initializer, declared->getType());
+          if (!value) {
+            return false;
+          }
+
+          emit("(assign " + var(local) + " (use " + *value + "))");
+        }
+
+        endFullExpression();
+        return true;
+      }
+
+      // `try { ... } catch (...) { ... }`: a call or a throw of the try block that unwinds goes to the
+      // handler, which runs with the exception it caught; a handler that ends goes on after the
+      // statement. Only `catch (...)` is translated: a typed handler matches by type, which tbc-heap's
+      // exceptions do not carry beyond their name.
+      bool tryCatch(const clang::CXXTryStmt& attempt) {
+        if (attempt.getNumHandlers() != 1 || attempt.getHandler(0)->getExceptionDecl() != nullptr) {
+          return fail("a try with a handler other than one catch (...)");
+        }
+
+        const auto body = newBlock();
+        const auto handler = newBlock();
+        const auto join = newBlock();
+
+        jump(body);
+        startBlock(body);
+        handlers_.push_back(handler);
+
+        const bool tried = statement(attempt.getTryBlock());
+
+        handlers_.pop_back();
+        if (!tried) {
+          return false;
+        }
+
+        jump(join);
+        startBlock(handler);
+        ++catching_;
+
+        const bool caught = statement(attempt.getHandler(0)->getHandlerBlock());
+
+        --catching_;
+        if (!caught) {
+          return false;
+        }
+
+        jump(join);
+        startBlock(join);
+        return true;
+      }
+
+      // The record a prvalue constructs, at the pointer `slot` holds: a call of its constructor, as the
+      // complete object's.
+      bool construct(const clang::Expr* value, std::size_t slot) {
+        // The record is constructed in place, destroyed by the caller: the temporary Clang binds around
+        // it, and the cleanup it keeps, which destroys it should a later destructor throw (CWG 2176), do
+        // nothing where no other temporary or variable is destroyed.
+        value = value->IgnoreParens();
+        if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(value); cleanups != nullptr && cleanups->getNumObjects() == 0) {
+          value = cleanups->getSubExpr()->IgnoreParens();
+        }
+
+        if (const auto* bound = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(value)) {
+          value = bound->getSubExpr()->IgnoreParens();
+        }
+
+        if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(value); cast != nullptr && cast->getCastKind() == clang::CK_NoOp) {
+          value = cast->getSubExpr()->IgnoreParens();
+        }
+
+        const auto* made = llvm::dyn_cast<clang::CXXConstructExpr>(value);
+        if (made == nullptr || made->isElidable() || made->requiresZeroInitialization() || made->getConstructionKind() != clang::CXXConstructionKind::Complete || destroysTemporary(*made)) {
+          return fail("a record result that is not a constructor's call");
+        }
+
+        llvm::SmallVector<std::string, 4> arguments{copyOf(slot)};
+
+        if (!lowerArguments(*made->getConstructor(), {made->getArgs(), made->getNumArgs()}, arguments)) {
+          return false;
+        }
+
+        emitCall(*made->getConstructor(), "_", arguments);
+        callees_.push_back(made->getConstructor());
+        return true;
       }
 
       // The block a target leads to once blocks that only jump are skipped.
@@ -1141,6 +1731,16 @@ namespace tbc_lint {
       std::size_t current_ = 0;
       bool open_ = false;
       std::optional<std::size_t> terminate_block_;
+      // The pointer a record result is constructed at, the caller's.
+      std::optional<std::size_t> result_slot_;
+      // The handlers of the try blocks the lowering is in, innermost last, and how many handlers it is in.
+      std::vector<std::size_t> handlers_;
+      std::size_t catching_ = 0;
+      // How deep in blocks the statement is, 1 in the function's own; the variables declared at 1.
+      std::size_t scope_ = 0;
+      llvm::DenseSet<std::size_t> framed_;
+      // The temporaries the current full-expression binds references to.
+      std::vector<std::size_t> ending_;
       std::vector<const clang::FunctionDecl*> callees_;
       std::string error_;
     };
@@ -1157,22 +1757,27 @@ namespace tbc_lint {
     using namespace clang::ast_matchers;
 
     finder.addMatcher(functionDecl(isDefinition(), isTemplateInstantiation(), unless(isImplicit())).bind("heap"), this);
+    finder.addMatcher(functionDecl(isDefinition(), isExpansionInMainFile(), unless(isTemplateInstantiation()), unless(isImplicit())).bind("own"), this);
   }
 
   // A root is an instantiation whose point of instantiation is in the unit's own file, where an explicit
-  // instantiation names it, wherever its template is defined.
+  // instantiation names it, wherever its template is defined, or a function the file defines, as
+  // SystemAllocator's methods, which another unit's instantiations call.
   void heap_emitter::run(const clang::ast_matchers::MatchFinder::MatchResult& result) {
-    const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("heap");
-    if (function == nullptr) {
-      return;
-    }
-
     context_ = result.Context;
 
-    const auto& sources = context_->getSourceManager();
-    const auto instantiated = function->getPointOfInstantiation();
-    if (instantiated.isInvalid() || !sources.isInMainFile(sources.getExpansionLoc(instantiated))) {
-      return;
+    const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("heap");
+    if (function == nullptr) {
+      function = result.Nodes.getNodeAs<clang::FunctionDecl>("own");
+      if (function == nullptr || function->isDependentContext()) {
+        return;
+      }
+    } else {
+      const auto& sources = context_->getSourceManager();
+      const auto instantiated = function->getPointOfInstantiation();
+      if (instantiated.isInvalid() || !sources.isInMainFile(sources.getExpansionLoc(instantiated))) {
+        return;
+      }
     }
 
     const auto* canonical = function->getCanonicalDecl();

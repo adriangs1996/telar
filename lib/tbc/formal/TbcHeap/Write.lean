@@ -11,8 +11,8 @@ definitions there:
 - `Own`: a block reached only through its root, which is active, as a local is. A load through the
   root changes nothing of the memory, and a store keeps it so.
 - `Keeps N m m' p n`: below block `N`, `m'` is `m` but for the `n` bytes at `p`, up to permissions:
-  every other byte reads as before, a pointer apart from `p`'s block that could read still can, and
-  every root and every local is kept. Loads, stores into the object and the steps of a frame on its
+  every other byte reads as before, a pointer apart from `p`'s block that could read still can, every
+  root and every local is kept, and every block is of the kind it was, the heap's or a frame's. Loads, stores into the object and the steps of a frame on its
   own locals keep it, and it composes, so a call's postcondition states it of its whole run.
 -/
 
@@ -329,25 +329,38 @@ structure Keeps (N : Nat) (m m' : Mem) (p : Value) (n : Nat) : Prop where
   root : ∀ b k, b < N → m.Root b k → m'.Root b k
   own : ∀ b, b < N → m.Own b → m'.Own b
   dead : ∀ b, b < N → (m.blocks b).alive = false → (m'.blocks b).alive = false
+  kind : ∀ b, b < N → (m'.blocks b).kind = (m.blocks b).kind
+
+/-- An access changes a block's permissions only. -/
+theorem Blk.access_kind {a a' : Blk} {t : Tag} {k : AccessKind} (h : a.access t k = some a') : a'.kind = a.kind := by
+  unfold Blk.access at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
+      · cases h
+    · cases h
+  · cases h
 
 namespace Keeps
 
 variable {N : Nat} {m m' m'' : Mem} {p : Value} {n : Nat}
 
 theorem refl (N : Nat) (m : Mem) (p : Value) (n : Nat) : Keeps N m m p n :=
-  ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ h => h, fun _ _ _ h => h, fun _ _ h => h, fun _ _ h => h⟩
+  ⟨fun _ _ _ _ _ _ => rfl, fun _ _ _ _ _ h => h, fun _ _ _ h => h, fun _ _ h => h, fun _ _ h => h, fun _ _ => rfl⟩
 
 theorem trans (h : Keeps N m m' p n) (h' : Keeps N m' m'' p n) : Keeps N m m'' p n :=
   ⟨fun b off t ty lt o => by rw [h'.read b off t ty lt o, h.read b off t ty lt o],
    fun b off t lt a c => h'.can b off t lt a (h.can b off t lt a c),
    fun b k lt r => h'.root b k lt (h.root b k lt r),
    fun b lt o => h'.own b lt (h.own b lt o),
-   fun b lt d => h'.dead b lt (h.dead b lt d)⟩
+   fun b lt d => h'.dead b lt (h.dead b lt d),
+   fun b lt => by rw [h'.kind b lt, h.kind b lt]⟩
 
 theorem mono {N' : Nat} (h : Keeps N m m' p n) (le : N' ≤ N) : Keeps N' m m' p n :=
   ⟨fun b off t ty lt o => h.read b off t ty (by omega) o, fun b off t lt a c => h.can b off t (by omega) a c,
    fun b k lt r => h.root b k (by omega) r, fun b lt o => h.own b (by omega) o,
-   fun b lt d => h.dead b (by omega) d⟩
+   fun b lt d => h.dead b (by omega) d, fun b lt => h.kind b (by omega)⟩
 
 /-- The object grows: what is outside the larger one is outside the smaller. -/
 theorem widen {n' : Nat} (h : Keeps N m m' p n) (le : n ≤ n') : Keeps N m m' p n' :=
@@ -356,7 +369,7 @@ theorem widen {n' : Nat} (h : Keeps N m m' p n) (le : n ≤ n') : Keeps N m m' p
      · exact Or.inl o
      · exact Or.inr (Or.inl o)
      · exact Or.inr (Or.inr (by omega)),
-   h.can, h.root, h.own, h.dead⟩
+   h.can, h.root, h.own, h.dead, h.kind⟩
 
 /-- Memories whose blocks below `N` are equal. -/
 theorem of_blocks (e : ∀ b, b < N → m'.blocks b = m.blocks b) : Keeps N m m' p n :=
@@ -364,7 +377,8 @@ theorem of_blocks (e : ∀ b, b < N → m'.blocks b = m.blocks b) : Keeps N m m'
    fun b _ _ lt _ c => canRead_of_block_eq (e b lt) c,
    fun b _ lt r => Mem.Root.of_block_eq (e b lt) r,
    fun b lt o => Mem.Own.of_block_eq (e b lt) o,
-   fun b lt d => by rw [e b lt]; exact d⟩
+   fun b lt d => by rw [e b lt]; exact d,
+   fun b lt => by rw [e b lt]⟩
 
 /-- A load changes only permissions, which keep every root, local and pointer that could read. -/
 theorem of_load {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m', v)) : Keeps N m m' p n := by
@@ -375,7 +389,7 @@ theorem of_load {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m',
   cases (Prod.mk.inj (pure_ok h)).1
   have ha := ofOption_ok ha
   have same := Blk.access_same ha
-  refine ⟨fun b off t ty _ _ => by rw [read_set_same same], ?_, ?_, ?_, ?_⟩
+  refine ⟨fun b off t ty _ _ => by rw [read_set_same same], ?_, ?_, ?_, ?_, ?_⟩
   · intro b off t _ _ c
     obtain ⟨_, _, _, e, al, hc⟩ := c
     cases e
@@ -399,6 +413,10 @@ theorem of_load {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m',
     by_cases e : b = b1
     · subst e; simp [← same.1, d]
     · rw [Mem.set_other _ _ e]; exact d
+  · intro b _
+    by_cases e : b = b1
+    · subst e; simp [Blk.access_kind ha]
+    · rw [Mem.set_other _ _ e]
 
 /-- A store or a pseudo-destructor of the cell of `w` bytes at `off` of block `b`, inside the object at
 `p`, through an access that keeps the root, changes only that cell and permissions. -/
@@ -406,12 +424,12 @@ theorem of_cell {b off w : Nat} {a a' : Blk} (inside : ∀ pb poff pt, p = .ptr 
     (pb poff pt) (hp : p = .ptr pb poff pt) {t : Tag} {k : AccessKind}
     (ha : (m.blocks b).access t k = some a)
     (cells : ∀ off' ty', off' + ty'.width ≤ off ∨ off + w ≤ off' → a'.get off' ty' = (m.blocks b).get off' ty')
-    (alive : a'.alive = a.alive) (size : a'.size = a.size) (perms : a'.perms = a.perms) (e : m' = m.set b a') :
-    Keeps N m m' p n := by
+    (alive : a'.alive = a.alive) (size : a'.size = a.size) (perms : a'.perms = a.perms) (kind : a'.kind = a.kind)
+    (e : m' = m.set b a') : Keeps N m m' p n := by
   subst e
   obtain ⟨rfl, lo, hi⟩ := inside pb poff pt hp
   have same := Blk.access_same ha
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro b' off' t' ty _ o
     by_cases e : b' = pb
     · subst e
@@ -442,6 +460,10 @@ theorem of_cell {b off w : Nat} {a a' : Blk} (inside : ∀ pb poff pt, p = .ptr 
     by_cases e : b' = pb
     · subst e; simp [alive, ← same.1, d]
     · rw [Mem.set_other _ _ e]; exact d
+  · intro b' _
+    by_cases e : b' = pb
+    · subst e; simp [kind, Blk.access_kind ha]
+    · rw [Mem.set_other _ _ e]
 
 /-- A store inside the object at `p` keeps the rest. -/
 theorem of_store {q : Value} {ty : MemTy} {v : Value} (h : m.store q ty v = .ok m')
@@ -457,7 +479,7 @@ theorem of_store {q : Value} {ty : MemTy} {v : Value} (h : m.store q ty v = .ok 
     have ha := ofOption_ok ha
     obtain ⟨rfl, -, -⟩ := Mem.range_ok hr
     refine of_cell (b := b1) (off := off1) (w := ty.width) (a := a) (a' := a.put off1 ty v)
-      (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl
+      (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl rfl
     intro off' ty' disj
     rw [Blk.get_put_disjoint a v disj]
     simp [Blk.get, (Blk.access_same ha).2.2]
@@ -477,7 +499,7 @@ theorem of_kill {q : Value} {ty : MemTy} (h : m.kill q ty = .ok m')
   have ha := ofOption_ok ha
   obtain ⟨rfl, -, -⟩ := Mem.range_ok hr
   refine of_cell (b := b1) (off := off1) (w := ty.width) (a := a) (a' := a.erase off1 ty.width)
-    (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl
+    (fun pb' poff' pt' hp' => inside pb' poff' pt' b1 off1 t1 hp' rfl) pb poff pt hp ha ?_ rfl rfl rfl rfl rfl
   intro off' ty' disj
   rw [Blk.get_erase_disjoint a disj]
   simp [Blk.get, (Blk.access_same ha).2.2]

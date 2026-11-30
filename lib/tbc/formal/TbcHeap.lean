@@ -5,8 +5,10 @@ import TbcHeap.Calls
 import TbcHeap.Text
 import TbcHeap.Option
 import TbcHeap.Print
-import TbcHeap.Lowered.OptionInt
+import TbcHeap.Lowered.DsInt
 import TbcHeap.Write
 import TbcHeap.Steps
 import TbcHeap.OptionInt
+import TbcHeap.Run
+import TbcHeap.BoxInt
 import TbcHeap.Audit

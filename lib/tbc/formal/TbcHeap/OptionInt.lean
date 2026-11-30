@@ -1,12 +1,12 @@
 import TbcHeap.Steps
 import TbcHeap.Option
-import TbcHeap.Lowered.OptionInt
+import TbcHeap.Lowered.DsInt
 
 /-!
 # The lowered `ds::Option<int>` against `TbcDs.Opt`
 
 The theorems are about the functions `tbc-lint --emit-heap` lowers `ds::Option<int>` to, as
-`TbcHeap/Lowered/OptionInt.lean` holds them, which the test `tbc.heap` keeps equal to the lowering of
+`TbcHeap/Lowered/DsInt.lean` holds them, which the test `tbc.heap` keeps equal to the lowering of
 the current code: `getFn`, `resetFn`, `emplaceFn`, and libc++'s `std::destroy_at`,
 `std::__destroy_at` and `std::construct_at` they call.
 
@@ -27,13 +27,17 @@ it does:
 `reset` and `emplace` change only the object's 8 bytes, up to permissions (`Keeps`), and end with
 their locals dead again; none of them throws, and only `get` traps.
 
-Not covered: an argument of `emplace` that lies in the object's own block, as `o.emplace(o.get())`,
-which the precondition leaves out (`Apart`).
+Not covered: an argument of `emplace` that lies in the object's own block, which the precondition
+leaves out (`Disjoint`, per block): `s.o.emplace(std::move(s.x))`, with the `Option` and the `int`
+fields of one struct, is defined C++ that no theorem here covers. (`o.emplace(o.getMut())` would
+instantiate `emplace<int&>`, not the `emplace<int>(int&&)` proven.) The frame is the object's 8 bytes,
+its size, though `full_` ends at byte 5; the 3 bytes of padding are not written.
 -/
 
 namespace TbcHeap.Lowered.OptionInt
 
 open TbcCore (Res)
+open TbcHeap.Lowered.DsInt
 open TbcHeap.OptionInt (OptAt GetPre GetPost)
 
 /-! ## `get` -/

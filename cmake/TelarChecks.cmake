@@ -119,7 +119,8 @@ function(_telar_checks_define)
   endif()
 
   # The instantiations of telar::ds that lib/tbc/formal/TbcHeap proves lower, with this tree's flags,
-  # to the terms the proofs are about (lib/tbc/docs/rust-parity.md, phase 5).
+  # to the terms the proofs, which the test builds, are about (lib/tbc/docs/rust-parity.md, phase 5).
+  # It builds the fixture's target before it lowers, as ctest builds nothing.
   if(TELAR_LAKE AND TARGET telar-base-heap-fixture AND BUILD_TESTING)
     add_test(NAME tbc.heap
       COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"

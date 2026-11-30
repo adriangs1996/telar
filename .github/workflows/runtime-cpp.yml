@@ -127,6 +127,12 @@ jobs:
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" -P cmake/scripts/certify.cmake
 
+      # The parts of telar::ds lib/tbc/formal/TbcHeap proves lower, with this tree's flags, to the terms
+      # the proofs, built here, are about (lib/tbc/docs/rust-parity.md, phase 5).
+      - name: Check the heap proofs against the lowering
+        if: matrix.configuration == 'Release'
+        run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -P cmake/scripts/heap.cmake
+
       # clang-tidy over the units of this tree, in the configuration `just lint` checks, with tbc's
       # plugin, which keeps each unit from walking what it imports.
       - name: Lint

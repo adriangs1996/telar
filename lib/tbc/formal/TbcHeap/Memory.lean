@@ -31,23 +31,31 @@ permissions and `Res`, and nothing tbc-core proves depends on it.
   undefined behavior, a block's permission having seen the accesses to all of its bytes; that is
   not proven. A local is accessed through its root tag 0, and so is the heap, as Rust's raw pointers
   are.
-- **Externals** as semantics: `malloc`, `free`, `memcpy`; see `Extern.run`.
+- **Externals** as semantics: `malloc`, `free`, `posix_memalign`, `memcpy`; see `Extern.run`.
 
 ## What it leaves out
 
 Bytes (a load reinterpreting another type's cells), integer-to-pointer casts, alignment, `volatile`,
-concurrency, protected tags, retags below the root, and every library function but the three
+concurrency, protected tags, retags below the root, and every library function but the four
 externals.
 
-Two gaps make it more permissive than C++, and the lowering must not rely on either:
+Gaps make it more permissive than C++, and the lowering must not rely on any:
 
 - **Sub-object bounds.** An offset is bounded by the block, not by the array or sub-object the
   pointer came from: reading `s.b` through `(char*)&s.a + 4` is defined here, undefined in C++.
 - **`const` objects.** A block has no mutability, so a store into an object defined `const` is
   defined here. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
   (`tbc-const-cast`), so checked code has no pointer to write such an object through.
+- **Alignment.** A pointer has no address, so an access through a misaligned one, undefined in C++,
+  is defined here.
+- **What Clang tells LLVM of a pointer.** A reference parameter or result and `this` are `nonnull` and
+  `dereferenceable` in Clang's code, so binding one to null or to a dead object is undefined there; here
+  a reference is a pointer, and `T& bind(T* p) { return *p; }` is defined on null. The lowering rejects
+  the attributes a function spells (`nonnull`, `returns_nonnull`, `assume_aligned`, `const`, `pure`,
+  `restrict` parameters, `[[assume]]`), not the ones Clang gives every reference.
 
-The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`) state and use memory only
+The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
+also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`) state and use memory only
 through the lemmas of this file, of `TbcHeap/Write.lean` and the memory lemmas of
 `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`, `alloc_*`, `Root`, `Own`, `Fresh` and the
 frame lemmas), never through the definitions of `Mem.read`, `Mem.alloc` or a block's cells, so that
@@ -333,14 +341,23 @@ def Blk.copyFrom (d : Blk) (doff : Nat) (s : Blk) (soff n : Nat) : Blk :=
 inductive Extern where
   | malloc
   | free
+  | posixMemalign
   | memcpy
   deriving DecidableEq, Repr, Inhabited
 
 def Extern.ofName : String → Option Extern
   | "malloc" => some .malloc
   | "free" => some .free
+  | "posix_memalign" => some .posixMemalign
   | "memcpy" => some .memcpy
   | _ => none
+
+/-- A power of two and a multiple of `sizeof(void*)`: an alignment `posix_memalign` takes. -/
+def alignmentOk (a : Nat) : Bool := a % 8 == 0 && a != 0 && (a &&& (a - 1)) == 0
+
+/-- `EINVAL` and `ENOMEM`, as Linux and macOS number them. -/
+def einval : Int := 22
+def enomem : Int := 12
 
 /-- An external on its arguments, `k` mallocs into a run: the memory after it, the mallocs made, and
 what it returns.
@@ -349,6 +366,9 @@ what it returns.
   accessed through its root; or null.
 - `free p`: null does nothing; the start of a live heap block ends it, as a write through `p`'s tag;
   anything else is undefined.
+- `posix_memalign p a n`: an alignment that is not a power of two multiple of 8 returns `EINVAL`;
+  else, as the oracle says, a fresh uninitialized heap block of `n` bytes whose start is stored, as a
+  pointer, through `p`, and 0; or `ENOMEM`, `*p` unchanged. Alignment itself is not modeled.
 - `memcpy d s n`: both ranges in live blocks, not overlapping; a read through `s`, a write through
   `d`; returns `d`.
 
@@ -359,6 +379,15 @@ def Extern.run (o : Oracle) (k : Nat) (m : Mem) : Extern → List Value → Res 
       if o k n.toNat ∧ n.toNat ≤ ptrdiffMax then
         .ok (m.alloc (Blk.fresh .heap n.toNat), k + 1, some (.ptr m.next 0 0))
       else .ok (m, k + 1, some .null)
+    else .ub
+  | .posixMemalign, [p, .int a, .int n] =>
+    if 0 ≤ a ∧ 0 ≤ n then
+      if alignmentOk a.toNat then
+        if o k n.toNat ∧ n.toNat ≤ ptrdiffMax then do
+          let m' ← (m.alloc (Blk.fresh .heap n.toNat)).store p .ptr (.ptr m.next 0 0)
+          pure (m', k + 1, some (.int 0))
+        else .ok (m, k + 1, some (.int enomem))
+      else .ok (m, k, some (.int einval))
     else .ub
   | .free, [.null] => .ok (m, k, none)
   | .free, [.ptr b 0 t] =>
@@ -613,6 +642,15 @@ theorem Mem.Fresh.extern {o : Oracle} {k : Nat} {m : Mem} {e : Extern} {vs : Lis
   · split at h
     · split at h
       · cases (Prod.mk.inj (Res.ok.inj h)).1; exact fresh.alloc _
+      · cases (Prod.mk.inj (Res.ok.inj h)).1; exact fresh
+    · cases h
+  · split at h
+    · split at h
+      · split at h
+        · obtain ⟨m1, h1, h⟩ := bind_ok h
+          cases (Prod.mk.inj (pure_ok h)).1
+          exact (fresh.alloc _).store h1
+        · cases (Prod.mk.inj (Res.ok.inj h)).1; exact fresh
       · cases (Prod.mk.inj (Res.ok.inj h)).1; exact fresh
     · cases h
   · cases (Prod.mk.inj (Res.ok.inj h)).1; exact fresh

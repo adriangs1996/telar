@@ -1,6 +1,6 @@
 import TbcCore
 import TbcHeap.Print
-import TbcHeap.Lowered.OptionInt
+import TbcHeap.Lowered.DsInt
 import Std.Data.HashMap
 
 /-!
@@ -17,10 +17,12 @@ other text by any item: the functions `Func.frame` gives LLVM's `memory(argmem: 
 `Func.frame_nofree` its `nofree`, which the build's pass attaches to a definition whose lowering is
 still this text (`lib/tbc/linter/frame_attributes.cpp`).
 
-`tbc-verify print-lean FILE` prints the functions of a file of tbc-heap as the Lean definitions
-`TbcHeap/Lowered/OptionInt.lean` holds (`TbcHeap/Print.lean`). `tbc-verify match FILE` checks that the
-items the reader makes of FILE are equal to those definitions, and fails otherwise: the proofs of
-`TbcHeap/OptionInt.lean` are about them, so a lowering they do not cover fails the build.
+`tbc-verify print-lean FILE...` prints the program of files of tbc-heap, one per unit, as the Lean
+definitions `TbcHeap/Lowered/DsInt.lean` holds (`TbcHeap/Print.lean`): the first file's items, with
+what the others define that they call (`TbcHeap.mergeItems`). `tbc-verify match FILE...` checks that
+the program the reader makes of the files is equal to those definitions, and fails otherwise: the
+proofs of `TbcHeap/OptionInt.lean` and `TbcHeap/BoxInt.lean` are about them, so a lowering they do not
+cover fails the build.
 
 `tbc-verify run FILE ID ARG...` runs one function, named by its ID, on integer arguments and prints `done N`,
 `trap`, `ub` or `fuel`, when it runs a million steps without finishing.
@@ -122,32 +124,36 @@ def loadHeap (path : String) : IO (List TbcHeap.Item) := do
   | .ok items => pure items
   | .error e => throw (IO.userError s!"{path}: {e}")
 
-def printLean (path : String) : IO UInt32 := do
-  IO.print (TbcHeap.Print.file "TbcHeap.Lowered.OptionInt" (← loadHeap path))
+def loadProgram (paths : List String) : IO (List TbcHeap.Item) := do
+  pure (TbcHeap.mergeItems (← paths.mapM loadHeap))
+
+def printLean (paths : List String) : IO UInt32 := do
+  IO.print (TbcHeap.Print.file "TbcHeap.Lowered.DsInt" (← loadProgram paths))
   pure 0
 
-def matchLowered (path : String) : IO UInt32 := do
-  let read ← loadHeap path
-  let expected := TbcHeap.Lowered.OptionInt.items
+def matchLowered (paths : List String) : IO UInt32 := do
+  let read ← loadProgram paths
+  let path := ", ".intercalate paths
+  let expected := TbcHeap.Lowered.DsInt.items
   if read == expected then
-    IO.println s!"match: {read.length} items of {path} are TbcHeap.Lowered.OptionInt.items"
+    IO.println s!"match: the {read.length} items of {path} are TbcHeap.Lowered.DsInt.items"
     return 0
   let name : TbcHeap.Item → String
     | .func f => f.display
     | .unsupported _ display _ => display
   match ((read.zip expected).zip (List.range read.length)).find? (fun ((a, b), _) => a != b) with
   | some ((a, b), i) =>
-    IO.eprintln s!"mismatch: item {i} of {path}, {name a}, is not TbcHeap.Lowered.OptionInt's, {name b}; regenerate TbcHeap/Lowered/OptionInt.lean with tbc-verify print-lean and repair the proofs"
-  | none => IO.eprintln s!"mismatch: {path} has {read.length} items, TbcHeap.Lowered.OptionInt {expected.length}"
+    IO.eprintln s!"mismatch: item {i} of {path}, {name a}, is not TbcHeap.Lowered.DsInt's, {name b}; regenerate TbcHeap/Lowered/DsInt.lean with tbc-verify print-lean and repair the proofs"
+  | none => IO.eprintln s!"mismatch: {path} has {read.length} items, TbcHeap.Lowered.DsInt {expected.length}"
   pure 1
 
 def main : List String → IO UInt32
   | "check" :: paths => check paths
   | "frame" :: paths => frame paths
-  | ["print-lean", path] => printLean path
-  | ["match", path] => matchLowered path
+  | "print-lean" :: paths@(_ :: _) => printLean paths
+  | "match" :: paths@(_ :: _) => matchLowered paths
   | ["run", path, name] => run path name []
   | "run" :: path :: name :: args => run path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify print-lean FILE | tbc-verify match FILE | tbc-verify run FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify print-lean FILE... | tbc-verify match FILE... | tbc-verify run FILE NAME ARG..."
     pure 2

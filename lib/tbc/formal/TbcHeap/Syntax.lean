@@ -5,8 +5,8 @@ import TbcHeap.Memory
 
 A function is a list of locals and a control-flow graph of basic blocks, as in tbc-core, but a
 local is a block of bytes, a place is a typed object at a pointer plus an offset, and a call runs
-the callee's own code. A program is the functions it may call; `malloc`, `free` and `memcpy` are
-externals whose semantics `Extern.run` gives. Calling anything else is undefined.
+the callee's own code. A program is the functions it may call; `malloc`, `free`, `posix_memalign`
+and `memcpy` are externals whose semantics `Extern.run` gives. Calling anything else is undefined.
 -/
 
 namespace TbcHeap

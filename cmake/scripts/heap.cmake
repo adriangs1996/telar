@@ -1,15 +1,19 @@
 # cmake -DBUILD_DIRECTORY=<build> [-DTBC_LINTER=<tbc-lint>] [-DTBC_VERIFY=<tbc-verify> | -DLAKE=<lake>]
 #       -P cmake/scripts/heap.cmake
 #
-# tbc-lint is found as the other checks find it (.tbc.json); tbc-verify is built with LAKE when it is
-# given one, which the tree's test tbc.heap does.
+# tbc-lint is found as the other checks find it (.tbc.json); with LAKE, the proofs (TbcHeap) and
+# tbc-verify are built first, which the tree's test tbc.heap and CI do, so that a run that passes is
+# one whose proofs compile.
 #
-# Lowers lib/tbc/tests/fixtures/heap/ds_int.cpp, which instantiates the parts of telar::ds that
-# lib/tbc/formal/TbcHeap proves, to tbc-heap with the flags the build compiles it with, and checks with
-# tbc-verify that the lowering is equal to the terms the proofs are about
-# (lib/tbc/formal/TbcHeap/Lowered/OptionInt.lean). A change to ds, to the standard library or to the
-# flags that changes what the instantiations lower to fails the run, until the terms are printed again
-# (tbc-verify print-lean) and the proofs hold of them (lib/tbc/docs/rust-parity.md, phase 5).
+# Builds the fixture's target, so that the lowering parses the modules of the current source, then
+# lowers lib/tbc/tests/fixtures/heap/ds_int.cpp, which instantiates the parts of telar::ds that
+# lib/tbc/formal/TbcHeap proves, and lib/base/memory/allocators/allocators.cpp, which defines the
+# SystemAllocator methods Box calls, to tbc-heap with the flags the build compiles them with, and checks
+# with tbc-verify that the program they make is equal to the terms the proofs are about
+# (lib/tbc/formal/TbcHeap/Lowered/DsInt.lean). A change to ds, to the allocator, to the standard
+# library or to the flags that changes what the instantiations lower to fails the run, until the terms
+# are printed again (tbc-verify print-lean) and the proofs hold of them (lib/tbc/docs/rust-parity.md,
+# phase 5).
 cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH cmake_directory)
 cmake_path(GET cmake_directory PARENT_PATH project)
 include("${project}/lib/tbc/cmake/tbcLifetimeCheck.cmake")
@@ -23,29 +27,44 @@ if(NOT TBC_VERIFY)
   if(NOT LAKE)
     message(FATAL_ERROR "heap.cmake needs -DTBC_VERIFY= or -DLAKE=")
   endif()
-  execute_process(COMMAND "${LAKE}" build tbc-verify WORKING_DIRECTORY "${project}/lib/tbc/formal" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${LAKE}" build TbcHeap tbc-verify WORKING_DIRECTORY "${project}/lib/tbc/formal" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
   set(TBC_VERIFY "${project}/lib/tbc/formal/.lake/build/bin/tbc-verify")
 endif()
 
 set(source "${project}/lib/tbc/tests/fixtures/heap/ds_int.cpp")
+set(allocators "${project}/lib/base/memory/allocators/allocators.cpp")
 set(output "${BUILD_DIRECTORY}/heap")
 file(REMOVE_RECURSE "${output}")
 file(MAKE_DIRECTORY "${output}")
 
-# The empty safety scope runs no check: the run only lowers. The unit is parsed with the module map
-# its build left, so the tree is built first.
+# The units are parsed with the module interfaces their build leaves, so the fixture, which imports
+# them, is built first.
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" --build "${BUILD_DIRECTORY}" --target telar-base-heap-fixture
+  RESULT_VARIABLE built
+  OUTPUT_VARIABLE build_output
+  ERROR_VARIABLE build_output)
+if(NOT built EQUAL 0)
+  message(FATAL_ERROR "the fixture's target did not build:\n${build_output}")
+endif()
+
+# The empty safety scope runs no check: the run only lowers.
 set(none "${output}/none.txt")
 file(WRITE "${none}" "")
 execute_process(
-  COMMAND "${TBC_LINTER}" -p "${BUILD_DIRECTORY}" --checks=safety "--scope=safety=${none}" "--emit-heap=${output}" "${source}"
+  COMMAND "${TBC_LINTER}" -p "${BUILD_DIRECTORY}" --checks=safety "--scope=safety=${none}" "--emit-heap=${output}" "${source}" "${allocators}"
   RESULT_VARIABLE lowered
   OUTPUT_QUIET
   ERROR_VARIABLE lowering_errors)
-file(GLOB cores "${output}/*.core")
-list(LENGTH cores core_count)
-if(NOT lowered EQUAL 0 OR NOT core_count EQUAL 1)
-  message(FATAL_ERROR "tbc-lint could not lower ${source} (exit ${lowered}); build the tree first:\n${lowering_errors}")
+file(GLOB fixture_core "${output}/*ds_int.cpp.core")
+file(GLOB allocators_core "${output}/*allocators.cpp.core")
+if(NOT lowered EQUAL 0 OR NOT fixture_core OR NOT allocators_core)
+  message(FATAL_ERROR "tbc-lint could not lower ${source} and ${allocators} (exit ${lowered}):\n${lowering_errors}")
 endif()
+
+# The fixture's unit first: the program is its items, with what the allocator's unit defines of what
+# they call.
+set(cores "${fixture_core}" "${allocators_core}")
 
 execute_process(
   COMMAND "${TBC_VERIFY}" match ${cores}
