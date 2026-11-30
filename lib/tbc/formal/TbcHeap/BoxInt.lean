@@ -83,8 +83,10 @@ def AllocPost (n : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => Alloc m m' n.toNat v
   | _, _ => False
 
-theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int) :
-    Triple P allocateFn_2 (AllocPre n a) (AllocPost n) := by
+/-- `allocate`'s triple, and an oracle that `Grants` gives a block of at most `PTRDIFF_MAX` bytes. -/
+theorem allocate_oracle (P : Program) (nf : P.find "malloc" = none) (n a : Int) :
+    TripleO P allocateFn_2 (AllocPre n a)
+      (fun o m vs r m' => AllocPost n m vs r m' ∧ (Grants o → n.toNat ≤ ptrdiffMax → r ≠ .ret (some .null))) := by
   intro orc m vs k ⟨fresh, hvs, n0, n1, a0, a1⟩
   subst hvs
   have acc : allocateFn_2.accepts [.int n, .int a] = true := by
@@ -215,7 +217,8 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
       (by have := conf3.alloc (Blk.fresh .heap n.toNat); rwa [next3] at this) step5
     refine ⟨7, .ret (some (.ptr m3.next 0 0)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun]
-    refine ⟨lowF', freshF, nextF, Or.inr ⟨N + 10, by omega, by rw [next3], ?_, deadF⟩, fun _ => ok.2⟩
+    refine ⟨⟨lowF', freshF, nextF, Or.inr ⟨N + 10, by omega, by rw [next3], ?_, deadF⟩, fun _ => ok.2⟩,
+      fun _ _ e => by cases e⟩
     rw [hbF _ rfl, ← next3, Mem.alloc_same]
   · let m4 := m3
     have hr : Extern.run orc k m3 .malloc [.int n] = .ok (m3, k + 1, some .null) := by
@@ -228,11 +231,16 @@ theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int)
         exact List.mem_cons_of_mem _ (conf3 b le al)) step5
     refine ⟨7, .ret (some .null), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun]
-    refine ⟨lowF', freshF, nextF, Or.inl ⟨rfl, fun b le => ?_⟩, fun h => absurd rfl h⟩
+    refine ⟨⟨lowF', freshF, nextF, Or.inl ⟨rfl, fun b le => ?_⟩, fun h => absurd rfl h⟩,
+      fun hg hn _ => ok ⟨hg k _, hn⟩⟩
     by_cases e : b = N + 10
     · rw [hbF _ e, e]
       exact fresh3 _ (by omega)
     · exact deadF b le e
+
+theorem allocate_correct (P : Program) (nf : P.find "malloc" = none) (n a : Int) :
+    Triple P allocateFn_2 (AllocPre n a) (AllocPost n) :=
+  (allocate_oracle P nf n a).triple fun _ _ _ _ _ h => h.1
 
 /-! ## `SystemAllocator::deallocate` -/
 
@@ -351,9 +359,12 @@ def BytesPost (n : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .unwind e, m' => e = "std::bad_alloc" ∧ Alloc m m' n.toNat .null
   | _, _ => False
 
-theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
+/-- `allocateBytes`'s triple, and an oracle that `Grants` gives a block of at most `PTRDIFF_MAX` bytes:
+then it does not throw. -/
+theorem allocateBytes_oracle (P : Program) (nf : P.find "malloc" = none)
     (found : P.find allocateFn_2.name = some allocateFn_2) (q : Value) (n a : Int) :
-    Triple P allocateBytesFn (BytesPre q n a) (BytesPost n) := by
+    TripleO P allocateBytesFn (BytesPre q n a)
+      (fun o m vs r m' => BytesPost n m vs r m' ∧ (n.toNat ≤ ptrdiffMax → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, adm, n0, n1, a0, a1⟩
   subst hvs
   have acc : allocateBytesFn.accepts [q, .int n, .int a] = true := by
@@ -398,8 +409,9 @@ theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
     rw [show N + 5 = mE.next from nextE.symm]; exact size_fresh _ _ _
   have conf1 : Confined N m1 (fr.locals.set 3 mE.next) := confE.live (by simp [fr, List.range']) _
   obtain ⟨n2, r2, m2, hpost, hafter⟩ :=
-    call_rule (o := orc) (s := { mem := m1, made := k, stack := [fr1], status := .running })
-      (allocate_correct P nf n a) rfl rfl rfl eval found ⟨fresh1, rfl, n0, n1, a0, a1⟩
+    call_rule_oracle (o := orc) (s := { mem := m1, made := k, stack := [fr1], status := .running })
+      (allocate_oracle P nf n a) rfl rfl rfl eval found ⟨fresh1, rfl, n0, n1, a0, a1⟩
+  obtain ⟨hpost, granted⟩ := hpost
   cases r2 with
   | trap => exact hpost.elim
   | unwind e => exact hpost.elim
@@ -494,7 +506,7 @@ theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
     simp only [show ((1 : Int) = 0) = False by simp, ite_false] at e lowF freshF nextF
     refine ⟨1 + n2 + 1 + 3 + 2, .unwind "std::bad_alloc", by rw [e, stepT]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [e, stepT]
-    refine ⟨rfl, lowF, freshF, nextF, Or.inl ⟨rfl, ?_⟩, fun h => absurd rfl h⟩
+    refine ⟨⟨rfl, lowF, freshF, nextF, Or.inl ⟨rfl, ?_⟩, fun h => absurd rfl h⟩, fun hn hg _ _ => granted hg hn rfl⟩
     rw [← locF'] at conf5
     simpa using conf5.release
   · -- `allocate` gave a block: `allocateBytes` returns it.
@@ -515,11 +527,17 @@ theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
     simp only [ite_true] at e lowF freshF nextF locF
     refine ⟨1 + n2 + 1 + 3 + 1, .ret (some (.ptr hb 0 0)), by rw [e, stepR']; exact ⟨rfl, rfl⟩, ?_⟩
     rw [e, stepR']
-    refine ⟨⟨lowF, freshF, nextF, Or.inr ⟨hb, by omega, rfl, ?_, ?_⟩, fun _ => al.small (by simp)⟩, by simp⟩
+    refine ⟨⟨⟨lowF, freshF, nextF, Or.inr ⟨hb, by omega, rfl, ?_, ?_⟩, fun _ => al.small (by simp)⟩, by simp⟩,
+      fun _ _ _ e => by cases e⟩
     · rw [Mem.release_other _ _ (by rw [locF]; simp; omega), o5 _ (by rw [n3]; omega),
         low4 _ (by omega) (by rw [n3]; omega), o3 _ (by omega), blk]
     · rw [← locF'] at conf5
       exact conf5.release_but
+
+theorem allocateBytes_correct (P : Program) (nf : P.find "malloc" = none)
+    (found : P.find allocateFn_2.name = some allocateFn_2) (q : Value) (n a : Int) :
+    Triple P allocateBytesFn (BytesPre q n a) (BytesPost n) :=
+  (allocateBytes_oracle P nf found q n a).triple fun _ _ _ _ _ h => h.1
 
 /-! ## The constructor `Box(Value*, Memory&)` -/
 

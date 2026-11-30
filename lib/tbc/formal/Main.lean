@@ -21,8 +21,8 @@ still this text (`lib/tbc/linter/frame_attributes.cpp`).
 `tbc-verify print-lean [--program NAME] FILE...` prints the program of files of tbc-heap, one per
 unit, as the Lean definitions of `TbcHeap/Lowered/NAME.lean`, `DsInt` unless NAME says `MapInt`
 (`TbcHeap/Print.lean`): the first file's items, with what the others define that they call
-(`TbcHeap.mergeItems`), and fails when two files give one function different bodies
-(`TbcHeap.conflict`). `tbc-verify match [--program NAME] FILE...` checks that the program the reader
+(`TbcHeap.mergeItems`), and fails when two files give one function different bodies, or one global
+different bytes (`TbcHeap.conflict`). `tbc-verify match [--program NAME] FILE...` checks that the program the reader
 makes of the files is equal to those definitions, and fails otherwise: the proofs of `TbcHeap` are
 about them, so a lowering they do not cover fails the build.
 
@@ -129,7 +129,7 @@ def loadHeap (path : String) : IO (List TbcHeap.Item) := do
 def loadProgram (paths : List String) : IO (List TbcHeap.Item) := do
   let units ← paths.mapM loadHeap
   match TbcHeap.conflict units with
-  | some name => throw (IO.userError s!"{name} has different bodies in {", ".intercalate paths}: the program would run one unit's")
+  | some name => throw (IO.userError s!"{name} has different definitions in {", ".intercalate paths}: the program would use one unit's")
   | none => pure (TbcHeap.mergeItems units)
 
 /-- The lowered programs the proofs are about, by the name of their file in `TbcHeap/Lowered/`. -/

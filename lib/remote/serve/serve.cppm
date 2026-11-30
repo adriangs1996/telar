@@ -26,15 +26,17 @@ export {
     };
 
     // Send and Sync, as Rust's `unsafe impl` would say: run's thread and the connection threads it
-    // starts share the server, and each member is either read-only once built or synchronized.
+    // starts share the server, and each member is either read-only once built, synchronized, or
+    // used by run's thread alone.
     // - memory_ is a ConcurrentMemory. state_, identity_, contexts_, listener_, runtime_socket_,
-    //   explicit_runtime_socket_ and sharing_ are written by the constructor and only read after;
-    //   contexts_ hands its TLS contexts to SSL_new, which OpenSSL lets threads call on one context
-    //   at once.
-    // - shared_, listening_, listening_count_, listening_read_ and owners_ are read and written
-    //   under mutex_ on every thread.
-    // - wake_ is a pipe, which the kernel serializes; connections_, handshakes_ and stopping_ are
-    //   atomic.
+    //   explicit_runtime_socket_, sharing_ and wake_'s descriptors are written by the constructor
+    //   and only read after; contexts_ hands its TLS contexts to SSL_new, which OpenSSL lets threads
+    //   call on one context at once, and the wake pipe is the kernel's, which serializes it.
+    // - shared_, listening_, listening_count_, listening_read_, owners_, handshaking_, handshakes_
+    //   and live_ are read and written under mutex_ on every thread.
+    // - clients_stamp_ and clients_checked_ are read and written only by cutRevoked, which only
+    //   run calls, on one thread.
+    // - connections_ and stopping_ are atomic.
     class [[tbc::send]] [[tbc::sync]] Server {
     public:
       // The most connections answered at once, and of those the most not admitted yet, from

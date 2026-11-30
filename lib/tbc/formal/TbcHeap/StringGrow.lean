@@ -704,7 +704,8 @@ private theorem ops3 {m : Mem} {fr : Frame} {a b c : Operand} {v w u : Value} (h
   simp only [Mem.operands, h1, h2, h3, Res.ok_bind, Res.pure_eq]
 
 set_option maxHeartbeats 8000000 in
-theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+/-- `reallocate`'s triple, and under an oracle that `Grants` it does not throw: its capacity is below `2^62`. -/
+theorem reallocate_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
     (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
@@ -716,8 +717,10 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
     (spec_vd : ∀ r p n, Triple P dataFn_5 (ViewPre r p n) (ViewDataPost p))
     (spec_raw : ∀ q, Triple P rawFn_2 (IdPre q) (IdPost q))
     (spec_rel : ∀ pb off s t, Triple P releaseFn_2 (StrPre pb off s t []) (ReleasePost pb off)) :
-    ∀ pb off s t cap p x, Triple P reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x) := by
+    ∀ pb off s t cap p x, TripleO P reallocateFn_2 (ReallocPre pb off s t cap p x)
+      (fun o m vs r m' => ReallocPost pb off s t cap x m vs r m' ∧ Granted o r) := by
   intro pb off s t cap p x orc m vs k ⟨⟨fresh, hvs, h⟩, hlen, hcap, adp, bx8, tx⟩
+  show ∃ n r, _ ∧ (ReallocPost pb off s t cap x m vs r _ ∧ Granted orc r)
   subst hvs
   have plt := h.lt fresh
   have acc : reallocateFn_2.accepts [.ptr pb off 0, .int cap, p, .int x.length] = true := by
@@ -930,8 +933,9 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
     ops3 ((v14P.kp KPT (by om) (by om) (by lk) : LV f mT L18 14 _ _ _).val 2 10).operand
       ((v16R.kp (KS.tr KT) (by om) (by om) (by lk) : LV f mT L18 16 _ _ _).val 2 10).operand
       ((v17S.kp KT (by om) (by om) (by lk) : LV f mT L18 17 _ _ _).val 2 10).operand
-  obtain ⟨nU, rU, mU, hpU, haU⟩ := call_rule (o := orc) (s := { mem := mT, made := kK, stack := [F f L18 2 10], status := .running })
-    (TbcHeap.Lowered.BoxInt.allocateBytes_correct P nf found_a2 q ((cap + 1 : Nat) : Int) 1) rfl rfl rfl evT found_ab
+  obtain ⟨nU, rU, mU, ⟨hpU, granted⟩, haU⟩ := call_rule_oracle (o := orc)
+    (s := { mem := mT, made := kK, stack := [F f L18 2 10], status := .running })
+    (TbcHeap.Lowered.BoxInt.allocateBytes_oracle P nf found_a2 q ((cap + 1 : Nat) : Int) 1) rfl rfl rfl evT found_ab
     ⟨IT.fresh, rfl, aq, by omega, by omega, by omega, by omega⟩
   have R0T : Reach P orc { mem := mE, made := k, stack := [F f (List.range' m.next 35) 0 0], status := .running }
       { mem := mT, made := kK, stack := [F f L18 2 10], status := .running } :=
@@ -947,8 +951,8 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
     rw [unwindInto_out (by rfl)] at hs
     have IU : Inv [] (fun _ => False) m mU L18 := IT.call (KeepsOut.of_eq al.low) dead al.fresh al.next
     obtain ⟨kF, freshF, deadF, nextF⟩ := IU.release (fr := F f L18 2 10) rfl
-    refine Reach.done (r := .unwind "std::bad_alloc") (R0T.trans ⟨nU, hs⟩) ⟨rfl, rfl⟩ ⟨rfl, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF,
-      nextF⟩
+    refine Reach.done (post := fun r m' => ReallocPost pb off s t cap x m _ r m' ∧ Granted orc r) (r := .unwind "std::bad_alloc") (R0T.trans ⟨nU, hs⟩) ⟨rfl, rfl⟩ ⟨⟨rfl, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF,
+      nextF⟩, granted (by show ((cap + 1 : Nat) : Int).toNat ≤ ptrdiffMax; unfold ptrdiffMax; omega)⟩
   obtain ⟨al, nnull⟩ := hpU
   rcases al.result with ⟨e, -⟩ | ⟨hbN, -, rfl, -, -⟩
   · exact absurd e nnull
@@ -1285,7 +1289,7 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
       { mem := (m73.endBlock mR.next).release (F f L34 6 16), made := k66, stack := [], status := .ret none } :=
     (((((((((((((((((R0Y.trans R4).trans RZ).step stBr4).trans R6).step st60).trans RR).step stR).step st62).trans R64).trans
       R66).step st67).step st68).trans R70).step st71).trans R72).trans R73).step st74).step stRet
-  refine Reach.done (r := .ret none) RF ⟨rfl, rfl⟩ ?_
+  refine Reach.done (post := fun r m' => ReallocPost pb off s t cap x m _ r m' ∧ Granted orc r) (r := .ret none) RF ⟨rfl, rfl⟩ ⟨?_, fun _ _ e => by cases e⟩
   -- What `reallocate` leaves.
   obtain ⟨s', hre, rep', heap', cap'⟩ := realloc_ok h.rep (cap := cap) hlen
   have hnL34 : hbN ∉ L34 := Inv.not_mem_set (Inv.not_mem_set (Inv.not_mem_set (Inv.not_mem_set (Inv.not_mem_set hnL6
@@ -1429,7 +1433,8 @@ private theorem capPost {pb off : Nat} {s : TbcDs.Str} {t : List Char} {m1 m' : 
   · exact ⟨by rw [hp.1], hp.2.2⟩
 
 set_option maxHeartbeats 8000000 in
-theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+/-- `reserve`'s triple, and under an oracle that `Grants` it throws only where `TbcDs`'s `reserve` traps. -/
+theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
     (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
@@ -1447,8 +1452,10 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     (spec_cp : ∀ pb off s t, Triple P capacityFn_2 (StrPre pb off s t []) (CapacityPost pb off s t))
     (spec_rd : ∀ c, Triple P roundedCapacityFn (RoundedPre c) (RoundedPost c))
     (spec_vn : ∀ r, Triple P basic_string_viewFn_2 (ViewNullPre r) (ViewNullPost r)) :
-    ∀ pb off s t c, Triple P reserveFn_2 (ReservePre pb off s t c) (ReservePost pb off s t c) := by
+    ∀ pb off s t c, TripleO P reserveFn_2 (ReservePre pb off s t c)
+      (fun o m vs r m' => ReservePost pb off s t c m vs r m' ∧ (s.reserve maximum c ≠ .trap → Granted o r)) := by
   intro pb off s t c orc m vs k ⟨⟨fresh, hvs, h⟩, clt⟩
+  show ∃ n r, _ ∧ (ReservePost pb off s t c m vs r _ ∧ (s.reserve maximum c ≠ .trap → Granted orc r))
   subst hvs
   have plt := h.lt fresh
   have caplt := h.cap_lt
@@ -1504,9 +1511,9 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     have stR : P.step orc { mem := mC, made := kB, stack := [F f L4 2 0], status := .running } =
         { mem := mC.release (F f L4 2 0), made := kB, stack := [], status := .ret none } := step_ret_none' rfl
     obtain ⟨kF, freshF, deadF, nextF⟩ := IC.release (fr := F f L4 2 0) rfl
-    refine Reach.done (r := .ret none) (R0C.step stR) ⟨rfl, rfl⟩ ⟨s, ?_, h.keep fresh (Kp.of_keepsAll kF.all nextF),
+    refine Reach.done (post := fun r m' => ReservePost pb off s t c m _ r m' ∧ (s.reserve maximum c ≠ .trap → Granted orc r)) (r := .ret none) (R0C.step stR) ⟨rfl, rfl⟩ ⟨⟨s, ?_, h.keep fresh (Kp.of_keepsAll kF.all nextF),
       (Kp.of_keepsAll (e := fun _ => False) kF.all nextF).read pb off 0 .ptr plt id,
-      Or.inl ⟨by omega, Loads.of_all kF.all freshF nextF deadF⟩⟩
+      Or.inl ⟨by omega, Loads.of_all kF.all freshF nextF deadF⟩⟩, fun _ _ _ e => by cases e⟩
     unfold TbcDs.Str.reserve; rw [if_pos (by omega)]
   rw [if_pos big] at R0C
   -- `reallocate(roundedCapacity(count), {})`.
@@ -1528,9 +1535,9 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     rw [unwindInto_out (by rfl)] at hs
     have IR : Inv [] (fun _ => False) m mR L5 := ID.call (KeepsOut.of_eq u.low) u.gone u.fresh u.next
     obtain ⟨kF, freshF, deadF, nextF⟩ := IR.release (fr := F f L5 1 1) rfl
-    refine Reach.done (r := .unwind "std::bad_array_new_length") (R0D.trans ⟨nR, hs⟩) ⟨rfl, rfl⟩
-      ⟨Or.inl ⟨rfl, ?_⟩, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩
-    unfold TbcDs.Str.reserve; rw [if_neg (by omega), tr]; rfl
+    have htr : s.reserve maximum c = .trap := by unfold TbcDs.Str.reserve; rw [if_neg (by omega), tr]; rfl
+    exact Reach.done (post := fun r m' => ReservePost pb off s t c m _ r m' ∧ (s.reserve maximum c ≠ .trap → Granted orc r)) (r := .unwind "std::bad_array_new_length") (R0D.trans ⟨nR, hs⟩) ⟨rfl, rfl⟩
+      ⟨⟨Or.inl ⟨rfl, htr⟩, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩, fun h' => absurd htr h'⟩
   obtain ⟨r, hr, rfl, u⟩ := hpR
   have cr := TbcDs.Str.rounded_ge hr
   have rlt : r < 2 ^ 62 := by
@@ -1585,8 +1592,9 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
       .ok (m9, [.ptr pb off 0, .int r, .null, .int ((0 : Nat) : Int)]) :=
     ops4 (v0_9.val 1 6).operand (v5_9.val 1 6).operand (opAt ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r90)
       (opAt ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r98)
-  obtain ⟨n10, r10, m10, hp10, ha10⟩ := call_rule (o := orc) (s := { mem := m9, made := k9, stack := [F f L7 1 6], status := .running })
-    (reallocate_correct P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw found_rel spec_view spec_vs
+  obtain ⟨n10, r10, m10, ⟨hp10, granted⟩, ha10⟩ := call_rule_oracle (o := orc)
+    (s := { mem := m9, made := k9, stack := [F f L7 1 6], status := .running })
+    (reallocate_oracle P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw found_rel spec_view spec_vs
       spec_ve spec_vd spec_raw spec_rel pb off s t r .null []) rfl rfl rfl ev9 found_re
     ⟨⟨I9.fresh, rfl, h9⟩, by simp; have := h.rep.1; have := h.rep.2.1; omega, rlt, ⟨rfl, (fun _ hc => by cases hc), Or.inl rfl⟩⟩
   have R09 : Reach P orc { mem := mE, made := k, stack := [F f (List.range' m.next 8) 0 0], status := .running }
@@ -1600,8 +1608,8 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     rw [unwindInto_out (by rfl)] at hs
     have I10 : Inv [] (fun _ => False) m m10 L7 := I9.call (KeepsOut.of_all kA) dead10 fr10 nx10
     obtain ⟨kF, freshF, deadF, nextF⟩ := I10.release (fr := F f L7 1 6) rfl
-    refine Reach.done (r := .unwind "std::bad_alloc") (R09.trans ⟨n10, hs⟩) ⟨rfl, rfl⟩
-      ⟨Or.inr ⟨rfl, big, ?_⟩, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩
+    refine Reach.done (post := fun r m' => ReservePost pb off s t c m _ r m' ∧ (s.reserve maximum c ≠ .trap → Granted orc r)) (r := .unwind "std::bad_alloc") (R09.trans ⟨n10, hs⟩) ⟨rfl, rfl⟩
+      ⟨⟨Or.inr ⟨rfl, big, ?_⟩, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩, fun _ => granted⟩
     obtain ⟨s', hre, -⟩ := realloc_ok h.rep (x := []) (cap := r) (by simp; have := h.rep.1; have := h.rep.2.1; omega)
     unfold TbcDs.Str.reserve; rw [if_neg (by omega), hr, Res.ok_bind, hre]; nofun
   obtain ⟨s', hb, hre, hS, ow10, le10, freed10, mem10, Rw⟩ := hp10
@@ -1646,10 +1654,10 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     rw [bF, Mem.endBlock_other _ (by om)]
   have owF : Owns ((m10.endBlock m6.next).release (F f L7 2 0)) pb off hb := by
     unfold Owns; rw [read_of_block_eq (lowF pb plt)]; exact ow10
-  refine Reach.done (r := .ret none) (((((R09.trans R10).step st11).step st12).step st13).step st14) ⟨rfl, rfl⟩
-    ⟨s', ?_, hS'.of_eqs fun b hb' => ?_, by rw [read_of_block_eq (lowF pb plt), mem10, KmC9.read _ _ _ _ plt id],
+  refine Reach.done (post := fun r m' => ReservePost pb off s t c m _ r m' ∧ (s.reserve maximum c ≠ .trap → Granted orc r)) (r := .ret none) (((((R09.trans R10).step st11).step st12).step st13).step st14) ⟨rfl, rfl⟩
+    ⟨⟨s', ?_, hS'.of_eqs fun b hb' => ?_, by rw [read_of_block_eq (lowF pb plt), mem10, KmC9.read _ _ _ _ plt id],
       Or.inr ⟨big, ⟨kF, fun hb' ow => Or.inr ?_, fun b le al => ?_, freshF, nextF⟩, fun hb' ow => ?_, hb, owF,
-        by have := I9.next; omega⟩⟩
+        by have := I9.next; omega⟩⟩, fun _ _ _ e => by cases e⟩
   · unfold TbcDs.Str.reserve; rw [if_neg (by omega), hr]; exact hre
   · rcases hb' with rfl | ow
     · exact lowF b plt
@@ -1659,5 +1667,21 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     · subst e; exact owF
     · rw [deadF b le e] at al; cases al
   · rw [lowF hb' (owns_lt hb' ow)]; exact freed10 hb' (by unfold Owns at ow ⊢; rw [KmC9.read _ _ _ _ plt id]; exact ow)
+
+theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+    (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
+    (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
+    (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
+    (found_ve : P.find emptyFn_4.name = some emptyFn_4) (found_vd : P.find dataFn_5.name = some dataFn_5)
+    (found_raw : P.find rawFn_2.name = some rawFn_2) (found_rel : P.find releaseFn_2.name = some releaseFn_2)
+    (spec_view : ∀ r pb off s t, Triple P viewFn_2 (ViewOfPre r pb off s t) (ViewOfPost r pb off s t))
+    (spec_vs : ∀ r p n, Triple P sizeFn_4 (ViewPre r p n) (ViewSizePost n))
+    (spec_ve : ∀ r p n, Triple P emptyFn_4 (ViewPre r p n) (ViewEmptyPost n))
+    (spec_vd : ∀ r p n, Triple P dataFn_5 (ViewPre r p n) (ViewDataPost p))
+    (spec_raw : ∀ q, Triple P rawFn_2 (IdPre q) (IdPost q))
+    (spec_rel : ∀ pb off s t, Triple P releaseFn_2 (StrPre pb off s t []) (ReleasePost pb off)) :
+    ∀ pb off s t cap p x, Triple P reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x) :=
+  fun pb off s t cap p x => (reallocate_oracle P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw
+    found_rel spec_view spec_vs spec_ve spec_vd spec_raw spec_rel pb off s t cap p x).triple fun _ _ _ _ _ h => h.1
 
 end TbcHeap.Lowered.StringInt

@@ -20,14 +20,16 @@ attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.ju
 local macro "nx" : tactic => `(tactic| first | omega | (simp only [Mem.alloc_next, Mem.endBlock_next] at *; omega))
 
 set_option maxHeartbeats 1600000 in
-theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+/-- `reserve(count)`'s triple, and under an oracle that `Grants` it throws only past the maximum count. -/
+theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
     (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
     (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
     (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
     (found : P.find reallocateFn.name = some reallocateFn)
     (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) :
-    Triple P reserveFn (ReservePre pb off v l c) (ReservePost pb off v l c) := by
+    TripleO P reserveFn (ReservePre pb off v l c)
+      (fun o m vs r m' => ReservePost pb off v l c m vs r m' ∧ (c ≤ maxCount → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, h, cl⟩
   subst hvs
   have plt := h.lt fresh
@@ -77,8 +79,9 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     have v13 : Val m2 fr3 1 (m.next + 1) u64 (.int c) := (((v11.of_load hl1).of_block_eq (o2 _ (by nx))).next.jump _)
     have ev : m2.operands fr3 [.copy (.var 0), .copy (.var 1)] = .ok (m2, [.ptr pb off 0, .int c]) := by
       simp only [Mem.operands, v03.operand, v13.operand, Res.ok_bind, Res.pure_eq]
-    obtain ⟨n4, r4, m4, hp4, ha4⟩ := call_rule (o := orc) (s := { mem := m2, made := k, stack := [fr3], status := .running })
-      (dest := none) (realloc_correct P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d pb off v l c)
+    obtain ⟨n4, r4, m4, ⟨hp4, granted⟩, ha4⟩ := call_rule_oracle (o := orc)
+      (s := { mem := m2, made := k, stack := [fr3], status := .running })
+      (dest := none) (realloc_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d pb off v l c)
       rfl rfl (by simp [fr3, d1, fr1, fr, reserveFn, reallocateFn]) ev found
       ⟨I2.fresh, rfl, h.of_keepsAll I2.keeps.all fresh, by omega, cl⟩
     cases r4 with
@@ -95,7 +98,7 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
       have I4 : Inv [] (fun _ => False) m m4 fr1.locals :=
         I2.call (KeepsOut.of_all fun _ _ => ka _ _) dead4 fresh4 next4
       obtain ⟨kF, freshF, deadF, nextF⟩ := I4.release (fr := fr3) rfl
-      exact ⟨gt, he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+      exact ⟨⟨gt, he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩, granted⟩
     | ret rv4 =>
     cases rv4 with
     | some _ => exact hp4.elim
@@ -125,12 +128,14 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
       unfold Owns; rw [I2.keeps.read pb _ 0 .ptr plt id (by simp)]
     have hv' : VecAt (m4.release (fr3.next.jump 2)) pb off { raw := grownRaw v c, size := v.size } l :=
       hv.of_eq (rel pb (Or.inl plt)) fun hb ow => rel hb (Or.inr (ownsGe hb ow))
-    refine ⟨_, reserve_grown h.rep gt, hv', ?_, ?_, fun _ hb ow => ?_, fun le => absurd gt (by omega), (fresh4.release _),
-      fun b le alv => ?_, ?_⟩
+    refine ⟨⟨_, reserve_grown h.rep gt, hv', ?_, ?_, fun _ hb ow => ?_, fun _ hb ow => ?_, fun le => absurd gt (by omega),
+      (fresh4.release _), fun b le alv => ?_, ?_⟩, fun _ _ _ e => by cases e⟩
     · rw [read_of_block_eq (rel pb (Or.inl plt)), rq4, I2.keeps.read pb _ 0 .ptr plt id (by simp)]
     · refine (I2.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m pb off) (by simp) (by simp)).trans
         ((kr.mono I2.next).weaken (by simp) fun b o => (owns2 b).1 o) |>.trans (KeepsOut.of_eq fun b lt => rel b (Or.inl lt))
     · rw [rel hb (Or.inl ((h.owns_ne ow).2.lt fresh))]; exact freed hb ((owns2 hb).2 ow)
+    · have := ownsGe hb (by unfold Owns at ow ⊢; rwa [read_of_block_eq (rel pb (Or.inl plt))] at ow)
+      have := I2.next; omega
     · by_cases hm : b ∈ (fr3.next.jump 2).locals
       · rw [Mem.release_local _ _ hm] at alv; cases alv
       · rw [Mem.release_other _ _ hm] at alv
@@ -150,10 +155,21 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     refine ⟨_, .ret none, by rw [hR]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hR]
     obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := fr3) rfl
-    refine ⟨v, by unfold TbcDs.Vec.reserve; rw [ite_eq_left (by omega)]; rfl, h.of_keepsAll kF.all fresh,
-      kF.read pb _ 0 .ptr plt id (by simp), kF.weaken (by simp) (by simp), fun h' => absurd h' gt,
+    refine ⟨⟨v, by unfold TbcDs.Vec.reserve; rw [ite_eq_left (by omega)]; rfl, h.of_keepsAll kF.all fresh,
+      kF.read pb _ 0 .ptr plt id (by simp), kF.weaken (by simp) (by simp), fun h' => absurd h' gt, fun h' => absurd h' gt,
       fun _ => Loads.of_all kF.all freshF nextF deadF, freshF,
-      fun b le alv => (by rw [deadF b le] at alv; cases alv), nextF⟩
+      fun b le alv => (by rw [deadF b le] at alv; cases alv), nextF⟩, fun _ _ _ e => by cases e⟩
+
+theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+    (nm : P.find "memcpy" = none)
+    (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
+    (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
+    (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
+    (found : P.find reallocateFn.name = some reallocateFn)
+    (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) :
+    Triple P reserveFn (ReservePre pb off v l c) (ReservePost pb off v l c) :=
+  (reserve_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d found pb off v l c).triple
+    fun _ _ _ _ _ h => h.1
 
 /-! ## `emplace<int>` and `push` -/
 
@@ -219,7 +235,9 @@ theorem add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a + b < 
   simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1, e2, e3]
 
 set_option maxHeartbeats 3200000 in
-theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+/-- `emplace<int>`'s triple, and under an oracle that `Grants` it throws only when the grown count passes the
+maximum. -/
+theorem emplaceV_oracle (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
     (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
     (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
@@ -227,7 +245,9 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
     (found_c : P.find construct_atFn.name = some construct_atFn)
     (found_g : P.find grownCapacityFn.name = some grownCapacityFn) (found_b : P.find backMutFn.name = some backMutFn)
     (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (q : Value) (y : Int) :
-    Triple P emplaceFn_2 (EmplacePre pb off v l q y) (EmplacePost pb off v l y) := by
+    TripleO P emplaceFn_2 (EmplacePre pb off v l q y)
+      (fun o m vs r m' => EmplacePost pb off v l y m vs r m' ∧
+        (TbcDs.Vec.grown 16 v.raw.cap (v.size + 1) ≤ maxCount → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, h, rqy, ay, cq, qap⟩
   subst hvs
   have plt := h.lt fresh
@@ -430,7 +450,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       have := ty.width_pos
       rw [read_of_block_eq (relF pb plt), read_store_disjoint hs8 (fun _ _ _ _ _ e e' => by
         cases e; cases e'; simp only [u64_width]; omega), rdZ, I7.keeps.read pb _ 0 ty plt nhb (by simp)]
-    refine ⟨v', hb, hpush, ⟨rep', ⟨n, Mem.Root.of_block_eq (relF pb plt) root8, fits⟩,
+    refine ⟨⟨v', hb, hpush, ⟨rep', ⟨n, Mem.Root.of_block_eq (relF pb plt) root8, fits⟩,
       ⟨q0, by have := rpb 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; rw [this]; exact rq0, adq0⟩,
       ⟨.ptr hb 0 0, by rw [rpb 8 .ptr (by simp [ptr_width])]; exact ri, Or.inr ⟨hb, rfl, hne, haF⟩⟩,
       by rw [read_of_block_eq (relF pb plt), rd8, sz'], by rw [rpb 24 u64 (by simp), cap', ite_eq_left room]; exact h.cap,
@@ -438,7 +458,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       by rw [show 0 + v.size * 4 = 4 * v.size by omega],
       by have := rpb 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; exact this,
       kF.weaken (by simp) (fun b e => by subst e; exact ri), fun hb' ow ne => ?_, freshF,
-      fun b le alv => (by rw [deadF b le] at alv; cases alv), nextF⟩
+      fun b le alv => (by rw [deadF b le] at alv; cases alv), nextF⟩, fun _ _ _ e => by cases e⟩
     unfold Owns at ow; rw [ri] at ow; cases ow; exact absurd rfl ne
   · -- Full: the value is constructed in grown storage, and the others relocate after it.
     have d0 : d = 0 := by simp [d, room]
@@ -543,8 +563,9 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
     have v59 : Val m9 fr9 5 m2.next u64 (.int g) := v58.next.live (by decide) (by nx) (by nx)
     have ev9 : m9.operands fr9 [.copy (.var 0), .copy (.var 5)] = .ok (m9, [.ptr pb off 0, .int g]) := by
       simp only [Mem.operands, v09.operand, v59.operand, Res.ok_bind, Res.pure_eq]
-    obtain ⟨nA, rA, mA, hpA, haA⟩ := call_rule (o := orc) (s := { mem := m9, made := kG, stack := [fr9], status := .running })
-      (dest := some (.var 8)) (valloc_correct P nf found_a2 pb off g) rfl rfl
+    obtain ⟨nA, rA, mA, ⟨hpA, granted⟩, haA⟩ := call_rule_oracle (o := orc)
+      (s := { mem := m9, made := kG, stack := [fr9], status := .running })
+      (dest := some (.var 8)) (valloc_oracle P nf found_a2 pb off g) rfl rfl
       (by simp [fr9, fr8, fr7, fr6, fr5, fr4, fr3, d0, fr1, fr, emplaceFn_2, allocateFn]) ev9 found_a
       ⟨I9.fresh, rfl, ⟨n, rootI _ _ I9, by omega⟩, ⟨q0, by rw [← Nat.add_zero off, rdI _ _ I9 _ _ _ _ plt, Nat.add_zero]; exact rq0,
         adq0⟩, glt⟩
@@ -572,7 +593,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       rw [hU]
       have IA : Inv [] (fun _ => False) m mA fr9.locals := I9.call (KeepsOut.of_loads ld (Nat.le_refl _)) ld.gone ld.fresh ld.next
       obtain ⟨kF, freshF, deadF, nextF⟩ := IA.release (fr := fr9) rfl
-      exact ⟨by omega, e', h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+      exact ⟨⟨by omega, e', h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩, granted⟩
     | ret rvA =>
     cases rvA with
     | none => exact hpA.elim
@@ -1120,9 +1141,9 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
         subst e'; exact bF.trans (o28 _ (by nx))
     have r8F : Owns (m28.release fr27.next) pb off hbB := by
       unfold Owns; rw [read_of_block_eq ((relF pb plt).trans (o28 _ (by nx))), ldB.read pb _ _ _ (by nx)]; exact r8_27
-    refine ⟨v', hbB, hpush, vatF, r8F, Or.inr ⟨by omega, Nat.le_trans I9.next leN⟩, by rw [sz', Nat.add_sub_cancel], ?_, kF,
+    refine ⟨⟨v', hbB, hpush, vatF, r8F, Or.inr ⟨by omega, Nat.le_trans I9.next leN⟩, by rw [sz', Nat.add_sub_cancel], ?_, kF,
       fun hb' ow ne => ?_, freshF,
-      fun b le alv => ?_, nextF⟩
+      fun b le alv => ?_, nextF⟩, fun _ _ _ e => by cases e⟩
     · rw [read_of_block_eq ((relF pb plt).trans (o28 _ (by nx))), ldB.read pb _ _ _ (by nx)]
       have := rdM 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; exact this
     · have ⟨nep, ha⟩ := h.owns_ne ow
@@ -1139,6 +1160,18 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       · exact e
       · rw [deadF b le e] at alv; cases alv
 
+theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+    (nm : P.find "memcpy" = none)
+    (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
+    (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
+    (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
+    (found_c : P.find construct_atFn.name = some construct_atFn)
+    (found_g : P.find grownCapacityFn.name = some grownCapacityFn) (found_b : P.find backMutFn.name = some backMutFn)
+    (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (q : Value) (y : Int) :
+    Triple P emplaceFn_2 (EmplacePre pb off v l q y) (EmplacePost pb off v l y) :=
+  (emplaceV_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d found_c found_g found_b pb off v l q y).triple
+    fun _ _ _ _ _ h => h.1
+
 /-- What `push(value)` needs: a fresh memory, `this` modeled as `emplace` needs it, and an `int`. -/
 def PushPre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr pb off 0, .int y] ∧ VecAt m pb off v l ∧ i32.admits (.int y) = true
@@ -1146,7 +1179,7 @@ def PushPre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) (m : Mem
 set_option maxHeartbeats 1600000 in
 /-- `push(value)` is `emplace(std::move(value))` on its parameter's slot: what `emplace` promises, seen from
 `push`'s caller. -/
-theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+theorem push_oracle (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
     (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
     (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
@@ -1155,7 +1188,9 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
     (found_g : P.find grownCapacityFn.name = some grownCapacityFn) (found_b : P.find backMutFn.name = some backMutFn)
     (found_e : P.find emplaceFn_2.name = some emplaceFn_2)
     (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) :
-    Triple P pushFn (PushPre pb off v l y) (EmplacePost pb off v l y) := by
+    TripleO P pushFn (PushPre pb off v l y)
+      (fun o m vs r m' => EmplacePost pb off v l y m vs r m' ∧
+        (TbcDs.Vec.grown 16 v.raw.cap (v.size + 1) ≤ maxCount → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, h, ay⟩
   subst hvs
   have plt := h.lt fresh
@@ -1187,8 +1222,9 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
   have pre : EmplacePre pb off v l (.ptr (m.next + 1) 0 0) y m1 [.ptr pb off 0, .ptr (m.next + 1) 0 0] :=
     ⟨I1.fresh, rfl, h.of_keepsAll I1.keeps.all fresh, v11.read, ay, v11.own.root.canRead 0,
       fun qb qo qt e => by cases e; exact ⟨by omega, fun hb ow => by have := olt hb ow; omega⟩⟩
-  obtain ⟨n2, r2, m2, hp2, ha2⟩ := call_rule (o := orc) (s := { mem := m1, made := k, stack := [fr1], status := .running })
-    (dest := some (.var 2)) (emplaceV_correct P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d
+  obtain ⟨n2, r2, m2, ⟨hp2, granted⟩, ha2⟩ := call_rule_oracle (o := orc)
+    (s := { mem := m1, made := k, stack := [fr1], status := .running })
+    (dest := some (.var 2)) (emplaceV_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d
       found_c found_g found_b pb off v l (.ptr (m.next + 1) 0 0) y) rfl rfl
     (by simp [fr1, fr, pushFn, emplaceFn_2]) ev found_e pre
   have hrun : ∀ j, P.run orc (1 + j) (pushFn.call m [.ptr pb off 0, .int y] k) =
@@ -1207,7 +1243,7 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
     rw [hU]
     have I2 : Inv [] (fun _ => False) m m2 fr1.locals := I1.call (KeepsOut.of_all fun _ _ => ka _ _) dead2 fresh2 next2
     obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := fr1) rfl
-    exact ⟨full, he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+    exact ⟨⟨full, he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩, granted⟩
   | ret rv2 =>
   cases rv2 with
   | none => exact hp2.elim
@@ -1252,15 +1288,28 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
     cases e : ((m3.release fr1.next).blocks b).alive
     · rfl
     · have := aliveF b le e; have := olt hb o; omega
-  refine ⟨v', hb, hpush, hv.of_eq (rel pb (Or.inl plt)) fun b o => (same b o) ▸ rel hb hbr, ?_,
+  refine ⟨⟨v', hb, hpush, hv.of_eq (rel pb (Or.inl plt)) fun b o => (same b o) ▸ rel hb hbr, ?_,
     ownsOr.imp (fun r => ⟨r.1, (owns1 hb).1 r.2.1, deadF r.2.1⟩) fun r => ⟨r.1, Nat.le_trans I1.next r.2⟩, rfl, ?_, ?_,
-    fun hb' o ne => ?_, (f3 fresh2).release _, aliveF, ?_⟩
+    fun hb' o ne => ?_, (f3 fresh2).release _, aliveF, ?_⟩, fun _ _ _ e => by cases e⟩
   · unfold Owns; rw [read_of_block_eq (rel pb (Or.inl plt))]; exact ow
   · rw [read_of_block_eq (rel pb (Or.inl plt)), rq2, I1.keeps.read pb _ 0 .ptr plt id (by simp)]
   · refine (I1.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m pb off) (by simp) (by simp)).trans
       ((kr.mono I1.next).weaken (by simp) fun b o => (owns1 b).1 o) |>.trans (KeepsOut.of_eq fun b lt => rel b (Or.inl lt))
   · rw [rel hb' (Or.inl ((h.owns_ne o).2.lt fresh))]; exact freed hb' ((owns1 hb').2 o) ne
   · rw [Mem.release_next, n3]; have := I1.next; omega
+
+theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+    (nm : P.find "memcpy" = none)
+    (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
+    (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
+    (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
+    (found_c : P.find construct_atFn.name = some construct_atFn)
+    (found_g : P.find grownCapacityFn.name = some grownCapacityFn) (found_b : P.find backMutFn.name = some backMutFn)
+    (found_e : P.find emplaceFn_2.name = some emplaceFn_2)
+    (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) :
+    Triple P pushFn (PushPre pb off v l y) (EmplacePost pb off v l y) :=
+  (push_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d found_c found_g found_b found_e pb off v l
+    y).triple fun _ _ _ _ _ h => h.1
 
 /-! ## Over the lowered program -/
 
@@ -1309,5 +1358,34 @@ theorem push_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int)
   push_correct program h.1 h.2.1 h'.1 h.2.2.1 h'.2.1 h'.2.2.1 h'.2.2.2.1
     h.2.2.2.2.2.2.2.2.1 h'.2.2.2.2.1 h.2.2.2.2.1 h'.2.2.2.2.2.1 h'.2.2.2.2.2.2.1
     h'.2.2.2.2.2.2.2.1 pb off v l y
+
+/-- Under an oracle that gives every allocation, `reserve(count)` within the maximum count returns: its
+exceptions need `malloc`'s null or a count past the maximum. -/
+theorem reserve_grants (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) {o : Oracle} (hg : Grants o)
+    (hc : c ≤ maxCount) {m : Mem} {vs : List Value} (k : Nat) (h : ReservePre pb off v l c m vs) :
+    ∃ n w, (program.run o n (reserveFn.call m vs k)).Ends (.ret w) := by
+  have f := TbcHeap.Lowered.BoxInt.program_finds
+  have f' := program_finds_vec
+  obtain ⟨n, r, e, p, gr⟩ := reserve_oracle program f.1 f.2.1 f'.1 f.2.2.1 f'.2.1 f'.2.2.1 f'.2.2.2.1
+    f.2.2.2.2.2.2.2.2.1 f'.2.2.2.2.1 f'.2.2.2.2.2.2.2.2.1 pb off v l c o m vs k h
+  match r, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr hc hg x)
+
+/-- Under an oracle that gives every allocation, `push(value)` returns when the grown count is within the
+maximum. -/
+theorem push_grants (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) {o : Oracle} (hg : Grants o)
+    (hc : TbcDs.Vec.grown 16 v.raw.cap (v.size + 1) ≤ maxCount) {m : Mem} {vs : List Value} (k : Nat)
+    (h : PushPre pb off v l y m vs) : ∃ n w, (program.run o n (pushFn.call m vs k)).Ends (.ret w) := by
+  have f := TbcHeap.Lowered.BoxInt.program_finds
+  have f' := program_finds_vec
+  obtain ⟨n, r, e, p, gr⟩ := push_oracle program f.1 f.2.1 f'.1 f.2.2.1 f'.2.1 f'.2.2.1 f'.2.2.2.1
+    f.2.2.2.2.2.2.2.2.1 f'.2.2.2.2.1 f.2.2.2.2.1 f'.2.2.2.2.2.1 f'.2.2.2.2.2.2.1
+    f'.2.2.2.2.2.2.2.1 pb off v l y o m vs k h
+  match r, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr hc hg x)
 
 end TbcHeap.Lowered.VecInt

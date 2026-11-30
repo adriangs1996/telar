@@ -2465,9 +2465,9 @@ private theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value)
     (fun _ => hst) (gl4.trans gE.symm).symm).mono ?_
   rintro r mF post gl
   obtain ⟨rfl, ⟨st', hmF, hmem, hsz, hhold⟩, kF, freshF, deadF, nextF, stoF⟩ := post gl
-  refine ⟨⟨st', hmF, hmem, hsz, hhold, fun _ => ⟨kF, freshF, fun c le => deadF c le (by simp), nextF⟩,
+  refine ⟨⟨st', hmF, hmem, hsz, hhold, fun _ => ⟨kF, freshF, fun c le => deadF c le (by simp), nextF, fun hb' hs => ?_⟩,
     fun h => absurd h (by omega)⟩, fun hb' hs => ?_⟩
-  rw [(stoF hb').1 hs]; exact hst
+  all_goals rw [(stoF hb').1 hs]; exact hst
 
 /-! ## `erase` -/
 
@@ -2771,11 +2771,12 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
             (T hb hblt id).2.1, rhb _ _ (by rw [i32_w]; omega)]
         · rw [ehb, pc3 _ 0 i32 (by rw [i32_w]; omega) (by unfold mirror; split <;> rw [i32_w] <;> omega),
             (T hb hblt id).2.1, rhb _ _ (by rw [i32_w]; omega)])
-    refine ⟨⟨st', true, hmF, hmem, hmap, hsz, ⟨kF, freshF, deadF, nextF⟩⟩, ?_⟩
-    rintro hb' ⟨⟨M', rM, pM⟩, r8'⟩
-    refine ⟨⟨M', ?_, pM⟩, ?_⟩
-    · rw [← rpb (off + 24) u64 (Or.inl (by rw [u64_w]; omega)), ← pbF (off + 24) u64 (by rw [u64_w]; omega)]; exact rM
-    · rw [← rpb (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)), ← pbF (off + 8) .ptr (by rw [ptr_w]; omega)]; exact r8'
+    refine ⟨⟨st', true, hmF, hmem, hmap, hsz, ⟨kF, freshF, deadF, nextF, ?_⟩⟩, ?_⟩
+    all_goals rintro hb' ⟨⟨M', rM, pM⟩, r8'⟩
+    all_goals refine ⟨⟨M', ?_, pM⟩, ?_⟩
+    all_goals first
+      | rw [← rpb (off + 24) u64 (Or.inl (by rw [u64_w]; omega)), ← pbF (off + 24) u64 (by rw [u64_w]; omega)]; exact rM
+      | rw [← rpb (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)), ← pbF (off + 8) .ptr (by rw [ptr_w]; omega)]; exact r8'
   | false =>
     show Fin program orc (St mX kk (F eraseFn L 3 0)) _
     obtain ⟨n1, st1, S1, -, obx, K1, lo1⟩ := s_live_obj (P := program) (o := orc) (k := kk) (b := 3) (i := 0) (x := 32)
@@ -2875,11 +2876,12 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
             (T hb hblt id).2.1, rhb _ _ (by rw [i32_w]; omega)]
         · rw [ehb, pc3 _ 0 i32 (by rw [i32_w]; omega) (by unfold mirror; split <;> rw [i32_w] <;> omega),
             (T hb hblt id).2.1, rhb _ _ (by rw [i32_w]; omega)])
-    refine ⟨⟨st', false, hmF, hmem, hmap, hsz, ⟨kF, freshF, deadF, nextF⟩⟩, ?_⟩
-    rintro hb' ⟨⟨M', rM, pM⟩, r8'⟩
-    refine ⟨⟨M', ?_, pM⟩, ?_⟩
-    · rw [← rpb (off + 24) u64 (Or.inl (by rw [u64_w]; omega)), ← pbF]; exact rM
-    · rw [← rpb (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)), ← pbF]; exact r8'
+    refine ⟨⟨st', false, hmF, hmem, hmap, hsz, ⟨kF, freshF, deadF, nextF, ?_⟩⟩, ?_⟩
+    all_goals rintro hb' ⟨⟨M', rM, pM⟩, r8'⟩
+    all_goals refine ⟨⟨M', ?_, pM⟩, ?_⟩
+    all_goals first
+      | rw [← rpb (off + 24) u64 (Or.inl (by rw [u64_w]; omega)), ← pbF]; exact rM
+      | rw [← rpb (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)), ← pbF]; exact r8'
 
 private theorem ffind_grow : program.find growFn.name = some growFn := LocateProof.find_of_index 39 rfl (by decide +kernel)
 
@@ -2936,11 +2938,12 @@ set_option maxHeartbeats 2000000 in
 /-- `add` without room: `grow`, then `add` with room in the storage `grow` allocated; or `grow`'s
 exception, the `Map` as it was. -/
 private theorem add_grow_strong
-    (grow : ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowFresh pb off g st))
+    (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowFresh pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
-    Triple program addFn (fun m vs => AddPre pb off g st kp vp k v m vs ∧ st.growth = 0)
-      (fun m vs r m' => AddPost pb off g st k v m vs r m' ∧
-        ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb) := by
+    TripleO program addFn (fun m vs => AddPre pb off g st kp vp k v m vs ∧ st.growth = 0)
+      (fun o m vs r m' => (AddPost pb off g st k v m vs r m' ∧
+        ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb) ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)) := by
   intro orc m vs kk ⟨⟨fresh, hvs, hm, hk, hv, absent, rk, rv, ck, cv, ap⟩, hgr⟩
   subst hvs
   obtain ⟨kb, ko, kt, rfl⟩ := ck.ptr
@@ -2954,8 +2957,8 @@ private theorem add_grow_strong
   have acc : addFn.accepts [.ptr pb off 0, .int (hashOf k : Int), .ptr kb ko kt, .ptr vb vo vt] = true := by
     simp [Func.accepts, addFn, MemTy.admits, IntTy.holds]; omega
   rw [enter_call kk acc]
-  change Fin program orc _ (fun r m' => AddPost pb off g st k v m _ r m' ∧
-    ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb)
+  change Fin program orc _ (fun r m' => (AddPost pb off g st k v m _ r m' ∧
+    ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb) ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted orc r))
   refine Fin.glob ?_
   show Fin program orc (St _ kk (F addFn _ 0 0)) _
   generalize hvs : [Value.ptr pb off 0, .int (hashOf k : Int), .ptr kb ko kt, .ptr vb vo vt] = vs at *
@@ -2999,7 +3002,7 @@ private theorem add_grow_strong
   have hn4 := S4.inv.next
   have h0A := h0.tr KA (by decide)
   -- `grow()`.
-  obtain ⟨n, out, m5, ⟨hpost, hnew⟩, ha⟩ := call_rule (o := orc) (s := St m4 kk (F addFn _ 1 0)) (grow pb off g st)
+  obtain ⟨n, out, m5, ⟨⟨hpost, hnew⟩, granted⟩, ha⟩ := call_rule_oracle (o := orc) (s := St m4 kk (F addFn _ 1 0)) (grow pb off g st)
     rfl rfl rfl (ops_cons h0A.op ops_nil) ffind_grow ⟨⟨S4.inv.fresh, rfl, hm4⟩, hgr⟩
   cases out with
   | trap => exact hpost.elim
@@ -3014,8 +3017,8 @@ private theorem add_grow_strong
     refine ⟨n, .unwind e, by rw [hs]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hs]
     intro gl
-    exact ⟨⟨hgr, he, hm.lw fresh (Lw.of_loads ldF (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), ldF⟩,
-      fun _ h => by cases h⟩
+    exact ⟨⟨⟨hgr, he, hm.lw fresh (Lw.of_loads ldF (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), ldF⟩,
+      fun _ h => by cases h⟩, granted⟩
   | ret rv =>
   cases rv with
   | some _ => exact hpost.elim
@@ -3053,38 +3056,42 @@ private theorem add_grow_strong
     S4.inv.keeps.weaken (fun r hr => by cases hr) fun _ h => h.elim
   have kG : KeepsOut m.next m4 m5 [(.ptr pb off 0, 48)] (Storage m pb off) :=
     (GF.keeps.mono hn4).weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hs => hs.same spb4
-  refine ⟨⟨st'', hmF, hmem''.trans hmem', by rw [hsz'', hsz'],
+  refine ⟨⟨⟨st'', hmF, hmem''.trans hmem', by rw [hsz'', hsz'],
     fun k' w => (hhold'' k' w).trans (or_congr Iff.rfl (hhold' k' w)), fun h => absurd h (by omega),
     fun _ => ⟨(kA.trans kG).trans kT', fun hb hs => kT'.dead hb (hm.storage_lt fresh hs) (GF.freed hb (hs.fwd spb4)),
       fun b le al => ?_, fun hb hs => by rw [(stoT hb).1 hs]; omega, freshT, nextT⟩⟩,
-    fun hb _ hs => by rw [(stoT hb).1 hs]; omega⟩
+    fun hb _ hs => by rw [(stoT hb).1 hs]; omega⟩, fun _ _ _ e => by cases e⟩
   by_cases e : b = hb'
   · subst e; exact (stoT b).2 rfl
   · rw [deadT b le (by simp [e])] at al; cases al
 
 /-- `add`, given that `grow` returns storage it allocated. -/
 private theorem add_core_fresh
-    (grow : ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowFresh pb off g st))
+    (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowFresh pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
     Triple program addFn (AddPre pb off g st kp vp k v) (AddPost pb off g st k v) := fun o m vs k' h => by
   rcases Nat.eq_zero_or_pos st.growth with h0 | h0
-  · obtain ⟨n, r, e, p⟩ := add_grow_strong grow pb off g st kp vp k v o m vs k' ⟨h, h0⟩; exact ⟨n, r, e, p.1⟩
+  · obtain ⟨n, r, e, p⟩ := add_grow_strong grow pb off g st kp vp k v o m vs k' ⟨h, h0⟩; exact ⟨n, r, e, p.1.1⟩
   · obtain ⟨n, r, e, p⟩ := add_room_strong pb off g st kp vp k v o m vs k' ⟨h, h0⟩; exact ⟨n, r, e, p.1⟩
 
 /-- `GrowPost` does not say that the storage `grow` returns is a block it allocated, from the call's
 `m.next` on: an old block of the caller's that reads as the new table would satisfy it. Without that,
 `add`'s writes into the storage could change a block of its caller's, which `GrowFrame.keeps` forbids. -/
 private theorem grow_fresh
-    (grow : ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowPost pb off g st)) :
-    ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowFresh pb off g st) := by
+    (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r))) :
+    ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowFresh pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)) := by
   intro pb off g st o m vs k h
-  obtain ⟨n, r, e, p⟩ := grow pb off g st o m vs k h
-  refine ⟨n, r, e, p, fun hb hr hs => ?_⟩
+  obtain ⟨n, r, e, p, gr⟩ := grow pb off g st o m vs k h
+  refine ⟨n, r, e, ⟨p, fun hb hr hs => ?_⟩, gr⟩
   subst hr
   obtain ⟨st', -, -, -, -, -, GF⟩ := p
   exact GF.new hb hs
 
-theorem add_core (grow : ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowPost pb off g st))
+theorem add_core (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
     Triple program addFn (AddPre pb off g st kp vp k v) (AddPost pb off g st k v) :=
   add_core_fresh (grow_fresh grow) pb off g st kp vp k v
@@ -3143,15 +3150,18 @@ private theorem FS.grow_release {fn : Func} {m0 m1 m2 : Mem} {L : List Nat} {pb 
 set_option maxHeartbeats 1000000 in
 /-- `insert`, given what `add` does without room. -/
 private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
-    (addG : st.growth = 0 → (∀ w, ¬ st.map.Holds k w) → ∀ kp vp, Triple program addFn
+    (addG : st.growth = 0 → (∀ w, ¬ st.map.Holds k w) → ∀ kp vp, TripleO program addFn
       (fun m vs => AddPre pb off g st kp vp k v m vs ∧ st.growth = 0)
-      (fun m vs r m' => AddPost pb off g st k v m vs r m' ∧ ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb)) :
-    Triple program insertFn (InsertAnyPre pb off g st k v) (InsertPost pb off g st k v) := by
+      (fun o m vs r m' => (AddPost pb off g st k v m vs r m' ∧ ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb) ∧
+        (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r))) :
+    TripleO program insertFn (InsertAnyPre pb off g st k v)
+      (fun o m vs r m' => InsertPost pb off g st k v m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)) := by
   intro orc m vs kk ⟨⟨fresh, hvs, hm⟩, hk, hv⟩
   subst hvs
   have acc : insertFn.accepts [.ptr pb off 0, .int k, .int v] = true := by
     unfold IntOk at hk hv; simp [Func.accepts, insertFn, MemTy.admits, IntTy.holds]; omega
   rw [enter_call kk acc]
+  change Fin program orc _ (fun r m' => InsertPost pb off g st k v m _ r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted orc r))
   refine Fin.glob ?_
   show Fin program orc (St _ kk (F insertFn _ 0 0)) _
   generalize hvs : [Value.ptr pb off 0, .int k, .int v] = vs at *
@@ -3236,7 +3246,7 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
               have := hm.storage_lt fresh (hs.same spb); omega⟩⟩
     rcases Nat.eq_zero_or_pos st.growth with hg0 | hroom'
     · -- No room: `add` grows, or throws `grow`'s exception, which leaves `insert` too.
-      obtain ⟨n, out, mA, ⟨hpost, hnew⟩, ha⟩ := call_rule (o := orc) (s := St m6 kk4 (F insertFn _ 2 0))
+      obtain ⟨n, out, mA, ⟨⟨hpost, hnew⟩, granted⟩, ha⟩ := call_rule_oracle (o := orc) (s := St m6 kk4 (F insertFn _ 2 0))
         (addG hg0 absent (.ptr c1 0 0) (.ptr c2 0 0)) rfl rfl rfl hops ffind_add ⟨hpre, hg0⟩
       cases out with
       | trap => exact hpost.elim
@@ -3250,7 +3260,8 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
         refine ⟨n, .unwind e, by rw [hs]; exact ⟨rfl, rfl⟩, ?_⟩
         rw [hs]
         intro gl
-        exact ⟨hg0, absent, he, hm.lw fresh (Lw.of_loads ldF (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), ldF⟩
+        exact ⟨⟨hg0, absent, he, hm.lw fresh (Lw.of_loads ldF (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), ldF⟩,
+          granted⟩
       | ret rv =>
       cases rv with
       | some _ => exact hpost.elim
@@ -3265,8 +3276,8 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
         hmA.same (Same.of_eq (RL pb plt)) (Same.of_eq (RL g glt))
           (fun hb hs => Same.of_eq (Mem.release_other _ _ fun hl => by
             have := hnew hb rfl hs; have := S6.inv.below hb hl; omega)) rfl
-      exact ⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun h => absurd h (by omega),
-        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl⟩⟩
+      exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun h => absurd h (by omega),
+        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl⟩⟩, fun _ _ _ e => by cases e⟩
     obtain ⟨n, out, mA, hpost, ha⟩ := call_rule (o := orc) (s := St m6 kk4 (F insertFn _ 2 0))
       (add_room_strong pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v) rfl rfl rfl hops ffind_add ⟨hpre, hroom'⟩
     cases out with
@@ -3291,8 +3302,9 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     have hmF : MapAt (mA.release (F insertFn _ 2 1)) pb off g st' :=
       hmA.same (Same.of_eq (RL pb plt)) (Same.of_eq (RL g glt))
         (fun hb hs => Same.of_eq (RL hb (hm.storage_lt fresh ((hsto hb hs).same spb)))) rfl
-    exact ⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun _ => ⟨kF, freshF, deadF, nextF⟩,
-      fun h => absurd h (by omega)⟩⟩
+    exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun _ => ⟨kF, freshF, deadF, nextF,
+      fun hb hs => (hsto hb (hs.same (Same.of_eq (RL pb plt)))).same spb⟩, fun h => absurd h (by omega)⟩⟩,
+      fun _ _ _ e => by cases e⟩
   · -- There: false.
     have hne : ((i : Nat) : Int) ≠ 18446744073709551615 := by have := hm.locMaskLt; omega
     simp only [hne, ↓reduceIte]
@@ -3300,19 +3312,23 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     obtain ⟨kF, freshF, deadF, nextF⟩ := S6.inv.release (fr := F insertFn _ 1 0) rfl
     refine Fin.done (r := .ret (some (.int 0))) ⟨rfl, rfl⟩ fun gl => ?_
     have ld : Loads m (m6.release (F insertFn _ 1 0)) := Loads.of_all kF.all freshF nextF deadF
-    exact ⟨st, hm.lw fresh (Lw.of_loads ld (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), rfl,
-      Or.inl ⟨rfl, ⟨w, i, hi, hfull, hent⟩, rfl, ld⟩⟩
+    exact ⟨⟨st, hm.lw fresh (Lw.of_loads ld (Nat.le_refl _)) id id (fun _ _ => id) (gl.trans gE), rfl,
+      Or.inl ⟨rfl, ⟨w, i, hi, hfull, hent⟩, rfl, ld⟩⟩, fun _ _ _ e => by cases e⟩
 
 theorem insert_room_correct (pb off g : Nat) (st : MapState) (k v : Int) :
     Triple program insertFn (InsertPre pb off g st k v) (InsertPost pb off g st k v) :=
-  fun orc m vs kk ⟨hp, hk, hv, hroom⟩ => insert_gen pb off g st k v (fun h0 ha => absurd hroom (by
-    rintro (h | ⟨w, hw⟩)
-    · omega
-    · exact ha w hw)) orc m vs kk ⟨hp, hk, hv⟩
+  fun orc m vs kk ⟨hp, hk, hv, hroom⟩ => by
+    obtain ⟨n, r, e, p, -⟩ := insert_gen pb off g st k v (fun h0 ha => absurd hroom (by
+      rintro (h | ⟨w, hw⟩)
+      · omega
+      · exact ha w hw)) orc m vs kk ⟨hp, hk, hv⟩
+    exact ⟨n, r, e, p⟩
 
-theorem insert_core (grow : ∀ pb off g st, Triple program growFn (GrowPre pb off g st) (GrowPost pb off g st))
+theorem insert_core (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
+      (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (k v : Int) :
-    Triple program insertFn (InsertAnyPre pb off g st k v) (InsertPost pb off g st k v) :=
+    TripleO program insertFn (InsertAnyPre pb off g st k v)
+      (fun o m vs r m' => InsertPost pb off g st k v m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)) :=
   insert_gen pb off g st k v fun _ _ kp vp => add_grow_strong (grow_fresh grow) pb off g st kp vp k v
 
 /-- A word of a group of control bytes that loads, and `matchEmpty` of it. -/
@@ -4097,9 +4113,10 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     refine Fin.done (r := .ret none) ⟨rfl, rfl⟩ fun gl => ?_
     have RL := fun c (lt : c < m.next) => release_low (m := m9) (fr := F removeFn _ 1 1) S9.inv.above lt
     have L9 : Lw m.next (· = rb) m8 m9 := Lw.of_keeps w9.keeps S8.inv.next fun _ _ _ e _ => by cases e; rfl
-    refine ⟨st, _, none, hm.lw fresh (((Lw.mono LA fun _ h => h.elim).trans L9).trans (Lw.of_low RL)) rbp.symm rbg.symm
-      (fun hb hs e => rbh hb hs e.symm) (gl.trans gE), rfl, ⟨rfl, rfl⟩,
-      TbcHeap.Lowered.VecInt.OptMut.of_block_eq post9.1 (RL rb rlt), kF, freshF, deadF, nextF, Or.inl ⟨rfl, absent, rfl⟩⟩
+    have LF := ((Lw.mono LA fun _ h => h.elim).trans L9).trans (Lw.of_low RL)
+    refine ⟨st, _, none, hm.lw fresh LF rbp.symm rbg.symm (fun hb hs e => rbh hb hs e.symm) (gl.trans gE), rfl, ⟨rfl, rfl⟩,
+      TbcHeap.Lowered.VecInt.OptMut.of_block_eq post9.1 (RL rb rlt), kF, fun hb hs => hs.same (LF pb plt rbp.symm), freshF,
+      deadF, nextF, Or.inl ⟨rfl, absent, rfl⟩⟩
   · -- There: the value into the result, then `erase(index)`.
     have hne : ((i : Nat) : Int) ≠ 18446744073709551615 := by have := hm.locMaskLt; omega
     simp only [hne, ↓reduceIte]
@@ -4243,7 +4260,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
       (fun r hr => by simp at hr; subst hr; intro _ _ _ e; cases e; exact rbp) (S20.inv.keeps.root rb nr rlt nrb rroot)
     have optF := TbcHeap.Lowered.VecInt.OptMut.of_block_eq optE (RL rb rlt)
     obtain ⟨hiff, -⟩ := TbcDs.MapM.erase_holds hm.unique hi hfull hent empties
-    exact ⟨st', _, some w, hmF, hmem, ⟨rfl, rfl⟩, optF, kF, freshF, deadF, nextF,
-      Or.inr ⟨w, rfl, ⟨i, hi, hfull, hent⟩, hsz, by rw [hmap]; exact hiff⟩⟩
+    exact ⟨st', _, some w, hmF, hmem, ⟨rfl, rfl⟩, optF, kF,
+      fun hb' hs => (hsto hb' (hs.same (Same.of_eq (RL pb plt)))).same spb20, freshF, deadF, nextF, Or.inr ⟨w, rfl, ⟨i, hi, hfull, hent⟩, hsz, by rw [hmap]; exact hiff⟩⟩
 
 end TbcHeap.Lowered.MapInt

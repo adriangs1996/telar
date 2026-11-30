@@ -7,7 +7,8 @@ lowers the fixture with `tbc-lint --emit-heap` under -fno-strict-aliasing, which
 -fno-finite-loops, which loops need, compares, and checks that tbc-verify reads the result
 (`tbc-verify print-lean`); and lowers it again with -fwrapv, which defines signed arithmetic, without
 -fno-finite-loops, and without -fno-strict-aliasing; and lowers a function for a big-endian and a
-32-bit target, which tbc-heap does not model.
+32-bit target, which tbc-heap does not model, and for one of the Microsoft C++ ABI, which the lowering
+does not read.
 
 Arguments: tbc-lint, the SDK root (may be empty), tbc-verify.
 """
@@ -89,12 +90,13 @@ class HeapLoweringTest(unittest.TestCase):
                 self.assertIn("-fno-strict-aliasing", text, name)
 
     def test_other_targets_lower_nothing(self):
-        # tbc-heap's bytes are little-endian and its pointers 64-bit: a big-endian or 32-bit target is rejected.
+        # tbc-heap's bytes are little-endian and its pointers 64-bit, and the lowering reads the Itanium C++
+        # ABI: a big-endian, 32-bit or Microsoft ABI target is rejected.
         scratch = Path(self.scratch.name) / "targets"
         scratch.mkdir()
         source = scratch / "same.cpp"
         source.write_text("unsigned long same(unsigned long value) { return value; }\n")
-        for target in ("powerpc64-unknown-linux-gnu", "i686-unknown-linux-gnu"):
+        for target in ("powerpc64-unknown-linux-gnu", "i686-unknown-linux-gnu", "x86_64-pc-windows-msvc"):
             _, items = lower(scratch / target, "-fno-strict-aliasing", f"--target={target}", source=source)
             kind, text = items["same(unsigned long)"]
             self.assertEqual(kind, "unsupported", target)

@@ -11,8 +11,10 @@ name = "TbcDs"
 [[lean_lib]]
 name = "TbcConc"
 
+# The root does not import Audit, which imports the root to check every module of it.
 [[lean_lib]]
 name = "TbcHeap"
+globs = ["TbcHeap", "TbcHeap.Audit"]
 
 [[lean_exe]]
 name = "tbc-verify"

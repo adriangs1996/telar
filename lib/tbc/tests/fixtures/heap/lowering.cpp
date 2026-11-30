@@ -490,6 +490,33 @@ inline void throwFar() {
   throw Far{};
 }
 
+// An exception is the library's by its declaration, not by its spelling: a trivial class, one spelled
+// `std::bad_alloc` in another namespace, and one derived from the library's are other exceptions.
+struct Trivial {};
+
+// EXPECT: unsupported throwTrivial()
+inline void throwTrivial() {
+  throw Trivial{};
+}
+
+namespace fake::std {
+  struct bad_alloc {};
+}
+
+namespace fake {
+  // EXPECT: unsupported fake::throwSpelled()
+  inline void throwSpelled() {
+    throw std::bad_alloc{};
+  }
+}
+
+struct Derived : std::bad_alloc {};
+
+// EXPECT: unsupported throwDerived()
+inline void throwDerived() {
+  throw Derived{};
+}
+
 // A record result is constructed at the caller's pointer, which a discarded call does not pass.
 // EXPECT: unsupported discardPaired()
 inline void discardPaired() {
@@ -1066,6 +1093,21 @@ inline constexpr Cell cell{1};
 // EXPECT: unsupported cellOf()
 inline const Cell* cellOf() {
   return &cell;
+}
+
+// A weak or selectany definition: the linker may keep another unit's, of other bytes.
+[[gnu::weak]] extern const int weakTable[2] = {1, 2};
+
+// EXPECT: unsupported weakTableOf()
+inline const int* weakTableOf() {
+  return weakTable;
+}
+
+[[gnu::selectany]] extern const int anyTable[2] = {1, 2};
+
+// EXPECT: unsupported anyTableOf()
+inline const int* anyTableOf() {
+  return anyTable;
 }
 
 // memset is one of tbc-heap's externals.

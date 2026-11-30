@@ -122,6 +122,16 @@ jobs:
       # rejection fails the job (lib/tbc/docs/rust-parity.md, phase 4).
       - uses: ./.github/actions/lean
 
+      # Lake's build of the proofs, per configuration, as each job builds a different part of it. Lake
+      # checks each module against the hash of its source, so one restored from an older key is rebuilt
+      # where a file changed.
+      - name: Cache the Lean build
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: lib/tbc/formal/.lake
+          key: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
+          restore-keys: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-
+
       - name: Certify with the proven checker
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" -P cmake/scripts/certify.cmake

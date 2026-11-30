@@ -176,12 +176,14 @@ def Storage (m : Mem) (pb off : Nat) (hb : Nat) : Prop :=
     m.read (.ptr pb (off + 8) 0) .ptr = some (.ptr hb 0 0)
 
 /-- What a call from `m` that changes the `Map` at `off` in block `pb` and its storage, and nothing else
-below `m.next` but permissions, leaves: no block of it alive from `m.next` on. -/
+below `m.next` but permissions, leaves: no block of it alive from `m.next` on, and the storage it leaves
+the one it had, so that a pointer into it, as `find` returns, stays one into the storage `MapAt` holds. -/
 structure MapFrame (m m' : Mem) (pb off : Nat) : Prop where
   keeps : KeepsOut m.next m m' [(.ptr pb off 0, 48)] (Storage m pb off)
   fresh : m'.Fresh
   dead : m'.DeadFrom m.next
   next : m.next ≤ m'.next
+  same : ∀ hb, Storage m' pb off hb → Storage m pb off hb
 
 /-! ## Leaf triples
 
@@ -379,7 +381,7 @@ allocation fails, the exception with the `Map` as it was and nothing allocated. 
 def GrowPost (pb off g : Nat) (st : MapState) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size ∧ 0 < st'.growth ∧
       (∀ k w, st'.map.Holds k w ↔ st.map.Holds k w) ∧ GrowFrame m m' pb off
-  | .unwind e, m' => (e = "std::bad_alloc" ∨ e = "std::bad_array_new_length") ∧ MapAt m' pb off g st ∧ Loads m m'
+  | .unwind e, m' => e = "std::bad_alloc" ∧ MapAt m' pb off g st ∧ Loads m m'
   | _, _ => False
 
 /-- What `add(hash, key, value)` needs: the `Map`, which does not hold the key, the key's hash, and the
@@ -397,7 +399,7 @@ def AddPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List Val
   | .ret none, m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
       (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
       (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off)
-  | .unwind e, m' => st.growth = 0 ∧ (e = "std::bad_alloc" ∨ e = "std::bad_array_new_length") ∧
+  | .unwind e, m' => st.growth = 0 ∧ e = "std::bad_alloc" ∧
       MapAt m' pb off g st ∧ Loads m m'
   | _, _ => False
 
@@ -432,7 +434,7 @@ def InsertPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List 
           (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
           (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off)))
   | .unwind e, m' => st.growth = 0 ∧ (∀ w, ¬ st.map.Holds k w) ∧
-      (e = "std::bad_alloc" ∨ e = "std::bad_array_new_length") ∧ MapAt m' pb off g st ∧ Loads m m'
+      e = "std::bad_alloc" ∧ MapAt m' pb off g st ∧ Loads m m'
   | _, _ => False
 
 /-- What `remove(key)` needs: the result's place, an `Option<int>`'s 8 bytes of the caller's, in a block
@@ -442,11 +444,13 @@ def RemovePre (r : Value) (pb off g : Nat) (st : MapState) (k : Int) (m : Mem) (
     ∃ rb roff nr, r = .ptr rb roff 0 ∧ m.Root rb nr ∧ roff + 8 ≤ nr ∧ rb ≠ pb ∧ rb ≠ g ∧ ∀ hb, Storage m pb off hb → rb ≠ hb
 
 /-- `remove(key)`: the key's value, which the map no longer holds, or none and the map as it was. Only
-the `Map`, its storage and the result change. It neither traps nor throws. -/
+the `Map`, its storage and the result change, and the storage is the one it had. It neither traps nor
+throws. -/
 def RemovePost (r : Value) (pb off g : Nat) (st : MapState) (k : Int) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ st' o x, MapAt m' pb off g st' ∧ st'.memory = st.memory ∧ o.Rep x ∧ OptMut m' r o x ∧
-      KeepsOut m.next m m' [(.ptr pb off 0, 48), (r, 8)] (Storage m pb off) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧
+      KeepsOut m.next m m' [(.ptr pb off 0, 48), (r, 8)] (Storage m pb off) ∧
+      (∀ hb, Storage m' pb off hb → Storage m pb off hb) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧
       m.next ≤ m'.next ∧
       ((x = none ∧ (∀ w, ¬ st.map.Holds k w) ∧ st' = st) ∨
         (∃ w, x = some w ∧ st.map.Holds k w ∧ st'.size + 1 = st.size ∧

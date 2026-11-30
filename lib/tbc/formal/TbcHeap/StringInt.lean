@@ -156,20 +156,60 @@ theorem reallocate_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap :
 
 /-! ## The public members -/
 
-theorem reserve_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) :
-    Triple program reserveFn_2 (ReservePre pb off s t c) (ReservePost pb off s t c) :=
-  reserve_correct program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
+theorem reallocate_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (p : Value)
+    (x : List Char) :
+    TripleO program reallocateFn_2 (ReallocPre pb off s t cap p x)
+      (fun o m vs r m' => ReallocPost pb off s t cap x m vs r m' ∧ Granted o r) :=
+  reallocate_oracle program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
+    found_sizeFn_4 found_emptyFn_4 found_dataFn_6 found_rawFn_2 found_releaseFn_2 view_program
+    (viewSize_correct program) (viewEmpty_correct program) (viewData_correct program) (rawChar_correct program)
+    release_program pb off s t cap p x
+
+theorem reserve_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) :
+    TripleO program reserveFn_2 (ReservePre pb off s t c)
+      (fun o m vs r m' => ReservePost pb off s t c m vs r m' ∧ (s.reserve maximum c ≠ .trap → Granted o r)) :=
+  reserve_oracle program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
     found_sizeFn_4 found_emptyFn_4 found_dataFn_6 found_rawFn_2 found_releaseFn_2 found_capacityFn_2
     found_roundedCapacityFn found_basic_string_viewFn_2 found_reallocateFn_2 view_program
     (viewSize_correct program) (viewEmpty_correct program) (viewData_correct program) (rawChar_correct program)
     release_program capacity_program rounded_program (viewNull_correct program) pb off s t c
 
-theorem push_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) :
-    Triple program pushFn_2 (PushPre pb off s t c) (PushPost pb off s t c) :=
-  push_correct program found_onHeapFn found_tagFn found_storageOfFn found_operator__Fn_3 found_atMutFn_3
+theorem reserve_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) :
+    Triple program reserveFn_2 (ReservePre pb off s t c) (ReservePost pb off s t c) :=
+  (reserve_program_oracle pb off s t c).triple fun _ _ _ _ _ h => h.1
+
+theorem push_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) :
+    TripleO program pushFn_2 (PushPre pb off s t c)
+      (fun o m vs r m' => PushPost pb off s t c m vs r m' ∧ (s.push maximum c ≠ .trap → Granted o r)) :=
+  push_oracle program found_onHeapFn found_tagFn found_storageOfFn found_operator__Fn_3 found_atMutFn_3
     found_setInlineSizeFn found_grownCapacityFn_2 found_basic_string_viewFn found_reallocateFn_2 onHeap_program
     tag_program storageOf_program spanIndex_program arrAtMut_program setInline_program grown_program
-    (viewCtor_correct program) reallocate_program pb off s t c
+    (viewCtor_correct program) reallocate_program_oracle pb off s t c
+
+theorem push_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) :
+    Triple program pushFn_2 (PushPre pb off s t c) (PushPost pb off s t c) :=
+  (push_program_oracle pb off s t c).triple fun _ _ _ _ _ h => h.1
+
+/-- Under an oracle that gives every allocation, `reserve(count)` returns where `TbcDs`'s `reserve` does not
+trap: its `std::bad_alloc` needs `malloc`'s null. -/
+theorem reserve_grants (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) {o : Oracle} (hg : Grants o)
+    (ok : s.reserve maximum c ≠ .trap) {m : Mem} {vs : List Value} (k : Nat) (h : ReservePre pb off s t c m vs) :
+    ∃ n w, (program.run o n (reserveFn_2.call m vs k)).Ends (.ret w) := by
+  obtain ⟨n, r, e, p, gr⟩ := reserve_program_oracle pb off s t c o m vs k h
+  match r, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr ok hg x)
+
+/-- Under an oracle that gives every allocation, `push(c)` returns where `TbcDs`'s `push` does not trap. -/
+theorem push_grants (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) {o : Oracle} (hg : Grants o)
+    (ok : s.push maximum c ≠ .trap) {m : Mem} {vs : List Value} (k : Nat) (h : PushPre pb off s t c m vs) :
+    ∃ n w, (program.run o n (pushFn_2.call m vs k)).Ends (.ret w) := by
+  obtain ⟨n, r, e, p, gr⟩ := push_program_oracle pb off s t c o m vs k h
+  match r, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr ok hg x)
 
 /-- `push` never reaches undefined behavior, at any fuel. -/
 theorem push_not_ub {pb off : Nat} {s : TbcDs.Str} {t : List Char} {c : Char} {m : Mem} {vs : List Value}

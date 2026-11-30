@@ -1887,7 +1887,7 @@ def items : List Item :=
     .func operator_boolFn,
     .func getFn,
     .func getMutFn,
-    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class whose constructor or destructor is neither trivial nor those of the library's allocation failures, which it does not define",
+    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class other than the library's std::bad_alloc and std::bad_array_new_length",
     .func operator_Fn,
     .func operator_Fn_2,
     .func valueOrFn,

@@ -52,6 +52,19 @@ private theorem Reach.done {P : Program} {o : Oracle} {s s' : State} {r : Outcom
     (h : Reach P o s s') (e : s'.Ends r) (hp : post r s'.mem) : Fin P o s post :=
   h.fin ⟨0, r, e, hp⟩
 
+private theorem Fin.mono {P : Program} {o : Oracle} {s : State} {post post' : Outcome → Mem → Prop}
+    (f : Fin P o s post) (w : ∀ r m', post r m' → post' r m') : Fin P o s post' :=
+  let ⟨n, r, e, p⟩ := f; ⟨n, r, e, w r _ p⟩
+
+/-- With room, `push` throws only where `TbcDs`'s `push` traps. -/
+private theorem PushPost.granted {pb off : Nat} {s : TbcDs.Str} {t : List Char} {c : Char} {m m' : Mem}
+    {vs : List Value} {r : Outcome} (o : Oracle) (p : PushPost pb off s t c m vs r m') (room : s.size < s.bytes.cap) :
+    s.push maximum c ≠ .trap → Granted o r := fun nt _ e he => by
+  subst he
+  rcases p.1 with ⟨-, tr⟩ | ⟨-, le, -⟩
+  · exact nt tr
+  · omega
+
 /-! ## Locals -/
 
 /-- A local into another frame of `push` with its block, a block that did not change. -/
@@ -382,7 +395,8 @@ private theorem grow_path (P : Program)
     (found_re : P.find reallocateFn_2.name = some reallocateFn_2)
     (spec_gr : ∀ pb off s t a, Triple P grownCapacityFn_2 (GrownPre pb off s t a) (GrownPost pb off s t a))
     (spec_vc : ∀ r p n, Triple P basic_string_viewFn (ViewCtorPre r p n) (ViewCtorPost r p n))
-    (spec_re : ∀ pb off s t cap p x, Triple P reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x))
+    (spec_re : ∀ pb off s t cap p x, TripleO P reallocateFn_2 (ReallocPre pb off s t cap p x)
+      (fun o m vs r m' => ReallocPost pb off s t cap x m vs r m' ∧ Granted o r))
     {pb off : Nat} {s : TbcDs.Str} {t : List Char} {c : Char} {m0 m : Mem} {L : List Nat} {o : Oracle} {k : Nat}
     {vs0 : List Value}
     (fresh0 : m0.Fresh) (h0 : StrAt m0 pb off s t) (cl : c.toNat < 256) (full : ¬s.size < s.bytes.cap)
@@ -391,7 +405,7 @@ private theorem grow_path (P : Program)
     (v1 : Val m (F L 3 0) 1 (m0.next + 1) i8 (.int (sbyte c)))
     (l23 : L[23]? = some (m0.next + 23)) (l24 : L[24]? = some (m0.next + 24)) (l25 : L[25]? = some (m0.next + 25))
     (l26 : L[26]? = some (m0.next + 26)) (l27 : L[27]? = some (m0.next + 27)) :
-    Fin P o (St m k (F L 3 0)) (PushPost pb off s t c m0 vs0) := by
+    Fin P o (St m k (F L 3 0)) (fun r m' => PushPost pb off s t c m0 vs0 r m' ∧ (s.push maximum c ≠ .trap → Granted o r)) := by
   have plt := h0.lt fresh0
   have hn0 := I.next
   have len : 27 < L.length := Nat.lt_of_not_le fun hh => by rw [List.getElem?_eq_none hh] at l27; cases l27
@@ -423,8 +437,9 @@ private theorem grow_path (P : Program)
     obtain ⟨he, hg, -, L3⟩ := hp3
     have hs3 := ha3.unwind_eq
     rw [unwindInto_out rfl] at hs3
-    refine (R2.trans ⟨n3, hs3⟩).done (r := .unwind e) ⟨rfl, rfl⟩ ⟨Or.inl ⟨he, ?_⟩, intact_of (fr := F L2 3 3) (I2.loadsP L3) h0 fresh0⟩
-    rw [push_full full, hg]; rfl
+    have htr : s.push maximum c = .trap := by rw [push_full full, hg]; rfl
+    exact (R2.trans ⟨n3, hs3⟩).done (r := .unwind e) ⟨rfl, rfl⟩
+      ⟨⟨Or.inl ⟨he, htr⟩, intact_of (fr := F L2 3 3) (I2.loadsP L3) h0 fresh0⟩, fun h' => absurd htr h'⟩
   | ret rv =>
   cases rv with
   | none => exact hp3.elim
@@ -528,7 +543,7 @@ private theorem grow_path (P : Program)
     refine ⟨rfl, fun x hx => by simp at hx; subst hx; exact cl, Or.inr ⟨m0.next + 1, 0, 0, rfl, v18.own.root.canRead 0,
       by rw [v18.size]; exact Nat.le_refl 1, fun j hj => ?_, by omega, fun hb ow => by have := owns_lt hb ow; omega⟩⟩
     simp at hj; subst hj; exact v18.read
-  obtain ⟨n9, r9, m9, hp9, ha9⟩ := call_rule (o := o) (s := St m8 k8 (F L7 3 10))
+  obtain ⟨n9, r9, m9, ⟨hp9, granted⟩, ha9⟩ := call_rule_oracle (o := o) (s := St m8 k8 (F L7 3 10))
     (spec_re pb off s t g (.ptr (m0.next + 1) 0 0) [c]) rfl rfl rfl
     (by simp only [Mem.operands, v08.operand, v248.operand, op_at' v268 own8 rq, op_at' v268 own8 rl, Res.ok_bind,
       Res.pure_eq]; rfl) found_re
@@ -543,7 +558,7 @@ private theorem grow_path (P : Program)
     rw [unwindInto_out rfl] at hs9
     have I9 : Inv [] (fun _ => False) m0 m9 L7 := I8.call (KeepsOut.of_all ka) dd9 fr9 nx9
     refine (R8.trans ⟨n9, hs9⟩).done (r := .unwind e) ⟨rfl, rfl⟩
-      ⟨Or.inr ⟨he, by omega, ?_⟩, intact_of (fr := F L7 3 10) I9 h0 fresh0⟩
+      ⟨⟨Or.inr ⟨he, by omega, ?_⟩, intact_of (fr := F L7 3 10) I9 h0 fresh0⟩, fun _ => granted⟩
     obtain ⟨s', hre, -⟩ := TbcDs.Str.reallocate_rep h0.rep [c] (cap := g) (by simp; omega)
     rw [push_full full, hg, Res.ok_bind, hre]; nofun
   | ret rv =>
@@ -565,9 +580,9 @@ private theorem grow_path (P : Program)
     rw [Mem.release_other _ (F L7 3 12) (fun hm => by have := locs b hm; omega), Mem.endBlock_other _ (by omega)]
   have owns_iff : ∀ b, Owns m8 pb off b ↔ Owns m0 pb off b := fun b => by
     unfold Owns; rw [I8.keeps.read pb _ 0 .ptr plt id (by simp)]
-  refine R11.done (r := .ret none) ⟨rfl, rfl⟩ ⟨s', by rw [push_full full, hg, Res.ok_bind]; exact hre, ?_,
+  refine R11.done (r := .ret none) ⟨rfl, rfl⟩ ⟨⟨s', by rw [push_full full, hg, Res.ok_bind]; exact hre, ?_,
     by rw [read_of_block_eq (rel pb (Or.inl plt)), mem9, I8.keeps.read pb _ 0 .ptr plt id (by simp)],
-    ⟨?_, ?_, ?_, ?_, ?_⟩, Or.inr ⟨by omega, fun hb' ow => ?_, hb, ?_, by omega⟩⟩
+    ⟨?_, ?_, ?_, ?_, ?_⟩, Or.inr ⟨by omega, fun hb' ow => ?_, hb, ?_, by omega⟩⟩, fun _ _ _ e => by cases e⟩
   · refine strBlocks S9 (rel pb (Or.inl plt)) fun b ow => rel b (Or.inr ?_)
     unfold Owns at ow ow9; rw [ow9] at ow; cases ow; exact le9
   · exact (I8.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m0 pb off) (by simp) (by simp)).trans
@@ -1108,7 +1123,7 @@ private theorem inline_room (P : Program)
 
 set_option maxHeartbeats 8000000 in
 /-- `push(character)`: on the heap or inline with room, in place; without, in grown storage. -/
-theorem push_correct (P : Program)
+theorem push_oracle (P : Program)
     (found_oh : P.find onHeapFn.name = some onHeapFn) (found_tag : P.find tagFn.name = some tagFn)
     (found_st : P.find storageOfFn.name = some storageOfFn)
     (found_si : P.find operator__Fn_3.name = some operator__Fn_3)
@@ -1125,9 +1140,10 @@ theorem push_correct (P : Program)
     (spec_set : ∀ pb off n, Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlinePost pb off n))
     (spec_gr : ∀ pb off s t a, Triple P grownCapacityFn_2 (GrownPre pb off s t a) (GrownPost pb off s t a))
     (spec_vc : ∀ r p n, Triple P basic_string_viewFn (ViewCtorPre r p n) (ViewCtorPost r p n))
-    (spec_re : ∀ pb off s t cap p x,
-      Triple P reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x)) :
-    ∀ pb off s t c, Triple P pushFn_2 (PushPre pb off s t c) (PushPost pb off s t c) := by
+    (spec_re : ∀ pb off s t cap p x, TripleO P reallocateFn_2 (ReallocPre pb off s t cap p x)
+      (fun o m vs r m' => ReallocPost pb off s t cap x m vs r m' ∧ Granted o r)) :
+    ∀ pb off s t c, TripleO P pushFn_2 (PushPre pb off s t c)
+      (fun o m vs r m' => PushPost pb off s t c m vs r m' ∧ (s.push maximum c ≠ .trap → Granted o r)) := by
   intro pb off s t c orc m vs k ⟨⟨fresh, hvs, h⟩, cl⟩
   subst hvs
   have plt := h.lt fresh
@@ -1143,7 +1159,8 @@ theorem push_correct (P : Program)
   have nextE : (m.allocLocals pushFn_2.locals [.ptr pb off 0, .int (sbyte c)]).1.next = m.next + 28 := by
     rw [enter_next]; rfl
   rw [enter_call k acc]
-  show Fin P orc (St _ k (F (List.range' m.next 28) 0 0)) _
+  change Fin P orc (St _ k (F (List.range' m.next 28) 0 0))
+    (fun r m' => PushPost pb off s t c m _ r m' ∧ (s.push maximum c ≠ .trap → Granted orc r))
   generalize (m.allocLocals pushFn_2.locals [.ptr pb off 0, .int (sbyte c)]).1 = mE at v0 v1 I0 nextE ⊢
   generalize hL0 : List.range' m.next 28 = L0 at v0 v1 I0 ⊢
   have l0 : ∀ x, x < 28 → L0[x]? = some (m.next + x) := fun x hx => by
@@ -1255,10 +1272,10 @@ theorem push_correct (P : Program)
     by_cases room : s.size < s.bytes.cap
     · have stB2 : P.step orc (St m6 k3 (F L6 2 8)) = St m6 k3 (F L6 5 0) := by
         rw [step_branch' rfl v17.int]; simp [show t.length < 23 by omega]; rfl
-      exact (R6'.step stB2).fin (inline_room P found_am found_set spec_am spec_set fresh h cl hs room I6 (by omega)
+      exact (R6'.step stB2).fin ((inline_room P found_am found_set spec_am spec_set fresh h cl hs room I6 (by omega)
         (v06.retarget rfl rfl) (v16.retarget rfl rfl) (v146.retarget rfl rfl) (by omega) (by omega)
         (lg 18 (by decide) (by decide)) (lg 19 (by decide) (by decide)) (lg 20 (by decide) (by decide))
-        (lg 21 (by decide) (by decide)) (lg 22 (by decide) (by decide)))
+        (lg 21 (by decide) (by decide)) (lg 22 (by decide) (by decide))).mono fun _ _ p => ⟨p, p.granted orc room⟩)
     · have stB3 : P.step orc (St m6 k3 (F L6 2 8)) = St m6 k3 (F L6 3 0) := by
         rw [step_branch' rfl v17.int]; simp [show ¬t.length < 23 by omega]; rfl
       exact (R6'.step stB3).fin (grow_path P found_gr found_vc found_re spec_gr spec_vc spec_re fresh h cl room I6
@@ -1352,11 +1369,11 @@ theorem push_correct (P : Program)
     by_cases room : s.size < s.bytes.cap
     · have stB2 : P.step orc (St m5 k1 (F L5 1 8)) = St m5 k1 (F L5 4 0) := by
         rw [step_branch' rfl v6.int]; simp [show t.length < s.bytes.cap by omega]; rfl
-      exact (R5'.step stB2).fin (heap_room P found_st found_si spec_st spec_si fresh h cl hs room I5 (by omega)
+      exact (R5'.step stB2).fin ((heap_room P found_st found_si spec_st spec_si fresh h cl hs room I5 (by omega)
         (v15.retarget rfl rfl) (v45.retarget rfl rfl) (by omega) (by omega)
         (lg 7 (by decide) (by decide)) (lg 8 (by decide) (by decide)) (lg 9 (by decide) (by decide))
         (lg 10 (by decide) (by decide)) (lg 11 (by decide) (by decide)) (lg 12 (by decide) (by decide))
-        (lg 13 (by decide) (by decide)))
+        (lg 13 (by decide) (by decide))).mono fun _ _ p => ⟨p, p.granted orc room⟩)
     · have stB3 : P.step orc (St m5 k1 (F L5 1 8)) = St m5 k1 (F L5 3 0) := by
         rw [step_branch' rfl v6.int]; simp [show ¬t.length < s.bytes.cap by omega]; rfl
       exact (R5'.step stB3).fin (grow_path P found_gr found_vc found_re spec_gr spec_vc spec_re fresh h cl room I5

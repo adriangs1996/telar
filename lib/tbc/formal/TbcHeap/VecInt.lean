@@ -2114,8 +2114,10 @@ def VAllocPost (c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | _, _ => False
 
 set_option maxHeartbeats 1600000 in
-theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.find allocateFn_2.name = some allocateFn_2)
-    (pb off c : Nat) : Triple P allocateFn (VAllocPre pb off c) (VAllocPost c) := by
+/-- `allocate(count)`'s triple, and under an oracle that `Grants` it throws only past the maximum count. -/
+theorem valloc_oracle (P : Program) (nf : P.find "malloc" = none) (found_a : P.find allocateFn_2.name = some allocateFn_2)
+    (pb off c : Nat) :
+    TripleO P allocateFn (VAllocPre pb off c) (fun o m vs r m' => VAllocPost c m vs r m' ∧ (c ≤ maxCount → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, ⟨n, root, fits⟩, ⟨q, rq, adq⟩, cl⟩
   subst hvs
   have plt : pb < m.next := fresh.lt_of_canRead (root.canRead off)
@@ -2164,7 +2166,7 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.
     refine ⟨_, .unwind "std::bad_array_new_length", by rw [hrun, hT]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hrun, hT]
     obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := fr9) rfl
-    exact ⟨Or.inl ⟨rfl, big⟩, Loads.of_all kF.all freshF nextF deadF⟩
+    exact ⟨⟨Or.inl ⟨rfl, big⟩, Loads.of_all kF.all freshF nextF deadF⟩, fun hc => absurd big (by omega)⟩
   · have d0 : d = 0 := by simp [d, big]
     -- `live 3`, `live 4`, `memory_` into the latter.
     have h6 : fr9.locals[3]? = some (m.next + 3) := by simp [fr9, fr1, fr, allocateFn]
@@ -2238,9 +2240,9 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.
     have v815 : Val m15 fr15 5 m12.next u64 (.int ((c * 4 : Nat) : Int)) := v814.next.live (by decide) (by nx) (by nx)
     have ev15 : m15.operands fr15 [.copy (.var 5), .const 4] = .ok (m15, [.int ((c * 4 : Nat) : Int), .int 4]) := by
       simp only [Mem.operands, v815.operand, operand_const, Res.ok_bind, Res.pure_eq]
-    obtain ⟨n16, r16, m16, hp16, ha16⟩ := call_rule (o := orc)
+    obtain ⟨n16, r16, m16, ⟨hp16, granted⟩, ha16⟩ := call_rule_oracle (o := orc)
       (s := { mem := m15, made := k, stack := [fr15], status := .running }) (dest := some (.var 6))
-      (allocate_correct P nf ((c * 4 : Nat) : Int) 4) rfl rfl
+      (TbcHeap.Lowered.BoxInt.allocate_oracle P nf ((c * 4 : Nat) : Int) 4) rfl rfl
       (by simp [fr15, fr14, fr13, fr12, fr11, fr10, fr9, d0, fr1, fr, allocateFn, allocateFn_2])
       ev15 found_a ⟨I15.fresh, rfl, by omega, by omega, by decide, by decide⟩
     cases r16 with
@@ -2335,7 +2337,8 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.
       refine ⟨_, .unwind "std::bad_alloc", by rw [hrunB, hT]; exact ⟨rfl, rfl⟩, ?_⟩
       rw [hrunB, hT]
       obtain ⟨kF, freshF, deadF, nextF⟩ := I20.release (fr := frB) rfl
-      exact ⟨Or.inr ⟨rfl, Nat.le_of_not_lt big⟩, Loads.of_all kF.all freshF nextF deadF⟩
+      exact ⟨⟨Or.inr ⟨rfl, Nat.le_of_not_lt big⟩, Loads.of_all kF.all freshF nextF deadF⟩, fun _ hg _ _ => granted hg
+        (by show ((c * 4 : Nat) : Int).toNat ≤ ptrdiffMax; simp only [maxCount, ptrdiffMax] at big ⊢; omega) rfl⟩
     · -- A fresh block: returned.
       have e0 : e = 0 := by simp [e]
       obtain ⟨I16, -, -, hn⟩ := Inv.alloc I15 al
@@ -2352,9 +2355,13 @@ theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.
       refine ⟨_, .ret (some (.ptr hb 0 0)), by rw [hrunB, stepE]; exact ⟨rfl, rfl⟩, ?_⟩
       rw [hrunB, stepE]
       obtain ⟨kF, freshF, deadF, nextF, hbF⟩ := I20.release_but (fr := frB) rfl (Inv.not_mem_set hn (by omega))
-      refine ⟨Nat.le_of_not_lt big, ⟨kF.all, freshF, nextF, ⟨hb, by have := n15; omega, rfl, ?_, deadF⟩,
-        by simp only [maxCount, ptrdiffMax] at big ⊢; omega⟩⟩
+      refine ⟨⟨Nat.le_of_not_lt big, ⟨kF.all, freshF, nextF, ⟨hb, by have := n15; omega, rfl, ?_, deadF⟩,
+        by simp only [maxCount, ptrdiffMax] at big ⊢; omega⟩⟩, fun _ _ _ e => by cases e⟩
       rw [hbF, o20 _ (by nx), Mem.alloc_other _ _ (by nx), Mem.endBlock_other _ (by nx), o18 _ (by nx), o17 _ (by nx), blk,
         show c * 4 = 4 * c by omega]
+
+theorem valloc_correct (P : Program) (nf : P.find "malloc" = none) (found_a : P.find allocateFn_2.name = some allocateFn_2)
+    (pb off c : Nat) : Triple P allocateFn (VAllocPre pb off c) (VAllocPost c) :=
+  (valloc_oracle P nf found_a pb off c).triple fun _ _ _ _ _ h => h.1
 
 end TbcHeap.Lowered.VecInt

@@ -62,8 +62,15 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
 - **Sub-object bounds.** An offset is bounded by the block, not by the array or sub-object the
   pointer came from: reading `s.b` through `(char*)&s.a + 4` is defined here, undefined in C++.
 - **`const` objects.** A block has no mutability, so a store into an object defined `const` is
-  defined here, a constant global's too. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
-  (`tbc-const-cast`), so checked code has no pointer to write such an object through.
+  defined here, a constant global's too: `GlobalAt` gives `empty_group`'s block a local's permissions
+  (`Own`), so a store into it is defined here, where the loader maps it read-only and the store faults.
+  The `Map` theorems therefore do not show that no call writes `empty_group` while `mask_` is 0, which the
+  C++ does not do. Making a constant global's block read-only here (a frozen root, under which every
+  write is undefined) needs every frame relation the global crosses (`Keeps`, `KeepsOut`, `Loads`,
+  `KeepsBut`, `StringGrow`'s `Kp`, `MapUpdate`'s `Same`, `MapLocate`'s frames, and the conjunctions of
+  `memcpy_ok` and `memset_ok`) to keep a frozen block as they keep `Own`, which re-proves every
+  construction of them; not done. tbc mitigates it: it rejects every cast that removes `const` outside
+  `tbc::raw` (`tbc-const-cast`), so checked code has no pointer to write such an object through.
 - **Alignment.** A pointer has no address, so an access through a misaligned one, undefined in C++,
   is defined here. Nor does the lowering check it: a pointer converted to one of a stricter alignment,
   as `static_cast<int*>` of an allocation's `void*`, is the same pointer, so `*(int*)(bytes + 1)` is
@@ -83,9 +90,9 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
   nothing of a result's bytes (`MakePost`).
 - **Exceptions.** `throw T{}` unwinds by the type's name; the exception object, its allocation, and its
   constructor and destructor, run by the runtime when a handler ends, are not modeled. The lowering
-  accepts only a type whose constructor and destructor are trivial or, for `std::bad_alloc` and
-  `std::bad_array_new_length` of a system header, the library's, whose bodies the unit does not have (in
-  libc++abi), taken to have no effect.
+  accepts only `std::bad_alloc` and `std::bad_array_new_length` of a system header's `::std`, matched by
+  their declaration and named canonically, whose constructors and destructors, which the unit does not
+  have (in libc++abi), are taken to have no effect.
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
@@ -103,19 +110,23 @@ little-endian byte (`read_byte_of_read`).
 
 That `tbc` lowers the C++ into this language faithfully; that Clang and LLVM compile the C++ as this
 semantics runs it; that libc's `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove` and `memset` do
-what `Extern.run` says; and that the program is loaded with each constant global's block holding the
-cells its initializer gives, which the lowering reads from Clang's constant evaluator. Two of the lowering's translations rest on the ABI rather than on the C++: a trivially copyable
-record of scalars passed by value (`std::string_view`, `std::span`) is passed here as its scalars, each
-of its own type, which the callee stores into storage of its own, where Clang coerces it to integer
-registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance through them, and
-its padding, which the scalars do not carry, is uninitialized in the callee's storage here, where the
-registers carry the caller's bytes; and a trivial assignment of a class is a `memcpy` of its bytes, as
+what `Extern.run` says; that the program is loaded with each constant global's block holding the
+cells its initializer gives, which the lowering reads from Clang's constant evaluator; and that a loop,
+which the lowering translates only under `-fno-finite-loops`, is one LLVM may not assume ends, as Clang
+then emits no `mustprogress`. Two of the lowering's translations rest on the ABI rather than on the C++: a
+trivially copyable record of scalars passed by value (`std::string_view`, `std::span`) is passed here as
+its scalars, each of its own type, which the callee stores into storage of its own, where Clang coerces
+it to integer registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance
+through them, and the padding of such a by-value record, which its scalars do not carry, is
+uninitialized in the callee's storage here, where the registers carry the caller's bytes; and a trivial assignment of a class is a `memcpy` of its bytes, as
 Clang emits `llvm.memcpy` for it. The library code lowered is libc++'s in hardening mode FAST, the
 build's, whose checks it keeps as traps.
 
 The theorems cover one target: the terms macOS on arm64 lowers to with the build's flags, which
 `tbc-verify match` checks of Release and of Debug with the sanitizers (CI's two macOS jobs) and of the
-tree it runs in (the test `tbc.heap`); the three lower to the same terms. The lowering rejects a target that is not little-endian with 64-bit pointers, which the bytes above assume;
+tree it runs in (the test `tbc.heap`); the three lower to the same terms. The lowering rejects a target
+that is not little-endian with 64-bit pointers, which the bytes above assume, or not of the Itanium C++
+ABI, whose names, `this`, result pointer and argument order it reads;
 another target may lower to other terms, which then do not match: `char` is signed on Apple's arm64 and
 unsigned on aarch64 Linux.
 -/

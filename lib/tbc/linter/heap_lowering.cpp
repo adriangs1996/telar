@@ -180,9 +180,10 @@ namespace tbc_lint {
           return;
         }
 
-        // tbc-heap's bytes are little-endian and its pointers eight of them (formal/TbcHeap/Memory.lean).
-        if (const auto& target = context_.getTargetInfo(); target.isBigEndian() || target.getPointerWidth(clang::LangAS::Default) != 64) {
-          fail("a target that is not little-endian with 64-bit pointers");
+        // tbc-heap's bytes are little-endian and its pointers eight of them (formal/TbcHeap/Memory.lean); the
+        // lowering reads the Itanium C++ ABI: its mangled names, `this` and the result's pointer, unwinding.
+        if (const auto& target = context_.getTargetInfo(); target.isBigEndian() || target.getPointerWidth(clang::LangAS::Default) != 64 || !target.getCXXABI().isItaniumFamily()) {
+          fail("a target that is not little-endian with 64-bit pointers and the Itanium C++ ABI");
           return;
         }
 
@@ -991,10 +992,19 @@ namespace tbc_lint {
 
       // A variable whose address names the same bytes in every unit and which no code may write: of static
       // storage, not thread-local, externally visible, const and not volatile, without a mutable field,
-      // constant-initialized, as `empty_group`.
+      // constant-initialized, as `empty_group`. A weak or selectany definition is not one: the linker may
+      // keep another unit's definition, whose bytes this unit does not see.
       static bool constantGlobal(const clang::ValueDecl& declaration) {
         const auto* global = llvm::dyn_cast<clang::VarDecl>(&declaration);
         if (global == nullptr || !global->hasGlobalStorage() || global->isStaticLocal() || global->getTLSKind() != clang::VarDecl::TLS_None || !global->isExternallyVisible() || global->getType()->isReferenceType()) {
+          return false;
+        }
+
+        const auto replaceable = [](const clang::VarDecl* redeclaration) {
+          return redeclaration->isWeak() || redeclaration->hasAttr<clang::SelectAnyAttr>();
+        };
+
+        if (llvm::any_of(global->redecls(), replaceable)) {
           return false;
         }
 
@@ -2435,22 +2445,23 @@ namespace tbc_lint {
           return fail("a throw of what is not a class built by a default constructor that does not throw");
         }
 
-        // The exception's construction, and its destruction when a handler ends, are not lowered: each must
-        // be trivial, or the library's, of the allocation failures ds throws, whose bodies the unit does not
-        // have and which are taken to have no effect tbc-heap models.
-        const auto* record = made->getConstructor()->getParent();
-        const auto* destructor = record->getDestructor();
-        const bool library = context_.getSourceManager().isInSystemHeader(record->getLocation()) && record->isInStdNamespace() && record->getIdentifier() != nullptr && (record->getName() == "bad_alloc" || record->getName() == "bad_array_new_length");
-        const auto opaque = [&](const clang::FunctionDecl* function) {
-          return function == nullptr || function->isTrivial() || (library && !function->hasBody());
+        // Only the library's allocation failures ds throws, `::std::bad_alloc` and `::std::bad_array_new_length`
+        // of a system header, named by that canonical name: a class of the same spelling elsewhere, or one
+        // derived from them, is another exception. Their construction, and their destruction when a handler
+        // ends, are not lowered: their bodies, which the unit does not have, are taken to have no effect
+        // tbc-heap models.
+        const auto* record = made->getConstructor()->getParent()->getDefinition();
+        const bool library = record != nullptr && context_.getSourceManager().isInSystemHeader(record->getLocation()) && record->isInStdNamespace() && record->getIdentifier() != nullptr && (record->getName() == "bad_alloc" || record->getName() == "bad_array_new_length");
+        const auto opaque = [](const clang::FunctionDecl* function) {
+          return function == nullptr || function->isTrivial() || !function->hasBody();
         };
 
-        if (!opaque(made->getConstructor()) || !opaque(destructor)) {
-          return fail("a throw of a class whose constructor or destructor is neither trivial nor those of the library's allocation failures, which it does not define");
+        if (!library || !opaque(made->getConstructor()) || !opaque(record->getDestructor())) {
+          return fail("a throw of a class other than the library's std::bad_alloc and std::bad_array_new_length");
         }
 
         unwindTo();
-        terminate({.text = "(throw " + quoted(thrown.getSubExpr()->getType().getUnqualifiedType().getAsString(context_.getPrintingPolicy())) + ")"});
+        terminate({.text = "(throw " + quoted("std::" + record->getName().str()) + ")"});
         startBlock(newBlock());
         return true;
       }

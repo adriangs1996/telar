@@ -112,13 +112,16 @@ def baseName (display : String) : String :=
   let last := (bare.splitOn "::").getLastD bare
   String.ofList (last.toList.map fun c => if c.isAlphanum || c == '_' then c else '_')
 
-/-- The name of each function, in order: its base name, numbered when another took it. -/
-def names (fs : List Func) : List String :=
-  let (out, _) := fs.foldl (init := (#[], ([] : List String))) fun (out, taken) f =>
-    let base := baseName f.display ++ "Fn"
+/-- The name of each item, by its C++ name, in order: its base name and `suffix`, numbered when
+another took it, as two instances of one template have one base name. -/
+def names (suffix : String) (displays : List String) : List String :=
+  let (out, _) := displays.foldl (init := (#[], ([] : List String))) fun (out, taken) display =>
+    let base := baseName display ++ suffix
     let count := (taken.filter (· == base)).length
     (out.push (if count == 0 then base else s!"{base}_{count + 1}"), base :: taken)
   out.toList
+
+#guard names "Global" ["table<1>", "table<2>"] = ["tableGlobal", "tableGlobal_2"]
 
 def func (name : String) (f : Func) : String :=
   let blocks := ",\n        ".intercalate (f.blocks.map block)
@@ -126,7 +129,7 @@ def func (name : String) (f : Func) : String :=
 
 def cell (c : Nat × MemTy × Int) : String := s!"({c.1}, {memTy c.2.1}, {int c.2.2})"
 
-/-- A global as `def NAMEGlobal : Global`, NAME as a function's. -/
+/-- A global as `def NAMEGlobal : Global`, NAME as a function's, numbered as a function's is. -/
 def global (name : String) (g : Global) : String :=
   s!"/-- `{g.display}` -/\ndef {name} : Global :=\n  \{ name := {g.name.quote}\n    display := {g.display.quote}\n    size := {g.size}\n    cells := {list (g.cells.map cell)} }\n"
 
@@ -136,10 +139,10 @@ def file (space : String) (items : List Item) : String :=
   let gs := items.filterMap fun
     | .global g => some g
     | _ => none
-  let ns := names fs
+  let ns := names "Fn" (fs.map (·.display))
   let named := fs.zip ns
   let nameOf (f : Func) : String := ((named.find? (·.1 == f)).map (·.2)).getD "?"
-  let gnamed := gs.map fun g => (g, baseName g.display ++ "Global")
+  let gnamed := gs.zip (names "Global" (gs.map (·.display)))
   let gnameOf (g : Global) : String := ((gnamed.find? (·.1 == g)).map (·.2)).getD "?"
   let defs := "\n".intercalate (named.map fun (f, n) => func n f) ++
     String.join (gnamed.map fun (g, n) => "\n" ++ global n g)

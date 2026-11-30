@@ -85,13 +85,15 @@ def ReallocPost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m :
   | _, _ => False
 
 set_option maxHeartbeats 3200000 in
-theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+/-- `reallocate(count)`'s triple, and under an oracle that `Grants` it throws only past the maximum count. -/
+theorem realloc_oracle (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
     (nm : P.find "memcpy" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
     (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
     (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
     (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) :
-    Triple P reallocateFn (ReallocPre pb off v l c) (ReallocPost pb off v l c) := by
+    TripleO P reallocateFn (ReallocPre pb off v l c)
+      (fun o m vs r m' => ReallocPost pb off v l c m vs r m' ∧ (c ≤ maxCount → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, h, sc, cl⟩
   subst hvs
   have plt := h.lt fresh
@@ -151,8 +153,9 @@ theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     (((v11.of_load hl1).of_block_eq (o2 _ (by nx))).next.jump _).live (by decide) (by nx) (by nx)
   have ev3 : m3.operands fr4 [.copy (.var 0), .copy (.var 1)] = .ok (m3, [.ptr pb off 0, .int c]) := by
     simp only [Mem.operands, v03.operand, v13.operand, Res.ok_bind, Res.pure_eq]
-  obtain ⟨n4, r4, m4, hp4, ha4⟩ := call_rule (o := orc) (s := { mem := m3, made := k, stack := [fr4], status := .running })
-    (dest := some (.var 3)) (valloc_correct P nf found_a2 pb off c) rfl rfl
+  obtain ⟨n4, r4, m4, ⟨hp4, granted⟩, ha4⟩ := call_rule_oracle (o := orc)
+    (s := { mem := m3, made := k, stack := [fr4], status := .running })
+    (dest := some (.var 3)) (valloc_oracle P nf found_a2 pb off c) rfl rfl
     (by simp [fr4, fr3, fr1, fr, reallocateFn, allocateFn]) ev3 found_a
     ⟨I3.fresh, rfl, ⟨n, rootI _ _ I3, by omega⟩, ⟨q, by rw [← Nat.add_zero off, rdI _ _ I3, Nat.add_zero]; exact rq, adq⟩, cl⟩
   have hrun : ∀ j, P.run orc (4 + (n4 + j)) (reallocateFn.call m [.ptr pb off 0, .int c] k) =
@@ -174,7 +177,7 @@ theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     have I4 : Inv [] (fun _ => False) m m4 fr4.locals :=
       I3.call (KeepsOut.of_loads ld (Nat.le_refl _)) ld.gone ld.fresh ld.next
     obtain ⟨kF, freshF, deadF, nextF⟩ := I4.release (fr := fr4) rfl
-    exact ⟨he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+    exact ⟨⟨he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩, granted⟩
   | ret rv4 =>
   cases rv4 with
   | none => exact hp4.elim
@@ -518,12 +521,12 @@ theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     rw [read_of_block_eq relpb, read_store_disjoint hs19 (fun _ _ _ _ _ e e' => by
       cases e; cases e'; simp only [u64_width, ptr_width]; omega)]
     exact rd18
-  refine ⟨cm, ⟨⟨h.rep.1, by simp [grownRaw]; omega, h.rep.2.2⟩, ⟨n, Mem.Root.of_block_eq relpb root19, fits⟩,
+  refine ⟨⟨cm, ⟨⟨h.rep.1, by simp [grownRaw]; omega, h.rep.2.2⟩, ⟨n, Mem.Root.of_block_eq relpb root19, fits⟩,
     ⟨q, by have := rdF 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; rw [this]; exact rq, adq⟩,
     ⟨.ptr hbN 0 0, r8F, Or.inr ⟨hbN, rfl, by nx, haF⟩⟩, by rw [rdF 16 u64 (by simp [u64_width])]; exact h.size,
     by rw [read_of_block_eq relpb]; exact rd19, by simpa [grownRaw] using al.small⟩,
     by have := rdF 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; exact this, kF.weaken (by simp) (by simp),
-    fun hb ow => ?_, freshF, fun b le alv => ?_, fun b ow => ?_, nextF⟩
+    fun hb ow => ?_, freshF, fun b le alv => ?_, fun b ow => ?_, nextF⟩, fun _ _ _ e => by cases e⟩
   · have g : Gone it hb := by rw [ow] at ri; cases ri; exact ⟨0, 0, rfl⟩
     have f14 := freed14 hb g
     have ⟨ne, ha⟩ := h.owns_ne ow
@@ -539,6 +542,16 @@ theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fin
     rw [this] at ow
     cases ow
     nx
+
+theorem realloc_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free" = none)
+    (nm : P.find "memcpy" = none)
+    (found_a2 : P.find allocateFn_2.name = some allocateFn_2) (found_a : P.find allocateFn.name = some allocateFn)
+    (found_r : P.find rawFn.name = some rawFn) (found_l : P.find relocateFn.name = some relocateFn)
+    (found_f2 : P.find deallocateFn_2.name = some deallocateFn_2) (found_d : P.find deallocateFn.name = some deallocateFn)
+    (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) :
+    Triple P reallocateFn (ReallocPre pb off v l c) (ReallocPost pb off v l c) :=
+  (realloc_oracle P nf nfr nm found_a2 found_a found_r found_l found_f2 found_d pb off v l c).triple
+    fun _ _ _ _ _ h => h.1
 
 end TbcHeap.Lowered.VecInt
 
@@ -581,16 +594,17 @@ def ReservePre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : 
   m.Fresh ∧ vs = [.ptr pb off 0, .int c] ∧ VecAt m pb off v l ∧ c < 2 ^ 64
 
 /-- On a return, the `Vec` is modeled by what `Vec.reserve` gives, holding the same list, its allocator as
-it was; past the capacity, its old storage freed; nothing else below the call changed but its 32 bytes;
-the only block alive from `m.next` on its storage. Within the capacity it only loads, so its storage is
-the block it was and nothing is allocated: a pointer into it stays valid. On an exception, past the
-capacity: as `reallocate`'s. It never traps. -/
+it was; past the capacity, its old storage freed and its new storage a block from `m.next` on; nothing
+else below the call changed but its 32 bytes; the only block alive from `m.next` on its storage. Within
+the capacity it only loads, so its storage is the block it was and nothing is allocated: a pointer into
+it stays valid. On an exception, past the capacity: as `reallocate`'s. It never traps. -/
 def ReservePost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ v', v.reserve c = .ok v' ∧ VecAt m' pb off v' l ∧
       m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (Owns m pb off) ∧
-      (v.raw.cap < c → ∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧ (c ≤ v.raw.cap → Loads m m') ∧
+      (v.raw.cap < c → ∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧
+      (v.raw.cap < c → ∀ hb, Owns m' pb off hb → m.next ≤ hb) ∧ (c ≤ v.raw.cap → Loads m m') ∧
       m'.Fresh ∧
       (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b) ∧ m.next ≤ m'.next
   | .unwind e, m' => v.raw.cap < c ∧

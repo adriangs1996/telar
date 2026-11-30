@@ -1,9 +1,4 @@
-import TbcHeap.Option
-import TbcHeap.OptionInt
-import TbcHeap.BoxInt
-import TbcHeap.VecPush
-import TbcHeap.StringInt
-import TbcHeap.MapProgram
+import TbcHeap
 import Lean
 
 /-!
@@ -15,6 +10,9 @@ and `native_decide` as `Lean.ofReduceBool`. The parse of `getText` into `getFn` 
 `#guard` in `TbcHeap/Option.lean`, which evaluates it when the file builds; that the lowering of the
 current code is the terms of `TbcHeap/Lowered/DsInt.lean`, by the test `tbc.heap`
 (`tbc-verify match`).
+
+It imports the library's root, `TbcHeap.lean`, so that the sweep below covers every module the library
+holds; the root does not import it, and `lakefile.toml` builds it with the library.
 -/
 
 /-! The theorems the milestone stands on, by name, so that one that is renamed or removed fails
@@ -324,16 +322,38 @@ here. -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.MapInt.dtor_not_ub
 
+/-- info: 'TbcHeap.Lowered.MapInt.insert_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.insert_grants
+
+/-- info: 'TbcHeap.Lowered.VecInt.reserve_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.reserve_grants
+
+/-- info: 'TbcHeap.Lowered.VecInt.push_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.push_grants
+
+/-- info: 'TbcHeap.Lowered.StringInt.reserve_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.reserve_grants
+
+/-- info: 'TbcHeap.Lowered.StringInt.push_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.StringInt.push_grants
+
 /-! Every declaration of a `TbcHeap` module, private ones, the lemmas', the examples' and those it adds to
-other namespaces (`TbcCore.IntTy.ofBytes_encode`) too, rests on the standard axioms only: the sweep below
-fails the build otherwise. -/
+other namespaces (`TbcCore.IntTy.ofBytes_encode`) too, rests on the standard axioms only, and none is
+`opaque`, `partial`, `unsafe`, `@[implemented_by]` or `@[extern]`, whose body the kernel does not check
+or code replaces: the sweep below fails the build otherwise. -/
 
 run_cmd do
   let env ← Lean.getEnv
   let ok : List Lean.Name := [``propext, ``Classical.choice, ``Quot.sound]
   let mut n : Nat := 0
   let mut bad : Array (Lean.Name × Array Lean.Name) := #[]
-  for (c, _) in env.constants.toList do
+  let mut unchecked : Array Lean.Name := #[]
+  for (c, info) in env.constants.toList do
     let module := match env.getModuleIdxFor? c with
       | some i => env.header.moduleNames[i.toNat]!
       | none => env.mainModule
@@ -342,5 +362,14 @@ run_cmd do
       let ax ← Lean.Elab.Command.liftCoreM (Lean.collectAxioms c)
       let extra := ax.filter (fun a => !ok.contains a)
       if !extra.isEmpty then bad := bad.push (c, extra)
+      let isOpaque := match info with
+        | .opaqueInfo _ => true
+        | _ => false
+      -- Lean gives each inductive a `ctorIdx`, which code computes by `ctorIdx._impl`.
+      let generated := c.isInternal || (c matches .str _ "ctorIdx" && (env.find? c.getPrefix).any (·.isInductive))
+      if !generated && (isOpaque || info.isUnsafe || (Lean.Compiler.implementedByAttr.getParam? env c).isSome ||
+          Lean.isExtern env c) then
+        unchecked := unchecked.push c
   if !bad.isEmpty then throwError m!"declarations of the TbcHeap modules on non-standard axioms: {bad}"
+  if !unchecked.isEmpty then throwError m!"opaque, partial, unsafe, implemented_by or extern declarations of the TbcHeap modules: {unchecked}"
   Lean.logInfo m!"{n} declarations of the TbcHeap modules, all on the standard axioms"

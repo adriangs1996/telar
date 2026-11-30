@@ -165,11 +165,14 @@ def Func.callees (f : Func) : List String :=
 /-- The reason a unit gives a function it calls but does not define. -/
 def noBody : String := "a function whose body the unit does not have"
 
-/-- A name two units give different bodies, as two definitions of one inline function compiled with
-other flags, or the first such: then which body runs depends on the unit, and no program is made. -/
+/-- A name two units define differently, as two definitions of one inline function compiled with
+other flags, or a global of other bytes, or the first such: then which definition the program uses
+depends on the unit, and no program is made. -/
 def conflict (units : List (List Item)) : Option String :=
-  let funcs := funcs units.flatten
-  funcs.findSome? fun f => if funcs.any (fun g => g.name == f.name && g != f) then some f.name else none
+  let defined := units.flatten.filter fun
+    | .unsupported .. => false
+    | _ => true
+  defined.findSome? fun i => if defined.any (fun j => j.name == i.name && j != i) then some i.name else none
 
 /-- `h` returning `n`, as two units may compile one inline function differently. -/
 private def returning (n : Int) : Item :=
@@ -177,6 +180,13 @@ private def returning (n : Int) : Item :=
 
 #guard conflict [[returning 1], [returning 2]] = some "h"
 #guard conflict [[returning 1], [returning 1, .unsupported "h" "h()" noBody]] = none
+
+/-- A global `g` of one cell holding `n`. -/
+private def holding (n : Int) : Item :=
+  .global { name := "g", display := "g", size := 1, cells := [(0, .int ⟨8, false⟩, n)] }
+
+#guard conflict [[holding 1], [holding 2]] = some "g"
+#guard conflict [[holding 1], [holding 1]] = none
 
 /-- The program of several units, which `conflict` finds none in: the first unit's items, a function another unit defines in place of
 the first's `noBody` item for it, and then, transitively, what the functions so far call that only

@@ -11,7 +11,6 @@ import TbcHeap.Steps
 import TbcHeap.OptionInt
 import TbcHeap.Run
 import TbcHeap.BoxInt
-import TbcHeap.Audit
 import TbcHeap.Exec
 import TbcHeap.VecInt
 import TbcHeap.VecGrow

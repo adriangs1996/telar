@@ -148,6 +148,27 @@ def Triple (P : Program) (f : Func) (pre : Mem → List Value → Prop)
     (post : Mem → List Value → Outcome → Mem → Prop) : Prop :=
   ∀ o m vs k, pre m vs → ∃ n r, (P.run o n (f.call m vs k)).Ends r ∧ post m vs r (P.run o n (f.call m vs k)).mem
 
+/-- A triple whose postcondition may name the oracle the run asks: as `Triple`, for each oracle, so that
+a postcondition can say what an exception needs of `malloc`'s answers. -/
+def TripleO (P : Program) (f : Func) (pre : Mem → List Value → Prop)
+    (post : Oracle → Mem → List Value → Outcome → Mem → Prop) : Prop :=
+  ∀ o m vs k, pre m vs → ∃ n r, (P.run o n (f.call m vs k)).Ends r ∧ post o m vs r (P.run o n (f.call m vs k)).mem
+
+/-- `malloc` gives every block it is asked for of at most `PTRDIFF_MAX` bytes (`Extern.run`): an oracle
+that answers every request. -/
+def Grants (o : Oracle) : Prop := ∀ k n, o k n = true
+
+/-- A run under an oracle that `Grants` does not end in an exception. -/
+def Granted (o : Oracle) (r : Outcome) : Prop := Grants o → ∀ e, r ≠ .unwind e
+
+theorem Triple.oracle {P : Program} {f : Func} {pre : Mem → List Value → Prop}
+    {post : Mem → List Value → Outcome → Mem → Prop} (h : Triple P f pre post) : TripleO P f pre fun _ => post := h
+
+theorem TripleO.triple {P : Program} {f : Func} {pre : Mem → List Value → Prop}
+    {post : Oracle → Mem → List Value → Outcome → Mem → Prop} {post' : Mem → List Value → Outcome → Mem → Prop}
+    (h : TripleO P f pre post) (w : ∀ o m vs r m', post o m vs r m' → post' m vs r m') : Triple P f pre post' :=
+  fun o m vs k hp => let ⟨n, r, e, q⟩ := h o m vs k hp; ⟨n, r, e, w o _ _ _ _ q⟩
+
 /-- A function whose triple holds never reaches undefined behavior, at any fuel. -/
 theorem Triple.no_ub {P : Program} {f : Func} {pre : Mem → List Value → Prop}
     {post : Mem → List Value → Outcome → Mem → Prop} (spec : Triple P f pre post) (o : Oracle) {m : Mem}
@@ -193,18 +214,19 @@ def State.After (s : State) (fr : Frame) (more : List Frame) : Outcome → Mem �
   | .trap, m => s.mem = m ∧ s.stack ≠ [] ∧ s.status = .trap
   | .unwind e, m => s = State.unwindInto m s.made fr more e
 
-/-- The derived call rule. A frame at a call of `g`, whose arguments evaluate to `vs` in `m1`, with
-`g` a function of the program whose triple holds on `m1` and `vs`, reaches the state after the call
-ended with some outcome `r` in some memory `m'`, with `post m1 vs r m'`. -/
-theorem call_rule {P : Program} {o : Oracle} {s : State} {fr : Frame} {more : List Frame}
+/-- The derived call rule, for a postcondition that may name the oracle. A frame at a call of `g`, whose
+arguments evaluate to `vs` in `m1`, with `g` a function of the program whose triple holds on `m1` and
+`vs`, reaches the state after the call ended with some outcome `r` in some memory `m'`, with
+`post o m1 vs r m'`. -/
+theorem call_rule_oracle {P : Program} {o : Oracle} {s : State} {fr : Frame} {more : List Frame}
     {dest : Option Place} {g : String} {args : List Operand} {f : Func} {m1 : Mem} {vs : List Value}
-    {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop}
-    (spec : Triple P f pre post)
+    {pre : Mem → List Value → Prop} {post : Oracle → Mem → List Value → Outcome → Mem → Prop}
+    (spec : TripleO P f pre post)
     (running : s.status = .running) (stack : s.stack = fr :: more)
     (at_call : fr.stmt? = some (.call dest g args))
     (eval : s.mem.operands fr args = .ok (m1, vs))
     (found : P.find g = some f) (hpre : pre m1 vs) :
-    ∃ n r m', post m1 vs r m' ∧ (P.run o n s).After fr more r m' := by
+    ∃ n r m', post o m1 vs r m' ∧ (P.run o n s).After fr more r m' := by
   obtain ⟨n, r, hend, hpost⟩ := spec o m1 vs s.made hpre
   obtain ⟨mem, made, stk, status⟩ := s
   simp only at running stack eval hend hpost ⊢
@@ -260,6 +282,19 @@ theorem call_rule {P : Program} {o : Oracle} {s : State} {fr : Frame} {more : Li
       simp [Func.call, he]
     rw [hcall, run_final P o (Or.inr (Or.inl rfl))] at hend
     cases r <;> simp [State.Ends] at hend
+
+/-- The derived call rule: `call_rule_oracle` of a triple, whose postcondition `post m1 vs r m'` does
+not name the oracle. -/
+theorem call_rule {P : Program} {o : Oracle} {s : State} {fr : Frame} {more : List Frame}
+    {dest : Option Place} {g : String} {args : List Operand} {f : Func} {m1 : Mem} {vs : List Value}
+    {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop}
+    (spec : Triple P f pre post)
+    (running : s.status = .running) (stack : s.stack = fr :: more)
+    (at_call : fr.stmt? = some (.call dest g args))
+    (eval : s.mem.operands fr args = .ok (m1, vs))
+    (found : P.find g = some f) (hpre : pre m1 vs) :
+    ∃ n r m', post m1 vs r m' ∧ (P.run o n s).After fr more r m' :=
+  call_rule_oracle spec.oracle running stack at_call eval found hpre
 
 /-- What a call that only reads through `p` leaves of the memory `m` it started from, in `m'`: every
 block `m` had reads as before, every pointer that could read still can, every block but `p`'s is

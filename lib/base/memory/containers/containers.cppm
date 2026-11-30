@@ -118,8 +118,9 @@ export {
   namespace telar::runtime {
 
     // Send and Sync as its allocator is, as Rust's Vec<u8, A> is:
-    // - bytes_ is storage the queue alone owns, from memory_, freed by its destructor; no member
-    //   refers to a thread's state, so the queue may go to another thread whole.
+    // - bytes_ is storage the queue alone owns, from memory_, freed by its destructor, or by consume
+    //   when it drains a queue that holds more than retained_capacity; no member refers to a
+    //   thread's state, so the queue may go to another thread whole.
     // - memory_ is the allocator it allocates from and frees to, on whichever thread holds the
     //   queue, which is why Memory must have the trait asked of the queue.
     // - every const method only reads, and every write needs the queue exclusively.
