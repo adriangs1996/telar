@@ -60,8 +60,12 @@ export {
       ClipboardImageSource(const ClipboardImageSource&) = delete;
       ClipboardImageSource& operator=(const ClipboardImageSource&) = delete;
       ClipboardImageSource(ClipboardImageSource&& other) noexcept;
+#ifdef __APPLE__
       // Not assigned: moving its containers into ones of another allocator would copy, which may throw.
       ClipboardImageSource& operator=(ClipboardImageSource&&) = delete;
+#else
+      ClipboardImageSource& operator=(ClipboardImageSource&& other) noexcept;
+#endif
 
       // The capture is allocated from memory.
       [[nodiscard]] tbc::val_a<AttachmentCapture<ApplicationAllocator>> read(tbc::mut_a<ApplicationAllocator> memory, ClipboardCaptureRequest request) const;
