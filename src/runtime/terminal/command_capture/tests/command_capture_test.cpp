@@ -742,6 +742,24 @@ namespace {
     check(fixture.commands[0].command == "ls", fixture.commands[0].command);
   }
 
+  // A prompt of two lines the shell draws again after a client's editor submitted a command, as
+  // zsh does on a resize, puts a line break before the command's: the command still starts at
+  // the shell's mark, and is recorded whole.
+  void testSubmittedCommandStartsAtTheMark() {
+    CaptureFixture fixture;
+
+    fixture.output("\x1b]133;A\x07line one\r\n> \x1b]133;B\x07", 100, ds::none);
+    fixture.tracker.submitCommand(byteSpan("echo hi"));
+    fixture.input("\x1b[200~echo hi\x1b[201~\r", 101, ds::none);
+    fixture.output("\r\x1b[A\x1b[Jline one\r\n> \x1b]133;B\x07"
+                   "echo hi\r\n\x1b]133;C\x07hi\r\n\x1b]133;D;0\x07",
+        102,
+        ds::none);
+
+    check(fixture.commands.size() == 1, std::format("{} commands recorded", fixture.commands.size()));
+    check(!fixture.commands.empty() && fixture.commands[0].command == "echo hi" && fixture.commands[0].output == "hi\r\n", fixture.commands.empty() ? std::string{} : fixture.commands[0].output);
+  }
+
   // Ctrl-C (status 130, SIGINT) and a pipeline cut short (141, SIGPIPE) interrupt a command; any
   // other status but zero fails it.
   void testSignalStatusInterrupts() {
@@ -926,6 +944,7 @@ namespace {
   const telar::testing::Case case_latest_command{"command_capture.latest_command", testLatestCommand};
   const telar::testing::Case case_typeahead_report{"command_capture.typeahead_report", testTypeaheadReport};
   const telar::testing::Case case_command_taken_back{"command_capture.command_taken_back_is_not_recorded", testCommandTakenBackIsNotRecorded};
+  const telar::testing::Case case_submitted_starts_at_mark{"command_capture.submitted_command_starts_at_the_mark", testSubmittedCommandStartsAtTheMark};
   const telar::testing::Case case_signal_status_interrupts{"command_capture.signal_status_interrupts", testSignalStatusInterrupts};
   const telar::testing::Case case_overlong_osc_ignored{"command_capture.overlong_osc_ignored", testOverlongOscIgnored};
   const telar::testing::Case case_prompt_while_running_interrupts{"command_capture.prompt_while_running_interrupts", testPromptWhileRunningInterrupts};

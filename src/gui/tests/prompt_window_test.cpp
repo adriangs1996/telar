@@ -1492,6 +1492,16 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
         QTRY_VERIFY_WITH_TIMEOUT(screenText(application.pane(pane)->screen).contains(QStringLiteral("kept> echo kept")), runtime_wait_ms);
         QVERIFY(waitForSynchronizedFrame(window, wait_ms));
         shoot(window, QStringLiteral("kept-prompt-ran"));
+        // A prompt of two lines: the history still hears the command end, as one the shell draws
+        // again before the command puts a line break where a typed command would start.
+        runCommand(application, terminal, pane, "PS1=$'kept\\n> '");
+        runCommand(application, terminal, pane, "echo two lines");
+        application.history()->search(QStringLiteral("two lines"));
+        QTRY_VERIFY_WITH_TIMEOUT(!application.history()->loading() && application.history()->rows()->rowCount() == 1, runtime_wait_ms);
+        const auto record = application.history()->rows()->data(application.history()->rows()->index(0, 0), ListModel::record_role).toMap();
+
+        QVERIFY2(!record.value(QStringLiteral("running")).toBool(), "the command the editor sent ended in the history");
+        QVERIFY2(application.pane(pane)->blocks.back().command == "echo two lines", "the block holds the command the editor sent, not the prompt beside it");
       });
     }
 

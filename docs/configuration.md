@@ -1542,8 +1542,9 @@ without the row of context: the prompt already says where the command runs.
 When fewer than 20 columns are left past the prompt, the editor starts on the
 next row. The shell's right prompt (zsh's `RPROMPT`) is hidden while the editor
 is up. A command's separator becomes a chip at the right end of its prompt's
-first row, with how the command ended and how long it ran, so the prompts stay
-in the scrollback; pinned at the top of the pane it is drawn whole. A prompt
+first row, with how the command ended, how long it ran, its marks and the rows
+a fold hides, so the prompts stay in the scrollback; pinned at the top of the
+pane it is drawn whole. A prompt
 mode that reads the shell's own line, such as a vi mode indicator, shows the
 shell's state, not the editor's.
 

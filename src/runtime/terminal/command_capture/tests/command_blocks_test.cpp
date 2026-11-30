@@ -133,6 +133,22 @@ namespace {
     }
   }
 
+  // zsh draws its right prompt on the command's row: read from the rows, a block's command holds
+  // it, so the command a client's editor sent is the block's instead.
+  void submittedCommandLeavesTheRightPromptOut() {
+    ShellSession session;
+    const auto right = session.mark("A") + "$ " + session.mark("B") + "ls -la\x1b[30G[12:00]\x1b[9G";
+
+    session.print(right + "\r\n" + session.mark("C") + "out\r\n" + session.finished(0));
+    session.blocks.submitCommand(byteSpan("ls -la"));
+    session.print(right + "\r\n" + session.mark("C") + "out\r\n" + session.finished(0));
+    const auto shown = session.shown();
+
+    check(shown.size() == 2);
+    check(shown[0].command.ends_with("[12:00]"), std::string{shown[0].command});
+    check(shown[1].command == "ls -la", std::string{shown[1].command});
+  }
+
   // A command line wider than the pane wraps; the rows its block gives the prompt and the command
   // follow the reflow, so the boundary stays on the output's first line however the pane is
   // resized.
@@ -435,5 +451,6 @@ namespace {
   const telar::testing::Case case_clear{"command_blocks.clear_drops_the_blocks_it_erased", clearDropsTheBlocksItErased};
   const telar::testing::Case case_reset{"command_blocks.reset_drops_the_blocks", resetDropsTheBlocks};
   const telar::testing::Case case_keep_every_mark{"command_blocks.keep_every_mark_of_one_read", blocksKeepEveryMarkOfOneRead};
+  const telar::testing::Case case_submitted_command{"command_blocks.submitted_command_leaves_the_right_prompt_out", submittedCommandLeavesTheRightPromptOut};
 
 }

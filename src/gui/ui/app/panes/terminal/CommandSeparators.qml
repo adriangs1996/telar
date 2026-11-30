@@ -416,7 +416,7 @@ Item {
                 // A chip covers the shell's right prompt where it stands.
                 Rectangle {
                     visible: separator.chip
-                    x: pill.x - separator.cell
+                    x: (details.implicitWidth > 0 ? details.x : pill.x) - separator.cell
                     width: Math.max(0, root.width - x)
                     height: parent.height
                     color: Qt.rgba(root.colors.terminalBackground.r, root.colors.terminalBackground.g, root.colors.terminalBackground.b, 1)
@@ -601,17 +601,17 @@ Item {
                 // fold hides.
                 Row {
                     id: details
-                    visible: !separator.chip
                     // Its width without the place, which gives way to the command.
                     readonly property real kept: [place, marked, more].reduce((width, item) => width + (item.visible ? item.implicitWidth + details.spacing : 0), 0)
-                    x: command.x + command.width + separator.cell
+                    // Beside a chip, left of it: its marks and the rows a fold hides.
+                    x: separator.chip ? pill.x - details.implicitWidth - separator.cell : command.x + command.width + separator.cell
                     height: parent.height
                     spacing: separator.cell
 
                     CellText {
                         id: place
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: separator.host.length > 0 && (separator.session || separator.modelData.remote === true)
+                        visible: !separator.chip && separator.host.length > 0 && (separator.session || separator.modelData.remote === true)
                         text: separator.session ? "→ " + separator.host : "@" + separator.host
                         grid: root.grid
                         color: separator.session ? root.colors.subtext0 : Qt.alpha(root.colors.mauve, 0.8)
@@ -633,7 +633,7 @@ Item {
                         id: context
                         readonly property string where: separator.modelData.place ?? ""
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: context.where.length > 0 && command.x + commandText.implicitWidth + details.kept + context.implicitWidth + separator.cell * 10 < trail.x
+                        visible: !separator.chip && context.where.length > 0 && command.x + commandText.implicitWidth + details.kept + context.implicitWidth + separator.cell * 10 < trail.x
                         text: context.where
                         grid: root.grid
                         color: Qt.alpha(root.colors.subtext0, 0.75)
@@ -644,7 +644,7 @@ Item {
                         id: more
                         readonly property int hidden: separator.modelData.folded ? (separator.modelData.rows ?? 0) : 0
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: more.hidden > 0 || separator.modelData.lines > 0
+                        visible: more.hidden > 0 || (!separator.chip && separator.modelData.lines > 0)
                         text: more.hidden > 0 ? "… " + more.hidden + (more.hidden === 1 ? " row folded" : " rows folded") : "+" + separator.modelData.lines + (separator.modelData.lines === 1 ? " line" : " lines")
                         grid: root.grid
                         color: more.hidden > 0 ? root.colors.peach : root.colors.subtext0
