@@ -391,7 +391,9 @@ namespace {
     const auto child_group = awaitGroup(false);
 
     check(child_group > 0 && child_group != process.processId());
-    check(::kill(-child_group, SIGTERM) == 0);
+    // The shell hands the terminal to its child before the child drops the interactive shell's
+    // ignored SIGTERM and execs cat, so only SIGKILL is sure to end it.
+    check(::kill(-child_group, SIGKILL) == 0);
     check(awaitGroup(true) == process.processId());
     process.shutdown();
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
