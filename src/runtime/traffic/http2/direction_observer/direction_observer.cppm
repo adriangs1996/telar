@@ -272,7 +272,7 @@ export {
         }
 
         if (!headers->empty()) {
-          std::ranges::copy(*headers, block_.bytes().subspan(block_length_).begin());
+          std::ranges::copy(*headers, block_.bytes().subspan(block_length_, headers->size()).begin());
           block_length_ += headers->size();
         }
       }

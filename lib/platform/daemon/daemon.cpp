@@ -12,7 +12,7 @@ namespace telar::runtime::cli {
 
   FileDescriptor openStartLog(const char* path) noexcept {
     constexpr mode_t private_file_mode = 0600;
-    [[tbc::unsafe("path is the C string this function takes, and open's third argument is the mode_t O_CREAT reads")]] FileDescriptor file{::open(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("openStartLog's precondition: path is NUL-terminated; open's third argument is the mode_t O_CREAT reads")]] FileDescriptor file{::open(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat state{};
     [[tbc::unsafe("fstat fills state, a local struct stat, from file, which is checked open first")]] const bool private_regular_file = file && ::fstat(file.get(), &state) == 0 && S_ISREG(state.st_mode) && state.st_uid == ::getuid() && state.st_nlink == 1;
 
@@ -26,7 +26,7 @@ namespace telar::runtime::cli {
   }
 
   pid_t spawnDaemon(const char* executable, char* const* arguments, const char* log_path) {
-    const auto log = openStartLog(log_path);
+    [[tbc::unsafe("spawnDaemon's precondition: log_path is NUL-terminated")]] const auto log = openStartLog(log_path);
     [[tbc::unsafe("the path is a literal, and open reads no third argument without O_CREAT")]] const FileDescriptor ignored{::open("/dev/null", combineFlags(O_RDWR, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!ignored) {
       throw SystemError{"Open daemon standard streams"};
@@ -37,11 +37,14 @@ namespace telar::runtime::cli {
     spawn.redirect(ignored.get(), STDIN_FILENO);
     spawn.redirect(ignored.get(), STDOUT_FILENO);
     spawn.redirect(log ? log.get() : ignored.get(), STDERR_FILENO);
-    spawn.changeDirectory("/");
+    [[tbc::unsafe("the path is a string literal")]] {
+      spawn.changeDirectory("/");
+    }
+
     spawn.closeOthers();
     pid_t child = -1;
 
-    [[tbc::unsafe("executable is the C string and arguments the null-terminated argv this function takes; child, the file actions and the attributes, which SpawnOptions initialized, are this frame's own")]] {
+    [[tbc::unsafe("spawnDaemon's precondition: executable is NUL-terminated and arguments a null-terminated array of NUL-terminated strings; child, the file actions and the attributes, which SpawnOptions initialized, are this frame's own")]] {
       checkSpawn(::posix_spawn(&child, executable, &spawn.actions, &spawn.attributes, arguments, environ));
     }
 
@@ -53,11 +56,13 @@ namespace telar::runtime::cli {
     // Room for every argument but the engine's, which take two each.
     constexpr std::size_t other_arguments = 28;
     ds::Array<char, PATH_MAX> config_path{};
-    ds::Vec<char*, Memory> arguments{memory};
+    // posix_spawn reads each argument as a C string, and a view of options need not end in a NUL:
+    // every argument is copied into a String, whose bytes a NUL follows.
+    ds::Vec<ds::String<Memory>, Memory> words{memory};
 
-    arguments.reserve((2 * options.engine_argument_count) + other_arguments);
+    words.reserve((2 * options.engine_argument_count) + other_arguments);
     const auto append = [&](std::string_view value) {
-      arguments.push(tbc::raw(const_cast<char*>(value.data()))); // NOLINT(cppcoreguidelines-pro-type-const-cast): posix_spawn's C signature takes the arguments as char*, and does not write them
+      words.emplace(memory, value);
     };
 
     append(executable.view());
@@ -108,11 +113,20 @@ namespace telar::runtime::cli {
       }
     }
 
+    ds::Vec<char*, Memory> arguments{memory};
+
+    arguments.reserve(words.size() + 1);
+    for (auto& word : words.viewMut()) {
+      arguments.push(tbc::raw(word.dataMut()));
+    }
+
     arguments.push(nullptr);
     ds::String<Memory> log_path{memory, paths.socket};
 
     log_path.append(".runtime.start.log");
-    return spawnDaemon(executable.cStr(), arguments.data(), log_path.data());
+    [[tbc::unsafe("ExecutablePath's bytes end in a NUL, as do log_path's, a String, and arguments points at the bytes of words, Strings each followed by a NUL, and ends in a null")]] {
+      return spawnDaemon(executable.cStr(), arguments.data(), log_path.data());
+    }
   }
 
   template pid_t launchDaemon<Memory>(Memory&, const ServerOptions&, const RuntimePaths<Memory>&, const ExecutablePath&);

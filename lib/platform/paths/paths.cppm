@@ -16,7 +16,7 @@ export {
     // be templates over it. What a lookup returns borrows the environment.
     class EnvironmentSource {
     public:
-      virtual std::string_view lookup(const char* name) const = 0;
+      [[tbc::unchecked("name is a NUL-terminated string")]] virtual std::string_view lookup(const char* name) const = 0;
 
     protected:
       EnvironmentSource() = default;
@@ -28,11 +28,14 @@ export {
     };
 
     struct ProcessEnvironment final : EnvironmentSource {
-      std::string_view lookup(const char* name) const noexcept override;
+      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const noexcept override;
     };
 
-    // The process's environment, which is one per process: a value looked up in it borrows this object,
-    // which outlives every caller.
+    // The process's environment, which is one per process. A value looked up in it views the C
+    // string environ holds, which lives until setenv, unsetenv or putenv replaces that variable:
+    // telar changes its environment only before it starts threads (the gateway's PATH, the CLI's
+    // login relaunch), so a value read after that lives as long as the process, and one read before
+    // a change that a caller keeps across it is copied first.
     inline constexpr ProcessEnvironment process_environment{};
 
     template <typename Environment>
@@ -48,8 +51,10 @@ export {
       explicit EnvironmentOf(tbc::ref_a<Environment> environment) noexcept
           : environment_(environment) {}
 
-      std::string_view lookup(const char* name) const override {
-        return environment_.lookup(name);
+      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override {
+        [[tbc::unsafe("lookup's precondition: name is NUL-terminated, as the wrapped environment's lookup requires")]] {
+          return environment_.lookup(name);
+        }
       }
 
     private:
@@ -141,7 +146,7 @@ export {
     public:
       explicit DefaultSocketEnvironment(const EnvironmentSource& source) noexcept;
 
-      std::string_view lookup(const char* name) const override;
+      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override;
 
     private:
       const EnvironmentSource& source_;
@@ -156,12 +161,12 @@ export {
       tbc::val_a<std::string_view> suffix;
     };
 
-    tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, const char* variable, tbc::val_a<std::string_view> fallback);
+    [[tbc::unchecked("variable is a NUL-terminated string")]] tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, const char* variable, tbc::val_a<std::string_view> fallback);
 
     // Joins the pieces into a string of the caller's allocator; built in paths.cpp for the
     // allocators of telar.base.memory.allocators.
     template <Allocator Memory>
-    tbc::val_a<ds::String<Memory>> xdgDirectory(tbc::mut_a<Memory> memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
+    [[tbc::unchecked("variable is a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> xdgDirectory(tbc::mut_a<Memory> memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
 
     extern template ds::String<Memory> xdgDirectory<Memory>(Memory& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
     extern template ds::String<ConcurrentMemory> xdgDirectory<ConcurrentMemory>(ConcurrentMemory& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);

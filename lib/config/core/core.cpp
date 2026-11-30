@@ -292,14 +292,20 @@ namespace telar::runtime::config {
     ds::String<Memory> result{memory};
 
     if (environment != nullptr && !legacy) {
-      result.assign(source.lookup(environment));
+      [[tbc::unsafe("environment is a string literal, as describe, the one maker of an IntegrationProvider, sets it, and is checked non-null")]] {
+        result.assign(source.lookup(environment));
+      }
+
       if (!result.empty()) {
         result.append(environment_suffix);
         return result;
       }
     }
 
-    result.assign(source.lookup("HOME"));
+    [[tbc::unsafe("the name is a string literal")]] {
+      result.assign(source.lookup("HOME"));
+    }
+
     if (result.empty()) {
       throw std::invalid_argument{"Home directory unavailable for integration"};
     }

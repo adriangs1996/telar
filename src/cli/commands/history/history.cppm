@@ -80,11 +80,11 @@ export {
 
     std::uint64_t copy(CopyEnds ends);
 
-    void publish(int parent, const char* temporary, const char* name);
+    [[tbc::unchecked("temporary and name are NUL-terminated strings")]] void publish(int parent, const char* temporary, const char* name);
 
-    void transfer(const Options& options);
+    [[tbc::unchecked("a NUL follows options.path")]] void transfer(const Options& options);
 
-    int run(const Options& options);
+    [[tbc::unchecked("a NUL follows options.path")]] int run(const Options& options);
 
   }
 }

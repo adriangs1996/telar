@@ -20,7 +20,8 @@ namespace telar::runtime {
         return ::fcntl(descriptor, F_GETPATH, path.dataMut()) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
       }
 #elifdef __linux__
-      ds::Array<char, sizeof("/proc/self/fd/") + std::numeric_limits<int>::digits10 + 1> link{};
+      // The prefix with its NUL, a sign and the digits10 + 1 digits of any int.
+      ds::Array<char, sizeof("/proc/self/fd/") + std::numeric_limits<int>::digits10 + 2> link{};
 
       [[tbc::unsafe("snprintf writes at most link.size() bytes into link, sized for the prefix, any int and the NUL")]] {
         std::snprintf(link.dataMut(), link.size(), "/proc/self/fd/%d", descriptor);

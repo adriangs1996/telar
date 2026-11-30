@@ -112,7 +112,7 @@ namespace telar::runtime::traffic {
         memory_(memory),
         completion_((signals.completion != nullptr) ? *signals.completion : wake_),
         request_signal_((signals.requests != nullptr) ? *signals.requests : requests_) {
-    randomBytes(&next_, sizeof(next_));
+    randomBytes(std::as_writable_bytes(std::span{&next_, 1}));
     next_ >>= 1U;
   }
 
@@ -549,7 +549,7 @@ namespace telar::runtime::traffic {
         analysis_(memory),
         recordings_(memory),
         allow_interception_(allow_interception) {
-    randomBytes(&session_, sizeof(session_));
+    randomBytes(std::as_writable_bytes(std::span{&session_, 1}));
     thread_ = startThread("Start traffic service", [this] {
       run();
     });

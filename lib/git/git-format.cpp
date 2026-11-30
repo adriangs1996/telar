@@ -151,7 +151,7 @@ namespace telar::git {
 
   Fingerprint fingerprintAt(int directory, const char* name) noexcept {
     struct stat status{};
-    [[tbc::unsafe("name is the C string this function takes, and fstatat fills status, a stat of this frame")]] const auto failed = directory < 0 || ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0;
+    [[tbc::unsafe("fingerprintAt's precondition: name is NUL-terminated; fstatat fills status, a stat of this frame")]] const auto failed = directory < 0 || ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0;
     if (failed) {
       return {};
     }
@@ -219,7 +219,7 @@ namespace telar::git {
   }
 
   ReadStatus openRegular(int directory, const char* name, FileDescriptor& file, struct stat& status) noexcept {
-    [[tbc::unsafe("name is the C string this function takes, and openat reads no third argument without O_CREAT")]] {
+    [[tbc::unsafe("openRegular's precondition: name is NUL-terminated; openat reads no third argument without O_CREAT")]] {
       file.reset(::openat(directory, name, runtime::combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     }
 
@@ -227,7 +227,7 @@ namespace telar::git {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? ReadStatus::missing : ReadStatus::invalid;
     }
 
-    [[tbc::unsafe("fstat fills status, the stat the caller hands this function")]] const auto failed = ::fstat(file.get(), &status) != 0;
+    [[tbc::unsafe("fstat fills status, a reference to a live struct stat")]] const auto failed = ::fstat(file.get(), &status) != 0;
     if (failed || !S_ISREG(status.st_mode) || status.st_size < 0) {
       file.reset();
       return ReadStatus::invalid;
@@ -261,7 +261,8 @@ namespace telar::git {
   ReadStatus readSmall(int directory, const char* name, tbc::val_a<std::span<char>> buffer, tbc::mut_a<std::string_view> contents, Fingerprint* fingerprint) noexcept {
     FileDescriptor file;
     struct stat status{};
-    if (const auto opened = openRegular(directory, name, file, status); opened != ReadStatus::ok) {
+    [[tbc::unsafe("readSmall's precondition: name is NUL-terminated")]] const auto opened = openRegular(directory, name, file, status);
+    if (opened != ReadStatus::ok) {
       return opened;
     }
 
@@ -282,7 +283,8 @@ namespace telar::git {
     bytes.clear();
     FileDescriptor file;
     struct stat status{};
-    if (const auto opened = openRegular(directory, name, file, status); opened != ReadStatus::ok) {
+    [[tbc::unsafe("readWhole's precondition: name is NUL-terminated")]] const auto opened = openRegular(directory, name, file, status);
+    if (opened != ReadStatus::ok) {
       return opened;
     }
 
@@ -311,7 +313,7 @@ namespace telar::git {
   FileDescriptor openDirectory(int directory, const char* name, FinalLink link) noexcept {
     const auto flags = runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, link == FinalLink::refuse ? O_NOFOLLOW : 0);
 
-    [[tbc::unsafe("name is the C string this function takes, and openat reads no third argument without O_CREAT")]] FileDescriptor opened{::openat(directory, name, flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("openDirectory's precondition: name is NUL-terminated; openat reads no third argument without O_CREAT")]] FileDescriptor opened{::openat(directory, name, flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
 
     return opened;
   }

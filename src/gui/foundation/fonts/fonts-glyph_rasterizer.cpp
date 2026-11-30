@@ -32,7 +32,7 @@ namespace telar::gui::inline foundation::inline fonts {
         .variation = &match.variation,
     };
 
-    [[tbc::unsafe("options points at the font's bytes and at pixels_, which holds the side * side bytes checked above; the header's contract is that the caller keeps both alive and in place past this rasterizer")]] {
+    [[tbc::unsafe("options points at the font's bytes and at pixels_, which holds the side * side bytes checked above; the constructor's lifetime a binds both to outlive this rasterizer, as the header requires")]] {
       rasterizer_.reset(telarGlyphRasterizerCreate(&options));
     }
 

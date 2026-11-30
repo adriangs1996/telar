@@ -356,7 +356,10 @@ namespace telar::runtime {
       : editor(memory, {.columns = size.cols, .rows = size.rows}, {.command_line = true, .completion = true, .messages = true, .tabs = true}) {}
 
   pid_t NvimBody::start(Command<ConcurrentMemory>& command, TerminalSize size) {
-    process.emplace(command.specification(size));
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+      process.emplace(command.specification(size));
+    }
+
     return process->processId();
   }
 
@@ -429,7 +432,10 @@ namespace telar::runtime {
   }
 
   pid_t TerminalBody::start(ConcurrentMemory& memory, Command<ConcurrentMemory>& command, const PaneLaunch& settings) {
-    process.emplace(command.specification(settings.size));
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+      process.emplace(command.specification(settings.size));
+    }
+
     if (settings.shell) {
       shell_zones.emplace(memory, command.cwd(), settings.shell->token);
       blocks.emplace(memory, terminal);

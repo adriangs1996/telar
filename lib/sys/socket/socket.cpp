@@ -5,14 +5,14 @@ module;
 module telar.sys.socket;
 
 // The parentheses keep each name from expanding as the macro the body calls.
-[[tbc::unsafe("the macro offsets the header's address past its aligned size into the raw pointer the declaration hands out, which only the caller's unsafe region dereferences")]] unsigned char*(CMSG_DATA)(cmsghdr * header) noexcept {
+[[tbc::unsafe("CMSG_DATA's precondition: header lies within a control buffer, which the offset past its aligned size stays in or one past; the raw pointer it hands out is dereferenced only in the caller's unsafe region")]] unsigned char*(CMSG_DATA)(cmsghdr * header) noexcept {
   // The system macro offsets the header pointer.
 #pragma clang unsafe_buffer_usage begin
   return CMSG_DATA(header);
 #pragma clang unsafe_buffer_usage end
 }
 
-[[tbc::unsafe("the macro casts the message's control buffer, or null when it cannot hold a header, into the raw pointer the declaration hands out, which only the caller's unsafe region dereferences")]] cmsghdr*(CMSG_FIRSTHDR)(msghdr * message) noexcept {
+[[tbc::unsafe("CMSG_FIRSTHDR's precondition: message's control buffer is null or holds msg_controllen bytes, which the macro compares with a header's size; the raw pointer it hands out, or null, is dereferenced only in the caller's unsafe region")]] cmsghdr*(CMSG_FIRSTHDR)(msghdr * message) noexcept {
   return CMSG_FIRSTHDR(message);
 }
 
@@ -20,7 +20,7 @@ module telar.sys.socket;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wsign-compare"
 
-[[tbc::unsafe("the macro reads the header's length and offsets its address by it into a raw pointer, null past the end of the message's control buffer, which only the caller's unsafe region dereferences")]] cmsghdr*(CMSG_NXTHDR)(msghdr * message, cmsghdr* header) noexcept {
+[[tbc::unsafe("CMSG_NXTHDR's precondition: header lies within message's control buffer of msg_controllen bytes, so the macro reads its length and offsets it within the buffer, or yields null past its end; the raw pointer is dereferenced only in the caller's unsafe region")]] cmsghdr*(CMSG_NXTHDR)(msghdr * message, cmsghdr* header) noexcept {
   // The system macro offsets the header pointer.
 #pragma clang unsafe_buffer_usage begin
   return CMSG_NXTHDR(message, header);

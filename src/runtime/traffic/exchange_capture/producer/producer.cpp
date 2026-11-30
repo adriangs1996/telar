@@ -98,8 +98,11 @@ namespace telar::runtime {
   template <Allocator Memory>
   FlateDecoder<Memory>::FlateDecoder(Memory& memory) noexcept
       : memory_(memory),
-        stream_(flateStream(memory_)),
-        initialized_(inflateInit2(&stream_, -MAX_WBITS) == Z_OK) {}
+        stream_(flateStream(memory_)) {
+    [[tbc::unsafe("flateStream gave stream_ DecoderMemory's allocators, which take opaque, memory_, as theirs, and stream_ is a field of this decoder, which cannot move")]] {
+      initialized_ = inflateInit2(&stream_, -MAX_WBITS) == Z_OK;
+    }
+  }
 
   template <Allocator Memory>
   FlateDecoder<Memory>::~FlateDecoder() {

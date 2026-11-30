@@ -21,7 +21,7 @@ namespace telar::runtime {
     ds::Array<std::uint8_t, nonce_bytes> nonce{};
     const auto name = storage.name_.viewMut();
 
-    randomBytes(nonce.dataMut(), nonce.size());
+    randomBytes(std::as_writable_bytes(nonce.viewMut()));
     std::ranges::copy(prefix, name.begin());
     encodeLowerHex(nonce.view(), name.subspan(prefix.size()));
     [[tbc::unsafe("name_ holds the 28 bytes of the name, terminated in its 32 zeroed bytes, and the mode is the variadic argument O_CREAT makes shm_open read")]] const FileDescriptor descriptor{::shm_open(storage.name_.data(), combineFlags(O_CREAT, O_EXCL, O_RDWR), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): shm_open's C signature is variadic

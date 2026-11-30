@@ -83,7 +83,7 @@ namespace telar::runtime::checkpoint {
       throw SystemError{"Session lock path is too long", ENAMETOOLONG};
     }
 
-    auto file = openLockFile(parent_.get(), name.data());
+    [[tbc::unsafe("suffixedName wrote a NUL after the name")]] auto file = openLockFile(parent_.get(), name.data());
     struct stat state{};
     [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
     if (!described) {

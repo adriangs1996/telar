@@ -1266,7 +1266,7 @@ namespace telar::runtime {
       }
 
       redrawn(now, !taken);
-      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+      [[tbc::unsafe("each screen() override is commandScreen of the Terminal whose handle built selection_, which reads the column count libghostty holds at this call")]] {
         selection_.begin(screen());
       }
 
@@ -1845,7 +1845,7 @@ namespace telar::runtime {
     cover(*first);
 
     TELAR_TRACE("history.captureSelection");
-    [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] const auto selection = selection_.select(screen());
+    [[tbc::unsafe("each screen() override is commandScreen of the Terminal whose handle built selection_, which reads the column count libghostty holds at this call")]] const auto selection = selection_.select(screen());
 
     [[tbc::unsafe("selection was just read by select(screen()), with no update of the terminal since")]] {
       if (!selection || !capture(*selection)) {
@@ -2076,7 +2076,7 @@ namespace telar::runtime {
     }
 
     if (phase_ == Phase::idle) {
-      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+      [[tbc::unsafe("each screen() override is commandScreen of the Terminal whose handle built selection_, which reads the column count libghostty holds at this call")]] {
         selection_.begin(screen());
       }
 
@@ -2126,7 +2126,7 @@ namespace telar::runtime {
 
     if (!adoptSubmitted()) {
       TELAR_TRACE("history.captureSelection");
-      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] const auto selection = selection_.select(screen());
+      [[tbc::unsafe("each screen() override is commandScreen of the Terminal whose handle built selection_, which reads the column count libghostty holds at this call")]] const auto selection = selection_.select(screen());
 
       [[tbc::unsafe("selection was just read by select(screen()), with no update of the terminal since")]] {
         taken = selection ? capture(*selection) : ds::none;
@@ -2239,7 +2239,7 @@ namespace telar::runtime {
     }
 
     if (phase_ == Phase::editing) {
-      [[tbc::unsafe("each screen() override views the Terminal whose handle built selection_, as it is at this call")]] {
+      [[tbc::unsafe("each screen() override is commandScreen of the Terminal whose handle built selection_, which reads the column count libghostty holds at this call")]] {
         selection_.rebase(screen(), input_.typedText());
       }
     }
@@ -2299,7 +2299,16 @@ namespace telar::runtime {
   template class CommandOutputTail<ConcurrentMemory>;
 
   CommandScreen commandScreen(const Terminal& terminal) noexcept {
-    return {.terminal = terminal.handle(), .columns = terminal.screen().cols};
+    // libghostty's own count, read at the call: DECCOLM resizes the terminal without telar's
+    // resize, so Terminal::screen() may count more columns than the rows hold. COLS fails only for
+    // a null terminal; the count it leaves, one, every terminal has.
+    std::uint16_t columns = 1;
+
+    [[tbc::unsafe("terminal.handle() is the terminal terminal owns, alive while it is, and COLS writes one uint16_t")]] {
+      static_cast<void>(ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_COLS, &columns));
+    }
+
+    return {.terminal = terminal.handle(), .columns = columns};
   }
 
   ds::Option<bool> captureCommandText(const Terminal& terminal, const GhosttySelection& selection, ds::Vec<Byte, ConcurrentMemory>& destination) {

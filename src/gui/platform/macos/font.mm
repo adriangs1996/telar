@@ -23,8 +23,8 @@ namespace {
   constexpr std::size_t max_query_units = 32;
   constexpr CFIndex max_candidates = 512;
 
-  CTFontRef defaultInstance(CTFontRef font) {
-    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without axes, becomes nil")]] NSArray* const axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
+  [[tbc::unchecked("font is a live CTFont")]] CTFontRef defaultInstance(CTFontRef font) {
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without axes, becomes nil")]] NSArray* const axes = CFBridgingRelease(CTFontCopyVariationAxes(font));
     NSMutableDictionary* const defaults = [NSMutableDictionary dictionaryWithCapacity:axes.count];
 
     for (NSDictionary* axis in axes) {
@@ -42,7 +42,7 @@ namespace {
       return nullptr;
     }
 
-    [[tbc::unsafe("font is the caller's live font, reset is checked non-null, and CTFontCreateCopyWithAttributes follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const instance = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nullptr, reset.get());
+    [[tbc::unsafe("the precondition makes font a live CTFont, reset is checked non-null, and CTFontCreateCopyWithAttributes follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const instance = CTFontCreateCopyWithAttributes(font, CTFontGetSize(font), nullptr, reset.get());
 
     return instance;
   }
@@ -69,15 +69,15 @@ namespace {
     return 0;
   }
 
-  int fill(CTFontRef font, telar_font_match* match) {
-    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without variation, becomes nil")]] NSDictionary* const variation = CFBridgingRelease(CTFontCopyVariation(font));
-    [[tbc::unsafe("defaultInstance returns a font the caller owns, or null, and CFRetain of the caller's live font returns it with one more reference, so face owns what it is given; CFRetain returns its argument, a CTFont")]] const NativeReference<CTFontRef> face{variation.count > 0 ? defaultInstance(font) : static_cast<CTFontRef>(CFRetain(font))};
+  [[tbc::unchecked("font is a live CTFont")]] int fill(CTFontRef font, telar_font_match* match) {
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without variation, becomes nil")]] NSDictionary* const variation = CFBridgingRelease(CTFontCopyVariation(font));
+    [[tbc::unsafe("font is a live CTFont, as the precondition says and defaultInstance's requires; defaultInstance returns a font the caller owns, or null, and CFRetain of font returns it with one more reference, so face owns what it is given; CFRetain returns its argument, a CTFont")]] const NativeReference<CTFontRef> face{variation.count > 0 ? defaultInstance(font) : static_cast<CTFontRef>(CFRetain(font))};
     if (!face) {
       return -1;
     }
 
     [[tbc::unsafe("face is checked non-null, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(face.get()));
-    [[tbc::unsafe("font is the caller's live font, kCTFontURLAttribute's value is a CFURL or null, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSURL* const url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
+    [[tbc::unsafe("the precondition makes font a live CTFont, kCTFontURLAttribute's value is a CFURL or null, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSURL* const url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
     const char* path = url.fileSystemRepresentation;
     const char* name = postscript.UTF8String;
     if (path == nullptr || name == nullptr) {
@@ -130,15 +130,15 @@ namespace {
     return described;
   }
 
-  int verify(CTFontRef font, const FontQuery& query) {
-    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const resolved = CFBridgingRelease(CTFontCopyFamilyName(font));
+  [[tbc::unchecked("font is a live CTFont")]] int verify(CTFontRef font, const FontQuery& query) {
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const resolved = CFBridgingRelease(CTFontCopyFamilyName(font));
     if ([query.family caseInsensitiveCompare:resolved] != NSOrderedSame) {
       if (query.style.length != 0) {
         return telar_font_family_not_found;
       }
 
-      [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const full = CFBridgingRelease(CTFontCopyFullName(font));
-      [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
+      [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const full = CFBridgingRelease(CTFontCopyFullName(font));
+      [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
       if ([query.family caseInsensitiveCompare:full] != NSOrderedSame &&
           [query.family caseInsensitiveCompare:postscript] != NSOrderedSame) {
         return telar_font_family_not_found;
@@ -149,7 +149,7 @@ namespace {
       return telar_font_found;
     }
 
-    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without a style name, becomes nil")]] NSString* const face = CFBridgingRelease(CTFontCopyName(font, kCTFontStyleNameKey));
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without a style name, becomes nil")]] NSString* const face = CFBridgingRelease(CTFontCopyName(font, kCTFontStyleNameKey));
     if (face == nil) {
       return telar_font_style_not_found;
     }
@@ -157,7 +157,7 @@ namespace {
     return [query.style caseInsensitiveCompare:face] == NSOrderedSame ? telar_font_found : telar_font_style_not_found;
   }
 
-  bool covers(CTFontRef font, NSString* text) {
+  [[tbc::unchecked("font is a live CTFont")]] bool covers(CTFontRef font, NSString* text) {
     if (text.length > max_query_units) {
       return false;
     }
@@ -169,7 +169,7 @@ namespace {
     }
 
     // Each buffer holds text.length elements, at most max_query_units: checked above.
-    [[tbc::unsafe("units_data and glyphs_data are checked non-nil and hold text.length unichars and CGGlyphs, the most getCharacters and CTFontGetGlyphsForCharacters write, and font is the caller's live font")]] {
+    [[tbc::unsafe("units_data and glyphs_data are checked non-nil and hold text.length unichars and CGGlyphs, the most getCharacters and CTFontGetGlyphsForCharacters write, and the precondition makes font a live CTFont")]] {
       auto* const glyphs = static_cast<CGGlyph*>(glyphs_data.mutableBytes);
 
       [text getCharacters:static_cast<unichar*>(units_data.mutableBytes) range:NSMakeRange(0, text.length)];
@@ -179,13 +179,13 @@ namespace {
     }
   }
 
-  bool monochrome(CTFontRef font) {
-    [[tbc::unsafe("CTFontGetSymbolicTraits reads the caller's live font")]] const auto traits = CTFontGetSymbolicTraits(font);
+  [[tbc::unchecked("font is a live CTFont")]] bool monochrome(CTFontRef font) {
+    [[tbc::unsafe("CTFontGetSymbolicTraits reads font, a live CTFont by the precondition")]] const auto traits = CTFontGetSymbolicTraits(font);
     if ((traits & kCTFontTraitColorGlyphs) != 0U) {
       return false;
     }
 
-    [[tbc::unsafe("font is the caller's live font, and CTFontCopyAvailableTables follows the Copy rule: tables owns the reference it returns, or null")]] const NativeReference<CFArrayRef> tables{CTFontCopyAvailableTables(font, kCTFontTableOptionNoOptions)};
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CTFontCopyAvailableTables follows the Copy rule: tables owns the reference it returns, or null")]] const NativeReference<CFArrayRef> tables{CTFontCopyAvailableTables(font, kCTFontTableOptionNoOptions)};
     [[tbc::unsafe("CFArrayGetCount reads tables only when it is non-null")]] const CFIndex count = tables ? CFArrayGetCount(tables.get()) : 0;
 
     for (CFIndex i = 0; i < count; i++) {
@@ -196,7 +196,7 @@ namespace {
       }
     }
 
-    [[tbc::unsafe("font is the caller's live font, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
+    [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it")]] NSString* const postscript = CFBridgingRelease(CTFontCopyPostScriptName(font));
 
     return ![postscript isEqualToString:@"LastResort"] && ![postscript hasPrefix:@"."];
   }
@@ -208,8 +208,9 @@ namespace {
     void* context;
   };
 
-  int accept(CTFontRef font, NSString* text, FallbackTarget target) {
-    if (!covers(font, text) || !monochrome(font) || fill(font, target.match) != 0) {
+  [[tbc::unchecked("font is a live CTFont")]] int accept(CTFontRef font, NSString* text, FallbackTarget target) {
+    [[tbc::unsafe("accept's precondition: font is a live CTFont, as covers, monochrome and fill require")]] const bool rejected = !covers(font, text) || !monochrome(font) || fill(font, target.match) != 0;
+    if (rejected) {
       return -1;
     }
 
@@ -235,7 +236,9 @@ namespace {
       return -1;
     }
 
-    return accept(direct.get(), text, target);
+    [[tbc::unsafe("direct, checked non-null, owns a live CTFont")]] {
+      return accept(direct.get(), text, target);
+    }
   }
 
   // The installed fonts whose character set covers the text, the monospaced ones first.
@@ -266,7 +269,9 @@ namespace {
 
         [[tbc::unsafe("CTFontGetSymbolicTraits reads font, checked non-null")]] const bool mono = (CTFontGetSymbolicTraits(font.get()) & kCTFontTraitMonoSpace) != 0;
         if (mono == (pass == 0)) {
-          status = accept(font.get(), text, target);
+          [[tbc::unsafe("font, checked non-null, owns a live CTFont")]] {
+            status = accept(font.get(), text, target);
+          }
         }
       }
     }
@@ -278,8 +283,8 @@ namespace {
 
 int telarGuiFindFont(const char* family, const char* style, telar_font_match* match) noexcept { // NOLINT(bugprone-easily-swappable-parameters): font.h's C ABI, which the Linux backend implements too.
   @autoreleasepool {
-    NSString* const requested = [NSString stringWithUTF8String:family];
-    NSString* const face = [NSString stringWithUTF8String:style];
+    [[tbc::unsafe("telarGuiFindFont's precondition: family is NUL-terminated")]] NSString* const requested = [NSString stringWithUTF8String:family];
+    [[tbc::unsafe("telarGuiFindFont's precondition: style is NUL-terminated")]] NSString* const face = [NSString stringWithUTF8String:style];
     if (requested == nil || requested.length == 0 || face == nil) {
       return telar_font_family_not_found;
     }
@@ -290,18 +295,20 @@ int telarGuiFindFont(const char* family, const char* style, telar_font_match* ma
       return telar_font_family_not_found;
     }
 
-    int status = verify(font.get(), query);
-    if (status == telar_font_found && fill(font.get(), match) != 0) {
-      status = telar_font_family_not_found;
-    }
+    [[tbc::unsafe("font, checked non-null, owns a live CTFont")]] {
+      int status = verify(font.get(), query);
+      if (status == telar_font_found && fill(font.get(), match) != 0) {
+        status = telar_font_family_not_found;
+      }
 
-    return status;
+      return status;
+    }
   }
 }
 
 int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context) noexcept {
   @autoreleasepool {
-    NSString* const requested = [NSString stringWithUTF8String:text];
+    [[tbc::unsafe("telarGuiFindValidatedFallbackFont's precondition: text is NUL-terminated")]] NSString* const requested = [NSString stringWithUTF8String:text];
     if (requested == nil || requested.length == 0 || requested.length > max_query_units) {
       return -1;
     }
@@ -316,5 +323,7 @@ int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match,
 }
 
 int telarGuiFindFallbackFont(const char* text, telar_font_match* match) noexcept {
-  return telarGuiFindValidatedFallbackFont(text, match, nullptr, nullptr);
+  [[tbc::unsafe("telarGuiFindFallbackFont's precondition: text is NUL-terminated, as telarGuiFindValidatedFallbackFont requires")]] {
+    return telarGuiFindValidatedFallbackFont(text, match, nullptr, nullptr);
+  }
 }

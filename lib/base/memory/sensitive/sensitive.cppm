@@ -11,8 +11,6 @@ export {
 
     // Zeroes the bytes in a way the compiler cannot drop as a dead store.
     void eraseSensitive(std::span<std::byte> bytes) noexcept;
-    // The same, over `length` bytes at `storage`, for a raw block such as an allocator's.
-    void eraseSensitive(void* storage, std::size_t length) noexcept;
 
   }
 }
@@ -37,7 +35,10 @@ export {
 
       inline void deallocate(void* pointer, std::size_t size, std::size_t alignment) noexcept {
         if (pointer != nullptr) {
-          eraseSensitive(pointer, size);
+          [[tbc::unsafe("an allocator is handed back a block of size bytes it gave out, and pointer, checked non-null, is that block")]] {
+            eraseSensitive(std::span{static_cast<std::byte*>(pointer), size});
+          }
+
           upstream_.deallocate(pointer, size, alignment);
         }
       }

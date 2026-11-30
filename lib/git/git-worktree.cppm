@@ -289,14 +289,14 @@ namespace telar::git {
     };
 
     // git's ce_match_stat, then the content when stat data cannot decide.
-    Verdict examine(const IndexEntry& entry, std::int64_t index_time, FileAt file, Verified& verified);
+    [[tbc::unchecked("file.name is a NUL-terminated string")]] Verdict examine(const IndexEntry& entry, std::int64_t index_time, FileAt file, Verified& verified);
 
     // What the file's type says before its stat data: modified, deleted or unknown, or none when the
     // type matches the entry's.
     [[nodiscard]] ds::Option<Verdict> typeVerdict(const IndexEntry& entry, const struct stat& status) const noexcept;
 
-    ds::Option<ObjectId> hashLink(FileAt file);
-    ds::Option<ObjectId> hashFile(FileAt file);
+    [[tbc::unchecked("file.name is a NUL-terminated string")]] ds::Option<ObjectId> hashLink(FileAt file);
+    [[tbc::unchecked("file.name is a NUL-terminated string")]] ds::Option<ObjectId> hashFile(FileAt file);
 
     Options options_;
     // The bytes one scan may hash, from its limits.

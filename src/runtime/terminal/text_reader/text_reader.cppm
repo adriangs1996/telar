@@ -72,7 +72,7 @@ export {
       };
 
       // The text is the terminal's, which the string only points at, as a raw pointer lends no borrow.
-      static tbc::val_a<std::string_view> stringView(tbc::val_a<GhosttyString> value) noexcept;
+      [[tbc::unchecked("value.ptr points at value.len readable bytes, or value.len is 0")]] static tbc::val_a<std::string_view> stringView(tbc::val_a<GhosttyString> value) noexcept;
 
       static std::size_t hash(const Identity& identity) noexcept;
 

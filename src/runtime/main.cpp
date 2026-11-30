@@ -56,7 +56,10 @@ auto main(int argc, char** argv) -> int {
     }
 
     if (command == "plugin-worker") {
-      cli::runPluginWorker(memory, cli::PluginWorkerOptions::parse(args.subspan<2>()));
+      [[tbc::unsafe("parse takes entry from the process's arguments, each a NUL-terminated string")]] {
+        cli::runPluginWorker(memory, cli::PluginWorkerOptions::parse(args.subspan<2>()));
+      }
+
       return 0;
     }
 
@@ -68,7 +71,10 @@ auto main(int argc, char** argv) -> int {
       const trace::Session tracing{memory, options.trace_path};
 
 #endif
-      plugins::runWorker(memory, options.entry, options.traffic);
+      [[tbc::unsafe("parse takes entry from the process's arguments, each a NUL-terminated string")]] {
+        plugins::runWorker(memory, options.entry, options.traffic);
+      }
+
       return 0;
     }
 

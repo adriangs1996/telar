@@ -13,8 +13,8 @@ namespace telar::runtime::cli::history {
 
     // A column read is undefined without a current row or past the row's columns, and
     // sqlite3_data_count is 0 without a row.
-    bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
-      [[tbc::unsafe("statement is a prepared statement its caller holds")]] {
+    [[tbc::unchecked("statement is a live prepared statement")]] bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("holdsColumn's precondition: statement is a live prepared statement")]] {
         return column >= 0 && column < sqlite3_data_count(statement);
       }
     }
@@ -139,7 +139,8 @@ namespace telar::runtime::cli::history {
       }
 
       [[nodiscard]] std::int64_t integer(int column) const noexcept {
-        if (!holdsColumn(statement_, column)) {
+        [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
+        if (!held) {
           return 0;
         }
 
@@ -149,7 +150,8 @@ namespace telar::runtime::cli::history {
       }
 
       [[nodiscard]] bool isNull(int column) const noexcept {
-        if (!holdsColumn(statement_, column)) {
+        [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
+        if (!held) {
           return true;
         }
 

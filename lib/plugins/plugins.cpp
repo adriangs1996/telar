@@ -541,7 +541,8 @@ namespace telar::runtime::plugins {
     ds::String<Memory> path{memory_, destination};
 
     resolveAbsolutePath(path);
-    if (existing(package, path.data())) {
+    [[tbc::unsafe("path is a ds::String, whose bytes a NUL follows")]] const bool installed = existing(package, path.data());
+    if (installed) {
       return;
     }
 
@@ -566,9 +567,10 @@ namespace telar::runtime::plugins {
     staged_path.append(staged_package);
     PackageCopy{memory_}.copy(package, copied.get(), staged_path);
 
-    // The name is the tail of the terminated path, so terminated too.
-    if (renameAt(staging.descriptor(), staged_package, directory.get(), std::string_view{path}.substr(separator + 1).data(), RenameMode::create_only) != 0) {
-      if (sys::lastError() == EEXIST && existing(package, path.data())) {
+    [[tbc::unsafe("staged_package is a string literal, and the name is the tail of path, a ds::String whose bytes a NUL follows")]] const auto published = renameAt(staging.descriptor(), staged_package, directory.get(), std::string_view{path}.substr(separator + 1).data(), RenameMode::create_only);
+    if (published != 0) {
+      [[tbc::unsafe("path is a ds::String, whose bytes a NUL follows")]] const bool raced = sys::lastError() == EEXIST && existing(package, path.data());
+      if (raced) {
         return;
       }
 
@@ -578,7 +580,7 @@ namespace telar::runtime::plugins {
 
   bool PackageInstallation::existing(const Package& package, const char* path) {
     struct stat state{};
-    [[tbc::unsafe("install, its only caller, passes the bytes of a String, which end in a NUL, and lstat writes only state")]] const auto inspected = ::lstat(path, &state);
+    [[tbc::unsafe("existing's precondition: path is NUL-terminated; lstat writes only state")]] const auto inspected = ::lstat(path, &state);
     if (inspected != 0) {
       if (sys::lastError() == ENOENT) {
         return false;

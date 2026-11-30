@@ -157,8 +157,9 @@ export namespace telar::runtime::control {
 
       queue.release();
 
-      // The index and the value are consecutive fields of one body, so one view spans both.
-      forwardOsc(context, item.operation, std::string_view{item.index.data(), std::to_address(item.value.end())});
+      [[tbc::unsafe("palette, paletteItem's one caller, cuts item.index and then item.value from one body with takeField, so the value ends after the index begins, within that body")]] const std::string_view fields{item.index.data(), std::to_address(item.value.end())};
+
+      forwardOsc(context, item.operation, fields);
     }
 
     void forwardOsc(Context context, unsigned operation, std::string_view payload) {

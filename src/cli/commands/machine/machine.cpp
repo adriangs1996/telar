@@ -61,7 +61,7 @@ namespace telar::runtime::cli::machine {
       createPrivateDirectory(absolute.view().substr(0, slash == 0 ? 1 : slash));
       const auto parent = openPrivateParent(absolute);
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      const auto lock = openLockFile(parent.get(), lock_name.data());
+      [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] const auto lock = openLockFile(parent.get(), lock_name.data());
       constexpr mode_t shared_permissions = 0077;
       struct stat state{};
       [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor lock owns, checked open first")]] const bool described = lock && ::fstat(lock.get(), &state) == 0;

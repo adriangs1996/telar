@@ -429,14 +429,15 @@ namespace telar::runtime {
   void PathIndexBuilder::build(const char* root) noexcept {
     TELAR_TRACE("paths.build");
     try {
-      [[tbc::unsafe("root is the C string the caller passes, and open without O_CREAT reads no third argument")]] const FileDescriptor directory{::open(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("build's precondition: root is NUL-terminated; open without O_CREAT reads no third argument")]] const FileDescriptor directory{::open(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (!directory) {
         storage_.failure = PathBuildFailure::unreadable;
       } else {
-        const bool repository = insideGit(root);
+        const std::string_view path{root};
+        const bool repository = insideGit(path);
 
         if (repository) {
-          tracked(root);
+          tracked(path);
         }
 
         if (storage_.count == 0 && !storage_.cancelled.load(std::memory_order_relaxed)) {
@@ -445,7 +446,7 @@ namespace telar::runtime {
 
         // After the paths, which a search shows as they come: what git says of them follows.
         if (repository && !storage_.cancelled.load(std::memory_order_relaxed)) {
-          changes(root);
+          changes(path);
         }
       }
     } catch (const std::bad_alloc&) {
@@ -520,10 +521,10 @@ namespace telar::runtime {
     return relative.ends_with('/') || storage_.append(relative, PathKind::file);
   }
 
-  void PathIndexBuilder::tracked(const char* root) {
+  void PathIndexBuilder::tracked(std::string_view root) {
     Directories directories{memory_};
     Repositories repositories{memory_};
-    std::string_view top{root};
+    auto top = root;
 
     while (top.ends_with('/')) {
       top.remove_suffix(1);
@@ -619,7 +620,7 @@ namespace telar::runtime {
     }
   }
 
-  void PathIndexBuilder::changes(const char* root) {
+  void PathIndexBuilder::changes(std::string_view root) {
     try {
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
       GitRepository git{memory_, root, deadline, storage_.cancelled};
@@ -771,7 +772,9 @@ namespace telar::runtime {
   }
 
   void PathIndex::build() noexcept {
-    builder_.build(root_.data());
+    [[tbc::unsafe("root_ is a ds::String, whose bytes a NUL follows")]] {
+      builder_.build(root_.data());
+    }
   }
 
   bool PathIndex::complete() const noexcept {

@@ -47,7 +47,7 @@ namespace telar::remote {
     void exposeSiblings() {
       const runtime::ExecutablePath self;
       const auto directory = self.view().substr(0, self.view().rfind('/'));
-      const auto current = runtime::process_environment.lookup("PATH");
+      [[tbc::unsafe("the name is a string literal")]] const auto current = runtime::process_environment.lookup("PATH");
       ds::Array<char, (2 * PATH_MAX) + 2> path{};
       const std::string_view fallback = "/usr/local/bin:/usr/bin:/bin";
       const auto rest = current.empty() ? fallback : current;
@@ -82,7 +82,7 @@ namespace telar::remote {
     // type when it names none.
     class TerminalEnvironment {
     public:
-      TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
+      [[tbc::unchecked("term ends in a NUL")]] TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
           : entries_(memory) {
         bool named = false;
 
@@ -325,7 +325,7 @@ namespace telar::remote {
       auto option = ds::toArray("--socket");
       // A runtime at its default socket is started as any telar command starts it, without naming the socket.
       const ds::Array<char*, 6> arguments{path.dataMut(), server.dataMut(), endpoint.dataMut(), explicit_runtime_socket_ ? option.dataMut() : nullptr, socket.dataMut(), nullptr};
-      runtime::PipeProcess process{{.executable = path.data(), .cwd = home.data(), .arguments = arguments.data(), .environment = environ, .size = {}}};
+      [[tbc::unsafe("terminated leaves a NUL after the texts of path, socket and home, and the literals' arrays keep theirs; arguments ends in a null, and environ is the null-ended array of the process's C strings")]] runtime::PipeProcess process{{.executable = path.data(), .cwd = home.data(), .arguments = arguments.data(), .environment = environ, .size = {}}};
       const auto deadline = Clock::now() + runtime_start_timeout;
 
       process.closeInput();
@@ -361,10 +361,10 @@ namespace telar::remote {
     try {
       if (request.terminal) {
         auto term = ds::toArray("TERM=xterm-256color");
-        const TerminalEnvironment environment{memory_, term.viewMut()};
+        [[tbc::unsafe("term is the literal's bytes with its NUL")]] const TerminalEnvironment environment{memory_, term.viewMut()};
 
         specification.environment = environment.data();
-        runtime::PtyProcess process{specification};
+        [[tbc::unsafe("terminated leaves a NUL after shell and home, flag and command end in one, arguments ends in a null, and environment holds environ's C strings and term, then a null")]] runtime::PtyProcess process{specification};
 
         sendReply(channel, Reply::accepted);
         pumpTerminal(channel, process);
@@ -373,7 +373,7 @@ namespace telar::remote {
         return;
       }
 
-      runtime::PipeProcess process{specification};
+      [[tbc::unsafe("terminated leaves a NUL after shell and home, flag and command end in one, arguments ends in a null, and environ is the null-ended array of the process's C strings")]] runtime::PipeProcess process{specification};
 
       sendReply(channel, Reply::accepted);
       pumpPipes(channel, process);

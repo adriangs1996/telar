@@ -646,7 +646,7 @@ namespace telar::runtime::cli::window {
       auto options = SuggestionOptions::parse(words);
       if (options.current) {
         try {
-          const auto current = process_environment.lookup("TELAR_PANE_ID");
+          [[tbc::unsafe("the name is a string literal")]] const auto current = process_environment.lookup("TELAR_PANE_ID");
 
           if (current.empty()) {
             throw Failure{"MissingCurrentIdentity"};

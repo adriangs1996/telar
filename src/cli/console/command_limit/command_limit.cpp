@@ -150,7 +150,7 @@ namespace telar::runtime::cli {
     std::uint64_t value = 0;
 
     while (value == 0) {
-      randomBytes(&value, sizeof(value));
+      randomBytes(std::as_writable_bytes(std::span{&value, 1}));
     }
 
     return value;

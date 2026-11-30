@@ -686,7 +686,9 @@ namespace telar::runtime::lua {
     const auto output = text.viewMut();
     const auto result = std::to_chars(output.data(), std::to_address(output.end()), value);
 
-    setField(state, name, std::string_view{text.data(), result.ptr});
+    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into text")]] const std::string_view written{text.data(), result.ptr};
+
+    setField(state, name, written);
   }
 
   void pushReadOnly(lua_State* state, const char* message) {

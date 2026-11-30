@@ -15,7 +15,7 @@ namespace telar::runtime {
 
     // The `count` bytes of a buffer's allocation, as a view the copies below stay within.
     template <typename Element>
-    std::span<Element> allocationBytes(Element* storage, std::size_t count) noexcept {
+    [[tbc::unchecked("storage points at count elements, or count is 0")]] std::span<Element> allocationBytes(Element* storage, std::size_t count) noexcept {
 #pragma clang unsafe_buffer_usage begin
       return {storage, count};
 #pragma clang unsafe_buffer_usage end
@@ -77,7 +77,10 @@ namespace telar::runtime {
     const auto allowed = std::min(input.size(), limit_ - size_);
     const auto accepted = reserveAdditional(allowed);
     if (accepted != 0) {
-      std::ranges::copy(input.first(accepted), allocationBytes(storage_, capacity_).subspan(size_).begin());
+      [[tbc::unsafe("storage_ is the allocation of capacity_ bytes this buffer owns, null while capacity_ is 0")]] {
+        std::ranges::copy(input.first(accepted), allocationBytes(storage_, capacity_).subspan(size_).begin());
+      }
+
       size_ += accepted;
     }
 
@@ -86,13 +89,18 @@ namespace telar::runtime {
   }
 
   void CaptureBuffer::reset() noexcept {
-    eraseSensitive(storage_, size_);
+    [[tbc::unsafe("storage_ is the allocation of capacity_ bytes this buffer owns, null while capacity_ is 0, and size_ is at most capacity_")]] {
+      eraseSensitive(std::as_writable_bytes(allocationBytes(storage_, size_)));
+    }
+
     size_ = 0;
     truncated = false;
   }
 
   std::span<const std::uint8_t> CaptureBuffer::bytes() const noexcept {
-    return allocationBytes(static_cast<const std::uint8_t*>(storage_), size_);
+    [[tbc::unsafe("storage_ is the allocation of capacity_ bytes this buffer owns, null while capacity_ is 0, and size_ is at most capacity_")]] {
+      return allocationBytes(static_cast<const std::uint8_t*>(storage_), size_);
+    }
   }
 
   std::size_t CaptureBuffer::size() const noexcept {
@@ -136,7 +144,9 @@ namespace telar::runtime {
     }
 
     if (size_ != 0) {
-      std::ranges::copy(allocationBytes(static_cast<const std::uint8_t*>(storage_), size_), replacement);
+      [[tbc::unsafe("storage_ is the allocation of capacity_ bytes this buffer owns, null while capacity_ is 0, of which size_ are written, and replacement holds replacement_capacity bytes, more than capacity_")]] {
+        std::ranges::copy(allocationBytes(static_cast<const std::uint8_t*>(storage_), size_), replacement);
+      }
     }
 
     memory_.deallocate(storage_, capacity_, alignof(std::uint8_t));

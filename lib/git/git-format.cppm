@@ -144,7 +144,7 @@ namespace telar::git {
 
   // The fingerprint of `name` beneath `directory`, without following a final
   // symlink. An absent or unreadable entry has no fingerprint.
-  Fingerprint fingerprintAt(int directory, const char* name) noexcept;
+  [[tbc::unchecked("name is a NUL-terminated string")]] Fingerprint fingerprintAt(int directory, const char* name) noexcept;
 
   bool sameFile(const struct stat& left, const struct stat& right) noexcept;
   std::span<const std::uint8_t> asBytes(std::string_view text) noexcept;
@@ -184,16 +184,16 @@ namespace telar::git {
 
   // Opens a regular file beneath `directory`. A final symlink, a FIFO, a device
   // or a directory is refused; O_NONBLOCK keeps a FIFO from blocking the open.
-  ReadStatus openRegular(int directory, const char* name, FileDescriptor& file, struct stat& status) noexcept;
+  [[tbc::unchecked("name is a NUL-terminated string")]] ReadStatus openRegular(int directory, const char* name, FileDescriptor& file, struct stat& status) noexcept;
 
   // Fills `destination` from `offset`; false when the file is shorter or cannot be read.
   bool readAt(int descriptor, std::span<std::uint8_t> destination, std::uint64_t offset) noexcept;
 
   // Reads a small file into a caller buffer; files that do not fit are invalid.
-  ReadStatus readSmall(int directory, const char* name, tbc::val_a<std::span<char>> buffer, tbc::mut_a<std::string_view> contents, Fingerprint* fingerprint = nullptr) noexcept;
+  [[tbc::unchecked("name is a NUL-terminated string")]] ReadStatus readSmall(int directory, const char* name, tbc::val_a<std::span<char>> buffer, tbc::mut_a<std::string_view> contents, Fingerprint* fingerprint = nullptr) noexcept;
 
   // Reads a whole file of at most `limit` bytes into `bytes`, which keeps its capacity.
-  ReadStatus readWhole(int directory, const char* name, ds::String<Memory>& bytes, std::size_t limit, Fingerprint* fingerprint = nullptr);
+  [[tbc::unchecked("name is a NUL-terminated string")]] ReadStatus readWhole(int directory, const char* name, ds::String<Memory>& bytes, std::size_t limit, Fingerprint* fingerprint = nullptr);
 
   // Whether opening a name follows it when it is a symlink.
   enum class FinalLink : std::uint8_t {
@@ -201,7 +201,7 @@ namespace telar::git {
     refuse,
   };
 
-  FileDescriptor openDirectory(int directory, const char* name, FinalLink link = FinalLink::follow) noexcept;
+  [[tbc::unchecked("name is a NUL-terminated string")]] FileDescriptor openDirectory(int directory, const char* name, FinalLink link = FinalLink::follow) noexcept;
 
   class Sha1 {
   public:

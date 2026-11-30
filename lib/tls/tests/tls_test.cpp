@@ -196,7 +196,7 @@ namespace {
     ds::Vec<unsigned char, ConcurrentMemory> retained{memory};
 
     check(readPrivateFile(descriptor, "ca-key.pem", retained, PemDocument::maximum_bytes) && std::ranges::equal(retained, other_key.bytes()));
-    eraseSensitive(retained.dataMut(), retained.size());
+    eraseSensitive(std::as_writable_bytes(retained.viewMut()));
   }
 
   void testAuthorityValidation() {

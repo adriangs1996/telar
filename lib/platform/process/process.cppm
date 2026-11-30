@@ -35,8 +35,10 @@ export {
 export {
   namespace telar::runtime {
 
-    // The executable, the working directory and the entries of the two null-ended arrays are
-    // NUL-terminated texts, all alive while a process is spawned from the specification.
+    // What a process is spawned from. Its fields are raw pointers whose validity only the maker
+    // knows, so the constructors that spawn from one are unchecked: the executable, the working
+    // directory and the entries of the two null-ended arrays are NUL-terminated texts, all alive
+    // while a process is spawned from the specification.
     struct SpawnSpec {
       const char* executable;
       const char* cwd;
@@ -47,7 +49,7 @@ export {
 
     class PtyProcess {
     public:
-      explicit PtyProcess(const SpawnSpec& specification);
+      [[tbc::unchecked("specification's executable and cwd are NUL-terminated, and its arguments and environment null-ended arrays of NUL-terminated strings, all alive through the call")]] explicit PtyProcess(const SpawnSpec& specification);
       ~PtyProcess();
       PtyProcess(const PtyProcess&) = delete;
       PtyProcess& operator=(const PtyProcess&) = delete;
@@ -173,7 +175,7 @@ export {
 
     class PipeProcess {
     public:
-      explicit PipeProcess(const SpawnSpec& specification, ProcessInput input = ProcessInput::pipe);
+      [[tbc::unchecked("specification's executable and cwd are NUL-terminated, and its arguments and environment null-ended arrays of NUL-terminated strings, all alive through the call")]] explicit PipeProcess(const SpawnSpec& specification, ProcessInput input = ProcessInput::pipe);
       ~PipeProcess();
       PipeProcess(const PipeProcess&) = delete;
       PipeProcess& operator=(const PipeProcess&) = delete;
@@ -344,7 +346,7 @@ export {
       SpawnOptions& operator=(SpawnOptions&&) = delete;
 
       void redirect(int source, int destination);
-      void changeDirectory(const char* path);
+      [[tbc::unchecked("path is a NUL-terminated string")]] void changeDirectory(const char* path);
 
       // The child keeps only the standard streams and what `redirect` placed.
       // musl has no addclosefrom, so there every descriptor above stderr is

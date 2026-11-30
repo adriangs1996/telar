@@ -99,12 +99,12 @@ namespace telar::runtime::cli::repository {
     tbc::val_a<Text> managedPath(tbc::mut_a<Memory> memory, std::string_view identity) {
       const ProcessEnvironment environment;
       // A later lookup may overwrite the storage an earlier one returned.
-      const Text home{memory, environment.lookup("HOME")};
+      [[tbc::unsafe("the name is a string literal")]] const Text home{memory, environment.lookup("HOME")};
       if (home.empty()) {
         throw std::runtime_error{"HomeDirectoryUnavailable"};
       }
 
-      const auto configured = environment.lookup("XDG_DATA_HOME");
+      [[tbc::unsafe("the name is a string literal")]] const auto configured = environment.lookup("XDG_DATA_HOME");
       auto result = configured.empty() ? ds::format(memory, "{}/.local/share", home) : Text{memory, configured};
       if (!result.view().starts_with('/')) {
         throw std::runtime_error{"InvalidDataDirectory"};
@@ -303,7 +303,7 @@ namespace telar::runtime::cli::repository {
 
     FileDescriptor lockRepository(Memory& memory, int parent, std::string_view name) {
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      auto file = openLockFile(parent, lock_name.data());
+      [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] auto file = openLockFile(parent, lock_name.data());
       struct stat state{};
       constexpr unsigned group_and_other_permissions = 0077U;
       [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
@@ -453,7 +453,9 @@ namespace telar::runtime::cli::repository {
       const Text published{memory, base};
 
       try {
-        file_transfer::publish(parent.get(), relative.data(), published.data());
+        [[tbc::unsafe("relative and published are ds::Strings, whose bytes a NUL follows")]] {
+          file_transfer::publish(parent.get(), relative.data(), published.data());
+        }
       } catch (const std::runtime_error& error) {
         throw std::runtime_error{std::string_view{error.what()} == "PathAlreadyExists" ? "RepositoryDestinationOccupied" : "RepositoryPublicationFailed"};
       }
@@ -568,7 +570,7 @@ namespace telar::runtime::cli::repository {
     // A directory of this process's own under TMPDIR.
     tbc::val_a<Text> makeTemporary(tbc::mut_a<Memory> memory) {
       const ProcessEnvironment environment;
-      const auto base = environment.lookup("TMPDIR");
+      [[tbc::unsafe("the name is a string literal")]] const auto base = environment.lookup("TMPDIR");
       auto temporary = ds::format(memory, "{}/telar-transfer-{:016x}{:016x}", base.empty() ? "/tmp" : base, randomIdentity(), randomIdentity());
       [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool made = ::mkdir(temporary.data(), private_directory_mode) == 0;
       if (!made) {
@@ -938,8 +940,8 @@ namespace telar::runtime::cli::sessions {
       // The agent session of the pane this command runs in, when the runtime
       // confirms the process descends from it.
       ds::Option<CoordinatorReference> sourceCoordinator() {
-        const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
-        const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
+        [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
+        [[tbc::unsafe("the name is a string literal")]] const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
         if (!id || !generation || *id == 0 || *generation == 0) {
           return ds::none;
         }
@@ -1084,7 +1086,9 @@ namespace telar::runtime::cli::sessions {
     }
 
     ds::Option<std::uint64_t> currentWorkspace() {
-      return maybeUnsigned(process_environment.lookup("TELAR_WORKSPACE_ID"));
+      [[tbc::unsafe("the name is a string literal")]] {
+        return maybeUnsigned(process_environment.lookup("TELAR_WORKSPACE_ID"));
+      }
     }
 
     bool confirmRemoval(const char* question) {
@@ -1303,8 +1307,8 @@ namespace telar::runtime::cli::sessions {
 
       ds::Option<std::uint64_t> attributedPane() {
         // Each value is parsed before the next lookup, which may overwrite the storage it returned.
-        const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
-        const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
+        [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
+        [[tbc::unsafe("the name is a string literal")]] const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
         if (!id || !generation || *id == 0 || *generation == 0) {
           return ds::none;
         }

@@ -160,7 +160,7 @@ export {
       // Builds into the storage it is given; the directories it tracks view it, region `a`.
       explicit PathIndexBuilder(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<PathIndexStorage<ConcurrentMemory>> storage);
 
-      void build(const char* root) noexcept;
+      [[tbc::unchecked("root is a NUL-terminated string")]] void build(const char* root) noexcept;
 
     private:
       // A set of the directories appended, viewing the storage: each maps to nothing.
@@ -179,14 +179,14 @@ export {
       bool appendTracked(std::string_view relative, tbc::mut_a<Directories> directories);
 
       // Lists the repository at `root`, then each repository inside it.
-      void tracked(const char* root);
+      void tracked(std::string_view root);
 
       // Lists what git holds or would add of the repository at `directory`, `prefix` from the
       // root, and notes each repository inside it in `repositories`.
       void listTracked(std::string_view directory, std::string_view prefix, tbc::mut_a<Directories> directories, tbc::mut_a<Repositories> repositories);
 
       // Reads what git says of the paths under `root` that are not as committed.
-      void changes(const char* root);
+      void changes(std::string_view root);
 
       static FileDescriptor openRelative(int root, std::string_view relative);
 

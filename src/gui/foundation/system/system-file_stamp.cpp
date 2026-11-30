@@ -8,7 +8,7 @@ namespace telar::gui::inline foundation::inline system {
 
   ds::Option<FileStamp> FileStamp::read(const char* path, FileSymlinks symlinks) noexcept {
     struct stat status{};
-    [[tbc::unsafe("path is the C string this function takes, and stat or lstat writes only status")]] const auto result = symlinks == FileSymlinks::follow ? ::stat(path, &status) : ::lstat(path, &status);
+    [[tbc::unsafe("read's precondition: path is NUL-terminated; stat or lstat writes only status")]] const auto result = symlinks == FileSymlinks::follow ? ::stat(path, &status) : ::lstat(path, &status);
     if (result != 0) {
       return {};
     }

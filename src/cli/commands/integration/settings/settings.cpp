@@ -358,7 +358,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     constexpr std::size_t maximum_settings_bytes = std::size_t{4} * 1024 * 1024;
 
     tbc::val_a<ds::Option<ds::String<Memory>>> legacySettings(tbc::mut_a<Memory> memory, Provider provider, const EnvironmentSource& environment) {
-      if (provider.environment == nullptr || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty()) {
+      [[tbc::unsafe("provider.environment, checked non-null first, is a string literal, as describe, the one maker of an IntegrationProvider, sets it, and HOME is a literal")]] const bool unset = provider.environment == nullptr || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty();
+      if (unset) {
         return ds::none;
       }
 
@@ -534,15 +535,18 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     // $XDG_DATA_HOME/$NVIM_APPNAME/site, as Neovim's stdpath("data") .. "/site" names it.
     template <EnvironmentLookup Environment>
     tbc::val_a<ds::String<Memory>> neovimSite(tbc::mut_a<Memory> memory, const Environment& environment) {
-      const auto application = environment.lookup("NVIM_APPNAME");
+      [[tbc::unsafe("the name is a string literal")]] const auto application = environment.lookup("NVIM_APPNAME");
       if (application.starts_with('/') || application.contains("..")) {
         throw std::invalid_argument{"InvalidNvimAppName"};
       }
 
-      ds::String<Memory> data{memory, environment.lookup("XDG_DATA_HOME")};
+      [[tbc::unsafe("the name is a string literal")]] ds::String<Memory> data{memory, environment.lookup("XDG_DATA_HOME")};
 
       if (!data.view().starts_with('/')) {
-        data.assign(environment.lookup("HOME"));
+        [[tbc::unsafe("the name is a string literal")]] {
+          data.assign(environment.lookup("HOME"));
+        }
+
         if (data.empty()) {
           throw std::invalid_argument{"Home directory unavailable for integration"};
         }

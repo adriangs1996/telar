@@ -299,7 +299,10 @@ namespace telar::remote {
       const ds::Array<char*, 3> arguments{tbc::raw(const_cast<char*>(self.cStr())), command.dataMut(), nullptr}; // NOLINT(cppcoreguidelines-pro-type-const-cast): posix_spawn's C signature takes the arguments as char*, and does not write them
 
       std::format_to_n(log.dataMut(), log.size() - 1, "{}/gateway.start.log", paths.directory.view());
-      static_cast<void>(runtime::cli::spawnDaemon(self.cStr(), arguments.data(), log.data()));
+      [[tbc::unsafe("self's path ends in a NUL; command is the literal's bytes with its NUL; log starts zeroed and format_to_n leaves its last byte the NUL; arguments ends in a null")]] {
+        static_cast<void>(runtime::cli::spawnDaemon(self.cStr(), arguments.data(), log.data()));
+      }
+
       const auto deadline = Clock::now() + link_start_window;
 
       while (!LinkClient::running(paths)) {

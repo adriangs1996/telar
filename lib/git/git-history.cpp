@@ -21,7 +21,7 @@ namespace telar::git {
         bytes_(memory) {}
 
   bool ShallowCommits::load(int common, ObjectFormat format, const Limits& limits) {
-    const auto identity = fingerprintAt(common, "shallow");
+    [[tbc::unsafe("the name is a string literal")]] const auto identity = fingerprintAt(common, "shallow");
     if (loaded_ && identity == identity_ && format == format_) {
       return valid_;
     }
@@ -35,7 +35,8 @@ namespace telar::git {
       return true;
     }
 
-    if (readWhole(common, "shallow", bytes_, limits.shallow_file) != ReadStatus::ok) {
+    [[tbc::unsafe("the name is a string literal")]] const auto read = readWhole(common, "shallow", bytes_, limits.shallow_file);
+    if (read != ReadStatus::ok) {
       valid_ = false;
       return false;
     }

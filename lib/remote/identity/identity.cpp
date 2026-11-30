@@ -314,10 +314,11 @@ namespace telar::remote {
   State State::open(const runtime::EnvironmentSource& environment) {
     Writer<PATH_MAX - 1> path;
 
-    if (const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE"); explicit_path.starts_with('/')) {
+    [[tbc::unsafe("the name is a string literal")]] const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE");
+    if (explicit_path.starts_with('/')) {
       path.append(explicit_path);
     } else {
-      const auto found = runtime::cli::findXdgDirectory(environment, "XDG_STATE_HOME", "/.local/state");
+      [[tbc::unsafe("the variable's name is a string literal")]] const auto found = runtime::cli::findXdgDirectory(environment, "XDG_STATE_HOME", "/.local/state");
       if (found.base.empty()) {
         throw SystemError{"Find the gateway state directory: set HOME or XDG_STATE_HOME", ENOENT};
       }
@@ -507,8 +508,11 @@ namespace telar::remote {
     writeText(directory, clients_file, text);
   }
 
-  StateLock::StateLock(int directory)
-      : file_(runtime::openLockFile(directory, "lock")) {
+  StateLock::StateLock(int directory) {
+    [[tbc::unsafe("the name is a string literal")]] {
+      file_ = runtime::openLockFile(directory, "lock");
+    }
+
     [[tbc::unsafe("file_ is the descriptor this lock owns, checked open first")]] const bool locked = file_ && ::flock(file_.get(), LOCK_EX) == 0;
     if (!locked) {
       throw SystemError{"Lock the gateway state"};

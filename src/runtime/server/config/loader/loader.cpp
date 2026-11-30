@@ -42,7 +42,7 @@ namespace telar::runtime::config {
 
     const std::string_view resolved{canonical.data()};
     const auto directory = resolved.substr(0, resolved.rfind('/'));
-    const auto source = readSource(canonical.data());
+    [[tbc::unsafe("realpath wrote a NUL-terminated path into canonical")]] const auto source = readSource(canonical.data());
     lua::Vm machine{memory_};
 
     machine.resetBudget();
@@ -67,7 +67,9 @@ namespace telar::runtime::config {
     try {
       constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
 
-      return readFile(memory_, path, maximum_source_bytes);
+      [[tbc::unsafe("readSource's precondition: path is NUL-terminated")]] {
+        return readFile(memory_, path, maximum_source_bytes);
+      }
     } catch (const FileReadError& error) {
       if (error.failure() == FileReadFailure::invalid_size) {
         throw lua::Error{"Configuration must be a regular file of at most 1 MiB"};

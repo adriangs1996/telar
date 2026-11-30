@@ -73,7 +73,7 @@ namespace telar::runtime {
 
     // The forked child: it takes the terminal as its controlling one and its standard streams,
     // keeps only the status pipe, and executes the command, or reports why it could not.
-    [[noreturn]] void runChild(const SpawnSpec& specification, ChildDescriptors descriptors) noexcept {
+    [[tbc::unchecked("the caller is a forked child, and specification's executable is NUL-terminated and its arrays null-ended arrays of NUL-terminated strings, in its copy of the parent's memory")]] [[noreturn]] void runChild(const SpawnSpec& specification, ChildDescriptors descriptors) noexcept {
       [[tbc::unsafe("TIOCSCTTY takes an int, and setsid, fchdir and dup2 act on the forked child's own session and on descriptors the parent opened for it")]] {
         if (::setsid() < 0 || ::ioctl(descriptors.terminal, TIOCSCTTY, 0) < 0 || ::fchdir(descriptors.directory) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
           reportSpawnFailure(descriptors.status_writer);
@@ -86,7 +86,7 @@ namespace telar::runtime {
         }
       }
 
-      [[tbc::unsafe("runChild runs in the forked child, and ends in execve or _exit")]] {
+      [[tbc::unsafe("runChild's precondition: the caller is a forked child, and runChild ends in execve or _exit")]] {
         closeChildDescriptors({.retained = descriptors.status_writer, .limit = descriptors.limit});
       }
 
@@ -100,7 +100,7 @@ namespace telar::runtime {
         }
       }
 
-      [[tbc::unsafe("the specification keeps SpawnSpec's contract, NUL-terminated texts and null-ended arrays, alive in the child's copy of the parent's memory")]] {
+      [[tbc::unsafe("runChild's precondition: specification's executable is NUL-terminated and its arrays null-ended, in the child's copy of the parent's memory")]] {
         ::execve(specification.executable, specification.arguments, specification.environment);
       }
 
@@ -184,7 +184,7 @@ namespace telar::runtime {
   }
 
   PtyProcess::PtyProcess(const SpawnSpec& specification) {
-    [[tbc::unsafe("the specification's cwd is a NUL-terminated text, as SpawnSpec's contract says, and open passes no mode without O_CREAT")]] FileDescriptor directory{::open(specification.cwd, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("PtyProcess' precondition: specification's cwd is NUL-terminated; open passes no mode without O_CREAT")]] FileDescriptor directory{::open(specification.cwd, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!directory) {
       throw SystemError{"open pane working directory"};
     }
@@ -235,7 +235,9 @@ namespace telar::runtime {
     }
 
     if (process_id_ == 0) {
-      runChild(specification, {.terminal = slave, .directory = directory.get(), .status_writer = status_writer.get(), .limit = descriptor_limit});
+      [[tbc::unsafe("fork returned 0, so this is the child, and PtyProcess' precondition gives runChild's texts and arrays, which the child's copy of memory holds")]] {
+        runChild(specification, {.terminal = slave, .directory = directory.get(), .status_writer = status_writer.get(), .limit = descriptor_limit});
+      }
     }
 
     slave_descriptor.reset();

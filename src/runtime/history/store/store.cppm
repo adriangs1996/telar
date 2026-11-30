@@ -41,15 +41,16 @@ export {
     // across its other calls, and the connection finalizes a kept one only while none uses it.
     class [[tbc::shared]] Database {
     public:
-      explicit Database(const char* path, DatabaseAccess access = DatabaseAccess::private_history);
+      // SQLite reads the path as a C string: the constructor copies it into one, so any view will do.
+      explicit Database(std::string_view path, DatabaseAccess access = DatabaseAccess::private_history);
       ~Database();
       Database(const Database&) = delete;
       Database& operator=(const Database&) = delete;
       Database(Database&&) = delete;
       Database& operator=(Database&&) = delete;
 
-      void execute(const char* sql);
-      bool tryExecute(const char* sql) noexcept;
+      [[tbc::unchecked("sql is a NUL-terminated string")]] void execute(const char* sql);
+      [[tbc::unchecked("sql is a NUL-terminated string")]] bool tryExecute(const char* sql) noexcept;
 
       [[nodiscard]] sqlite3* handle() const noexcept;
       [[nodiscard]] std::int64_t changes() const noexcept;
@@ -733,7 +734,7 @@ export {
 
     class HistoryStore {
     public:
-      explicit HistoryStore(ConcurrentMemory& memory, const char* path, const HistoryFilters& filters = defaultHistoryFilters());
+      explicit HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
       ~HistoryStore();
 
       HistoryStore(const HistoryStore&) = delete;

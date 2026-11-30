@@ -161,7 +161,7 @@ namespace telar::gui::qt {
   }
 
   MachineProfilesSource::Result MachineProfilesSource::prepare(ApplicationAllocator& memory, const Request& request) {
-    Result result{.profiles = ds::none, .observed = system::FileStamp::read(request.path.constData(), system::FileSymlinks::inspect), .error = {}, .generation = request.generation};
+    [[tbc::unsafe("a QByteArray's data is followed by a NUL")]] Result result{.profiles = ds::none, .observed = system::FileStamp::read(request.path.constData(), system::FileSymlinks::inspect), .error = {}, .generation = request.generation};
     if (!request.edit && !request.force && result.observed == request.known) {
       return result;
     }

@@ -48,7 +48,7 @@ namespace telar::runtime::traffic {
       : socket(std::move(descriptor)),
         output(memory) {
     output.resize(Limits::frame_bytes + Protocol::prefix_bytes);
-    randomBytes(&session, sizeof(session));
+    randomBytes(std::as_writable_bytes(std::span{&session, 1}));
   }
 
   Capture::Capture(Memory& memory, FileDescriptor socket)
@@ -102,7 +102,7 @@ namespace telar::runtime::traffic {
 
   void Capture::offline(const char* path) {
     ds::Array<char, PCAP_ERRBUF_SIZE> error{};
-    [[tbc::unsafe("path is the C string this function takes, pcap_open_offline writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and file closes the handle it opened once")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(path, error.dataMut()), &pcap_close};
+    [[tbc::unsafe("offline's precondition: path is NUL-terminated; pcap_open_offline writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and file closes the handle it opened once")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(path, error.dataMut()), &pcap_close};
     if (!file) {
       throw std::runtime_error{error.data()};
     }
@@ -124,7 +124,7 @@ namespace telar::runtime::traffic {
       }
 
       if (result > 0) {
-        [[tbc::unsafe("file owns its open handle, and the packet pcap_next_ex returned stays valid until its next call")]] {
+        [[tbc::unsafe("file owns its open handle, and pcap_next_ex returned header and bytes, its caplen bytes, valid until its next call")]] {
           channel_.packet(static_cast<std::uint32_t>(pcap_datalink(file.get())), *header, bytes, "offline", 0);
         }
       }
@@ -355,7 +355,9 @@ namespace telar::runtime::traffic {
         return false;
       }
 
-      channel_.packet(link_type, *header, bytes, name.view(), index);
+      [[tbc::unsafe("pcap_next_ex returned header and bytes, its caplen bytes, valid until its next call on handle")]] {
+        channel_.packet(link_type, *header, bytes, name.view(), index);
+      }
     }
 
     return true;
@@ -365,7 +367,7 @@ namespace telar::runtime::traffic {
     constexpr std::uint64_t micros_per_second = 1000000;
     const auto captured = std::min<std::size_t>(header.caplen, Limits::packet_bytes);
 
-    emit(Event{
+    [[tbc::unsafe("packet's precondition: bytes holds header.caplen bytes, and captured is at most that")]] const Event event{
         .kind = Kind::packet,
         .timestamp_us = (static_cast<std::uint64_t>(header.ts.tv_sec) * micros_per_second) + static_cast<std::uint64_t>(header.ts.tv_usec),
         .interface_index = index,
@@ -373,7 +375,9 @@ namespace telar::runtime::traffic {
         .original_bytes = header.len,
         .interface = interface,
         .bytes = {bytes, captured},
-    });
+    };
+
+    emit(event);
   }
 
   void Capture::statistics() {

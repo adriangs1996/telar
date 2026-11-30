@@ -22,7 +22,7 @@ namespace telar::runtime {
   }
 
   void ConnectHead::erase() noexcept {
-    eraseSensitive(storage_.bytes().data(), capacity);
+    eraseSensitive(std::as_writable_bytes(storage_.bytes()));
     reader_.reset();
   }
 

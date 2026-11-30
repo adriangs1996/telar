@@ -150,7 +150,7 @@ namespace telar::git {
         name.push('/');
         name.append(child);
         if (S_ISDIR(state.st_mode) && depth < maximum_depth) {
-          auto nested = openDirectory(directory, child_name, FinalLink::refuse);
+          [[tbc::unsafe("readdir terminates d_name, child_name, with a NUL")]] auto nested = openDirectory(directory, child_name, FinalLink::refuse);
           if (nested) {
             name_sizes.atMut(depth) = size;
             ++depth;
@@ -252,7 +252,8 @@ namespace telar::git {
 
     try {
       ds::String<Memory> log{memory_};
-      if (readWhole(common_.get(), "logs/refs/stash", log, limits_.packed_refs, nullptr) != ReadStatus::ok) {
+      [[tbc::unsafe("the name is a string literal")]] const auto read = readWhole(common_.get(), "logs/refs/stash", log, limits_.packed_refs, nullptr);
+      if (read != ReadStatus::ok) {
         return 0;
       }
 
@@ -272,7 +273,7 @@ namespace telar::git {
     try {
       ds::String<Memory> name{memory_, space};
       PathName terminated;
-      const auto heads = terminated.assign({space}) ? openDirectory(common_.get(), terminated.cString(), FinalLink::refuse) : FileDescriptor{};
+      [[tbc::unsafe("a PathName keeps a NUL after its name")]] const auto heads = terminated.assign({space}) ? openDirectory(common_.get(), terminated.cString(), FinalLink::refuse) : FileDescriptor{};
       if (heads) {
         looseBranches(heads.get(), name, walk);
       }
@@ -308,7 +309,9 @@ namespace telar::git {
       return true;
     }
 
-    return probe() != inputs_ || (worktree_ && fingerprintAt(gitdir_.get(), "index") != index_.fingerprint());
+    [[tbc::unsafe("the name is a string literal")]] {
+      return probe() != inputs_ || (worktree_ && fingerprintAt(gitdir_.get(), "index") != index_.fingerprint());
+    }
   }
 
   void StatusReader::reset(RepositoryState state) {
@@ -350,13 +353,16 @@ namespace telar::git {
   Inputs StatusReader::probe() const noexcept {
     Inputs inputs;
 
-    inputs.head = fingerprintAt(gitdir_.get(), "HEAD");
-    inputs.config = fingerprintAt(common_.get(), "config");
-    inputs.worktree_config = config_.worktree_config ? fingerprintAt(gitdir_.get(), "config.worktree") : Fingerprint{};
-    inputs.packed_refs = fingerprintAt(common_.get(), "packed-refs");
+    [[tbc::unsafe("the names are string literals")]] {
+      inputs.head = fingerprintAt(gitdir_.get(), "HEAD");
+      inputs.config = fingerprintAt(common_.get(), "config");
+      inputs.worktree_config = config_.worktree_config ? fingerprintAt(gitdir_.get(), "config.worktree") : Fingerprint{};
+      inputs.packed_refs = fingerprintAt(common_.get(), "packed-refs");
+      inputs.shallow = fingerprintAt(common_.get(), "shallow");
+    }
+
     inputs.branch = referenceFingerprint(head_reference_);
     inputs.upstream = referenceFingerprint(upstream_reference_);
-    inputs.shallow = fingerprintAt(common_.get(), "shallow");
     return inputs;
   }
 
@@ -366,7 +372,9 @@ namespace telar::git {
       return {};
     }
 
-    return fingerprintAt(perWorktreeReference(name) ? gitdir_.get() : common_.get(), path.cString());
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] {
+      return fingerprintAt(perWorktreeReference(name) ? gitdir_.get() : common_.get(), path.cString());
+    }
   }
 
   void StatusReader::readRepository(std::string_view directory, bool refs_only) {
@@ -474,7 +482,7 @@ namespace telar::git {
       return Discovered::error;
     }
 
-    auto current = openDirectory(AT_FDCWD, start.cString());
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] auto current = openDirectory(AT_FDCWD, start.cString());
     if (!current) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? Discovered::none : Discovered::error;
     }
@@ -501,7 +509,7 @@ namespace telar::git {
         return checked;
       }
 
-      auto parent = openDirectory(current.get(), "..");
+      [[tbc::unsafe("the name is a string literal")]] auto parent = openDirectory(current.get(), "..");
       struct stat parent_status{};
       [[tbc::unsafe("fstat writes only parent_status, this iteration's own")]] const bool stated = parent && ::fstat(parent.get(), &parent_status) == 0;
       if (!stated) {
@@ -538,7 +546,7 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    auto candidate = openDirectory(current.get(), ".git");
+    [[tbc::unsafe("the name is a string literal")]] auto candidate = openDirectory(current.get(), ".git");
     if (!candidate) {
       return Discovered::error;
     }
@@ -563,7 +571,8 @@ namespace telar::git {
   Discovered StatusReader::readGitFile(FileDescriptor& current, Discovery& found) const {
     ds::Array<char, small_file_capacity> bytes{};
     std::string_view contents;
-    if (readSmall(current.get(), ".git", bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents) != ReadStatus::ok) {
+    [[tbc::unsafe("the name is a string literal")]] const auto read = readSmall(current.get(), ".git", bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents);
+    if (read != ReadStatus::ok) {
       return Discovered::invalid;
     }
 
@@ -579,7 +588,7 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    auto candidate = openDirectory(current.get(), path.cString());
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] auto candidate = openDirectory(current.get(), path.cString());
     if (!candidate || !looksLikeGitDirectory(candidate.get())) {
       return Discovered::invalid;
     }
@@ -607,7 +616,7 @@ namespace telar::git {
     ds::Array<char, small_file_capacity> bytes{};
     std::string_view contents;
     const auto small = bytes.viewMut().first(std::min(bytes.size(), limits_.small_file));
-    const auto common_file = readSmall(directory, "commondir", small, contents);
+    [[tbc::unsafe("the name is a string literal")]] const auto common_file = readSmall(directory, "commondir", small, contents);
     if (common_file == ReadStatus::ok) {
       PathName path;
       const auto target = trimLineEnd(contents);
@@ -615,9 +624,13 @@ namespace telar::git {
         return Discovered::invalid;
       }
 
-      common = openDirectory(directory, path.cString());
+      [[tbc::unsafe("a PathName keeps a NUL after its name")]] {
+        common = openDirectory(directory, path.cString());
+      }
     } else if (common_file == ReadStatus::missing) {
-      common = openDirectory(directory, ".");
+      [[tbc::unsafe("the name is a string literal")]] {
+        common = openDirectory(directory, ".");
+      }
     } else {
       return Discovered::invalid;
     }
@@ -635,7 +648,8 @@ namespace telar::git {
       return Discovered::not_owned;
     }
 
-    if (readSmall(directory, "HEAD", small, contents) != ReadStatus::ok) {
+    [[tbc::unsafe("the name is a string literal")]] const auto head = readSmall(directory, "HEAD", small, contents);
+    if (head != ReadStatus::ok) {
       return Discovered::invalid;
     }
 
@@ -659,7 +673,7 @@ namespace telar::git {
       return RepositoryState::invalid;
     }
 
-    auto directory = openDirectory(gitdir_.get(), path.cString());
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] auto directory = openDirectory(gitdir_.get(), path.cString());
     struct stat status{};
     [[tbc::unsafe("fstat writes only status, this function's own")]] const bool stated = directory && ::fstat(directory.get(), &status) == 0;
     if (!stated) {
@@ -675,8 +689,8 @@ namespace telar::git {
   }
 
   RepositoryState StatusReader::loadConfig() {
-    const auto identity = fingerprintAt(common_.get(), "config");
-    const auto worktree_identity = fingerprintAt(gitdir_.get(), "config.worktree");
+    [[tbc::unsafe("the name is a string literal")]] const auto identity = fingerprintAt(common_.get(), "config");
+    [[tbc::unsafe("the name is a string literal")]] const auto worktree_identity = fingerprintAt(gitdir_.get(), "config.worktree");
     if (config_loaded_ && identity == inputs_.config && (!config_.worktree_config || worktree_identity == inputs_.worktree_config)) {
       return config_state_;
     }
@@ -687,7 +701,7 @@ namespace telar::git {
     configured_worktree_.clear();
     config_state_ = RepositoryState::ready;
     Fingerprint read_identity;
-    const auto read = readWhole(common_.get(), "config", config_bytes_, limits_.config_file, &read_identity);
+    [[tbc::unsafe("the name is a string literal")]] const auto read = readWhole(common_.get(), "config", config_bytes_, limits_.config_file, &read_identity);
 
     inputs_.config = read_identity;
     if (read == ReadStatus::invalid) {
@@ -718,7 +732,7 @@ namespace telar::git {
     }
 
     if (valid && config_.worktree_config) {
-      const auto worktree_read = readWhole(gitdir_.get(), "config.worktree", worktree_config_bytes_, limits_.config_file, &inputs_.worktree_config);
+      [[tbc::unsafe("the name is a string literal")]] const auto worktree_read = readWhole(gitdir_.get(), "config.worktree", worktree_config_bytes_, limits_.config_file, &inputs_.worktree_config);
       if (worktree_read == ReadStatus::invalid ||
           (worktree_read == ReadStatus::ok && !parseConfig(std::string_view{worktree_config_bytes_}, config_scratch_, visit(true)))) {
         valid = false;
@@ -823,21 +837,27 @@ namespace telar::git {
     upstream_reference_.clear();
     inputs_.branch = {};
     inputs_.upstream = {};
-    inputs_.shallow = fingerprintAt(common_.get(), "shallow");
+    [[tbc::unsafe("the name is a string literal")]] {
+      inputs_.shallow = fingerprintAt(common_.get(), "shallow");
+    }
 
     ds::Array<char, small_file_capacity> bytes{};
     std::string_view contents;
     const auto small = bytes.viewMut().first(std::min(bytes.size(), limits_.small_file));
-    const auto packed = fingerprintAt(common_.get(), "packed-refs");
+    [[tbc::unsafe("the name is a string literal")]] const auto packed = fingerprintAt(common_.get(), "packed-refs");
     if (!packed_loaded_ || packed != inputs_.packed_refs) {
       packed_loaded_ = true;
-      packed_state_ = readWhole(common_.get(), "packed-refs", packed_refs_, limits_.packed_refs, &inputs_.packed_refs);
+      [[tbc::unsafe("the name is a string literal")]] {
+        packed_state_ = readWhole(common_.get(), "packed-refs", packed_refs_, limits_.packed_refs, &inputs_.packed_refs);
+      }
+
       if (packed_state_ == ReadStatus::missing) {
         inputs_.packed_refs = {};
       }
     }
 
-    if (readSmall(gitdir_.get(), "HEAD", small, contents, &inputs_.head) != ReadStatus::ok) {
+    [[tbc::unsafe("the name is a string literal")]] const auto head_read = readSmall(gitdir_.get(), "HEAD", small, contents, &inputs_.head);
+    if (head_read != ReadStatus::ok) {
       inputs_.head = {};
       return;
     }
@@ -1019,7 +1039,7 @@ namespace telar::git {
       ds::Array<char, small_file_capacity> bytes{};
       std::string_view contents;
       Fingerprint loose;
-      const auto read = readSmall(perWorktreeReference(name) ? gitdir_.get() : common_.get(), path.cString(), bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents, &loose);
+      [[tbc::unsafe("a PathName keeps a NUL after its name")]] const auto read = readSmall(perWorktreeReference(name) ? gitdir_.get() : common_.get(), path.cString(), bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents, &loose);
 
       if (depth == 0 && identity != nullptr) {
         *identity = read == ReadStatus::ok ? loose : Fingerprint{};

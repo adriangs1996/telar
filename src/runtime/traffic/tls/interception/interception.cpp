@@ -324,7 +324,7 @@ namespace telar::runtime {
 
 #pragma clang unsafe_buffer_usage begin
     // OpenSSL hands the offer as a pointer and its length.
-    std::span<const unsigned char> names{offered, offered_length};
+    [[tbc::unsafe("OpenSSL's ALPN callback hands offered as the client's protocol list, offered_length bytes it keeps through the call")]] std::span<const unsigned char> names{offered, offered_length};
 #pragma clang unsafe_buffer_usage end
 
     while (!names.empty()) {

@@ -304,24 +304,29 @@ namespace telar::runtime::redirect {
     bool invalid = anyFlag(message.msg_flags, MSG_CTRUNC);
     const auto control_bytes = std::as_bytes(control.view());
 
-    for (auto* header = CMSG_FIRSTHDR(&message); header != nullptr; header = CMSG_NXTHDR(&message, header)) {
-      const auto data = std::span<const Byte>{control.data(), CMSG_DATA(header)}.size();
+    [[tbc::unsafe("message's msg_control is control, whose msg_controllen bytes, its size, recvmsg wrote")]] auto* header = CMSG_FIRSTHDR(&message);
+
+    while (header != nullptr) {
+      [[tbc::unsafe("CMSG_FIRSTHDR and CMSG_NXTHDR return a header within control, the msg_control of message, or null, and CMSG_DATA points past that header, within control")]] const auto data = std::span<const Byte>{control.data(), CMSG_DATA(header)}.size();
       const auto descriptors = rightsCount(*header, control_bytes, data);
-      if (!descriptors) {
+      if (descriptors) {
+        const auto payload = control_bytes.subspan(data, *descriptors * sizeof(int));
+
+        for (std::size_t index = 0; index < *descriptors; ++index) {
+          FileDescriptor received{loadValue<int>(payload.subspan(index * sizeof(int)))};
+
+          if (received_ == sockets_.size()) {
+            invalid = true;
+          } else {
+            sockets_.atMut(received_++) = std::move(received);
+          }
+        }
+      } else {
         invalid = true;
-        continue;
       }
 
-      const auto payload = control_bytes.subspan(data, *descriptors * sizeof(int));
-
-      for (std::size_t index = 0; index < *descriptors; ++index) {
-        FileDescriptor received{loadValue<int>(payload.subspan(index * sizeof(int)))};
-
-        if (received_ == sockets_.size()) {
-          invalid = true;
-        } else {
-          sockets_.atMut(received_++) = std::move(received);
-        }
+      [[tbc::unsafe("header lies within control, message's msg_control of msg_controllen bytes, as CMSG_FIRSTHDR or the last CMSG_NXTHDR returned it")]] {
+        header = CMSG_NXTHDR(&message, header);
       }
     }
 

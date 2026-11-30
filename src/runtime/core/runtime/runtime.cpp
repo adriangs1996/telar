@@ -2722,7 +2722,9 @@ namespace telar::runtime {
     // A variable of the runtime's environment, kept: what the next one read returns may be
     // where this one was.
     const auto variable = [&](const char* name) {
-      return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
+      [[tbc::unsafe("variable is called below with string literals only")]] {
+        return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
+      }
     };
 
     const auto configured = variable("TELAR_NVIM");
@@ -4145,7 +4147,7 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   std::string_view Runtime<Poller, Background>::runtimePath() {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const char* path = std::getenv("PATH");
+    [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of environ, which lives until PATH is next changed: telar changes its environment only before it starts threads, and the runtime never does")]] const char* path = std::getenv("PATH");
 
     return path == nullptr ? std::string_view{"/usr/bin:/bin"} : std::string_view{path};
   }

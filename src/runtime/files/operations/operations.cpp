@@ -306,7 +306,7 @@ namespace telar::runtime {
       return directory;
 #else
       if (top.empty()) {
-        const auto data = process_environment.lookup("XDG_DATA_HOME");
+        [[tbc::unsafe("the name is a string literal")]] const auto data = process_environment.lookup("XDG_DATA_HOME");
 
         if (data.starts_with('/')) {
           Path directory{memory, data};
@@ -438,8 +438,11 @@ namespace telar::runtime {
 
         if (copy) {
           failure = copyPath(memory, source, kept, never);
-        } else if (renameAt(AT_FDCWD, source.data(), AT_FDCWD, kept.data(), RenameMode::create_only) != 0) {
-          failure = sys::lastError();
+        } else {
+          [[tbc::unsafe("source and kept are Paths, ds::Strings whose bytes a NUL follows")]] const auto renamed = renameAt(AT_FDCWD, source.data(), AT_FDCWD, kept.data(), RenameMode::create_only);
+          if (renamed != 0) {
+            failure = sys::lastError();
+          }
         }
 
         // A name that is taken is the one failure another name mends.
@@ -529,7 +532,7 @@ namespace telar::runtime {
     constexpr std::size_t maximum_words = 8;
     ds::Array<char, PATH_MAX> found{};
     // Kept: what looks a program up may read the environment again.
-    const Path path{memory_, process_environment.lookup("PATH")};
+    [[tbc::unsafe("the name is a string literal")]] const Path path{memory_, process_environment.lookup("PATH")};
 
     output_.clear();
     if (arguments.size() >= maximum_words || path.empty() || !findExecutable({.path = path.view(), .program = "git"}, found.viewMut())) {
@@ -632,7 +635,8 @@ namespace telar::runtime {
     int failure = 0;
     bool copied = operation.kind == FileOperationKind::copy;
 
-    if (!copied && renameAt(AT_FDCWD, source.data(), AT_FDCWD, applied.path.data(), RenameMode::create_only) != 0) {
+    [[tbc::unsafe("source and applied.path are Paths, ds::Strings whose bytes a NUL follows")]] const bool moved = copied || renameAt(AT_FDCWD, source.data(), AT_FDCWD, applied.path.data(), RenameMode::create_only) == 0;
+    if (!moved) {
       failure = sys::lastError();
       // Another volume takes a copy, and the source goes to the trash once the copy is whole.
       copied = failure == EXDEV;
@@ -816,7 +820,10 @@ namespace telar::runtime {
         return FileOutcome::stale;
       }
 
-      return renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
+      [[tbc::unsafe("record's names are Paths, ds::Strings whose bytes a NUL follows")]] {
+        return renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
+      }
+
     case Step::trashed:
     case Step::restored:
       break;
@@ -828,7 +835,8 @@ namespace telar::runtime {
 
     // What git restored gives way to what it discarded; a trashed file returns only to a free name.
     const auto mode = record.step == Step::restored ? RenameMode::replace : RenameMode::create_only;
-    if (renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), mode) != 0) {
+    [[tbc::unsafe("record's names are Paths, ds::Strings whose bytes a NUL follows")]] const auto returned = renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), mode);
+    if (returned != 0) {
       return FileOutcome::refused;
     }
 
@@ -876,7 +884,7 @@ namespace telar::runtime {
       constexpr std::size_t nonce_bytes = 8;
       ds::Array<Byte, nonce_bytes> nonce{};
 
-      randomBytes(nonce.dataMut(), nonce.size());
+      randomBytes(std::as_writable_bytes(nonce.viewMut()));
       partial.assign(parentOf(target));
       if (!partial.view().ends_with('/')) {
         partial.append("/");
@@ -1015,7 +1023,8 @@ namespace telar::runtime {
       return;
     }
 
-    if (renameAt(AT_FDCWD, partial.data(), AT_FDCWD, target.data(), RenameMode::create_only) != 0) {
+    [[tbc::unsafe("partial and target are Paths, ds::Strings whose bytes a NUL follows")]] const auto published = renameAt(AT_FDCWD, partial.data(), AT_FDCWD, target.data(), RenameMode::create_only);
+    if (published != 0) {
       reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = outcomeOf(sys::lastError())});
       return;
     }

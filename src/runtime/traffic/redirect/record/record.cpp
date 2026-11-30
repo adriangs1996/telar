@@ -104,7 +104,10 @@ namespace telar::runtime::redirect {
     ds::String<Memory> lock_name{memory, name_};
 
     lock_name.append(".lock");
-    lock_ = openLockFile(directory_.get(), lock_name.data());
+    [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] {
+      lock_ = openLockFile(directory_.get(), lock_name.data());
+    }
+
     if (!directory_ || !lock_) {
       throw SystemError{"Open redirect recovery lock"};
     }

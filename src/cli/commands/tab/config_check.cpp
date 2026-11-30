@@ -251,7 +251,7 @@ namespace telar::runtime::cli {
       const std::string_view canonical_path{canonical.data()};
       const auto directory = canonical_path.substr(0, std::max<std::size_t>(canonical_path.rfind('/'), 1));
       constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
-      const auto source = readFile(memory, canonical.data(), maximum_source_bytes);
+      [[tbc::unsafe("canonical starts zeroed and realpath writes a NUL-terminated path into it, so a NUL ends it")]] const auto source = readFile(memory, canonical.data(), maximum_source_bytes);
       lua::Vm interpreter{memory};
 
       interpreter.execute(configuration_bootstrap, "@telar/bootstrap.lua", 0);

@@ -230,21 +230,47 @@ namespace telar::runtime {
       return true;
     }
 
-    // The mount table getmntinfo keeps for the process, which hands it over as a pointer and a count.
-    [[tbc::unchecked("the table is read before the next getmntinfo call, on any thread, which may free it")]] [[tbc::unsafe("getmntinfo writes table, a buffer of count statfs records it owns and keeps until its next call")]] std::span<const sys::FileSystemStatus> mountTable() noexcept {
-      sys::FileSystemStatus* table = nullptr;
-      const auto count = ::getmntinfo(&table, MNT_NOWAIT);
-      if (count <= 0) {
-        return {};
+    // The mount table, in a buffer getmntinfo_r_np allocates for this caller alone, unlike
+    // getmntinfo's, which the next call on any thread may free.
+    class MountTable {
+    public:
+      MountTable() noexcept {
+        [[tbc::unsafe("getmntinfo_r_np writes table_, a buffer of count_ statfs records malloc gave this caller, and leaves it null on failure")]] {
+          count_ = ::getmntinfo_r_np(&table_, MNT_NOWAIT);
+        }
       }
 
+      ~MountTable() {
+        [[tbc::unsafe("table_ is null or the buffer getmntinfo_r_np allocated, freed once, here")]] {
+          std::free(table_); // NOLINT(cppcoreguidelines-no-malloc): getmntinfo_r_np allocates with malloc
+        }
+      }
+
+      MountTable(const MountTable&) = delete;
+      MountTable& operator=(const MountTable&) = delete;
+      MountTable(MountTable&&) = delete;
+      MountTable& operator=(MountTable&&) = delete;
+
+      [[nodiscard]] std::span<const sys::FileSystemStatus> view() const noexcept {
+        if (table_ == nullptr || count_ <= 0) {
+          return {};
+        }
+
+        [[tbc::unsafe("table_ holds count_ records, which this object owns until it is destroyed")]] {
 #pragma clang unsafe_buffer_usage begin
-      return {table, static_cast<std::size_t>(count)};
+          return {table_, static_cast<std::size_t>(count_)};
 #pragma clang unsafe_buffer_usage end
-    }
+        }
+      }
+
+    private:
+      sys::FileSystemStatus* table_ = nullptr;
+      int count_ = 0;
+    };
 
     void readMounts(HostDetail& detail) noexcept {
-      [[tbc::unsafe("readMounts reads the table before it returns, and mountTable is telar's only getmntinfo caller, reached from the one monitor worker")]] const auto table = mountTable();
+      const MountTable mounts;
+      const auto table = mounts.view();
 
       detail.mount_count = 0;
       for (std::size_t index = 0; index < table.size() && detail.mount_count < HostDetail::maximum_mounts; ++index) {

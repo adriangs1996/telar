@@ -18,13 +18,13 @@ namespace telar::runtime {
 
     // A column read is undefined without a current row or past the row's columns, and
     // sqlite3_data_count is 0 without a row.
-    bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
-      [[tbc::unsafe("statement is a prepared statement its caller holds")]] {
+    [[tbc::unchecked("statement is a live prepared statement")]] bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("holdsColumn's precondition: statement is a live prepared statement")]] {
         return column >= 0 && column < sqlite3_data_count(statement);
       }
     }
 
-    ds::Array<char, PATH_MAX> prepareDatabaseFile(const char* path) {
+    [[tbc::unchecked("path is a NUL-terminated string")]] ds::Array<char, PATH_MAX> prepareDatabaseFile(const char* path) {
       constexpr mode_t private_file_mode = 0600;
       ds::Array<char, PATH_MAX> canonical{};
 
@@ -35,7 +35,7 @@ namespace telar::runtime {
       }
 
       const auto parent = openPrivateParent(path);
-      [[tbc::unsafe("path is the C string the view above read, and O_CREAT's mode is the third argument")]] const FileDescriptor file{::open(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("prepareDatabaseFile's precondition: path is NUL-terminated; O_CREAT's mode is the third argument")]] const FileDescriptor file{::open(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (!file) {
         throw SystemError{"open history database"};
       }
@@ -69,6 +69,18 @@ namespace telar::runtime {
       return canonical;
     }
 
+    // The path with a NUL after it, for open and SQLite, which read C strings.
+    ds::Array<char, PATH_MAX> terminatedPath(std::string_view path) {
+      if (path.size() >= PATH_MAX || path.contains('\0')) {
+        throw SystemError{"history database path is invalid", path.size() >= PATH_MAX ? ENAMETOOLONG : EINVAL};
+      }
+
+      ds::Array<char, PATH_MAX> terminated{};
+
+      std::ranges::copy(path, terminated.viewMut().begin());
+      return terminated;
+    }
+
     // SQLite takes a length as an int, and reads to a terminator when it is negative.
     int sqliteLength(std::size_t size) {
       if (size > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
@@ -97,13 +109,14 @@ namespace telar::runtime {
     }
   }
 
-  Database::Database(const char* path, DatabaseAccess access) {
+  Database::Database(std::string_view path, DatabaseAccess access) {
     constexpr int reader_busy_timeout_ms = 200;
     constexpr int writer_busy_timeout_ms = 2000;
     const bool read_only = access == DatabaseAccess::read_only;
-    const auto canonical = read_only ? ds::Array<char, PATH_MAX>{} : prepareDatabaseFile(path);
+    const auto terminated = terminatedPath(path);
+    [[tbc::unsafe("terminatedPath starts zeroed and copies fewer than PATH_MAX bytes, so a NUL ends terminated")]] const auto canonical = read_only ? ds::Array<char, PATH_MAX>{} : prepareDatabaseFile(terminated.data());
     const int flags = read_only ? combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOMUTEX) : combineFlags(SQLITE_OPEN_READWRITE, SQLITE_OPEN_CREATE, SQLITE_OPEN_NOMUTEX, SQLITE_OPEN_NOFOLLOW);
-    [[tbc::unsafe("path and canonical are C strings, and sqlite3_open_v2 writes the handle to database_")]] const int result = sqlite3_open_v2(read_only ? path : canonical.data(), &database_, flags, nullptr);
+    [[tbc::unsafe("a NUL ends terminated, as terminatedPath writes it, and canonical, as prepareDatabaseFile writes it; sqlite3_open_v2 writes the handle to database_")]] const int result = sqlite3_open_v2(read_only ? terminated.data() : canonical.data(), &database_, flags, nullptr);
     if (result != SQLITE_OK) {
       [[tbc::unsafe("a failed sqlite3_open_v2 leaves a handle to close, or null, which sqlite3_close accepts")]] {
         sqlite3_close(database_);
@@ -134,13 +147,13 @@ namespace telar::runtime {
   }
 
   void Database::execute(const char* sql) {
-    [[tbc::unsafe("database_ is this open connection, and sql a C string")]] {
+    [[tbc::unsafe("execute's precondition: sql is NUL-terminated; database_ is this open connection")]] {
       checkSqlite(sqlite3_exec(database_, sql, nullptr, nullptr, nullptr));
     }
   }
 
   bool Database::tryExecute(const char* sql) noexcept {
-    [[tbc::unsafe("database_ is this open connection, and sql a C string")]] {
+    [[tbc::unsafe("tryExecute's precondition: sql is NUL-terminated; database_ is this open connection")]] {
       return sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
     }
   }
@@ -255,34 +268,48 @@ namespace telar::runtime {
 
   Transaction::Transaction(Database& database)
       : database_(database) {
-    database_.execute("BEGIN IMMEDIATE");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute("BEGIN IMMEDIATE");
+    }
   }
 
   Transaction::~Transaction() {
     if (!committed_) {
-      database_.tryExecute("ROLLBACK");
+      [[tbc::unsafe("the statement is a string literal")]] {
+        database_.tryExecute("ROLLBACK");
+      }
     }
   }
 
   void Transaction::commit() {
-    database_.execute("COMMIT");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute("COMMIT");
+    }
+
     committed_ = true;
   }
 
   WriteScope::WriteScope(Database& database)
       : database_(database) {
-    database_.execute("SAVEPOINT history_write");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute("SAVEPOINT history_write");
+    }
   }
 
   WriteScope::~WriteScope() {
     if (!committed_) {
-      database_.tryExecute("ROLLBACK TO history_write");
-      database_.tryExecute("RELEASE history_write");
+      [[tbc::unsafe("the statements are string literals")]] {
+        database_.tryExecute("ROLLBACK TO history_write");
+        database_.tryExecute("RELEASE history_write");
+      }
     }
   }
 
   void WriteScope::commit() {
-    database_.execute("RELEASE history_write");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute("RELEASE history_write");
+    }
+
     committed_ = true;
   }
 
@@ -377,7 +404,8 @@ namespace telar::runtime {
   }
 
   std::int64_t Statement::integer(int column) const noexcept {
-    if (!holdsColumn(statement_, column)) {
+    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
+    if (!held) {
       return 0;
     }
 
@@ -387,7 +415,8 @@ namespace telar::runtime {
   }
 
   std::string_view Statement::text(int column) const {
-    if (!holdsColumn(statement_, column)) {
+    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
+    if (!held) {
       return {};
     }
 
@@ -411,7 +440,8 @@ namespace telar::runtime {
   }
 
   bool Statement::isNull(int column) const noexcept {
-    if (!holdsColumn(statement_, column)) {
+    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
+    if (!held) {
       return true;
     }
 

@@ -116,7 +116,7 @@ namespace telar::runtime {
     [[tbc::unsafe("BIO_get_mem_ptr's macro passes &storage through BIO_ctrl's untyped argument, where a memory BIO stores its BUF_MEM; a BUF_MEM's data holds max bytes, its allocated size; and BIO_free then frees the BIO this deleter owns")]] {
       BIO_get_mem_ptr(buffer, &storage);
       if (storage != nullptr && storage->data != nullptr) {
-        eraseSensitive(storage->data, storage->max);
+        eraseSensitive(std::as_writable_bytes(std::span{storage->data, storage->max}));
       }
 
       BIO_free(buffer);
@@ -269,7 +269,7 @@ namespace telar::runtime {
 
     std::uint64_t serial = 0;
 
-    randomBytes(&serial, sizeof(serial));
+    randomBytes(std::as_writable_bytes(std::span{&serial, 1}));
     serial >>= 1U;
     [[tbc::unsafe("X509_get_serialNumber returns the serial the certificate, checked non-null, holds")]] {
       requireTls(ASN1_INTEGER_set_uint64(X509_get_serialNumber(pair.certificate.get()), serial == 0 ? 1 : serial) == 1, "Set TLS certificate serial");
@@ -529,9 +529,12 @@ namespace telar::runtime {
         pair_(std::move(pair)) {}
 
   tbc::val_a<ds::String<ConcurrentMemory>> proxyAuthorityDirectoryFrom(tbc::mut_a<ConcurrentMemory> memory, const EnvironmentSource& environment) {
-    ds::String<ConcurrentMemory> path{memory, environment.lookup("XDG_DATA_HOME")};
+    [[tbc::unsafe("the name is a string literal")]] ds::String<ConcurrentMemory> path{memory, environment.lookup("XDG_DATA_HOME")};
     if (path.empty() || path.view().front() != '/') {
-      path.assign(environment.lookup("HOME"));
+      [[tbc::unsafe("the name is a string literal")]] {
+        path.assign(environment.lookup("HOME"));
+      }
+
       if (path.empty()) {
         throw std::invalid_argument{"Home directory unavailable for proxy"};
       }
@@ -579,7 +582,7 @@ namespace telar::runtime::proxy_trust {
     }
 
     // A failed rename's notice: the action, the file and why the system refused it.
-    void renameFailed(std::string_view action, const char* path, int code) noexcept {
+    void renameFailed(std::string_view action, std::string_view path, int code) noexcept {
       ds::Array<char, reason_bytes> reason{};
       const auto* const message = sys::errorText(code, reason.dataMut(), reason.size());
 
@@ -829,7 +832,7 @@ namespace telar::runtime::proxy_trust {
   }
 
   tbc::val_a<ds::String<ConcurrentMemory>> Paths::keychainFrom(tbc::mut_a<ConcurrentMemory> memory, const EnvironmentSource& environment) {
-    const auto home = environment.lookup("HOME");
+    [[tbc::unsafe("the name is a string literal")]] const auto home = environment.lookup("HOME");
     ds::String<ConcurrentMemory> result{memory, home};
 
     if (home.empty()) {
@@ -924,7 +927,7 @@ namespace telar::runtime::proxy_trust {
 
     std::uint64_t nonce = 0;
 
-    randomBytes(&nonce, sizeof(nonce));
+    randomBytes(std::as_writable_bytes(std::span{&nonce, 1}));
     makeName(key_, canonical_.key, "rotate", nonce);
     makeName(certificate_, canonical_.certificate, "rotate", nonce);
     makeName(previous_key_, canonical_.key, "previous", nonce);
@@ -935,16 +938,22 @@ namespace telar::runtime::proxy_trust {
 
   PreparedAuthority::~PreparedAuthority() {
     if (activated_ && !committed_) {
-      restore(certificate_, canonical_.certificate.data());
-      restore(key_, canonical_.key.data());
+      [[tbc::unsafe("activated_ is set only past a temporary authority, whose constructor ended certificate_ and key_ with a NUL in makeName, and canonical_ holds forKind's string literals")]] {
+        restore(certificate_, canonical_.certificate.data());
+        restore(key_, canonical_.key.data());
+      }
     }
 
     if (saved_certificate_) {
-      restorePrevious(previous_certificate_, canonical_.certificate.data());
+      [[tbc::unsafe("saved_certificate_ is set only past a temporary authority, whose constructor ended previous_certificate_ with a NUL in makeName, and canonical_ holds forKind's string literals")]] {
+        restorePrevious(previous_certificate_, canonical_.certificate.data());
+      }
     }
 
     if (saved_key_) {
-      restorePrevious(previous_key_, canonical_.key.data());
+      [[tbc::unsafe("saved_key_ is set only past a temporary authority, whose constructor ended previous_key_ with a NUL in makeName, and canonical_ holds forKind's string literals")]] {
+        restorePrevious(previous_key_, canonical_.key.data());
+      }
     }
 
     if (temporary_) {
@@ -968,14 +977,16 @@ namespace telar::runtime::proxy_trust {
       return;
     }
 
-    saved_key_ = savePrevious(canonical_.key.data(), previous_key_);
-    saved_certificate_ = savePrevious(canonical_.certificate.data(), previous_certificate_);
-    rename(key_.data(), canonical_.key.data());
-    try {
-      rename(certificate_.data(), canonical_.certificate.data());
-    } catch (...) {
-      restore(key_, canonical_.key.data());
-      throw;
+    [[tbc::unsafe("temporary_ is set only after the constructor's makeName ended the temporary and previous names with a NUL, and canonical_ holds forKind's string literals")]] {
+      saved_key_ = savePrevious(canonical_.key.data(), previous_key_);
+      saved_certificate_ = savePrevious(canonical_.certificate.data(), previous_certificate_);
+      rename(key_.data(), canonical_.key.data());
+      try {
+        rename(certificate_.data(), canonical_.certificate.data());
+      } catch (...) {
+        restore(key_, canonical_.key.data());
+        throw;
+      }
     }
 
     activated_ = true;
@@ -1001,13 +1012,15 @@ namespace telar::runtime::proxy_trust {
   }
 
   void PreparedAuthority::rename(const char* source, const char* destination) const {
-    if (renameAt(directory_, source, directory_, destination, RenameMode::create_only) != 0) {
+    [[tbc::unsafe("rename's precondition: source and destination are NUL-terminated")]] const auto renamed = renameAt(directory_, source, directory_, destination, RenameMode::create_only);
+    if (renamed != 0) {
       throw SystemError{"Activate proxy authority"};
     }
   }
 
   bool PreparedAuthority::savePrevious(const char* source, const Filename& destination) const {
-    if (renameAt(directory_, source, directory_, destination.data(), RenameMode::create_only) == 0) {
+    [[tbc::unsafe("savePrevious' precondition: source and destination are NUL-terminated")]] const auto renamed = renameAt(directory_, source, directory_, destination.data(), RenameMode::create_only);
+    if (renamed == 0) {
       return true;
     }
 
@@ -1019,13 +1032,15 @@ namespace telar::runtime::proxy_trust {
   }
 
   void PreparedAuthority::restore(const Filename& temporary, const char* canonical) const noexcept {
-    if (renameAt(directory_, canonical, directory_, temporary.data(), RenameMode::replace) != 0) {
+    [[tbc::unsafe("restore's precondition: temporary and canonical are NUL-terminated")]] const auto renamed = renameAt(directory_, canonical, directory_, temporary.data(), RenameMode::replace);
+    if (renamed != 0) {
       renameFailed("roll back", canonical, sys::lastError());
     }
   }
 
   void PreparedAuthority::restorePrevious(const Filename& previous, const char* canonical) const noexcept {
-    if (renameAt(directory_, previous.data(), directory_, canonical, RenameMode::replace) != 0) {
+    [[tbc::unsafe("restorePrevious' precondition: previous and canonical are NUL-terminated")]] const auto renamed = renameAt(directory_, previous.data(), directory_, canonical, RenameMode::replace);
+    if (renamed != 0) {
       renameFailed("restore", canonical, sys::lastError());
     }
   }

@@ -13,8 +13,8 @@ import telar.sys.posix;
 export {
   namespace telar::runtime::cli {
 
-    FileDescriptor openStartLog(const char* path) noexcept;
-    pid_t spawnDaemon(const char* executable, char* const* arguments, const char* log_path);
+    [[tbc::unchecked("path is a NUL-terminated string")]] FileDescriptor openStartLog(const char* path) noexcept;
+    [[tbc::unchecked("executable and log_path are NUL-terminated strings, and arguments a null-terminated array of NUL-terminated strings")]] pid_t spawnDaemon(const char* executable, char* const* arguments, const char* log_path);
 
     template <Allocator Memory>
     pid_t launchDaemon(Memory& memory, const ServerOptions& options, const RuntimePaths<Memory>& paths, const ExecutablePath& executable);

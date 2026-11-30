@@ -25,7 +25,10 @@ namespace telar::runtime {
     try {
       Command command{memory, Launch{.cwd = cwd, .arguments = request.arguments}, CommandPurpose::administration};
 
-      process.emplace(command.specification({}));
+      [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+        process.emplace(command.specification({}));
+      }
+
       state = ExecutionState::running;
     } catch (const SystemError& failure) {
       // The shells' code for a command that could not be run.

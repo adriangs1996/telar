@@ -10,7 +10,7 @@ namespace telar::runtime {
 
   std::string_view ProcessEnvironment::lookup(const char* name) const noexcept {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    [[tbc::unsafe("getenv reads name, a C string as lookup's contract requires, and returns null or a NUL-terminated value of the environment")]] const auto* value = std::getenv(name);
+    [[tbc::unsafe("lookup's precondition: name is NUL-terminated; getenv returns null or a NUL-terminated value of environ, which lives until the variable is next changed, and telar changes its environment only before it starts threads")]] const auto* value = std::getenv(name);
 
     return value == nullptr ? std::string_view{} : std::string_view{value};
   }
@@ -19,7 +19,7 @@ namespace telar::runtime {
     // Copied once into storage of its own, which outlives every caller, as the environment it came
     // from may not once something replaces it.
     static SystemAllocator memory;
-    [[clang::no_destroy]] static const ds::String<SystemAllocator> home{memory, process_environment.lookup("HOME")};
+    [[clang::no_destroy]] [[tbc::unsafe("the name is a string literal")]] static const ds::String<SystemAllocator> home{memory, process_environment.lookup("HOME")};
 
     return home.view();
   }
@@ -163,15 +163,19 @@ namespace telar::runtime::cli {
   std::string_view DefaultSocketEnvironment::lookup(const char* name) const {
     const std::string_view key{name};
 
-    return key == "TELAR_SOCKET" || key == "TELAR_SOCKET_PATH" ? std::string_view{} : source_.lookup(name);
+    [[tbc::unsafe("lookup's precondition: name is NUL-terminated, as source_'s lookup requires")]] {
+      return key == "TELAR_SOCKET" || key == "TELAR_SOCKET_PATH" ? std::string_view{} : source_.lookup(name);
+    }
   }
 
   tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, const char* variable, tbc::val_a<std::string_view> fallback) {
-    if (const auto base = environment.lookup(variable); base.starts_with('/')) {
+    [[tbc::unsafe("findXdgDirectory's precondition: variable is NUL-terminated")]] const auto base = environment.lookup(variable);
+    if (base.starts_with('/')) {
       return {.base = base, .suffix = {}};
     }
 
-    if (const auto home = environment.lookup("HOME"); home.starts_with('/')) {
+    [[tbc::unsafe("the name is a string literal")]] const auto home = environment.lookup("HOME");
+    if (home.starts_with('/')) {
       return {.base = home, .suffix = fallback};
     }
 
@@ -180,7 +184,7 @@ namespace telar::runtime::cli {
 
   template <Allocator Memory>
   tbc::val_a<ds::String<Memory>> xdgDirectory(tbc::mut_a<Memory> memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback) {
-    const auto found = findXdgDirectory(environment, variable, fallback);
+    [[tbc::unsafe("xdgDirectory's precondition: variable is NUL-terminated")]] const auto found = findXdgDirectory(environment, variable, fallback);
     ds::String<Memory> path{memory, found.base};
 
     path.append(found.suffix);
@@ -193,7 +197,9 @@ namespace telar::runtime::cli {
   template ds::String<BudgetAllocator<SystemAllocator>> xdgDirectory<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
 
   SocketLocation SocketLocation::resolve(std::string_view explicit_path, const EnvironmentSource& environment, std::uint32_t user) {
-    for (const auto candidate : {explicit_path, environment.lookup("TELAR_SOCKET"), environment.lookup("TELAR_SOCKET_PATH")}) {
+    [[tbc::unsafe("the names are string literals")]] const ds::Array<std::string_view, 3> candidates{explicit_path, environment.lookup("TELAR_SOCKET"), environment.lookup("TELAR_SOCKET_PATH")};
+
+    for (const auto candidate : candidates) {
       if (!candidate.empty()) {
         return explicitPath(candidate);
       }
@@ -201,10 +207,11 @@ namespace telar::runtime::cli {
 
     SocketLocation location;
 
-    if (const auto runtime_directory = environment.lookup("XDG_RUNTIME_DIR"); !runtime_directory.empty()) {
+    [[tbc::unsafe("the name is a string literal")]] const auto runtime_directory = environment.lookup("XDG_RUNTIME_DIR");
+    if (!runtime_directory.empty()) {
       location.managed({.base = runtime_directory, .name = "telar"});
     } else {
-      const auto temporary_directory = environment.lookup("TMPDIR");
+      [[tbc::unsafe("the name is a string literal")]] const auto temporary_directory = environment.lookup("TMPDIR");
       constexpr std::size_t name_bytes = 32;
       constexpr std::string_view prefix = "telar-";
       ds::Array<char, name_bytes> name{};
@@ -278,13 +285,16 @@ namespace telar::runtime::cli {
 
   template <Allocator Memory>
   void RuntimePaths<Memory>::resolveStorage(const ServerOptions& options, const EnvironmentSource& environment) {
-    data_home.assign(environment.lookup("XDG_DATA_HOME"));
-    if (const auto home = environment.lookup("HOME"); data_home.empty() && !home.empty()) {
-      data_home.assign(home);
-      data_home.append("/.local/share");
+    [[tbc::unsafe("the names are string literals")]] {
+      data_home.assign(environment.lookup("XDG_DATA_HOME"));
+      if (const auto home = environment.lookup("HOME"); data_home.empty() && !home.empty()) {
+        data_home.assign(home);
+        data_home.append("/.local/share");
+      }
+
+      history.assign(options.history.empty() ? environment.lookup("TELAR_HISTORY") : options.history);
     }
 
-    history.assign(options.history.empty() ? environment.lookup("TELAR_HISTORY") : options.history);
     if (history.empty()) {
       if (data_home.empty()) {
         throw std::invalid_argument{"Home directory unavailable"};
@@ -321,7 +331,7 @@ namespace telar::runtime::cli {
 
   template <Allocator Memory>
   tbc::val_a<ds::String<Memory>> RuntimePaths<Memory>::configHome(tbc::mut_a<Memory> memory, const EnvironmentSource& environment) {
-    auto path = xdgDirectory(memory, environment, "XDG_CONFIG_HOME", "/.config");
+    [[tbc::unsafe("the variable's name is a string literal")]] auto path = xdgDirectory(memory, environment, "XDG_CONFIG_HOME", "/.config");
     if (!path.empty()) {
       path.append("/telar");
     }
@@ -331,7 +341,8 @@ namespace telar::runtime::cli {
 
   template <Allocator Memory>
   tbc::val_a<ds::String<Memory>> RuntimePaths<Memory>::configFile(tbc::mut_a<Memory> memory, const EnvironmentSource& environment) {
-    if (const auto development = environment.lookup("TELAR_DEVELOPMENT_CONFIG"); !development.empty()) {
+    [[tbc::unsafe("the name is a string literal")]] const auto development = environment.lookup("TELAR_DEVELOPMENT_CONFIG");
+    if (!development.empty()) {
       return ds::String<Memory>{memory, development};
     }
 

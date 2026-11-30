@@ -278,7 +278,9 @@ namespace telar::gui::features::activity {
     ds::Array<char, decimal_digits> digits{};
     const auto result = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
 
-    append(storage, std::string_view{digits.data(), result.ptr});
+    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const std::string_view written{digits.data(), result.ptr};
+
+    append(storage, written);
   }
 
   template tbc::val_a<ProjectActivity> ProjectActivity::derive<Memory>(tbc::ref_a<WorkspaceReplica<Memory>> workspaces, std::span<const Agent<Memory>> agents, std::uint64_t project) noexcept;

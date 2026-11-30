@@ -88,12 +88,6 @@ namespace telar::runtime {
 #endif
   }
 
-  void randomBytes(void* data, std::size_t size) noexcept {
-    [[tbc::unsafe("this overload's contract: data points at size writable bytes its caller owns")]] {
-      randomBytes(std::span{static_cast<std::byte*>(data), size});
-    }
-  }
-
 }
 
 namespace telar::runtime {

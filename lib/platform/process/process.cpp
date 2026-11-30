@@ -226,7 +226,7 @@ namespace telar::runtime {
     // never empty, `NAME=value`, so an erased one is told by its emptiness.
     for (auto& entry : environment_.viewMut()) {
       if (definesVariable(entry, name)) {
-        eraseSensitive(entry.dataMut(), entry.size());
+        eraseSensitive(std::as_writable_bytes(entry.viewMut()));
         entry.clear();
       }
     }
@@ -255,7 +255,7 @@ namespace telar::runtime {
     for (auto& existing : environment_.viewMut()) {
       const auto separator = existing.view().find('=');
       if (std::string_view{existing}.substr(0, separator) == name) {
-        eraseSensitive(existing.dataMut(), existing.size());
+        eraseSensitive(std::as_writable_bytes(existing.viewMut()));
         existing = std::move(entry);
         return;
       }
@@ -418,7 +418,7 @@ namespace telar::runtime {
     checkCancellation(options.cancelled);
     output_.clear();
     truncated_ = false;
-    PipeProcess process{command.specification({})};
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] PipeProcess process{command.specification({})};
     auto input = options.input;
     std::size_t input_offset = 0;
 
@@ -692,7 +692,7 @@ namespace telar::runtime {
   }
 
   void SpawnOptions::changeDirectory(const char* path) {
-    [[tbc::unsafe("the file actions are initialized; every caller passes a NUL-terminated path, a literal or SpawnSpec's cwd, which addchdir copies")]] {
+    [[tbc::unsafe("changeDirectory's precondition: path is NUL-terminated, and addchdir copies it; the file actions are initialized")]] {
 #ifdef __APPLE__
       checkSpawn(::posix_spawn_file_actions_addchdir(&actions, path));
 #else

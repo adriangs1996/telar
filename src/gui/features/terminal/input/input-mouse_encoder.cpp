@@ -45,7 +45,9 @@ namespace telar::gui::features::terminal::input {
     auto room = buffer_.viewMut().subspan(used_);
     const auto result = std::to_chars(room.data(), std::to_address(room.end()), value);
 
-    used_ += std::string_view{room.data(), result.ptr}.size();
+    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into room")]] const auto written = std::string_view{room.data(), result.ptr}.size();
+
+    used_ += written;
   }
 
 }

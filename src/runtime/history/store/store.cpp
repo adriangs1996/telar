@@ -396,7 +396,7 @@ namespace telar::runtime {
 
   }
 
-  HistoryStore::HistoryStore(ConcurrentMemory& memory, const char* path, const HistoryFilters& filters)
+  HistoryStore::HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters)
       : memory_(memory),
         filters_(filters),
         redaction_(memory),
@@ -460,7 +460,10 @@ namespace telar::runtime {
     // Once the history is current, the entries older imports numbered by their line take content
     // identity; the check is one lookup per import once none are left.
     rekeyImports(database_, memory_);
-    database_.tryExecute("PRAGMA optimize=0x10002");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.tryExecute("PRAGMA optimize=0x10002");
+    }
+
     prepared_ = true;
     upgraded_.store(true, std::memory_order_release);
   }
@@ -532,7 +535,10 @@ namespace telar::runtime {
   }
 
   void HistoryStore::beginBatch() {
-    database_.execute("BEGIN IMMEDIATE");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute("BEGIN IMMEDIATE");
+    }
+
     batch_open_ = true;
     batch_count_ = 0;
     batch_started_ = std::chrono::steady_clock::now();
@@ -547,9 +553,15 @@ namespace telar::runtime {
 
     batch_open_ = false;
     try {
-      database_.execute("COMMIT");
+      [[tbc::unsafe("the statement is a string literal")]] {
+        database_.execute("COMMIT");
+      }
+
     } catch (...) {
-      database_.tryExecute("ROLLBACK");
+      [[tbc::unsafe("the statement is a string literal")]] {
+        database_.tryExecute("ROLLBACK");
+      }
+
       log_.clear();
       forgetTexts();
       throw;
@@ -661,11 +673,13 @@ namespace telar::runtime {
   void HistoryStore::reap() {
     // A run still running when the runtime that recorded it stopped never finishes: it was
     // interrupted, when its session ended or, unknown, as it started.
-    database_.execute(R"sql(
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.execute(R"sql(
 UPDATE command SET status = 1, duration_ns = CAST(MIN(9223372036854, MAX(0, COALESCE(
   (SELECT s.finished_at_ms FROM session s WHERE s.id = command.session_id), command.started_at_ms) - command.started_at_ms)) AS INTEGER) * 1000000
 WHERE status = 2
 )sql");
+    }
   }
 
   void HistoryStore::reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
@@ -1087,10 +1101,15 @@ WHERE status = 2
       }
     }
 
-    database_.tryExecute("DELETE FROM command_output_fts WHERE rowid NOT IN (SELECT command_id FROM command_output)");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.tryExecute("DELETE FROM command_output_fts WHERE rowid NOT IN (SELECT command_id FROM command_output)");
+    }
+
     convertVacuum();
-    database_.tryExecute("PRAGMA incremental_vacuum(4096)");
-    database_.tryExecute("PRAGMA optimize");
+    [[tbc::unsafe("the statements are string literals")]] {
+      database_.tryExecute("PRAGMA incremental_vacuum(4096)");
+      database_.tryExecute("PRAGMA optimize");
+    }
   }
 
   void HistoryStore::convertVacuum() {
@@ -1114,7 +1133,9 @@ WHERE status = 2
       return;
     }
 
-    database_.tryExecute("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database_.tryExecute("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;");
+    }
   }
 
   void HistoryStore::retain(std::int64_t now_ms) {
@@ -1248,9 +1269,14 @@ WHERE status = 2
     if (size() > wal_bound) {
       const auto lock = readLock();
 
-      database_.tryExecute("PRAGMA wal_checkpoint(PASSIVE)");
+      [[tbc::unsafe("the statement is a string literal")]] {
+        database_.tryExecute("PRAGMA wal_checkpoint(PASSIVE)");
+      }
+
       if (size() > wal_bound) {
-        database_.tryExecute("PRAGMA wal_checkpoint(RESTART)");
+        [[tbc::unsafe("the statement is a string literal")]] {
+          database_.tryExecute("PRAGMA wal_checkpoint(RESTART)");
+        }
       }
     }
   }

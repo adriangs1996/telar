@@ -157,11 +157,13 @@ namespace telar::runtime::cli::file_transfer {
 
   void publish(int parent, const char* temporary, const char* name) {
 #if defined(__APPLE__) || defined(__linux__)
-    const auto result = renameAt(parent, temporary, parent, name, RenameMode::create_only);
+    [[tbc::unsafe("publish's precondition: temporary and name are NUL-terminated")]] const auto result = renameAt(parent, temporary, parent, name, RenameMode::create_only);
 #else
-    const auto result = ::linkat(parent, temporary, parent, name, 0);
+    [[tbc::unsafe("publish's precondition: temporary and name are NUL-terminated")]] const auto result = ::linkat(parent, temporary, parent, name, 0);
     if (result == 0) {
-      ::unlinkat(parent, temporary, 0);
+      [[tbc::unsafe("publish's precondition: temporary is NUL-terminated")]] {
+        ::unlinkat(parent, temporary, 0);
+      }
     }
 #endif
     if (result != 0) {
@@ -182,7 +184,7 @@ namespace telar::runtime::cli::file_transfer {
     }
 
     if (options.action == Options::Action::get) {
-      [[tbc::unsafe("options.path is the argv word parse took, whose NUL follows name, its suffix")]] const auto file = openRegular(parent.get(), name.data());
+      [[tbc::unsafe("transfer's precondition: a NUL follows options.path, so follows name, its suffix")]] const auto file = openRegular(parent.get(), name.data());
       struct stat inode{};
       [[tbc::unsafe("fstat fills inode, a struct stat of this frame")]] const bool described = ::fstat(file.get(), &inode) == 0;
       if (!described) {
@@ -217,7 +219,10 @@ namespace telar::runtime::cli::file_transfer {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
-      publish(parent.get(), temporary.data(), name.data());
+      [[tbc::unsafe("temporary starts zeroed and format_to_n left its last byte the NUL, and a NUL follows options.path, as transfer's precondition says, so follows name, its suffix")]] {
+        publish(parent.get(), temporary.data(), name.data());
+      }
+
       ds::Array<char, reply_bytes> reply{};
       const auto written = std::format_to_n(reply.dataMut(), reply.size(), "{{\"bytes\":{},\"published\":true}}\n", size);
 
@@ -234,7 +239,10 @@ namespace telar::runtime::cli::file_transfer {
 
   int run(const Options& options) {
     try {
-      transfer(options);
+      [[tbc::unsafe("run's precondition: a NUL follows options.path, as transfer's requires")]] {
+        transfer(options);
+      }
+
       return 0;
     } catch (const std::exception& error) {
       std::println(stderr, "telar file: {}", error.what());
@@ -698,7 +706,7 @@ namespace telar::runtime::cli::history {
           continue;
         }
 
-        const std::string_view base = candidate.variable == nullptr ? home : process_environment.lookup(candidate.variable);
+        [[tbc::unsafe("candidate.variable, checked non-null first, is one of candidates' string literals")]] const std::string_view base = candidate.variable == nullptr ? home : process_environment.lookup(candidate.variable);
         if (base.empty()) {
           continue;
         }
@@ -730,6 +738,7 @@ namespace telar::runtime::cli::history {
         [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
           return sqliteFile(path.data()) ? ImportFormat::nushell_sqlite : ImportFormat::nushell;
         }
+
       case Kind::xonsh:
         return ImportFormat::xonsh;
       case Kind::powershell:

@@ -258,11 +258,11 @@ export {
   // The pointer arithmetic the macros do is no constant expression, and Darwin's and an optimizing
   // glibc's address classes call a static byte swap that an inline body would expose to importers,
   // so these are defined in socket.cpp, where the macros are.
-  [[tbc::raw]] unsigned char* CMSG_DATA(cmsghdr* header) noexcept; // NOLINT(readability-identifier-naming): exported under the system's own names
+  [[tbc::raw]] [[tbc::unchecked("header points at a control message header within a message's control buffer")]] unsigned char* CMSG_DATA(cmsghdr* header) noexcept; // NOLINT(readability-identifier-naming): exported under the system's own names
   // The control headers are handed out by address, as Rust's libc::CMSG_FIRSTHDR and CMSG_NXTHDR
   // return raw pointers: the caller answers for the control buffer outliving the walk.
-  [[tbc::raw]] cmsghdr* CMSG_FIRSTHDR(msghdr* message) noexcept;                // NOLINT(readability-identifier-naming): exported under the system's own names
-  [[tbc::raw]] cmsghdr* CMSG_NXTHDR(msghdr* message, cmsghdr* header) noexcept; // NOLINT(readability-identifier-naming): exported under the system's own names
+  [[tbc::raw]] [[tbc::unchecked("message's msg_control is null or points at msg_controllen bytes")]] cmsghdr* CMSG_FIRSTHDR(msghdr* message) noexcept;                                                         // NOLINT(readability-identifier-naming): exported under the system's own names
+  [[tbc::raw]] [[tbc::unchecked("message's msg_control points at msg_controllen bytes, and header at a control message header within them")]] cmsghdr* CMSG_NXTHDR(msghdr* message, cmsghdr* header) noexcept; // NOLINT(readability-identifier-naming): exported under the system's own names
 
   // NOLINTNEXTLINE(readability-identifier-naming): exported under the system's own name
   inline constexpr bool IN_MULTICAST(in_addr_t address) noexcept {

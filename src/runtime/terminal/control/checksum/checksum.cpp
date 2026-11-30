@@ -90,7 +90,7 @@ namespace telar::runtime::control {
       bool extended = false;
       GhosttyStyleId id = 0;
 
-      void update(GhosttyGridRef& reference, StyledCell cell) {
+      [[tbc::unchecked("reference is a row's grid reference read since the terminal last changed, and cell.column is below the row's cell count")]] void update(GhosttyGridRef& reference, StyledCell cell) {
         if (cell.id == 0 || cell.id == id) {
           return;
         }
@@ -98,7 +98,7 @@ namespace telar::runtime::control {
         reference.x = static_cast<std::uint16_t>(cell.column);
         auto style = ghosttySized<GhosttyStyle>();
 
-        [[tbc::unsafe("the ref is state.reference's for this row, read before any terminal mutation, and x a column below the row's cell count, which grid_ref_style does not check; it writes the sized GhosttyStyle")]] {
+        [[tbc::unsafe("update's precondition: the ref is a row's, read since the terminal last changed, and x a column below the row's cell count, which grid_ref_style does not check; it writes the sized GhosttyStyle")]] {
           checkGhostty(ghostty_grid_ref_style(&reference, &style));
         }
 
@@ -250,7 +250,7 @@ namespace telar::runtime::control {
     checkRowStorage(view);
     // Ghostty hands the row's cells as a C pointer and length.
 #pragma clang unsafe_buffer_usage begin
-    const std::span<const GhosttyCell> cells{view.ptr, view.len};
+    [[tbc::unsafe("grid_ref_cells wrote view, the row's len cells, which libghostty keeps until the terminal's next update, and this function makes none")]] const std::span<const GhosttyCell> cells{view.ptr, view.len};
 #pragma clang unsafe_buffer_usage end
     const auto begin = std::min<std::size_t>(rectangle.left, cells.size());
     const auto end = std::min<std::size_t>(rectangle.right + 1, cells.size());
@@ -286,7 +286,9 @@ namespace telar::runtime::control {
       const auto style_id = static_cast<GhosttyStyleId>(cell_layout::style_id(cell));
 
       if (needs_style) {
-        style.update(reference, {.column = column, .id = style_id});
+        [[tbc::unsafe("reference is this row's, read before any terminal mutation, and column is below end, at most cells.size(), the row's cell count")]] {
+          style.update(reference, {.column = column, .id = style_id});
+        }
       }
 
       if (!no_attributes) {

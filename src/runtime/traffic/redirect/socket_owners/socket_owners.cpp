@@ -403,17 +403,20 @@ namespace telar::runtime::redirect {
       }
     }
 
-    if (family == AF_INET) {
-      auto& address = reinterpret_cast<sockaddr_in&>(output);
-      address.sin_family = AF_INET;
-      address.sin_port = htons(port);
-      std::memcpy(&address.sin_addr, words.data(), sizeof(address.sin_addr));
-    } else {
-      auto& address = reinterpret_cast<sockaddr_in6&>(output);
-      address.sin6_family = AF_INET6;
-      address.sin6_port = htons(port);
-      std::memcpy(&address.sin6_addr, words.data(), sizeof(address.sin6_addr));
+    [[tbc::unsafe("output is a sockaddr_storage, which the socket API makes large and aligned enough for every address it views as, the build keeps no type-based aliasing, and words holds 16 bytes, as many as an in6_addr and more than an in_addr")]] {
+      if (family == AF_INET) {
+        auto& address = reinterpret_cast<sockaddr_in&>(output);
+        address.sin_family = AF_INET;
+        address.sin_port = htons(port);
+        std::memcpy(&address.sin_addr, words.data(), sizeof(address.sin_addr));
+      } else {
+        auto& address = reinterpret_cast<sockaddr_in6&>(output);
+        address.sin6_family = AF_INET6;
+        address.sin6_port = htons(port);
+        std::memcpy(&address.sin6_addr, words.data(), sizeof(address.sin6_addr));
+      }
     }
+
     return true;
   }
 
@@ -421,14 +424,17 @@ namespace telar::runtime::redirect {
     if (left.ss_family != right.ss_family) {
       return false;
     }
-    if (left.ss_family == AF_INET) {
-      const auto& actual = reinterpret_cast<const sockaddr_in&>(left);
-      const auto& expected = reinterpret_cast<const sockaddr_in&>(right);
-      return actual.sin_port == expected.sin_port && actual.sin_addr.s_addr == expected.sin_addr.s_addr;
+    [[tbc::unsafe("left and right are sockaddr_storage of one family, which the socket API makes large and aligned enough to view as that family's address, and the build keeps no type-based aliasing")]] {
+      if (left.ss_family == AF_INET) {
+        const auto& actual = reinterpret_cast<const sockaddr_in&>(left);
+        const auto& expected = reinterpret_cast<const sockaddr_in&>(right);
+        return actual.sin_port == expected.sin_port && actual.sin_addr.s_addr == expected.sin_addr.s_addr;
+      }
+
+      const auto& actual = reinterpret_cast<const sockaddr_in6&>(left);
+      const auto& expected = reinterpret_cast<const sockaddr_in6&>(right);
+      return actual.sin6_port == expected.sin6_port && std::memcmp(&actual.sin6_addr, &expected.sin6_addr, sizeof(in6_addr)) == 0;
     }
-    const auto& actual = reinterpret_cast<const sockaddr_in6&>(left);
-    const auto& expected = reinterpret_cast<const sockaddr_in6&>(right);
-    return actual.sin6_port == expected.sin6_port && std::memcmp(&actual.sin6_addr, &expected.sin6_addr, sizeof(in6_addr)) == 0;
   }
 #endif
 

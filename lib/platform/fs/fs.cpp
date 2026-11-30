@@ -57,7 +57,7 @@ namespace telar::runtime {
       ds::Array<std::uint8_t, sizeof(std::uint64_t)> nonce{};
       const auto output = name.viewMut();
 
-      randomBytes(nonce.dataMut(), nonce.size());
+      randomBytes(std::as_writable_bytes(nonce.viewMut()));
       std::ranges::copy(prefix, output.begin());
       const auto digits = encodeLowerHex(nonce.view(), output.subspan(prefix.size()));
 
@@ -344,7 +344,7 @@ namespace telar::runtime {
   }
 
   FileDescriptor openSourceFile(const char* path) {
-    [[tbc::unsafe("path is the C string this function takes, and open reads no third argument without O_CREAT")]] FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOFOLLOW, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("openSourceFile's precondition: path is NUL-terminated; open reads no third argument without O_CREAT")]] FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOFOLLOW, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!file) {
       throw SystemError{"Open source file"};
     }
@@ -364,7 +364,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   tbc::val_a<ds::String<Memory>> readFile(tbc::mut_a<Memory> memory, const char* path, std::size_t maximum_bytes) {
-    const auto file = openSourceFile(path);
+    [[tbc::unsafe("readFile's precondition: path is NUL-terminated, as openSourceFile's is")]] const auto file = openSourceFile(path);
 
     return readFileContents(memory, file.get(), maximum_bytes);
   }
@@ -384,14 +384,14 @@ namespace telar::runtime {
 #ifdef __APPLE__
     const auto flags = mode == RenameMode::create_only ? static_cast<unsigned>(RENAME_EXCL) : 0U;
 
-    [[tbc::unsafe("source and destination are the C strings this function takes")]] {
+    [[tbc::unsafe("renameAt's precondition: source and destination are NUL-terminated")]] {
       return ::renameatx_np(source_directory, source, destination_directory, destination, flags);
     }
 #else
     // glibc's renameat2 and musl, which declares none, both reach this kernel call. No libc
     // header reaches this unit, so __GLIBC__ cannot tell them apart here.
     const unsigned flags = mode == RenameMode::create_only ? RENAME_NOREPLACE : 0;
-    [[tbc::unsafe("source and destination are the C strings this function takes, and renameat2 takes the five arguments passed")]] {
+    [[tbc::unsafe("renameAt's precondition: source and destination are NUL-terminated; renameat2 takes the five arguments passed")]] {
       return static_cast<int>(::syscall(SYS_renameat2, source_directory, source, destination_directory, destination, flags));
     }
 #endif
@@ -588,7 +588,8 @@ namespace telar::runtime {
 
       file.reset();
 
-      if (renameAt(directory, temporary.data(), directory, destination.data(), mode) != 0) {
+      [[tbc::unsafe("a NUL ends temporary, whose last bytes randomTemporaryName leaves zeroed, and copyTerminated wrote one after the name into destination")]] const int renamed = renameAt(directory, temporary.data(), directory, destination.data(), mode);
+      if (renamed != 0) {
         const int failure = sys::lastError();
 
         [[tbc::unsafe("a NUL ends temporary, the name openat created")]] {
@@ -611,7 +612,7 @@ namespace telar::runtime {
     FileDescriptor file;
 
     for (unsigned attempt = 0; attempt < maximum_attempts && !file; ++attempt) {
-      [[tbc::unsafe("name is the C string this function takes, and openat's third argument is the mode_t O_CREAT reads")]] {
+      [[tbc::unsafe("openLockFile's precondition: name is NUL-terminated; openat's third argument is the mode_t O_CREAT reads")]] {
         file.reset(::openat(directory, name, combineFlags(O_RDWR, O_CREAT, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC), private_file_mode)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
       }
 

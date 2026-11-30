@@ -429,7 +429,7 @@ export {
       // Frames it records come from its allocator, region `a`.
       inline explicit Recordings(tbc::mut_a<ConcurrentMemory> memory) noexcept
           : memory_(memory) {
-        randomBytes(&next_id_, sizeof(next_id_));
+        randomBytes(std::as_writable_bytes(std::span{&next_id_, 1}));
       }
 
       inline bool selects(Selection selection) const noexcept {

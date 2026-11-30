@@ -31,7 +31,7 @@ typedef struct TelarGuiPromiseRequest {
   size_t name_size;
 } TelarGuiPromiseRequest;
 
-typedef void (*TelarGuiPromiseAskedCallback)(void* context, const TelarGuiPromiseRequest* request);
+typedef void (*TelarGuiPromiseAskedCallback)(void* context, const TelarGuiPromiseRequest* request) TELAR_GUI_NOEXCEPT;
 
 typedef struct TelarGuiFileDragRequest {
   const void* ns_view;

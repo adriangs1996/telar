@@ -124,7 +124,7 @@ namespace telar::gui::inline foundation::inline system {
       TemporaryProfileFile(TemporaryProfileFile&&) = delete;
       TemporaryProfileFile& operator=(TemporaryProfileFile&&) = delete;
 
-      void replace(const char* destination, std::string_view source) {
+      [[tbc::unchecked("destination is a NUL-terminated string")]] void replace(const char* destination, std::string_view source) {
         if (const auto failure = runtime::writeDescriptor(file_.get(), byteView(source)); failure != 0) {
           throw runtime::SystemError{"Write machine profiles", failure};
         }
@@ -135,7 +135,7 @@ namespace telar::gui::inline foundation::inline system {
         }
 
         file_.reset();
-        [[tbc::unsafe("name_ is one byte longer than the name generateName writes into its zeroed array, so a NUL ends it, and destination is the C string this function takes")]] const auto renamed = ::renameat(parent_, name_.data(), parent_, destination) == 0;
+        [[tbc::unsafe("name_ is one byte longer than the name generateName writes into its zeroed array, so a NUL ends it, and replace's precondition makes destination NUL-terminated")]] const auto renamed = ::renameat(parent_, name_.data(), parent_, destination) == 0;
         if (!renamed) {
           throw runtime::SystemError{"Replace machine profiles"};
         }
@@ -277,7 +277,9 @@ namespace telar::gui::inline foundation::inline system {
   void ProfileFileTransaction::replace(std::string_view source) const {
     TemporaryProfileFile temporary{parent_.get()};
 
-    temporary.replace(name_.data(), source);
+    [[tbc::unsafe("the constructor copied at most component_bytes bytes into name_, a zeroed array one byte longer, so a NUL ends it")]] {
+      temporary.replace(name_.data(), source);
+    }
   }
 
 }

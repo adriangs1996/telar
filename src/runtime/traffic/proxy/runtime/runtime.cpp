@@ -158,7 +158,7 @@ namespace telar::runtime {
   StreamResult FlowState::complete(FlowGate& gate) noexcept {
     const auto count = gate.original_size_;
 
-    eraseSensitive(gate.replacement_.bytes().data(), gate.replacement_size_);
+    eraseSensitive(std::as_writable_bytes(gate.replacement_.bytes().first(gate.replacement_size_)));
     gate.offered_ = gate.replacing_ = false;
     gate.sent_ = gate.replacement_size_ = 0;
     return {.state = StreamResult::State::data, .bytes = count};

@@ -20,7 +20,7 @@ export {
 
       bool operator==(const PrivateFileStamp&) const = default;
 
-      [[nodiscard]] static ds::Option<PrivateFileStamp> read(const char* path) noexcept;
+      [[tbc::unchecked("path is a NUL-terminated string")]] [[nodiscard]] static ds::Option<PrivateFileStamp> read(const char* path) noexcept;
     };
 
   }

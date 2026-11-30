@@ -108,7 +108,7 @@ namespace {
   // XDG_STATE_HOME, else ~/.local/state; empty without either.
   QString themeChoicePath() {
     telar::SystemAllocator memory;
-    const auto directory = telar::runtime::cli::xdgDirectory(memory, telar::runtime::process_environment, "XDG_STATE_HOME", "/.local/state");
+    [[tbc::unsafe("the variable's name is a string literal")]] const auto directory = telar::runtime::cli::xdgDirectory(memory, telar::runtime::process_environment, "XDG_STATE_HOME", "/.local/state");
 
     return directory.empty() ? QString{} : QString::fromUtf8(directory.data(), static_cast<qsizetype>(directory.size())) + QStringLiteral("/telar/theme");
   }
@@ -117,7 +117,7 @@ namespace {
   // XDG_STATE_HOME, else ~/.local/state; empty without either.
   QString historyPinsPath() {
     telar::SystemAllocator memory;
-    const auto directory = telar::runtime::cli::xdgDirectory(memory, telar::runtime::process_environment, "XDG_STATE_HOME", "/.local/state");
+    [[tbc::unsafe("the variable's name is a string literal")]] const auto directory = telar::runtime::cli::xdgDirectory(memory, telar::runtime::process_environment, "XDG_STATE_HOME", "/.local/state");
 
     return directory.empty() ? QString{} : QString::fromUtf8(directory.data(), static_cast<qsizetype>(directory.size())) + QStringLiteral("/telar/history-pins");
   }

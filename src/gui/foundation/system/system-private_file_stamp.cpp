@@ -8,7 +8,7 @@ namespace telar::gui::inline foundation::inline system {
 
   ds::Option<PrivateFileStamp> PrivateFileStamp::read(const char* path) noexcept {
     struct stat status{};
-    [[tbc::unsafe("path is the C string this function takes, and lstat writes only status")]] const auto failed = ::lstat(path, &status) != 0;
+    [[tbc::unsafe("read's precondition: path is NUL-terminated; lstat writes only status")]] const auto failed = ::lstat(path, &status) != 0;
     if (failed) {
       return {};
     }

@@ -150,7 +150,7 @@ namespace telar::runtime {
     {
       ds::Array<char, PATH_MAX> found{};
       // Kept: what looks a program up may read the environment again.
-      const ds::String<ConcurrentMemory> path{memory_, process_environment.lookup("PATH")};
+      [[tbc::unsafe("the name is a string literal")]] const ds::String<ConcurrentMemory> path{memory_, process_environment.lookup("PATH")};
 
       if (!path.empty() && findExecutable({.path = path.view(), .program = "rg"}, found.viewMut())) {
         ripgrep.assign(found.data());

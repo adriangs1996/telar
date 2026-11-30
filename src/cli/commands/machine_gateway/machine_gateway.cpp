@@ -257,7 +257,7 @@ namespace telar::runtime::cli::config_receive {
     void replace(int parent, const Component& name, const ReceivedFile& file) {
       std::uint64_t nonce = 0;
 
-      randomBytes(&nonce, sizeof(nonce));
+      randomBytes(std::as_writable_bytes(std::span{&nonce, 1}));
       ds::Array<char, temporary_name_bytes> temporary{};
 
       std::format_to_n(temporary.dataMut(), temporary.size() - 1, ".telar-{:016x}", nonce);
@@ -845,7 +845,8 @@ namespace telar::runtime::cli::machine {
   }
 
   tbc::val_a<Text> gatewayProgram(tbc::mut_a<Memory> memory) {
-    if (const auto named = process_environment.lookup("TELAR_GATEWAY_PROGRAM"); named.starts_with('/')) {
+    [[tbc::unsafe("the name is a string literal")]] const auto named = process_environment.lookup("TELAR_GATEWAY_PROGRAM");
+    if (named.starts_with('/')) {
       return Text{memory, named};
     }
 
@@ -2428,7 +2429,7 @@ namespace telar::runtime::cli {
 namespace telar::runtime::cli::machine {
 
   void Random::fill(std::span<std::uint8_t> bytes) {
-    randomBytes(bytes.data(), bytes.size());
+    randomBytes(std::as_writable_bytes(bytes));
   }
 
 }
@@ -2620,7 +2621,7 @@ namespace telar::runtime::cli::gateway_commands {
       }
 
       arguments.push(nullptr);
-      const auto child = spawnDaemon(command.view().front().data(), arguments.data(), log.data());
+      [[tbc::unsafe("log and each word of command are ds::Strings, whose bytes a NUL follows, and arguments points at those words and ends in a null")]] const auto child = spawnDaemon(command.view().front().data(), arguments.data(), log.data());
       int status = 0;
 
       std::this_thread::sleep_for(start_grace);
@@ -2699,7 +2700,7 @@ namespace telar::runtime::cli::gateway_commands {
     constexpr std::string_view unit_name = "telar-gateway.service";
 
     tbc::val_a<Text> servicePath(tbc::mut_a<Memory> memory) {
-      auto path = xdgDirectory(memory, process_environment, "XDG_CONFIG_HOME", "/.config");
+      [[tbc::unsafe("the variable's name is a string literal")]] auto path = xdgDirectory(memory, process_environment, "XDG_CONFIG_HOME", "/.config");
 
       ds::formatTo(path, "/systemd/user/{}", unit_name);
       return path;
@@ -2743,7 +2744,9 @@ namespace telar::runtime::cli::gateway_commands {
       if (manage(memory, {"loginctl", "enable-linger"})) {
         std::println(stderr, "telar server enable: the gateway runs as the user service {}, from boot", unit_name);
       } else {
-        std::println(stderr, "telar server enable: the gateway runs as the user service {}, while this account is logged in.\nTo start it at boot, an administrator runs `loginctl enable-linger {}`.", unit_name, process_environment.lookup("USER"));
+        [[tbc::unsafe("the name is a string literal")]] {
+          std::println(stderr, "telar server enable: the gateway runs as the user service {}, while this account is logged in.\nTo start it at boot, an administrator runs `loginctl enable-linger {}`.", unit_name, process_environment.lookup("USER"));
+        }
       }
 
       return 0;

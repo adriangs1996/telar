@@ -22,7 +22,9 @@ namespace telar::gui::qt {
   }
 
   bool FormCompositionEvents::nativeEventFilter(const QByteArray& event_type, void* message, [[maybe_unused]] qintptr* result) {
-    return cancelNativeComposition(receiver_, {event_type.constData(), static_cast<std::size_t>(event_type.size())}, message);
+    [[tbc::unsafe("Qt hands a native event filter the event it dispatches: on cocoa, for mac_generic_NSEvent, a live NSEvent")]] {
+      return cancelNativeComposition(receiver_, {event_type.constData(), static_cast<std::size_t>(event_type.size())}, message);
+    }
   }
 
 }

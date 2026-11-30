@@ -27,7 +27,7 @@ namespace telar::runtime {
   ProxySecret ProxySecret::generate() noexcept {
     ProxySecret secret;
 
-    randomBytes(secret.bytes_.dataMut(), secret.bytes_.size());
+    randomBytes(std::as_writable_bytes(secret.bytes_.viewMut()));
     return secret;
   }
 
@@ -52,7 +52,7 @@ namespace telar::runtime {
   }
 
   ProxySecret::~ProxySecret() {
-    eraseSensitive(bytes_.dataMut(), bytes_.size());
+    eraseSensitive(std::as_writable_bytes(bytes_.viewMut()));
   }
 
   bool ProxySecret::matches(const ProxySecret& other) const noexcept {

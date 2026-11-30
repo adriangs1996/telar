@@ -318,7 +318,9 @@ namespace telar::runtime::plugins {
     const auto arguments = TapWorkerOptions::arguments(worker, options.executable);
     const ds::Array<char*, 1> environment{nullptr};
 
-    return PipeProcess{SpawnSpec{.executable = options.executable, .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
+    [[tbc::unsafe("ensureSession, the one maker of SessionOptions, passes the server's ExecutablePath, NUL-terminated, and the bytes of Strings, each followed by a NUL; arguments views them and ends in a null, and environment holds only the null")]] {
+      return PipeProcess{SpawnSpec{.executable = options.executable, .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
+    }
   }
 
   template <Allocator Memory>

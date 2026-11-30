@@ -2214,7 +2214,7 @@ export {
         // The session calls back into this connection while it parses the input.
         [[tbc::unsafe("the session lives as long as this connection, and mem_recv2 reads the read.bytes bytes the read wrote into input")]] const auto consumed = nghttp2_session_mem_recv2(side(child).session, input.data(), read.bytes);
 
-        eraseSensitive(input.dataMut(), read.bytes);
+        eraseSensitive(std::as_writable_bytes(input.viewMut().first(read.bytes)));
         if (consumed < 0 || static_cast<std::size_t>(consumed) != read.bytes) {
           fail("http2_connection_failed");
         }
@@ -2282,7 +2282,7 @@ export {
           endpoint.write_wait = StreamReadiness::writable;
           endpoint.output_offset += result.bytes;
           if (endpoint.output_offset == endpoint.output_size) {
-            eraseSensitive(endpoint.output.getMut().bytesMut().data(), endpoint.output_size);
+            eraseSensitive(std::as_writable_bytes(endpoint.output.getMut().bytesMut().first(endpoint.output_size)));
             endpoint.output_size = 0;
           }
 
@@ -2394,7 +2394,7 @@ export {
 
         const auto count = std::min(prefix_.bytes().size(), bytes.size());
 
-        std::ranges::copy(prefix_.bytes().first(count), bytes.begin());
+        std::ranges::copy(prefix_.bytes().first(count), bytes.first(count).begin());
         prefix_.consume(count);
         return {.state = StreamResult::State::data, .bytes = count};
       }
@@ -2406,7 +2406,7 @@ export {
 
         const auto count = std::min(prefix_.bytes().size(), bytes.size());
 
-        std::ranges::copy(prefix_.bytes().first(count), bytes.begin());
+        std::ranges::copy(prefix_.bytes().first(count), bytes.first(count).begin());
         return {.state = StreamResult::State::data, .bytes = count};
       }
 
@@ -3605,14 +3605,14 @@ export {
         const proxy_trust::Paths trust_paths{memory, path};
         struct stat record_state{};
         const auto record_path = trust_paths.file(proxy_trust::Record::filename);
-        const bool has_trust_record = ::lstat(record_path.data(), &record_state) == 0;
+        [[tbc::unsafe("record_path is a ds::String, whose bytes are followed by a NUL, and lstat writes only record_state")]] const bool has_trust_record = ::lstat(record_path.data(), &record_state) == 0;
         if (!options.enabled && !has_trust_record) {
           return;
         }
 
         library_.emplace(memory);
         const auto destination = trust_paths.nativeDestination(memory, process_environment);
-        proxy_trust::SystemCommand trust_command{memory, stderr};
+        [[tbc::unsafe("stderr is the process's standard error stream, open until the process exits")]] proxy_trust::SystemCommand trust_command{memory, stderr};
         proxy_trust::Service system_trust{memory, *library_, trust_paths, trust_command, destination};
         if (const auto rotated = system_trust.rotateIfNeeded()) {
           reportProxy("trust", "installed ", {rotated->fingerprint.data(), rotated->fingerprint.size()});

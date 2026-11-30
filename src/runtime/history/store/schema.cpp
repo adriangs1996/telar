@@ -214,11 +214,12 @@ namespace telar::runtime {
 
       // One pass over the runs with a large cache and sorts in memory; the indexes are built once
       // the runs are copied, and the file is vacuumed later, when the writer idles.
-      database.execute("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; PRAGMA cache_size = -131072; PRAGMA temp_store = MEMORY;");
+      [[tbc::unsafe("every statement executed here is a string literal, history_schema, history_runs and history_run_indexes among them")]] {
+        database.execute("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; PRAGMA cache_size = -131072; PRAGMA temp_store = MEMORY;");
 
-      try {
-        database.execute("BEGIN IMMEDIATE");
-        database.execute(R"sql(
+        try {
+          database.execute("BEGIN IMMEDIATE");
+          database.execute(R"sql(
 DROP TRIGGER IF EXISTS command_fts_insert;
 DROP TRIGGER IF EXISTS command_fts_delete;
 DROP TRIGGER IF EXISTS command_fts_update;
@@ -234,9 +235,9 @@ DROP INDEX IF EXISTS command_workspace_started;
 DROP INDEX IF EXISTS command_tool_call;
 ALTER TABLE command RENAME TO command_v7;
 )sql");
-        database.execute(history_schema);
-        database.execute(history_runs);
-        database.execute(R"sql(
+          database.execute(history_schema);
+          database.execute(history_runs);
+          database.execute(R"sql(
 INSERT INTO command_text(hash, text) SELECT telar_hash(command), command FROM command_v7 GROUP BY command;
 INSERT INTO command (
   id, session_id, pane_id, location_kind, location_id, tab_id, sequence, text_id, command_truncated,
@@ -252,15 +253,16 @@ FROM command_v7 o JOIN command_text t ON t.hash = telar_hash(o.command) AND t.te
 ORDER BY o.id;
 DROP TABLE command_v7;
 )sql");
-        database.execute(history_run_indexes);
-        database.execute("UPDATE history_schema SET version = 8 WHERE version < 8; COMMIT;");
-      } catch (...) {
-        database.tryExecute("ROLLBACK");
-        database.tryExecute("PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON; PRAGMA cache_size = -2000; PRAGMA temp_store = DEFAULT;");
-        throw;
-      }
+          database.execute(history_run_indexes);
+          database.execute("UPDATE history_schema SET version = 8 WHERE version < 8; COMMIT;");
+        } catch (...) {
+          database.tryExecute("ROLLBACK");
+          database.tryExecute("PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON; PRAGMA cache_size = -2000; PRAGMA temp_store = DEFAULT;");
+          throw;
+        }
 
-      database.execute("PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON; PRAGMA cache_size = -2000; PRAGMA temp_store = DEFAULT;");
+        database.execute("PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON; PRAGMA cache_size = -2000; PRAGMA temp_store = DEFAULT;");
+      }
     }
 
   }
@@ -284,31 +286,32 @@ DROP TABLE command_v7;
       fresh = tables.next() && tables.integer(0) == 0;
     }
 
-    // Set before the first table, which is the only time a file takes it without a vacuum.
-    if (fresh) {
-      database.execute("PRAGMA auto_vacuum = INCREMENTAL");
-    }
+    [[tbc::unsafe("every statement executed here is a string literal, history_schema, history_runs and history_run_indexes among them")]] {
+      // Set before the first table, which is the only time a file takes it without a vacuum.
+      if (fresh) {
+        database.execute("PRAGMA auto_vacuum = INCREMENTAL");
+      }
 
-    database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS history_schema (version INTEGER NOT NULL);");
-    if (!tableExists(database, "command")) {
+      database.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS history_schema (version INTEGER NOT NULL);");
+      if (!tableExists(database, "command")) {
+        database.execute(history_schema);
+        database.execute(history_runs);
+        database.execute(history_run_indexes);
+        database.execute("INSERT INTO history_schema(version) SELECT 8 WHERE NOT EXISTS (SELECT 1 FROM history_schema); UPDATE history_schema SET version = 8 WHERE version < 8;");
+        return;
+      }
+
+      database.execute("INSERT INTO history_schema(version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM history_schema)");
+      if (version(database) >= history_version) {
+        database.execute(history_schema);
+        database.execute(history_runs);
+        database.execute(history_run_indexes);
+        return;
+      }
+
+      // An older history: the columns each release added, then what versions 6 to 8 rewrite.
       database.execute(history_schema);
-      database.execute(history_runs);
-      database.execute(history_run_indexes);
-      database.execute("INSERT INTO history_schema(version) SELECT 8 WHERE NOT EXISTS (SELECT 1 FROM history_schema); UPDATE history_schema SET version = 8 WHERE version < 8;");
-      return;
-    }
-
-    database.execute("INSERT INTO history_schema(version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM history_schema)");
-    if (version(database) >= history_version) {
-      database.execute(history_schema);
-      database.execute(history_runs);
-      database.execute(history_run_indexes);
-      return;
-    }
-
-    // An older history: the columns each release added, then what versions 6 to 8 rewrite.
-    database.execute(history_schema);
-    database.execute(R"sql(
+      database.execute(R"sql(
 CREATE TABLE IF NOT EXISTS command_output (
   command_id INTEGER PRIMARY KEY REFERENCES command(id) ON DELETE CASCADE,
   content TEXT NOT NULL,
@@ -316,6 +319,7 @@ CREATE TABLE IF NOT EXISTS command_output (
   observed_bytes INTEGER NOT NULL
 );
 )sql");
+    }
 
     struct Migration {
       const char* table;
@@ -339,11 +343,15 @@ CREATE TABLE IF NOT EXISTS command_output (
 
     for (const auto& migration : migrations) {
       if (!columnExists(database, migration.table, migration.column)) {
-        database.execute(migration.sql);
+        [[tbc::unsafe("migration.sql is one of migrations' string literals")]] {
+          database.execute(migration.sql);
+        }
       }
     }
 
-    database.execute("UPDATE history_schema SET version = 5 WHERE version < 5");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database.execute("UPDATE history_schema SET version = 5 WHERE version < 5");
+    }
   }
 
   bool historyCurrent(Database& database) {
@@ -359,7 +367,9 @@ CREATE TABLE IF NOT EXISTS command_output (
   bool enableHistoryIndex(Database& database) {
     // The matcher reads every text itself, folded as it folds: the trigram index over the texts
     // an earlier build of this version made has no reader.
-    database.tryExecute("DROP TRIGGER IF EXISTS command_text_fts_insert; DROP TRIGGER IF EXISTS command_text_fts_delete; DROP TABLE IF EXISTS command_text_fts;");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      database.tryExecute("DROP TRIGGER IF EXISTS command_text_fts_insert; DROP TRIGGER IF EXISTS command_text_fts_delete; DROP TABLE IF EXISTS command_text_fts;");
+    }
 
     // The outputs, without their control sequences, by their trigrams. The writer adds each one
     // it stores; the ones a deleted run takes with it are swept by the maintenance.
@@ -367,7 +377,9 @@ CREATE TABLE IF NOT EXISTS command_output (
       return true;
     }
 
-    return database.tryExecute("CREATE VIRTUAL TABLE command_output_fts USING fts5(content, content='', contentless_delete=1, tokenize='trigram case_sensitive 0')");
+    [[tbc::unsafe("the statement is a string literal")]] {
+      return database.tryExecute("CREATE VIRTUAL TABLE command_output_fts USING fts5(content, content='', contentless_delete=1, tokenize='trigram case_sensitive 0')");
+    }
   }
 
   namespace {

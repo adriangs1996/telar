@@ -31,7 +31,7 @@ namespace {
   constexpr CGFloat synthetic_bold_divisor = 24;
   constexpr CGFloat synthetic_italic_slant = 0.21256;
 
-  CTFontRef createFontFromData(const telar_glyph_rasterizer_options* options) {
+  [[tbc::unchecked("options->font holds font_len bytes that outlive the rasterizer the font is made for")]] CTFontRef createFontFromData(const telar_glyph_rasterizer_options* options) {
     // kCFAllocatorNull: the data borrows the caller's font bytes, which outlive the rasterizer.
     [[tbc::unsafe("options->font holds font_len bytes, at most telar_font_max_bytes, that the caller keeps for the rasterizer's life, and CFDataCreateWithBytesNoCopy follows the Create rule: data owns the reference it returns, or null")]] const NativeReference<CFDataRef> data{CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, options->font, static_cast<CFIndex>(options->font_len), kCFAllocatorNull)};
     if (!data) {
@@ -68,8 +68,8 @@ namespace {
 
   // The font with the variation applied, or none; the font itself is consumed. The result is a new
   // reference the caller owns, borrowing none of the arguments.
-  tbc::val_static<CTFontRef> vary(CF_CONSUMED CTFontRef consumed, const telar_font_variation* variation) {
-    [[tbc::unsafe("consumed is CF_CONSUMED: the caller hands its reference, or null, over to font")]] NativeReference<CTFontRef> font{consumed};
+  [[tbc::unchecked("consumed is null or a CTFont reference the caller owns and hands over")]] tbc::val_static<CTFontRef> vary(CF_CONSUMED CTFontRef consumed, const telar_font_variation* variation) {
+    [[tbc::unsafe("vary's precondition: consumed is null or a reference the caller handed over, which font now owns")]] NativeReference<CTFontRef> font{consumed};
     if (!font || variation == nullptr || variation->count == 0) {
       return tbc::raw(font.release());
     }
@@ -115,7 +115,9 @@ namespace {
 }
 
 void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) noexcept {
-  std::default_delete<const telar_glyph_rasterizer>{}(self);
+  [[tbc::unsafe("self is null or the rasterizer telarGlyphRasterizerCreate released from a unique_ptr, and its owners, GlyphRasterizer::Deleter and the tests' unique_ptr, pass it here once")]] {
+    std::default_delete<const telar_glyph_rasterizer>{}(self);
+  }
 }
 
 telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_options* options) noexcept {
@@ -131,7 +133,7 @@ telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_
 
   self->side = options->side;
   self->thicken = options->thicken != 0;
-  [[tbc::unsafe("vary returns a font the caller owns, or null, and base takes it")]] {
+  [[tbc::unsafe("telarGlyphRasterizerCreate's C contract is createFontFromData's, and GlyphRasterizer, its caller, labels the font bytes with the rasterizer's lifetime; createFontFromData follows the Create rule, so vary is handed a font this function owns, or null; vary returns a font the caller owns, or null, and base takes it")]] {
     self->base.reset(vary(createFontFromData(options), options->variation));
   }
 

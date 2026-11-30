@@ -731,7 +731,7 @@ namespace telar::runtime::cli::hooks {
       }
 
       const auto database = files.codex(environment);
-      const bool has_home = !environment.lookup("CODEX_HOME").empty() || !environment.lookup("HOME").empty();
+      [[tbc::unsafe("the names are string literals")]] const bool has_home = !environment.lookup("CODEX_HOME").empty() || !environment.lookup("HOME").empty();
 
       reports.lifecycle = codexLifecycle(input, texts.event, has_home ? database : input.fields().text("state_database"));
       break;
@@ -766,8 +766,8 @@ namespace telar::runtime::cli::hooks {
 
   template <EnvironmentLookup Environment>
   ds::Option<PaneTarget> paneTarget(const Environment& environment, AgentProvider provider) noexcept {
-    const auto pane = unsignedValue(environment.lookup("TELAR_PANE_ID"));
-    const auto generation = unsignedValue(environment.lookup("TELAR_PANE_GENERATION"));
+    [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment.lookup("TELAR_PANE_ID"));
+    [[tbc::unsafe("the name is a string literal")]] const auto generation = unsignedValue(environment.lookup("TELAR_PANE_GENERATION"));
     if (!pane || *pane == 0 || !generation) {
       return ds::none;
     }
@@ -950,8 +950,8 @@ namespace telar::runtime::cli::hooks {
     }
 
     void registerWorktree() {
-      const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
-      const auto workspace_text = environment_.lookup("TELAR_WORKSPACE_ID");
+      [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
+      [[tbc::unsafe("the name is a string literal")]] const auto workspace_text = environment_.lookup("TELAR_WORKSPACE_ID");
       if (!pane || workspace_text.empty()) {
         return;
       }
@@ -991,7 +991,8 @@ namespace telar::runtime::cli::hooks {
       }
 
       // Only a checkout that is gone leaves the runtime's catalog; a kept one stays tracked.
-      if (const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID")); pane) {
+      [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
+      if (pane) {
         try {
           forgetWorktree();
         } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): the checkout is already gone; forgetting it is best effort.
@@ -1013,7 +1014,7 @@ namespace telar::runtime::cli::hooks {
       std::uint64_t identity = 0;
 
       while (identity == 0) {
-        randomBytes(&identity, sizeof(identity));
+        randomBytes(std::as_writable_bytes(std::span{&identity, 1}));
       }
 
       connection.send(RequestRuntimeState{.client_identity = identity, .interactive = false}, outgoing.viewMut());
@@ -1134,7 +1135,7 @@ namespace telar::runtime::cli {
     ds::Option<trace::Session<Memory>> tracing;
 
     try {
-      const ds::String<Memory> path{memory, environment.lookup("TELAR_HOOK_TRACE")};
+      [[tbc::unsafe("the name is a string literal")]] const ds::String<Memory> path{memory, environment.lookup("TELAR_HOOK_TRACE")};
       if (!path.empty()) {
         tracing.emplace(memory, path.data());
       }
@@ -1340,8 +1341,8 @@ namespace telar::runtime::cli::hooks {
   template <EnvironmentLookup Environment>
   std::string_view SessionFiles::codex(const Environment& environment) noexcept {
     try {
-      const auto override = environment.lookup("CODEX_HOME");
-      const auto home = override.empty() ? join(environment.lookup("HOME"), ".codex", root_.viewMut()) : copy(override, root_.viewMut());
+      [[tbc::unsafe("the name is a string literal")]] const auto override = environment.lookup("CODEX_HOME");
+      [[tbc::unsafe("the name is a string literal")]] const auto home = override.empty() ? join(environment.lookup("HOME"), ".codex", root_.viewMut()) : copy(override, root_.viewMut());
       if (!home) {
         return {};
       }
@@ -1415,15 +1416,19 @@ namespace telar::runtime::cli::hooks {
 
   template <EnvironmentLookup Environment>
   ds::Option<std::string_view> SessionFiles::cursorRoot(const Environment& environment) {
-    if (const auto configured = environment.lookup("CURSOR_CONFIG_DIR"); !configured.empty()) {
+    [[tbc::unsafe("the name is a string literal")]] const auto configured = environment.lookup("CURSOR_CONFIG_DIR");
+    if (!configured.empty()) {
       return copy(configured, root_.viewMut());
     }
 
-    if (const auto xdg = environment.lookup("XDG_CONFIG_HOME"); !xdg.empty()) {
+    [[tbc::unsafe("the name is a string literal")]] const auto xdg = environment.lookup("XDG_CONFIG_HOME");
+    if (!xdg.empty()) {
       return join(xdg, "cursor", root_.viewMut());
     }
 
-    return join(environment.lookup("HOME"), ".cursor", root_.viewMut());
+    [[tbc::unsafe("the name is a string literal")]] {
+      return join(environment.lookup("HOME"), ".cursor", root_.viewMut());
+    }
   }
 
   // Looks for the chat under every workspace digest Cursor keeps in its chats directory.

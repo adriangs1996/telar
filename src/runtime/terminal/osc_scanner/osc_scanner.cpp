@@ -90,7 +90,7 @@ namespace telar::runtime {
   }
 
   void InputScanner::clearSensitive() noexcept {
-    eraseSensitive(typed_.dataMut(), typed_.size());
+    eraseSensitive(std::as_writable_bytes(typed_.viewMut()));
     reset();
   }
 

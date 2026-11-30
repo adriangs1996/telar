@@ -408,6 +408,17 @@ namespace {
     check(resized.commands.size() == 1 && resized.commands[0].command == "echo abcdefghijklmnop");
   }
 
+  // DECCOLM resizes libghostty's terminal to 80 columns without telar's resize, so the column count
+  // the tracker bounds its unchecked cell reads with comes from libghostty, not Terminal::screen().
+  void testColumnModeNarrowsTheScreen() {
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    Terminal terminal{memory, {200, 4, 8, 16}, TerminalPurpose::observation};
+
+    terminal.feed(byteSpan("\x1b[?40h\x1b[?3l"));
+    check(commandScreen(terminal).columns == 80);
+  }
+
   void testOscFragments() {
     SystemAllocator zone_system;
     MemoryAdapter<SystemAllocator> zone_adapter{zone_system};
@@ -919,6 +930,7 @@ namespace {
   const telar::testing::Case case_shell_markers{"command_capture.shell_markers", testShellMarkers};
   const telar::testing::Case case_discarded_edits{"command_capture.discarded_edits", testDiscardedEdits};
   const telar::testing::Case case_capture_bounds_and_resize{"command_capture.capture_bounds_and_resize", testCaptureBoundsAndResize};
+  const telar::testing::Case case_column_mode_narrows_the_screen{"command_capture.column_mode_narrows_the_screen", testColumnModeNarrowsTheScreen};
   const telar::testing::Case case_osc_fragments{"command_capture.osc_fragments", testOscFragments};
   const telar::testing::Case case_control_from_own_nest{"command_capture.control_comes_only_from_the_panes_own_nest", testControlComesOnlyFromThePanesOwnNest};
   const telar::testing::Case case_private_report_without_token_ignored{"command_capture.private_report_without_token_ignored", testPrivateReportWithoutToken};

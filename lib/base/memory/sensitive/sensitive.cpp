@@ -17,12 +17,6 @@ namespace telar {
     }
   }
 
-  void eraseSensitive(void* storage, std::size_t length) noexcept {
-    [[tbc::unsafe("this overload's contract: storage points at length writable bytes, a block an allocator hands back or a buffer its caller owns")]] {
-      eraseSensitive(std::span{static_cast<std::byte*>(storage), length});
-    }
-  }
-
   template <Allocator Upstream>
   RecyclingAllocator<Upstream>::RecyclingAllocator(Upstream& upstream) noexcept
       : upstream_(upstream) {}
@@ -34,7 +28,10 @@ namespace telar {
 
       while (auto* block = available_[index]) {
         available_.atMut(index) = block->next;
-        eraseSensitive(block, capacity);
+        [[tbc::unsafe("a block of available_'s bucket index holds capacity bytes, the size allocate asked upstream for")]] {
+          eraseSensitive(std::span{reinterpret_cast<std::byte*>(block), capacity}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the block's storage is erased as bytes
+        }
+
         upstream_.deallocate(block, capacity, block_alignment);
       }
     }
@@ -65,7 +62,10 @@ namespace telar {
     }
 
     if (!recyclable(size, alignment)) {
-      eraseSensitive(pointer, size);
+      [[tbc::unsafe("an allocator is handed back a block of size bytes it gave out, and pointer, checked non-null, is that block")]] {
+        eraseSensitive(std::span{static_cast<std::byte*>(pointer), size});
+      }
+
       upstream_.deallocate(pointer, size, alignment);
       return;
     }
@@ -73,7 +73,10 @@ namespace telar {
     const auto index = bucket(size);
     const auto capacity = (index + 1) * block_alignment;
 
-    eraseSensitive(pointer, capacity);
+    [[tbc::unsafe("a recyclable block was allocated with its bucket's capacity bytes, upstream or from available_, and pointer, checked non-null, is that block")]] {
+      eraseSensitive(std::span{static_cast<std::byte*>(pointer), capacity});
+    }
+
     if (capacity > maximum_retained_bytes - retained_bytes_) {
       upstream_.deallocate(pointer, capacity, block_alignment);
       return;

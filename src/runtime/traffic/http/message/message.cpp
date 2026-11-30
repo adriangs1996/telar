@@ -134,7 +134,7 @@ namespace telar::runtime {
     stream.zalloc = &DecoderMemory<Memory>::allocateArray;
     stream.zfree = &DecoderMemory<Memory>::release;
     stream.opaque = &memory;
-    const auto result = encoding ? deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window, memory_level, Z_DEFAULT_STRATEGY) : inflateInit2(&stream, window);
+    [[tbc::unsafe("zalloc and zfree are DecoderMemory's, which take opaque, this Flate's memory, as theirs, and stream is a field of this Flate, which cannot move")]] const auto result = encoding ? deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, window, memory_level, Z_DEFAULT_STRATEGY) : inflateInit2(&stream, window);
     if (result != Z_OK) {
       throw std::bad_alloc{};
     }

@@ -71,12 +71,15 @@ namespace telar::runtime {
 
     SpawnOptions options{POSIX_SPAWN_SETPGROUP};
 
-    options.changeDirectory(specification.cwd);
+    [[tbc::unsafe("PipeProcess' precondition: specification's cwd is NUL-terminated")]] {
+      options.changeDirectory(specification.cwd);
+    }
+
     options.redirect(input[0].get(), STDIN_FILENO);
     options.redirect(output[1].get(), STDOUT_FILENO);
     options.redirect(error[1].get(), STDERR_FILENO);
     options.closeOthers();
-    [[tbc::unsafe("the specification keeps SpawnSpec's contract, NUL-terminated texts and null-ended arrays alive for the call; options holds initialized attributes and actions, and process_id_ receives the child's id")]] {
+    [[tbc::unsafe("PipeProcess' precondition: specification's texts are NUL-terminated and its arrays null-ended, alive for the call; options holds initialized attributes and actions, and process_id_ receives the child's id")]] {
       checkSpawn(posix_spawn(&process_id_, specification.executable, &options.actions, &options.attributes, specification.arguments, specification.environment));
     }
 

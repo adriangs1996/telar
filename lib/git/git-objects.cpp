@@ -388,7 +388,10 @@ namespace telar::git {
       stream_.zalloc = &allocate;
       stream_.zfree = &release;
       stream_.opaque = &blocks_;
-      ready_ = ::inflateInit(&stream_) == Z_OK;
+      [[tbc::unsafe("zalloc and zfree are allocate and release, which take opaque, blocks_, as theirs, and stream_ is a field of this Inflater, which cannot move")]] {
+        ready_ = ::inflateInit(&stream_) == Z_OK;
+      }
+
       return ready_;
     }
 
@@ -581,7 +584,10 @@ namespace telar::git {
     }
 
     format_ = format;
-    objects_ = openDirectory(common, "objects");
+    [[tbc::unsafe("the name is a string literal")]] {
+      objects_ = openDirectory(common, "objects");
+    }
+
     if (!objects_) {
       packs_.clear();
       return false;
@@ -640,7 +646,7 @@ namespace telar::git {
   }
 
   void ObjectDatabase::refreshPacks() {
-    auto directory = openDirectory(objects_.get(), "pack");
+    [[tbc::unsafe("the name is a string literal")]] auto directory = openDirectory(objects_.get(), "pack");
     if (!directory) {
       packs_.clear();
       packs_identity_ = {};
@@ -686,7 +692,8 @@ namespace telar::git {
     const auto hash_size = hashSize(format_);
     PathName name;
     struct stat status{};
-    if (!name.assign({index_name}) || openRegular(directory, name.cString(), pack.index, status) != ReadStatus::ok) {
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] const bool opened = name.assign({index_name}) && openRegular(directory, name.cString(), pack.index, status) == ReadStatus::ok;
+    if (!opened) {
       return false;
     }
 
@@ -720,7 +727,8 @@ namespace telar::git {
     pack.large_offsets = (pack.index_size - fixed) / pack_large_offset_bytes;
 
     const auto stem = substring(index_name, 0, index_name.size() - pack_index_suffix.size());
-    if (!name.assign({stem, ".pack"}) || openRegular(directory, name.cString(), pack.data, status) != ReadStatus::ok) {
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] const bool opened_data = name.assign({stem, ".pack"}) && openRegular(directory, name.cString(), pack.data, status) == ReadStatus::ok;
+    if (!opened_data) {
       return false;
     }
 
@@ -1060,7 +1068,7 @@ namespace telar::git {
       return Lookup::invalid;
     }
 
-    const auto read = readWhole(objects_.get(), name.cString(), compressed_, limits_.object_size);
+    [[tbc::unsafe("a PathName keeps a NUL after its name")]] const auto read = readWhole(objects_.get(), name.cString(), compressed_, limits_.object_size);
     if (read != ReadStatus::ok) {
       return read == ReadStatus::missing ? Lookup::missing : Lookup::invalid;
     }
@@ -1144,8 +1152,8 @@ namespace telar::git {
       return;
     }
 
-    const auto single = fingerprintAt(objects, "info/commit-graph");
-    const auto chain = single.present ? Fingerprint{} : fingerprintAt(objects, "info/commit-graphs/commit-graph-chain");
+    [[tbc::unsafe("the name is a string literal")]] const auto single = fingerprintAt(objects, "info/commit-graph");
+    [[tbc::unsafe("the name is a string literal")]] const auto chain = single.present ? Fingerprint{} : fingerprintAt(objects, "info/commit-graphs/commit-graph-chain");
     if (loaded_ && single == single_ && chain == chain_identity_ && format == format_) {
       return;
     }
@@ -1156,7 +1164,8 @@ namespace telar::git {
     chain_identity_ = chain;
     format_ = format;
     if (single.present) {
-      if (!addLayer(objects, "info/commit-graph")) {
+      [[tbc::unsafe("the name is a string literal")]] const bool added = addLayer(objects, "info/commit-graph");
+      if (!added) {
         layers_.clear();
       }
 
@@ -1173,7 +1182,8 @@ namespace telar::git {
     // The chain lists a hash per layer, so it may hold more than one small file.
     constexpr std::size_t chain_small_files = 16;
 
-    if (readWhole(objects, "info/commit-graphs/commit-graph-chain", listing, limits.small_file * chain_small_files) == ReadStatus::ok) {
+    [[tbc::unsafe("the name is a string literal")]] const auto read = readWhole(objects, "info/commit-graphs/commit-graph-chain", listing, limits.small_file * chain_small_files);
+    if (read == ReadStatus::ok) {
       std::string_view lines{listing};
       const auto digits = 2 * hashSize(format);
 
@@ -1183,10 +1193,13 @@ namespace telar::git {
 
         lines.remove_prefix(end == std::string_view::npos ? lines.size() : end + 1);
         PathName name;
-        if (line.size() != digits || !ObjectId::fromHex(line, format) || layers_.size() >= limits.commit_graph_layers ||
-            !name.assign({"info/commit-graphs/graph-", line, ".graph"}) || !addLayer(objects, name.cString())) {
-          layers_.clear();
-          break;
+
+        [[tbc::unsafe("a PathName keeps a NUL after its name")]] {
+          if (line.size() != digits || !ObjectId::fromHex(line, format) || layers_.size() >= limits.commit_graph_layers ||
+              !name.assign({"info/commit-graphs/graph-", line, ".graph"}) || !addLayer(objects, name.cString())) {
+            layers_.clear();
+            break;
+          }
         }
       }
     }
@@ -1339,7 +1352,8 @@ namespace telar::git {
     const auto hash_size = hashSize(format_);
     Layer layer;
     struct stat status{};
-    if (openRegular(objects, path, layer.file, status) != ReadStatus::ok) {
+    [[tbc::unsafe("addLayer's precondition: path is NUL-terminated")]] const auto opened = openRegular(objects, path, layer.file, status);
+    if (opened != ReadStatus::ok) {
       return false;
     }
 

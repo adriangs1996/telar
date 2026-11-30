@@ -1102,7 +1102,7 @@ namespace telar::runtime::plugins {
       : memory_(memory),
         vm_(erased_, {.memory = Limits::lua_bytes, .instructions = Limits::lua_instructions, .deadline = Limits::callback_deadline}) {
     ds::Array<char, PATH_MAX> resolved{};
-    [[tbc::unsafe("entry_path is a C string, as Host's constructor requires, and realpath writes at most PATH_MAX bytes, resolved's size")]] const auto* const found = ::realpath(entry_path, resolved.dataMut());
+    [[tbc::unsafe("Host's precondition: entry_path is NUL-terminated; realpath writes at most PATH_MAX bytes, resolved's size")]] const auto* const found = ::realpath(entry_path, resolved.dataMut());
     if (found == nullptr) {
       throw SystemError{"Resolve tap entrypoint"};
     }
@@ -1111,7 +1111,7 @@ namespace telar::runtime::plugins {
     const auto separator = path.rfind('/');
 
     package_root_.assign(path.substr(0, separator));
-    const auto source = readFile(memory_, resolved.data(), Limits::entry_bytes);
+    [[tbc::unsafe("realpath wrote a NUL-terminated path into resolved")]] const auto source = readFile(memory_, resolved.data(), Limits::entry_bytes);
 
     vm_.execute(bootstrap, "@telar-tap-bootstrap.lua");
     lua_setglobal(vm_.state(), "telar");
@@ -1319,7 +1319,7 @@ namespace telar::runtime::plugins {
       specification = TrafficProtocol::setup(frame->bytes());
     }
 
-    Host host{memory, entry_path, specification ? &*specification : nullptr};
+    [[tbc::unsafe("runWorker's precondition: entry_path is NUL-terminated, as Host's is")]] Host host{memory, entry_path, specification ? &*specification : nullptr};
     SensitiveAllocation output{memory, traffic ? TrafficLimits::reply_bytes : Limits::effect_bytes};
     // One mutable borrow of the output, which each reply is encoded into and erased from.
     const auto buffer = output.bytesMut();

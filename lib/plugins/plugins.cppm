@@ -441,7 +441,7 @@ export {
       void install(const Package& package, std::string_view destination);
 
     private:
-      bool existing(const Package& package, const char* path);
+      [[tbc::unchecked("path is a NUL-terminated string")]] bool existing(const Package& package, const char* path);
 
       static constexpr const char* staged_package = "package";
       Memory& memory_;
@@ -537,7 +537,9 @@ export {
       // Generic over the caller's environment, so it stays here and hands the path to installationDirectory.
       template <Allocator Memory, EnvironmentLookup Environment>
       [[tbc::generic]] static tbc::val_a<ds::String<Memory>> installation(tbc::mut_a<Memory> memory, const Environment& environment, const Package& package) {
-        return installationDirectory(cli::xdgDirectory(memory, environment, "XDG_DATA_HOME", "/.local/share"), package);
+        [[tbc::unsafe("the variable's name is a string literal")]] {
+          return installationDirectory(cli::xdgDirectory(memory, environment, "XDG_DATA_HOME", "/.local/share"), package);
+        }
       }
 
     private:

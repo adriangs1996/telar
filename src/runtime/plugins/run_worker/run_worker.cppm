@@ -224,7 +224,7 @@ export {
 
     class Host {
     public:
-      explicit Host(Memory& memory, const char* entry_path, const ServiceSpec* traffic = nullptr);
+      [[tbc::unchecked("entry_path is a NUL-terminated string")]] explicit Host(Memory& memory, const char* entry_path, const ServiceSpec* traffic = nullptr);
 
       Host(const Host&) = delete;
       Host& operator=(const Host&) = delete;
@@ -292,7 +292,7 @@ export {
 export {
   namespace telar::runtime::plugins {
 
-    void runWorker(Memory& memory, const char* entry_path, bool traffic = false);
+    [[tbc::unchecked("entry_path is a NUL-terminated string")]] void runWorker(Memory& memory, const char* entry_path, bool traffic = false);
 
   }
 }

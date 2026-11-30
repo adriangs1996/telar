@@ -13,7 +13,7 @@ namespace telar::gui::platform {
       return false;
     }
 
-    const auto* const event = (__bridge NSEvent*)message;
+    [[tbc::unsafe("isCompositionCancellation's precondition: message, checked non-null, is the NSEvent of a mac_generic_NSEvent")]] const auto* const event = (__bridge NSEvent*)message;
     constexpr auto shortcut_modifiers = NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
     if (event.type != NSEventTypeKeyDown || event.keyCode != kVK_Escape || (event.modifierFlags & shortcut_modifiers) != 0) {
       return false;

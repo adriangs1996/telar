@@ -120,8 +120,6 @@ export namespace telar::runtime {
   // arc4random. A Linux that cannot answer getrandom aborts rather than hand
   // out predictable nonces.
   void randomBytes(std::span<std::byte> bytes) noexcept;
-  // The same, over `size` bytes at `data`.
-  void randomBytes(void* data, std::size_t size) noexcept;
 
 }
 

@@ -749,7 +749,7 @@ export namespace telar::runtime::control {
         if (size_ < inline_.size()) {
           const auto count = std::min(input.size(), inline_.size() - size_);
 
-          std::ranges::copy(input.first(count), inline_.viewMut().subspan(size_).begin());
+          std::ranges::copy(input.first(count), inline_.viewMut().subspan(size_, count).begin());
           size_ += count;
           input = input.subspan(count);
           continue;

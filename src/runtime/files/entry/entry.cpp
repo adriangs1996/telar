@@ -52,7 +52,7 @@ namespace telar::runtime {
   }
 
   std::string_view accountHome() noexcept {
-    const auto home = process_environment.lookup("HOME");
+    [[tbc::unsafe("the name is a string literal")]] const auto home = process_environment.lookup("HOME");
 
     return home.starts_with('/') ? home : std::string_view{};
   }

@@ -33,7 +33,9 @@ namespace telar::gui::qt {
   }
 
   ds::Option<system::PrivateFileStamp> ThemeChoiceFile::stamp() const {
-    return enabled() ? system::PrivateFileStamp::read(path_.constData()) : ds::none;
+    [[tbc::unsafe("a QByteArray's data is followed by a NUL")]] {
+      return enabled() ? system::PrivateFileStamp::read(path_.constData()) : ds::none;
+    }
   }
 
   bool ThemeChoiceFile::changed() const {

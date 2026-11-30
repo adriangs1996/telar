@@ -135,7 +135,7 @@ export {
     // Fills `bytes` from `descriptor` and checks that the file ends there.
     void readFileBytes(int descriptor, std::span<char> bytes);
 
-    FileDescriptor openSourceFile(const char* path);
+    [[tbc::unchecked("path is a NUL-terminated string")]] FileDescriptor openSourceFile(const char* path);
 
     // These two read into a string of the caller's allocator; built in fs.cpp for the base allocators
     // its callers use.
@@ -143,7 +143,7 @@ export {
     ds::String<Memory> readFileContents(Memory& memory, int descriptor, std::size_t maximum_bytes);
 
     template <Allocator Memory>
-    tbc::val_a<ds::String<Memory>> readFile(tbc::mut_a<Memory> memory, const char* path, std::size_t maximum_bytes);
+    [[tbc::unchecked("path is a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> readFile(tbc::mut_a<Memory> memory, const char* path, std::size_t maximum_bytes);
 
     extern template ds::String<Memory> readFileContents<Memory>(Memory& memory, int descriptor, std::size_t maximum_bytes);
     extern template ds::String<ConcurrentMemory> readFileContents<ConcurrentMemory>(ConcurrentMemory& memory, int descriptor, std::size_t maximum_bytes);
@@ -168,7 +168,7 @@ export {
       replace,
     };
 
-    int renameAt(int source_directory, const char* source, int destination_directory, const char* destination, RenameMode mode) noexcept;
+    [[tbc::unchecked("source and destination are NUL-terminated strings")]] int renameAt(int source_directory, const char* source, int destination_directory, const char* destination, RenameMode mode) noexcept;
 
   }
 }
@@ -253,7 +253,7 @@ export {
     // Opens the lock file `name` in `directory` read-write, creating it 0600 when absent:
     // every process that creates the same name at once gets it. An invalid descriptor, with
     // errno set, when it cannot be opened.
-    FileDescriptor openLockFile(int directory, const char* name) noexcept;
+    [[tbc::unchecked("name is a NUL-terminated string")]] FileDescriptor openLockFile(int directory, const char* name) noexcept;
 
   }
 }

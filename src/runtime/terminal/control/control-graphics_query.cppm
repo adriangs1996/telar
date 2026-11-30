@@ -329,7 +329,8 @@ export namespace telar::runtime::control {
       stream.opaque = &target.memory;
       stream.zalloc = &allocateInflate;
       stream.zfree = &freeInflate;
-      if (::inflateInit(&stream) != Z_OK) {
+      [[tbc::unsafe("zalloc and zfree are allocateInflate and freeInflate, which take opaque, target.memory, as theirs, and stream is a local that stays in place until inflateEnd")]] const bool initialized = ::inflateInit(&stream) == Z_OK;
+      if (!initialized) {
         return "EINVAL: decompression failed";
       }
 

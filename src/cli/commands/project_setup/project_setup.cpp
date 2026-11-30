@@ -380,8 +380,8 @@ namespace telar::runtime::cli::pane_agents {
 
   namespace {
 
-    std::uint64_t current(const char* name, bool nonzero = false) {
-      const auto text = process_environment.lookup(name);
+    [[tbc::unchecked("name is a NUL-terminated string")]] std::uint64_t current(const char* name, bool nonzero = false) {
+      [[tbc::unsafe("current's precondition: name is NUL-terminated")]] const auto text = process_environment.lookup(name);
       const auto id = maybeUnsigned(text);
       if (!id || (nonzero && *id == 0)) {
         throw Failure{missing_pane_context};
@@ -392,7 +392,9 @@ namespace telar::runtime::cli::pane_agents {
 
     std::uint64_t paneId(std::string_view target) {
       if (target == "--current") {
-        return current("TELAR_PANE_ID");
+        [[tbc::unsafe("the name is a string literal")]] {
+          return current("TELAR_PANE_ID");
+        }
       }
 
       if (const auto id = maybeUnsigned(target)) {
@@ -402,9 +404,9 @@ namespace telar::runtime::cli::pane_agents {
       throw Failure{"InvalidPaneId"};
     }
 
-    std::uint64_t entityId(std::string_view target, const char* variable) {
+    [[tbc::unchecked("variable is a NUL-terminated string")]] std::uint64_t entityId(std::string_view target, const char* variable) {
       if (target == "--current") {
-        const auto value = process_environment.lookup(variable);
+        [[tbc::unsafe("entityId's precondition: variable is NUL-terminated")]] const auto value = process_environment.lookup(variable);
         if (value.empty()) {
           throw Failure{"MissingCurrentIdentity"};
         }
@@ -615,7 +617,9 @@ namespace telar::runtime::cli::pane_agents {
       ds::Vec<PaneRecord, Memory> records{memory};
 
       if (options.workspace) {
-        workspaces.push(entityId(*options.workspace, "TELAR_WORKSPACE_ID"));
+        [[tbc::unsafe("the name is a string literal")]] {
+          workspaces.push(entityId(*options.workspace, "TELAR_WORKSPACE_ID"));
+        }
       } else {
         for (const auto& entry : runtimeList(session).entries) {
           workspaces.push(entry.workspace);
@@ -627,7 +631,9 @@ namespace telar::runtime::cli::pane_agents {
         const WorkspaceLocation location{.id = workspace};
 
         if (options.tab) {
-          tabs.push(entityId(*options.tab, "TELAR_TAB_ID"));
+          [[tbc::unsafe("the name is a string literal")]] {
+            tabs.push(entityId(*options.tab, "TELAR_TAB_ID"));
+          }
         } else {
           const auto snapshot = session.template exchange<WorkspaceSnapshot>(RequestWorkspaceSnapshot{.workspace = location});
           if (snapshot.workspace.kind != location.kind || snapshot.workspace.id != workspace) {
@@ -718,7 +724,7 @@ namespace telar::runtime::cli::pane_agents {
   }
 
   tbc::val_a<AgentSnapshotEntry> resolve(tbc::ref_a<AgentSnapshot> snapshot, std::string_view target, ds::Option<std::uint64_t> worktree) {
-    const AgentTarget wanted{
+    [[tbc::unsafe("the name is a string literal")]] const AgentTarget wanted{
         .title = target,
         .pane = target == "--current" ? ds::Option{current("TELAR_PANE_ID")} : maybeUnsigned(target),
         .worktree = worktree,
@@ -747,9 +753,9 @@ namespace telar::runtime::cli::pane_agents {
 
     ds::Option<std::uint64_t> senderPane(const Options& options, std::uint64_t target) {
       const ProcessEnvironment environment;
-      const auto id = maybeUnsigned(environment.lookup("TELAR_PANE_ID"));
+      [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(environment.lookup("TELAR_PANE_ID"));
       // A later lookup may overwrite the storage an earlier one returned.
-      const auto socket_path = environment.lookup("TELAR_SOCKET_PATH");
+      [[tbc::unsafe("the name is a string literal")]] const auto socket_path = environment.lookup("TELAR_SOCKET_PATH");
       FixedText<PATH_MAX> own;
 
       if (!id || *id == target || socket_path.empty() || socket_path.size() > PATH_MAX) {
@@ -758,7 +764,7 @@ namespace telar::runtime::cli::pane_agents {
 
       own.assign(socket_path);
 
-      const auto socket = (options.socket != nullptr) ? std::string_view{options.socket} : environment.lookup("TELAR_SOCKET");
+      [[tbc::unsafe("the name is a string literal")]] const auto socket = (options.socket != nullptr) ? std::string_view{options.socket} : environment.lookup("TELAR_SOCKET");
       if (!socket.empty() && socket != own.view()) {
         return ds::none;
       }
@@ -982,7 +988,10 @@ namespace telar::runtime::cli::pane_agents {
       const auto tree = targetWorktree(memory, paths, options);
 
       if (report && options.target == "--current") {
-        reportAgent(session, options, {current("TELAR_PANE_ID"), current("TELAR_PANE_GENERATION", true)}, out);
+        [[tbc::unsafe("the names are string literals")]] {
+          reportAgent(session, options, {current("TELAR_PANE_ID"), current("TELAR_PANE_GENERATION", true)}, out);
+        }
+
         return 0;
       }
 
@@ -1532,7 +1541,9 @@ namespace telar::runtime::cli::pane_agents {
     // The generation of the pane `wanted`: the current one's, or that of the agent it runs.
     std::uint64_t paneGeneration(ControlSession& session, const Options& options, std::uint64_t wanted) {
       if (options.action == "focus" || options.action == "theme") {
-        return current("TELAR_PANE_GENERATION", true);
+        [[tbc::unsafe("the name is a string literal")]] {
+          return current("TELAR_PANE_GENERATION", true);
+        }
       }
 
       const auto snapshot = session.template exchange<AgentSnapshot>(QueryAgents{});
@@ -1705,7 +1716,9 @@ namespace telar::runtime::cli::project_setup {
 
       // Whether `token` of the completion begins within the recipe's own text.
       [[nodiscard]] bool within(std::string_view token) const noexcept {
-        return std::string_view{candidate.data(), token.data()}.size() < text.size();
+        [[tbc::unsafe("token is a view the JSON parser gave of candidate, the text it parsed, so it begins at or past candidate's start")]] const auto offset = std::string_view{candidate.data(), token.data()}.size();
+
+        return offset < text.size();
       }
     };
 
@@ -1729,7 +1742,8 @@ namespace telar::runtime::cli::project_setup {
       ds::String<Memory> name{memory};
 
       key.string(name);
-      const auto key_end = std::string_view{recipe.candidate.data(), key.encoded().data()}.size() + key.encoded().size();
+      [[tbc::unsafe("key is a member the JSON parser gave of recipe.candidate, the text it parsed, so its encoding begins at or past candidate's start")]] const auto key_start = std::string_view{recipe.candidate.data(), key.encoded().data()}.size();
+      const auto key_end = key_start + key.encoded().size();
       if (key_end <= recipe.text.size() && name != "version" && name != "argv") {
         diagnostic = "UnknownField";
       }

@@ -42,7 +42,8 @@ namespace telar::gui::platform {
     Native(Native&&) = delete;
     Native& operator=(Native&&) = delete;
 
-    static void dispatch(void* context, const TelarGuiPromiseRequest* request) {
+    // AppKit calls it, through the drag object, so an exception would unwind into its frames.
+    static void dispatch(void* context, const TelarGuiPromiseRequest* request) noexcept {
       // The drag object calls back only while it lives, and the Native that owns it outlives it.
       [[tbc::unsafe("context is the Native that give() passed along with this callback, which owns the drag object that calls it")]] auto& self = *static_cast<Native*>(context);
       if (!self.asked || request == nullptr) {

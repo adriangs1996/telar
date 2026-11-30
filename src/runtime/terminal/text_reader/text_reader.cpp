@@ -17,13 +17,13 @@ namespace telar::runtime {
   namespace {
 
     // Ghostty hands its strings and rows of cells as C pointers and lengths.
-    tbc::val_a<std::span<const Byte>> ghosttyBytes(tbc::val_a<GhosttyString> value) noexcept {
+    [[tbc::unchecked("value.ptr points at value.len readable bytes, or value.len is 0")]] tbc::val_a<std::span<const Byte>> ghosttyBytes(tbc::val_a<GhosttyString> value) noexcept {
 #pragma clang unsafe_buffer_usage begin
       return {value.ptr, value.len};
 #pragma clang unsafe_buffer_usage end
     }
 
-    tbc::val_a<std::span<const GhosttyCell>> ghosttyCells(tbc::val_a<GhosttyCellsView> view) noexcept {
+    [[tbc::unchecked("view.ptr points at view.len cells, or view.len is 0")]] tbc::val_a<std::span<const GhosttyCell>> ghosttyCells(tbc::val_a<GhosttyCellsView> view) noexcept {
 #pragma clang unsafe_buffer_usage begin
       return {view.ptr, view.len};
 #pragma clang unsafe_buffer_usage end
@@ -106,7 +106,9 @@ namespace telar::runtime {
   }
 
   tbc::val_a<std::string_view> TextMetadataCapture::stringView(tbc::val_a<GhosttyString> value) noexcept {
-    return textView(ghosttyBytes(value));
+    [[tbc::unsafe("stringView's precondition is ghosttyBytes'")]] {
+      return textView(ghosttyBytes(value));
+    }
   }
 
   std::size_t TextMetadataCapture::hash(const Identity& identity) noexcept {
@@ -159,7 +161,7 @@ namespace telar::runtime {
     }
 
     bool continuing = false;
-    const auto row_cells = ghosttyCells(cells);
+    [[tbc::unsafe("CELLS_RAW wrote cells, the row's cells, which live until the render state updates again")]] const auto row_cells = ghosttyCells(cells);
 
     for (std::size_t column = 0; column < row_cells.size(); ++column) {
       const auto raw = row_cells[column];
@@ -181,7 +183,7 @@ namespace telar::runtime {
       }
 
       checkGhostty(result);
-      const auto index = intern(table, Identity{.uri = stringView(uri), .explicit_id = stringView(explicit_id), .implicit_id = implicit_id});
+      [[tbc::unsafe("ghostty_grid_ref_hyperlink succeeded, so it wrote uri and explicit_id, each len bytes of the terminal's page or empty")]] const auto index = intern(table, Identity{.uri = stringView(uri), .explicit_id = stringView(explicit_id), .implicit_id = implicit_id});
       if (!index) {
         continuing = false;
         continue;
@@ -299,7 +301,10 @@ namespace telar::runtime {
         checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &value));
       }
 
-      updateTitle(textView(ghosttyBytes(value)));
+      [[tbc::unsafe("TITLE wrote value, len bytes of the title or an empty string, which live until the terminal changes")]] {
+        updateTitle(textView(ghosttyBytes(value)));
+      }
+
       title_pending = false;
     }
 
@@ -310,7 +315,10 @@ namespace telar::runtime {
         checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_PWD, &value));
       }
 
-      updateCwd(textView(ghosttyBytes(value)));
+      [[tbc::unsafe("PWD wrote value, len bytes of the directory or an empty string, which live until the terminal changes")]] {
+        updateCwd(textView(ghosttyBytes(value)));
+      }
+
       cwd_pending = false;
     }
   }
@@ -1356,7 +1364,7 @@ namespace telar::runtime {
         checkGhostty(ghostty_render_state_row_get(iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &cells));
       }
 
-      const auto row_cells = ghosttyCells(cells);
+      [[tbc::unsafe("CELLS_RAW wrote cells, the row's cells, which live until the render state updates again")]] const auto row_cells = ghosttyCells(cells);
       if (!row_cells.empty() && cell_layout::wide(row_cells.back()) == GHOSTTY_CELL_WIDE_SPACER_HEAD) {
         flags |= static_cast<Byte>(RowFlag::wide_padding);
       }
@@ -1508,7 +1516,7 @@ namespace telar::runtime {
         "zoom_out",
     };
 
-    const auto shape = textView(ghosttyBytes(pointer));
+    [[tbc::unsafe("MOUSE_SHAPE_NAME wrote pointer, a view of a static string of ghostty's")]] const auto shape = textView(ghosttyBytes(pointer));
     const auto found = static_cast<std::size_t>(std::ranges::distance(shapes.begin(), std::ranges::find(shapes, shape)));
 
     screen_.pointer_shape = found == shapes.size() ? PointerShape::default_shape : static_cast<PointerShape>(found);
@@ -1763,7 +1771,7 @@ namespace telar::runtime {
     }
 
     // The view lives until the terminal changes, after this call.
-    const auto cells = ghosttyCells(view);
+    [[tbc::unsafe("ghostty_grid_ref_cells wrote view, the row's cells, which live until the terminal changes")]] const auto cells = ghosttyCells(view);
 
     for (const auto raw : cells.first(std::min<std::size_t>(cells.size(), terminal_.screen().cols))) {
       if (cellHasText(raw) && cell_layout::codepoint(raw) != ' ') {
