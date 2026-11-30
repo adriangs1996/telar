@@ -60,6 +60,13 @@ export {
 
   namespace telar::runtime {
 
+    // The history's service, which three threads share. The writer's worker calls process,
+    // processInternal, drained and idle, and alone uses decode_ and the diagnostics' sampled
+    // storage; the reader's calls read and warm, through HistoryReadLane, and alone uses
+    // read_decode_; the store splits its members between the two (HistoryStore). The runtime's
+    // thread calls separateLanes before either worker starts, and then only acceptsInternal, which
+    // reads the filters, changesDescriptor and takeChanges, which reach the pipe and the store's
+    // notices, and historyMetrics, which reads atomics.
     class BackgroundService {
     public:
       using InternalRequest = HistoryEvent;
@@ -100,7 +107,10 @@ export {
       void signalChanges() noexcept;
 
       static constexpr std::size_t decode_capacity = std::size_t{128} * 1024;
-      std::variant<HistoryFilters, HistoryStore> history_;
+      // The caller's, which it keeps unchanged while the service lives, as the store does.
+      const HistoryFilters& filters_;
+      // None when the history cannot open: the filters stand in for it.
+      ds::Option<HistoryStore> store_;
       CompletionSignal changed_;
       bool lanes_ = false;
       ds::Vec<Byte, ConcurrentMemory> read_decode_;
@@ -157,8 +167,21 @@ export {
     // The workers behind history, paths, editors, suggestions, files and worktrees, which the runtime's
     // services and their own workers share: each queue it holds is synchronized, and what it hands a
     // consumer lives for the callback. The files service is the pool's own: nothing else asks it.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when its services are: the runtime's thread
+    // owns it and calls every method, and the observation worker records history through it.
+    // - recordHistory is all another thread calls. It notes the touch in the files service's
+    //   touches, which lock their own mutex, submits the event to history_, which asks the
+    //   service's const acceptsInternal and then queues under the worker's mutex, and counts a
+    //   failure in history_submission_failures_, which is atomic.
+    // - the workers lock their own queues and join their threads before the pool's members go.
+    //   Each worker's service is that worker's thread's, but for what the service's own comment
+    //   says its owner calls beside it: file_service_ is the files worker's but for its touches,
+    //   and history_reader_ the reader's.
+    // - the service references are written by the constructor alone; history_changes_ and the
+    //   diagnostic counts are the runtime thread's alone.
     template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees = WorktreeGitProbe>
-    class [[tbc::shared]] BackgroundPool {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] BackgroundPool {
     public:
       explicit BackgroundPool(ConcurrentMemory& memory, History& history, Paths& paths, Editor& editor, Suggestions& suggestions);
 

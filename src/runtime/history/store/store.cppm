@@ -732,7 +732,21 @@ export {
 export {
   namespace telar::runtime {
 
-    class HistoryStore {
+    // Send and Sync, as Rust's `unsafe impl` would say: the history's writer, its reader and the
+    // runtime's thread share it, each through its own methods (separateLanes below).
+    // - memory_ is a ConcurrentMemory, which any thread may call. filters_ refers to filters no
+    //   thread changes while the store lives, and accepts, the runtime's, reads only them.
+    // - path_ and host_ are written by the constructor alone and only read after; lanes_ is
+    //   written by separateLanes, which the owner calls before either worker starts.
+    // - the members under "The writer's" are the writer's alone, and those under "The reader's"
+    //   the reader's; database_ is the writer's, and on an in-memory history, which has no
+    //   reader_, the reader reaches it only under shared_connection_, as the writer then does.
+    // - indexed_ and prepared_ are written by the constructor, or by upgrade on the writer before
+    //   it stores upgraded_ with release; the reader reads indexed_ only once readable or warm
+    //   loaded upgraded_ with acquire.
+    // - keys_, feed_ and notices_ lock their own mutex: the writer publishes to the feed and the
+    //   notices, the reader drains the feed, and takeChanges, from any thread, the notices.
+    class [[tbc::send]] [[tbc::sync]] HistoryStore {
     public:
       explicit HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
       ~HistoryStore();

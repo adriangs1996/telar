@@ -3,6 +3,7 @@ module telar.base.text.pattern;
 import std;
 import telar.base.ds;
 import telar.base.history;
+import telar.base.memory.allocators;
 
 namespace telar::runtime {
 
@@ -113,6 +114,13 @@ namespace telar::runtime {
       }
 
       return value < three_bytes ? three_lead | (value >> three_shift) : four_lead | (value >> four_shift);
+    }
+
+    // Where every pattern's program lives: the system's allocator, which any thread may call.
+    SystemAllocator& programMemory() noexcept {
+      static SystemAllocator memory;
+
+      return memory;
     }
 
     // The buffers of the thread that searches without its own.
@@ -866,12 +874,12 @@ namespace telar::runtime {
 
   Pattern::Pattern(std::string_view pattern, PatternOptions options)
       : options_(options),
-        program_(std::make_unique<Program>()) {
+        program_(ds::makeBox<Program>(programMemory())) {
     if (pattern.size() > maximum_pattern_bytes) {
       throw PatternError{"pattern too long"};
     }
 
-    auto& program = *program_;
+    auto& program = program_.getMut();
 
     // Text as it is, in its case: a search of the bytes, without the machine.
     if (!options.regex && !options.ignore_case) {
@@ -897,7 +905,7 @@ namespace telar::runtime {
 
   Pattern::Pattern(const Pattern& other)
       : options_(other.options_),
-        program_(other.program_ == nullptr ? nullptr : std::make_unique<Program>(*other.program_)) {}
+        program_(other.program_ ? ds::makeBox<Program>(programMemory(), *other.program_) : ds::Box<Program, SystemAllocator>{}) {}
 
   Pattern& Pattern::operator=(const Pattern& other) {
     if (this != &other) {
@@ -916,7 +924,7 @@ namespace telar::runtime {
   Pattern::~Pattern() = default;
 
   ds::Option<PatternMatch> Pattern::find(std::string_view text, std::size_t from) const noexcept {
-    if (program_ == nullptr || from > text.size()) {
+    if (!program_ || from > text.size()) {
       return ds::none;
     }
 
@@ -930,7 +938,7 @@ namespace telar::runtime {
   }
 
   ds::Option<PatternMatch> Pattern::find(std::string_view text, std::size_t from, PatternScratch& scratch) const noexcept {
-    if (program_ == nullptr || from > text.size()) {
+    if (!program_ || from > text.size()) {
       return ds::none;
     }
 
@@ -942,7 +950,7 @@ namespace telar::runtime {
   }
 
   bool Pattern::empty() const noexcept {
-    return program_ == nullptr;
+    return !program_;
   }
 
   const PatternOptions& Pattern::options() const noexcept {

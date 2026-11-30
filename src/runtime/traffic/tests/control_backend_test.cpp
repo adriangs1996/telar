@@ -36,16 +36,6 @@ namespace {
       std::size_t certificate_bytes = 0;
     };
 
-    struct ClientStatus {
-      ds::Option<std::uint16_t> port;
-    };
-
-    struct Client {
-      ClientStatus status() const noexcept {
-        return {};
-      }
-    };
-
     redirect::MonitorState state = redirect::MonitorState::idle;
     unsigned authority_changes = 0;
 
@@ -59,8 +49,8 @@ namespace {
       return {};
     }
 
-    Client clientConfiguration() const noexcept {
-      return {};
+    ds::Option<std::uint16_t> proxyPort() const noexcept {
+      return ds::none;
     }
 
     template <typename Executor>

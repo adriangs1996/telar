@@ -104,8 +104,9 @@ export namespace telar::runtime {
     ds::Vec<Item, ConcurrentMemory> items_;
     // Every entry the directory holds, the ones past `kept_entries` included.
     std::uint32_t total_ = 0;
-    // The files with more than one name already counted in the directory being measured.
-    ds::Map<std::uint64_t, std::monostate, ConcurrentMemory> counted_;
+    // The files with more than one name already counted in the directory being measured: a set,
+    // each inode maps to nothing.
+    ds::Map<std::uint64_t, bool, ConcurrentMemory> counted_;
     // The sizes remembered, by inode.
     ds::Map<std::uint64_t, Sized, ConcurrentMemory> sizes_;
   };

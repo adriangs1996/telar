@@ -16,6 +16,7 @@ import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.runtime.host.stream_read_buffer;
 import telar.runtime.host.event_loop;
 import telar.runtime.traffic.control_protocol;
+import telar.runtime.traffic.control_backend;
 import telar.runtime.traffic.proxy.relay_direction;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -3605,10 +3606,22 @@ export {
 export {
   namespace telar::runtime {
 
+    // The control backend's worker reaches it through traffic::control::ProxyControl while the
+    // runtime's thread runs it. Each override is safe beside every other use, as that port's Sync
+    // asks:
+    // - proxyPort reads the client identity client_ shares, which the constructor built and
+    //   nothing writes after.
+    // - redirectStatus and stopRedirect reach redirect_, set by the constructor, whose status and
+    //   stop request are atomic.
+    // - authorityStatus and manageAuthority read memory_, a ConcurrentMemory, library_ and
+    //   authority_directory_, set by the constructor, and reach interception_, which keeps its
+    //   authority under its mutex and its suspension atomic. Only the control worker calls
+    //   manageAuthority, one request at a time.
+    //
     // Generic over the caller's event loop, resolver and tap.
     template <EventLoop Poller, HostnameResolver Resolver, typename Tap = IgnoreCaptureTap>
       requires CaptureTap<Tap>
-    class [[tbc::generic]] ProxyRuntime {
+    class [[tbc::generic]] ProxyRuntime : public traffic::control::ProxyControl {
     public:
       inline explicit ProxyRuntime(ConcurrentMemory& memory, const ProxyOptions<ConcurrentMemory>& options, std::string_view endpoint, bool inherit_legacy)
         requires std::same_as<Tap, IgnoreCaptureTap>
@@ -3724,31 +3737,23 @@ export {
         return {service_->counters().snapshot(), service_->active(), service_->limitDrops()};
       }
 
-      inline redirect::MonitorState redirectStatus() const noexcept {
+      [[nodiscard]] inline ds::Option<std::uint16_t> proxyPort() const noexcept override {
+        return clientConfiguration().status().port;
+      }
+
+      [[nodiscard]] inline redirect::MonitorState redirectStatus() const noexcept override {
         return redirect_ ? redirect_->status() : redirect::MonitorState::idle;
       }
 
-      inline void stopRedirect() noexcept {
+      inline void stopRedirect() noexcept override {
         if (redirect_) {
           redirect_.getMut().stop();
         }
       }
 
-      struct AuthorityStatus {
-        // The hexadecimal digits of a SHA-1 and of a SHA-256 digest.
-        static constexpr std::size_t sha1_digits = 40;
-        static constexpr std::size_t sha256_digits = 64;
+      using AuthorityStatus = traffic::control::AuthorityStatus;
 
-        bool active = false;
-        bool accepting = false;
-        proxy_trust::Status trust = proxy_trust::Status::absent;
-        ds::Array<char, sha1_digits> fingerprint_sha1{};
-        ds::Array<char, sha256_digits> fingerprint_sha256{};
-        ds::Array<Byte, PemDocument::maximum_bytes> certificate{};
-        std::size_t certificate_bytes = 0;
-      };
-
-      inline AuthorityStatus authorityStatus(bool include_certificate = false) const {
+      [[nodiscard]] inline AuthorityStatus authorityStatus(bool include_certificate = false) const override {
         AuthorityStatus result;
 
         if (!interception_) {
@@ -3780,6 +3785,10 @@ export {
         }
 
         return result;
+      }
+
+      inline void manageAuthority(proxy_trust::Action action, proxy_trust::TrustCommandRunner& executor) override {
+        manageAuthority<proxy_trust::TrustCommandRunner>(action, executor);
       }
 
       // Keep each handshake's signer alive independently. If store or file updates

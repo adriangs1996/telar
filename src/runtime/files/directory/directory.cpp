@@ -216,7 +216,7 @@ namespace telar::runtime {
         }
 
         if (counted_.size() < remembered_links) {
-          counted_.insert(inode, std::monostate{});
+          counted_.insert(inode, true);
         }
       }
 

@@ -95,7 +95,16 @@ export {
     // Keeps the processes and the host between readings and answers queries about them. A reading
     // allocates only when the table outgrows every earlier one; an answer views the sampler and stays
     // valid until the next reading or the next round of answers, so the sampler never moves.
-    class MonitorSampler {
+    //
+    // Send, as Rust's `unsafe impl Send` would say: the monitor's worker owns one its owner built.
+    // - memory_ is a ConcurrentMemory, which any thread may call; inspector_ is a ProcessInspector,
+    //   which is Send and Sync.
+    // - the rows, groups, details, interfaces and disks view only the sampler's own entries_ and
+    //   host_, never another object's data nor a thread's state, and the sampler cannot move, so
+    //   they stay valid on whichever thread holds it.
+    // - every other member is a value or a ds container of values from memory_.
+    // Not Sync: answer and update write what the const queries read.
+    class [[tbc::send]] MonitorSampler {
     public:
       using Clock = std::chrono::steady_clock;
       static constexpr std::size_t maximum_answers = maximum_monitor_answers;

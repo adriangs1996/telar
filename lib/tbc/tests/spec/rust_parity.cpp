@@ -1949,6 +1949,61 @@ void parityArcOfLock(ParityArc<ParityLock> shared) {
 
 // END CASE
 
+// CASE: parity.g5.arc_shared_of_not_send
+// PAIR: parity.g5.arc_shared
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: An Arc is Sync only when its argument is Send and Sync too: another thread that holds a reference may clone it and drop the value there.
+// SCENARIO: A task borrows an Arc of a lock's guard, Sync but not Send; the region lifts 'static, not Sync.
+void parityArcSharedOfNotSend(const ParityArc<ParityGuard>& shared) {
+  [[tbc::unsafe("the caller joins the task before shared goes")]] {
+    parity::spawn([&shared] { // expected-error [tbc-not-send]
+      spec::read(&shared);
+    });
+  }
+}
+
+// END CASE
+
+// CASE: parity.g5.arc_shared_of_lock
+// PAIR: parity.g5.arc_shared
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A reference to an Arc of a Send and Sync value may cross threads.
+// SCENARIO: accept, as Rust accepts a &Arc<Mutex<i32>> in a scoped thread.
+void parityArcSharedOfLock(const ParityArc<ParityLock>& shared) {
+  [[tbc::unsafe("the caller joins the task before shared goes")]] {
+    parity::spawn([&shared] {
+      spec::read(&shared);
+    });
+  }
+}
+
+// END CASE
+
+// CASE: parity.g5.arc_declared_not_send
+// PAIR: parity.g5.arc_send
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A negative trait declared beside shares wins, as an impl !Send does.
+// SCENARIO: A sharer declared not_send, of a Send and Sync value, moves to another thread.
+template <typename Value>
+class [[tbc::shares]] [[tbc::not_send]] ParityPinnedArc {
+public:
+  [[nodiscard]] const Value& get() const noexcept;
+
+private:
+  Value* value_ = nullptr;
+};
+
+void parityArcDeclaredNotSend(ParityPinnedArc<ParityLock> shared) {
+  parity::spawn([shared] { // expected-error [tbc-not-send]
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
 // CASE: parity.g1.closures_that_read
 // PAIR: parity.g1.closure_reads
 // SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture

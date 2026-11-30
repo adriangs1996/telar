@@ -264,7 +264,16 @@ export {
     // Proxy threads start and publish halves while the receiver drains them: the limits are fixed once
     // built, and what changes after is atomic or the synchronized channel, so the halves that borrow its
     // quota stay valid whatever is done through it.
-    class [[tbc::shared]] CaptureProducer {
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say: proxy threads and the capture receiver's
+    // worker share it.
+    // - memory_ is a ConcurrentMemory, which any thread may call; fixed_limits is const.
+    // - quota_ keeps its limit fixed and its use atomic.
+    // - channel_ locks its mutex around every slot it holds; a half it carries owns its buffers
+    //   and refers only to the memory and the quota above, so it is whole on whichever thread
+    //   receives it.
+    // - the counters are atomic; decodeBody writes only the half it is given.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] CaptureProducer {
     public:
       using Half = CapturedExchange::Half;
 

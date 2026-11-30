@@ -20,6 +20,9 @@ namespace telar::runtime {
 
     using Clock = std::chrono::steady_clock;
 
+    // What a command output watches when its owner cancels none of its runs: a flag never set.
+    constinit const std::atomic<bool> never_cancelled{false};
+
     // The streams a command's loop waits on, polled until one is ready or the deadline is near:
     // its output, its errors and its input, in that order.
     ds::Array<pollfd, 3> pollStreams(const PipeProcess& process, Clock::time_point deadline) {
@@ -346,7 +349,7 @@ namespace telar::runtime {
   CommandOutput<Memory>::CommandOutput(Memory& memory, std::size_t limit, const std::atomic<bool>* cancelled)
       : output_(memory, limit),
         limit_(limit),
-        cancelled_(cancelled) {}
+        cancelled_(cancelled != nullptr ? *cancelled : never_cancelled) {}
 
   template <Allocator Memory>
   int CommandOutput<Memory>::run(Command<Memory>& command, Clock::time_point deadline, bool retain_prefix, const std::atomic<bool>* cancelled) {
@@ -484,7 +487,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void CommandOutput<Memory>::checkCancellation(const std::atomic<bool>* request_cancelled) const {
-    if ((cancelled_ != nullptr && *cancelled_) || (request_cancelled != nullptr && *request_cancelled)) {
+    if (cancelled_.load() || (request_cancelled != nullptr && *request_cancelled)) {
       throw RequestError{FailureCode::invalid_request, "Command cancelled"};
     }
   }

@@ -275,7 +275,8 @@ export {
 
       ByteQueue<Memory> output_;
       std::size_t limit_;
-      const std::atomic<bool>* cancelled_;
+      // What cancels every run; a flag never set when the owner gave none.
+      const std::atomic<bool>& cancelled_;
       bool truncated_ = false;
     };
 

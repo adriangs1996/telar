@@ -178,7 +178,7 @@ export {
     // as Rust's `Arc`. Copies may live and go on several threads at once: the count of owners is
     // atomic, and the allocator takes a free from any thread. Access is shared, as Rust's `&T`, so a
     // value that changes does so through what synchronizes it. Moving leaves the source empty, to be
-    // destroyed or assigned, never read.
+    // destroyed, never read; an Arc is not assigned.
     template <typename Value, ConcurrentAllocator Memory>
     class [[tbc::shares]] [[tbc::generic]] Arc {
     public:

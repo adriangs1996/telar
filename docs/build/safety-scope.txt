@@ -1049,6 +1049,7 @@ src/runtime/core/execution_service/execution_service-execution.cpp
 src/runtime/core/execution_service/execution_service-execution.cppm
 src/runtime/core/execution_service/execution_service.cpp
 src/runtime/core/execution_service/execution_service.cppm
+src/runtime/core/media_service/media_service.cpp
 src/runtime/core/media_service/media_service.cppm
 src/runtime/core/model/client_layouts/client_layouts-launch_record.cpp
 src/runtime/core/model/client_layouts/client_layouts-launch_record.cppm
@@ -1058,6 +1059,7 @@ src/runtime/core/model/slot_store/slot_store.cpp
 src/runtime/core/model/slot_store/slot_store.cppm
 src/runtime/core/persistence/session_store/session_store.cpp
 src/runtime/core/persistence/session_store/session_store.cppm
+src/runtime/core/runtime/runtime.cpp
 src/runtime/core/runtime/runtime.cppm
 src/runtime/core/runtime_telemetry/runtime_telemetry.cpp
 src/runtime/core/runtime_telemetry/runtime_telemetry.cppm
@@ -1164,6 +1166,7 @@ src/runtime/plugins/worker/worker.cppm
 src/runtime/server/config/loader/loader.cpp
 src/runtime/server/config/loader/loader.cppm
 src/runtime/server/server/server-tap.cppm
+src/runtime/server/server/server.cpp
 src/runtime/server/server/server.cppm
 src/runtime/suggestions/engine/engine.cpp
 src/runtime/suggestions/engine/engine.cppm
