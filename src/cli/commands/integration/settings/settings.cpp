@@ -246,10 +246,12 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       for (const auto& skill : skills) {
         try {
           const auto path = skillPath(memory, root, skill);
-          if (skillOwnership(path, skill) == Ownership::owned) {
-            [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
-              ::unlink(path.data());
-            }
+          if (skillOwnership(path, skill) != Ownership::owned) {
+            continue;
+          }
+
+          [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
+            ::unlink(path.data());
           }
         } catch (...) { // NOLINT(bugprone-empty-catch): removing the skills is best effort; one that stays is the user's to delete.
         }

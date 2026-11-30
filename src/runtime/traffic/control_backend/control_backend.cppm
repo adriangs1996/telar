@@ -1504,9 +1504,9 @@ export {
             handler_(handler) {
         // Started once every member it reads is built, as worker_ comes last.
         [[tbc::unsafe("the worker borrows the service, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
-          worker_ = std::thread{[&service = *this] {
+          worker_ = std::thread([&service = *this] {
             service.run();
-          }};
+          });
         }
       }
 

@@ -248,7 +248,7 @@ namespace telar::runtime {
 
       ~MountTable() {
         [[tbc::unsafe("table_ is null or the buffer getmntinfo_r_np allocated, freed once, here")]] {
-          std::free(table_); // NOLINT(cppcoreguidelines-no-malloc): getmntinfo_r_np allocates with malloc
+          std::free(table_); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): getmntinfo_r_np allocates table_ with malloc
         }
       }
 
@@ -309,6 +309,25 @@ namespace telar::runtime {
       return static_cast<std::uint64_t>(std::max<std::int64_t>(number, 0));
     }
 
+    // Adds to detail the bytes the block storage driver read and wrote since boot.
+    [[tbc::unchecked("driver is a live registry entry")]] void addDriverBytes(HostDetail& detail, io_object_t driver) noexcept {
+      CFMutableDictionaryRef properties = nullptr;
+
+      [[tbc::unsafe("addDriverBytes's precondition: driver is live; properties follows the Create rule and CFRelease drops it once; statistics follows the Get rule, is read before that release, and is cast once checked a CFDictionary")]] {
+        if (IORegistryEntryCreateCFProperties(driver, &properties, kCFAllocatorDefault, 0) != KERN_SUCCESS || properties == nullptr) {
+          return;
+        }
+
+        const auto* const statistics = CFDictionaryGetValue(properties, block_storage_keys::statistics);
+        if (statistics != nullptr && CFGetTypeID(statistics) == CFDictionaryGetTypeID()) {
+          detail.disk_read_bytes += numberValue(static_cast<CFDictionaryRef>(statistics), block_storage_keys::bytes_read);
+          detail.disk_written_bytes += numberValue(static_cast<CFDictionaryRef>(statistics), block_storage_keys::bytes_written);
+        }
+
+        CFRelease(properties);
+      }
+    }
+
     // Every block storage driver's bytes read and written since boot.
     void readDisks(HostDetail& detail) noexcept {
       io_iterator_t drivers = 0;
@@ -321,19 +340,9 @@ namespace telar::runtime {
         return;
       }
 
-      [[tbc::unsafe("drivers and each driver IOIteratorNext returns hold a reference IOObjectRelease drops once; properties follows the Create rule and CFRelease drops it once; statistics follows the Get rule, is read before that release, and is cast once checked a CFDictionary")]] {
+      [[tbc::unsafe("drivers and each driver IOIteratorNext returns hold a reference IOObjectRelease drops once, after addDriverBytes read the driver")]] {
         while (const auto driver = IOIteratorNext(drivers)) {
-          CFMutableDictionaryRef properties = nullptr;
-          if (IORegistryEntryCreateCFProperties(driver, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS && properties != nullptr) {
-            const auto* const statistics = CFDictionaryGetValue(properties, block_storage_keys::statistics);
-            if (statistics != nullptr && CFGetTypeID(statistics) == CFDictionaryGetTypeID()) {
-              detail.disk_read_bytes += numberValue(static_cast<CFDictionaryRef>(statistics), block_storage_keys::bytes_read);
-              detail.disk_written_bytes += numberValue(static_cast<CFDictionaryRef>(statistics), block_storage_keys::bytes_written);
-            }
-
-            CFRelease(properties);
-          }
-
+          addDriverBytes(detail, driver);
           IOObjectRelease(driver);
         }
 

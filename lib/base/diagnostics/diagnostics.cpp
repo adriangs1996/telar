@@ -21,6 +21,24 @@ namespace telar {
 
 namespace telar::runtime {
 
+  namespace {
+
+    // The first of the rows recorded longest ago.
+    template <typename Row>
+    std::size_t oldest(std::span<const Row> rows) noexcept {
+      std::size_t slot = 0;
+
+      for (std::size_t index = 1; index < rows.size(); ++index) {
+        if (rows[index].last_ms < rows[slot].last_ms) {
+          slot = index;
+        }
+      }
+
+      return slot;
+    }
+
+  }
+
   std::int64_t wallMilliseconds() noexcept {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   }
@@ -40,13 +58,8 @@ namespace telar::runtime {
       if (count_ < capacity) {
         ++count_;
       } else {
-        // Every row is taken: the one recorded longest ago makes room, the first of them on a tie.
-        slot = 0;
-        for (std::size_t index = 1; index < count_; ++index) {
-          if (rows_[index].last_ms < rows_[slot].last_ms) {
-            slot = index;
-          }
-        }
+        // Every row is taken: the one recorded longest ago makes room.
+        slot = oldest(rows_.view().first(count_));
 
         evicted_ = saturatedAdd(evicted_, 1);
       }

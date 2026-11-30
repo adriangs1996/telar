@@ -319,6 +319,11 @@ namespace telar::runtime::cli::diagnostics {
       return descriptor;
     }
 
+    // Whether the options ask for the log's component and process.
+    bool selected(const Log& log, const DiagnosticsOptions& options) {
+      return (options.component == DiagnosticsOptions::Component::all || options.component == log.component) && (!options.pid || log.pid == *options.pid);
+    }
+
     [[tbc::unchecked("directory is an open directory stream")]] tbc::val_a<ds::Vec<Log, Memory>> findLogs(tbc::mut_a<Memory> memory, DIR* directory, std::string_view base, const DiagnosticsOptions& options) {
       ds::Vec<Log, Memory> logs{memory};
       std::size_t visited = 0;
@@ -346,7 +351,7 @@ namespace telar::runtime::cli::diagnostics {
         }
 
         auto log = parseLog(memory, name, base);
-        if (!log || (options.component != DiagnosticsOptions::Component::all && options.component != log->component) || (options.pid && log->pid != *options.pid)) {
+        if (!log || !selected(*log, options)) {
           continue;
         }
 

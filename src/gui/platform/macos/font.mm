@@ -268,10 +268,12 @@ namespace {
         }
 
         [[tbc::unsafe("CTFontGetSymbolicTraits reads font, checked non-null")]] const bool mono = (CTFontGetSymbolicTraits(font.get()) & kCTFontTraitMonoSpace) != 0;
-        if (mono == (pass == 0)) {
-          [[tbc::unsafe("font, checked non-null, owns a live CTFont")]] {
-            status = accept(font.get(), text, target);
-          }
+        if (mono != (pass == 0)) {
+          continue;
+        }
+
+        [[tbc::unsafe("font, checked non-null, owns a live CTFont")]] {
+          status = accept(font.get(), text, target);
         }
       }
     }

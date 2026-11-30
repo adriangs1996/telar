@@ -45,9 +45,10 @@ namespace telar::runtime {
     ssize_t count = -1;
 
     [[tbc::unsafe("read writes at most sizeof(byte) bytes into byte, a local of that size")]] {
-      do {
+      count = ::read(reader_.get(), &byte, sizeof(byte));
+      while (count < 0 && sys::lastError() == EINTR) {
         count = ::read(reader_.get(), &byte, sizeof(byte));
-      } while (count < 0 && sys::lastError() == EINTR);
+      }
     }
 
     return count == sizeof(byte);

@@ -327,7 +327,7 @@ namespace telar::runtime {
     return failure_ == FileReadFailure::invalid_size ? "Source must be a bounded regular file" : "Source changed while reading";
   }
 
-  std::size_t boundedFileSize(int descriptor, std::size_t maximum_bytes) {
+  std::size_t boundedFileSize(int descriptor, std::size_t maximum_bytes) { // NOLINT(bugprone-easily-swappable-parameters): a descriptor and a byte count, which no caller confuses
     struct stat metadata{};
     [[tbc::unsafe("fstat fills metadata, a local struct stat")]] const auto examined = ::fstat(descriptor, &metadata);
     if (examined != 0 || !S_ISREG(metadata.st_mode) || metadata.st_size < 0 || std::cmp_greater(metadata.st_size, maximum_bytes)) {

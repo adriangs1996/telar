@@ -399,7 +399,7 @@ export {
       [[tbc::generic]] void observe(std::span<const std::uint8_t> bytes, Sink& sink) noexcept {
         if (direction_ == Http2Direction::request && preface_offset_ < client_preface.size()) {
           const auto count = std::min(client_preface.size() - preface_offset_, bytes.size());
-          if (!std::ranges::equal(bytes.first(count), client_preface.substr(preface_offset_, count))) {
+          if (!std::ranges::equal(bytes.first(count), std::span{client_preface}.subspan(preface_offset_, count))) {
             observer_.fail();
           }
 

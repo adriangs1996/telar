@@ -1773,13 +1773,9 @@ namespace telar::runtime {
     // The view lives until the terminal changes, after this call.
     [[tbc::unsafe("ghostty_grid_ref_cells wrote view, the row's cells, which live until the terminal changes")]] const auto cells = ghosttyCells(view);
 
-    for (const auto raw : cells.first(std::min<std::size_t>(cells.size(), terminal_.screen().cols))) {
-      if (cellHasText(raw) && cell_layout::codepoint(raw) != ' ') {
-        return false;
-      }
-    }
-
-    return true;
+    return std::ranges::none_of(cells.first(std::min<std::size_t>(cells.size(), terminal_.screen().cols)), [](const auto raw) {
+      return cellHasText(raw) && cell_layout::codepoint(raw) != ' ';
+    });
   }
 
   void TextReader::format(const GhosttySelection& selection, bool unwrap, TrailingSpaces spaces) {

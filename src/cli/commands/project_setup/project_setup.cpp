@@ -1772,10 +1772,9 @@ namespace telar::runtime::cli::project_setup {
 
       if (completed.encoded().starts_with('{')) {
         completed.eachMember([&](JsonValue key, JsonValue value) {
-          [[tbc::unsafe("completed is JsonValue::parse of candidate, recipe.candidate, so its members view it")]] {
-            if (const auto* const found = memberDiagnostic(memory, recipe, key, value)) {
-              diagnostic = found;
-            }
+          [[tbc::unsafe("completed is JsonValue::parse of candidate, recipe.candidate, so its members view it")]] const auto* const found = memberDiagnostic(memory, recipe, key, value);
+          if (found != nullptr) {
+            diagnostic = found;
           }
         });
       }

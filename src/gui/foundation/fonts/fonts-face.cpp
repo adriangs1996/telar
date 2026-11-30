@@ -195,8 +195,8 @@ namespace telar::gui::inline foundation::inline fonts {
     for (FT_Long index = 0; index < count; ++index) {
       if (index != 0) {
         FT_Face candidate = nullptr;
-        [[tbc::unsafe("FreeType reads length bytes at bytes, which live in region a as face_ does, and writes only candidate")]] const auto failed = FT_New_Memory_Face(library_.get(), bytes.data(), length, index, &candidate) != 0;
-        if (failed) {
+        [[tbc::unsafe("FreeType reads length bytes at bytes, which live in region a as face_ does, and writes only candidate")]] const auto candidate_failed = FT_New_Memory_Face(library_.get(), bytes.data(), length, index, &candidate) != 0;
+        if (candidate_failed) {
           throw std::runtime_error{"FontInitFailed"};
         }
 

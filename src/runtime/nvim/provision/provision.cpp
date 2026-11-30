@@ -281,11 +281,13 @@ namespace telar::runtime {
         // ends with a NUL.
         [[tbc::unsafe("name holds the component followed by a NUL")]] {
           auto next = openDirectoryAt(parent, name.data());
-          if (!next && (sys::lastError() == ENOTDIR || sys::lastError() == ELOOP)) {
-            if (::unlinkat(parent, name.data(), 0) != 0) {
-              throw SystemError{"Remove a file of the editor's configuration"};
-            }
+          // A file or a link in the directory's place goes.
+          const bool replaced = !next && (sys::lastError() == ENOTDIR || sys::lastError() == ELOOP);
+          if (replaced && ::unlinkat(parent, name.data(), 0) != 0) {
+            throw SystemError{"Remove a file of the editor's configuration"};
+          }
 
+          if (replaced) {
             ++change.removed;
           }
 
@@ -377,10 +379,9 @@ namespace telar::runtime {
           [[tbc::unsafe("name holds a NUL-terminated text")]] const auto child = openDirectoryAt(directory, name.data());
 
           prefix.append("/");
-          [[tbc::unsafe("name holds a NUL-terminated text")]] {
-            if ((child && prune(pruning, child.get(), prefix, depth + 1)) || ::unlinkat(directory, name.data(), AT_REMOVEDIR) != 0) {
-              holding = true;
-            }
+          [[tbc::unsafe("name holds a NUL-terminated text")]] const bool stays = (child && prune(pruning, child.get(), prefix, depth + 1)) || ::unlinkat(directory, name.data(), AT_REMOVEDIR) != 0;
+          if (stays) {
+            holding = true;
           }
 
           continue;

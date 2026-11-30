@@ -171,15 +171,21 @@ namespace telar::runtime {
       }
 
       [[tbc::unsafe("path is a C string, as its text is checked to fit before its last byte and its other bytes stay zero")]] {
-        if (descend && ownedPath(path.data(), true)) {
+        const bool nested = descend && ownedPath(path.data(), true);
+        if (nested) {
           scan(session, path.data(), false);
-        } else if (ownedPath(path.data(), false)) {
+        }
+
+        // What is not a directory to descend into may be an editor's endpoint.
+        const bool endpoint = !nested && ownedPath(path.data(), false);
+        if (endpoint) {
           --session.endpoints_left;
-          if (session.kind == EditorKind::emacs) {
-            emacsEndpoint(session, path.data());
-          } else if (name.starts_with("nvim.")) {
-            vimEndpoint(session, path.data());
-          }
+        }
+
+        if (endpoint && session.kind == EditorKind::emacs) {
+          emacsEndpoint(session, path.data());
+        } else if (endpoint && name.starts_with("nvim.")) {
+          vimEndpoint(session, path.data());
         }
       }
     }

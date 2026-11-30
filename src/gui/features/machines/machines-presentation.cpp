@@ -107,7 +107,7 @@ namespace telar::gui::features::machines {
 
     constexpr std::string_view suffix = " active agents";
     const auto [end, error] = std::to_chars(storage.data(), std::to_address(storage.end()), agents);
-    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into storage")]] const auto digits = std::span{storage.data(), end}.size();
+    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into storage")]] const auto digits = std::string_view{storage.data(), end}.size();
     if (error == std::errc::value_too_large || storage.size() - digits < suffix.size()) {
       // A count too long for the storage is left out.
       return "active agents";

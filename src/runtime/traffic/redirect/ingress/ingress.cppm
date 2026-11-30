@@ -240,7 +240,8 @@ export {
     // - listener_ and peers_ are the worker's alone once the constructor built them; worker_ is
     //   the owner's, and the destructor joins it before any member is destroyed.
     // - sink_ is lent by an owner that shares it with the worker, which calls adopt on it, so the
-    //   real condition on Sink is Sync. The marker asks Sink for Send only, so that Sync is this
+    //   real condition on Sink is Sync. The marker asks Sink for the trait asked of the class, so
+    //   for the class's Send, which a spawn asks, it asks Sink only for Send: that Sync is this
     //   comment's promise, which each Sink upholds by synchronizing adopt.
     // - wake_ is a pipe, which the kernel serializes; stopping_, stop_requested_ and status_ are
     //   atomic.
@@ -261,9 +262,9 @@ export {
             sink_(sink) {
         // Started once every member it reads is built, as worker_ comes last.
         [[tbc::unsafe("the worker borrows the ingress, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
-          worker_ = std::thread{[&ingress = *this] {
+          worker_ = std::thread([&ingress = *this] {
             ingress.run();
-          }};
+          });
         }
       }
 

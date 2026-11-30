@@ -202,10 +202,12 @@ namespace telar::runtime {
 
       while (const auto* entry = entries.next()) {
         const std::string_view name{std::data(entry->d_name)};
-        if (name.starts_with(prefix) && name.ends_with(extension)) {
-          [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read")]] {
-            ::unlinkat(directory_.get(), std::data(entry->d_name), 0);
-          }
+        if (!name.starts_with(prefix) || !name.ends_with(extension)) {
+          continue;
+        }
+
+        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read")]] {
+          ::unlinkat(directory_.get(), std::data(entry->d_name), 0);
         }
       }
     } catch (...) { // NOLINT(bugprone-empty-catch): a stale image is removed with the directory's next runtime

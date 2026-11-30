@@ -55,10 +55,10 @@ namespace telar::gui::platform {
 
     struct ByteWriter {
       SensitiveBytes<ApplicationAllocator>& bytes;
-      std::size_t limit;
+      std::size_t limit = 0;
       CallbackFailure failure{};
 
-      [[tbc::unsafe("ImageIO's data consumer and the snapshot pass back the context, the ByteWriter their caller keeps live through the call, and size readable bytes at writer_bytes")]] static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept {
+      [[tbc::unsafe("ImageIO's data consumer and the snapshot pass back the context, the ByteWriter their caller keeps live through the call, and size readable bytes at writer_bytes")]] static std::size_t write(void* writer_context, const void* writer_bytes, std::size_t size) noexcept { // NOLINT(bugprone-easily-swappable-parameters): the C callback type of clipboard_image_bridge.h
         auto& writer = *static_cast<ByteWriter*>(writer_context);
         const auto appended = cBytes(static_cast<const std::byte*>(writer_bytes), size);
 
@@ -73,7 +73,7 @@ namespace telar::gui::platform {
       ds::Vec<ds::String<ApplicationAllocator>, ApplicationAllocator>& paths;
       CallbackFailure failure{};
 
-      [[tbc::unsafe("the snapshot passes back the context, the PathWriter copyPasteboard keeps live through the call, and size readable bytes at path")]] static std::size_t write(void* writer_context, const void* path, std::size_t size) noexcept {
+      [[tbc::unsafe("the snapshot passes back the context, the PathWriter copyPasteboard keeps live through the call, and size readable bytes at path")]] static std::size_t write(void* writer_context, const void* path, std::size_t size) noexcept { // NOLINT(bugprone-easily-swappable-parameters): the C callback type of clipboard_image_bridge.h
         auto& writer = *static_cast<PathWriter*>(writer_context);
         const std::string_view text{static_cast<const char*>(path), size};
 
@@ -143,7 +143,6 @@ namespace telar::gui::platform {
 
   ClipboardImageSource::~ClipboardImageSource() = default;
   ClipboardImageSource::ClipboardImageSource(ClipboardImageSource&& other) noexcept = default;
-  ClipboardImageSource& ClipboardImageSource::operator=(ClipboardImageSource&& other) noexcept = default;
 
   tbc::val_a<AttachmentCapture<ApplicationAllocator>> ClipboardImageSource::read(tbc::mut_a<ApplicationAllocator> memory, ClipboardCaptureRequest request) const {
     ds::Vec<TelarGuiClipboardPath, ApplicationAllocator> paths{memory};

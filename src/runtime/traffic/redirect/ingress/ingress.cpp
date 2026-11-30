@@ -38,6 +38,24 @@ namespace telar::runtime::redirect {
       return descriptors;
     }
 
+    // Adopts the `count` descriptors `payload` holds into `sockets`, after the `received` ones it
+    // holds already. False when one does not fit, which it closes.
+    bool adopt(std::span<const std::byte> payload, std::size_t count, ds::Array<FileDescriptor, Protocol::descriptor_count>& sockets, std::size_t& received) {
+      bool fits = true;
+
+      for (std::size_t index = 0; index < count; ++index) {
+        FileDescriptor descriptor{loadValue<int>(payload.subspan(index * sizeof(int)))};
+
+        if (received == sockets.size()) {
+          fits = false;
+        } else {
+          sockets.atMut(received++) = std::move(descriptor);
+        }
+      }
+
+      return fits;
+    }
+
   }
 
   ds::Option<sockaddr_storage> socketAddress(int socket, SocketEnd end) noexcept {
@@ -307,21 +325,11 @@ namespace telar::runtime::redirect {
     [[tbc::unsafe("message's msg_control is control, whose msg_controllen bytes, its size, recvmsg wrote")]] auto* header = CMSG_FIRSTHDR(&message);
 
     while (header != nullptr) {
+#pragma clang unsafe_buffer_usage begin
       [[tbc::unsafe("CMSG_FIRSTHDR and CMSG_NXTHDR return a header within control, the msg_control of message, or null, and CMSG_DATA points past that header, within control")]] const auto data = std::span<const Byte>{control.data(), CMSG_DATA(header)}.size();
+#pragma clang unsafe_buffer_usage end
       const auto descriptors = rightsCount(*header, control_bytes, data);
-      if (descriptors) {
-        const auto payload = control_bytes.subspan(data, *descriptors * sizeof(int));
-
-        for (std::size_t index = 0; index < *descriptors; ++index) {
-          FileDescriptor received{loadValue<int>(payload.subspan(index * sizeof(int)))};
-
-          if (received_ == sockets_.size()) {
-            invalid = true;
-          } else {
-            sockets_.atMut(received_++) = std::move(received);
-          }
-        }
-      } else {
+      if (!descriptors || !adopt(control_bytes.subspan(data, *descriptors * sizeof(int)), *descriptors, sockets_, received_)) {
         invalid = true;
       }
 

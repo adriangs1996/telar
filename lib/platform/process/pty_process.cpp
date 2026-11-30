@@ -156,10 +156,12 @@ namespace telar::runtime {
 
       for (std::size_t index = 0; index < count; ++index) {
         const int descriptor = descriptors[index].proc_fd;
-        if (descriptor > STDERR_FILENO && descriptor != retained) {
-          [[tbc::unsafe("the caller is a forked child that ends in execve or _exit, as the precondition says, so no FileDescriptor it copied closes the descriptor again")]] {
-            ::close(descriptor);
-          }
+        if (descriptor <= STDERR_FILENO || descriptor == retained) {
+          continue;
+        }
+
+        [[tbc::unsafe("the caller is a forked child that ends in execve or _exit, as the precondition says, so no FileDescriptor it copied closes the descriptor again")]] {
+          ::close(descriptor);
         }
       }
 

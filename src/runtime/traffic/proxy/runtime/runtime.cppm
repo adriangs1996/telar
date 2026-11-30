@@ -1687,10 +1687,9 @@ export {
             slot = ds::makeBox<Stream>(memory_, memory_, head.stream_id);
             stream = tbc::raw(slot ? &slot.getMut() : nullptr);
 
-            [[tbc::unsafe("the child's session is live, and the user data is the Stream just boxed in streams_, which stays until both sessions closed it")]] {
-              if (nghttp2_session_set_stream_user_data(side(child).session, head.stream_id, stream) != 0) {
-                throw std::runtime_error{"Set HTTP/2 stream identity"};
-              }
+            [[tbc::unsafe("the child's session is live, and the user data is the Stream just boxed in streams_, which stays until both sessions closed it")]] const bool attached = nghttp2_session_set_stream_user_data(side(child).session, head.stream_id, stream) == 0;
+            if (!attached) {
+              throw std::runtime_error{"Set HTTP/2 stream identity"};
             }
 
             break;
@@ -3038,7 +3037,7 @@ export {
               return;
             }
 
-            const std::string_view name{entry->d_name};
+            const std::string_view name{std::data(entry->d_name)};
             if (entry->d_type != DT_REG || name == filename() || !isPortFile(name)) {
               continue;
             }
@@ -3129,7 +3128,8 @@ export {
     //
     // Send and Sync, as Rust's `unsafe impl` would say, when Poller is Send and Resolver is Send and
     // Sync. The marker asks each argument for the trait asked of the class, so an event loop that is
-    // only Send, as Kqueue, makes tbc see this class as not Sync: stricter than it needs, never looser.
+    // only Send, as Kqueue, makes tbc see this class as not Sync, which is stricter than it needs; for
+    // the class's Send it asks Resolver only for Send, so Resolver's Sync is this comment's promise.
     // - poller_, slots_, occupied_, refusal_, refusal_watch_, accept_after_ and generation_ are the
     //   worker's alone once the constructor registered the poller's descriptors; worker_ is the
     //   owner's, and the destructor joins it before any member is destroyed.

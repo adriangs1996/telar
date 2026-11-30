@@ -32,6 +32,26 @@ namespace telar::runtime {
     return true;
   }
 
+  namespace {
+
+    // Removes the placements of `image` the iterator walks on to, while `count` of them is above
+    // what a screen keeps.
+    [[tbc::unchecked("iterator walks a live screen's placements, and terminal is borrowed for the call")]] void removePlacements(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyTerminal terminal, std::uint32_t image, std::size_t& count) {
+      [[tbc::unsafe("removePlacements's precondition: iterator walks a live screen's placements, and terminal is borrowed for the call; IMAGE_ID writes a uint32_t")]] {
+        while (count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
+          std::uint32_t placed = 0;
+
+          checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &placed));
+          if (placed == image) {
+            checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
+            --count;
+          }
+        }
+      }
+    }
+
+  }
+
   template <Allocator Memory>
   GraphicsStorageLimits<Memory>::GraphicsStorageLimits(Memory& memory)
       : allocator_(memory) {}
@@ -119,17 +139,9 @@ namespace telar::runtime {
         break;
       }
 
-      [[tbc::unsafe("iterator is this object's, refilled from storage, the active screen's; IMAGE_ID writes a uint32_t, and terminal is borrowed for the call")]] {
+      [[tbc::unsafe("iterator is this object's, refilled from storage, the active screen's, and terminal is borrowed for the call")]] {
         iterator = placements(storage);
-        while (placement_count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
-          std::uint32_t image = 0;
-
-          checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &image));
-          if (image == *oldest) {
-            checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
-            --placement_count;
-          }
-        }
+        removePlacements(iterator, terminal, *oldest, placement_count);
       }
     }
   }
@@ -154,13 +166,14 @@ namespace telar::runtime {
     // Nothing in the loop changes the terminal, so each image the iterator yields stays live.
     [[tbc::unsafe("the iterator walks storage's images, and PLACEMENT_COUNT, GENERATION and ID write a size_t, a uint64_t and a uint32_t")]] {
       while (const auto* const image = ghostty_kitty_graphics_image_next(iterator)) {
-        if (placed) {
-          std::size_t count = 0;
+        std::size_t count = 0;
 
+        if (placed) {
           checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_PLACEMENT_COUNT, &count));
-          if (count == 0) {
-            continue;
-          }
+        }
+
+        if (placed && count == 0) {
+          continue;
         }
 
         std::uint64_t generation = 0;

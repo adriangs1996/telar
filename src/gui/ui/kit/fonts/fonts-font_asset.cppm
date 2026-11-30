@@ -31,7 +31,7 @@ export namespace telar::gui::qt {
     }
 
   private:
-    const QByteArray bytes_;
+    QByteArray bytes_;
     fonts::FontMatch match_;
   };
 

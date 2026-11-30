@@ -525,10 +525,9 @@ namespace telar::runtime {
 
           struct stat state{};
 
-          [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read; directory is the one entries reads, and fstatat fills state")]] {
-            if (::fstatat(directory, terminated, &state, 0) == 0 && S_ISREG(state.st_mode) && ::faccessat(directory, terminated, X_OK, 0) == 0) {
-              add(name);
-            }
+          [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read; directory is the one entries reads, and fstatat fills state")]] const bool executable = ::fstatat(directory, terminated, &state, 0) == 0 && S_ISREG(state.st_mode) && ::faccessat(directory, terminated, X_OK, 0) == 0;
+          if (executable) {
+            add(name);
           }
         }
 
@@ -892,13 +891,14 @@ namespace telar::runtime {
           }
 
           *std::ranges::copy(user, name.dataMut()).out = '\0';
-          [[tbc::unsafe("user is checked shorter than name, and the NUL written after it ends name; getpwnam_r fills account, its strings in storage, whose size is passed, and found points at account or is null; pw_dir is a C string in storage")]] {
-            if (::getpwnam_r(name.data(), &account, storage.dataMut(), storage.size(), &found) != 0 || found == nullptr || found->pw_dir == nullptr) {
-              return false;
-            }
-
-            fits = append(std::string_view{found->pw_dir});
+          [[tbc::unsafe("user is checked shorter than name, and the NUL written after it ends name; getpwnam_r fills account, its strings in storage, whose size is passed, and found points at account or is null")]] const bool known = ::getpwnam_r(name.data(), &account, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr && found->pw_dir != nullptr;
+          if (!known) {
+            return false;
           }
+
+          [[tbc::unsafe("found points at account, checked above, whose pw_dir is a C string in storage")]] const std::string_view account_home{found->pw_dir};
+
+          fits = append(account_home);
         }
 
         typed.remove_prefix(end);

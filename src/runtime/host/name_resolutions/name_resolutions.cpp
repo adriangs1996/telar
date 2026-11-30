@@ -15,9 +15,10 @@ namespace telar::runtime {
 
     // A signal that interrupts the lookup fails it with EAI_SYSTEM and EINTR.
     [[tbc::unsafe("resolve's precondition: hostname is NUL-terminated; getaddrinfo reads hints, a local addrinfo, and writes entries only on success")]] {
-      do {
+      error = ::getaddrinfo(hostname, nullptr, &hints, &entries);
+      while (error == EAI_SYSTEM && sys::lastError() == EINTR) {
         error = ::getaddrinfo(hostname, nullptr, &hints, &entries);
-      } while (error == EAI_SYSTEM && sys::lastError() == EINTR);
+      }
     }
 
     if (error != 0) {

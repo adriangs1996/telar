@@ -1194,12 +1194,12 @@ namespace telar::git {
         lines.remove_prefix(end == std::string_view::npos ? lines.size() : end + 1);
         PathName name;
 
-        [[tbc::unsafe("a PathName keeps a NUL after its name")]] {
-          if (line.size() != digits || !ObjectId::fromHex(line, format) || layers_.size() >= limits.commit_graph_layers ||
-              !name.assign({"info/commit-graphs/graph-", line, ".graph"}) || !addLayer(objects, name.cString())) {
-            layers_.clear();
-            break;
-          }
+        [[tbc::unsafe("a PathName keeps a NUL after its name")]] const bool added = line.size() == digits && ObjectId::fromHex(line, format) && layers_.size() < limits.commit_graph_layers &&
+                                                                                    name.assign({"info/commit-graphs/graph-", line, ".graph"}) && addLayer(objects, name.cString());
+
+        if (!added) {
+          layers_.clear();
+          break;
         }
       }
     }

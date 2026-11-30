@@ -221,11 +221,11 @@ namespace telar::runtime {
         dump_(memory),
         locale_(memory),
         answers_(memory) {
-    for (std::uint8_t name = 0; name < locale_names.size(); ++name) {
+    for (std::size_t name = 0; name < locale_names.size(); ++name) {
       // The runtime does not change its environment once it started.
       [[tbc::unsafe("each name is a string literal, and getenv returns null or a NUL-terminated value of the environment, which the runtime does not change once it started")]] const char* value = std::getenv(locale_names[name].data()); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
       if (value != nullptr) {
-        locale_.push({.name = name, .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
+        locale_.push({.name = static_cast<std::uint8_t>(name), .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
       }
     }
   }

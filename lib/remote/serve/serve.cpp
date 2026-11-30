@@ -60,9 +60,8 @@ namespace telar::remote {
 
       *end++ = ':';
       std::ranges::copy(rest, end);
-      // NOLINTNEXTLINE(concurrency-mt-unsafe): set once, before the gateway starts a thread
       [[tbc::unsafe("path is zeroed and its text is checked to leave a byte, so it is a C string, and the Server's constructor sets it before the gateway starts a thread")]] {
-        static_cast<void>(::setenv("PATH", path.data(), 1));
+        static_cast<void>(::setenv("PATH", path.data(), 1)); // NOLINT(concurrency-mt-unsafe): set once, before the gateway starts a thread
       }
     }
 
@@ -196,11 +195,11 @@ namespace telar::remote {
       try {
         // The descriptor crosses as a number, and is the thread's once the thread has started:
         // one that could not start leaves the connection here, which closes it.
-        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] {
-          runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
-            server.answer(FileDescriptor{descriptor});
-          }).detach();
-        }
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
+          server.answer(FileDescriptor{descriptor});
+        });
+
+        thread.detach();
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -213,11 +212,11 @@ namespace telar::remote {
     for (auto socket = sharing_ ? acceptConnection(sharing_.get()) : FileDescriptor{}; socket; socket = acceptConnection(sharing_.get())) {
       connections_.fetch_add(1);
       try {
-        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] {
-          runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
-            server.share(FileDescriptor{descriptor});
-          }).detach();
-        }
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
+          server.share(FileDescriptor{descriptor});
+        });
+
+        thread.detach();
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {

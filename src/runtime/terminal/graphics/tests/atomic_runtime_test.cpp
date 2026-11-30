@@ -199,7 +199,8 @@ namespace {
     MediaBudget budget{GraphicsLimits::maximum_global_bytes};
     PaneMedia media{memory, budget, GraphicsLimits{}, TerminalSize{200, 24, 8, 16}};
 
-    process(media, "\x1b[?40h\x1b[?3l\x1b[4;151H\x1b_Ga=T,f=24,s=1,v=1,i=5,q=2;AAAA\x1b\\");
+    // The second sets mode 40 in 257 digits, which no parser of telar's reads: it is dropped too.
+    process(media, "\x1b[?40h\x1b[?" + std::string(255, '0') + "40h\x1b[?3l\x1b[4;151H\x1b_Ga=T,f=24,s=1,v=1,i=5,q=2;AAAA\x1b\\");
     const auto placements = media.terminal()->graphics().placements();
 
     check(placements.size() == 1 && placements.front().x == 150 && placements.front().y == 3);

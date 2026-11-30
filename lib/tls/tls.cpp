@@ -116,7 +116,9 @@ namespace telar::runtime {
     [[tbc::unsafe("BIO_get_mem_ptr's macro passes &storage through BIO_ctrl's untyped argument, where a memory BIO stores its BUF_MEM; a BUF_MEM's data holds max bytes, its allocated size; and BIO_free then frees the BIO this deleter owns")]] {
       BIO_get_mem_ptr(buffer, &storage);
       if (storage != nullptr && storage->data != nullptr) {
+#pragma clang unsafe_buffer_usage begin
         eraseSensitive(std::as_writable_bytes(std::span{storage->data, storage->max}));
+#pragma clang unsafe_buffer_usage end
       }
 
       BIO_free(buffer);

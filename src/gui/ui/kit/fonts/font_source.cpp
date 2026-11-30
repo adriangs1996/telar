@@ -94,7 +94,9 @@ namespace telar::gui::qt {
       throw std::runtime_error{"FontFileUnavailable"};
     }
 
-    auto bytes = file.read(telar_font_max_bytes + 1);
+    // Read to the file's size, so the bytes hold no more capacity than the font, which a FontAsset
+    // keeps while it is in use; one byte past the limit still shows a file that grew past it.
+    auto bytes = file.read(std::min<qint64>(file.size(), qint64{telar_font_max_bytes} + 1));
     if (bytes.isEmpty() || bytes.size() > telar_font_max_bytes || file.error() != QFileDevice::NoError) {
       throw std::runtime_error{"InvalidFontData"};
     }

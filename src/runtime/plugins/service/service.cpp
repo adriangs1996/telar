@@ -47,24 +47,25 @@ namespace telar::runtime::plugins {
 
     trust_path_.assign(path);
     refreshTrust();
-    [[tbc::unsafe("the monitor borrows the service, which neither moves nor copies, and whose destructor stops it, joining the monitor before any member is destroyed")]] {
-      trust_monitor_ = std::jthread{[&service = *this] {
-        pollfd wake{.fd = service.cancellation_->descriptor(), .events = POLLIN, .revents = 0};
 
-        while (!service.cancellation_->requested()) {
-          [[tbc::unsafe("poll reads and writes the one pollfd it is given, wake")]] const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
-          if (ready < 0 && sys::lastError() == EINTR) {
-            continue;
-          }
+    [[tbc::unsafe("the monitor borrows the service, which neither moves nor copies, and whose destructor stops it, joining the monitor before any member is destroyed")]] auto monitor = std::jthread{[&service = *this] {
+      pollfd wake{.fd = service.cancellation_->descriptor(), .events = POLLIN, .revents = 0};
 
-          if (ready != 0) {
-            return;
-          }
-
-          service.refreshTrust();
+      while (!service.cancellation_->requested()) {
+        [[tbc::unsafe("poll reads and writes the one pollfd it is given, wake")]] const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
+        if (ready < 0 && sys::lastError() == EINTR) {
+          continue;
         }
-      }};
-    }
+
+        if (ready != 0) {
+          return;
+        }
+
+        service.refreshTrust();
+      }
+    }};
+
+    trust_monitor_ = std::move(monitor);
   }
 
   void Service::stop() noexcept {

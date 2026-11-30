@@ -242,11 +242,11 @@ uint8_t telarGuiClipboardSnapshot(
         continue;
       }
 
-      [[tbc::unsafe("fileSystemRepresentation returns a NUL-terminated string the URL keeps while this pool lives, and path_callback, the caller's, reads size bytes at it")]] {
-        const std::string_view text{path};
-        if (request->path_callback == nullptr || request->path_callback(request->path_context, text.data(), text.size()) != text.size()) {
-          return telar_gui_clipboard_read_failed;
-        }
+      [[tbc::unsafe("fileSystemRepresentation returns a NUL-terminated string the URL keeps while this pool lives")]] const std::string_view text{path};
+      [[tbc::unsafe("path_callback, the caller's, reads text.size() bytes at text.data(), which live through the call")]] const bool copied = request->path_callback != nullptr && request->path_callback(request->path_context, text.data(), text.size()) == text.size();
+
+      if (!copied) {
+        return telar_gui_clipboard_read_failed;
       }
     }
 
@@ -267,10 +267,10 @@ uint8_t telarGuiClipboardSnapshot(
         continue;
       }
 
-      [[tbc::unsafe("data is a live NSData of data.length bytes at data.bytes, and data_callback, the caller's, reads that many")]] {
-        if (request->data_callback == nullptr || request->data_callback(request->data_context, data.bytes, data.length) != data.length) {
-          return telar_gui_clipboard_read_failed;
-        }
+      [[tbc::unsafe("data is a live NSData of data.length bytes at data.bytes, and data_callback, the caller's, reads that many")]] const bool copied = request->data_callback != nullptr && request->data_callback(request->data_context, data.bytes, data.length) == data.length;
+
+      if (!copied) {
+        return telar_gui_clipboard_read_failed;
       }
 
       break;

@@ -126,19 +126,19 @@ export namespace telar::gui::qt {
       execution_ = execution;
       output_length_ = 0;
       try {
-        [[tbc::unsafe("invocation_ stays set while the preparation runs, so active() lets one run at a time, and the destructor waits for preparation_'s before memory_ goes")]] {
-          preparation_.setFuture(QtConcurrent::run([&memory = memory_, invocation, executable] -> PluginWorkerPreparation {
-            PluginWorkerPreparation result{};
+        [[tbc::unsafe("invocation_ stays set while the preparation runs, so active() lets one run at a time, and the destructor waits for preparation_'s before memory_ goes")]] auto preparation = QtConcurrent::run([&memory = memory_, invocation, executable] -> PluginWorkerPreparation {
+          PluginWorkerPreparation result{};
 
-            try {
-              result.snapshot = ds::makeBox<PluginWorkerSnapshot>(memory, memory, invocation, executable);
-            } catch (const std::exception& error) {
-              result.error = QString::fromUtf8(error.what());
-            }
+          try {
+            result.snapshot = ds::makeBox<PluginWorkerSnapshot>(memory, memory, invocation, executable);
+          } catch (const std::exception& error) {
+            result.error = QString::fromUtf8(error.what());
+          }
 
-            return result;
-          }));
-        }
+          return result;
+        });
+
+        preparation_.setFuture(preparation);
       } catch (...) {
         invocation_.reset();
         throw;

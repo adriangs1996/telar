@@ -290,13 +290,15 @@ namespace telar::runtime {
       Measure measure{.deadline = deadline, .cancelled = cancelled};
 
       counted_.clear();
-      if (cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
+
+      const bool late = cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline;
+      if (late) {
         measure.complete = false;
-      } else {
-        [[tbc::unsafe("a listed name is name_bytes long at most, so terminated, zeroed and one byte longer, holds it followed by a NUL; fstatat writes one stat into status")]] {
-          if (struct stat status{}; ::fstatat(directory.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
-            addSized(directory.get(), terminated.data(), seenAs<Seen>(status), 0, measure);
-          }
+      }
+
+      [[tbc::unsafe("a listed name is name_bytes long at most, so terminated, zeroed and one byte longer, holds it followed by a NUL; fstatat writes one stat into status")]] {
+        if (struct stat status{}; !late && ::fstatat(directory.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
+          addSized(directory.get(), terminated.data(), seenAs<Seen>(status), 0, measure);
         }
       }
 

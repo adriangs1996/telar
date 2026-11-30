@@ -890,10 +890,12 @@ namespace telar::runtime {
     // The port is in the range, checked above, so its bit is in the set.
     if (reserved_[port - ProxyPortRange::first]) {
       scan([&](const char* name, const Record& record) {
-        if (record.port == port) {
-          [[tbc::unsafe("scan passes the d_name of a directory entry, which readdir ends with a NUL")]] {
-            ::unlinkat(directory_, name, 0);
-          }
+        if (record.port != port) {
+          return;
+        }
+
+        [[tbc::unsafe("scan passes the d_name of a directory entry, which readdir ends with a NUL")]] {
+          ::unlinkat(directory_, name, 0);
         }
       });
     }

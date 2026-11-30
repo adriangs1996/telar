@@ -29,7 +29,9 @@ namespace telar {
       while (auto* block = available_[index]) {
         available_.atMut(index) = block->next;
         [[tbc::unsafe("a block of available_'s bucket index holds capacity bytes, the size allocate asked upstream for")]] {
+#pragma clang unsafe_buffer_usage begin
           eraseSensitive(std::span{reinterpret_cast<std::byte*>(block), capacity}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the block's storage is erased as bytes
+#pragma clang unsafe_buffer_usage end
         }
 
         upstream_.deallocate(block, capacity, block_alignment);
@@ -63,7 +65,9 @@ namespace telar {
 
     if (!recyclable(size, alignment)) {
       [[tbc::unsafe("an allocator is handed back a block of size bytes it gave out, and pointer, checked non-null, is that block")]] {
+#pragma clang unsafe_buffer_usage begin
         eraseSensitive(std::span{static_cast<std::byte*>(pointer), size});
+#pragma clang unsafe_buffer_usage end
       }
 
       upstream_.deallocate(pointer, size, alignment);
@@ -74,7 +78,9 @@ namespace telar {
     const auto capacity = (index + 1) * block_alignment;
 
     [[tbc::unsafe("a recyclable block was allocated with its bucket's capacity bytes, upstream or from available_, and pointer, checked non-null, is that block")]] {
+#pragma clang unsafe_buffer_usage begin
       eraseSensitive(std::span{static_cast<std::byte*>(pointer), capacity});
+#pragma clang unsafe_buffer_usage end
     }
 
     if (capacity > maximum_retained_bytes - retained_bytes_) {

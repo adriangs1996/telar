@@ -281,11 +281,10 @@ namespace telar::runtime {
           return output.size() - stream.avail_out;
         }
 
-        if (!encode && gzip) {
-          [[tbc::unsafe("state set stream up to inflate, as encode is false")]] const bool reset = inflateReset2(&stream, window) == Z_OK;
-          if (reset) {
-            continue;
-          }
+        // A gzip entity may hold several members, each one inflated after the one before.
+        [[tbc::unsafe("inflateReset2 runs only when encode is false, so state set stream up to inflate")]] const bool reset = !encode && gzip && inflateReset2(&stream, window) == Z_OK;
+        if (reset) {
+          continue;
         }
 
         throw std::invalid_argument{"Trailing HTTP compressed bytes"};

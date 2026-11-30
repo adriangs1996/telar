@@ -30,6 +30,29 @@ namespace telar::runtime::control {
       template <>
       constexpr unsigned match_bits<Isa::vector> = vector_match_bits;
 
+#if (defined(__aarch64__) && defined(__AARCH64EL__)) || defined(__SSE2__)
+      // The match mask of the vector_bytes bytes at `bytes`: match_bits<Isa::vector> bits for
+      // each byte that is ENQ or ESC.
+      [[tbc::unchecked("bytes points at vector_bytes readable bytes")]] [[gnu::always_inline]] inline std::uint64_t vectorMatches(const std::uint8_t* bytes) noexcept {
+#if defined(__aarch64__) && defined(__AARCH64EL__)
+        [[tbc::unsafe("vectorMatches's precondition: vector_bytes, 16, bytes are readable at bytes, which vld1q_u8 loads; the shift and lane read compute on registers")]] {
+          const auto loaded = vld1q_u8(bytes);
+          const auto matches = vorrq_u8(vceqq_u8(loaded, vdupq_n_u8(enquiry)), vceqq_u8(loaded, vdupq_n_u8(escape)));
+          const auto packed = vshrn_n_u16(vreinterpretq_u16_u8(matches), match_bits<Isa::vector>);
+
+          return vget_lane_u64(vreinterpret_u64_u8(packed), 0);
+        }
+#else
+        [[tbc::unsafe("vectorMatches's precondition: vector_bytes, 16, bytes are readable at bytes, which _mm_loadu_si128 loads unaligned")]] {
+          const auto loaded = _mm_loadu_si128(reinterpret_cast<const __m128i*>(bytes));
+          const auto matches = _mm_or_si128(_mm_cmpeq_epi8(loaded, _mm_set1_epi8(enquiry)), _mm_cmpeq_epi8(loaded, _mm_set1_epi8(escape)));
+
+          return static_cast<unsigned>(_mm_movemask_epi8(matches));
+        }
+#endif
+      }
+#endif
+
       // Keys own complete validated blocks: one numeric SGR followed only by bytes
       // without ESC/ENQ. UINT64_MAX cannot equal a block beginning with ESC.
       class ShortSgrBlockCache {
@@ -66,22 +89,9 @@ namespace telar::runtime::control {
           if (offset >= window_begin_ && offset < window_end_) {
             candidates = matches_ & (std::numeric_limits<std::uint64_t>::max() << ((offset - window_begin_) * match_bits<Set>));
           } else {
-#if defined(__aarch64__) && defined(__AARCH64EL__)
-            [[tbc::unsafe("the loop runs while vector_bytes, 16, remain from offset, which vld1q_u8 loads; the shift and lane read compute on registers")]] {
-              const auto bytes = vld1q_u8(input_.subspan(offset).data());
-              const auto matches = vorrq_u8(vceqq_u8(bytes, vdupq_n_u8(enquiry)), vceqq_u8(bytes, vdupq_n_u8(escape)));
-              const auto packed = vshrn_n_u16(vreinterpretq_u16_u8(matches), match_bits<Set>);
+            [[tbc::unsafe("the loop runs while vector_bytes, 16, remain from offset, which vectorMatches loads")]] const auto found = vectorMatches(input_.subspan(offset).data());
 
-              matches_ = vget_lane_u64(vreinterpret_u64_u8(packed), 0);
-            }
-#else
-            [[tbc::unsafe("the loop runs while vector_bytes, 16, remain from offset, which _mm_loadu_si128 loads unaligned")]] {
-              const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i*>(input_.subspan(offset).data()));
-              const auto matches = _mm_or_si128(_mm_cmpeq_epi8(bytes, _mm_set1_epi8(enquiry)), _mm_cmpeq_epi8(bytes, _mm_set1_epi8(escape)));
-              matches_ = static_cast<unsigned>(_mm_movemask_epi8(matches));
-            }
-#endif
-
+            matches_ = found;
             window_begin_ = offset;
             window_end_ = offset + vector_bytes;
             candidates = matches_;

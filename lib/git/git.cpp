@@ -511,8 +511,8 @@ namespace telar::git {
 
       [[tbc::unsafe("the name is a string literal")]] auto parent = openDirectory(current.get(), "..");
       struct stat parent_status{};
-      [[tbc::unsafe("fstat writes only parent_status, this iteration's own")]] const bool stated = parent && ::fstat(parent.get(), &parent_status) == 0;
-      if (!stated) {
+      [[tbc::unsafe("fstat writes only parent_status, this iteration's own")]] const bool parent_stated = parent && ::fstat(parent.get(), &parent_status) == 0;
+      if (!parent_stated) {
         return Discovered::error;
       }
 

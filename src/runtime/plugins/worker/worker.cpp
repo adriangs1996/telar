@@ -874,9 +874,9 @@ namespace telar::runtime::plugins {
         trace_path_(memory) {
     // Started once every member it reads is built, as thread_ comes last.
     [[tbc::unsafe("the thread borrows the worker, which neither moves nor copies, and whose destructor joins the thread before any member is destroyed")]] {
-      thread_ = std::jthread{[&worker = *this] {
+      thread_ = std::jthread([&worker = *this] {
         worker.run();
-      }};
+      });
     }
   }
 

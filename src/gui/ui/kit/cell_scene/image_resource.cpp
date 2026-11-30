@@ -104,26 +104,18 @@ namespace telar::gui::qt {
       std::size_t rows = 0;
       int width = 0;
 
-      // Each image holds height rows of its stride, so rows [begin, end) lie within both.
-      static tbc::val_a<RowBlock> of(
-          tbc::val_a<std::span<const std::uint8_t>> input,
-          std::size_t input_stride,
-          tbc::val_a<std::span<std::uint8_t>> output,
-          std::size_t output_stride,
-          int width,
-          int begin,
-          int end
-      ) noexcept {
+      // Rows [begin, end) of whole, which holds them all: each image holds height rows of its stride.
+      static tbc::val_a<RowBlock> of(tbc::ref_a<const RowBlock> whole, int begin, int end) noexcept {
         const auto first = static_cast<std::size_t>(begin);
         const auto count = static_cast<std::size_t>(end - begin);
 
         return {
-            .input = input.subspan(first * input_stride, count * input_stride),
-            .output = output.subspan(first * output_stride, count * output_stride),
-            .input_stride = input_stride,
-            .output_stride = output_stride,
+            .input = whole.input.subspan(first * whole.input_stride, count * whole.input_stride),
+            .output = whole.output.subspan(first * whole.output_stride, count * whole.output_stride),
+            .input_stride = whole.input_stride,
+            .output_stride = whole.output_stride,
             .rows = count,
-            .width = width,
+            .width = whole.width,
         };
       }
 
@@ -176,14 +168,18 @@ namespace telar::gui::qt {
         return {};
       }
 
-      const auto input_bytes = imageBytes(source);
-      auto output_bytes = imageBytes(retained);
-      const auto input_stride = static_cast<std::size_t>(source.bytesPerLine());
-      const auto output_stride = static_cast<std::size_t>(retained.bytesPerLine());
-      const auto width = source.width();
       const auto height = source.height();
-      const auto block_of = [&](int begin, int end) {
-        return RowBlock::of(input_bytes, input_stride, output_bytes, output_stride, width, begin, end);
+      const RowBlock whole{
+          .input = imageBytes(source),
+          .output = imageBytes(retained),
+          .input_stride = static_cast<std::size_t>(source.bytesPerLine()),
+          .output_stride = static_cast<std::size_t>(retained.bytesPerLine()),
+          .rows = static_cast<std::size_t>(height),
+          .width = source.width(),
+      };
+
+      const auto block_of = [&whole](int begin, int end) {
+        return RowBlock::of(whole, begin, end);
       };
 
       constexpr qsizetype parallel_bytes = qsizetype{1024} * 1024;

@@ -37,15 +37,14 @@ namespace telar::runtime {
 
     // A private mode set or reset passes on to the media terminal, but for the desktop's own modes
     // and the one that lets DECCOLM resize it.
-    bool forwardPrivateModes(MediaTerminal& terminal, control::Sequence sequence) {
-      const auto parameters = control::Parameters::parse(sequence.body());
-      if (!parameters || parameters->colon || parameters->modifiers() != "?" || (parameters->final != 'h' && parameters->final != 'l' && parameters->final != 's' && parameters->final != 'r')) {
+    bool forwardPrivateModes(MediaTerminal& terminal, const control::Parameters& parameters) {
+      if (parameters.colon || parameters.modifiers() != "?" || (parameters.final != 'h' && parameters.final != 'l' && parameters.final != 's' && parameters.final != 'r')) {
         return false;
       }
 
-      for (const auto mode : std::span{parameters->values}.first(parameters->count)) {
+      for (const auto mode : std::span{parameters.values}.first(parameters.count)) {
         if (mode != control::column_switch_mode && std::ranges::find(control::desktop_modes, mode) == control::desktop_modes.end()) {
-          control::forwardPrivateMode(mode, parameters->final, [&terminal](auto command) {
+          control::forwardPrivateMode(mode, parameters.final, [&terminal](auto command) {
             terminal.ordinary(command);
           });
         }
@@ -430,8 +429,18 @@ namespace telar::runtime {
   }
 
   bool MediaTerminal::complete(control::Sequence sequence) {
-    if (sequence.kind == control::Kind::csi && forwardPrivateModes(*this, sequence)) {
-      return true;
+    if (sequence.kind == control::Kind::csi) {
+      // What the pane's engine drops, this terminal drops too: a CSI whose parameters do not parse,
+      // as one of more than 255 digits, would reach libghostty, which saturates the number and may
+      // read it as mode 40.
+      const auto parameters = control::Parameters::parse(sequence.body());
+      if (!parameters || (parameters->colon && parameters->final != 'm')) {
+        return true;
+      }
+
+      if (forwardPrivateModes(*this, *parameters)) {
+        return true;
+      }
     }
 
     if (control::query(sequence)) {
