@@ -379,7 +379,7 @@ namespace {
     const auto completed = explorer.view.completed;
 
     complete(explorer.view, explorer.state, explorer.context(), "w");
-    check(explorer.view.completed == completed && explorer.view.message.view() == "w  w!  wa  wq  write", "several leave the line as it is, and are listed");
+    check(explorer.view.completed == completed && explorer.view.message.view() == "w  w!  wa  wq  worktrees  write", "several leave the line as it is, and are listed");
     complete(explorer.view, explorer.state, explorer.context(), "zz");
     check(explorer.view.tone == Tone::error && explorer.view.message.view() == "No command starts with that");
   }

@@ -117,8 +117,101 @@ namespace {
     check(explorer.names() == Names{"bash"}, "a filter narrows the panes by name or directory");
   }
 
+  void testTheWorktreesAreTheOnesOfTheRootsRepository() {
+    Explorer explorer;
+    const std::string nested = "/home/dev/telar/.claude/worktrees/fix-panes";
+    const std::string apart = "/home/dev/telar-wt/docs-pass";
+
+    explorer.disk.worktrees = {
+        {.path = "/home/dev/telar", .branch = "lifetime-speed", .head = "31d2299b4000", .main = true},
+        {.path = nested, .branch = "fix-panes", .head = "8a1f00c2e911"},
+        {.path = apart, .head = "31d2299b4000", .locked = true},
+    };
+    explorer.files[nested] = {{"src", true}, {"README.md", false, 5500, 30}};
+    explorer.apart = {
+        {.machine = Explorer::machine, .id = 31, .number = 4, .kind = features::explorer::PaneKind::agent, .title = "Codex", .cwd = nested + "/src", .workspace = "fix-panes", .state = "working"},
+    };
+
+    explorer.start();
+    check(!lenses(explorer.view, explorer.state, explorer.context())[4].counted, "git is asked for them only once a window shows them");
+    explorer.type("5gt");
+    check(window(explorer.view).lens == Lens::worktrees && countOf(explorer, 4) == 3, "the fifth lens counts the worktrees of the repository");
+    check(explorer.names() == Names{"~/telar/", "~/telar/.claude/worktrees/fix-panes/", "~/telar-wt/docs-pass/"}, "each by where it is, from the home, in the order git lists them");
+    check(explorer.row("telar").note.view() == "lifetime-speed · here" && explorer.row("fix-panes").note.view() == "fix-panes" && explorer.row("docs-pass").note.view() == "detached 31d2299b4000 · locked", "with the branch it has out, or its commit, and what git says of it");
+
+    // A pane counts in the deepest worktree its directory is in: the agent in the nested one,
+    // the panes of the tab in the repository's own.
+    const auto own = explorer.row("telar");
+    const auto fixing = explorer.row("fix-panes");
+
+    check(own.pane_count == 3 && fixing.pane_count == 1 && fixing.panes[0] == 4 && explorer.row("docs-pass").pane_count == 0, "the panes that work in each");
+
+    // A command a pane ran, as `git worktree add` is, has git asked again.
+    const std::string added = "/home/dev/telar-wt/hotfix";
+
+    explorer.disk.worktrees.push_back({.path = added, .branch = "hotfix", .head = "c0ffee000000"});
+    stir(explorer.state);
+    explorer.answer();
+    check(countOf(explorer, 4) == 4 && explorer.names().back() == "~/telar-wt/hotfix/", "a worktree added since shows once a pane did something");
+    explorer.disk.worktrees.pop_back();
+    stir(explorer.state);
+    explorer.answer();
+
+    // An answer that lists what the one before it did builds no row again.
+    const auto revision = explorer.state.revision;
+
+    stir(explorer.state);
+    check(lacks(explorer.state, {.kind = NeedKind::worktrees, .path = "/home/dev/telar"}), "git is asked again");
+    explorer.answer();
+    check(explorer.state.revision == revision, "and the same list rebuilds nothing");
+
+    // A second window below the root, on the lens too, takes the same list: it is of the same
+    // repository.
+    explorer.type(":");
+    explorer.enter("vs docs");
+    explorer.answer();
+    explorer.type("5gt");
+    explorer.answer();
+    check(window(explorer.view).root.view() == "/home/dev/telar/docs" && explorer.names().size() == 3 && explorer.state.worktrees.asked.view() == "/home/dev/telar", "a second window lists them without asking git again");
+    check(explorer.row("telar").note.view() == "lifetime-speed · here", "here is the worktree its own root is in");
+    explorer.type("<C-w>w");
+    check(explorer.names().size() == 3, "and the first one still lists them");
+    explorer.type(":");
+    explorer.enter("only");
+
+    filter(explorer, "LIFE");
+    check(explorer.names() == Names{"~/telar/"}, "a filter finds a worktree by its branch");
+    cancel(explorer.view, explorer.state, explorer.context());
+
+    // What changes the files or git's index of the repository is not done to a worktree.
+    explorer.type("jdd");
+    check(explorer.view.edits.empty(), "dd does not remove a worktree");
+    check(explorer.type("ga").kind == ActionKind::none, "nor stages one");
+
+    // gf opens an editor on it in a tab of its own; Enter goes there, in the tree.
+    explorer.type("<Esc>");
+    auto action = explorer.type("gf");
+
+    check(action.kind == ActionKind::edit_directory && action.machine == Explorer::machine && explorer.view.text.view() == nested, "gf opens an editor on the worktree");
+    explorer.type("<CR>");
+    explorer.answer();
+    check(window(explorer.view).root.view() == nested && window(explorer.view).lens == Lens::tree && explorer.names() == Names{"src/", "README.md"}, "Enter goes into the worktree, in the tree");
+
+    // Outside a repository, and with a runtime that lists none, the lens says so.
+    explorer.disk.repository = false;
+    explorer.type(":");
+    explorer.enter("e /home/dev");
+    explorer.type("5gt");
+    explorer.answer();
+    check(explorer.names() == Names{"not in a git repository"});
+    explorer.state.lists_worktrees = false;
+    explorer.type("1gt5gt");
+    check(explorer.names() == Names{"the runtime of this machine lists no worktrees"});
+  }
+
   const telar::testing::Case case_changes{"lenses.the_changes_are_the_ones_below_the_root", testTheChangesAreTheOnesBelowTheRoot};
   const telar::testing::Case case_touched{"lenses.a_filter_narrows_what_was_touched", testAFilterNarrowsWhatWasTouched};
   const telar::testing::Case case_panes{"lenses.the_panes_are_the_ones_of_the_windows_machine", testThePanesAreTheOnesOfTheWindowsMachine};
+  const telar::testing::Case case_worktrees{"lenses.the_worktrees_are_the_ones_of_the_roots_repository", testTheWorktreesAreTheOnesOfTheRootsRepository};
 
 }

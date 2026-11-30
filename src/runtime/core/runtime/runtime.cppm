@@ -761,6 +761,7 @@ export {
       void handle(std::uint64_t identity, const ListDirectory& message);
       void handle(std::uint64_t identity, const MeasureDirectory& message);
       void handle(std::uint64_t identity, const QueryChanges& message);
+      void handle(std::uint64_t identity, const QueryWorktrees& message);
       void handle(std::uint64_t identity, const InspectFile& message);
       void handle(std::uint64_t identity, const ChangeFiles& message);
       void handle(std::uint64_t identity, const UndoFileChanges& message);

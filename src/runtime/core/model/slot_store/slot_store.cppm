@@ -235,6 +235,7 @@ export {
         ClientRequest<ListDirectory, ClientRole::interactive, RequestLane::worker>,
         ClientRequest<MeasureDirectory, ClientRole::interactive, RequestLane::worker>,
         ClientRequest<QueryChanges, ClientRole::interactive, RequestLane::worker>,
+        ClientRequest<QueryWorktrees, ClientRole::interactive, RequestLane::worker>,
         ClientRequest<InspectFile, ClientRole::interactive, RequestLane::worker>,
         ClientRequest<ChangeFiles, ClientRole::interactive, RequestLane::worker>,
         ClientRequest<UndoFileChanges, ClientRole::interactive, RequestLane::worker>,

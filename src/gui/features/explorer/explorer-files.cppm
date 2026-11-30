@@ -111,6 +111,44 @@ export namespace telar::gui::features::explorer {
     [[nodiscard]] std::string_view path(const Change& change) const noexcept;
   };
 
+  // A checkout of the repository, as git lists it: where its texts are in the list's text.
+  struct Checkout {
+    std::uint32_t path = 0;
+    std::uint16_t path_size = 0;
+    std::uint32_t branch = 0;
+    std::uint16_t branch_size = 0;
+    std::uint32_t head = 0;
+    std::uint16_t head_size = 0;
+    bool main = false;
+    bool locked = false;
+    bool prunable = false;
+  };
+
+  // The worktrees of the repository the directory asked about is in, in the order git lists
+  // them: the repository's own first. None outside a repository.
+  struct Worktrees {
+    explicit Worktrees(Memory& memory);
+
+    // The directory asked about.
+    ds::String<Memory> asked;
+    ds::Vec<char, Memory> text;
+    ds::Vec<Checkout, Memory> items;
+    bool truncated = false;
+    bool known = false;
+    bool stale = false;
+    std::uint64_t waiting = 0;
+
+    [[nodiscard]] std::string_view path(const Checkout& checkout) const noexcept;
+    [[nodiscard]] std::string_view branch(const Checkout& checkout) const noexcept;
+    [[nodiscard]] std::string_view head(const Checkout& checkout) const noexcept;
+    // The path of the deepest worktree `path` is in, as one listed below another is a checkout of
+    // its own; empty when none holds it.
+    [[nodiscard]] std::string_view holder(std::string_view path) const noexcept;
+    // Whether what is held lists the worktrees of `path`'s repository: it was asked about, or a
+    // worktree listed holds it.
+    [[nodiscard]] bool covers(std::string_view path) const noexcept;
+  };
+
   // What git says of one absolute path: the change of a file, or for a directory how many paths
   // below it changed.
   struct Standing {

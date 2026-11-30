@@ -407,6 +407,7 @@ namespace telar::gui::application {
         std::type_identity<DirectoryContents>{},
         std::type_identity<DirectorySizes>{},
         std::type_identity<RepositoryChanges>{},
+        std::type_identity<RepositoryWorktrees>{},
         std::type_identity<FileInspection>{},
         std::type_identity<FilesChanged>{},
         std::type_identity<ChangesCommitted>{},
@@ -775,6 +776,10 @@ namespace telar::gui::application {
     return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
   }
 
+  Change Session::apply(const RepositoryWorktrees& message) {
+    return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
+  }
+
   Change Session::apply(const FileInspection& message) {
     return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
   }
@@ -970,6 +975,7 @@ namespace telar::gui::application {
   template ds::Option<std::uint64_t> Session::Link::ask<ListDirectory>(ListDirectory request);
   template ds::Option<std::uint64_t> Session::Link::ask<MeasureDirectory>(MeasureDirectory request);
   template ds::Option<std::uint64_t> Session::Link::ask<QueryChanges>(QueryChanges request);
+  template ds::Option<std::uint64_t> Session::Link::ask<QueryWorktrees>(QueryWorktrees request);
   template ds::Option<std::uint64_t> Session::Link::ask<InspectFile>(InspectFile request);
   template ds::Option<std::uint64_t> Session::Link::ask<ChangeFiles>(ChangeFiles request);
   template ds::Option<std::uint64_t> Session::Link::ask<UndoFileChanges>(UndoFileChanges request);

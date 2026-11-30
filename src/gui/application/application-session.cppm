@@ -724,6 +724,7 @@ export {
       Change apply(const DirectoryContents& message);
       Change apply(const DirectorySizes& message);
       Change apply(const RepositoryChanges& message);
+      Change apply(const RepositoryWorktrees& message);
       Change apply(const FileInspection& message);
       Change apply(const FilesChanged& message);
       Change apply(const ChangesCommitted& message);
