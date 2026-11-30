@@ -1084,6 +1084,7 @@ src/runtime/files/service/service.cppm
 src/runtime/files/touches/touches.cpp
 src/runtime/files/touches/touches.cppm
 src/runtime/history/command/command.cppm
+src/runtime/history/directory_keys/directory_keys.cpp
 src/runtime/history/directory_keys/directory_keys.cppm
 src/runtime/history/event/event.cpp
 src/runtime/history/event/event.cppm

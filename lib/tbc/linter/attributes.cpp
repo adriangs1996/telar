@@ -316,6 +316,16 @@ namespace {
     }
   };
 
+  struct shares_spec {
+    static constexpr const char* scoped = "tbc::shares";
+    static constexpr const char* gnu = "tbc_shares";
+    static constexpr const char* target = "a class";
+
+    static bool appliesTo(const clang::Decl* declaration) {
+      return llvm::isa<clang::CXXRecordDecl>(declaration) || llvm::isa<clang::ClassTemplateDecl>(declaration);
+    }
+  };
+
   struct spawns_spec {
     static constexpr const char* scoped = "tbc::spawns";
     static constexpr const char* gnu = "tbc_spawns";
@@ -353,6 +363,7 @@ namespace {
   const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<sync_spec>> reg_sync("tbc_sync", "Promises that a type may be shared between threads.");
   const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<not_send_spec>> reg_not_send("tbc_not_send", "Keeps a type on its thread.");
   const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<not_sync_spec>> reg_not_sync("tbc_not_sync", "Keeps a type from being shared between threads.");
+  const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<shares_spec>> reg_shares("tbc_shares", "Promises that a type shares its type arguments between the threads that hold it, as Rust's Arc does.");
   const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<spawns_spec>> reg_spawns("tbc_spawns", "Marks a parameter that runs on another thread and may outlive the caller.");
   const clang::ParsedAttrInfoRegistry::Add<tbc_flag_attr_info<sends_spec>> reg_sends("tbc_sends", "Marks a parameter that moves to another thread.");
   // NOLINTEND(bugprone-throwing-static-initialization)

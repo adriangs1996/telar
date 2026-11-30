@@ -174,6 +174,106 @@ export {
       return Box<Value, Memory>{value, memory};
     }
 
+    // One value in an allocation of its own, which every copy of an Arc owns and the last one frees,
+    // as Rust's `Arc`. Copies may live and go on several threads at once: the count of owners is
+    // atomic, and the allocator takes a free from any thread. Access is shared, as Rust's `&T`, so a
+    // value that changes does so through what synchronizes it. Moving leaves the source empty, to be
+    // destroyed or assigned, never read.
+    template <typename Value, ConcurrentAllocator Memory>
+    class [[tbc::shares]] [[tbc::generic]] Arc {
+    public:
+      using element_type = Value;
+
+      // A copy owns the value too. The increment is relaxed, as Rust's `clone`: whoever copies owns the
+      // value already, so it cannot go meanwhile, and the count publishes nothing else.
+      Arc(const Arc& other) noexcept
+          : inner_(other.inner_),
+            memory_(other.memory_) {
+        if (inner_ != nullptr) {
+          const auto owners = inner_->owners.fetch_add(1, std::memory_order_relaxed);
+
+          // A count past half its range is copies leaked in a loop: stop before it can wrap to zero.
+          TELAR_CHECK(owners < std::numeric_limits<std::size_t>::max() / 2);
+        }
+      }
+
+      Arc(Arc&& other) noexcept
+          : inner_(std::exchange(other.inner_, nullptr)),
+            memory_(other.memory_) {}
+
+      Arc& operator=(const Arc&) = delete;
+      Arc& operator=(Arc&&) = delete;
+
+      ~Arc() {
+        drop();
+      }
+
+      [[nodiscard]] const Value& get() const noexcept {
+        TELAR_CHECK(inner_ != nullptr);
+        return inner_->value;
+      }
+
+      [[nodiscard]] const Value& operator*() const noexcept {
+        return get();
+      }
+
+      [[nodiscard]] const Value* operator->() const noexcept {
+        return &get();
+      }
+
+    private:
+      struct Inner {
+        template <typename... Arguments>
+        explicit Inner(std::in_place_t /*tag*/, Arguments&&... arguments)
+            : value(std::forward<Arguments>(arguments)...) {}
+
+        std::atomic<std::size_t> owners{1};
+        Value value;
+      };
+
+      template <typename Held, ConcurrentAllocator Source, typename... Arguments>
+      friend Arc<Held, Source> makeArc(Source& memory, Arguments&&... arguments);
+
+      // The allocation makeArc made, which no borrow tracks: the owners keep it.
+      Arc(Inner* inner, tbc::mut_a<Memory> memory) noexcept
+          : inner_(tbc::raw(inner)),
+            memory_(&memory) {}
+
+      // Each owner releases what it wrote to the value before it lets go; the last one acquires every
+      // release before it destroys the value, as Rust's `drop` of an Arc does.
+      void drop() noexcept {
+        if (inner_ == nullptr || inner_->owners.fetch_sub(1, std::memory_order_release) != 1) {
+          return;
+        }
+
+        std::atomic_thread_fence(std::memory_order_acquire);
+        std::destroy_at(inner_);
+        memory_->deallocate(inner_, sizeof(Inner), alignof(Inner));
+        inner_ = nullptr;
+      }
+
+      Inner* inner_ = nullptr;
+      tbc::val_a<Memory*> memory_;
+    };
+
+    // An Arc holding the Value its arguments construct, in `memory`, its only owner yet; it keeps
+    // what Value's constructor keeps of them, and the allocator.
+    template <typename Value, ConcurrentAllocator Memory, typename... Arguments>
+    [[tbc::unsafe("allocateBytes returns storage for one Inner of its alignment")]] [[tbc::constructs]] [[tbc::generic]] Arc<Value, Memory> makeArc(Memory& memory, Arguments&&... arguments) {
+      using Inner = Arc<Value, Memory>::Inner;
+
+      auto* inner = static_cast<Inner*>(allocateBytes(memory, sizeof(Inner), alignof(Inner)));
+
+      try {
+        std::construct_at(inner, std::in_place, std::forward<Arguments>(arguments)...);
+      } catch (...) {
+        memory.deallocate(inner, sizeof(Inner), alignof(Inner));
+        throw;
+      }
+
+      return Arc<Value, Memory>{inner, memory};
+    }
+
     // The `count` values at `storage` as a span. The containers below keep their storage as a pointer
     // and count how many values it holds, so this is where their bounds meet the pointer.
     template <typename Value>

@@ -1295,6 +1295,129 @@ namespace {
     check(thrown && roomy.liveBytes() == 0, "a constructor that throws leaves its allocation freed");
   }
 
+  // An allocator that any thread may call, and the budget it counts the live bytes in.
+  struct ConcurrentBudget {
+    SystemAllocator system;
+    BudgetAllocator<SystemAllocator> budget{system, 1 << 10};
+    SynchronizedAllocator<BudgetAllocator<SystemAllocator>> memory{budget};
+  };
+
+  void testArcOwners() {
+    using Arc = ds::Arc<Counted, SynchronizedAllocator<BudgetAllocator<SystemAllocator>>>;
+
+    static_assert(std::is_nothrow_copy_constructible_v<Arc> && std::is_nothrow_move_constructible_v<Arc> && sizeof(Arc) == 2 * sizeof(void*));
+    static_assert(std::is_same_v<decltype(std::declval<Arc&>().get()), const Counted&> && std::is_same_v<decltype(std::declval<Arc&>().operator->()), const Counted*>, "access is shared");
+
+    ConcurrentBudget allocation;
+    Lives alive;
+
+    {
+      auto first = ds::makeArc<Counted>(allocation.memory, 1, alive);
+      const auto* address = &first.get();
+
+      check(first->value == 1 && (*first).value == 1 && alive.count() == 1 && allocation.budget.liveBytes() > 0);
+
+      {
+        const auto second = first;
+        const auto third = second;
+
+        check(&second.get() == address && &third.get() == address && alive.count() == 1, "a copy owns the same value");
+      }
+
+      check(alive.count() == 1 && first->value == 1, "the copies leave the value to the owner left");
+      auto moved = std::move(first);
+
+      check(&moved.get() == address && alive.count() == 1, "moving hands the share over without a new owner");
+    }
+
+    check(alive.count() == 0 && allocation.budget.liveBytes() == 0, "the last owner destroys the value and frees it");
+  }
+
+  void testArcExhaustion() {
+    SystemAllocator system;
+    BudgetAllocator budget{system, 1};
+    SynchronizedAllocator memory{budget};
+    bool exhausted = false;
+
+    try {
+      static_cast<void>(ds::makeArc<std::uint64_t>(memory, 1));
+    } catch (const std::bad_alloc&) {
+      exhausted = true;
+    }
+
+    check(exhausted && budget.liveBytes() == 0);
+
+    BudgetAllocator roomy{system, 1 << 10};
+    SynchronizedAllocator synchronized{roomy};
+    bool thrown = false;
+
+    try {
+      static_cast<void>(ds::makeArc<ThrowingConstruction>(synchronized, -1));
+    } catch (const std::invalid_argument&) {
+      thrown = true;
+    }
+
+    check(thrown && roomy.liveBytes() == 0, "a constructor that throws leaves its allocation freed");
+  }
+
+  // Counts its destructions from any thread.
+  struct Dropped {
+    explicit Dropped(std::atomic<int>& drops) noexcept
+        : drops(drops) {}
+
+    Dropped(const Dropped&) = delete;
+    Dropped& operator=(const Dropped&) = delete;
+    Dropped(Dropped&&) = delete;
+    Dropped& operator=(Dropped&&) = delete;
+
+    ~Dropped() {
+      drops.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    std::atomic<int>& drops; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members): the count outlives every value that adds to it
+  };
+
+  // Several threads copy and drop their shares at once, and the one that drops last, whichever it
+  // is, destroys the value once and frees it.
+  void testArcAcrossThreads() {
+    constexpr int threads = 8;
+    constexpr int rounds = 2000;
+    std::atomic<int> drops{0};
+    ConcurrentBudget allocation;
+
+    for (int round = 0; round < 20; ++round) {
+      std::vector<std::thread> workers;
+      std::atomic<bool> go{false};
+
+      {
+        auto shared = ds::makeArc<Dropped>(allocation.memory, drops);
+
+        workers.reserve(threads);
+        for (int worker = 0; worker < threads; ++worker) {
+          workers.emplace_back([share = shared, &go] {
+            while (!go.load(std::memory_order_acquire)) {
+              std::this_thread::yield();
+            }
+
+            for (int copy = 0; copy < rounds; ++copy) {
+              const auto held = share;
+
+              static_cast<void>(held.get());
+            }
+          });
+        }
+
+        go.store(true, std::memory_order_release);
+      }
+
+      for (auto& worker : workers) {
+        worker.join();
+      }
+
+      check(drops.load() == round + 1 && allocation.budget.liveBytes() == 0, "one owner, whichever went last, destroys and frees the value");
+    }
+  }
+
   const telar::testing::Case case_array{"ds.array", testArray};
   const telar::testing::Case case_option{"ds.option", testOption};
   const telar::testing::Case case_vec_growth{"ds.vec_growth", testVecGrowth};
@@ -1328,6 +1451,9 @@ namespace {
   const telar::testing::Case case_box_hand_over{"ds.box_hand_over", testBoxHandOver};
   const telar::testing::Case case_box_takes_its_own_tail{"ds.box_takes_its_own_tail", testBoxTakesItsOwnTail};
   const telar::testing::Case case_box_exhaustion{"ds.box_exhaustion", testBoxExhaustion};
+  const telar::testing::Case case_arc_owners{"ds.arc_owners", testArcOwners};
+  const telar::testing::Case case_arc_exhaustion{"ds.arc_exhaustion", testArcExhaustion};
+  const telar::testing::Case case_arc_across_threads{"ds.arc_across_threads", testArcAcrossThreads};
   const telar::testing::Case case_cell{"ds.cell", testCell};
 
 }

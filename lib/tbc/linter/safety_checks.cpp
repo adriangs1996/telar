@@ -308,7 +308,7 @@ namespace tbc_lint {
       }
 
       static bool unsafeInside(const clang::CXXRecordDecl& record) {
-        return annotated(record, "tbc::send") || annotated(record, "tbc::sync") || annotated(record, "tbc::not_send") || annotated(record, "tbc::not_sync") || sharedRecord(record) || ownerRecord(record);
+        return annotated(record, "tbc::send") || annotated(record, "tbc::sync") || annotated(record, "tbc::not_send") || annotated(record, "tbc::not_sync") || annotated(record, "tbc::shares") || sharedRecord(record) || ownerRecord(record);
       }
 
       // Whether every type argument of a specialization has the trait: a class that declares a
@@ -422,6 +422,13 @@ namespace tbc_lint {
 
           if (annotated(*record, negative)) {
             return false;
+          }
+
+          // A class that shares its type arguments between the threads that hold it, as Rust's Arc
+          // does, hands each thread a shared access to them and may be the last to drop them there:
+          // either trait holds only when every argument is both Send and Sync.
+          if (annotated(*record, "tbc::shares")) {
+            return argumentsHold(*record, trait::send) && argumentsHold(*record, trait::sync);
           }
 
           // A declared trait, or an owner's, holds as the type arguments do; a shared type is not

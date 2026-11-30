@@ -421,7 +421,7 @@ namespace tbc_lint {
           return false;
         }
 
-        for (const auto* name : {"tbc::owner", "tbc::shared", "tbc::send", "tbc::sync", "tbc::not_send", "tbc::not_sync", "tbc::unsafe"}) {
+        for (const auto* name : {"tbc::owner", "tbc::shared", "tbc::send", "tbc::sync", "tbc::not_send", "tbc::not_sync", "tbc::shares", "tbc::unsafe"}) {
           if (annotated(*definition, name)) {
             return false;
           }

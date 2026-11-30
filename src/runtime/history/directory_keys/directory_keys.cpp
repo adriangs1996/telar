@@ -29,30 +29,47 @@ namespace telar::runtime {
     return writtenDirectory(path);
   }
 
-  DirectoryKeys::Shared::Shared(ConcurrentMemory& memory)
+  namespace {
+
+    // The keys' share outlives them while a detached helper waits on a hung mount, so it lives in
+    // memory that outlives every thread: the process's allocator, which never goes.
+    SystemAllocator& processMemory() noexcept {
+      static SystemAllocator memory;
+
+      return memory;
+    }
+
+  }
+
+  DirectoryKeys::State::State(ConcurrentMemory& memory)
       : cached(memory) {}
 
+  DirectoryKeys::Shared::Shared(ConcurrentMemory& memory)
+      : state(memory) {}
+
   DirectoryKeys::DirectoryKeys(ConcurrentMemory& memory, DirectoryResolver resolver)
-      : memory_(memory),
-        shared_(std::make_shared<Shared>(memory)) {
-    helper_ = startThread("start history directory resolver", [&memory, shared = shared_, resolver] {
-      resolve(memory, shared, resolver);
-    });
+      : shared_(ds::makeArc<Shared>(processMemory(), memory)) {
+    [[tbc::unsafe("the helper borrows memory, which outlives the keys, through its capture and the cache: a helper the destructor detaches touches it only under mutex while stopping is unset, and the destructor sets stopping and empties the cache under mutex before the keys go. The Arc borrows the process's allocator, which never goes")]] {
+      helper_ = startThread("start history directory resolver", [&memory, shared = shared_, resolver] {
+        resolve(memory, *shared, resolver);
+      });
+    }
   }
 
   DirectoryKeys::~DirectoryKeys() {
+    const auto& shared = *shared_;
     bool busy = false;
 
     {
-      const std::scoped_lock lock{shared_->mutex};
+      const std::scoped_lock lock{shared.mutex};
 
-      shared_->stopping = true;
-      busy = shared_->busy;
+      shared.state.stopping = true;
+      busy = shared.state.busy;
       // A helper that outlives the keys would free these last, after their memory.
-      const auto dropped = std::move(shared_->cached);
+      const auto dropped = std::move(shared.state.cached);
     }
 
-    shared_->asked.notify_one();
+    shared.asked.notify_one();
     // A helper stuck on a hung mount cannot be joined. It shares only what it holds a share of,
     // and once it wakes it sees it should stop and touches nothing else.
     if (busy) {
@@ -63,17 +80,18 @@ namespace telar::runtime {
   }
 
   void DirectoryKeys::forget() noexcept {
-    const std::scoped_lock lock{shared_->mutex};
+    const auto& shared = *shared_;
+    const std::scoped_lock lock{shared.mutex};
 
-    shared_->cached.clear();
+    shared.state.cached.clear();
   }
 
-  void DirectoryKeys::cache(ConcurrentMemory& memory, Shared& shared, std::string_view path, std::string_view key) {
-    if (shared.cached.size() >= maximum_cached) {
-      shared.cached.clear();
+  void DirectoryKeys::cache(ConcurrentMemory& memory, State& state, std::string_view path, std::string_view key) {
+    if (state.cached.size() >= maximum_cached) {
+      state.cached.clear();
     }
 
-    shared.cached.assign(ds::String<ConcurrentMemory>{memory, path}, Cached{.key = ds::String<ConcurrentMemory>{memory, key}, .resolved = Clock::now()});
+    state.cached.assign(ds::String<ConcurrentMemory>{memory, path}, Cached{.key = ds::String<ConcurrentMemory>{memory, key}, .resolved = Clock::now()});
   }
 
   void DirectoryKeys::key(std::string_view path, FixedText<PATH_MAX>& out) {
@@ -89,34 +107,35 @@ namespace telar::runtime {
       return;
     }
 
-    auto& shared = *shared_;
+    const auto& shared = *shared_;
     std::unique_lock lock{shared.mutex};
+    auto& state = shared.state;
 
-    if (const auto* found = shared.cached.find(path); found != nullptr && Clock::now() - found->resolved < lifetime) {
+    if (const auto* found = state.cached.find(path); found != nullptr && Clock::now() - found->resolved < lifetime) {
       out.assign(found->key.view());
       return;
     }
 
     // While the helper resolves another path, which may hang, this one is keyed as written.
-    if (shared.busy || shared.stopping) {
+    if (state.busy || state.stopping) {
       out.assign(writtenDirectory(path));
       return;
     }
 
-    shared.asking.assign(path);
-    shared.busy = true;
-    const auto ticket = ++shared.asked_count;
+    state.asking.assign(path);
+    state.busy = true;
+    const auto ticket = ++state.asked_count;
 
     shared.asked.notify_one();
     const bool answered = shared.answered.wait_for(lock, patience, [&] {
-      return shared.answered_count >= ticket;
+      return state.answered_count >= ticket;
     });
 
-    out.assign(answered ? shared.answer.view() : writtenDirectory(path));
+    out.assign(answered ? state.answer.view() : writtenDirectory(path));
   }
 
-  void DirectoryKeys::resolve(ConcurrentMemory& memory, const std::shared_ptr<Shared>& owner, DirectoryResolver resolver) noexcept {
-    auto& shared = *owner;
+  void DirectoryKeys::resolve(ConcurrentMemory& memory, const Shared& shared, DirectoryResolver resolver) noexcept {
+    auto& state = shared.state;
     std::uint64_t handled = 0;
 
     for (;;) {
@@ -126,15 +145,15 @@ namespace telar::runtime {
         std::unique_lock lock{shared.mutex};
 
         shared.asked.wait(lock, [&] {
-          return shared.stopping || shared.asked_count != handled;
+          return state.stopping || state.asked_count != handled;
         });
 
-        if (shared.stopping) {
+        if (state.stopping) {
           return;
         }
 
-        handled = shared.asked_count;
-        path = shared.asking;
+        handled = state.asked_count;
+        path = state.asking;
       }
 
       ds::Array<char, PATH_MAX> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): resolveDirectoryKey writes what it views
@@ -143,19 +162,19 @@ namespace telar::runtime {
       {
         const std::scoped_lock lock{shared.mutex};
 
-        if (shared.stopping) {
-          shared.busy = false;
+        if (state.stopping) {
+          state.busy = false;
           return;
         }
 
         try {
-          shared.answer.assign(resolved);
-          cache(memory, shared, path.view(), resolved);
+          state.answer.assign(resolved);
+          cache(memory, state, path.view(), resolved);
         } catch (...) { // NOLINT(bugprone-empty-catch): a key that cannot be kept is resolved again next time
         }
 
-        shared.answered_count = handled;
-        shared.busy = false;
+        state.answered_count = handled;
+        state.busy = false;
       }
 
       shared.answered.notify_all();

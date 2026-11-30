@@ -1868,6 +1868,87 @@ void paritySharedOfSend(ParityShared<int> shared) {
 
 // END CASE
 
+// CASE: parity.g5.arc_of_not_sync
+// PAIR: parity.g5.arc_sync
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: A class marked shares is Send only when every type argument is Send and Sync, as Arc<T> is.
+// SCENARIO: An Arc of a Cell, which is Send but not Sync, moves to another thread, which would share the Cell.
+template <typename Value>
+class [[tbc::shares]] ParityArc {
+public:
+  [[nodiscard]] const Value& get() const noexcept;
+
+private:
+  Value* value_ = nullptr;
+};
+
+struct [[tbc::send]] [[tbc::not_sync]] ParityCell {
+  int* value = nullptr;
+};
+
+void parityArcOfNotSync(ParityArc<ParityCell> shared) {
+  parity::spawn([shared] { // expected-error [tbc-not-send]
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.arc_of_atomic
+// PAIR: parity.g5.arc_sync
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: An Arc of a Send and Sync value is Send, and owns as its value does.
+// SCENARIO: accept, as Rust accepts an Arc<AtomicI32> moved to another thread.
+struct ParityAtomicCell {
+  std::atomic<int> value;
+};
+
+void parityArcOfAtomic(ParityArc<ParityAtomicCell> shared) {
+  parity::spawn([shared] {
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.arc_of_not_send
+// PAIR: parity.g5.arc_send
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: An Arc of a value that is Sync but not Send is not Send: the last owner may drop the value on another thread.
+// SCENARIO: An Arc of a lock's guard, which is Sync but not Send, moves to another thread.
+struct [[tbc::not_send]] [[tbc::sync]] ParityGuard {
+  int* value = nullptr;
+};
+
+void parityArcOfNotSend(ParityArc<ParityGuard> shared) {
+  parity::spawn([shared] { // expected-error [tbc-not-send]
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
+// CASE: parity.g5.arc_of_lock
+// PAIR: parity.g5.arc_send
+// SOURCE: lib/tbc/docs/rust-parity.md :: Send and Sync
+// STATUS: implemented
+// CONTRACT: An Arc of a value declared Send and Sync is Send.
+// SCENARIO: accept, as Rust accepts an Arc<Mutex<i32>> moved to another thread.
+struct [[tbc::send]] [[tbc::sync]] ParityLock {
+  int* value = nullptr;
+};
+
+void parityArcOfLock(ParityArc<ParityLock> shared) {
+  parity::spawn([shared] {
+    spec::read(&shared);
+  });
+}
+
+// END CASE
+
 // CASE: parity.g1.closures_that_read
 // PAIR: parity.g1.closure_reads
 // SOURCE: lib/tbc/linter/exclusive_borrows.cpp :: mutatesCapture
