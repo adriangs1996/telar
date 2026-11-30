@@ -132,10 +132,9 @@ namespace {
     auto configuration = client.configuration;
 
     configuration.prompt.mode = PromptMode::telar;
-    configuration.prompt.shell_prompt = PromptShellPrompt::keep;
     application::configuration::configure(client, configuration);
     check(prompt::surface(client, 1) == prompt::Surface::editor, "telar's editor edits beside the shell's own prompt");
-    check(transport.count(ClientTag::configure_shell_prompt) == 2 && !transport.last<ConfigureShellPrompt>().bare, "a kept prompt is not bare in the shells the client opens next");
+    check(transport.count(ClientTag::configure_shell_prompt) == 2 && !transport.last<ConfigureShellPrompt>().bare, "telar's mode keeps the prompt by default, not bare in the shells the client opens next");
 
     configuration.prompt.shell_prompt = PromptShellPrompt::hide;
     application::configuration::configure(client, configuration);
@@ -167,9 +166,10 @@ namespace {
     auto configuration = client.configuration;
 
     configuration.prompt.mode = PromptMode::telar;
+    configuration.prompt.shell_prompt = PromptShellPrompt::hide;
     application::configuration::configure(client, configuration);
     check(prompt::surface(client, 1) == prompt::Surface::editor, "telar mode edits at the shell's prompt");
-    check(transport.count(ClientTag::configure_shell_prompt) == 2 && transport.last<ConfigureShellPrompt>().bare, "telar mode asks for bare prompts in the shells it opens next");
+    check(transport.count(ClientTag::configure_shell_prompt) == 2 && transport.last<ConfigureShellPrompt>().bare, "a hidden prompt asks for bare prompts in the shells it opens next");
     application::configuration::configure(client, configuration);
     check(transport.count(ClientTag::configure_shell_prompt) == 2, "an unchanged mode is not sent again");
 

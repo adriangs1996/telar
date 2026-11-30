@@ -1048,7 +1048,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       QFile file{config};
 
       QVERIFY(file.open(QIODevice::WriteOnly));
-      file.write("return {api_version=2,client={prompt={mode='telar'}}}");
+      file.write("return {api_version=2,client={prompt={mode='telar',shell_prompt='hide'}}}");
       file.close();
       application.loadConfiguration(config, {}, {});
       QVERIFY2(application.status()->error().isEmpty(), qPrintable(application.status()->error()));

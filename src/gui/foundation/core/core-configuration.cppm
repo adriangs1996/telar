@@ -135,7 +135,7 @@ export {
       static constexpr std::uint8_t maximum_max_lines = 64;
 
       PromptMode mode = PromptMode::classic;
-      PromptShellPrompt shell_prompt = PromptShellPrompt::hide;
+      PromptShellPrompt shell_prompt = PromptShellPrompt::keep;
       PromptMotion motion = PromptMotion::spring;
       PromptKeymap keymap = PromptKeymap::emacs;
       bool ghost = true;

@@ -1519,34 +1519,33 @@ absolute, Tab browses the selected directory and Shift+Tab its parent. Up and
 Down, or Ctrl+K and Ctrl+J, move the selection; Ctrl+K and Ctrl+J move it in
 every list prompt. Its default binding is `prefix`, then `f`.
 
-In `telar` prompt mode, telar's command editor replaces the shell's prompt on
-the prompt's own rows: a row with the directory, the Git branch and the vim mode,
-then the command, laid out as the separator it becomes when it runs. Tab's
-choices and the searches open under the command. When the editor needs rows past
-the screen's last, the terminal moves up by that many rows instead of covering
-output. Scrolled away from the prompt, the editor stays at the bottom of the
-pane. While a command runs, text typed for the next command appears on a line
-under its output, and a password prompt shows its dots there too.
+In `telar` prompt mode, the integrated zsh, bash and fish shells keep drawing
+their own prompt, theme included, and telar's command editor starts where the
+prompt ends, on its last row. When fewer than 20 columns are left past the
+prompt, the editor starts on the next row. The shell's right prompt (zsh's
+`RPROMPT`) is hidden while the editor is up. Tab's choices and the searches open
+under the command. When the editor needs rows past the screen's last, the
+terminal moves up by that many rows instead of covering output. Scrolled away
+from the prompt, the editor stays at the bottom of the pane. While a command
+runs, text typed for the next command appears on a line under its output, and a
+password prompt shows its dots there too. A command's separator is a chip at
+the right end of its prompt's first row, with how the command ended, how long it
+ran, its marks and the rows a fold hides, so the prompts stay in the scrollback;
+pinned at the top of the pane it is drawn whole. A prompt segment that reads the
+shell's own line, such as a vi mode indicator, shows the shell's state, not the
+editor's.
 
-The window tells the runtime its prompt mode, so the integrated zsh, bash and
-fish shells of the panes it opens print no prompt of their own in `telar` mode,
-and neither do the shells `ssh` reaches from them: no theme or prompt command
-runs for rows the editor covers. Panes already open keep the mode they started
-with, as do panes the runtime restores from a saved session. A command run from
-the editor reaches the runtime whole, which types it at the shell's prompt and
-records that text in the history.
+With `client.prompt.shell_prompt = "hide"`, the editor replaces the shell's
+prompt on the prompt's own rows instead: a row with the directory, the Git
+branch and the vim mode, then the command, laid out as the separator it becomes
+when it runs. The window tells the runtime so, and the shells of the panes it
+opens print no prompt of their own, and neither do the shells `ssh` reaches from
+them: no theme or prompt command runs for rows the editor covers. Panes already
+open keep the prompt they started with, as do panes the runtime restores from a
+saved session.
 
-With `client.prompt.shell_prompt = "keep"`, the shells keep their own prompt,
-theme included, and the editor starts where the prompt ends, on its last row,
-without the row of context: the prompt already says where the command runs.
-When fewer than 20 columns are left past the prompt, the editor starts on the
-next row. The shell's right prompt (zsh's `RPROMPT`) is hidden while the editor
-is up. A command's separator becomes a chip at the right end of its prompt's
-first row, with how the command ended, how long it ran, its marks and the rows
-a fold hides, so the prompts stay in the scrollback; pinned at the top of the
-pane it is drawn whole. A prompt
-mode that reads the shell's own line, such as a vi mode indicator, shows the
-shell's state, not the editor's.
+A command run from the editor reaches the runtime whole, which types it at the
+shell's prompt and records that text in the history.
 
 On macOS, Option follows the keyboard layout in use, as in Ghostty. On the U.S.,
 ABC and U.S. International layouts it acts as Meta: Option+F sends Alt with `f`,
@@ -1591,7 +1590,7 @@ client = {
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `mode` | `"classic"` | `"telar"` for telar's editor in place of the shell's prompt. |
-| `shell_prompt` | `"hide"` | With `mode = "telar"`: `"hide"`, the editor stands in for the shell's prompt; `"keep"`, the shell draws its own prompt and the editor follows it. |
+| `shell_prompt` | `"keep"` | With `mode = "telar"`: `"keep"`, the shell draws its own prompt and the editor follows it; `"hide"`, the editor stands in for the shell's prompt. |
 | `keymap` | `"emacs"` | `"emacs"`, readline's keys, or `"vim"`, which starts each command in insert mode. |
 | `ghost` | `true` | Suggest the rest of a command from the history, dimmed after the caret: the newest that ran in the pane's directory, then in its workspace, then anywhere, leaving out one whose last run failed. |
 | `motion` | `"spring"` | How completions and the editor's state changes move: `"spring"`, `"ease"` or `"none"`. What is typed always shows at once. |
