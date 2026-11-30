@@ -319,6 +319,7 @@ namespace telar::gui::features::nvim {
         messages(made_in),
         tabs(made_in),
         prompt(made_in),
+        consent(made_in),
         picker(made_in),
         link(made_in),
         files(made_in),
@@ -621,6 +622,10 @@ namespace telar::gui::features::nvim {
     for (auto& editor : Access::editors(state).viewMut()) {
       editor.getMut().frame = 0;
       editor.getMut().resyncing = false;
+      // The runtime withdraws its reads with the connection.
+      if (std::exchange(editor.getMut().clipboard, ds::none)) {
+        ++editor.getMut().prompt_revision;
+      }
     }
   }
 
@@ -841,6 +846,89 @@ namespace telar::gui::features::nvim {
 
     ++editor->prompt_revision;
     return Received::presented;
+  }
+
+  const Prompt& shownPrompt(const Editor& editor) noexcept {
+    return editor.clipboard && editor.clipboard->asking ? editor.consent : editor.prompt;
+  }
+
+  tbc::val_static<ds::Option<CompleteClipboardDesktop>> request(State& state, const ClipboardDesktopRequest& message) {
+    auto* editor = Access::find(state, message.ticket.pane_id);
+    const bool text = std::ranges::contains(message.mimes, std::string_view{"text/plain"});
+
+    if (editor == nullptr || message.write || message.listing || !text) {
+      return CompleteClipboardDesktop{.ticket = message.ticket, .status = ClipboardDesktopStatus::unsupported, .prepared = true};
+    }
+
+    // A request the runtime makes again replaces the one before, which it withdrew.
+    editor->clipboard = ClipboardRead{.ticket = message.ticket, .asking = message.prompt};
+    ++editor->prompt_revision;
+    if (message.prompt) {
+      auto& consent = editor->consent;
+
+      consent.id = message.ticket.nonce;
+      consent.kind = NvimPromptKind::select;
+      consent.title.assign("Paste the clipboard of this machine into the editor?");
+      consent.origin.assign("telar");
+      consent.initial.assign("");
+      consent.text.clear();
+      consent.choices.clear();
+      consent.choices.push(append(consent.text, "Allow"));
+      consent.choices.push(append(consent.text, "Deny"));
+      return ds::none;
+    }
+
+    return CompleteClipboardDesktop{.ticket = message.ticket, .status = ClipboardDesktopStatus::success, .prepared = true};
+  }
+
+  tbc::val_static<ds::Option<CompleteClipboardDesktop>> allow(State& state, std::uint64_t pane_id, bool accepted, std::uint32_t index) {
+    auto* editor = Access::find(state, pane_id);
+    if (editor == nullptr || !editor->clipboard || !editor->clipboard->asking) {
+      return ds::none;
+    }
+
+    const bool allowed = accepted && index == 0;
+    const auto ticket = editor->clipboard->ticket;
+
+    editor->clipboard.getMut().asking = false;
+    if (!allowed) {
+      editor->clipboard.reset();
+    }
+
+    ++editor->prompt_revision;
+    return CompleteClipboardDesktop{.ticket = ticket, .status = allowed ? ClipboardDesktopStatus::success : ClipboardDesktopStatus::denied, .prepared = true};
+  }
+
+  bool execute(State& state, const ClipboardDesktopExecute& message) noexcept {
+    auto* editor = Access::find(state, message.ticket.pane_id);
+    if (editor == nullptr || !editor->clipboard || editor->clipboard->asking || editor->clipboard->ticket != message.ticket) {
+      return false;
+    }
+
+    editor->clipboard.getMut().executing = true;
+    return true;
+  }
+
+  ds::Option<ClipboardTicket> takeRead(State& state, std::uint64_t pane_id) noexcept {
+    auto* editor = Access::find(state, pane_id);
+    if (editor == nullptr || !editor->clipboard || !editor->clipboard->executing) {
+      return ds::none;
+    }
+
+    return std::exchange(editor->clipboard, ds::none)->ticket;
+  }
+
+  bool withdraw(State& state, const CancelClipboardDesktop& message) noexcept {
+    auto* editor = Access::find(state, message.ticket.pane_id);
+    if (editor == nullptr || !editor->clipboard || editor->clipboard->ticket != message.ticket) {
+      return false;
+    }
+
+    const bool asking = editor->clipboard->asking;
+
+    editor->clipboard.reset();
+    editor->prompt_revision += static_cast<std::uint64_t>(asking);
+    return asking;
   }
 
   tbc::val_a<ds::Option<NvimPromptReply>> answer(State& state, std::uint64_t pane_id, bool accepted, std::uint32_t index, tbc::val_a<std::string_view> text) {

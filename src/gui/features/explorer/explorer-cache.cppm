@@ -51,6 +51,10 @@ export namespace telar::gui::features::explorer {
     Memory& memory;
     ds::Vec<ds::Box<Directory, Memory>, Memory> directories;
     Repository repository;
+    // The worktrees of the repository a window on their lens is in, and whether this machine's
+    // runtime lists them at all: the session says so when the explorer opens.
+    Worktrees worktrees;
+    bool lists_worktrees = false;
     // The paths inspected: the selected one's preview, and each file whose diff a row unfolds.
     ds::Vec<ds::Box<Inspection, Memory>, Memory> inspections;
     // What a filter found below a window's root, and whether this machine's runtime searches
@@ -107,7 +111,7 @@ export namespace telar::gui::features::explorer {
   [[nodiscard]] tbc::val_a<const Inspection*> inspected(tbc::ref_a<State> state, std::string_view path) noexcept;
 
   // What the window needs of a machine that it does not hold: a page of a directory, the sizes
-  // of one, the repository's changes, or a preview.
+  // of one, the repository's changes or worktrees, or a preview.
   enum class NeedKind : std::uint8_t {
     listing,
     sizes,
@@ -119,6 +123,8 @@ export namespace telar::gui::features::explorer {
     home,
     // Who touched the files of the machine lately.
     touches,
+    // The worktrees of the repository `path` is in.
+    worktrees,
   };
 
   struct Need {
@@ -150,6 +156,7 @@ export namespace telar::gui::features::explorer {
   bool receive(State& state, const DirectoryContents& listing);
   bool receive(State& state, const DirectorySizes& sizes);
   bool receive(State& state, const RepositoryChanges& changes);
+  bool receive(State& state, const RepositoryWorktrees& answer);
   bool receive(State& state, const FileInspection& inspection);
   bool receive(State& state, const FilesChanged& changed);
   bool receive(State& state, const ChangesCommitted& committed);
@@ -190,7 +197,8 @@ export namespace telar::gui::features::explorer {
   // else of the machine is: a tree that is carried walks what its directories hold now.
   void relist(State& state, std::string_view path) noexcept;
 
-  // A pane of the machine did something: who touched what is asked again, if it was asked before.
+  // A pane of the machine did something: who touched what, and the worktrees, are asked again if
+  // they were asked before.
   void stir(State& state) noexcept;
 
   // Forgets what was asked: a new connection answers none of it.

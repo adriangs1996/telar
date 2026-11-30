@@ -46,6 +46,13 @@ export {
 
       static tbc::val_a<ds::Option<PaneRef<TerminalBody>>> complete(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion);
 
+      // An editor's reads go to the client that drives it, which Neovim answers for. Advances the
+      // read under way: what was asked, what was settled and what was withdrawn reach the driver.
+      static void advance(ClientStore& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now);
+
+      // The driver's answer to an editor's read; false when it answers nothing asked of it.
+      static bool completeEditor(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion);
+
     private:
       static bool precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept;
     };

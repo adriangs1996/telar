@@ -10,6 +10,7 @@ static_assert(true);
 #include <string_view>
 
 import telar.testing;
+import telar.client;
 import telar.gui.application.tests.session_fixture;
 import telar.gui.application;
 import telar.gui.features.explorer;
@@ -53,10 +54,10 @@ namespace {
 
   // A window that keeps two machines, as ui drives the explorer on it: the session of the one it
   // shows, whose first pane is in a directory, with the explorer open there; and the session of
-  // another one, which is linked or away.
+  // another one, which is linked or away. The runtime that shows speaks `dialect`.
   struct Fixture {
-    Fixture() {
-      openFirstPane(client, transport);
+    explicit Fixture(handshake::Dialect dialect = handshake::current_dialect) {
+      openFirstPane(client, transport, dialect);
       openFirstPane(box, box_transport);
       deliver(client, PaneCwd{.pane_id = 1, .cwd = root});
       application::workbench::focusPane(client, 1);
@@ -753,6 +754,52 @@ namespace {
     check(fixture.stood == explorer::Stood::left && !fixture.view.open && !fixture.view.pinned && fixture.view.host == 0 && explorer::docked(fixture.client.explorer, Fixture::explorer_pane) == nullptr);
   }
 
+  // The lens of worktrees asks git for them once a window shows it, and `gf` opens an editor on
+  // one in a tab of its own that works there.
+  void theWorktreesAreAskedForAndOpenedInAnEditorTab() {
+    Fixture fixture;
+    auto& transport = fixture.transport;
+
+    fixture.list();
+    fixture.settle();
+    check(transport.count(ClientTag::query_worktrees) == 0, "git is not asked for them before a window shows them");
+    static_cast<void>(fixture.run("worktrees"));
+
+    const auto asked = transport.last<QueryWorktrees>();
+    const ds::Array<RepositoryWorktree, 2> listed{{
+        {.path = root, .branch = "main", .head = "31d2299b4000", .main = true},
+        {.path = "/work/project-fix", .branch = "fix", .head = "8a1f00c2e911"},
+    }};
+
+    check(transport.count(ClientTag::query_worktrees) == 1 && asked.path == root, "the worktrees of the root's repository");
+    check(deliver(fixture.client, RepositoryWorktrees{.request_id = asked.request_id, .path = root, .worktrees = listed.view()}) == application::Change::explorer);
+    static_cast<void>(fixture.refresh());
+    check(fixture.row(0).note.view() == "main · here" && fixture.row(1).name.view() == "project-fix" && fixture.row(1).note.view() == "fix");
+
+    static_cast<void>(fixture.press('j'));
+    static_cast<void>(fixture.press('g'));
+    static_cast<void>(fixture.press('f'));
+
+    const auto editor = transport.last<CreateNvimPane>();
+
+    check(transport.count(ClientTag::create_nvim_pane) == 1 && editor.new_tab && editor.cwd == "/work/project-fix" && editor.files.size() == 1 && editor.files[0] == "/work/project-fix", "an editor in a tab of its own, that works in the worktree");
+    check(transport.count(ClientTag::query_worktrees) == 1, "what git answered is not asked again");
+  }
+
+  // A runtime older than the lens of worktrees is asked for none, and keeps a window on it as
+  // one on the tree.
+  void anOlderRuntimeListsNoWorktreesAndKeepsTheTree() {
+    Fixture fixture{handshake::Dialect::cqp00016};
+    auto& transport = fixture.transport;
+
+    fixture.list();
+    fixture.settle();
+    static_cast<void>(fixture.run("worktrees"));
+    check(transport.count(ClientTag::query_worktrees) == 0 && fixture.row(0).name.view() == "the runtime of this machine lists no worktrees");
+    fixture.pin();
+    check(fixture.view.windows[0]->lens == ExplorerLens::worktrees && transport.last<CreateExplorerPane>().layout.windows[0].lens == ExplorerLens::tree, "the runtime is told the tree");
+  }
+
   bool same(std::span<const Byte> left, std::span<const Byte> right) {
     return std::ranges::equal(left, right);
   }
@@ -1068,6 +1115,8 @@ namespace {
   const telar::testing::Case case_roster{"explorer_session.the_lens_of_panes_lists_every_tab_of_a_machine_and_focuses_them", theLensOfPanesListsEveryTabOfAMachineAndFocusesThem};
   const telar::testing::Case case_beside{"explorer_session.as_a_pane_it_stays_and_a_pane_takes_what_is_dropped_on_it", asAPaneItStaysAndAPaneTakesWhatIsDroppedOnIt};
   const telar::testing::Case case_kept{"explorer_session.an_explorer_pane_is_taken_with_the_windows_its_runtime_keeps", anExplorerPaneIsTakenWithTheWindowsItsRuntimeKeeps};
+  const telar::testing::Case case_worktrees{"explorer_session.the_worktrees_are_asked_for_and_opened_in_an_editor_tab", theWorktreesAreAskedForAndOpenedInAnEditorTab};
+  const telar::testing::Case case_older_worktrees{"explorer_session.an_older_runtime_lists_no_worktrees_and_keeps_the_tree", anOlderRuntimeListsNoWorktreesAndKeepsTheTree};
   const telar::testing::Case case_carried{"explorer_session.a_file_is_carried_from_one_machine_to_the_other", aFileIsCarriedFromOneMachineToTheOther};
 
   void theMarksAreKeptByTheRuntimeOfTheMachineTheWindowRunsOn() {

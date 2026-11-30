@@ -108,10 +108,10 @@ says neither, since the heaviest of a part is not the heaviest.
 
 ![The preview of a directory, with its heaviest entries](images/telar-explorer-heaviest.png)
 
-## Four lenses
+## Five lenses
 
-`gt` and `gT` go from one to the next, and `1gt` to `4gt` go to one, as `:tree`, `:changes`,
-`:touched` and `:panes` do.
+`gt` and `gT` go from one to the next, and `1gt` to `5gt` go to one, as `:tree`, `:changes`,
+`:touched`, `:panes` and `:worktrees` do.
 
 - **tree**: the directories, unfolded as you ask.
 - **changes**: what git says changed below the window's root, in three groups: staged,
@@ -132,6 +132,16 @@ says neither, since the heaviest of a part is not the heaviest.
   the pane, whose tab comes into view, and whose machine does when it is another one. The
   preview says what kind of pane it is, the file an editor is on and what an agent is doing.
   A pane of a tab the window never showed has no directory: its runtime lists it without one.
+- **worktrees**: the worktrees git lists of the repository the window's root is in, the
+  repository's own first, whoever made them: telar, an agent or `git worktree add`. Each row
+  is where the worktree is, with the branch it has out, or its commit on a detached head,
+  `here` on the one the root is in, and `locked` or `gone` when git says so; and the panes
+  that work in it, each counted in the deepest worktree its directory is in. Enter or `l` go
+  into it, in the tree; `gf` opens an editor on it in a tab of its own; `s` opens a shell
+  there, `cd` takes the focused shell there, `@` mentions it to an agent and `yy` copies its
+  path. `/` finds one by its path or its branch. `dd` and git's index (`ga`, `gu`, `gX`) do
+  nothing to a worktree: `git worktree remove` takes one away. A runtime older than schema
+  `cqp00017` lists none.
 
 ## Who touched a file
 

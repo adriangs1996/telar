@@ -8,6 +8,7 @@ import std;
 import :session;
 import telar.gui.features.nvim;
 import telar.gui.features.terminal.links;
+import telar.wire.clipboard;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
@@ -49,6 +50,7 @@ export namespace telar::gui::application::nvim {
   using features::nvim::findInLine;
   using features::nvim::notation;
   using features::nvim::readStatusLine;
+  using features::nvim::shownPrompt;
   using features::nvim::separators;
 
   // The modifier keys held with a mouse event, as the bits of NvimMouse::modifiers.
@@ -100,6 +102,13 @@ export namespace telar::gui::application::nvim {
   // Shows a file in the editor of the tab `pane_id` is in, which takes the focus, or in one made
   // beside the focused pane when the tab has none. False when neither could be done.
   bool edit(Session& session, std::uint64_t pane_id, const Place& place);
+
+  // Whether the window is to read its clipboard for the pane, which giveClipboard answers: the
+  // runtime executes a read the person allowed, or one its policy allows.
+  [[nodiscard]] bool readsClipboard(const Session& session, std::uint64_t pane_id) noexcept;
+
+  // What the window's clipboard holds as text, for the read readsClipboard said.
+  void giveClipboard(Session& session, std::uint64_t pane_id, std::string_view text);
 
   // The link an editor pane opened, once: nothing when it opened none, or one the window
   // does not open.
@@ -197,6 +206,9 @@ namespace telar::gui::application::nvim {
   Change receive(Session& session, const NvimOpenFiles& message);
   Change receive(Session& session, const NvimExplore& message);
   Change receive(Session& session, const NvimLink& message);
+  Change receive(Session& session, const ClipboardDesktopRequest& message);
+  Change receive(Session& session, const ClipboardDesktopExecute& message);
+  Change receive(Session& session, const CancelClipboardDesktop& message);
   Change receive(Session& session, const TextResults& message);
   // The paths a picker of an editor waited for; none when no picker did.
   ds::Option<Change> receive(Session& session, const PathResults& message);

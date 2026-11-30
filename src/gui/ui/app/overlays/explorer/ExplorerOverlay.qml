@@ -1031,7 +1031,7 @@ FocusScope {
 
                             required property var record
                             required property int index
-                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "match"
+                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "worktree" || record.kind === "match"
                             readonly property real leading: root.gutter + record.depth * root.indent
                             // A heading or a note, which the list says in the window's own font.
                             readonly property bool said: record.kind === "header" || record.kind === "note"
@@ -1099,7 +1099,7 @@ FocusScope {
                                 width: 10 * root.ratio
                                 height: parent.height
                                 visible: row.entry
-                                text: row.record.kind === "added" ? "+" : !row.record.directory || row.record.kind === "match" ? "" : row.record.expanded ? "▾" : "▸"
+                                text: row.record.kind === "added" ? "+" : !row.record.directory || row.record.kind === "match" || row.record.kind === "worktree" ? "" : row.record.expanded ? "▾" : "▸"
                                 grid: root.grid
                                 color: row.record.kind === "added" ? root.colors.green : root.colors.overlay1
                             }
@@ -1186,7 +1186,8 @@ FocusScope {
 
                                         required property var modelData
 
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        // Made before the row takes it, as the chips of who touched it are.
+                                        y: Math.round(((parent?.height ?? height) - height) / 2)
                                         width: hereText.implicitWidth + 8 * root.ratio
                                         height: Math.round((root.tinyGrid.cellHeight ?? 14) + 2 * root.ratio)
 
@@ -1286,7 +1287,8 @@ FocusScope {
                                 Item {
                                     width: Math.max(Math.round(2.4 * (root.smallGrid.cellWidth ?? 8)), below.visible ? below.implicitWidth : 0)
                                     height: parent.height
-                                    visible: row.record.kind !== "pane"
+                                    // A pane and a worktree are no paths git says something of.
+                                    visible: row.record.kind !== "pane" && row.record.kind !== "worktree"
 
                                     CellText {
                                         id: below

@@ -160,8 +160,9 @@ end
 vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = paint })
 
 -- The registers + and * are the clipboard of whoever is typing, wherever this Neovim runs. What
--- is yanked goes to the runtime; what is put is the last text yanked here, and a paste of the
--- window's own clipboard arrives as nvim_paste.
+-- is yanked goes to the runtime; what is put is read from the window's clipboard, as the
+-- runtime's clipboard_read policy lets it, and is the last text yanked here when it may not.
+-- A paste of the window's own clipboard arrives as nvim_paste.
 if vim.g.clipboard == nil then
   local kept = { {}, "v" }
   local function copy(lines, regtype)
@@ -169,8 +170,34 @@ if vim.g.clipboard == nil then
     vim.rpcnotify(channel, "telar_clipboard", table.concat(lines, "\n"))
   end
 
+  -- The runtime's answer to a read: an OSC 52 reply, empty when the clipboard was not read.
+  -- It always answers within its own 30 seconds, which the wait outlasts.
+  local answer = nil
+  function _G.__telar_clipboard(reply)
+    answer = reply
+  end
+
   local function paste()
-    return kept
+    answer = nil
+    vim.rpcnotify(channel, "telar_clipboard_read")
+    vim.wait(35000, function()
+      return answer ~= nil
+    end, 10)
+
+    local encoded = answer and answer:match("^\27%]52;%a;([%w+/=]+)\27\\$")
+    answer = nil
+    local ok, text = pcall(vim.base64.decode, encoded or "")
+    if not ok or text == "" then
+      return kept
+    end
+
+    -- What was yanked here keeps its kind, a block's included; Neovim tells the rest by their
+    -- last line.
+    if text == table.concat(kept[1], "\n") then
+      return kept
+    end
+
+    return vim.split(text, "\n", { plain = true })
   end
 
   vim.g.clipboard = {

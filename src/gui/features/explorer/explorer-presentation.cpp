@@ -126,7 +126,7 @@ namespace telar::gui::features::explorer {
       for (std::size_t index = 0; index < until && index < window.rows.size(); ++index) {
         const auto kind = window.rows[index].kind;
 
-        count += kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::match ? 1 : 0;
+        count += kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::worktree || kind == RowKind::match ? 1 : 0;
       }
 
       return count;
@@ -582,6 +582,44 @@ namespace telar::gui::features::explorer {
       look.pane_count = 1;
       // Its workspace, which the panes of a machine are of several of, then where it is.
       write(look.note, "{}{}{}", workspace, workspace.empty() || cwd.empty() ? "" : " · ", cwd);
+    }
+
+    // A worktree: where it is, and the branch it has out after its name; the panes that work in
+    // it, each counted in the deepest worktree that holds its directory, as on a directory's row.
+    // It is shown from the directory that holds the repository's own, as worktrees are made
+    // beside it or below it and the end of a path is what tells one from another; one elsewhere
+    // from the home.
+    void worktreeLook(RowLook& look, const Seen& seen) {
+      const auto& worktrees = seen.state.worktrees;
+      if (seen.row.item >= worktrees.items.size()) {
+        return;
+      }
+
+      const auto& checkout = worktrees.items[seen.row.item];
+      const auto path = worktrees.path(checkout);
+      const auto branch = worktrees.branch(checkout);
+      const auto& roster = seen.context.roster;
+      const auto* own = std::ranges::find(worktrees.items, true, &Checkout::main);
+      const auto base = own == worktrees.items.end() ? std::string_view{} : parentOf(worktrees.path(*own));
+      bool tilde = false;
+      const auto below = base.size() > 1 && within(path, base) ? path.substr(base.size() + 1) : withoutHome(path, seen.context.home, tilde);
+
+      if (const auto slash = below.find_last_of('/'); slash == std::string_view::npos) {
+        put(look.name, tilde ? std::string_view{"~"} : below);
+      } else {
+        write(look.lead, "{}{}", tilde ? "~" : "", below.substr(0, slash + 1));
+        put(look.name, below.substr(slash + 1));
+      }
+
+      write(look.note, "{}{}{}{}{}", branch.empty() ? "detached " : "", branch.empty() ? worktrees.head(checkout) : branch, worktrees.holder(seen.window.root.view()) == path ? " · here" : "", checkout.locked ? " · locked" : "", checkout.prunable ? " · gone" : "");
+      for (const auto& pane : roster.panes) {
+        const auto cwd = textOf(roster, pane.cwd);
+
+        if (pane.machine == seen.window.machine && !cwd.empty() && look.pane_count < look.panes.size() && worktrees.holder(cwd) == path) {
+          look.panes.atMut(look.pane_count) = pane.number;
+          ++look.pane_count;
+        }
+      }
     }
 
     // `[size↓ . !]`: how the window sorts, and what it lists besides.
@@ -1167,6 +1205,33 @@ namespace telar::gui::features::explorer {
       look.note = "Enter focuses this pane; a window that follows it goes to its directory.";
     }
 
+    // A worktree of the repository: its branch and commit, what git says of it, the panes that
+    // work in it, and what the keys do with it.
+    void worktreePreview(PreviewLook& look, const State& state, const Row& row) {
+      const auto& worktrees = state.worktrees;
+      if (row.item >= worktrees.items.size()) {
+        return;
+      }
+
+      const auto& checkout = worktrees.items[row.item];
+      const auto path = worktrees.path(checkout);
+      const auto branch = worktrees.branch(checkout);
+
+      look.shown = true;
+      look.kind = RowKind::worktree;
+      look.directory = true;
+      put(look.name, baseOf(path));
+      put(look.path, path);
+      put(addFact(look, "Branch").value, branch.empty() ? std::string_view{"detached"} : branch);
+      put(addFact(look, "Commit").value, worktrees.head(checkout));
+      put(addFact(look, "Kind").value, checkout.main ? "the repository's own" : "linked");
+      if (checkout.locked || checkout.prunable) {
+        put(addFact(look, "State").value, checkout.prunable ? "its directory is gone: git worktree prune forgets it" : "locked");
+      }
+
+      look.note = "Enter goes there; gf opens an editor on it in a tab, s a shell, cd takes the shell there.";
+    }
+
     // An entry that is not on disk yet: what a change typed adds, or a file on its way from
     // another machine.
     void addedPreview(PreviewLook& look, const View& view, const Context& context, const Row& row) {
@@ -1378,6 +1443,9 @@ namespace telar::gui::features::explorer {
       break;
     case RowKind::pane:
       paneLook(result, seen);
+      break;
+    case RowKind::worktree:
+      worktreeLook(result, seen);
       break;
     case RowKind::match:
       matchLook(result, seen);
@@ -1789,6 +1857,10 @@ namespace telar::gui::features::explorer {
 
     result.atMut(2) = {.name = "touched", .count = touched, .counted = touches.known, .current = current == Lens::touched};
     result.atMut(3) = {.name = "panes", .count = panes, .counted = true, .current = current == Lens::panes};
+    // The worktrees of the repository, once git listed them.
+    const auto& worktrees = state.worktrees;
+
+    result.atMut(4) = {.name = "worktrees", .count = static_cast<std::uint32_t>(worktrees.items.size()), .counted = worktrees.known && !worktrees.items.empty(), .current = current == Lens::worktrees};
     return result;
   }
 
@@ -1816,6 +1888,11 @@ namespace telar::gui::features::explorer {
     const auto& row = window.rows[window.cursor];
     if (row.kind == RowKind::pane) {
       panePreview(result, context, row);
+      return result;
+    }
+
+    if (row.kind == RowKind::worktree) {
+      worktreePreview(result, state, row);
       return result;
     }
 

@@ -48,6 +48,8 @@ namespace telar::gui::test {
     std::vector<FileChange> changes;
     // Who touched what there, the newest first, as its runtime tells it.
     std::vector<FileTouch> touches;
+    // The worktrees git lists of its repository, the repository's own first.
+    std::vector<RepositoryWorktree> worktrees;
     bool repository = true;
     std::string root;
     std::string branch;
@@ -73,6 +75,8 @@ namespace telar::gui::test {
     static constexpr std::uint64_t box = 2;
 
     Explorer() {
+      state.lists_worktrees = true;
+      remote.lists_worktrees = true;
       disk.root = "/home/dev/telar";
       disk.branch = "lifetime-speed";
       disk.home = "/home/dev";
@@ -282,6 +286,12 @@ namespace telar::gui::test {
         case NeedKind::touches:
           telar::testing::check(receive(state, FileTouches{.request_id = request, .path = "/", .touches = disk.touches}));
           break;
+        case NeedKind::worktrees: {
+          const bool inside = disk.repository && path.starts_with(disk.root);
+
+          telar::testing::check(receive(state, RepositoryWorktrees{.request_id = request, .path = path, .worktrees = inside ? std::span<const RepositoryWorktree>{disk.worktrees} : std::span<const RepositoryWorktree>{}}));
+          break;
+        }
         }
 
         settle();

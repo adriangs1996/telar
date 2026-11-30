@@ -724,6 +724,7 @@ export {
       Change apply(const DirectoryContents& message);
       Change apply(const DirectorySizes& message);
       Change apply(const RepositoryChanges& message);
+      Change apply(const RepositoryWorktrees& message);
       Change apply(const FileInspection& message);
       Change apply(const FilesChanged& message);
       Change apply(const ChangesCommitted& message);
@@ -749,6 +750,9 @@ export {
       Change apply(const NvimOpenFiles& message);
       Change apply(const NvimExplore& message);
       Change apply(const NvimLink& message);
+      Change apply(const ClipboardDesktopRequest& message);
+      Change apply(const ClipboardDesktopExecute& message);
+      Change apply(const CancelClipboardDesktop& message);
       Change apply(const TextResults& message);
 
       Change apply(const ProxyStatus& message);

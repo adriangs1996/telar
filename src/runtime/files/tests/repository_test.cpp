@@ -4,6 +4,7 @@ import std;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
+import telar.base.ds;
 import telar.platform.fs;
 import telar.runtime.files.repository;
 import telar.runtime.transport.connection;
@@ -214,9 +215,105 @@ namespace {
     check(refused, "a path that does not exist is refused");
   }
 
+  void testARepositoryListsItsWorktrees() {
+    if (std::system("command -v git >/dev/null 2>&1") != 0) { // NOLINT(concurrency-mt-unsafe,cert-env33-c): a test asks the host whether it has git
+      telar::testing::skip("git is not installed");
+    }
+
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    TemporaryDirectory directory{"/tmp/telar-worktrees-XXXXXX"};
+    const std::string base{std::filesystem::canonical(directory.path()).string()};
+    const std::string root = base + "/main";
+    const std::string feature = base + "/feature";
+    const std::string detached = base + "/detached";
+    const std::string gone = base + "/gone";
+
+    std::filesystem::create_directories(root);
+    write(root + "/kept.txt", "kept\n");
+    check(run(root, "init -q -b trunk") && run(root, "add .") && run(root, "commit -q -m first"));
+    check(run(root, "worktree add -q -b feature " + feature) && run(root, "worktree add -q --detach " + detached) && run(root, "worktree add -q -b gone " + gone));
+    check(run(root, "worktree lock " + feature));
+    std::filesystem::remove_all(gone);
+
+    const std::atomic<bool> cancelled{false};
+    RepositoryReader reader{memory};
+    EncodedReply reply{memory};
+    std::vector<Byte> scratch(64 * 1024);
+    DecodeStorage storage{scratch};
+
+    // Asked from a directory of a linked worktree: git lists them all, the repository's own first.
+    std::filesystem::create_directories(feature + "/docs");
+    reader.worktrees(QueryWorktrees{.request_id = 21, .path = feature + "/docs"}, cancelled, reply);
+
+    const auto listed = Codec::decode<RepositoryWorktrees>(reply.payload(), storage);
+
+    check(listed.request_id == 21 && !listed.truncated);
+    check(listed.worktrees.size() == 4, "the main worktree and the three linked ones");
+
+    // git lists the linked ones by their names, not in the order they were added.
+    const auto named = [&](const std::string& path) {
+      const auto found = std::ranges::find(listed.worktrees, std::string_view{path}, &RepositoryWorktree::path);
+
+      check(found != listed.worktrees.end(), "every worktree is listed");
+      return *found;
+    };
+    const auto main = named(root);
+    const auto locked = named(feature);
+    const auto away = named(detached);
+    const auto lost = named(gone);
+
+    check(listed.worktrees[0].path == root, "the repository's own working tree comes first");
+    check(main.branch == "trunk" && main.main && !main.locked && !main.prunable && main.head.size() == 12, "the repository's own working tree, by its branch and its commit");
+    check(locked.branch == "feature" && !locked.main && locked.locked, "a branch's worktree, locked");
+    check(away.branch.empty() && away.head == main.head && !away.main, "a detached head names no branch");
+    check(lost.prunable, "a worktree whose directory is gone");
+
+    TemporaryDirectory plain{"/tmp/telar-plain-XXXXXX"};
+
+    reader.worktrees(QueryWorktrees{.request_id = 22, .path = plain.path()}, cancelled, reply);
+
+    const auto outside = Codec::decode<RepositoryWorktrees>(reply.payload(), storage);
+
+    check(outside.worktrees.empty() && !outside.truncated, "outside a repository there is no worktree");
+  }
+
+  // A `worktree` record too long to read is passed over: the records that follow it, up to the
+  // next checkout, are of none listed, and not of the one before it.
+  void testARecordPassedOverNamesNoOtherWorktree() {
+    using namespace std::string_view_literals;
+
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    WorktreeListing listing{memory};
+
+    for (const auto record : {"worktree /work/main"sv, "HEAD 1111111111111111111111111111111111111111"sv, "branch refs/heads/main"sv, ""sv,
+             // `worktree /work/<a path longer than a record>` was passed over here.
+             "HEAD 2222222222222222222222222222222222222222"sv,
+             "branch refs/heads/long"sv,
+             "locked"sv,
+             ""sv,
+             "worktree /work/next"sv,
+             "HEAD 3333333333333333333333333333333333333333"sv,
+             "detached"sv,
+             "prunable gitdir file points to non-existent location"sv,
+             ""sv}) {
+      check(listing.take(record));
+    }
+
+    ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory};
+
+    WorktreeListing::list(listing, listed);
+    check(listed.size() == 2, "the two checkouts whose path was read");
+    check(listed[0].path == "/work/main" && listed[0].branch == "main" && listed[0].head == "111111111111" && listed[0].main && !listed[0].locked, "the first keeps its own branch, commit and state");
+    check(listed[1].path == "/work/next" && listed[1].branch.empty() && listed[1].head == "333333333333" && listed[1].prunable && !listed[1].main, "and the one after the passed over checkout is read as it is");
+  }
+
   const telar::testing::Case case_records{"repository.status_records_are_read", testStatusRecordsAreRead};
   const telar::testing::Case case_changes{"repository.a_repository_says_what_changed", testARepositorySaysWhatChanged};
   const telar::testing::Case case_base{"repository.a_branch_is_measured_against_its_base", testABranchIsMeasuredAgainstItsBase};
+  const telar::testing::Case case_passed_over{"repository.a_record_passed_over_names_no_other_worktree", testARecordPassedOverNamesNoOtherWorktree};
+  const telar::testing::Case case_worktrees{"repository.a_repository_lists_its_worktrees", testARepositoryListsItsWorktrees};
   const telar::testing::Case case_inspect{"repository.a_file_is_inspected", testAFileIsInspected};
 
 }

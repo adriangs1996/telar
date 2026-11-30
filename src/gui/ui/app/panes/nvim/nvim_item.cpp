@@ -1112,7 +1112,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    const auto& prompt = editor.prompt;
+    const auto& prompt = nvim::shownPrompt(editor);
     const std::string_view text{prompt.text.data(), prompt.text.size()};
     QStringList choices;
 

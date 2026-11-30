@@ -49,6 +49,8 @@ namespace telar::runtime {
       directory_.measure(Codec::decode<MeasureDirectory>(payload, storage), cancelled, reply);
     } else if (tag == ClientTag::query_changes) {
       repository_.changes(Codec::decode<QueryChanges>(payload, storage), cancelled, reply);
+    } else if (tag == ClientTag::query_worktrees) {
+      repository_.worktrees(Codec::decode<QueryWorktrees>(payload, storage), cancelled, reply);
     } else if (tag == ClientTag::inspect_file) {
       repository_.inspect(Codec::decode<InspectFile>(payload, storage), cancelled, reply);
     } else if (tag == ClientTag::change_files) {

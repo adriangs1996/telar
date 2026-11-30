@@ -851,6 +851,13 @@ namespace telar::gui::qt {
         static_cast<void>(links_.open(*link, session().changedPane()));
       }
 
+      // The clipboard the editor reads is the one of this window's machine.
+      if (application::nvim::readsClipboard(session(), session().changedPane())) {
+        const auto text = QGuiApplication::clipboard()->text().toUtf8();
+
+        application::nvim::giveClipboard(sessionMut(), session().changedPane(), {text.constData(), static_cast<std::size_t>(text.size())});
+      }
+
       askExplorer(session().changedPane());
       editors_.editorChanged(session().changedPane());
       break;

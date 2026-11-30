@@ -1262,6 +1262,24 @@ return {api_version = 2, client = {
       }),
           runtime_wait_ms);
 
+      // `"+P` reads the window's clipboard: under the runtime's default `ask`, the editor asks the
+      // person first by its cursor, and what was allowed is put.
+      {
+        const auto pasted = QStringLiteral("fn greet() -> &'static str {\n    \"from the window's clipboard\"\n}");
+
+        QGuiApplication::clipboard()->setText(pasted);
+        view->send(QStringLiteral("<Cmd>enew!<CR><Cmd>setfiletype rust<CR>\"+P"));
+        QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("origin")).toString(), QStringLiteral("telar"), runtime_wait_ms);
+        QCOMPARE(view->prompt().value(QStringLiteral("choices")).toStringList(), (QStringList{QStringLiteral("Allow"), QStringLiteral("Deny")}));
+        shoot(QStringLiteral("editor-clipboard-ask"));
+        view->answer(true, 0);
+        QTRY_VERIFY2_WITH_TIMEOUT(shown().contains(QStringLiteral("\"from the window's clipboard\"")), qPrintable(shown()), runtime_wait_ms);
+        QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("kind")).toString(), QString{}, runtime_wait_ms);
+        shoot(QStringLiteral("editor-clipboard-pasted"));
+        view->send(QStringLiteral("<Cmd>bwipeout!<CR>"));
+        QTRY_VERIFY2_WITH_TIMEOUT(shown().contains(QStringLiteral("TELAR <EDITOR> OK")), qPrintable(shown()), runtime_wait_ms);
+      }
+
       // A list longer than the keys that pick it is the window's picker, which a query searches.
       view->send(QStringLiteral(":lua vim.ui.select({'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliett', 'kilo', 'lima'}, {prompt = 'Words'}, function(choice) vim.g.telar_word = choice end)<CR>"));
       QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("choices")).toStringList().size(), 12, runtime_wait_ms);
