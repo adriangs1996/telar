@@ -236,7 +236,8 @@ export {
     // viewed, as Rust's `launch.cwd = own(&mut storage, directory)` does.
     tbc::val_a<std::string_view> ownDirectory(tbc::mut_a<LaunchDirectory> storage, std::string_view directory);
 
-    // The launch with the directory of the pane it names as its source, copied into `directory`.
+    // The launch with the directory of the pane it names as its source, or its `~` resolved to this
+    // runtime's home, copied into `directory`.
     tbc::val_a<Launch> resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<LaunchDirectory> directory, LaunchDirectoryScope scope = {});
 
   }

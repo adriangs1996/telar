@@ -1,5 +1,7 @@
 #include <climits>
 #include <cstdlib>
+#include <cstring>
+#include <unistd.h>
 
 import std;
 import telar.testing;
@@ -79,6 +81,35 @@ namespace {
     // A relative path names no place the user chose.
     check(failure<PaneOpened>(control, CreateWorkspace{.request_id = 3, .size = size, .name = "Relative", .create_cwd = true, .launch = Launch{.cwd = "relative/dir", .arguments = cat}}) == FailureCode::invalid_request);
     check(!std::filesystem::exists("relative/dir"), "a relative path was created under the runtime's directory");
+  }
+
+  void testHomeOfTheRuntimeForNewWorkspace() {
+    ds::Array<char, 64> made{};
+
+    std::strcpy(made.dataMut(), "/tmp/telar-home-XXXXXX");
+    check(::mkdtemp(made.dataMut()) != nullptr);
+    const auto home = std::filesystem::canonical(made.data()).string();
+
+    // The runtime takes its home from the environment it starts with.
+    check(::setenv("HOME", home.c_str(), 1) == 0);
+    RuntimeHost host;
+    ProtocolPeer control{host.socket()};
+    const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", "pwd -P; echo opened-in; exec cat"};
+
+    // A window on another machine sends `~` as the user typed it: the runtime's home is meant.
+    const auto at_home = control.exchange<PaneOpened>(CreateWorkspace{.request_id = 1, .size = size, .name = "Home", .launch = Launch{.cwd = "~", .arguments = arguments}});
+
+    check(screenShowing(control, at_home.pane_id, "opened-in").contains(home));
+
+    const auto below = control.exchange<PaneOpened>(CreateWorkspace{.request_id = 2, .size = size, .name = "Below", .create_cwd = true, .launch = Launch{.cwd = "~/made/here", .arguments = arguments}});
+
+    check(std::filesystem::is_directory(home + "/made/here"));
+    check(screenShowing(control, below.pane_id, "opened-in").contains(home + "/made/here"));
+
+    // `~user` names another account's home, which is not this runtime's to guess.
+    check(failure<PaneOpened>(control, CreateWorkspace{.request_id = 3, .size = size, .name = "Other", .create_cwd = true, .launch = Launch{.cwd = "~root/x", .arguments = cat}}) == FailureCode::invalid_request);
+    check(!std::filesystem::exists("~root"), "another account's home was created under the runtime's directory");
+    std::filesystem::remove_all(home);
   }
 
   void testMoveTabRelative() {
@@ -232,6 +263,7 @@ namespace {
 
   const telar::testing::Case case_workspace_capacity{"workspace_wire.workspace_capacity", testWorkspaceCapacity};
   const telar::testing::Case case_create_directories_for_new_workspace{"workspace_wire.create_directories_for_new_workspace", testCreateDirectoriesForNewWorkspace};
+  const telar::testing::Case case_home_of_the_runtime_for_new_workspace{"workspace_wire.home_of_the_runtime_for_new_workspace", testHomeOfTheRuntimeForNewWorkspace};
   const telar::testing::Case case_move_tab_relative{"workspace_wire.move_tab_relative", testMoveTabRelative};
   const telar::testing::Case case_tab_limit_and_rollback{"workspace_wire.tab_limit_and_rollback", testTabLimitAndRollback};
   const telar::testing::Case case_background_tab_refuses_borrowed_directory{"workspace_wire.background_tab_refuses_borrowed_directory", testBackgroundTabRefusesBorrowedDirectory};

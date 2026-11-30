@@ -797,6 +797,24 @@ namespace telar::runtime {
 
   tbc::val_a<Launch> resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<LaunchDirectory> directory, LaunchDirectoryScope scope) {
     if (launch.cwd_source == 0) {
+      // A window on another machine sends `~` as typed: only this runtime knows the home it means.
+      if (launch.cwd == "~" || launch.cwd.starts_with("~/")) {
+        const auto below = launch.cwd.substr(1);
+        const auto home = processHome();
+        if (!home.starts_with('/')) {
+          throw RequestError{FailureCode::invalid_request, "HOME is not an absolute path"};
+        }
+
+        if (home.size() + below.size() > launch_directory_bytes) {
+          throw RequestError{FailureCode::invalid_request, "working directory is too long"};
+        }
+
+        ds::Array<char, launch_directory_bytes> joined;
+
+        std::ranges::copy(below, std::ranges::copy(home, joined.viewMut().begin()).out);
+        launch.cwd = ownDirectory(directory, {joined.data(), home.size() + below.size()});
+      }
+
       return launch;
     }
 
