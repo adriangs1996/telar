@@ -33,19 +33,28 @@ What is proven:
   byte, and removal, which empties a slot only where every group holding it holds another empty
   slot, keep `Inv` and `ProbeInv`; `firstFree_some`: insertion finds a slot while one is empty;
   `fresh_inv`: both hold of fresh storage.
+- `Holds`, `Unique`, `fullCount`, `emptyCount`: the map the table holds, keys unique, and the counts
+  `size_` and `growth_left_` track; `add_holds` and `erase_holds` change it by the key alone, and
+  `set_fullCount`, `set_emptyCount` count what a write changes.
 
-Trusted:
+Trusted by this model, and discharged for `ds::Map<int, int, SystemAllocator, KeyBits>` by the proofs
+of its lowered C++ (`TbcHeap/Map*.lean`):
 - that `match` reports every full slot whose byte is the key's, and only full slots; that
-  `matchEmpty` and `matchEmptyOrRemoved` find what they name;
-- that the C++'s removal test, `lastFromEnd(before) + first(after) < width`, gives `EraseEmpties`;
-- that the hash is a function of the key, consistent with `==` between `Key` and `Lookup`;
-- that growth, which rebuilds by inserting every key into fresh storage, does so as `add` does;
-- that `growth_left_` keeps an empty slot: `add` here has no such count, so after insertions
-  `locate_ends` needs that hypothesis.
+  `matchEmpty` and `matchEmptyOrRemoved` find what they name (`TbcHeap/MapBits.lean`: `matchW_wordOf`,
+  `matchEmptyW_wordOf`, `matchFreeW_wordOf`, over the word `Group::load` reads, and the triples of the
+  lowered `Group` functions);
+- that the C++'s removal test, `lastFromEnd(before) + first(after) < width`, gives `EraseEmpties`
+  (`TbcHeap/MapUpdate.lean`, `erase_correct`);
+- that the hash is a function of the key (`KeyBits`, `hashOf_correct`);
+- that `growth_left_` keeps an empty slot: `MapAt` keeps `growth + 1 ≤ emptyCount`, which insertion,
+  removal and growth re-establish;
+- that growth rebuilds by inserting every key into fresh storage as `add` does (`TbcHeap/MapGrow.lean`).
+The model itself still takes them as hypotheses: `locate_ends` takes an empty slot, `erase_inv` the
+removal test as `EraseEmpties`, `reports` an arbitrary `extra`.
 
 Not modeled: undefined behavior of the writes, as `set`, `add` and `erase` are total functions (an
-erase of a slot that is not full, or a construction over a live entry, is not seen); that keys are
-unique; the iterator.
+erase of a slot that is not full, or a construction over a live entry, is not seen; the C++ proofs see
+them); the iterator.
 -/
 
 namespace TbcDs
@@ -836,6 +845,194 @@ theorem erase_inv {m : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag 
     rcases hcond he with h | h
     · exact one h
     · exact hb j' hj' (group_holds_empty h7 (by omega) hin h)
+
+/-! ## The map the table holds
+
+`Holds` is the map the table stands for: a key and its value, held by a full slot. `Unique` says no
+two full slots hold one key, which insertion keeps by adding only a key that a lookup did not find
+(`add_holds`, `add_unique`) and removal by emptying the one slot that holds it (`erase_holds`,
+`erase_unique`). `fullCount` and `emptyCount` count the full and the empty slots, which `ds::Map`'s
+`size_` and `growth_left_` track (`set_fullCount`, `set_emptyCount`). -/
+
+/-- The table holds `key` with `value`: a full slot below `mask` holds them. -/
+def Holds (m : MapM κ ν) (key : κ) (value : ν) : Prop :=
+  ∃ i < m.mask, (m.control i).isFull = true ∧ m.entries i = some (key, value)
+
+/-- No two full slots hold one key. -/
+def Unique (m : MapM κ ν) : Prop :=
+  ∀ i < m.mask, ∀ j < m.mask, ∀ k v w, (m.control i).isFull = true → (m.control j).isFull = true →
+    m.entries i = some (k, v) → m.entries j = some (k, w) → i = j
+
+/-- How many of the slots below `n` satisfy `p`. -/
+def countBelow (p : Nat → Bool) : Nat → Nat
+  | 0 => 0
+  | n + 1 => countBelow p n + if p n then 1 else 0
+
+/-- How many slots are full. -/
+def fullCount (m : MapM κ ν) : Nat := countBelow (fun i => (m.control i).isFull) m.mask
+
+/-- How many slots are empty. -/
+def emptyCount (m : MapM κ ν) : Nat := countBelow (fun i => m.control i == .empty) m.mask
+
+theorem countBelow_congr {p q : Nat → Bool} : ∀ n, (∀ i < n, p i = q i) → countBelow p n = countBelow q n
+  | 0, _ => rfl
+  | n + 1, h => by
+    simp only [countBelow]
+    rw [countBelow_congr n fun i hi => h i (by omega), h n (by omega)]
+
+/-- Changing one slot `i` below `n` changes the count by what it changed there. -/
+theorem countBelow_update {p q : Nat → Bool} {i : Nat} :
+    ∀ n, i < n → (∀ j < n, j ≠ i → p j = q j) →
+      countBelow q n + (if p i then 1 else 0) = countBelow p n + (if q i then 1 else 0)
+  | 0, hi, _ => by omega
+  | n + 1, hi, h => by
+    simp only [countBelow]
+    by_cases e : i = n
+    · subst e
+      rw [countBelow_congr i fun j hj => (h j (by omega) (by omega)).symm]
+      omega
+    · have := countBelow_update n (by omega) fun j hj ne => h j (by omega) ne
+      rw [h n (by omega) (Ne.symm e)]
+      omega
+
+theorem countBelow_pos {p : Nat → Bool} : ∀ n, 0 < countBelow p n → ∃ i < n, p i = true
+  | 0, h => by simp [countBelow] at h
+  | n + 1, h => by
+    simp only [countBelow] at h
+    by_cases e : p n = true
+    · exact ⟨n, by omega, e⟩
+    · rw [if_neg e] at h
+      obtain ⟨i, hi, hp⟩ := countBelow_pos n (by omega)
+      exact ⟨i, by omega, hp⟩
+
+/-- A table that counts an empty slot has one. -/
+theorem empty_of_count {m : MapM κ ν} (h : 0 < m.emptyCount) : ∃ e < m.mask, m.control e = .empty := by
+  obtain ⟨e, he, hp⟩ := countBelow_pos m.mask h
+  exact ⟨e, he, by simpa using hp⟩
+
+theorem set_fullCount {m : MapM κ ν} {i : Nat} (hi : i < m.mask) (c : Ctrl) (e : Option (κ × ν)) :
+    (m.set i c e).fullCount + (if (m.control i).isFull then 1 else 0) = m.fullCount + (if c.isFull then 1 else 0) := by
+  have := countBelow_update (p := fun j => (m.control j).isFull) (q := fun j => ((m.set i c e).control j).isFull)
+    m.mask hi fun j hj ne => by rw [set_ring (by omega), if_neg ne]
+  simp only [set_ring (show i < m.mask + 1 by omega), ite_true] at this
+  exact this
+
+theorem set_emptyCount {m : MapM κ ν} {i : Nat} (hi : i < m.mask) (c : Ctrl) (e : Option (κ × ν)) :
+    (m.set i c e).emptyCount + (if m.control i == .empty then 1 else 0) = m.emptyCount + (if c == .empty then 1 else 0) := by
+  have := countBelow_update (p := fun j => m.control j == .empty) (q := fun j => (m.set i c e).control j == .empty)
+    m.mask hi fun j hj ne => by rw [set_ring (by omega), if_neg ne]
+  simp only [set_ring (show i < m.mask + 1 by omega), ite_true] at this
+  exact this
+
+/-- What `add` writes: the key and its value, under its byte, in the first free slot of its probe. -/
+theorem add_slot {m m' : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag : κ → Nat} {key : κ} {value : ν}
+    {fuel : Nat} (hs : start key ≤ m.mask) (h : m.add start tag key value fuel = some m') :
+    ∃ i < m.mask, (m.control i).isFree = true ∧ m.firstFree fuel (start key) 0 = some i ∧
+      m' = m.set i (.full (tag key)) (some (key, value)) := by
+  simp only [add, Option.map_eq_some_iff] at h
+  obtain ⟨i, hf, rfl⟩ := h
+  have h0 : m.probeAt (start key) 0 = start key := by
+    simp only [probeAt, tri, Nat.mul_zero, Nat.add_zero]; exact Nat.mod_eq_of_lt (by omega)
+  have hf' : m.firstFree fuel (m.probeAt (start key) 0) (8 * 0) = some i := by rw [h0]; exact hf
+  obtain ⟨hi, hfree, -⟩ := firstFree_spec inv h7 (start key) fuel 0 i hf'
+  exact ⟨i, hi, hfree, hf, rfl⟩
+
+theorem isFree_not_full {c : Ctrl} (h : c.isFree = true) : c.isFull = false := by
+  cases c <;> simp_all [Ctrl.isFree, Ctrl.isFull]
+
+/-- Writing a full slot `i` that was not full, holding `key`, which no slot held: the table holds what
+it held, and `key` with `value`. -/
+theorem set_holds {m : MapM κ ν} {i : Nat} (hi : i < m.mask) (nf : (m.control i).isFull = false) {bits : Nat}
+    {key : κ} {value : ν} (absent : ∀ v, ¬ m.Holds key v) (k : κ) (w : ν) :
+    (m.set i (.full bits) (some (key, value))).Holds k w ↔ (k = key ∧ w = value) ∨ m.Holds k w := by
+  constructor
+  · rintro ⟨j, hj, hf, he⟩
+    have hj : j < m.mask := hj
+    by_cases e : j = i
+    · subst e
+      rw [set_entries, if_pos rfl] at he
+      cases he
+      exact Or.inl ⟨rfl, rfl⟩
+    · rw [set_ring (by omega), if_neg e] at hf
+      rw [set_entries, if_neg e] at he
+      exact Or.inr ⟨j, hj, hf, he⟩
+  · rintro (⟨rfl, rfl⟩ | ⟨j, hj, hf, he⟩)
+    · exact ⟨i, hi, by rw [set_ring (by omega), if_pos rfl]; rfl, by rw [set_entries, if_pos rfl]⟩
+    · have ne : j ≠ i := fun e => by subst e; rw [nf] at hf; cases hf
+      exact ⟨j, hj, by rw [set_ring (by omega), if_neg ne]; exact hf, by rw [set_entries, if_neg ne]; exact he⟩
+
+theorem set_unique {m : MapM κ ν} (u : m.Unique) {i : Nat} (hi : i < m.mask) (nf : (m.control i).isFull = false)
+    {bits : Nat} {key : κ} {value : ν} (absent : ∀ v, ¬ m.Holds key v) :
+    (m.set i (.full bits) (some (key, value))).Unique := by
+  intro a ha b hb k v w fa fb ea eb
+  have ha : a < m.mask := ha
+  have hb : b < m.mask := hb
+  by_cases e1 : a = i
+  · by_cases e2 : b = i
+    · rw [e1, e2]
+    · subst e1
+      rw [set_entries, if_pos rfl] at ea
+      cases ea
+      rw [set_ring (by omega), if_neg e2] at fb
+      rw [set_entries, if_neg e2] at eb
+      exact absurd ⟨b, hb, fb, eb⟩ (absent w)
+  · by_cases e2 : b = i
+    · subst e2
+      rw [set_entries, if_pos rfl] at eb
+      cases eb
+      rw [set_ring (by omega), if_neg e1] at fa
+      rw [set_entries, if_neg e1] at ea
+      exact absurd ⟨a, ha, fa, ea⟩ (absent v)
+    · rw [set_ring (by omega), if_neg e1] at fa
+      rw [set_ring (by omega), if_neg e2] at fb
+      rw [set_entries, if_neg e1] at ea
+      rw [set_entries, if_neg e2] at eb
+      exact u a ha b hb k v w fa fb ea eb
+
+/-- **Insertion adds the key**: `add` of a key the table does not hold holds what the table held and
+the key with its value, and keeps keys unique. -/
+theorem add_holds {m m' : MapM κ ν} (inv : m.Inv) (h7 : 7 ≤ m.mask) {start tag : κ → Nat} {key : κ} {value : ν}
+    {fuel : Nat} (hs : start key ≤ m.mask) (h : m.add start tag key value fuel = some m') (absent : ∀ v, ¬ m.Holds key v)
+    (u : m.Unique) : (∀ k w, m'.Holds k w ↔ (k = key ∧ w = value) ∨ m.Holds k w) ∧ m'.Unique := by
+  obtain ⟨i, hi, hfree, -, rfl⟩ := add_slot inv h7 hs h
+  exact ⟨set_holds hi (isFree_not_full hfree) absent, set_unique u hi (isFree_not_full hfree) absent⟩
+
+/-- **Removal removes the key**: emptying or removing the full slot `i` that holds `key` leaves the
+table holding what it held but `key`, and keys unique. -/
+theorem erase_holds {m : MapM κ ν} (u : m.Unique) {i : Nat} (hi : i < m.mask) (hf : (m.control i).isFull = true)
+    {key : κ} {value : ν} (he : m.entries i = some (key, value)) (empties : Bool) :
+    (∀ k w, (m.erase i empties).Holds k w ↔ k ≠ key ∧ m.Holds k w) ∧ (m.erase i empties).Unique := by
+  have gone : ∀ c : Ctrl, c = (if empties then .empty else .removed) → c.isFull = false := by
+    intro c e; subst e; cases empties <;> rfl
+  refine ⟨fun k w => ⟨?_, ?_⟩, ?_⟩
+  · rintro ⟨j, hj, fj, ej⟩
+    have hj : j < m.mask := hj
+    have ne : j ≠ i := fun e => by
+      subst e; simp only [erase] at fj; rw [set_ring (by omega), if_pos rfl, gone _ rfl] at fj; cases fj
+    simp only [erase] at fj ej
+    rw [set_ring (by omega), if_neg ne] at fj
+    rw [set_entries, if_neg ne] at ej
+    refine ⟨fun e => ?_, j, hj, fj, ej⟩
+    subst e
+    exact ne (u j hj i hi k w value fj hf ej he)
+  · rintro ⟨nk, j, hj, fj, ej⟩
+    have ne : j ≠ i := fun e => by subst e; rw [he] at ej; cases ej; exact nk rfl
+    refine ⟨j, hj, ?_, ?_⟩
+    · simp only [erase]; rw [set_ring (by omega), if_neg ne]; exact fj
+    · simp only [erase]; rw [set_entries, if_neg ne]; exact ej
+  · intro a ha b hb k v w fa fb ea eb
+    have ha : a < m.mask := ha
+    have hb : b < m.mask := hb
+    have na : a ≠ i := fun e => by
+      subst e; simp only [erase] at fa; rw [set_ring (by omega), if_pos rfl, gone _ rfl] at fa; cases fa
+    have nb : b ≠ i := fun e => by
+      subst e; simp only [erase] at fb; rw [set_ring (by omega), if_pos rfl, gone _ rfl] at fb; cases fb
+    simp only [erase] at fa fb ea eb
+    rw [set_ring (by omega), if_neg na] at fa
+    rw [set_ring (by omega), if_neg nb] at fb
+    rw [set_entries, if_neg na] at ea
+    rw [set_entries, if_neg nb] at eb
+    exact u a ha b hb k v w fa fb ea eb
 
 end MapM
 

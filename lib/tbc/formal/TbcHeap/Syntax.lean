@@ -6,7 +6,9 @@ import TbcHeap.Memory
 A function is a list of locals and a control-flow graph of basic blocks, as in tbc-core, but a
 local is a block of bytes, a place is a typed object at a pointer plus an offset, and a call runs
 the callee's own code. A program is the functions it may call; `malloc`, `free`, `posix_memalign`,
-`memcpy` and `memmove` are externals whose semantics `Extern.run` gives. Calling anything else is undefined.
+`memcpy`, `memmove` and `memset` are externals whose semantics `Extern.run` gives. Calling anything
+else is undefined. A constant global is a block the memory names by its symbol (`Mem.globals`),
+whose bytes a `Global` of the lowered file gives.
 -/
 
 namespace TbcHeap
@@ -40,6 +42,8 @@ inductive Operand where
   | null
   /-- The address of local `x`, through its root tag. -/
   | addr (x : Local)
+  /-- The address of the global of this symbol, through its root tag. -/
+  | global (name : String)
   deriving DecidableEq, Repr, Inhabited
 
 /-- A bitwise operation. -/
@@ -47,6 +51,19 @@ inductive BitOp where
   | and
   | or
   | xor
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A shift, as LLVM's `shl` and `lshr`: the bits moved toward the top, or toward the bottom with
+zeros shifted in. -/
+inductive ShiftOp where
+  | shl
+  | shr
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A count of zero bits, as LLVM's `cttz` and `ctlz`: the trailing ones, or the leading ones. -/
+inductive CountOp where
+  | ctz
+  | clz
   deriving DecidableEq, Repr, Inhabited
 
 inductive Rvalue where
@@ -64,6 +81,12 @@ inductive Rvalue where
   /-- `&`, `|` or `^` of two integers of `ty`: on the bits of their values modulo `2 ^ bits`, as
   LLVM's `and`, `or` and `xor` on `iN`, read back as a value of `ty`. -/
   | bitop (op : BitOp) (ty : IntTy) (a b : Operand)
+  /-- `a` shifted by `b` bits, on its bits in `ty`, read back as a value of `ty`; undefined unless `b`
+  is below the width, as C++ makes it and as LLVM gives poison. -/
+  | shift (op : ShiftOp) (ty : IntTy) (a b : Operand)
+  /-- The zero bits of `a`'s bits in `ty`, or `fallback` when they are all zero, as `__builtin_ctzg` and
+  `__builtin_clzg` with a fallback compute them. -/
+  | count (op : CountOp) (ty : IntTy) (a fallback : Operand)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Stmt where
@@ -112,6 +135,15 @@ structure Func where
   locals : List LocalTy
   params : Nat
   blocks : List Block
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A constant global: its symbol, its size in bytes, and the integer cells its constant initializer
+gives, as `(offset, type, value)`. -/
+structure Global where
+  name : String
+  display : String
+  size : Nat
+  cells : List (Nat × MemTy × Int)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The functions a program may call, found by name. -/

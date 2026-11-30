@@ -64,6 +64,9 @@ def Mem.operand (m : Mem) (fr : Frame) : Operand → Res (Mem × Value)
   | .addr x => do
     let b ← Res.ofOption fr.locals[x]?
     pure (m, .ptr b 0 0)
+  | .global g => do
+    let b ← Res.ofOption (m.globals g)
+    pure (m, .ptr b 0 0)
 
 def Mem.int (m : Mem) (fr : Frame) (o : Operand) : Res (Mem × Int) := do
   let (m, v) ← m.operand fr o
@@ -89,6 +92,29 @@ def BitOp.eval (op : BitOp) (ty : IntTy) (x y : Int) : Int :=
     | .xor => Nat.xor
   ty.wrap (f (ty.bitsOf x) (ty.bitsOf y))
 
+/-- `x << n` and `x >> n` on the bits of `x` in `ty`, read back as a value of `ty`: LLVM's `shl` and
+`lshr`, defined for `0 ≤ n < bits`, as C++ defines them on an unsigned `x`; any other `n` is undefined. -/
+def ShiftOp.eval (op : ShiftOp) (ty : IntTy) (x n : Int) : Res Int :=
+  if 0 ≤ n ∧ n < ty.bits then
+    match op with
+    | .shl => .ok (ty.wrap (ty.bitsOf x * 2 ^ n.toNat))
+    | .shr => .ok (ty.wrap (ty.bitsOf x / 2 ^ n.toNat))
+  else .ub
+
+/-- The trailing zero bits of `n` among its lowest `w`. -/
+def trailingZeros : Nat → Nat → Nat
+  | 0, _ => 0
+  | w + 1, n => if n % 2 = 1 then 0 else trailingZeros w (n / 2) + 1
+
+/-- The trailing or leading zero bits of the bits of `x` in `ty`, or `fallback` when they are 0. -/
+def CountOp.eval (op : CountOp) (ty : IntTy) (x fallback : Int) : Int :=
+  let b := ty.bitsOf x
+  if b = 0 then fallback
+  else
+    match op with
+    | .ctz => trailingZeros ty.bits b
+    | .clz => ty.bits - (Nat.log2 b + 1)
+
 def Mem.rvalue (m : Mem) (fr : Frame) : Rvalue → Res (Mem × Value)
   | .use o => m.operand fr o
   | .binop op ty a b => do
@@ -112,6 +138,15 @@ def Mem.rvalue (m : Mem) (fr : Frame) : Rvalue → Res (Mem × Value)
   | .bitop op ty a b => do
     let (m, x) ← m.int fr a
     let (m, y) ← m.int fr b
+    pure (m, .int (op.eval ty x y))
+  | .shift op ty a b => do
+    let (m, x) ← m.int fr a
+    let (m, n) ← m.int fr b
+    let r ← op.eval ty x n
+    pure (m, .int r)
+  | .count op ty a f => do
+    let (m, x) ← m.int fr a
+    let (m, y) ← m.int fr f
     pure (m, .int (op.eval ty x y))
 
 def Mem.write (m : Mem) (fr : Frame) (p : Place) (v : Value) : Res Mem := do
@@ -350,6 +385,11 @@ theorem Mem.Fresh.operand {m m' : Mem} {op : Operand} {v : Value} (fresh : m.Fre
     obtain ⟨_, -, h⟩ := bind_ok h
     cases (Prod.mk.inj (pure_ok h)).1
     exact fresh
+  | global g =>
+    unfold Mem.operand at h
+    obtain ⟨_, -, h⟩ := bind_ok h
+    cases (Prod.mk.inj (pure_ok h)).1
+    exact fresh
 
 theorem Mem.Fresh.int {m m' : Mem} {op : Operand} {n : Int} (fresh : m.Fresh)
     (h : m.int fr op = .ok (m', n)) : m'.Fresh := by
@@ -401,6 +441,19 @@ theorem Mem.Fresh.rvalue {m m' : Mem} {rv : Rvalue} {v : Value} (fresh : m.Fresh
     cases (Prod.mk.inj (pure_ok h)).1
     exact (fresh.operand h1).operand h2
   | bitop op ty a b =>
+    unfold Mem.rvalue at h
+    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
+    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
+    cases (Prod.mk.inj (pure_ok h)).1
+    exact (fresh.int h1).int h2
+  | shift op ty a b =>
+    unfold Mem.rvalue at h
+    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
+    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
+    obtain ⟨_, -, h⟩ := bind_ok h
+    cases (Prod.mk.inj (pure_ok h)).1
+    exact (fresh.int h1).int h2
+  | count op ty a f =>
     unfold Mem.rvalue at h
     obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
     obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h

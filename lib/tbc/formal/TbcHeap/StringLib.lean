@@ -20,7 +20,7 @@ attribute [local simp] Frame.stmt? Frame.term? Frame.next Frame.jump entry List.
 /-! ## `size()` of a `std::span<T, 24>` -/
 
 private theorem size24_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
-    (hb : f.blocks = sizeFn_7.blocks) (r : Value) : Triple P f (ThisPre r) Size24Post := by
+    (hb : f.blocks = sizeFn_8.blocks) (r : Value) : Triple P f (ThisPre r) Size24Post := by
   intro orc m vs k ⟨fresh, hvs, ar⟩
   subst hvs
   have acc : f.accepts [r] = true := by simp [Func.accepts, hl, hp, ar]
@@ -28,17 +28,17 @@ private theorem size24_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr
       { mem := (m.allocLocals f.locals [r]).1.release (entry f m), made := k, stack := [],
         status := .ret (some (.int 24)) } := by
     rw [enter_call k acc, run_one]
-    exact step_ret' (by simp [hb, sizeFn_7]) (operand_const 24)
+    exact step_ret' (by simp [hb, sizeFn_8]) (operand_const 24)
   refine ⟨1, .ret (some (.int 24)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
   rw [hrun]
   exact ⟨rfl, Untouched.release (fun b lt => enter_low lt) (enter_fresh fresh) (by rw [enter_next]; omega)
     (enter_confined fresh) enter_above⟩
 
-theorem size24Const_correct (P : Program) (r : Value) : Triple P sizeFn_7 (ThisPre r) Size24Post :=
-  size24_core P sizeFn_7 rfl rfl rfl r
+theorem size24Const_correct (P : Program) (r : Value) : Triple P sizeFn_8 (ThisPre r) Size24Post :=
+  size24_core P sizeFn_8 rfl rfl rfl r
 
-theorem size24_correct (P : Program) (r : Value) : Triple P sizeFn_6 (ThisPre r) Size24Post :=
-  size24_core P sizeFn_6 rfl rfl rfl r
+theorem size24_correct (P : Program) (r : Value) : Triple P sizeFn_7 (ThisPre r) Size24Post :=
+  size24_core P sizeFn_7 rfl rfl rfl r
 
 /-! ## `std::data<const char, 24>` -/
 
@@ -80,7 +80,7 @@ private def Slot8Post' (r a : Value) (m : Mem) (vs : List Value) (o : Outcome) (
 /-! ## `std::span<T, 24>(T (&)[24])` -/
 
 private theorem slot_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr, .val .ptr]) (hp : f.params = 2)
-    (hb : f.blocks = spanFn_6.blocks) (r a : Value) : Triple P f (Slot8Pre r a) (Slot8Post' r a) := by
+    (hb : f.blocks = spanFn_8.blocks) (r a : Value) : Triple P f (Slot8Pre r a) (Slot8Post' r a) := by
   intro orc m vs k ⟨fresh, hvs, w, fits, b, o, tg, ha, al, sz⟩
   subst hvs ha
   obtain ⟨rb, ro, rt, rfl⟩ := w.canRead.ptr
@@ -99,11 +99,11 @@ private theorem slot_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr, 
   obtain ⟨m1, hs1, w1, rd1, -, n1, o1⟩ := store_canWrite wE (ty := .ptr) (v := .ptr b o tg) fitsE rfl
   have step1 : P.step orc { mem := mE, made := k, stack := [fr], status := .running } =
       { mem := m1, made := k, stack := [fr.next], status := .running } :=
-    step_stmt (by simp [fr, hb, spanFn_6]) (by simp)
+    step_stmt (by simp [fr, hb, spanFn_8]) (by simp)
       (exec_assign (rvalue_use v1.operand) (write_at v0.loc v0.own v0.read off0 hs1))
   have step2 : P.step orc { mem := m1, made := k, stack := [fr.next], status := .running } =
       { mem := m1.release fr.next, made := k, stack := [], status := .ret none } :=
-    step_ret_none' (by simp [fr, hb, spanFn_6])
+    step_ret_none' (by simp [fr, hb, spanFn_8])
   have hrun : P.run orc 2 (f.call m [.ptr rb ro rt, .ptr b o tg] k) =
       { mem := m1.release fr.next, made := k, stack := [], status := .ret none } := by
     rw [enter_call k acc, run_two, step1, step2]
@@ -127,11 +127,11 @@ private theorem slot_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr, 
     rw [rel b' lt, o1 b' ne]
     exact enter_low lt
 
-theorem spanConstArr_correct (P : Program) (r a : Value) : Triple P spanFn_6 (Slot8Pre r a) (Slot8Post r a) :=
-  triple_post (slot_core P spanFn_6 rfl rfl rfl r a) fun _ _ _ _ h => h.1
+theorem spanConstArr_correct (P : Program) (r a : Value) : Triple P spanFn_8 (Slot8Pre r a) (Slot8Post r a) :=
+  triple_post (slot_core P spanFn_8 rfl rfl rfl r a) fun _ _ _ _ h => h.1
 
-theorem spanArr_correct (P : Program) (r a : Value) : Triple P spanFn_4 (Slot8Pre r a) (Slot8Post r a) :=
-  triple_post (slot_core P spanFn_4 rfl rfl rfl r a) fun _ _ _ _ h => h.1
+theorem spanArr_correct (P : Program) (r a : Value) : Triple P spanFn_5 (Slot8Pre r a) (Slot8Post r a) :=
+  triple_post (slot_core P spanFn_5 rfl rfl rfl r a) fun _ _ _ _ h => h.1
 
 /-! ## `Array<char, 24>::view()` and `viewMut()` -/
 
@@ -221,19 +221,19 @@ private theorem view_core (P : Program) (f g : Func) (hl : f.locals = [.val .ptr
   rw [rel b' lt, only3 _ _ _ rfl b' (by omega) ne]
   exact e2 b' lt
 
-private theorem arrView' (P : Program) (found : P.find spanFn_6.name = some spanFn_6) (r a : Value) :
+private theorem arrView' (P : Program) (found : P.find spanFn_8.name = some spanFn_8) (r a : Value) :
     Triple P viewFn_3 (Slot8Pre r a) (Slot8Post' r a) :=
-  view_core P viewFn_3 spanFn_6 rfl rfl rfl found (slot_core P spanFn_6 rfl rfl rfl) r a
+  view_core P viewFn_3 spanFn_8 rfl rfl rfl found (slot_core P spanFn_8 rfl rfl rfl) r a
 
-private theorem arrViewMut' (P : Program) (found : P.find spanFn_4.name = some spanFn_4) (r a : Value) :
+private theorem arrViewMut' (P : Program) (found : P.find spanFn_5.name = some spanFn_5) (r a : Value) :
     Triple P viewMutFn_3 (Slot8Pre r a) (Slot8Post' r a) :=
-  view_core P viewMutFn_3 spanFn_4 rfl rfl rfl found (slot_core P spanFn_4 rfl rfl rfl) r a
+  view_core P viewMutFn_3 spanFn_5 rfl rfl rfl found (slot_core P spanFn_5 rfl rfl rfl) r a
 
-theorem arrView_correct (P : Program) (found : P.find spanFn_6.name = some spanFn_6) (r a : Value) :
+theorem arrView_correct (P : Program) (found : P.find spanFn_8.name = some spanFn_8) (r a : Value) :
     Triple P viewFn_3 (Slot8Pre r a) (Slot8Post r a) :=
   triple_post (arrView' P found r a) fun _ _ _ _ h => h.1
 
-theorem arrViewMut_correct (P : Program) (found : P.find spanFn_4.name = some spanFn_4) (r a : Value) :
+theorem arrViewMut_correct (P : Program) (found : P.find spanFn_5.name = some spanFn_5) (r a : Value) :
     Triple P viewMutFn_3 (Slot8Pre r a) (Slot8Post r a) :=
   triple_post (arrViewMut' P found r a) fun _ _ _ _ h => h.1
 
@@ -796,26 +796,26 @@ private theorem arrIndex_core (P : Program) (f gv gi : Func)
 
 /-! ## The four functions, with `Only` on a return -/
 
-private theorem index24Const' (P : Program) (found : P.find sizeFn_7.name = some sizeFn_7) (r : Value) (b o : Nat)
-    (tg : Tag) (i : Nat) : Triple P operator__Fn_7 (Index24Pre r b o tg i) (Index24Post' r b o tg i) :=
-  index24_core P operator__Fn_7 sizeFn_7 _ rfl rfl rfl found (size24Const_correct P) r b o tg i
+private theorem index24Const' (P : Program) (found : P.find sizeFn_8.name = some sizeFn_8) (r : Value) (b o : Nat)
+    (tg : Tag) (i : Nat) : Triple P operator__Fn_8 (Index24Pre r b o tg i) (Index24Post' r b o tg i) :=
+  index24_core P operator__Fn_8 sizeFn_8 _ rfl rfl rfl found (size24Const_correct P) r b o tg i
 
-private theorem index24' (P : Program) (found : P.find sizeFn_6.name = some sizeFn_6) (r : Value) (b o : Nat)
-    (tg : Tag) (i : Nat) : Triple P operator__Fn_6 (Index24Pre r b o tg i) (Index24Post' r b o tg i) :=
-  index24_core P operator__Fn_6 sizeFn_6 _ rfl rfl rfl found (size24_correct P) r b o tg i
+private theorem index24' (P : Program) (found : P.find sizeFn_7.name = some sizeFn_7) (r : Value) (b o : Nat)
+    (tg : Tag) (i : Nat) : Triple P operator__Fn_7 (Index24Pre r b o tg i) (Index24Post' r b o tg i) :=
+  index24_core P operator__Fn_7 sizeFn_7 _ rfl rfl rfl found (size24_correct P) r b o tg i
 
 private theorem arrIndex' (P : Program) (found_v : P.find viewFn_3.name = some viewFn_3)
-    (found_s : P.find spanFn_6.name = some spanFn_6) (found_i : P.find operator__Fn_7.name = some operator__Fn_7)
-    (found_z : P.find sizeFn_7.name = some sizeFn_7) (b o : Nat) (tg : Tag) (i : Nat) :
+    (found_s : P.find spanFn_8.name = some spanFn_8) (found_i : P.find operator__Fn_8.name = some operator__Fn_8)
+    (found_z : P.find sizeFn_8.name = some sizeFn_8) (b o : Nat) (tg : Tag) (i : Nat) :
     Triple P operator__Fn_5 (ArrIndexPre b o tg i) (ArrIndexPost' b o tg i) :=
-  arrIndex_core P operator__Fn_5 viewFn_3 operator__Fn_7 rfl rfl rfl found_v (arrView' P found_s) found_i
+  arrIndex_core P operator__Fn_5 viewFn_3 operator__Fn_8 rfl rfl rfl found_v (arrView' P found_s) found_i
     (index24Const' P found_z) b o tg i
 
 private theorem arrAtMut' (P : Program) (found_v : P.find viewMutFn_3.name = some viewMutFn_3)
-    (found_s : P.find spanFn_4.name = some spanFn_4) (found_i : P.find operator__Fn_6.name = some operator__Fn_6)
-    (found_z : P.find sizeFn_6.name = some sizeFn_6) (b o : Nat) (tg : Tag) (i : Nat) :
+    (found_s : P.find spanFn_5.name = some spanFn_5) (found_i : P.find operator__Fn_7.name = some operator__Fn_7)
+    (found_z : P.find sizeFn_7.name = some sizeFn_7) (b o : Nat) (tg : Tag) (i : Nat) :
     Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost' b o tg i) :=
-  arrIndex_core P atMutFn_3 viewMutFn_3 operator__Fn_6 rfl rfl rfl found_v (arrViewMut' P found_s) found_i
+  arrIndex_core P atMutFn_3 viewMutFn_3 operator__Fn_7 rfl rfl rfl found_v (arrViewMut' P found_s) found_i
     (index24' P found_z) b o tg i
 
 /-- `Index24Post'` gives `Index24Post`. -/
@@ -832,23 +832,23 @@ private theorem arrIndex_post {b o : Nat} {tg : Tag} {i : Nat} {m : Mem} {vs : L
   | .ret (some _), h => exact h
   | .trap, h => exact h
 
-theorem index24Const_correct (P : Program) (found : P.find sizeFn_7.name = some sizeFn_7) (r : Value) (b o : Nat)
-    (tg : Tag) (i : Nat) : Triple P operator__Fn_7 (Index24Pre r b o tg i) (Index24Post b o tg i) :=
+theorem index24Const_correct (P : Program) (found : P.find sizeFn_8.name = some sizeFn_8) (r : Value) (b o : Nat)
+    (tg : Tag) (i : Nat) : Triple P operator__Fn_8 (Index24Pre r b o tg i) (Index24Post b o tg i) :=
   triple_post (index24Const' P found r b o tg i) fun _ _ _ _ h => index24_post h
 
-theorem index24_correct (P : Program) (found : P.find sizeFn_6.name = some sizeFn_6) (r : Value) (b o : Nat)
-    (tg : Tag) (i : Nat) : Triple P operator__Fn_6 (Index24Pre r b o tg i) (Index24Post b o tg i) :=
+theorem index24_correct (P : Program) (found : P.find sizeFn_7.name = some sizeFn_7) (r : Value) (b o : Nat)
+    (tg : Tag) (i : Nat) : Triple P operator__Fn_7 (Index24Pre r b o tg i) (Index24Post b o tg i) :=
   triple_post (index24' P found r b o tg i) fun _ _ _ _ h => index24_post h
 
 theorem arrIndex_correct (P : Program) (found_v : P.find viewFn_3.name = some viewFn_3)
-    (found_s : P.find spanFn_6.name = some spanFn_6) (found_i : P.find operator__Fn_7.name = some operator__Fn_7)
-    (found_z : P.find sizeFn_7.name = some sizeFn_7) (b o : Nat) (tg : Tag) (i : Nat) :
+    (found_s : P.find spanFn_8.name = some spanFn_8) (found_i : P.find operator__Fn_8.name = some operator__Fn_8)
+    (found_z : P.find sizeFn_8.name = some sizeFn_8) (b o : Nat) (tg : Tag) (i : Nat) :
     Triple P operator__Fn_5 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i) :=
   triple_post (arrIndex' P found_v found_s found_i found_z b o tg i) fun _ _ _ _ h => arrIndex_post h
 
 theorem arrAtMut_correct (P : Program) (found_v : P.find viewMutFn_3.name = some viewMutFn_3)
-    (found_s : P.find spanFn_4.name = some spanFn_4) (found_i : P.find operator__Fn_6.name = some operator__Fn_6)
-    (found_z : P.find sizeFn_6.name = some sizeFn_6) (b o : Nat) (tg : Tag) (i : Nat) :
+    (found_s : P.find spanFn_5.name = some spanFn_5) (found_i : P.find operator__Fn_7.name = some operator__Fn_7)
+    (found_z : P.find sizeFn_7.name = some sizeFn_7) (b o : Nat) (tg : Tag) (i : Nat) :
     Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i) :=
   triple_post (arrAtMut' P found_v found_s found_i found_z b o tg i) fun _ _ _ _ h => arrIndex_post h
 

@@ -41,19 +41,28 @@ permissions and `Res`, and nothing tbc-core proves depends on it.
   undefined behavior, a block's permission having seen the accesses to all of its bytes; that is
   not proven. A local is accessed through its root tag 0, and so is the heap, as Rust's raw pointers
   are.
-- **Externals** as semantics: `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove`; see `Extern.run`.
+- **Externals** as semantics: `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove`, `memset`; see
+  `Extern.run`.
+- **Constant globals.** The memory names the block of each global by its symbol (`Mem.globals`), which
+  no step changes; `(global ID)` is its address, through the root. The lowering emits a global whose
+  address a function takes only when it is `const`, constant-initialized and of integers, with its cells
+  (`Global`); a theorem takes as a hypothesis that the block holds them (`GlobalAt` of
+  `TbcHeap/MapSpec.lean`), as the loader placed them.
+- **Shifts and counts of zero bits** (`Rvalue.shift`, `Rvalue.count`): LLVM's `shl` and `lshr` on the
+  bits, undefined for a shift by the width or more, as C++ makes it, where LLVM gives poison; `cttz` and
+  `ctlz` with the fallback `__builtin_ctzg` and `__builtin_clzg` select at 0.
 
 ## What it leaves out
 
 Integer-to-pointer casts, alignment, `volatile`, concurrency, protected tags, retags below the root,
-and every library function but the five externals.
+globals that are not constant, and every library function but the six externals.
 
 Gaps make it more permissive than C++, and the lowering must not rely on any:
 
 - **Sub-object bounds.** An offset is bounded by the block, not by the array or sub-object the
   pointer came from: reading `s.b` through `(char*)&s.a + 4` is defined here, undefined in C++.
 - **`const` objects.** A block has no mutability, so a store into an object defined `const` is
-  defined here. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
+  defined here, a constant global's too. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
   (`tbc-const-cast`), so checked code has no pointer to write such an object through.
 - **Alignment.** A pointer has no address, so an access through a misaligned one, undefined in C++,
   is defined here. Nor does the lowering check it: a pointer converted to one of a stricter alignment,
@@ -80,7 +89,9 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
-`VecGrow.lean`, `VecPush.lean`, and `StringSpec.lean` to `StringInt.lean`) state and use memory only through the lemmas of this file, of
+`VecGrow.lean`, `VecPush.lean`, `StringSpec.lean` to `StringInt.lean`, and `MapSpec.lean` to
+`MapProgram.lean`, whose `memset_ok` of `MapGrow.lean` and the word `Group::load` reads, `bits_read_word8`
+of `MapBits.lean`, are proven from the bytes) state and use memory only through the lemmas of this file, of
 `TbcHeap/Write.lean` and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`,
 `alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,
 `Mem.alloc` or a block's bytes; `memcpy_ok` and `memmove_ok` in `TbcHeap/Exec.lean`, which state what
@@ -91,8 +102,9 @@ little-endian byte (`read_byte_of_read`).
 ## What is trusted
 
 That `tbc` lowers the C++ into this language faithfully; that Clang and LLVM compile the C++ as this
-semantics runs it; and that libc's `malloc`, `free`, `posix_memalign`, `memcpy` and `memmove` do what `Extern.run`
-says. Two of the lowering's translations rest on the ABI rather than on the C++: a trivially copyable
+semantics runs it; that libc's `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove` and `memset` do
+what `Extern.run` says; and that the program is loaded with each constant global's block holding the
+cells its initializer gives, which the lowering reads from Clang's constant evaluator. Two of the lowering's translations rest on the ABI rather than on the C++: a trivially copyable
 record of scalars passed by value (`std::string_view`, `std::span`) is passed here as its scalars, each
 of its own type, which the callee stores into storage of its own, where Clang coerces it to integer
 registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance through them, and
@@ -181,6 +193,8 @@ structure Mem where
   blocks : Nat → Blk
   /-- The next fresh block. -/
   next : Nat
+  /-- The block of each global, by its symbol, as the program was loaded: no step changes it. -/
+  globals : String → Option Nat := fun _ => none
 
 /-- No block from `n` on is alive. -/
 def Mem.DeadFrom (m : Mem) (n : Nat) : Prop := ∀ b, n ≤ b → (m.blocks b).alive = false
@@ -206,7 +220,7 @@ def Mem.empty : Mem :=
 
 theorem Mem.empty_fresh : Mem.empty.Fresh := fun _ _ => rfl
 
-def Mem.alloc (m : Mem) (a : Blk) : Mem := { blocks := update m.blocks m.next a, next := m.next + 1 }
+def Mem.alloc (m : Mem) (a : Blk) : Mem := { m with blocks := update m.blocks m.next a, next := m.next + 1 }
 
 @[simp] theorem Mem.alloc_next (m : Mem) (a : Blk) : (m.alloc a).next = m.next + 1 := rfl
 
@@ -421,6 +435,10 @@ def ptrdiffMax : Nat := 2 ^ 63 - 1
 tbc-core's `Calls` is. A theorem that quantifies over it holds whatever `malloc` does. -/
 abbrev Oracle := Nat → Nat → Bool
 
+/-- The bytes `[off, off + n)` of `a` hold the byte `x`. -/
+def Blk.fill (a : Blk) (off n x : Nat) : Blk :=
+  { a with bytes := fun o => if off ≤ o ∧ o < off + n then some (.int x) else a.bytes o }
+
 /-- The bytes `[doff, doff + n)` of `d` hold a copy of `[soff, soff + n)` of `s`, byte by byte, a
 pointer's bytes keeping their provenance. -/
 def Blk.copyFrom (d : Blk) (doff : Nat) (s : Blk) (soff n : Nat) : Blk :=
@@ -432,6 +450,7 @@ inductive Extern where
   | posixMemalign
   | memcpy
   | memmove
+  | memset
   deriving DecidableEq, Repr, Inhabited
 
 def Extern.ofName : String → Option Extern
@@ -440,6 +459,7 @@ def Extern.ofName : String → Option Extern
   | "posix_memalign" => some .posixMemalign
   | "memcpy" => some .memcpy
   | "memmove" => some .memmove
+  | "memset" => some .memset
   | _ => none
 
 /-- A power of two and a multiple of `sizeof(void*)`: an alignment `posix_memalign` takes. -/
@@ -465,6 +485,8 @@ what it returns.
   `d`; returns `d`.
 - `memmove d s n`: both ranges in live blocks, which may overlap; a read through `s`, then a write
   through `d` of the bytes the source held before it; returns `d`.
+- `memset d c n`: the range in a live block; a write through `d` of `n` bytes, each `c` converted to
+  `unsigned char`, as C's memset and LLVM's llvm.memset; returns `d`.
 
 Any other argument list is undefined. -/
 def Extern.run (o : Oracle) (k : Nat) (m : Mem) : Extern → List Value → Res (Mem × Nat × Option Value)
@@ -511,6 +533,13 @@ def Extern.run (o : Oracle) (k : Nat) (m : Mem) : Extern → List Value → Res 
       let m := m.set bs a
       let a ← Res.ofOption ((m.blocks bd).access td .write)
       pure (m.set bd (a.copyFrom od src os n), k, some d)
+    else .ub
+  | .memset, [d, .int c, .int n] =>
+    if 0 ≤ n then do
+      let n := n.toNat
+      let (bd, od, td) ← m.range d n
+      let a ← Res.ofOption ((m.blocks bd).access td .write)
+      pure (m.set bd (a.fill od n (c % 256).toNat), k, some d)
     else .ub
   | _, _ => .ub
 
@@ -783,6 +812,13 @@ theorem Mem.Fresh.extern {o : Oracle} {k : Nat} {m : Mem} {e : Extern} {vs : Lis
       obtain ⟨a', ha', h⟩ := bind_ok h
       cases (Prod.mk.inj (pure_ok h)).1
       exact (fresh.set_access (ofOption_ok ha)).set_access (ofOption_ok ha')
+    · cases h
+  · split at h
+    · simp only at h
+      obtain ⟨⟨bd, od, td⟩, -, h⟩ := bind_ok h
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      cases (Prod.mk.inj (pure_ok h)).1
+      exact fresh.set_access (ofOption_ok ha)
     · cases h
   · cases h
 

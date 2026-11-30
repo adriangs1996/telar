@@ -7,6 +7,7 @@
 #include <cstring>
 #include <exception>
 #include <new>
+#include <utility>
 
 int external(int value);
 std::nullptr_t nothing();
@@ -829,4 +830,286 @@ inline bool expectedRead(long value, const long* hint) {
 // HOLDS: trapped() (trap "libc++: header: what failed")
 inline void trapped() {
   __builtin_verbose_trap("libc++", "header:12: what failed");
+}
+
+// Loops: the condition at a head, the body, back to the head; `continue` goes to the next test, after
+// the increment of a `for`, and `break` past the loop. A unit compiled without -fno-finite-loops
+// lowers none of them (tests/heap_lowering_test.py).
+// EXPECT: heapfunc countDown(unsigned long)
+// HOLDS: countDown(unsigned long) (branch (copy (var 4)) 2 3)
+// HOLDS: countDown(unsigned long) (assign (var 0) (binop sub (int 64 unsigned) (copy (var 0)) (copy (var 5))))
+// HOLDS: countDown(unsigned long) (assign (var 1) (binop add (int 64 unsigned) (copy (var 1)) (copy (var 6))))) (goto 1)
+inline unsigned long countDown(unsigned long count) {
+  unsigned long steps = 0;
+
+  while (count != 0) {
+    count -= 1;
+    steps += 1;
+  }
+
+  return steps;
+}
+
+// EXPECT: heapfunc firstZero(const int *, unsigned long)
+// HOLDS: firstZero(const int *, unsigned long) (assign (var 2) (binop add (int 64 unsigned) (copy (var 2)) (copy (var 9))))) (goto 1)
+// HOLDS: firstZero(const int *, unsigned long) (branch (copy (var 6)) 3 5)
+// HOLDS: firstZero(const int *, unsigned long) (branch (copy (var 8)) 6 4)
+inline unsigned long firstZero(const int* values, unsigned long count) {
+  for (unsigned long index = 0; index < count; index += 1) {
+    if (values[index] > 0) {
+      continue;
+    }
+
+    if (values[index] == 0) {
+      return index;
+    }
+
+    break;
+  }
+
+  return count;
+}
+
+// `while (true)` jumps into its body, and only its return leaves it.
+// EXPECT: heapfunc spin(const int *)
+// HOLDS: spin(const int *) (branch (copy (var 4)) 2 3)
+// HOLDS: spin(const int *) (assign (var 1) (binop add (int 64 unsigned) (copy (var 1)) (copy (var 5))))) (goto 1)
+inline unsigned long spin(const int* values) {
+  unsigned long index = 0;
+
+  while (true) {
+    if (values[index] == 0) {
+      return index;
+    }
+
+    index += 1;
+  }
+}
+
+// EXPECT: unsupported conditionVariable(int *)
+inline int conditionVariable(int* values) {
+  int found = 0;
+
+  while (int value = *values) {
+    found = value;
+  }
+
+  return found;
+}
+
+// Shifts of an unsigned integer, by an integer below its width: tbc-heap's, undefined past it. A signed
+// one, or one whose operand promotes to int, is not translated; a constant one is its value.
+// EXPECT: heapfunc shiftedRight(unsigned long, unsigned long)
+// HOLDS: shiftedRight(unsigned long, unsigned long) (shift shr (int 64 unsigned) (copy (var 0)) (copy (var 1)))
+inline unsigned long shiftedRight(unsigned long value, unsigned long count) {
+  return value >> count;
+}
+
+// EXPECT: heapfunc shiftedLeft(unsigned int, int)
+// HOLDS: shiftedLeft(unsigned int, int) (shift shl (int 32 unsigned) (copy (var 0)) (copy (var 1)))
+inline unsigned shiftedLeft(unsigned value, int count) {
+  return value << count;
+}
+
+// EXPECT: unsupported signedShift(int)
+inline int signedShift(int value) {
+  return value << 1;
+}
+
+// EXPECT: unsupported promotedShift(unsigned char)
+inline int promotedShift(unsigned char value) {
+  return value >> 1;
+}
+
+// EXPECT: heapfunc constantShift()
+// HOLDS: constantShift() (ret (const 1024))
+inline unsigned long constantShift() {
+  return 1UL << 10;
+}
+
+// `~a` flips the bits, the `xor` with all ones Clang emits.
+// EXPECT: heapfunc flipped(unsigned int)
+// HOLDS: flipped(unsigned int) (bitop xor (int 32 unsigned) (copy (var 0)) (const -1))
+inline unsigned flipped(unsigned value) {
+  return ~value;
+}
+
+// An integer updated by one of its type: read, the operation, written back.
+// EXPECT: heapfunc updated(unsigned long &, unsigned long)
+// HOLDS: updated(unsigned long &, unsigned long) (assign (at 0 0 (int 64 unsigned)) (bitop and (int 64 unsigned) (copy (at 0 0 (int 64 unsigned))) (copy (var 1))))
+// HOLDS: updated(unsigned long &, unsigned long) (assign (at 0 0 (int 64 unsigned)) (bitop or (int 64 unsigned) (copy (at 0 0 (int 64 unsigned))) (const 1)))
+// HOLDS: updated(unsigned long &, unsigned long) (assign (at 0 0 (int 64 unsigned)) (bitop xor (int 64 unsigned) (copy (at 0 0 (int 64 unsigned))) (const 2)))
+inline void updated(unsigned long& bits, unsigned long mask) {
+  bits &= mask;
+  bits |= 1UL;
+  bits ^= 2UL;
+}
+
+// EXPECT: unsupported signedUpdate(int &)
+inline void signedUpdate(int& value) {
+  value += 1;
+}
+
+// EXPECT: unsupported narrowUpdate(unsigned char &)
+inline void narrowUpdate(unsigned char& value) {
+  value += 1;
+}
+
+// EXPECT: unsupported scaled(unsigned long &)
+inline void scaled(unsigned long& value) {
+  value *= 2;
+}
+
+// libc++'s countr_zero and countl_zero: zero bits, or the fallback at 0. Without one, at 0 they are
+// undefined, which is not translated.
+// EXPECT: heapfunc trailing(unsigned long)
+// HOLDS: trailing(unsigned long) (count ctz (int 64 unsigned) (copy (var 0)) (const 64))
+inline int trailing(unsigned long value) {
+  return __builtin_ctzg(value, 64);
+}
+
+// EXPECT: heapfunc leading(unsigned long)
+// HOLDS: leading(unsigned long) (count clz (int 64 unsigned) (copy (var 0)) (const 64))
+inline int leading(unsigned long value) {
+  return __builtin_clzg(value, 64);
+}
+
+// EXPECT: unsupported trailingUndefined(unsigned long)
+inline int trailingUndefined(unsigned long value) {
+  return __builtin_ctzg(value);
+}
+
+// A temporary of a statement's condition ends before its branch; one of a conditional inside an
+// expression is not translated.
+struct Range {
+  int* data;
+  unsigned long size;
+
+  // EXPECT: heapfunc Range::at(unsigned long) const
+  [[nodiscard]] int& at(unsigned long index) const noexcept {
+    return data[index];
+  }
+};
+
+// EXPECT: heapfunc rangeOf(int *)
+inline Range rangeOf(int* data) noexcept {
+  return Range{data, 1};
+}
+
+// EXPECT: heapfunc firstIsZero(int *)
+// HOLDS: firstIsZero(int *) (dead 1)) (branch (copy (var 5)) 1 2)
+inline bool firstIsZero(int* data) {
+  if (rangeOf(data).at(0) == 0) {
+    return true;
+  }
+
+  return false;
+}
+
+// EXPECT: unsupported firstOrTwo(int *)
+inline int firstOrTwo(int* data) {
+  return rangeOf(data).at(0) == 0 ? 1 : 2;
+}
+
+// A structured binding of a class is the member it binds; one through std::tuple_element is not
+// translated.
+// EXPECT: heapfunc dataOf(int *)
+// HOLDS: dataOf(int *) (ret (copy (at 2 0 (ptr))))
+inline int* dataOf(int* data) {
+  auto [first, size] = rangeOf(data);
+
+  return first;
+}
+
+// EXPECT: unsupported tupleFirst()
+inline int tupleFirst() {
+  auto [first, second] = std::pair<int, int>{1, 2};
+
+  return first;
+}
+
+// The address of a constant global: its symbol, and its integer cells in an item of its own. A global
+// that may be written, or whose value is not integers, is not translated.
+inline constexpr unsigned char table[4] = {1, 2, 3, 4};
+
+// EXPECT: heapfunc tableOf()
+// HOLDS: tableOf() (ret (global table))
+inline const unsigned char* tableOf() {
+  return table;
+}
+
+// EXPECT: heapglobal table
+// HOLDS: table (cells (0 (int 8 unsigned) 1) (1 (int 8 unsigned) 2) (2 (int 8 unsigned) 3) (3 (int 8 unsigned) 4))
+
+inline int counter = 0;
+
+// EXPECT: unsupported counterOf()
+inline int* counterOf() {
+  return &counter;
+}
+
+inline constexpr const int* nowhere = nullptr;
+
+// EXPECT: heapfunc nowhereOf()
+inline const int* const* nowhereOf() {
+  return &nowhere;
+}
+
+// EXPECT: unsupported nowhere
+
+struct Cell {
+  mutable int value;
+};
+
+inline constexpr Cell cell{1};
+
+// EXPECT: unsupported cellOf()
+inline const Cell* cellOf() {
+  return &cell;
+}
+
+// memset is one of tbc-heap's externals.
+// EXPECT: heapfunc cleared(char *, unsigned long)
+// HOLDS: cleared(char *, unsigned long) (call _ memset (copy (var 0)) (const 0) (copy (var 1)))
+inline void cleared(char* bytes, unsigned long count) {
+  std::memset(bytes, 0, count);
+}
+
+// An aggregate built in place from one value per field, as std::construct_at builds one; a trivial
+// destructor's call ends each scalar, a non-trivial one is a call.
+struct Two {
+  int first;
+  int second;
+};
+
+// EXPECT: heapfunc builtTwo(void *, int, int)
+// HOLDS: builtTwo(void *, int, int) (assign (at 0 0 (int 32 signed)) (use (copy (var 1)))) (assign (at 0 4 (int 32 signed)) (use (copy (var 2))))
+inline Two* builtTwo(void* storage, int first, int second) {
+  return ::new (storage) Two(first, second);
+}
+
+// A field the list leaves out is value-initialized: 0.
+// EXPECT: heapfunc builtHalf(void *, int)
+// HOLDS: builtHalf(void *, int) (assign (at 0 4 (int 32 signed)) (use (const 0)))
+inline Two* builtHalf(void* storage, int first) {
+  return ::new (storage) Two(first);
+}
+
+// EXPECT: heapfunc endedTwo(Two *)
+// HOLDS: endedTwo(Two *) (kill (at 0 0 (int 32 signed))) (kill (at 0 4 (int 32 signed)))
+inline void endedTwo(Two* two) {
+  two->~Two();
+}
+
+// EXPECT: heapfunc endedHeld(Held *)
+// HOLDS: endedHeld(Held *) (call _ _ZN4HeldD1Ev (copy (var 0)))
+inline void endedHeld(Held* held) {
+  held->~Held();
+}
+
+// `std::move(x)` of a parameter designates the parameter.
+// EXPECT: heapfunc stored(int *, int)
+// HOLDS: stored(int *, int) (assign (at 0 0 (int 32 signed)) (use (copy (var 1))))
+inline void stored(int* target, int value) {
+  *target = std::move(value);
 }

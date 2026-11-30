@@ -1,6 +1,7 @@
 import TbcCore
 import TbcHeap.Print
 import TbcHeap.Lowered.DsInt
+import TbcHeap.Lowered.MapInt
 import Std.Data.HashMap
 
 /-!
@@ -17,13 +18,13 @@ other text by any item: the functions `Func.frame` gives LLVM's `memory(argmem: 
 `Func.frame_nofree` its `nofree`, which the build's pass attaches to a definition whose lowering is
 still this text (`lib/tbc/linter/frame_attributes.cpp`).
 
-`tbc-verify print-lean FILE...` prints the program of files of tbc-heap, one per unit, as the Lean
-definitions `TbcHeap/Lowered/DsInt.lean` holds (`TbcHeap/Print.lean`): the first file's items, with
-what the others define that they call (`TbcHeap.mergeItems`), and fails when two files give one
-function different bodies (`TbcHeap.conflict`). `tbc-verify match FILE...` checks that
-the program the reader makes of the files is equal to those definitions, and fails otherwise: the
-proofs of `TbcHeap/OptionInt.lean` and `TbcHeap/BoxInt.lean` are about them, so a lowering they do not
-cover fails the build.
+`tbc-verify print-lean [--program NAME] FILE...` prints the program of files of tbc-heap, one per
+unit, as the Lean definitions of `TbcHeap/Lowered/NAME.lean`, `DsInt` unless NAME says `MapInt`
+(`TbcHeap/Print.lean`): the first file's items, with what the others define that they call
+(`TbcHeap.mergeItems`), and fails when two files give one function different bodies
+(`TbcHeap.conflict`). `tbc-verify match [--program NAME] FILE...` checks that the program the reader
+makes of the files is equal to those definitions, and fails otherwise: the proofs of `TbcHeap` are
+about them, so a lowering they do not cover fails the build.
 
 `tbc-verify run FILE ID ARG...` runs one function, named by its ID, on integer arguments and prints `done N`,
 `trap`, `ub` or `fuel`, when it runs a million steps without finishing.
@@ -131,33 +132,48 @@ def loadProgram (paths : List String) : IO (List TbcHeap.Item) := do
   | some name => throw (IO.userError s!"{name} has different bodies in {", ".intercalate paths}: the program would run one unit's")
   | none => pure (TbcHeap.mergeItems units)
 
-def printLean (paths : List String) : IO UInt32 := do
-  IO.print (TbcHeap.Print.file "TbcHeap.Lowered.DsInt" (← loadProgram paths))
+/-- The lowered programs the proofs are about, by the name of their file in `TbcHeap/Lowered/`. -/
+def programs : List (String × List TbcHeap.Item) :=
+  [("DsInt", TbcHeap.Lowered.DsInt.items), ("MapInt", TbcHeap.Lowered.MapInt.items)]
+
+/-- The program `--program NAME` names, `DsInt` without it, and the files after it. -/
+def chosen : List String → Except String (String × List TbcHeap.Item × List String)
+  | "--program" :: name :: paths =>
+    match programs.lookup name with
+    | some items => .ok (name, items, paths)
+    | none => .error s!"no lowered program {name}"
+  | paths => .ok ("DsInt", TbcHeap.Lowered.DsInt.items, paths)
+
+def printLean (args : List String) : IO UInt32 := do
+  let (name, _, paths) ← IO.ofExcept (chosen args)
+  IO.print (TbcHeap.Print.file s!"TbcHeap.Lowered.{name}" (← loadProgram paths))
   pure 0
 
-def matchLowered (paths : List String) : IO UInt32 := do
+def matchLowered (args : List String) : IO UInt32 := do
+  let (space, expected, paths) ← IO.ofExcept (chosen args)
+  let space := s!"TbcHeap.Lowered.{space}"
   let read ← loadProgram paths
   let path := ", ".intercalate paths
-  let expected := TbcHeap.Lowered.DsInt.items
   if read == expected then
-    IO.println s!"match: the {read.length} items of {path} are TbcHeap.Lowered.DsInt.items"
+    IO.println s!"match: the {read.length} items of {path} are {space}.items"
     return 0
   let name : TbcHeap.Item → String
     | .func f => f.display
     | .unsupported _ display _ => display
+    | .global g => g.display
   match ((read.zip expected).zip (List.range read.length)).find? (fun ((a, b), _) => a != b) with
   | some ((a, b), i) =>
-    IO.eprintln s!"mismatch: item {i} of {path}, {name a}, is not TbcHeap.Lowered.DsInt's, {name b}; regenerate TbcHeap/Lowered/DsInt.lean with tbc-verify print-lean and repair the proofs"
-  | none => IO.eprintln s!"mismatch: {path} has {read.length} items, TbcHeap.Lowered.DsInt {expected.length}"
+    IO.eprintln s!"mismatch: item {i} of {path}, {name a}, is not {space}'s, {name b}; regenerate its file in TbcHeap/Lowered/ with tbc-verify print-lean and repair the proofs"
+  | none => IO.eprintln s!"mismatch: {path} has {read.length} items, {space} {expected.length}"
   pure 1
 
 def main : List String → IO UInt32
   | "check" :: paths => check paths
   | "frame" :: paths => frame paths
-  | "print-lean" :: paths@(_ :: _) => printLean paths
-  | "match" :: paths@(_ :: _) => matchLowered paths
+  | "print-lean" :: args@(_ :: _) => printLean args
+  | "match" :: args@(_ :: _) => matchLowered args
   | ["run", path, name] => run path name []
   | "run" :: path :: name :: args => run path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify print-lean FILE... | tbc-verify match FILE... | tbc-verify run FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG..."
     pure 2

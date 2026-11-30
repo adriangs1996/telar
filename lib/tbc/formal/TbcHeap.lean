@@ -24,3 +24,12 @@ import TbcHeap.StringWrite
 import TbcHeap.StringGrow
 import TbcHeap.StringPush
 import TbcHeap.StringInt
+import TbcHeap.Lowered.MapInt
+import TbcHeap.MapSpec
+import TbcHeap.MapLeaf
+import TbcHeap.MapBits
+import TbcHeap.MapLocate
+import TbcHeap.MapUpdate
+import TbcHeap.MapLife
+import TbcHeap.MapGrow
+import TbcHeap.MapProgram

@@ -294,12 +294,15 @@ export {
     }
 
     // The word the first bytes of `bytes` hold, in the machine's order; a constant-size copy, which
-    // compiles to one load.
+    // compiles to one load. A memcpy, as tbc's proofs of Map read it, where ranges::copy calls through
+    // a function object.
     template <std::unsigned_integral Word, typename Byte>
-    [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
+    [[tbc::unsafe("bytes.first checks that the bytes hold a Word, which the copy reads into word")]] [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
       Word word = 0;
 
-      std::ranges::copy(std::as_bytes(bytes.first(sizeof(Word))), std::as_writable_bytes(std::span{&word, 1}).begin());
+#pragma clang unsafe_buffer_usage begin
+      std::memcpy(&word, bytes.first(sizeof(Word)).data(), sizeof(Word));
+#pragma clang unsafe_buffer_usage end
       return word;
     }
 
@@ -1973,9 +1976,12 @@ export {
         control[((index - (Group::width - 1)) & mask) + (Group::width - 1)] = byte;
       }
 
-      // Marks every slot empty, and the sentinel after them.
-      static void resetControl(std::span<std::int8_t> control) noexcept {
-        std::ranges::fill(control, Group::empty);
+      // Marks every slot empty, and the sentinel after them. A memset, as tbc's proofs read it, where
+      // ranges::fill calls through a function object.
+      [[tbc::unsafe("the fill writes the bytes the span holds")]] static void resetControl(std::span<std::int8_t> control) noexcept {
+#pragma clang unsafe_buffer_usage begin
+        std::memset(control.data(), static_cast<unsigned char>(Group::empty), control.size());
+#pragma clang unsafe_buffer_usage end
         control[control.size() - Group::width] = Group::sentinel;
       }
 

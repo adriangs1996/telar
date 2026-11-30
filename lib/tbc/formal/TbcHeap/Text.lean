@@ -8,26 +8,30 @@ A superset of tbc-core's S-expressions, read with tbc-core's reader, one `heapfu
 
 ```
 (heapfunc ID "NAME" (locals TY ...) (params N) BLOCK ...)
+(heapglobal ID "NAME" SIZE (cells (OFF SCALAR N) ...))
 TY       := SCALAR | (obj BYTES)
 SCALAR   := (int BITS signed) | (int BITS unsigned) | (ptr)
 BLOCK    := (block (STMT ...) TERM) | (block (STMT ...) TERM (unwind L))
 STMT     := (assign PLACE RVALUE) | (kill PLACE) | (live X) | (dead X) | (call DEST ID OPERAND ...)
 DEST     := _ | PLACE
 PLACE    := (var X) | (at X OFF SCALAR)
-OPERAND  := (const N) | (copy PLACE) | (null) | (addr X)
+OPERAND  := (const N) | (copy PLACE) | (null) | (addr X) | (global ID)
 RVALUE   := (use OPERAND) | (binop OP INT OPERAND OPERAND) | (cast INT OPERAND)
           | (offset OPERAND OPERAND SCALE) | (ptrcmp OP OPERAND OPERAND)
-          | (bitop BITOP INT OPERAND OPERAND)
+          | (bitop BITOP INT OPERAND OPERAND) | (shift SHIFT INT OPERAND OPERAND)
+          | (count COUNT INT OPERAND OPERAND)
 OP       := add | sub | mul | div | rem | lt | le | eq | ne
 BITOP    := and | or | xor
+SHIFT    := shl | shr
+COUNT    := ctz | clz
 TERM     := (goto L) | (branch OPERAND L L) | (ret OPERAND) | (ret) | (unreachable)
           | (trap "REASON") | (throw "TYPE") | (resume)
 ```
 
 `(at X OFF SCALAR)` is the object of type SCALAR at the pointer local X holds plus OFF bytes. ID
-is the callee's identifier as in tbc-core; `malloc`, `free`, `posix_memalign`, `memcpy` and
-`memmove` name the externals. A
-function that cannot be lowered is written `(unsupported ID "NAME" "reason")`.
+is the callee's identifier as in tbc-core; `malloc`, `free`, `posix_memalign`, `memcpy`, `memmove`
+and `memset` name the externals. A `heapglobal` is a constant global, `(global ID)` its address. A
+function or global that cannot be lowered is written `(unsupported ID "NAME" "reason")`.
 -/
 
 namespace TbcHeap
@@ -52,6 +56,7 @@ def operand : Sexp → Except String Operand
   | .list [.atom "copy", p] => do pure (.copy (← place p))
   | .list [.atom "null"] => .ok .null
   | .list [.atom "addr", x] => do pure (.addr (← nat x))
+  | .list [.atom "global", .atom g] => .ok (.global g)
   | s => .error s!"expected an operand, not {repr s}"
 
 def bitOp : Sexp → Except String BitOp
@@ -59,6 +64,16 @@ def bitOp : Sexp → Except String BitOp
   | .atom "or" => .ok .or
   | .atom "xor" => .ok .xor
   | s => .error s!"expected a bitwise operation, not {repr s}"
+
+def shiftOp : Sexp → Except String ShiftOp
+  | .atom "shl" => .ok .shl
+  | .atom "shr" => .ok .shr
+  | s => .error s!"expected a shift, not {repr s}"
+
+def countOp : Sexp → Except String CountOp
+  | .atom "ctz" => .ok .ctz
+  | .atom "clz" => .ok .clz
+  | s => .error s!"expected a count, not {repr s}"
 
 def rvalue : Sexp → Except String Rvalue
   | .list [.atom "use", o] => do pure (.use (← operand o))
@@ -69,6 +84,10 @@ def rvalue : Sexp → Except String Rvalue
   | .list [.atom "ptrcmp", op, a, b] => do pure (.ptrcmp (← binOp op) (← operand a) (← operand b))
   | .list [.atom "bitop", op, t, a, b] =>
     do pure (.bitop (← bitOp op) (← intTy t) (← operand a) (← operand b))
+  | .list [.atom "shift", op, t, a, b] =>
+    do pure (.shift (← shiftOp op) (← intTy t) (← operand a) (← operand b))
+  | .list [.atom "count", op, t, a, f] =>
+    do pure (.count (← countOp op) (← intTy t) (← operand a) (← operand f))
   | s => .error s!"expected an rvalue, not {repr s}"
 
 def dest : Sexp → Except String (Option Place)
@@ -101,11 +120,16 @@ def block : Sexp → Except String Block
     pure { stmts := ← ss.mapM stmt, term := ← terminator t, unwind := some (← nat l) }
   | s => .error s!"expected a block, not {repr s}"
 
-/-- One item of a file: a function, or one that could not be lowered and why. -/
+/-- One item of a file: a function, a constant global, or one that could not be lowered and why. -/
 inductive Item where
   | func (f : Func)
   | unsupported (name display reason : String)
+  | global (g : Global)
   deriving DecidableEq, Repr
+
+def cell : Sexp → Except String (Nat × MemTy × Int)
+  | .list [off, t, n] => do pure (← nat off, ← memTy t, ← int n)
+  | s => .error s!"expected a cell, not {repr s}"
 
 def item : Sexp → Except String Item
   | .list (.atom "heapfunc" :: .atom name :: display :: .list (.atom "locals" :: ts) ::
@@ -114,6 +138,8 @@ def item : Sexp → Except String Item
                   blocks := ← bs.mapM block })
   | .list [.atom "unsupported", .atom name, display, reason] => do
     pure (.unsupported name (← quoted display) (← quoted reason))
+  | .list [.atom "heapglobal", .atom name, display, size, .list (.atom "cells" :: cs)] => do
+    pure (.global { name, display := ← quoted display, size := ← nat size, cells := ← cs.mapM cell })
   | s => .error s!"expected a function, not {repr s}"
 
 def parseItems (input : String) : Except String (List Item) := do
@@ -122,12 +148,13 @@ def parseItems (input : String) : Except String (List Item) := do
 def Item.name : Item → String
   | .func f => f.name
   | .unsupported name .. => name
+  | .global g => g.name
 
 /-- The functions among the items, in order. -/
 def funcs (items : List Item) : List Func :=
   items.filterMap fun
     | .func f => some f
-    | .unsupported .. => none
+    | _ => none
 
 /-- The functions a function calls, by name. -/
 def Func.callees (f : Func) : List String :=

@@ -1,0 +1,15 @@
+// The instantiation of telar::ds::Map that lib/tbc/formal/TbcHeap proves, lowered by
+// `tbc-lint --emit-heap` with the build's flags (cmake/scripts/heap.cmake) into a program of its own,
+// TbcHeap/Lowered/MapInt.lean. Its hash is this file's: ds's default Hash seeds each hash with the
+// address of a global, which tbc-heap's pointers do not have, so the proofs take the hash as any
+// function of the key and this one is the key's bits.
+import telar.base.ds;
+import telar.base.memory.allocators;
+
+struct KeyBits {
+  unsigned long long operator()(int key) const noexcept {
+    return static_cast<unsigned long long>(key);
+  }
+};
+
+template class telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>;

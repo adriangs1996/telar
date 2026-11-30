@@ -1,11 +1,13 @@
 """tbc's lowering to tbc-heap against what each function of fixtures/heap/lowering.cpp expects.
 
 Each function says whether the lowering translates it (EXPECT: heapfunc NAME) or rejects it with a
-reason (EXPECT: unsupported NAME), and instructions its lowering must hold (HOLDS: NAME TEXT). The test
-lowers the fixture with `tbc-lint --emit-heap` under -fno-strict-aliasing, which typed cells need,
-compares, and checks that tbc-verify reads the result (`tbc-verify print-lean`); and lowers it again
-with -fwrapv, which defines signed arithmetic, and without -fno-strict-aliasing; and lowers a function
-for a big-endian and a 32-bit target, which tbc-heap does not model.
+reason (EXPECT: unsupported NAME), and each constant global whose address one takes whether it is
+given (EXPECT: heapglobal NAME); and instructions its lowering must hold (HOLDS: NAME TEXT). The test
+lowers the fixture with `tbc-lint --emit-heap` under -fno-strict-aliasing, which typed cells need, and
+-fno-finite-loops, which loops need, compares, and checks that tbc-verify reads the result
+(`tbc-verify print-lean`); and lowers it again with -fwrapv, which defines signed arithmetic, without
+-fno-finite-loops, and without -fno-strict-aliasing; and lowers a function for a big-endian and a
+32-bit target, which tbc-heap does not model.
 
 Arguments: tbc-lint, the SDK root (may be empty), tbc-verify.
 """
@@ -34,10 +36,11 @@ def lower(scratch, *flags, source=FIXTURE):
     assert lowered.returncode == 0, lowered.stderr
     cores = list(scratch.glob("*.core"))
     assert len(cores) == 1, cores
-    # An item begins on a line that begins with `(`: `(heapfunc ID "NAME"` or `(unsupported ID "NAME"`.
+    # An item begins on a line that begins with `(`: `(heapfunc ID "NAME"`, `(heapglobal ID "NAME"` or
+    # `(unsupported ID "NAME"`.
     items = {}
     for item in re.split(r"\n(?=\()", cores[0].read_text().strip()):
-        kind, name = re.match(r'\((heapfunc|unsupported) \S+ "([^"]*)"', item).groups()
+        kind, name = re.match(r'\((heapfunc|heapglobal|unsupported) \S+ "([^"]*)"', item).groups()
         items[name] = (kind, item)
     return cores[0], items
 
@@ -48,11 +51,12 @@ class HeapLoweringTest(unittest.TestCase):
         cls.scratch = tempfile.TemporaryDirectory()
         scratch = Path(cls.scratch.name)
         text = FIXTURE.read_text()
-        cls.expected = {name: kind for kind, name in re.findall(r"^\s*// EXPECT: (heapfunc|unsupported) (.+)$", text, re.MULTILINE)}
-        cls.holds = re.findall(r"^\s*// HOLDS: (.+?\)(?: const)?) (\(.+)$", text, re.MULTILINE)
-        cls.core, cls.items = lower(scratch / "relaxed", "-fno-strict-aliasing")
-        _, cls.wrapping = lower(scratch / "wrapping", "-fno-strict-aliasing", "-fwrapv")
-        _, cls.strict = lower(scratch / "strict")
+        cls.expected = {name: kind for kind, name in re.findall(r"^\s*// EXPECT: (heapfunc|heapglobal|unsupported) (.+)$", text, re.MULTILINE)}
+        cls.holds = re.findall(r"^\s*// HOLDS: (\w+|.+?\)(?: const)?) (\(.+)$", text, re.MULTILINE)
+        cls.core, cls.items = lower(scratch / "relaxed", "-fno-strict-aliasing", "-fno-finite-loops")
+        _, cls.wrapping = lower(scratch / "wrapping", "-fno-strict-aliasing", "-fno-finite-loops", "-fwrapv")
+        _, cls.finite = lower(scratch / "finite", "-fno-strict-aliasing")
+        _, cls.strict = lower(scratch / "strict", "-fno-finite-loops")
 
     @classmethod
     def tearDownClass(cls):
@@ -70,6 +74,12 @@ class HeapLoweringTest(unittest.TestCase):
         kind, text = self.wrapping["Slot<int>::bump(int &)"]
         self.assertEqual(kind, "heapfunc")
         self.assertIn("(binop add (int 32 signed) (copy (at 0 0 (int 32 signed))) (const 1))", text)
+
+    def test_loops_need_no_finite_loops(self):
+        for name in ["countDown(unsigned long)", "firstZero(const int *, unsigned long)", "spin(const int *)"]:
+            kind, text = self.finite[name]
+            self.assertEqual(kind, "unsupported", name)
+            self.assertIn("-fno-finite-loops", text, name)
 
     def test_strict_aliasing_lowers_nothing(self):
         self.assertIn("Slot<int>::allocate()", self.strict)

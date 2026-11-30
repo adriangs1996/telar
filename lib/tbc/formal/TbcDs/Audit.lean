@@ -161,3 +161,27 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.MapM.fresh_inv' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcDs.MapM.fresh_inv
+
+/-- info: 'TbcDs.MapM.add_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.add_holds
+
+/-- info: 'TbcDs.MapM.erase_holds' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.erase_holds
+
+/-- info: 'TbcDs.MapM.set_fullCount' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.set_fullCount
+
+/-- info: 'TbcDs.MapM.set_emptyCount' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.set_emptyCount
+
+/-- info: 'TbcDs.MapM.add_slot' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.add_slot
+
+/-- info: 'TbcDs.MapM.empty_of_count' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.empty_of_count

@@ -151,7 +151,7 @@ theorem Blk.access_rootOnly {a a' : Blk} {t : Tag} {k : AccessKind} (hp : a.perm
   · cases h
 
 theorem Mem.set_self (m : Mem) (b : Nat) : m.set b (m.blocks b) = m := by
-  obtain ⟨blocks, next⟩ := m
+  obtain ⟨blocks, next, globals⟩ := m
   simp only [Mem.set, Mem.mk.injEq, and_true]
   funext b'
   by_cases e : b' = b <;> simp [update, e]

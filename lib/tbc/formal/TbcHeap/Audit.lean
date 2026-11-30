@@ -3,6 +3,7 @@ import TbcHeap.OptionInt
 import TbcHeap.BoxInt
 import TbcHeap.VecPush
 import TbcHeap.StringInt
+import TbcHeap.MapProgram
 import Lean
 
 /-!
@@ -242,6 +243,86 @@ here. -/
 /-- info: 'TbcHeap.loopEscape_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcHeap.loopEscape_ub
+
+/-- info: 'TbcHeap.Lowered.MapInt.matchW_wordOf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.matchW_wordOf
+
+/-- info: 'TbcHeap.Lowered.MapInt.matchEmptyW_wordOf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.matchEmptyW_wordOf
+
+/-- info: 'TbcHeap.Lowered.MapInt.matchFreeW_wordOf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.matchFreeW_wordOf
+
+/-- info: 'TbcHeap.Lowered.MapInt.load_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.load_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.locate_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.locate_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.find_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.find_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.contains_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.contains_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.firstFree_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.firstFree_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.insert_room_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.insert_room_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.insert_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.insert_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.erase_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.erase_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.eraseEmpties_of_test' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.eraseEmpties_of_test
+
+/-- info: 'TbcHeap.Lowered.MapInt.remove_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.remove_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.grow_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.grow_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.ctor_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.ctor_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.dtor_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.dtor_correct
+
+/-- info: 'TbcHeap.Lowered.MapInt.find_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.find_not_ub
+
+/-- info: 'TbcHeap.Lowered.MapInt.insert_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.insert_not_ub
+
+/-- info: 'TbcHeap.Lowered.MapInt.remove_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.remove_not_ub
+
+/-- info: 'TbcHeap.Lowered.MapInt.dtor_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapInt.dtor_not_ub
 
 /-! Every declaration of a `TbcHeap` module, private ones, the lemmas', the examples' and those it adds to
 other namespaces (`TbcCore.IntTy.ofBytes_encode`) too, rests on the standard axioms only: the sweep below
