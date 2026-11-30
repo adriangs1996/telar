@@ -56,7 +56,9 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
   defined here. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
   (`tbc-const-cast`), so checked code has no pointer to write such an object through.
 - **Alignment.** A pointer has no address, so an access through a misaligned one, undefined in C++,
-  is defined here.
+  is defined here. Nor does the lowering check it: a pointer converted to one of a stricter alignment,
+  as `static_cast<int*>` of an allocation's `void*`, is the same pointer, so `*(int*)(bytes + 1)` is
+  defined here. A check would need each block's alignment, which a block does not carry.
 - **What Clang tells LLVM of a pointer.** A reference parameter or result and `this` are `nonnull` and
   `dereferenceable` in Clang's code, so binding one to null or to a dead object is undefined there; here
   a reference is a pointer, and `T& bind(T* p) { return *p; }` is defined on null. The lowering rejects
@@ -72,9 +74,9 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
   nothing of a result's bytes (`MakePost`).
 - **Exceptions.** `throw T{}` unwinds by the type's name; the exception object, its allocation, and its
   constructor and destructor, run by the runtime when a handler ends, are not modeled. The lowering
-  accepts only a type whose constructor and destructor are trivial or, for a class a system header
-  declares, the library's, whose bodies the unit does not have (`std::bad_alloc`'s, in libc++abi), and
-  those are taken to have no effect.
+  accepts only a type whose constructor and destructor are trivial or, for `std::bad_alloc` and
+  `std::bad_array_new_length` of a system header, the library's, whose bodies the unit does not have (in
+  libc++abi), taken to have no effect.
 
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
@@ -93,9 +95,17 @@ semantics runs it; and that libc's `malloc`, `free`, `posix_memalign`, `memcpy` 
 says. Two of the lowering's translations rest on the ABI rather than on the C++: a trivially copyable
 record of scalars passed by value (`std::string_view`, `std::span`) is passed here as its scalars, each
 of its own type, which the callee stores into storage of its own, where Clang coerces it to integer
-registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance through them; and
-a trivial assignment of a class is a `memcpy` of its bytes, as Clang emits `llvm.memcpy` for it. The
-library code lowered is libc++'s in hardening mode FAST, the build's, whose checks it keeps as traps.
+registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance through them, and
+its padding, which the scalars do not carry, is uninitialized in the callee's storage here, where the
+registers carry the caller's bytes; and a trivial assignment of a class is a `memcpy` of its bytes, as
+Clang emits `llvm.memcpy` for it. The library code lowered is libc++'s in hardening mode FAST, the
+build's, whose checks it keeps as traps.
+
+The theorems cover one target: the terms macOS on arm64 lowers to with the build's flags, which
+`tbc-verify match` checks of Release and of Debug with the sanitizers (CI's two macOS jobs) and of the
+tree it runs in (the test `tbc.heap`); the three lower to the same terms. The lowering rejects a target that is not little-endian with 64-bit pointers, which the bytes above assume;
+another target may lower to other terms, which then do not match: `char` is signed on Apple's arm64 and
+unsigned on aarch64 Linux.
 -/
 
 namespace TbcHeap
@@ -1050,6 +1060,43 @@ theorem read_byte_of_read {m : Mem} {b o : Nat} {t : Tag} {ty : IntTy} {n : Int}
         exact read_byte s hr.1 (by omega) (Blk.intAt_bytes _ hN j hj) (Nat.mod_lt _ (by decide))
       · cases h
   · cases h
+
+/-- A byte that reads as a `char` does not begin a pointer: a pointer's first byte is not an integer's. -/
+theorem read_ptr_of_read_i8 {m : Mem} {b o b' o' : Nat} {t t' : Tag} {z : Int}
+    (h : m.read (.ptr b o t) (.int ⟨8, true⟩) = some (.int z)) : m.read (.ptr b o t) .ptr ≠ some (.ptr b' o' t') := by
+  intro h2
+  simp only [Mem.read] at h h2
+  split at h
+  · split at h2
+    · simp only [Blk.get] at h h2
+      cases hN : (m.blocks b).intAt o (MemTy.int ⟨8, true⟩).width with
+      | none => simp [hN] at h
+      | some N =>
+        have hb0 := Blk.intAt_bytes _ hN 0 (by simp [MemTy.width])
+        simp only [Nat.add_zero] at hb0
+        simp only [Blk.ptrAt, hb0] at h2
+        split at h2 <;> cases h2
+    · cases h2
+  · cases h
+
+/-- An integer that reads is a value of its type. -/
+theorem read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.int ty) = some (.int n)) :
+    ty.holds n = true := by
+  cases p with
+  | ptr b off t =>
+    simp only [Mem.read] at h
+    split at h
+    · simp only [Blk.get] at h
+      obtain ⟨N, -, hN⟩ := Option.bind_eq_some_iff.1 h
+      simp only [TbcCore.IntTy.ofBytes] at hN
+      have key : ∀ v : Int, (if ty.holds v then some (Value.int v) else none) = some (.int n) → ty.holds n = true := by
+        intro v hv
+        by_cases hh : ty.holds v = true
+        · rw [ite_eq_left hh] at hv; cases hv; exact hh
+        · rw [ite_eq_right hh] at hv; cases hv
+      exact key _ hN
+    · cases h
+  | _ => cases h
 
 /-- A store writes a value of its type. -/
 theorem store_admits {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :

@@ -316,7 +316,7 @@ def SetInlinePre (pb off n : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr pb off 0, .int n] ∧ m.Own pb ∧ off + 32 ≤ (m.blocks pb).size ∧ n < 2 ^ 64
 
 /-- It stores the NUL at inline byte `n` and the tag `23 - n`, and writes nothing else; past 23,
-`TELAR_ASSERT` traps, before any store. -/
+`Array<char, 24>::atMut` traps, before any store. -/
 def SetInlinePost (pb off n : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => n ≤ 23 ∧ m'.read (.ptr pb (off + 8 + n) 0) i8 = some (.int 0) ∧
       m'.read (.ptr pb (off + 31) 0) i8 = some (.int (23 - n)) ∧ m'.Own pb ∧
@@ -381,12 +381,14 @@ def ReallocPre (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (p : V
     TextFrom m pb off p x
 
 /-- On a return, the `String` holds the text followed by `x` in new storage of `cap` bytes, the only block
-from `m.next` on alive, the old storage freed. On `malloc`'s null, `std::bad_alloc` unwinds with the
-`String` as it was and nothing allocated, which `TbcDs`, whose operations cannot fail, does not state. -/
+from `m.next` on alive, the old storage freed, its allocator as it was. On `malloc`'s null, `std::bad_alloc`
+unwinds with the `String` as it was and nothing allocated, which `TbcDs`, whose operations cannot fail,
+does not state. -/
 def ReallocPost (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (x : List Char) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ s' hb, s.reallocate cap x = .ok s' ∧ StrAt m' pb off s' (t ++ x) ∧ Owns m' pb off hb ∧
-      m.next ≤ hb ∧ (∀ hb', Owns m pb off hb' → (m'.blocks hb').alive = false) ∧ Rewrites pb off m m'
+      m.next ≤ hb ∧ (∀ hb', Owns m pb off hb' → (m'.blocks hb').alive = false) ∧
+      m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧ Rewrites pb off m m'
   | .unwind e, m' => e = "std::bad_alloc" ∧ Intact pb off s t m m'
   | _, _ => False
 
@@ -397,29 +399,36 @@ def ReservePre (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) (m : Mem
   StrPre pb off s t [.int c] m vs ∧ c < 2 ^ 64
 
 /-- `reserve(count)`: within the capacity, it only loads; past it, the `String` holds its text in new
-storage of `TbcDs`'s `reserve`, the old freed; `std::bad_array_new_length` past the maximum and
-`std::bad_alloc` on `malloc`'s null leave it as it was. -/
+storage of `TbcDs`'s `reserve`, a block from `m.next` on, the old freed. Either way its allocator is as it
+was. `std::bad_array_new_length` past the maximum, and `std::bad_alloc` on `malloc`'s null, only past the
+capacity where `reserve` does not trap, leave it as it was. -/
 def ReservePost (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ s', s.reserve maximum c = .ok s' ∧ StrAt m' pb off s' t ∧
+      m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
       ((c ≤ s.bytes.cap ∧ Loads m m') ∨ (s.bytes.cap < c ∧ Rewrites pb off m m' ∧
-        ∀ hb', Owns m pb off hb' → (m'.blocks hb').alive = false))
-  | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ s.reserve maximum c = .trap) ∨ e = "std::bad_alloc") ∧
-      Intact pb off s t m m'
+        (∀ hb', Owns m pb off hb' → (m'.blocks hb').alive = false) ∧ ∃ hb, Owns m' pb off hb ∧ m.next ≤ hb))
+  | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ s.reserve maximum c = .trap) ∨
+      (e = "std::bad_alloc" ∧ s.bytes.cap < c ∧ s.reserve maximum c ≠ .trap)) ∧ Intact pb off s t m m'
   | _, _ => False
 
 /-- What `push(c)` needs: the `String` and a byte, as a `char`. -/
 def PushPre (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) (m : Mem) (vs : List Value) : Prop :=
   StrPre pb off s t [.int (sbyte c)] m vs ∧ c.toNat < 256
 
-/-- `push(c)`: the `String` holds the text with `c` appended, as `TbcDs`'s `push` gives it, in place or in
-grown storage; `std::bad_array_new_length` where `push` traps and `std::bad_alloc` on `malloc`'s null leave
-it as it was. -/
+/-- `push(c)`: the `String` holds the text with `c` appended, as `TbcDs`'s `push` gives it, its allocator as
+it was: with room, in place, the storage it owned kept and nothing allocated; without, in grown storage, a
+block from `m.next` on, the old freed. `std::bad_array_new_length` where `push` traps, and `std::bad_alloc`
+on `malloc`'s null, only without room where `push` does not trap, leave it as it was. -/
 def PushPost (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Char) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
-  | .ret none, m' => ∃ s', s.push maximum c = .ok s' ∧ StrAt m' pb off s' (t ++ [c]) ∧ Rewrites pb off m m'
-  | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ s.push maximum c = .trap) ∨ e = "std::bad_alloc") ∧
-      Intact pb off s t m m'
+  | .ret none, m' => ∃ s', s.push maximum c = .ok s' ∧ StrAt m' pb off s' (t ++ [c]) ∧
+      m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧ Rewrites pb off m m' ∧
+      ((s.size < s.bytes.cap ∧ (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧ m'.DeadFrom m.next) ∨
+        (s.bytes.cap ≤ s.size ∧ (∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧
+          ∃ hb, Owns m' pb off hb ∧ m.next ≤ hb))
+  | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ s.push maximum c = .trap) ∨
+      (e = "std::bad_alloc" ∧ s.bytes.cap ≤ s.size ∧ s.push maximum c ≠ .trap)) ∧ Intact pb off s t m m'
   | _, _ => False
 
 /-! ## Facts about the representation -/

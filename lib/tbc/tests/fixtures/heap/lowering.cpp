@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <new>
 
 int external(int value);
@@ -477,7 +478,7 @@ inline int returned(bool early) {
 }
 
 // An exception class whose constructor and destructor another unit defines, which the lowering cannot
-// see to be without effect: only a system library's are trusted.
+// see to be without effect: only the library's allocation failures' are trusted.
 struct Far {
   Far() noexcept;
   ~Far();
@@ -730,4 +731,102 @@ struct Holder {
 // HOLDS: shifted(char *, unsigned long) (call _ memmove
 inline void shifted(char* bytes, unsigned long count) {
   std::memmove(bytes + 1, bytes, count);
+}
+
+// A default member initializer's `this` is the object the braces build, not the method's.
+struct Defaulted {
+  unsigned long first;
+  unsigned long second = first + 1;
+};
+
+struct Builder {
+  // EXPECT: unsupported Builder::build(unsigned long)
+  unsigned long build(unsigned long value) {
+    Defaulted made{value};
+
+    return made.second;
+  }
+
+  unsigned long first;
+};
+
+// A record result's path that falls off the end is undefined, as any other result's.
+// EXPECT: unsupported fallsOff(bool)
+inline Triple fallsOff(bool given) {
+  if (given) {
+    return {nullptr, 0, 0};
+  }
+}
+
+// A variable read before an argument that assigns it is held, as Clang's code holds what it loaded.
+// EXPECT: unsupported combine(unsigned long, unsigned long)
+unsigned long combine(unsigned long first, unsigned long second);
+
+// EXPECT: heapfunc heldVariable(unsigned long, unsigned long *)
+// HOLDS: heldVariable(unsigned long, unsigned long *) (assign (var 4) (use (copy (var 0)))) (live 5) (assign (var 5) (use (copy (var 4)))) (live 6) (assign (var 6) (cast (int 64 unsigned) (const 5))) (assign (var 4) (use (copy (var 6)))) (live 7) (call (var 7) _Z7combinemm (copy (var 5)) (copy (at 1 0 (int 64 unsigned))))
+inline unsigned long heldVariable(unsigned long value, unsigned long* pointer) {
+  if (value > 0) {
+    unsigned long copy = value;
+
+    return combine(copy, (copy = 5, *pointer));
+  }
+
+  return 0;
+}
+
+// A variable usable in constant expressions holds its initializer evaluated as a constant, where
+// std::is_constant_evaluated() is true.
+// EXPECT: heapfunc whichValue(unsigned long)
+constexpr unsigned long whichValue(unsigned long value) {
+  if (__builtin_is_constant_evaluated()) {
+    return value + 1000;
+  }
+
+  return value;
+}
+
+// EXPECT: unsupported readValue(const unsigned long &)
+unsigned long readValue(const unsigned long& value);
+
+// EXPECT: heapfunc constantInitialized()
+// HOLDS: constantInitialized() (live 0) (assign (var 0) (use (const 1005)))
+inline unsigned long constantInitialized() {
+  const unsigned long known = whichValue(5);
+
+  return readValue(known);
+}
+
+// An unbraced substatement is a scope of its own: its variable's storage ends with it.
+unsigned long* keepAddress(unsigned long*& kept, unsigned long* pointer);
+
+// EXPECT: unsupported unbraced(bool)
+inline unsigned long unbraced(bool given) {
+  unsigned long* kept = nullptr;
+
+  // clang-format off: unbraced is the case
+  if (given)
+    unsigned long value = 5, other = *keepAddress(kept, &value);
+  // clang-format on
+
+  return kept != nullptr ? *kept : 0;
+}
+
+// Of the library's exceptions only the allocation failures are trusted: std::nested_exception's
+// constructor captures the current exception.
+// EXPECT: unsupported throwNested()
+inline void throwNested() {
+  throw std::nested_exception{};
+}
+
+// __builtin_expect's expectation is a constant, which reads nothing.
+// EXPECT: unsupported expectedRead(long, const long *)
+inline bool expectedRead(long value, const long* hint) {
+  return __builtin_expect(value, *hint) != 0;
+}
+
+// A libc++ trap's reason drops the line of its header.
+// EXPECT: heapfunc trapped()
+// HOLDS: trapped() (trap "libc++: header: what failed")
+inline void trapped() {
+  __builtin_verbose_trap("libc++", "header:12: what failed");
 }

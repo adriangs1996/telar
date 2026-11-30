@@ -132,24 +132,6 @@ private theorem add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : 
 
 /-! ## The representation -/
 
-/-- A byte holding an integer does not start a pointer. -/
-private theorem ptr_of_int {m : Mem} {b o : Nat} {t : Tag} {z : Int} (h : m.read (.ptr b o t) i8 = some (.int z))
-    (hb o' : Nat) (t' : Tag) : m.read (.ptr b o t) .ptr ≠ some (.ptr hb o' t') := by
-  intro h2
-  simp only [Mem.read] at h h2
-  split at h
-  · split at h2
-    · simp only [Blk.get] at h h2
-      cases hN : (m.blocks b).intAt o (MemTy.int ⟨8, true⟩).width with
-      | none => simp [hN] at h
-      | some N =>
-        have hb0 := Blk.intAt_bytes _ hN 0 (by simp [MemTy.width])
-        simp only [Nat.add_zero] at hb0
-        simp only [Blk.ptrAt, hb0] at h2
-        split at h2 <;> cases h2
-    · cases h2
-  · cases h
-
 /-- The block a `String` owns: its heap storage. -/
 private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (o : Owns m pb off hb) : s.heap = true ∧ hb ≠ pb ∧ HeapText m hb s.bytes.cap t ∧
@@ -160,7 +142,7 @@ private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List
       cases t with
       | nil => exact ⟨0, by simpa using tx.2⟩
       | cons c cs => exact ⟨_, by simpa using tx.1 0 (by simp)⟩
-    exact ptr_of_int hz hb 0 0 o
+    exact read_ptr_of_read_i8 hz o
   · unfold Owns at o
     rw [o] at r8
     cases r8
@@ -214,94 +196,89 @@ private theorem atMut_post {b o : Nat} {tg : Tag} {i : Nat} {M : Mem} {vs : List
   | trap => exact absurd h.1 (by omega)
   | unwind _ => exact h.elim
 
-/-- `setInlineSize`'s outcomes, a trap stating the blocks below the call as they were. -/
-private def SetInlineCore (pb off n : Nat) (m : Mem) (vs : List Value) : Outcome → Mem → Prop
-  | .trap, m' => 23 < n ∧ ∀ b, b < m.next → m'.blocks b = m.blocks b
-  | r, m' => SetInlinePost pb off n m vs r m'
-
 set_option maxHeartbeats 1600000 in
-private theorem setInline_core (P : Program) (found : P.find atMutFn_3.name = some atMutFn_3)
-    (spec_am : ∀ b o tg i, Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i)) (pb off n : Nat) :
-    Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlineCore pb off n) := by
-  intro orc m vs k ⟨fresh, hvs, own, fits, nlt⟩
+theorem setInline_correct (P : Program) (found : P.find atMutFn_3.name = some atMutFn_3)
+    (spec_am : ∀ b o tg i, Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i)) :
+    ∀ pb off n, Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlinePost pb off n) := by
+  intro pb off n orc m vs k ⟨fresh, hvs, own, fits, nlt⟩
   subst hvs
   have plt : pb < m.next := Nat.lt_of_not_le fun le => by have := fresh pb le; rw [own.1] at this; cases this
   have acc : setInlineSizeFn.accepts [.ptr pb off 0, .int n] = true := by
     simp [Func.accepts, setInlineSizeFn, MemTy.admits, TbcCore.IntTy.holds]; omega
   let mE := (m.allocLocals setInlineSizeFn.locals [.ptr pb off 0, .int n]).1
   let fr := entry setInlineSizeFn m
-  have nextE : mE.next = m.next + 9 := by rw [enter_next]; rfl
+  have nextE : mE.next = m.next + 8 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr pb off 0) := enter_param rfl rfl
   have v1 : Val mE fr 1 (m.next + 1) u64 (.int n) := enter_param rfl rfl
   let rs : List (Value × Nat) := [(.ptr pb (off + 8 + n) 0, 1), (.ptr pb (off + 31) 0, 1)]
   have I0 : Inv rs (fun _ => False) m mE fr.locals := Inv.enter fresh
   have lowE : ∀ b, b < m.next → mE.blocks b = m.blocks b := fun b lt => enter_low lt
-  -- `live 2`, `size <= 23` into it.
-  let cmp : Int := if n ≤ 23 then 1 else 0
-  obtain ⟨m1, run1, v21, I1, e1, l1, n1⟩ := live_assign (P := P) (o := orc) (k := k) (fr := fr) (x := 2)
-    (b := m.next + 2) (ty := bool) (v := .int cmp) I0
-    (by simp [fr, setInlineSizeFn]) (by simp [fr, setInlineSizeFn]) (by simp [fr, setInlineSizeFn])
-    (by simp [fr, setInlineSizeFn])
-    (rvalue_binop' (v1.live (x := 1) (y := 2) (by decide) (by nx) (by nx)).int (int_const _)
-      (le_eval (b := 23) nlt (by decide)))
-    (by simp only [cmp]; split <;> rfl)
-  let fr1 := (fput fr 2 mE.next).next
-  have v01 : Val m1 fr1 0 (m.next + 0) .ptr (.ptr pb off 0) := v0.over (by decide) (e1 _ (by nx) (by nx))
-  have v11 : Val m1 fr1 1 (m.next + 1) u64 (.int n) := v1.over (by decide) (e1 _ (by nx) (by nx))
-  have low1 : ∀ b, b < m.next → m1.blocks b = m.blocks b := fun b lt => by rw [l1 b lt, lowE b lt]
-  have step2 : P.step orc { mem := m1, made := k, stack := [fr1], status := .running } =
-      { mem := m1, made := k, stack := [fr1.jump (if cmp = 0 then 1 else 2)], status := .running } :=
-    step_branch' (by simp [fr1, fr, setInlineSizeFn]) v21.int
-  by_cases gt : 23 < n
-  · -- `TELAR_ASSERT` traps.
-    have c0 : cmp = 0 := by simp [cmp]; omega
-    have step3 : P.step orc { mem := m1, made := k, stack := [fr1.jump 1], status := .running } =
-        { mem := m1, made := k, stack := [fr1.jump 1], status := .trap } :=
-      step_trap' (r := "telar assertion: size <= inline_capacity") (by simp [fr1, fr, setInlineSizeFn])
-    have hR : P.run orc (2 + 2) (setInlineSizeFn.call m [.ptr pb off 0, .int n] k) =
-        { mem := m1, made := k, stack := [fr1.jump 1], status := .trap } := by
-      rw [enter_call k acc, run_add, run1, run_two, step2, c0,
-        show (if (0 : Int) = 0 then 1 else 2) = 1 from rfl, step3]
-    refine ⟨_, .trap, by rw [hR]; exact ⟨by simp, rfl⟩, ?_⟩
-    rw [hR]
-    exact ⟨by omega, low1⟩
-  have le : n ≤ 23 := by omega
-  have c1 : cmp = 1 := by simp [cmp, le]
-  let g0 := fr1.jump 2
-  -- `live 3`, `&inline_` into it.
-  obtain ⟨m2, run2, v32, I2, e2, l2, n2⟩ := live_assign (P := P) (o := orc) (k := k) (fr := g0) (x := 3)
-    (b := m.next + 3) (ty := .ptr) (rv := .offset (.copy (.var 0)) (.const 8) 1) (v := .ptr pb (off + 8) 0) I1
-    (by simp [g0, fr1, fr, setInlineSizeFn]) (by simp [g0, fr1, fr, setInlineSizeFn])
-    (by simp [g0, fr1, fr, setInlineSizeFn]) (by simp [g0, fr1, fr, setInlineSizeFn])
+  -- `live 2`, `&inline_` into it.
+  obtain ⟨m2, run2, v22, I2, e2, l2, n2⟩ := live_assign (P := P) (o := orc) (k := k) (fr := fr) (x := 2)
+    (b := m.next + 2) (ty := .ptr) (rv := .offset (.copy (.var 0)) (.const 8) 1) (v := .ptr pb (off + 8) 0) I0
+    (by simp [fr, setInlineSizeFn]) (by simp [fr, setInlineSizeFn])
+    (by simp [fr, setInlineSizeFn]) (by simp [fr, setInlineSizeFn])
     (by
-      have v := (v01.jump 2).live (x := 0) (y := 3) (b0 := m.next + 3) (w := MemTy.ptr.width) (by decide) (by nx) (by nx)
-      have e : ((m1.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)).blocks pb = m.blocks pb := by
-        rw [live_low (by nx) (by nx), low1 pb plt]
+      have v := v0.live (x := 0) (y := 2) (b0 := m.next + 2) (w := MemTy.ptr.width) (by decide) (by nx) (by nx)
+      have e : ((mE.endBlock (m.next + 2)).alloc (Blk.fresh .«local» MemTy.ptr.width)).blocks pb = m.blocks pb := by
+        rw [live_low (by nx) (by nx), lowE pb plt]
       exact rvalue_offset v.loc v.own v.read (offset_in 8 (by rw [e]; exact own.1) (by rw [e]; omega)))
     rfl
-  let g1 := (fput g0 3 m1.next).next
-  have low2 : ∀ b, b < m.next → m2.blocks b = m.blocks b := fun b lt => by rw [l2 b lt, low1 b lt]
-  -- `live 4`, `atMut(size)` into it.
-  obtain ⟨nc1, k3, w3, m3c, m3, run3, hp3, v43, I3, o3, n3⟩ := live_call (P := P) (o := orc) (k := k) (fr := g1) (x := 4)
-    (b := m.next + 4) (ty := .ptr) (g := atMutFn_3.name) (args := [.copy (.var 3), .copy (.var 1)])
-    (vs := [.ptr pb (off + 8) 0, .int n]) I2
-    (by simp [g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g1, g0, fr1, fr, setInlineSizeFn, atMutFn_3]) rfl
-    (by
-      have va : Val ((m2.endBlock (m.next + 4)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g1 4 m2.next) 3 m1.next
-          .ptr (.ptr pb (off + 8) 0) := v32.live (by decide) (by nx) (by nx)
-      have vb : Val ((m2.endBlock (m.next + 4)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g1 4 m2.next) 1
-          (m.next + 1) u64 (.int n) :=
-        ((v11.jump 2).over (x := 3) (by decide) (e2 _ (by nx) (by nx))).live (by decide) (by nx) (by nx)
-      simp only [Mem.operands, va.operand, vb.operand, Res.ok_bind, Res.pure_eq])
-    (spec_am pb (off + 8) 0 n) found
+  let g1 := (fput fr 2 mE.next).next
+  have low2 : ∀ b, b < m.next → m2.blocks b = m.blocks b := fun b lt => by rw [l2 b lt, lowE b lt]
+  have va : Val ((m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g1 3 m2.next) 2 mE.next
+      .ptr (.ptr pb (off + 8) 0) := v22.live (by decide) (by nx) (by nx)
+  have vb : Val ((m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g1 3 m2.next) 1
+      (m.next + 1) u64 (.int n) :=
+    (v1.over (x := 2) (by decide) (e2 _ (by nx) (by nx))).live (by decide) (by nx) (by nx)
+  have pre3 : ArrIndexPre pb (off + 8) 0 n ((m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width))
+      [.ptr pb (off + 8) 0, .int n] :=
     ⟨(I2.fresh.endBlock _).alloc _, rfl, nlt, by rw [live_low (by nx) (by nx), low2 pb plt]; exact own.1,
       by rw [live_low (by nx) (by nx), low2 pb plt]; omega⟩
+  by_cases gt : 23 < n
+  · -- `live 3`, then `atMut(size)` traps, before any store.
+    let M := (m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)
+    have step3 : P.step orc { mem := m2, made := k, stack := [g1], status := .running } =
+        { mem := M, made := k, stack := [fput g1 3 m2.next], status := .running } :=
+      step_live (by simp [g1, fr, setInlineSizeFn]) (by simp [g1, fr, setInlineSizeFn]) (by simp [g1, fr, setInlineSizeFn])
+    obtain ⟨n3, r3, m3, hp3, ha3⟩ := call_rule (o := orc)
+      (s := { mem := M, made := k, stack := [fput g1 3 m2.next], status := .running })
+      (dest := some (.var 3)) (g := atMutFn_3.name) (args := [.copy (.var 2), .copy (.var 1)])
+      (vs := [.ptr pb (off + 8) 0, .int n]) (spec_am pb (off + 8) 0 n) rfl rfl
+      (by simp [g1, fr, setInlineSizeFn, atMutFn_3])
+      (by simp only [M, Mem.operands, va.operand, vb.operand, Res.ok_bind, Res.pure_eq]) found pre3
+    cases r3 with
+    | ret v =>
+      cases v with
+      | none => exact hp3.elim
+      | some _ => exact absurd hp3.1 (by omega)
+    | unwind _ => exact hp3.elim
+    | trap =>
+      obtain ⟨hm, hne, hst⟩ := ha3
+      have hR : P.run orc (2 + (1 + n3)) (setInlineSizeFn.call m [.ptr pb off 0, .int n] k) =
+          P.run orc n3 { mem := M, made := k, stack := [fput g1 3 m2.next], status := .running } := by
+        rw [enter_call k acc, run_add, run2, run_add, run_one, step3]
+      refine ⟨_, .trap, by rw [hR]; exact ⟨hne, hst⟩, ?_⟩
+      rw [hR, hm]
+      refine ⟨gt, (KeepsAll.of_blocks fun b lt => ?_).trans (hp3.2.mono ?_)⟩
+      · show M.blocks b = m.blocks b
+        rw [live_low (by nx) (by nx), low2 b lt]
+      · show m.next ≤ M.next
+        simp only [M, Mem.alloc_next, Mem.endBlock_next]; omega
+  have le : n ≤ 23 := by omega
+  -- `live 3`, `atMut(size)` into it.
+  obtain ⟨nc1, k3, w3, m3c, m3, run3, hp3, v33, I3, o3, n3⟩ := live_call (P := P) (o := orc) (k := k) (fr := g1) (x := 3)
+    (b := m.next + 3) (ty := .ptr) (g := atMutFn_3.name) (args := [.copy (.var 2), .copy (.var 1)])
+    (vs := [.ptr pb (off + 8) 0, .int n]) I2
+    (by simp [g1, fr, setInlineSizeFn]) (by simp [g1, fr, setInlineSizeFn])
+    (by simp [g1, fr, setInlineSizeFn]) (by simp [g1, fr, setInlineSizeFn, atMutFn_3]) rfl
+    (by simp only [Mem.operands, va.operand, vb.operand, Res.ok_bind, Res.pure_eq])
+    (spec_am pb (off + 8) 0 n) found pre3
     id (atMut_post (by omega))
   obtain ⟨-, rfl, u3⟩ := hp3
-  have q3 : m.next + 12 ≤ m3.next := by have := u3.next; simp at this; omega
-  let g2 := (fput g1 4 m2.next).next
-  have e3 : ∀ c, c ≠ m.next + 4 → c ≠ m2.next → c < m2.next + 1 → m3.blocks c = m2.blocks c := fun c h1 h2 h3 => by
+  have q3 : m.next + 10 ≤ m3.next := by have := u3.next; simp at this; omega
+  let g2 := (fput g1 3 m2.next).next
+  have e3 : ∀ c, c ≠ m.next + 3 → c ≠ m2.next → c < m2.next + 1 → m3.blocks c = m2.blocks c := fun c h1 h2 h3 => by
     rw [o3 c h2, u3.low c (by simpa using h3), live_low h1 h2]
   have low3 : ∀ b, b < m.next → m3.blocks b = m.blocks b := fun b lt => by
     rw [e3 b (by nx) (by nx) (by nx), low2 b lt]
@@ -314,63 +291,63 @@ private theorem setInline_core (P : Program) (found : P.find atMutFn_3.name = so
     simpa using this
   have step4 : P.step orc { mem := m3, made := k3, stack := [g2], status := .running } =
       { mem := m4, made := k3, stack := [g2.next], status := .running } :=
-    step_stmt (by simp [g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp)
-      (exec_assign rvalue_const (write_at v43.loc v43.own v43.read hoff4 hs4))
-  have I4 : Inv rs (fun _ => False) m m4 (g1.locals.set 4 m2.next) :=
+    step_stmt (by simp [g2, g1, fr, setInlineSizeFn]) (by simp)
+      (exec_assign rvalue_const (write_at v33.loc v33.own v33.read hoff4 hs4))
+  have I4 : Inv rs (fun _ => False) m m4 (g1.locals.set 3 m2.next) :=
     I3.store hs4 (List.mem_cons_self ..) (fun _ _ _ _ _ _ e e' => by
       cases e; cases e'; exact ⟨rfl, Nat.le_refl _, by simp [MemTy.width]⟩) ⟨_, _, _, rfl⟩
   have low4 : ∀ b, b < m.next → b ≠ pb → m4.blocks b = m.blocks b := fun b lt ne => by rw [oth4 b ne, low3 b lt]
-  -- `live 5`, `23 - size`.
+  -- `live 4`, `23 - size`.
   have v14 : Val m4 g2.next 1 (m.next + 1) u64 (.int n) :=
-    ((((v11.jump 2).over (x := 3) (by decide) (e2 _ (by nx) (by nx))).over (x := 4) (by decide)
+    (((v1.over (x := 2) (by decide) (e2 _ (by nx) (by nx))).over (x := 3) (by decide)
       (e3 _ (by nx) (by nx) (by nx))).of_block_eq (oth4 _ (by nx))).next
-  obtain ⟨m5, run5, v55, I5, e5, l5, n5⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g2.next) (x := 5)
-    (b := m.next + 5) (ty := u64) (rv := .binop .sub ⟨64, false⟩ (.const 23) (.copy (.var 1)))
+  obtain ⟨m5, run5, v45, I5, e5, l5, n5⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g2.next) (x := 4)
+    (b := m.next + 4) (ty := u64) (rv := .binop .sub ⟨64, false⟩ (.const 23) (.copy (.var 1)))
     (v := .int ((23 - n : Nat) : Int)) I4
-    (by simp [g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g2, g1, g0, fr1, fr, setInlineSizeFn])
+    (by simp [g2, g1, fr, setInlineSizeFn]) (by simp [g2, g1, fr, setInlineSizeFn])
+    (by simp [g2, g1, fr, setInlineSizeFn]) (by simp [g2, g1, fr, setInlineSizeFn])
     (rvalue_binop' (int_const _) (v14.live (by decide) (by nx) (by nx)).int (sub_eval (a := 23) (by decide) le))
     (by simp [MemTy.admits, IntTy.holds]; omega)
-  let g3 := (fput g2.next 5 m4.next).next
-  -- `live 6`, as a `char`.
-  obtain ⟨m6, run6, v66, I6, e6, l6, n6⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g3) (x := 6)
-    (b := m.next + 6) (ty := i8) (rv := .cast ⟨8, true⟩ (.copy (.var 5)))
+  let g3 := (fput g2.next 4 m4.next).next
+  -- `live 5`, as a `char`.
+  obtain ⟨m6, run6, v56, I6, e6, l6, n6⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g3) (x := 5)
+    (b := m.next + 5) (ty := i8) (rv := .cast ⟨8, true⟩ (.copy (.var 4)))
     (v := .int ((23 - n : Nat) : Int)) I5
-    (by simp [g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (rvalue_cast_eq (v55.live (by decide) (by nx) (by nx)).int (i8_wrap (by omega)))
+    (by simp [g3, g2, g1, fr, setInlineSizeFn]) (by simp [g3, g2, g1, fr, setInlineSizeFn])
+    (by simp [g3, g2, g1, fr, setInlineSizeFn]) (by simp [g3, g2, g1, fr, setInlineSizeFn])
+    (rvalue_cast_eq (v45.live (by decide) (by nx) (by nx)).int (i8_wrap (by omega)))
     (by simp [MemTy.admits, IntTy.holds]; omega)
-  let g4 := (fput g3 6 m5.next).next
-  -- `live 7`, `&inline_` again.
+  let g4 := (fput g3 5 m5.next).next
+  -- `live 6`, `&inline_` again.
   have v06 : Val m6 g4 0 (m.next + 0) .ptr (.ptr pb off 0) :=
-    (((((((v01.jump 2).over (x := 3) (by decide) (e2 _ (by nx) (by nx))).over (x := 4) (by decide)
-      (e3 _ (by nx) (by nx) (by nx))).of_block_eq (oth4 _ (by nx))).next).over (x := 5) (by decide)
-        (e5 _ (by nx) (by nx))).over (x := 6) (by decide) (e6 _ (by nx) (by nx)))
+    ((((((v0.over (x := 2) (by decide) (e2 _ (by nx) (by nx))).over (x := 3) (by decide)
+      (e3 _ (by nx) (by nx) (by nx))).of_block_eq (oth4 _ (by nx))).next).over (x := 4) (by decide)
+        (e5 _ (by nx) (by nx))).over (x := 5) (by decide) (e6 _ (by nx) (by nx)))
   have low6 : ∀ b, b < m.next → b ≠ pb → m6.blocks b = m.blocks b := fun b lt ne => by
     rw [l6 b lt, l5 b lt, low4 b lt ne]
   have pb6 : m6.blocks pb = m4.blocks pb := by rw [l6 pb plt, l5 pb plt]
-  obtain ⟨m7, run7, v77, I7, e7, l7, n7⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g4) (x := 7)
-    (b := m.next + 7) (ty := .ptr) (rv := .offset (.copy (.var 0)) (.const 8) 1) (v := .ptr pb (off + 8) 0) I6
-    (by simp [g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
+  obtain ⟨m7, run7, v67, I7, e7, l7, n7⟩ := live_assign (P := P) (o := orc) (k := k3) (fr := g4) (x := 6)
+    (b := m.next + 6) (ty := .ptr) (rv := .offset (.copy (.var 0)) (.const 8) 1) (v := .ptr pb (off + 8) 0) I6
+    (by simp [g4, g3, g2, g1, fr, setInlineSizeFn]) (by simp [g4, g3, g2, g1, fr, setInlineSizeFn])
+    (by simp [g4, g3, g2, g1, fr, setInlineSizeFn]) (by simp [g4, g3, g2, g1, fr, setInlineSizeFn])
     (by
-      have v := v06.live (x := 0) (y := 7) (b0 := m.next + 7) (w := MemTy.ptr.width) (by decide) (by nx) (by nx)
-      have e : ((m6.endBlock (m.next + 7)).alloc (Blk.fresh .«local» MemTy.ptr.width)).blocks pb = m4.blocks pb := by
+      have v := v06.live (x := 0) (y := 6) (b0 := m.next + 6) (w := MemTy.ptr.width) (by decide) (by nx) (by nx)
+      have e : ((m6.endBlock (m.next + 6)).alloc (Blk.fresh .«local» MemTy.ptr.width)).blocks pb = m4.blocks pb := by
         rw [live_low (by nx) (by nx), pb6]
       exact rvalue_offset v.loc v.own v.read (offset_in 8 (by rw [e]; exact own4.1) (by rw [e, sz4, low3 pb plt]; omega)))
     rfl
-  let g5 := (fput g4 7 m6.next).next
+  let g5 := (fput g4 6 m6.next).next
   have pb7 : m7.blocks pb = m4.blocks pb := by rw [l7 pb plt, pb6]
-  -- `live 8`, `atMut(23)` into it.
-  obtain ⟨nc2, k8, w8, m8c, m8, run8, hp8, v88, I8, o8, n8⟩ := live_call (P := P) (o := orc) (k := k3) (fr := g5) (x := 8)
-    (b := m.next + 8) (ty := .ptr) (g := atMutFn_3.name) (args := [.copy (.var 7), .const 23])
+  -- `live 7`, `atMut(23)` into it.
+  obtain ⟨nc2, k8, w8, m8c, m8, run8, hp8, v78, I8, o8, n8⟩ := live_call (P := P) (o := orc) (k := k3) (fr := g5) (x := 7)
+    (b := m.next + 7) (ty := .ptr) (g := atMutFn_3.name) (args := [.copy (.var 6), .const 23])
     (vs := [.ptr pb (off + 8) 0, .int 23]) I7
-    (by simp [g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp [g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-    (by simp [g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn, atMutFn_3]) rfl
+    (by simp [g5, g4, g3, g2, g1, fr, setInlineSizeFn]) (by simp [g5, g4, g3, g2, g1, fr, setInlineSizeFn])
+    (by simp [g5, g4, g3, g2, g1, fr, setInlineSizeFn])
+    (by simp [g5, g4, g3, g2, g1, fr, setInlineSizeFn, atMutFn_3]) rfl
     (by
-      have va : Val ((m7.endBlock (m.next + 8)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g5 8 m7.next) 7 m6.next
-          .ptr (.ptr pb (off + 8) 0) := v77.live (by decide) (by nx) (by nx)
+      have va : Val ((m7.endBlock (m.next + 7)).alloc (Blk.fresh .«local» MemTy.ptr.width)) (fput g5 7 m7.next) 6 m6.next
+          .ptr (.ptr pb (off + 8) 0) := v67.live (by decide) (by nx) (by nx)
       simp only [Mem.operands, va.operand, operand_const, Res.ok_bind, Res.pure_eq])
     (spec_am pb (off + 8) 0 23) found
     ⟨(I7.fresh.endBlock _).alloc _, rfl, by decide, by rw [live_low (by nx) (by nx), pb7]; exact own4.1,
@@ -378,13 +355,13 @@ private theorem setInline_core (P : Program) (found : P.find atMutFn_3.name = so
     id (atMut_post (by decide))
   obtain ⟨-, rfl, u8⟩ := hp8
   have q8 : m7.next + 1 ≤ m8.next := by have := u8.next; simp at this; omega
-  let g6 := (fput g5 8 m7.next).next
-  have e8 : ∀ c, c ≠ m.next + 8 → c ≠ m7.next → c < m7.next + 1 → m8.blocks c = m7.blocks c := fun c h1 h2 h3 => by
+  let g6 := (fput g5 7 m7.next).next
+  have e8 : ∀ c, c ≠ m.next + 7 → c ≠ m7.next → c < m7.next + 1 → m8.blocks c = m7.blocks c := fun c h1 h2 h3 => by
     rw [o8 c h2, u8.low c (by simpa using h3), live_low h1 h2]
   have pb8 : m8.blocks pb = m4.blocks pb := by rw [e8 pb (by nx) (by nx) (by nx), pb7]
   -- `*atMut(23) = tag`.
-  have v68 : Val m8 g6 6 m5.next i8 (.int ((23 - n : Nat) : Int)) :=
-    (v66.over (x := 7) (by decide) (e7 _ (by nx) (by nx))).over (x := 8) (by decide) (e8 _ (by nx) (by nx) (by nx))
+  have v58 : Val m8 g6 5 m5.next i8 (.int ((23 - n : Nat) : Int)) :=
+    (v56.over (x := 6) (by decide) (e7 _ (by nx) (by nx))).over (x := 7) (by decide) (e8 _ (by nx) (by nx) (by nx))
   have own8 : m8.Own pb := Mem.Own.of_block_eq pb8 own4
   obtain ⟨m9, hs9, own9, r9, sz9, nx9, oth9⟩ := store_own (off := off + 8 + 23) (ty := i8)
     (v := .int ((23 - n : Nat) : Int)) own8
@@ -394,18 +371,17 @@ private theorem setInline_core (P : Program) (found : P.find atMutFn_3.name = so
     simpa using this
   have step9 : P.step orc { mem := m8, made := k8, stack := [g6], status := .running } =
       { mem := m9, made := k8, stack := [g6.next], status := .running } :=
-    step_stmt (by simp [g6, g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn]) (by simp)
-      (exec_assign (rvalue_use v68.operand) (write_at v88.loc v88.own v88.read hoff9 hs9))
-  have I9 : Inv rs (fun _ => False) m m9 (g5.locals.set 8 m7.next) :=
+    step_stmt (by simp [g6, g5, g4, g3, g2, g1, fr, setInlineSizeFn]) (by simp)
+      (exec_assign (rvalue_use v58.operand) (write_at v78.loc v78.own v78.read hoff9 hs9))
+  have I9 : Inv rs (fun _ => False) m m9 (g5.locals.set 7 m7.next) :=
     I8.store hs9 (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (fun _ _ _ _ _ _ e e' => by
       cases e; cases e'; exact ⟨rfl, by omega, by simp [MemTy.width] <;> omega⟩) ⟨_, _, _, rfl⟩
   have step10 : P.step orc { mem := m9, made := k8, stack := [g6.next], status := .running } =
       { mem := m9.release g6.next, made := k8, stack := [], status := .ret none } :=
-    step_ret_none' (by simp [g6, g5, g4, g3, g2, g1, g0, fr1, fr, setInlineSizeFn])
-  have hR : P.run orc (2 + (1 + (2 + (nc1 + (1 + (2 + (2 + (2 + (nc2 + (1 + 1)))))))))) (setInlineSizeFn.call m [.ptr pb off 0, .int n] k) =
+    step_ret_none' (by simp [g6, g5, g4, g3, g2, g1, fr, setInlineSizeFn])
+  have hR : P.run orc (2 + (nc1 + (1 + (2 + (2 + (2 + (nc2 + (1 + 1)))))))) (setInlineSizeFn.call m [.ptr pb off 0, .int n] k) =
       { mem := m9.release g6.next, made := k8, stack := [], status := .ret none } := by
-    rw [enter_call k acc, run_add, run1, run_add, run_one, step2, c1, show (if (1 : Int) = 0 then 1 else 2) = 2 from rfl,
-      run_add, run2, run_add, run3, run_add, run_one, step4, run_add, run5, run_add, run6, run_add, run7, run_add, run8,
+    rw [enter_call k acc, run_add, run2, run_add, run3, run_add, run_one, step4, run_add, run5, run_add, run6, run_add, run7, run_add, run8,
       run_two, step9, step10]
   refine ⟨_, .ret none, by rw [hR]; exact ⟨rfl, rfl⟩, ?_⟩
   rw [hR]
@@ -424,17 +400,6 @@ private theorem setInline_core (P : Program) (found : P.find atMutFn_3.name = so
   refine ⟨le, r8n, ?_, Mem.Own.of_block_eq relF own9, ?_, freshF, deadF, nextF⟩
   · rw [show ((23 - n : Nat) : Int) = 23 - (n : Int) by omega] at r31; exact r31
   · exact kF
-
-theorem setInline_correct (P : Program) (found : P.find atMutFn_3.name = some atMutFn_3)
-    (spec_am : ∀ b o tg i, Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i)) :
-    ∀ pb off n, Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlinePost pb off n) := by
-  intro pb off n orc m vs k h
-  obtain ⟨j, r, he, hp⟩ := setInline_core P found spec_am pb off n orc m vs k h
-  refine ⟨j, r, he, ?_⟩
-  cases r with
-  | trap => exact ⟨hp.1, KeepsAll.of_blocks hp.2⟩
-  | ret v => exact hp
-  | unwind e => exact hp
 
 /-! ## `String(memory)` -/
 

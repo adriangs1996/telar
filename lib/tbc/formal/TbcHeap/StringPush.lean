@@ -290,22 +290,6 @@ private theorem strBlocks {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List 
       by rw [read_of_block_eq ep]; exact r24, ⟨Mem.Own.of_block_eq e ht.own, by rw [e]; exact ht.heap,
       by rw [e]; exact ht.size, text _ _ _ e ht.text⟩⟩
 
-/-- A byte that reads as an integer does not begin a pointer. -/
-private theorem int_not_ptr {m : Mem} {b o hb : Nat} {x : Int} (h : m.read (.ptr b o 0) i8 = some (.int x)) :
-    m.read (.ptr b o 0) .ptr ≠ some (.ptr hb 0 0) := by
-  intro h'
-  simp only [Mem.read] at h h'
-  split at h
-  · split at h'
-    · simp only [Blk.get] at h h'
-      obtain ⟨N, hN, -⟩ := Option.bind_eq_some_iff.1 h
-      have hb0 := Blk.intAt_bytes _ hN 0 (by decide)
-      rw [Nat.add_zero] at hb0
-      simp only [Blk.ptrAt, hb0] at h'
-      split at h' <;> simp at h'
-    · cases h'
-  · cases h
-
 /-- An inline `String` owns no block; a heap one, only its storage. -/
 private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (fresh : m.Fresh) (ow : Owns m pb off hb) : s.heap = true ∧ hb ≠ pb ∧ hb < m.next ∧ HeapText m hb s.bytes.cap t := by
@@ -316,7 +300,7 @@ private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List
       | nil => exact ⟨0, by simpa using ht.2⟩
       | cons a t => exact ⟨_, by simpa using ht.1 0 (by simp)⟩
     obtain ⟨x, hx⟩ := this
-    exact int_not_ptr hx ow
+    exact read_ptr_of_read_i8 hx ow
   · unfold Owns at ow
     rw [r8] at ow
     cases ow
@@ -558,12 +542,15 @@ private theorem grow_path (P : Program)
     have hs9 := ha9.unwind_eq
     rw [unwindInto_out rfl] at hs9
     have I9 : Inv [] (fun _ => False) m0 m9 L7 := I8.call (KeepsOut.of_all ka) dd9 fr9 nx9
-    exact (R8.trans ⟨n9, hs9⟩).done (r := .unwind e) ⟨rfl, rfl⟩ ⟨Or.inr he, intact_of (fr := F L7 3 10) I9 h0 fresh0⟩
+    refine (R8.trans ⟨n9, hs9⟩).done (r := .unwind e) ⟨rfl, rfl⟩
+      ⟨Or.inr ⟨he, by omega, ?_⟩, intact_of (fr := F L7 3 10) I9 h0 fresh0⟩
+    obtain ⟨s', hre, -⟩ := TbcDs.Str.reallocate_rep h0.rep [c] (cap := g) (by simp; omega)
+    rw [push_full full, hg, Res.ok_bind, hre]; nofun
   | ret rv =>
   cases rv with
   | some _ => exact hp9.elim
   | none =>
-  obtain ⟨s', hb, hre, S9, ow9, le9, -, RW⟩ := hp9
+  obtain ⟨s', hb, hre, S9, ow9, le9, freed9, mem9, RW⟩ := hp9
   obtain ⟨k9, hs9⟩ := ha9.ret_ex
   have l25' : L7[25]? = some m4.next := by rw [g7 25 (by decide), g6 25 (by decide)]; exact l55
   have st10 : P.step o (St m9 k9 (F L7 3 11)) = St (m9.endBlock m4.next) k9 (F L7 3 12) :=
@@ -578,7 +565,9 @@ private theorem grow_path (P : Program)
     rw [Mem.release_other _ (F L7 3 12) (fun hm => by have := locs b hm; omega), Mem.endBlock_other _ (by omega)]
   have owns_iff : ∀ b, Owns m8 pb off b ↔ Owns m0 pb off b := fun b => by
     unfold Owns; rw [I8.keeps.read pb _ 0 .ptr plt id (by simp)]
-  refine R11.done (r := .ret none) ⟨rfl, rfl⟩ ⟨s', by rw [push_full full, hg, Res.ok_bind]; exact hre, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine R11.done (r := .ret none) ⟨rfl, rfl⟩ ⟨s', by rw [push_full full, hg, Res.ok_bind]; exact hre, ?_,
+    by rw [read_of_block_eq (rel pb (Or.inl plt)), mem9, I8.keeps.read pb _ 0 .ptr plt id (by simp)],
+    ⟨?_, ?_, ?_, ?_, ?_⟩, Or.inr ⟨by omega, fun hb' ow => ?_, hb, ?_, by omega⟩⟩
   · refine strBlocks S9 (rel pb (Or.inl plt)) fun b ow => rel b (Or.inr ?_)
     unfold Owns at ow ow9; rw [ow9] at ow; cases ow; exact le9
   · exact (I8.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m0 pb off) (by simp) (by simp)).trans
@@ -604,6 +593,8 @@ private theorem grow_path (P : Program)
         · unfold Owns; rw [read_of_block_eq (rel pb (Or.inl plt))]; exact RW.new b (by omega) alv
   · exact (RW.fresh.endBlock _).release _
   · simp only [Mem.release_next, Mem.endBlock_next]; have := RW.next; omega
+  · rw [rel hb' (Or.inl (h0.owns fresh0 ow).2.2.1)]; exact freed9 hb' ((owns_iff hb').2 ow)
+  · unfold Owns; rw [read_of_block_eq (rel pb (Or.inl plt))]; exact ow9
 
 /-! ## On the heap with room: `storageOf(heap)[heap.size] = character; ++heap.size; ...= '\0'` -/
 
@@ -898,14 +889,19 @@ private theorem heap_room (P : Program)
       ((m13.endBlock m8.next).release (F L12 4 19)).read (.ptr b o 0) ty = m0.read (.ptr b o 0) ty :=
     fun b o ty lt out => KF.read b o 0 ty lt id out
   obtain ⟨q, rq, aq⟩ := h0.memory
+  have memF : ((m13.endBlock m8.next).release (F L12 4 19)).read (.ptr pb off 0) .ptr = m0.read (.ptr pb off 0) .ptr := by
+    rw [← Nat.add_zero off, rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]
+  have ownsF : ∀ hb', Owns m0 pb off hb' → Owns ((m13.endBlock m8.next).release (F L12 4 19)) pb off hb' := fun hb' ow => by
+    unfold Owns at ow ⊢
+    rw [rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]; exact ow
   refine R.done (r := .ret none) ⟨rfl, rfl⟩ ⟨s', hpush, ⟨rep', bytes_push h0.bytes cl, KF.owned pb plt id h0.own,
-    by rw [(KF.root pb _ plt id h0.own.root).2.1]; exact fits0,
-    ⟨q, by rw [← Nat.add_zero off, rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]; exact rq, aq⟩,
+    by rw [(KF.root pb _ plt id h0.own.root).2.1]; exact fits0, ⟨q, by rw [memF]; exact rq, aq⟩,
     Or.inr ⟨by rw [hh']; exact hs, by rw [hc']; exact c1, by rw [hc']; exact c2, hb, hbne,
       by rw [rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]; exact r8, ?_,
       by rw [hc', rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]; exact r24,
       ⟨KF.owned hb hblt id ht.own, by rw [KF.kind hb hblt]; exact ht.heap,
-        by rw [(KF.root hb _ hblt id ht.own.root).2.1, hc']; exact ht.size, ⟨fun i hi => ?_, ?_⟩⟩⟩⟩, ?_⟩
+        by rw [(KF.root hb _ hblt id ht.own.root).2.1, hc']; exact ht.size, ⟨fun i hi => ?_, ?_⟩⟩⟩⟩, memF, ?_,
+    Or.inl ⟨room, ownsF, deadF⟩⟩
   · rw [show off + 16 = off + 8 + 8 by omega, T8F.read pb _ 0 _ plt id (outs_cons (outside_ptr 8 rfl (by omega)) outs_nil)]
     simpa using rd8
   · simp only [List.length_append, List.length_singleton] at hi
@@ -920,15 +916,13 @@ private theorem heap_room (P : Program)
   · rw [List.length_append, List.length_singleton, show 0 + (t.length + 1) = t.length + 1 + 0 by omega,
       read_of_block_eq (lowF hb hblt)]
     exact rd13
-  · refine ⟨KF.weaken' (fun r hr => ?_) (fun _ h => h.elim), fun hb' ow => Or.inl ?_,
+  · refine ⟨KF.weaken' (fun r hr => ?_) (fun _ h => h.elim), fun hb' ow => Or.inl (ownsF hb' ow),
       fun b le alv => (by rw [deadF b le] at alv; cases alv), freshF, nextF⟩
-    · simp only [rsA, List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl
-      · exact Or.inl ⟨(.ptr pb off 0, 32), by simp, within_ptr (by omega) (by omega)⟩
-      · exact Or.inr fun qb _ _ e => by cases e; exact r8
-      · exact Or.inr fun qb _ _ e => by cases e; exact r8
-    · unfold Owns at ow ⊢
-      rw [rdA pb _ _ plt (outsA 8 rfl (by omega) (by omega) (by omega))]; exact ow
+    simp only [rsA, List.mem_cons, List.not_mem_nil, or_false] at hr
+    rcases hr with rfl | rfl | rfl
+    · exact Or.inl ⟨(.ptr pb off 0, 32), by simp, within_ptr (by omega) (by omega)⟩
+    · exact Or.inr fun qb _ _ e => by cases e; exact r8
+    · exact Or.inr fun qb _ _ e => by cases e; exact r8
 
 /-! ## Inline with room: `atMut(size) = character; setInlineSize(size + 1)` -/
 
@@ -1083,11 +1077,14 @@ private theorem inline_room (P : Program)
     outs_cons (outside_ptr 1 rfl (by omega)) (outs_cons (outside_ptr 1 rfl (by omega))
       (outs_cons (outside_ptr 1 rfl (by omega)) outs_nil))
   obtain ⟨q, rq, aq⟩ := h0.memory
+  have memF : (m7.release (F L6 5 12)).read (.ptr pb off 0) .ptr = m0.read (.ptr pb off 0) .ptr := by
+    rw [← Nat.add_zero off, KF.read pb _ 0 _ plt id (outs_cons (outside_ptr 8 rfl (by omega))
+      (outs_cons (outside_ptr 8 rfl (by omega)) (outs_cons (outside_ptr 8 rfl (by omega)) outs_nil)))]
+  have noOwn : ∀ hb', ¬Owns m0 pb off hb' := fun hb' ow => absurd (h0.owns fresh0 ow).1 (by rw [hs]; decide)
   refine R.done (r := .ret none) ⟨rfl, rfl⟩ ⟨s', hpush, ⟨rep', bytes_push h0.bytes cl, KF.owned pb plt id h0.own,
-    by rw [(KF.root pb _ plt id h0.own.root).2.1]; exact fits0,
-    ⟨q, by rw [← Nat.add_zero off, KF.read pb _ 0 _ plt id (outs_cons (outside_ptr 8 rfl (by omega))
-      (outs_cons (outside_ptr 8 rfl (by omega)) (outs_cons (outside_ptr 8 rfl (by omega)) outs_nil)))]; exact rq, aq⟩,
-    Or.inl ⟨by rw [hh']; exact hs, ⟨fun i hi => ?_, ?_⟩, ?_⟩⟩, ?_⟩
+    by rw [(KF.root pb _ plt id h0.own.root).2.1]; exact fits0, ⟨q, by rw [memF]; exact rq, aq⟩,
+    Or.inl ⟨by rw [hh']; exact hs, ⟨fun i hi => ?_, ?_⟩, ?_⟩⟩, memF, ?_,
+    Or.inl ⟨room, fun hb' ow => (noOwn hb' ow).elim, deadF⟩⟩
   · simp only [List.length_append, List.length_singleton] at hi
     by_cases lt : i < t.length
     · rw [List.getElem_append_left lt, KF.read pb _ 0 _ plt id (outsI (by omega))]
@@ -1102,8 +1099,7 @@ private theorem inline_room (P : Program)
   · rw [List.length_append, List.length_singleton, read_of_block_eq (lowF pb plt)]
     exact rtag
   · refine ⟨KF.weaken' (fun r hr => ?_) (fun _ h => h.elim),
-      fun hb' ow => absurd (h0.owns fresh0 ow).1 (by rw [hs]; decide),
-      fun b le alv => (by rw [deadF b le] at alv; cases alv), freshF, nextF⟩
+      fun hb' ow => (noOwn hb' ow).elim, fun b le alv => (by rw [deadF b le] at alv; cases alv), freshF, nextF⟩
     simp only [rsI, List.mem_cons, List.not_mem_nil, or_false] at hr
     rcases hr with rfl | rfl | rfl <;>
       exact Or.inl ⟨(.ptr pb off 0, 32), by simp, within_ptr (by omega) (by omega)⟩

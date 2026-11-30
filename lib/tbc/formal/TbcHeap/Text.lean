@@ -123,6 +123,12 @@ def Item.name : Item → String
   | .func f => f.name
   | .unsupported name .. => name
 
+/-- The functions among the items, in order. -/
+def funcs (items : List Item) : List Func :=
+  items.filterMap fun
+    | .func f => some f
+    | .unsupported .. => none
+
 /-- The functions a function calls, by name. -/
 def Func.callees (f : Func) : List String :=
   f.blocks.flatMap fun b => b.stmts.filterMap fun
@@ -135,9 +141,7 @@ def noBody : String := "a function whose body the unit does not have"
 /-- A name two units give different bodies, as two definitions of one inline function compiled with
 other flags, or the first such: then which body runs depends on the unit, and no program is made. -/
 def conflict (units : List (List Item)) : Option String :=
-  let funcs := units.flatten.filterMap fun i => match i with
-    | .func f => some f
-    | _ => none
+  let funcs := funcs units.flatten
   funcs.findSome? fun f => if funcs.any (fun g => g.name == f.name && g != f) then some f.name else none
 
 /-- `h` returning `n`, as two units may compile one inline function differently. -/

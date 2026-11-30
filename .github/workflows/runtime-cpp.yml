@@ -84,17 +84,17 @@ jobs:
         run: tools/cpp build ci -- --target distributable-linkage --parallel "$CPP_JOBS"
 
       # A cached tbc-lint is used as it is: its build tree would rebuild anyway, as the checkout gives every
-      # source a new time. It is saved as soon as it is built, whatever the check then finds.
+      # source a new time. It is saved as soon as it is built, whatever the check then finds. The Debug job
+      # lowers the heap fixture with it too.
       - name: Restore tbc-lint
         id: tbc-lint
-        if: matrix.configuration == 'Release'
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: lib/tbc/out/release/tbc-lint
           key: tbc-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lib/tbc/**', 'tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'tools/cpp') }}
 
       - name: Build tbc-lint
-        if: matrix.configuration == 'Release' && steps.tbc-lint.outputs.cache-hit != 'true'
+        if: steps.tbc-lint.outputs.cache-hit != 'true'
         run: |
           tools/cpp configure tbc -B lib/tbc/out/release --config Release -- -DBUILD_TESTING=OFF
           tools/cpp build tbc -B lib/tbc/out/release -- --target tbc-lint --parallel "$CPP_JOBS"
@@ -121,7 +121,6 @@ jobs:
       # The checker lib/tbc/formal proves sound certifies every function the lowering covers, and a
       # rejection fails the job (lib/tbc/docs/rust-parity.md, phase 4).
       - uses: ./.github/actions/lean
-        if: matrix.configuration == 'Release'
 
       - name: Certify with the proven checker
         if: matrix.configuration == 'Release'
@@ -132,6 +131,14 @@ jobs:
       - name: Check the heap proofs against the lowering
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -P cmake/scripts/heap.cmake
+
+      # Debug's flags (no NDEBUG, the sanitizers) lower to those terms too, so that what an assertion or a
+      # sanitizer adds cannot differ from what the Release job proves. The match needs tbc-verify only.
+      - name: Check the heap lowering in Debug
+        if: matrix.configuration == 'Debug'
+        run: |
+          (cd lib/tbc/formal && "$HOME/.elan/bin/lake" build tbc-verify)
+          tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DTBC_VERIFY="$PWD/lib/tbc/formal/.lake/build/bin/tbc-verify" -P cmake/scripts/heap.cmake
 
       # clang-tidy over the units of this tree, in the configuration `just lint` checks, with tbc's
       # plugin, which keeps each unit from walking what it imports.

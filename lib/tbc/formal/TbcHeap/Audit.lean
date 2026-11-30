@@ -243,8 +243,9 @@ here. -/
 #guard_msgs in
 #print axioms TbcHeap.loopEscape_ub
 
-/-! Every declaration under `TbcHeap`, the lemmas' and the examples' too, rests on the standard
-axioms only: the sweep below fails the build otherwise. -/
+/-! Every declaration of a `TbcHeap` module, private ones, the lemmas', the examples' and those it adds to
+other namespaces (`TbcCore.IntTy.ofBytes_encode`) too, rests on the standard axioms only: the sweep below
+fails the build otherwise. -/
 
 run_cmd do
   let env ← Lean.getEnv
@@ -252,10 +253,13 @@ run_cmd do
   let mut n : Nat := 0
   let mut bad : Array (Lean.Name × Array Lean.Name) := #[]
   for (c, _) in env.constants.toList do
-    if (`TbcHeap).isPrefixOf c then
+    let module := match env.getModuleIdxFor? c with
+      | some i => env.header.moduleNames[i.toNat]!
+      | none => env.mainModule
+    if (`TbcHeap).isPrefixOf module then
       n := n + 1
       let ax ← Lean.Elab.Command.liftCoreM (Lean.collectAxioms c)
       let extra := ax.filter (fun a => !ok.contains a)
       if !extra.isEmpty then bad := bad.push (c, extra)
-  if !bad.isEmpty then throwError m!"declarations under TbcHeap on non-standard axioms: {bad}"
-  Lean.logInfo m!"{n} declarations under TbcHeap, all on the standard axioms"
+  if !bad.isEmpty then throwError m!"declarations of the TbcHeap modules on non-standard axioms: {bad}"
+  Lean.logInfo m!"{n} declarations of the TbcHeap modules, all on the standard axioms"

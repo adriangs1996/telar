@@ -5,8 +5,8 @@
 # tbc-verify are built first, which the tree's test tbc.heap and CI do, so that a run that passes is
 # one whose proofs compile.
 #
-# Builds the fixture's target, so that the lowering parses the modules of the current source, then
-# lowers lib/tbc/tests/fixtures/heap/ds_int.cpp, which instantiates the parts of telar::ds that
+# Builds the fixture's target and telar-base, so that the lowering parses the modules of the current
+# source, then lowers lib/tbc/tests/fixtures/heap/ds_int.cpp, which instantiates the parts of telar::ds that
 # lib/tbc/formal/TbcHeap proves, and lib/base/memory/allocators/allocators.cpp, which defines the
 # SystemAllocator methods Box calls, to tbc-heap with the flags the build compiles them with, and checks
 # with tbc-verify that the program they make is equal to the terms the proofs are about
@@ -37,15 +37,15 @@ set(output "${BUILD_DIRECTORY}/heap")
 file(REMOVE_RECURSE "${output}")
 file(MAKE_DIRECTORY "${output}")
 
-# The units are parsed with the module interfaces their build leaves, so the fixture, which imports
-# them, is built first.
+# The units are parsed with the module interfaces their build leaves, so the fixture and telar-base,
+# whose allocators.cpp imports modules the fixture does not, are built first.
 execute_process(
-  COMMAND "${CMAKE_COMMAND}" --build "${BUILD_DIRECTORY}" --target telar-base-heap-fixture
+  COMMAND "${CMAKE_COMMAND}" --build "${BUILD_DIRECTORY}" --target telar-base-heap-fixture telar-base
   RESULT_VARIABLE built
   OUTPUT_VARIABLE build_output
   ERROR_VARIABLE build_output)
 if(NOT built EQUAL 0)
-  message(FATAL_ERROR "the fixture's target did not build:\n${build_output}")
+  message(FATAL_ERROR "the fixture's target or telar-base did not build:\n${build_output}")
 endif()
 
 # The empty safety scope runs no check: the run only lowers.

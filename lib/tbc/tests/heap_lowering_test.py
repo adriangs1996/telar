@@ -4,7 +4,8 @@ Each function says whether the lowering translates it (EXPECT: heapfunc NAME) or
 reason (EXPECT: unsupported NAME), and instructions its lowering must hold (HOLDS: NAME TEXT). The test
 lowers the fixture with `tbc-lint --emit-heap` under -fno-strict-aliasing, which typed cells need,
 compares, and checks that tbc-verify reads the result (`tbc-verify print-lean`); and lowers it again
-with -fwrapv, which defines signed arithmetic, and without -fno-strict-aliasing.
+with -fwrapv, which defines signed arithmetic, and without -fno-strict-aliasing; and lowers a function
+for a big-endian and a 32-bit target, which tbc-heap does not model.
 
 Arguments: tbc-lint, the SDK root (may be empty), tbc-verify.
 """
@@ -23,13 +24,13 @@ FIXTURE = Path(__file__).parent / "fixtures" / "heap" / "lowering.cpp"
 del sys.argv[1:]
 
 
-def lower(scratch, *flags):
-    """The fixture's lowering under `flags`: its file, and each item by name, its kind and its text."""
+def lower(scratch, *flags, source=FIXTURE):
+    """The lowering of `source` under `flags`: its file, and each item by name, its kind and its text."""
     scratch.mkdir()
     sysroot = ["-isysroot", SYSROOT] if SYSROOT else []
     none = scratch / "none.txt"
     none.write_text("")
-    lowered = subprocess.run([str(LINTER), "--checks=safety", f"--scope=safety={none}", f"--emit-heap={scratch}", str(FIXTURE), "--", "-std=c++23", *flags, *sysroot], capture_output=True, text=True, timeout=60)
+    lowered = subprocess.run([str(LINTER), "--checks=safety", f"--scope=safety={none}", f"--emit-heap={scratch}", str(source), "--", "-std=c++23", *flags, *sysroot], capture_output=True, text=True, timeout=60)
     assert lowered.returncode == 0, lowered.stderr
     cores = list(scratch.glob("*.core"))
     assert len(cores) == 1, cores
@@ -76,6 +77,18 @@ class HeapLoweringTest(unittest.TestCase):
             self.assertEqual(kind, "unsupported", name)
             if self.items[name][0] == "heapfunc":
                 self.assertIn("-fno-strict-aliasing", text, name)
+
+    def test_other_targets_lower_nothing(self):
+        # tbc-heap's bytes are little-endian and its pointers 64-bit: a big-endian or 32-bit target is rejected.
+        scratch = Path(self.scratch.name) / "targets"
+        scratch.mkdir()
+        source = scratch / "same.cpp"
+        source.write_text("unsigned long same(unsigned long value) { return value; }\n")
+        for target in ("powerpc64-unknown-linux-gnu", "i686-unknown-linux-gnu"):
+            _, items = lower(scratch / target, "-fno-strict-aliasing", f"--target={target}", source=source)
+            kind, text = items["same(unsigned long)"]
+            self.assertEqual(kind, "unsupported", target)
+            self.assertIn("little-endian with 64-bit pointers", text, target)
 
     def test_tbc_verify_reads_the_lowering(self):
         printed = subprocess.run([str(VERIFY), "print-lean", str(self.core)], capture_output=True, text=True, timeout=60)

@@ -10,6 +10,7 @@
 #include <clang/AST/StmtCXX.h>
 #include <clang/Basic/Builtins.h>
 #include <clang/Basic/SourceManager.h>
+#include <clang/Basic/TargetInfo.h>
 #include <llvm/ADT/APSInt.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
@@ -152,6 +153,12 @@ namespace tbc_lint {
           return;
         }
 
+        // tbc-heap's bytes are little-endian and its pointers eight of them (formal/TbcHeap/Memory.lean).
+        if (const auto& target = context_.getTargetInfo(); target.isBigEndian() || target.getPointerWidth(clang::LangAS::Default) != 64) {
+          fail("a target that is not little-endian with 64-bit pointers");
+          return;
+        }
+
         // A defaulted function's body is the compiler's, which the AST does not spell.
         if (function.isDefaulted() || !function.doesThisDeclarationHaveABody()) {
           fail("a function whose body the compiler writes");
@@ -277,7 +284,7 @@ namespace tbc_lint {
           return;
         }
 
-        terminate({.text = result->isVoidType() || result_slot_ ? "(ret)" : std::string(falls_off)});
+        terminate({.text = result->isVoidType() ? "(ret)" : std::string(falls_off)});
       }
 
       // A constructor's member initializers, in the order Clang runs them, each a store of its value at
@@ -673,6 +680,12 @@ namespace tbc_lint {
 
       // Whether the expression makes a temporary that a destructor ends.
       static bool destroysTemporary(const clang::Stmt& statement) {
+        return contains<clang::CXXBindTemporaryExpr>(statement);
+      }
+
+      // Whether the statement holds a node of the class `Node`.
+      template <typename Node>
+      static bool contains(const clang::Stmt& statement) {
         llvm::SmallVector<const clang::Stmt*, 16> pending{&statement};
 
         while (!pending.empty()) {
@@ -681,7 +694,7 @@ namespace tbc_lint {
             continue;
           }
 
-          if (llvm::isa<clang::CXXBindTemporaryExpr>(node)) {
+          if (llvm::isa<Node>(node)) {
             return true;
           }
 
@@ -900,12 +913,12 @@ namespace tbc_lint {
         return local;
       }
 
-      // An operand that reads memory, held in a temporary before an expression whose effects could change
-      // what it reads, as Clang's code holds the value it loaded. A local whose address is never taken,
-      // a temporary of the lowering's or a variable of an inner block, nothing else changes.
+      // An operand that reads memory or a variable, held in a temporary before an expression whose effects
+      // could change what it reads, as Clang's code holds the value it loaded. A temporary of the
+      // lowering's nothing else changes; a variable, an assignment in the expression may.
       void hold(std::string& value) {
         const auto copied = localCopied(value);
-        if (!value.starts_with("(copy ") || (copied && !framed_.contains(*copied))) {
+        if (!value.starts_with("(copy ") || (copied && !llvm::is_contained(llvm::make_second_range(locals_), *copied))) {
           return;
         }
 
@@ -1099,10 +1112,10 @@ namespace tbc_lint {
         }
 
         // `__builtin_expect(value, expected)`, around libc++'s assertion conditions: the value, as llvm.expect
-        // returns it; the expectation is a hint, which must have no effect of its own.
+        // returns it; the expectation is a hint, a constant, which Clang evaluates and which reads nothing.
         if (const auto* call = llvm::dyn_cast<clang::CallExpr>(expression); call != nullptr && call->getBuiltinCallee() == clang::Builtin::BI__builtin_expect) {
-          if (call->getNumArgs() != 2 || effects(*call->getArg(1))) {
-            return missing("a __builtin_expect whose expectation has effects");
+          if (call->getNumArgs() != 2 || !call->getArg(1)->isIntegerConstantExpr(context_)) {
+            return missing("a __builtin_expect whose expectation is not a constant");
           }
 
           return operand(call->getArg(0));
@@ -2128,17 +2141,17 @@ namespace tbc_lint {
         }
 
         // The exception's construction, and its destruction when a handler ends, are not lowered: each must
-        // be trivial, or, of a class a system header declares, the library's, whose body the unit does not
-        // have and which is taken to have no effect tbc-heap models, as std::bad_alloc's.
+        // be trivial, or the library's, of the allocation failures ds throws, whose bodies the unit does not
+        // have and which are taken to have no effect tbc-heap models.
         const auto* record = made->getConstructor()->getParent();
         const auto* destructor = record->getDestructor();
-        const bool library = context_.getSourceManager().isInSystemHeader(record->getLocation());
+        const bool library = context_.getSourceManager().isInSystemHeader(record->getLocation()) && record->isInStdNamespace() && record->getIdentifier() != nullptr && (record->getName() == "bad_alloc" || record->getName() == "bad_array_new_length");
         const auto opaque = [&](const clang::FunctionDecl* function) {
           return function == nullptr || function->isTrivial() || (library && !function->hasBody());
         };
 
         if (!opaque(made->getConstructor()) || !opaque(destructor)) {
-          return fail("a throw of a class whose constructor or destructor is neither trivial nor a system library's it does not define");
+          return fail("a throw of a class whose constructor or destructor is neither trivial nor those of the library's allocation failures, which it does not define");
         }
 
         unwindTo();
@@ -2156,7 +2169,16 @@ namespace tbc_lint {
             return fail("a verbose trap whose reason is not two string literals");
           }
 
-          terminate({.text = "(trap " + quoted(category->getString().str() + ": " + message->getString().str()) + ")"});
+          // libc++'s message begins with `FILE:LINE: `: without the line, the term holds across its versions.
+          auto text = message->getString().str();
+          const auto [file, rest] = message->getString().split(':');
+          const auto [line, after] = rest.split(':');
+
+          if (std::uint64_t number = 0; !line.empty() && !line.getAsInteger(10, number) && !after.empty()) {
+            text = file.str() + ":" + after.str();
+          }
+
+          terminate({.text = "(trap " + quoted(category->getString().str() + ": " + text) + ")"});
           startBlock(newBlock());
           return true;
         }
@@ -2281,15 +2303,8 @@ namespace tbc_lint {
           }
 
           // `if (init; condition)`: the init statement runs first, its variables in the if's own scope.
-          if (choice->getInit() != nullptr) {
-            ++scope_;
-
-            const bool initialized = this->statement(choice->getInit());
-
-            --scope_;
-            if (!initialized) {
-              return false;
-            }
+          if (choice->getInit() != nullptr && !substatement(choice->getInit())) {
+            return false;
           }
 
           // `if constexpr` keeps only the branch its constant selects, which is all its instantiation has.
@@ -2299,7 +2314,7 @@ namespace tbc_lint {
               return fail("an if constexpr whose condition is not a constant");
             }
 
-            return this->statement(known->getBoolValue() ? choice->getThen() : choice->getElse());
+            return substatement(known->getBoolValue() ? choice->getThen() : choice->getElse());
           }
 
           const auto then_block = newBlock();
@@ -2311,14 +2326,14 @@ namespace tbc_lint {
           }
 
           startBlock(then_block);
-          if (!this->statement(choice->getThen())) {
+          if (!substatement(choice->getThen())) {
             return false;
           }
 
           jump(join);
           if (else_block) {
             startBlock(*else_block);
-            if (!this->statement(choice->getElse())) {
+            if (!substatement(choice->getElse())) {
               return false;
             }
 
@@ -2339,6 +2354,16 @@ namespace tbc_lint {
         }
 
         return fail(std::string("the statement ") + statement->getStmtClassName());
+      }
+
+      // A substatement is a block of its own, braced or not: `if (c) int x = 5;` ends `x` with it.
+      bool substatement(const clang::Stmt* nested) {
+        ++scope_;
+
+        const bool lowered = statement(nested);
+
+        --scope_;
+        return lowered;
       }
 
       // A scalar variable: its storage begins at its declaration, as MIR's StorageLive, and holds its
@@ -2399,6 +2424,19 @@ namespace tbc_lint {
         const auto* initializer = declared->getInit();
         if (initializer == nullptr) {
           return true;
+        }
+
+        // One that may be used in constant expressions holds what its initializer evaluates to as a
+        // constant, `std::is_constant_evaluated()` true, as Clang's EmitAutoVarInit stores it.
+        if (declared->mightBeUsableInConstantExpressions(context_)) {
+          if (const auto* constant = declared->evaluateValue()) {
+            if (!constant->isInt()) {
+              return fail("a variable constant-initialized to what is not an integer");
+            }
+
+            emit("(assign " + var(local) + " (use (const " + llvm::toString(constant->getInt(), 10) + ")))");
+            return true;
+          }
         }
 
         // A call's result goes to the variable itself.
@@ -2593,6 +2631,11 @@ namespace tbc_lint {
           const auto type = memType(field->getType());
           if (!type || field->getType()->isReferenceType()) {
             return fail("braces that initialize a field that is neither a scalar nor an aggregate");
+          }
+
+          // A default member initializer's `this` is the object the braces build, not the function's.
+          if (const auto* fallback = llvm::dyn_cast<clang::CXXDefaultInitExpr>(initializer->IgnoreParens()); fallback != nullptr && contains<clang::CXXThisExpr>(*fallback->getExpr())) {
+            return fail("braces whose default member initializer names this");
           }
 
           const auto value = initialValue(initializer, field->getType());

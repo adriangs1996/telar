@@ -1000,12 +1000,10 @@ def moveBytesFn : Func :=
 def setInlineSizeFn : Func :=
   { name := "_ZN5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEE13setInlineSizeEm"
     display := "telar::ds::String<telar::SystemAllocator>::setInlineSize(std::size_t)"
-    locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val .ptr, .val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨8, true⟩), .val .ptr, .val .ptr]
+    locals := [.val .ptr, .val (.int ⟨64, false⟩), .val .ptr, .val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨8, true⟩), .val .ptr, .val .ptr]
     params := 2
     blocks :=
-      [ { stmts := [.live 2, .assign (.var 2) (.binop .le ⟨64, false⟩ (.copy (.var 1)) (.const 23))], term := .branch (.copy (.var 2)) 2 1, unwind := none },
-        { stmts := [], term := .trap "telar assertion: size <= inline_capacity", unwind := none },
-        { stmts := [.live 3, .assign (.var 3) (.offset (.copy (.var 0)) (.const 8) 1), .live 4, .call (some (.var 4)) "_ZN5telar2dsW5telarW4baseW2dsW6values5ArrayIcLm24EE5atMutEm" [(.copy (.var 3)), (.copy (.var 1))], .assign (.«at» 4 0 (.int ⟨8, true⟩)) (.use (.const 0)), .live 5, .assign (.var 5) (.binop .sub ⟨64, false⟩ (.const 23) (.copy (.var 1))), .live 6, .assign (.var 6) (.cast ⟨8, true⟩ (.copy (.var 5))), .live 7, .assign (.var 7) (.offset (.copy (.var 0)) (.const 8) 1), .live 8, .call (some (.var 8)) "_ZN5telar2dsW5telarW4baseW2dsW6values5ArrayIcLm24EE5atMutEm" [(.copy (.var 7)), (.const 23)], .assign (.«at» 8 0 (.int ⟨8, true⟩)) (.use (.copy (.var 6)))], term := .ret none, unwind := none } ] }
+      [ { stmts := [.live 2, .assign (.var 2) (.offset (.copy (.var 0)) (.const 8) 1), .live 3, .call (some (.var 3)) "_ZN5telar2dsW5telarW4baseW2dsW6values5ArrayIcLm24EE5atMutEm" [(.copy (.var 2)), (.copy (.var 1))], .assign (.«at» 3 0 (.int ⟨8, true⟩)) (.use (.const 0)), .live 4, .assign (.var 4) (.binop .sub ⟨64, false⟩ (.const 23) (.copy (.var 1))), .live 5, .assign (.var 5) (.cast ⟨8, true⟩ (.copy (.var 4))), .live 6, .assign (.var 6) (.offset (.copy (.var 0)) (.const 8) 1), .live 7, .call (some (.var 7)) "_ZN5telar2dsW5telarW4baseW2dsW6values5ArrayIcLm24EE5atMutEm" [(.copy (.var 6)), (.const 23)], .assign (.«at» 7 0 (.int ⟨8, true⟩)) (.use (.copy (.var 5)))], term := .ret none, unwind := none } ] }
 
 /-- `telar::ds::String<telar::SystemAllocator>::setSize(std::size_t)` -/
 def setSizeFn : Func :=
@@ -1250,7 +1248,7 @@ def basic_string_viewFn : Func :=
     params := 3
     blocks :=
       [ { stmts := [.assign (.«at» 0 0 .ptr) (.use (.copy (.var 1))), .assign (.«at» 0 8 (.int ⟨64, false⟩)) (.use (.copy (.var 2))), .live 3, .assign (.var 3) (.use (.copy (.var 2))), .live 4, .assign (.var 4) (.cast ⟨64, false⟩ (.const 9223372036854775807)), .live 5, .assign (.var 5) (.binop .le ⟨64, false⟩ (.copy (.var 3)) (.copy (.var 4))), .live 6, .assign (.var 6) (.cast ⟨64, true⟩ (.copy (.var 5)))], term := .branch (.copy (.var 6)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: string_view:331: libc++ Hardening assertion __len <= static_cast<size_type>(numeric_limits<difference_type>::max()) failed: string_view::string_view(_CharT *, size_t): length does not fit in difference_type ", unwind := none },
+        { stmts := [], term := .trap "libc++: string_view: libc++ Hardening assertion __len <= static_cast<size_type>(numeric_limits<difference_type>::max()) failed: string_view::string_view(_CharT *, size_t): length does not fit in difference_type ", unwind := none },
         { stmts := [], term := .ret none, unwind := none } ] }
 
 /-- `std::__1::span<char>::first(size_type) const` -/
@@ -1261,7 +1259,7 @@ def firstFn : Func :=
     params := 3
     blocks :=
       [ { stmts := [.live 3, .assign (.var 3) (.use (.copy (.var 2))), .live 4, .call (some (.var 4)) "_ZNKSt3__14spanIcLm18446744073709551615EE4sizeB9fqe230105Ev" [(.copy (.var 1))], .live 5, .assign (.var 5) (.binop .le ⟨64, false⟩ (.copy (.var 3)) (.copy (.var 4))), .live 6, .assign (.var 6) (.cast ⟨64, true⟩ (.copy (.var 5)))], term := .branch (.copy (.var 6)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: span:485: libc++ Hardening assertion __count <= size() failed: span<T>::first(count): count out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __count <= size() failed: span<T>::first(count): count out of range ", unwind := none },
         { stmts := [.live 7, .call (some (.var 7)) "_ZNKSt3__14spanIcLm18446744073709551615EE4dataB9fqe230105Ev" [(.copy (.var 1))], .call none "_ZNSt3__14spanIcLm18446744073709551615EEC1B9fqe230105ITkNS_26__span_compatible_iteratorIT_EEPcEES4_m" [(.copy (.var 0)), (.copy (.var 7)), (.copy (.var 2))]], term := .ret none, unwind := some 3 },
         { stmts := [], term := .trap "std::terminate", unwind := none } ] }
 
@@ -1282,7 +1280,7 @@ def operator__Fn_3 : Func :=
     params := 2
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.var 1))), .live 3, .call (some (.var 3)) "_ZNKSt3__14spanIcLm18446744073709551615EE4sizeB9fqe230105Ev" [(.copy (.var 0))], .live 4, .assign (.var 4) (.binop .lt ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 3))), .live 5, .assign (.var 5) (.cast ⟨64, true⟩ (.copy (.var 4)))], term := .branch (.copy (.var 5)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: span:520: libc++ Hardening assertion __idx < size() failed: span<T>::operator[](index): index out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __idx < size() failed: span<T>::operator[](index): index out of range ", unwind := none },
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) 1)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
 /-- `telar::ds::Array<char, 24>::atMut(std::size_t)` -/
@@ -1313,7 +1311,7 @@ def operator__Fn_4 : Func :=
     params := 2
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.var 1))), .live 3, .call (some (.var 3)) "_ZNKSt3__117basic_string_viewIcNS_11char_traitsIcEEE4sizeB9fqe230105Ev" [(.copy (.var 0))], .live 4, .assign (.var 4) (.binop .lt ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 3))), .live 5, .assign (.var 5) (.cast ⟨64, true⟩ (.copy (.var 4)))], term := .branch (.copy (.var 5)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: string_view:417: libc++ Hardening assertion __pos < size() failed: string_view[] index out of bounds ", unwind := none },
+        { stmts := [], term := .trap "libc++: string_view: libc++ Hardening assertion __pos < size() failed: string_view[] index out of bounds ", unwind := none },
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) 1)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
 /-- `telar::ds::Array<char, 24>::operator[](std::size_t) const` -/
@@ -1354,12 +1352,12 @@ def subspanFn : Func :=
     params := 4
     blocks :=
       [ { stmts := [.live 4, .assign (.var 4) (.use (.copy (.var 2))), .live 5, .call (some (.var 5)) "_ZNKSt3__14spanIcLm18446744073709551615EE4sizeB9fqe230105Ev" [(.copy (.var 1))], .live 6, .assign (.var 6) (.binop .le ⟨64, false⟩ (.copy (.var 4)) (.copy (.var 5))), .live 7, .assign (.var 7) (.cast ⟨64, true⟩ (.copy (.var 6)))], term := .branch (.copy (.var 7)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: span:505: libc++ Hardening assertion __offset <= size() failed: span<T>::subspan(offset, count): offset out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __offset <= size() failed: span<T>::subspan(offset, count): offset out of range ", unwind := none },
         { stmts := [.live 8, .assign (.var 8) (.binop .eq ⟨64, false⟩ (.copy (.var 3)) (.const 18446744073709551615))], term := .branch (.copy (.var 8)) 3 4, unwind := none },
         { stmts := [.live 9, .call (some (.var 9)) "_ZNKSt3__14spanIcLm18446744073709551615EE4dataB9fqe230105Ev" [(.copy (.var 1))], .live 10, .assign (.var 10) (.offset (.copy (.var 9)) (.copy (.var 2)) 1), .live 11, .call (some (.var 11)) "_ZNKSt3__14spanIcLm18446744073709551615EE4sizeB9fqe230105Ev" [(.copy (.var 1))], .live 12, .assign (.var 12) (.binop .sub ⟨64, false⟩ (.copy (.var 11)) (.copy (.var 2))), .call none "_ZNSt3__14spanIcLm18446744073709551615EEC1B9fqe230105ITkNS_26__span_compatible_iteratorIT_EEPcEES4_m" [(.copy (.var 0)), (.copy (.var 10)), (.copy (.var 12))]], term := .ret none, unwind := some 5 },
         { stmts := [.live 13, .assign (.var 13) (.use (.copy (.var 3))), .live 14, .call (some (.var 14)) "_ZNKSt3__14spanIcLm18446744073709551615EE4sizeB9fqe230105Ev" [(.copy (.var 1))], .live 15, .assign (.var 15) (.binop .sub ⟨64, false⟩ (.copy (.var 14)) (.copy (.var 2))), .live 16, .assign (.var 16) (.binop .le ⟨64, false⟩ (.copy (.var 13)) (.copy (.var 15))), .live 17, .assign (.var 17) (.cast ⟨64, true⟩ (.copy (.var 16)))], term := .branch (.copy (.var 17)) 7 6, unwind := none },
         { stmts := [], term := .trap "std::terminate", unwind := none },
-        { stmts := [], term := .trap "libc++: span:509: libc++ Hardening assertion __count <= size() - __offset failed: span<T>::subspan(offset, count): offset + count out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __count <= size() - __offset failed: span<T>::subspan(offset, count): offset + count out of range ", unwind := none },
         { stmts := [.live 18, .call (some (.var 18)) "_ZNKSt3__14spanIcLm18446744073709551615EE4dataB9fqe230105Ev" [(.copy (.var 1))], .live 19, .assign (.var 19) (.offset (.copy (.var 18)) (.copy (.var 2)) 1), .call none "_ZNSt3__14spanIcLm18446744073709551615EEC1B9fqe230105ITkNS_26__span_compatible_iteratorIT_EEPcEES4_m" [(.copy (.var 0)), (.copy (.var 19)), (.copy (.var 3))]], term := .ret none, unwind := some 5 } ] }
 
 /-- `std::__1::basic_string_view<char>::empty() const` -/
@@ -1415,7 +1413,7 @@ def spanFn_2 : Func :=
     params := 3
     blocks :=
       [ { stmts := [.live 3, .call (some (.var 3)) "_ZNSt3__110to_addressB9fqe230105IKiEEDaPT_" [(.copy (.var 1))], .assign (.«at» 0 0 .ptr) (.use (.copy (.var 3))), .assign (.«at» 0 8 (.int ⟨64, false⟩)) (.use (.copy (.var 2))), .live 4, .live 5, .assign (.var 5) (.cast ⟨64, false⟩ (.const 0)), .live 6, .assign (.var 6) (.binop .eq ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 5)))], term := .branch (.copy (.var 6)) 3 6, unwind := none },
-        { stmts := [], term := .trap "libc++: span:442: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
         { stmts := [], term := .ret none, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 1))], term := .goto 5, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 0))], term := .goto 5, unwind := none },
@@ -1430,7 +1428,7 @@ def spanFn_3 : Func :=
     params := 3
     blocks :=
       [ { stmts := [.live 3, .call (some (.var 3)) "_ZNSt3__110to_addressB9fqe230105IiEEDaPT_" [(.copy (.var 1))], .assign (.«at» 0 0 .ptr) (.use (.copy (.var 3))), .assign (.«at» 0 8 (.int ⟨64, false⟩)) (.use (.copy (.var 2))), .live 4, .live 5, .assign (.var 5) (.cast ⟨64, false⟩ (.const 0)), .live 6, .assign (.var 6) (.binop .eq ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 5)))], term := .branch (.copy (.var 6)) 3 6, unwind := none },
-        { stmts := [], term := .trap "libc++: span:442: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
         { stmts := [], term := .ret none, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 1))], term := .goto 5, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 0))], term := .goto 5, unwind := none },
@@ -1481,7 +1479,7 @@ def spanFn_5 : Func :=
     params := 3
     blocks :=
       [ { stmts := [.live 3, .call (some (.var 3)) "_ZNSt3__110to_addressB9fqe230105IcEEDaPT_" [(.copy (.var 1))], .assign (.«at» 0 0 .ptr) (.use (.copy (.var 3))), .assign (.«at» 0 8 (.int ⟨64, false⟩)) (.use (.copy (.var 2))), .live 4, .live 5, .assign (.var 5) (.cast ⟨64, false⟩ (.const 0)), .live 6, .assign (.var 6) (.binop .eq ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 5)))], term := .branch (.copy (.var 6)) 3 6, unwind := none },
-        { stmts := [], term := .trap "libc++: span:442: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __count == 0 || std::to_address(__first) != nullptr failed: passed nullptr with non-zero length in span's constructor (iterator, len) ", unwind := none },
         { stmts := [], term := .ret none, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 1))], term := .goto 5, unwind := none },
         { stmts := [.assign (.var 4) (.use (.const 0))], term := .goto 5, unwind := none },
@@ -1496,7 +1494,7 @@ def operator__Fn_6 : Func :=
     params := 2
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.var 1))), .live 3, .call (some (.var 3)) "_ZNKSt3__14spanIcLm24EE4sizeB9fqe230105Ev" [(.copy (.var 0))], .live 4, .assign (.var 4) (.binop .lt ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 3))), .live 5, .assign (.var 5) (.cast ⟨64, true⟩ (.copy (.var 4)))], term := .branch (.copy (.var 5)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: span:353: libc++ Hardening assertion __idx < size() failed: span<T, N>::operator[](index): index out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __idx < size() failed: span<T, N>::operator[](index): index out of range ", unwind := none },
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) 1)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
 /-- `telar::ds::Array<char, 24>::view() const` -/
@@ -1516,7 +1514,7 @@ def operator__Fn_7 : Func :=
     params := 2
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.var 1))), .live 3, .call (some (.var 3)) "_ZNKSt3__14spanIKcLm24EE4sizeB9fqe230105Ev" [(.copy (.var 0))], .live 4, .assign (.var 4) (.binop .lt ⟨64, false⟩ (.copy (.var 2)) (.copy (.var 3))), .live 5, .assign (.var 5) (.cast ⟨64, true⟩ (.copy (.var 4)))], term := .branch (.copy (.var 5)) 2 1, unwind := none },
-        { stmts := [], term := .trap "libc++: span:353: libc++ Hardening assertion __idx < size() failed: span<T, N>::operator[](index): index out of range ", unwind := none },
+        { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __idx < size() failed: span<T, N>::operator[](index): index out of range ", unwind := none },
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) 1)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
 /-- `std::__1::to_address<const int>(const int *)` -/
@@ -1613,7 +1611,7 @@ def items : List Item :=
     .func operator_boolFn,
     .func getFn,
     .func getMutFn,
-    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class whose constructor or destructor is neither trivial nor a system library's it does not define",
+    .unsupported "_ZNK5telar2dsW5telarW4baseW2dsW6values6OptionIiE6unwrapEv" "telar::ds::Option<int>::unwrap() const" "a throw of a class whose constructor or destructor is neither trivial nor those of the library's allocation failures, which it does not define",
     .func operator_Fn,
     .func operator_Fn_2,
     .func valueOrFn,
@@ -1787,7 +1785,8 @@ def items : List Item :=
     .func __to_addressFn_2,
     .func __to_addressFn_3 ]
 
-/-- The functions of the file, which may call one another. -/
-def program : Program := ⟨[OptionFn, OptionFn_2, hasValueFn, operator_boolFn, getFn, getMutFn, operator_Fn, operator_Fn_2, valueOrFn, resetFn, takeFn, emplaceFn, BoxFn, operator_Fn_3, _BoxFn, hasValueFn_2, operator_boolFn_2, resetFn_2, fromRawFn, intoRawFn, getFn_2, getMutFn_2, operator_Fn_4, operator_Fn_5, BoxFn_2, dropFn, makeBoxFn, VecFn, VecFn_2, VecFn_3, _VecFn, sizeFn, capacityFn, emptyFn, operator__Fn, atMutFn, frontFn, frontMutFn, backFn, backMutFn, dataFn, dataMutFn, viewFn, viewMutFn, beginFn, endFn, memoryFn, reserveFn, pushFn, popFn, truncateFn, clearFn, resizeFn, resizeFn_2, insertFn, removeFn, shrinkToFitFn, extendFn, grownCapacityFn, allocateFn, deallocateFn, reallocateFn, relocateFn, copyFn, releaseFn, emplaceFn_2, StringFn, StringFn_2, operator_Fn_6, _StringFn, sizeFn_2, memoryFn_2, capacityFn_2, emptyFn_2, dataFn_2, viewFn_2, viewMutFn_2, operator_basic_string_viewFn, reserveFn_2, pushFn_2, clearFn_2, dataMutFn_2, operator__Fn_2, atMutFn_2, truncateFn_2, resizeForOverwriteFn, assignFn, insertFn_2, removeFn_2, tagFn, onHeapFn, storageOfFn, storageMutFn, overlapsStorageFn, moveBytesFn, setInlineSizeFn, setSizeFn, roundedCapacityFn, grownCapacityFn_2, reallocateFn_2, releaseFn_2, destroy_atFn, OptionFn_3, rawFn, construct_atFn, exchangeFn, deallocateFn_2, allocateBytesFn, sizeFn_3, exchangeFn_2, spanOverFn, spanOverFn_2, emptyFn_3, dataFn_3, allocateFn_2, sizeFn_4, viewMutFn_3, spanFn, dataFn_4, basic_string_viewFn, firstFn, basic_string_viewFn_2, operator__Fn_3, atMutFn_3, dataFn_5, operator__Fn_4, operator__Fn_5, spanOverFn_3, dataFn_6, subspanFn, emptyFn_4, rawFn_2, __destroy_atFn, __exchangeFn, __exchangeFn_2, spanFn_2, spanFn_3, spanFn_4, dataFn_7, dataFn_8, sizeFn_5, spanFn_5, operator__Fn_6, viewFn_3, operator__Fn_7, to_addressFn, to_addressFn_2, to_addressFn_3, sizeFn_6, spanFn_6, sizeFn_7, __to_addressFn, __to_addressFn_2, __to_addressFn_3]⟩
+/-- The functions of the file, which may call one another: those of `items`, which `tbc-verify match`
+checks. -/
+def program : Program := ⟨funcs items⟩
 
 end TbcHeap.Lowered.DsInt

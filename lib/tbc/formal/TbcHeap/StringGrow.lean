@@ -160,25 +160,6 @@ private theorem StrAt.keep {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List
       by rw [rd _ _ _ _ plt]; exact r24, ⟨K.own hb hlt id ht.own, by rw [K.kind hb hlt id]; exact ht.heap,
       by rw [(K.root hb _ hlt id ht.own.root).2.1]; exact ht.size, text _ _ _ hlt ht.text⟩⟩
 
-/-- An integer's byte does not read as a pointer. -/
-private theorem i8_not_ptr {m : Mem} {b o b' o' : Nat} {tg tg' : Tag} {n : Int}
-    (h : m.read (.ptr b o tg) i8 = some (.int n)) : m.read (.ptr b o tg) .ptr ≠ some (.ptr b' o' tg') := by
-  intro h2
-  have w : (MemTy.int ⟨8, true⟩).width = 1 := rfl
-  simp only [Mem.read] at h h2
-  split at h
-  · split at h2
-    · cases hb : (m.blocks b).bytes o with
-      | none => simp [Blk.get, w, Blk.intAt, hb] at h
-      | some y =>
-        cases y with
-        | ptr => simp [Blk.get, w, Blk.intAt, hb] at h
-        | int z =>
-          simp only [Blk.get, Blk.ptrAt, hb] at h2
-          split at h2 <;> cases h2
-    · cases h2
-  · cases h
-
 /-- A `String` that owns a block is on the heap, the block its storage. -/
 private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (ow : Owns m pb off hb) : s.heap = true ∧ HeapText m hb s.bytes.cap t := by
@@ -189,7 +170,7 @@ private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List
       · subst e; exact ⟨_, by simpa using ht.2⟩
       · exact ⟨_, by simpa using ht.1 0 (List.length_pos_iff.2 e)⟩
     obtain ⟨n, r⟩ := r
-    exact i8_not_ptr r ow
+    exact read_ptr_of_read_i8 r ow
   · unfold Owns at ow
     rw [r8] at ow
     cases ow
@@ -1366,14 +1347,15 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
     rw [lowF hb' lt, (same73 hb').1]
     exact KC2.dead hb' (by om) (by om) (freedR hb' ow60)
   have hpd : ptrdiffMax = 9223372036854775807 := rfl
+  have memF : ((m73.endBlock mR.next).release (F f L34 6 16)).read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr := by
+    rw [rpbF, out73 off .ptr 0 (Or.inl (by simp [MemTy.width])), (Kp.of_invOwn I72).read pb off 0 .ptr plt nOwnPb]
   refine ⟨s', hbN, hre, ⟨rep', fun c hc => (List.mem_append.1 hc).elim (h.bytes c) (bx8 c), ?_, ?_, ?_, Or.inr ⟨heap',
     by rw [cap']; omega, by rw [cap', hpd]; omega, hbN, by om, r8F, by rw [r16F, tlen, sz], by rw [r24F, cap', Int.natCast_add],
-    ⟨?_, ?_, ?_, textF⟩⟩⟩, r8F, by om, freedF, ?_⟩
+    ⟨?_, ?_, ?_, textF⟩⟩⟩, r8F, by om, freedF, memF, ?_⟩
   · exact Mem.Own.of_block_eq (lowF pb plt) (own73 pb ownpb72.1)
   · rw [lowF pb plt, (same73 pb).2.1, ownpb72.2]; exact h.fits
   · refine ⟨q, ?_, aq⟩
-    rw [rpbF, out73 off .ptr 0 (Or.inl (by simp [MemTy.width])), (Kp.of_invOwn I72).read pb off 0 .ptr plt nOwnPb,
-      ← (Kp.of_inv IN : Kp m mN fun _ => False).read pb off 0 .ptr plt id]
+    rw [memF, ← (Kp.of_inv IN : Kp m mN fun _ => False).read pb off 0 .ptr plt id]
     exact rq
   · exact Mem.Own.of_block_eq NF oN72.1
   · rw [NF]; exact kN72
@@ -1523,6 +1505,7 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
         { mem := mC.release (F f L4 2 0), made := kB, stack := [], status := .ret none } := step_ret_none' rfl
     obtain ⟨kF, freshF, deadF, nextF⟩ := IC.release (fr := F f L4 2 0) rfl
     refine Reach.done (r := .ret none) (R0C.step stR) ⟨rfl, rfl⟩ ⟨s, ?_, h.keep fresh (Kp.of_keepsAll kF.all nextF),
+      (Kp.of_keepsAll (e := fun _ => False) kF.all nextF).read pb off 0 .ptr plt id,
       Or.inl ⟨by omega, Loads.of_all kF.all freshF nextF deadF⟩⟩
     unfold TbcDs.Str.reserve; rw [if_pos (by omega)]
   rw [if_pos big] at R0C
@@ -1617,9 +1600,11 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
     rw [unwindInto_out (by rfl)] at hs
     have I10 : Inv [] (fun _ => False) m m10 L7 := I9.call (KeepsOut.of_all kA) dead10 fr10 nx10
     obtain ⟨kF, freshF, deadF, nextF⟩ := I10.release (fr := F f L7 1 6) rfl
-    exact Reach.done (r := .unwind "std::bad_alloc") (R09.trans ⟨n10, hs⟩) ⟨rfl, rfl⟩
-      ⟨Or.inr rfl, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩
-  obtain ⟨s', hb, hre, hS, ow10, le10, freed10, Rw⟩ := hp10
+    refine Reach.done (r := .unwind "std::bad_alloc") (R09.trans ⟨n10, hs⟩) ⟨rfl, rfl⟩
+      ⟨Or.inr ⟨rfl, big, ?_⟩, h.keep fresh (Kp.of_keepsAll kF.all nextF), kF.all, freshF, deadF, nextF⟩
+    obtain ⟨s', hre, -⟩ := realloc_ok h.rep (x := []) (cap := r) (by simp; have := h.rep.1; have := h.rep.2.1; omega)
+    unfold TbcDs.Str.reserve; rw [if_neg (by omega), hr, Res.ok_bind, hre]; nofun
+  obtain ⟨s', hb, hre, hS, ow10, le10, freed10, mem10, Rw⟩ := hp10
   have hS' : StrAt m10 pb off s' t := by simpa using hS
   obtain ⟨k10, R10⟩ := After.reach ha10
   have st11 : P.step orc { mem := m10, made := k10, stack := [F f L7 1 6], status := .ret none } =
@@ -1662,8 +1647,9 @@ theorem reserve_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find
   have owF : Owns ((m10.endBlock m6.next).release (F f L7 2 0)) pb off hb := by
     unfold Owns; rw [read_of_block_eq (lowF pb plt)]; exact ow10
   refine Reach.done (r := .ret none) (((((R09.trans R10).step st11).step st12).step st13).step st14) ⟨rfl, rfl⟩
-    ⟨s', ?_, hS'.of_eqs fun b hb' => ?_, Or.inr ⟨big, ⟨kF, fun hb' ow => Or.inr ?_, fun b le al => ?_, freshF, nextF⟩,
-      fun hb' ow => ?_⟩⟩
+    ⟨s', ?_, hS'.of_eqs fun b hb' => ?_, by rw [read_of_block_eq (lowF pb plt), mem10, KmC9.read _ _ _ _ plt id],
+      Or.inr ⟨big, ⟨kF, fun hb' ow => Or.inr ?_, fun b le al => ?_, freshF, nextF⟩, fun hb' ow => ?_, hb, owF,
+        by have := I9.next; omega⟩⟩
   · unfold TbcDs.Str.reserve; rw [if_neg (by omega), hr]; exact hre
   · rcases hb' with rfl | ow
     · exact lowF b plt

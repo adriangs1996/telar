@@ -189,20 +189,23 @@ def EmplacePre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (q : Value) (y 
     m.CanRead q ∧ ∀ qb qo qt, q = .ptr qb qo qt → qb ≠ pb ∧ ∀ hb, Owns m pb off hb → qb ≠ hb
 
 /-- On a return, the `Vec` is modeled by what `Vec.push` gives, holding the list with `y` appended, its
-allocator as it was, and the result points to the new last value; its storage is the old one, or new
-storage the only block alive from `m.next` on with the old one freed; nothing else below the call changed
-but the `Vec`'s 32 bytes. On `malloc`'s null, `std::bad_alloc` unwinds with the `Vec` as it was and
-nothing allocated, and so does `std::bad_array_new_length` when the grown capacity's bytes pass
-`PTRDIFF_MAX`: `TbcDs`'s `push` cannot fail, so that half is new specification. It never traps. -/
+allocator as it was, and the result points to the new last value; with room its storage is the old one and
+nothing from `m.next` on is alive, without room it is new storage, the only block alive from `m.next` on,
+with the old one freed; nothing else below the call changed but the `Vec`'s 32 bytes. Only without room
+does it unwind, with the `Vec` as it was and nothing allocated: `std::bad_alloc` on `malloc`'s null when the
+grown capacity's bytes fit `PTRDIFF_MAX`, `std::bad_array_new_length` when they pass it. `TbcDs`'s `push`
+cannot fail, so that half is new specification. It never traps. -/
 def EmplacePost (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret (some r), m' => ∃ v' hb, v.push 16 y = .ok v' ∧ VecAt m' pb off v' (l ++ [y]) ∧ Owns m' pb off hb ∧
-      (Owns m pb off hb ∨ m.next ≤ hb) ∧ r = .ptr hb (4 * v.size) 0 ∧ m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
+      ((v.size < v.raw.cap ∧ Owns m pb off hb ∧ m'.DeadFrom m.next) ∨ (v.raw.cap ≤ v.size ∧ m.next ≤ hb)) ∧
+      r = .ptr hb (4 * v.size) 0 ∧ m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (Owns m pb off) ∧
       (∀ hb', Owns m pb off hb' → hb' ≠ hb → (m'.blocks hb').alive = false) ∧ m'.Fresh ∧
       (∀ b, m.next ≤ b → (m'.blocks b).alive = true → b = hb) ∧ m.next ≤ m'.next
-  | .unwind e, m' => (e = "std::bad_alloc" ∨
-      (e = "std::bad_array_new_length" ∧ maxCount < TbcDs.Vec.grown 16 v.raw.cap (v.size + 1))) ∧
+  | .unwind e, m' => v.raw.cap ≤ v.size ∧
+      ((e = "std::bad_alloc" ∧ TbcDs.Vec.grown 16 v.raw.cap (v.size + 1) ≤ maxCount) ∨
+        (e = "std::bad_array_new_length" ∧ maxCount < TbcDs.Vec.grown 16 v.raw.cap (v.size + 1))) ∧
       VecAt m' pb off v l ∧ KeepsAll m.next m m' ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
@@ -431,7 +434,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       ⟨q0, by have := rpb 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; rw [this]; exact rq0, adq0⟩,
       ⟨.ptr hb 0 0, by rw [rpb 8 .ptr (by simp [ptr_width])]; exact ri, Or.inr ⟨hb, rfl, hne, haF⟩⟩,
       by rw [read_of_block_eq (relF pb plt), rd8, sz'], by rw [rpb 24 u64 (by simp), cap', ite_eq_left room]; exact h.cap,
-      by rw [cap', ite_eq_left room]; exact h.bound⟩, by rw [Owns, rpb 8 .ptr (by simp [ptr_width])]; exact ri, Or.inl ri,
+      by rw [cap', ite_eq_left room]; exact h.bound⟩, by rw [Owns, rpb 8 .ptr (by simp [ptr_width])]; exact ri, Or.inl ⟨room, ri, deadF⟩,
       by rw [show 0 + v.size * 4 = 4 * v.size by omega],
       by have := rpb 0 .ptr (by simp [ptr_width]); rw [Nat.add_zero] at this; exact this,
       kF.weaken (by simp) (fun b e => by subst e; exact ri), fun hb' ow ne => ?_, freshF,
@@ -557,10 +560,8 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       -- `malloc` gave null: `std::bad_alloc` unwinds out of `emplace`.
       obtain ⟨he, ld⟩ := hpA
       have hsA := haA.unwind_eq
-      have e' : e = "std::bad_alloc" ∨ (e = "std::bad_array_new_length" ∧ maxCount < g) := by
-        rcases he with ⟨h', big⟩ | ⟨h', -⟩
-        · exact Or.inr ⟨h', big⟩
-        · exact Or.inl h'
+      have e' : (e = "std::bad_alloc" ∧ g ≤ maxCount) ∨ (e = "std::bad_array_new_length" ∧ maxCount < g) :=
+        he.symm
       have hU : P.run orc (3 + (1 + (1 + (1 + (1 + (1 + (nG + (1 + (1 + (nA + 0))))))))))
           (emplaceFn_2.call m [.ptr pb off 0, .ptr qb qo qt] k) =
           { mem := mA.release fr9, made := (P.run orc nA { mem := m9, made := kG, stack := [fr9], status := .running }).made,
@@ -571,7 +572,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
       rw [hU]
       have IA : Inv [] (fun _ => False) m mA fr9.locals := I9.call (KeepsOut.of_loads ld (Nat.le_refl _)) ld.gone ld.fresh ld.next
       obtain ⟨kF, freshF, deadF, nextF⟩ := IA.release (fr := fr9) rfl
-      exact ⟨e', h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+      exact ⟨by omega, e', h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
     | ret rvA =>
     cases rvA with
     | none => exact hpA.elim
@@ -1119,7 +1120,7 @@ theorem emplaceV_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.fi
         subst e'; exact bF.trans (o28 _ (by nx))
     have r8F : Owns (m28.release fr27.next) pb off hbB := by
       unfold Owns; rw [read_of_block_eq ((relF pb plt).trans (o28 _ (by nx))), ldB.read pb _ _ _ (by nx)]; exact r8_27
-    refine ⟨v', hbB, hpush, vatF, r8F, Or.inr (Nat.le_trans I9.next leN), by rw [sz', Nat.add_sub_cancel], ?_, kF,
+    refine ⟨v', hbB, hpush, vatF, r8F, Or.inr ⟨by omega, Nat.le_trans I9.next leN⟩, by rw [sz', Nat.add_sub_cancel], ?_, kF,
       fun hb' ow ne => ?_, freshF,
       fun b le alv => ?_, nextF⟩
     · rw [read_of_block_eq ((relF pb plt).trans (o28 _ (by nx))), ldB.read pb _ _ _ (by nx)]
@@ -1196,7 +1197,7 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
   cases r2 with
   | trap => exact hp2.elim
   | unwind e =>
-    obtain ⟨he, -, ka, fresh2, dead2, next2⟩ := hp2
+    obtain ⟨full, he, -, ka, fresh2, dead2, next2⟩ := hp2
     have hs2 := ha2.unwind_eq
     have hU : P.run orc (1 + n2) (pushFn.call m [.ptr pb off 0, .int y] k) =
         { mem := m2.release fr1, made := (P.run orc n2 { mem := m1, made := k, stack := [fr1], status := .running }).made,
@@ -1206,7 +1207,7 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
     rw [hU]
     have I2 : Inv [] (fun _ => False) m m2 fr1.locals := I1.call (KeepsOut.of_all fun _ _ => ka _ _) dead2 fresh2 next2
     obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := fr1) rfl
-    exact ⟨he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
+    exact ⟨full, he, h.of_keepsAll kF.all fresh, kF.all, freshF, deadF, nextF⟩
   | ret rv2 =>
   cases rv2 with
   | none => exact hp2.elim
@@ -1232,18 +1233,11 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
   have locs : ∀ b ∈ fr1.next.locals, m.next ≤ b ∧ b < m1.next := fun b hb => ⟨I1.above b hb, I1.below b hb⟩
   have rel : ∀ b, (b < m.next ∨ m1.next ≤ b) → (m3.release fr1.next).blocks b = m2.blocks b := fun b hb =>
     (Mem.release_other _ _ fun hm => by have := locs b hm; omega).trans (o3 _ (by omega))
-  have hbr : hb < m.next ∨ m1.next ≤ hb := ownsOr.imp (olt hb) id
+  have hbr : hb < m.next ∨ m1.next ≤ hb := ownsOr.imp (fun o => olt hb o.2.1) (·.2)
   have same : ∀ b, Owns m2 pb off b → b = hb := fun b o => by
     unfold Owns at o ow; rw [ow] at o; cases o; rfl
-  refine ⟨v', hb, hpush, hv.of_eq (rel pb (Or.inl plt)) fun b o => (same b o) ▸ rel hb hbr, ?_,
-    ownsOr.imp (owns1 hb).1 fun le => Nat.le_trans I1.next le, rfl, ?_, ?_, fun hb' o ne => ?_, (f3 fresh2).release _,
-    fun b le alv => ?_, ?_⟩
-  · unfold Owns; rw [read_of_block_eq (rel pb (Or.inl plt))]; exact ow
-  · rw [read_of_block_eq (rel pb (Or.inl plt)), rq2, I1.keeps.read pb _ 0 .ptr plt id (by simp)]
-  · refine (I1.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m pb off) (by simp) (by simp)).trans
-      ((kr.mono I1.next).weaken (by simp) fun b o => (owns1 b).1 o) |>.trans (KeepsOut.of_eq fun b lt => rel b (Or.inl lt))
-  · rw [rel hb' (Or.inl ((h.owns_ne o).2.lt fresh))]; exact freed hb' ((owns1 hb').2 o) ne
-  · by_cases hm : b ∈ fr1.next.locals
+  have aliveF : ∀ b, m.next ≤ b → ((m3.release fr1.next).blocks b).alive = true → b = hb := fun b le alv => by
+    by_cases hm : b ∈ fr1.next.locals
     · rw [Mem.release_local _ _ hm] at alv; cases alv
     · rw [Mem.release_other _ _ hm] at alv
       have ne2 : b ≠ mE.next := fun e => hm (by subst e; simp [fr1, fr, pushFn])
@@ -1254,6 +1248,18 @@ theorem push_correct (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "
         | true => exact hm (I1.conf b le hm1)
         | false => rw [kr.dead b lt1 hm1] at alv; cases alv
       · exact aliveO b (by omega) alv
+  have deadF : ∀ o : Owns m1 pb off hb, (m3.release fr1.next).DeadFrom m.next := fun o b le => by
+    cases e : ((m3.release fr1.next).blocks b).alive
+    · rfl
+    · have := aliveF b le e; have := olt hb o; omega
+  refine ⟨v', hb, hpush, hv.of_eq (rel pb (Or.inl plt)) fun b o => (same b o) ▸ rel hb hbr, ?_,
+    ownsOr.imp (fun r => ⟨r.1, (owns1 hb).1 r.2.1, deadF r.2.1⟩) fun r => ⟨r.1, Nat.le_trans I1.next r.2⟩, rfl, ?_, ?_,
+    fun hb' o ne => ?_, (f3 fresh2).release _, aliveF, ?_⟩
+  · unfold Owns; rw [read_of_block_eq (rel pb (Or.inl plt))]; exact ow
+  · rw [read_of_block_eq (rel pb (Or.inl plt)), rq2, I1.keeps.read pb _ 0 .ptr plt id (by simp)]
+  · refine (I1.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := Owns m pb off) (by simp) (by simp)).trans
+      ((kr.mono I1.next).weaken (by simp) fun b o => (owns1 b).1 o) |>.trans (KeepsOut.of_eq fun b lt => rel b (Or.inl lt))
+  · rw [rel hb' (Or.inl ((h.owns_ne o).2.lt fresh))]; exact freed hb' ((owns1 hb').2 o) ne
   · rw [Mem.release_next, n3]; have := I1.next; omega
 
 /-! ## Over the lowered program -/

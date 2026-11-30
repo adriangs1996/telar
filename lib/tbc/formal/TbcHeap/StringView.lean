@@ -194,25 +194,6 @@ theorem viewData_correct (P : Program) : ∀ r p n, Triple P dataFn_6 (ViewPre r
   obtain ⟨j, m', hrun, ld, -⟩ := field_core P dataFn_6 rfl rfl 0 .ptr rfl fresh can rd orc k
   exact ⟨j, .ret (some p), by rw [hrun]; exact ⟨rfl, rfl⟩, by rw [hrun]; exact ⟨rfl, ld⟩⟩
 
-/-- An integer that reads is a value of its type. -/
-private theorem read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.int ty) = some (.int n)) :
-    ty.holds n = true := by
-  cases p with
-  | ptr b off t =>
-    simp only [Mem.read] at h
-    split at h
-    · simp only [Blk.get] at h
-      obtain ⟨N, -, hN⟩ := Option.bind_eq_some_iff.1 h
-      simp only [TbcCore.IntTy.ofBytes] at hN
-      have key : ∀ v : Int, (if ty.holds v then some (Value.int v) else none) = some (.int n) → ty.holds n = true := by
-        intro v hv
-        by_cases hh : ty.holds v = true
-        · rw [ite_eq_left hh] at hv; cases hv; exact hh
-        · rw [ite_eq_right hh] at hv; cases hv
-      exact key _ hN
-    · cases h
-  | _ => cases h
-
 private theorem u64_lt {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int n)) : n < 2 ^ 64 := by
   have := read_holds h
   simp [TbcCore.IntTy.holds] at this

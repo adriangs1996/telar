@@ -1383,7 +1383,7 @@ export {
       }
 
       [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void setInlineSize(std::size_t size) noexcept {
-        TELAR_ASSERT(size <= inline_capacity);
+        // atMut traps on a size past inline_capacity in every build, before anything is stored.
         representation_.bytes.atMut(size) = '\0';
         representation_.bytes.atMut(inline_capacity) = static_cast<char>(inline_capacity - size);
       }

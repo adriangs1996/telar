@@ -115,9 +115,7 @@ def func (name : String) (f : Func) : String :=
 
 /-- The Lean file for the items of a file of tbc-heap, in namespace `space`. -/
 def file (space : String) (items : List Item) : String :=
-  let fs := items.filterMap fun
-    | .func f => some f
-    | .unsupported .. => none
+  let fs := funcs items
   let ns := names fs
   let named := fs.zip ns
   let nameOf (f : Func) : String := ((named.find? (·.1 == f)).map (·.2)).getD "?"
@@ -133,7 +131,7 @@ def file (space : String) (items : List Item) : String :=
   "current code is not equal to them (`tbc-verify match`).\n-/\n\n" ++
   s!"namespace {space}\n\nopen TbcHeap\n\n" ++ defs ++
   s!"\n/-- Every item of the file, in order. -/\ndef items : List Item :=\n  [ {",\n    ".intercalate entries} ]\n" ++
-  s!"\n/-- The functions of the file, which may call one another. -/\ndef program : Program := ⟨{list ns}⟩\n" ++
+  "\n/-- The functions of the file, which may call one another: those of `items`, which `tbc-verify match`\nchecks. -/\ndef program : Program := ⟨funcs items⟩\n" ++
   s!"\nend {space}\n"
 
 end TbcHeap.Print
