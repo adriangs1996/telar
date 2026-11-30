@@ -1536,6 +1536,17 @@ with, as do panes the runtime restores from a saved session. A command run from
 the editor reaches the runtime whole, which types it at the shell's prompt and
 records that text in the history.
 
+With `client.prompt.shell_prompt = "keep"`, the shells keep their own prompt,
+theme included, and the editor starts where the prompt ends, on its last row,
+without the row of context: the prompt already says where the command runs.
+When fewer than 20 columns are left past the prompt, the editor starts on the
+next row. The shell's right prompt (zsh's `RPROMPT`) is hidden while the editor
+is up. A command's separator becomes a chip at the right end of its prompt's
+first row, with how the command ended and how long it ran, so the prompts stay
+in the scrollback; pinned at the top of the pane it is drawn whole. A prompt
+mode that reads the shell's own line, such as a vi mode indicator, shows the
+shell's state, not the editor's.
+
 On macOS, Option follows the keyboard layout in use, as in Ghostty. On the U.S.,
 ABC and U.S. International layouts it acts as Meta: Option+F sends Alt with `f`,
 which readline and the editor read as a word forward. On any other layout it
@@ -1579,6 +1590,7 @@ client = {
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `mode` | `"classic"` | `"telar"` for telar's editor in place of the shell's prompt. |
+| `shell_prompt` | `"hide"` | With `mode = "telar"`: `"hide"`, the editor stands in for the shell's prompt; `"keep"`, the shell draws its own prompt and the editor follows it. |
 | `keymap` | `"emacs"` | `"emacs"`, readline's keys, or `"vim"`, which starts each command in insert mode. |
 | `ghost` | `true` | Suggest the rest of a command from the history, dimmed after the caret: the newest that ran in the pane's directory, then in its workspace, then anywhere, leaving out one whose last run failed. |
 | `motion` | `"spring"` | How completions and the editor's state changes move: `"spring"`, `"ease"` or `"none"`. What is typed always shows at once. |

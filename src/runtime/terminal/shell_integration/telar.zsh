@@ -44,9 +44,9 @@ _telar_flush() {
   [[ $KEYMAP == vicmd ]] && builtin zle -K viins
   # Output a background job printed while zsh waited here, without the job report after which
   # zsh draws its prompt again (NO_NOTIFY), sits where the prompt was: drawn again, the prompt
-  # starts below it, as the command telar's editor runs does. Only telar's mode, whose prompt is
-  # a mark alone, costs nothing to draw.
-  [[ -n $_telar_mode ]] && builtin zle reset-prompt
+  # starts below it, as the command telar's editor runs does. Only telar's editor types this key,
+  # so a shell whose prompt is the user's draws it again only when that editor follows it.
+  builtin zle reset-prompt
   builtin return 0
 }
 builtin zle -N _telar_flush

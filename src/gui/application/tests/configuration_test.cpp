@@ -76,6 +76,8 @@ namespace {
 
     check(prompt.mode == PromptMode::telar && prompt.keymap == PromptKeymap::vim && prompt.motion == PromptMotion::none && !prompt.ghost && prompt.macos_option_as_alt == telar::ds::Option{true} && prompt.max_lines == 4 && prompt.up_scope == PromptUpScope::workspace && prompt.expand_aliases, "every prompt field must be read");
     check(read({.source = R"(return {api_version = 2, client = {prompt = {mode = "telar", skin = "glass"}}})", .profile = {}}).prompt.mode == PromptMode::telar, "client.prompt.skin is accepted as the documentation describes it");
+    check(read({.source = R"(return {api_version = 2, client = {prompt = {mode = "telar", shell_prompt = "keep"}}})", .profile = {}}).prompt.shell_prompt == PromptShellPrompt::keep, "client.prompt.shell_prompt keeps the shell's own prompt");
+    check(read({.source = "return {api_version = 2}", .profile = {}}).prompt.shell_prompt == PromptShellPrompt::hide, "telar's mode hides the shell's prompt by default");
     check(read({.source = "return {api_version = 2}", .profile = {}}).prompt == PromptConfiguration(), "the prompt stays classic by default");
     const auto filtered = read({.source = R"(return {api_version = 2, runtime = {history = {secrets_filter = false, command_filters = {"deploy"}}}})", .profile = {}});
 

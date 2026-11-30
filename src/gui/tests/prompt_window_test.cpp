@@ -1464,6 +1464,37 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       );
     }
 
+    // With the shell's prompt kept, zsh draws it, its right prompt too, and the editor follows it
+    // on its last row from the shell's cursor, without a row of context; the command it sends
+    // runs, and its separator leaves the prompt in view.
+    [[qt::slot]] static void editorFollowsAKeptPrompt() {
+      withRealShell("return {api_version=2,client={prompt={mode='telar',shell_prompt='keep'}}}", [](ApplicationController& application, QQuickWindow& window, TerminalItem& terminal, QQuickItem& line, std::uint64_t pane, const QTemporaryDir&) {
+        constexpr int prompt_columns = 6;
+
+        runCommand(application, terminal, pane, "PS1='kept> ' RPROMPT='[rp]'");
+        QTRY_VERIFY2_WITH_TIMEOUT(terminal.promptRow() >= 0 && terminal.cursorColumn() == prompt_columns, qPrintable(screenText(application.pane(pane)->screen)), runtime_wait_ms);
+        QVERIFY(terminal.keepsShellPrompt());
+        const auto lines = screenText(application.pane(pane)->screen).split(QLatin1Char('\n'));
+        const auto& prompt = lines.value(terminal.promptRow());
+
+        QVERIFY2(prompt.startsWith(QStringLiteral("kept> ")) && prompt.contains(QStringLiteral("[rp]")), qPrintable(prompt));
+        QTRY_COMPARE_WITH_TIMEOUT(line.property("anchor").toInt(), terminal.promptRow(), wait_ms);
+        QVERIFY(!line.property("contextShown").toBool());
+        const auto* editor = line.findChild<PromptEditorItem*>();
+        const auto cell = line.property("cell").toReal();
+
+        QVERIFY(editor != nullptr && cell > 0);
+        QCOMPARE(qRound((editor->x() / cell) + 2), prompt_columns);
+        type(terminal, "echo kept");
+        QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+        shoot(window, QStringLiteral("kept-prompt-editing"));
+        runCommand(application, terminal, pane, "");
+        QTRY_VERIFY_WITH_TIMEOUT(screenText(application.pane(pane)->screen).contains(QStringLiteral("kept> echo kept")), runtime_wait_ms);
+        QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+        shoot(window, QStringLiteral("kept-prompt-ran"));
+      });
+    }
+
     // A command prints for a while; a wheel notch up stops following it, and wheel notches back
     // down to the live end follow it again.
     [[qt::slot]] static void followsOutputAfterTheWheelComesBack() {

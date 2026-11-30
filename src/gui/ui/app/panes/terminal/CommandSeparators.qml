@@ -282,6 +282,10 @@ Item {
 
             required property var modelData
             property bool pinned: false
+            // The shell draws its own prompt on the command's rows: the separator is a chip at
+            // their right end, how it ended and how long it ran, and the prompt stays in view.
+            // Pinned over output, it is whole.
+            readonly property bool chip: root.view.keepsShellPrompt && !separator.pinned
             readonly property real line: root.view.cell.height
             readonly property real cell: root.view.cell.width
             readonly property string outcome: separator.modelData.state
@@ -397,7 +401,7 @@ Item {
             // editor does; elsewhere on the row a drag selects the terminal's text.
             MouseArea {
                 x: pill.x
-                width: Math.max(0, command.x + command.width - pill.x)
+                width: separator.chip ? pill.width : Math.max(0, command.x + command.width - pill.x)
                 height: parent.height
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.view.selectBlock(separator.modelData.index)
@@ -409,10 +413,19 @@ Item {
                 width: parent.width
                 height: parent.height
 
+                // A chip covers the shell's right prompt where it stands.
+                Rectangle {
+                    visible: separator.chip
+                    x: pill.x - separator.cell
+                    width: Math.max(0, root.width - x)
+                    height: parent.height
+                    color: Qt.rgba(root.colors.terminalBackground.r, root.colors.terminalBackground.g, root.colors.terminalBackground.b, 1)
+                }
+
                 // Folds or unfolds the command's output.
                 Item {
                     id: chevron
-                    readonly property bool shown: separator.modelData.foldable === true || separator.modelData.folded === true
+                    readonly property bool shown: !separator.chip && (separator.modelData.foldable === true || separator.modelData.folded === true)
                     x: 0
                     width: separator.cell * 2
                     height: parent.height
@@ -445,7 +458,7 @@ Item {
                 // How it ended: a turning ring while it runs, then a check or the exit status.
                 Rectangle {
                     id: pill
-                    x: chevron.width
+                    x: separator.chip ? trail.x - pill.width - separator.cell : chevron.width
                     anchors.verticalCenter: parent.verticalCenter
                     height: Math.round(separator.line * 0.72)
                     // As wide as the editor's pill at least, so the command stays where it was typed.
@@ -551,6 +564,7 @@ Item {
                 // need the room.
                 Item {
                     id: command
+                    visible: !separator.chip
                     readonly property real room: Math.max(0, trail.x - x - (details.kept > 0 ? details.kept + separator.cell : 0) - separator.cell * 6)
                     readonly property bool cut: commandText.implicitWidth > command.room
                     x: pill.x + pill.width + separator.cell
@@ -587,6 +601,7 @@ Item {
                 // fold hides.
                 Row {
                     id: details
+                    visible: !separator.chip
                     // Its width without the place, which gives way to the command.
                     readonly property real kept: [place, marked, more].reduce((width, item) => width + (item.visible ? item.implicitWidth + details.spacing : 0), 0)
                     x: command.x + command.width + separator.cell
@@ -639,6 +654,7 @@ Item {
                 // The rule, and while the command runs a light that travels along it.
                 Item {
                     id: rule
+                    visible: !separator.chip
                     x: (details.implicitWidth > 0 ? details.x + details.implicitWidth : command.x + command.width) + separator.cell
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, trail.x - x - separator.cell)

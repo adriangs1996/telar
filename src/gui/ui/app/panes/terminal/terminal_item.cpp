@@ -527,6 +527,7 @@ namespace telar::gui::qt {
       int prompt_row = -1;
       int prompt_top = -1;
       int cursor_row = -1;
+      int cursor_column = -1;
       int screen_rows = 0;
       int rows_below = 0;
     };
@@ -539,6 +540,22 @@ namespace telar::gui::qt {
           hidden.atMut(*index) = 1;
         }
       }
+    }
+
+    // Where the shell's own prompt ends on the cursor's row, which the editor follows: the row is
+    // painted up to the cursor, and the editor and the shell's right prompt take the rest.
+    template <typename ViewRows>
+    ds::Option<CellPosition> promptCut(const DrawnRows<ViewRows>& drawn, PromptRows prompt, const Cursor& cursor) {
+      if (prompt.count == 0 || !prompt.cursor) {
+        return ds::none;
+      }
+
+      const auto index = drawn.of(prompt.first + prompt.count - 1);
+      if (!index) {
+        return ds::none;
+      }
+
+      return CellPosition{.x = cursor.x, .y = static_cast<std::uint32_t>(*index)};
     }
 
     // The live prompt drawn from rows kept apart from the screen, as while the view glides
@@ -576,6 +593,7 @@ namespace telar::gui::qt {
       const auto& shown = screen.cursor();
       if (!screen.modes().alternate_screen && (drawn.top >= bottom || shown.visible) && shown.y < drawn.rows) {
         places.cursor_row = drawn.indexOf(shown.y);
+        places.cursor_column = places.cursor_row < 0 ? -1 : static_cast<int>(shown.x);
       }
 
       places.screen_rows = static_cast<int>(drawn.rows);
@@ -600,6 +618,8 @@ namespace telar::gui::qt {
       const QString& host;
       // Whether the view folds, so that a command's output can fold.
       bool mapped = false;
+      // The shell draws its own prompt: a separator stands beside its rows instead of over them.
+      bool keep = false;
     };
 
     // The shell's host, for the separators of the commands run on it.
@@ -689,7 +709,10 @@ namespace telar::gui::qt {
 
         for (std::size_t drawn_index = 0; drawn_index < drawn.count; ++drawn_index) {
           if (drawn.absolute(drawn_index) == ds::Option<std::uint64_t>{separator}) {
-            hidden.atMut(drawn_index) = 1;
+            if (!context.keep) {
+              hidden.atMut(drawn_index) = 1;
+            }
+
             lists.separators.push_back(separatorAt(pane, index, static_cast<int>(drawn_index), context));
           }
         }
@@ -1019,9 +1042,11 @@ namespace telar::gui::qt {
     const auto* current = pane();
     BlockLists lists;
     RowPlaces places;
+    const bool keep = controller_ != nullptr && controller_->configuration().prompt.mode == PromptMode::telar && controller_->configuration().prompt.shell_prompt == PromptShellPrompt::keep;
 
     announceBlockCopy();
     hidden_rows_.clear();
+    prompt_cut_ = ds::none;
     if (current != nullptr && controller_ != nullptr) {
       const auto& screen = current->screen;
       const auto rows = static_cast<std::size_t>(screen.rows());
@@ -1044,9 +1069,13 @@ namespace telar::gui::qt {
       const bool editing = controller_->prompt().surface(pane_id_) == application::prompt::Surface::editor;
       const auto prompt = promptRows(screen, editing, GuiSession::liveFrom(*current));
 
-      hidePrompt(hidden_rows_, drawn, prompt);
-      if (mapped && editing) {
-        hideLivePrompt(hidden_rows_, view_rows_, *current);
+      if (keep) {
+        prompt_cut_ = promptCut(drawn, prompt, screen.cursor());
+      } else {
+        hidePrompt(hidden_rows_, drawn, prompt);
+        if (mapped && editing) {
+          hideLivePrompt(hidden_rows_, view_rows_, *current);
+        }
       }
 
       places = rowPlaces(*current, drawn, prompt, top_row_);
@@ -1060,6 +1089,7 @@ namespace telar::gui::qt {
             .live_session = liveSession(*current),
             .host = host,
             .mapped = mapped,
+            .keep = keep,
         };
 
         markCommands(*current, drawn, context, hidden_rows_, lists);
@@ -1070,9 +1100,11 @@ namespace telar::gui::qt {
       placeDocuments(*current, {.folds = mapped ? viewFolds() : current->folds, .top_row = top_row_, .drawn = drawn.count, .mapped = mapped}, hidden_rows_, lists);
     }
 
-    if (places.prompt_top != prompt_top_ || places.cursor_row != cursor_row_ || places.screen_rows != rows_ || places.rows_below != rows_below_) {
+    if (places.prompt_top != prompt_top_ || places.cursor_row != cursor_row_ || places.cursor_column != cursor_column_ || keep != keeps_shell_prompt_ || places.screen_rows != rows_ || places.rows_below != rows_below_) {
       prompt_top_ = places.prompt_top;
       cursor_row_ = places.cursor_row;
+      cursor_column_ = places.cursor_column;
+      keeps_shell_prompt_ = keep;
       rows_ = places.screen_rows;
       rows_below_ = places.rows_below;
       placeChanged();
@@ -1327,6 +1359,7 @@ namespace telar::gui::qt {
         .owner = this,
         .background_provided = background_provided_,
         .hidden_rows = hidden_rows_.view(),
+        .cut = prompt_cut_,
         .revealed_rows = revealed_rows_.view(),
         .rows = drawn_rows_.view(),
         .shift = mapped ? shift_ : 0,

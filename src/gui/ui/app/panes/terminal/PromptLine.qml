@@ -59,7 +59,8 @@ Item {
     // the next prompt will stand, so a quick command never takes the line away and brings it
     // back: only while nothing would land at the terminal's cursor, which it then stands in for.
     property bool justSent: false
-    readonly property bool holding: root.justSent && (root.running || root.surface === "none") && editor.cursorHidden && !root.scrollbackSearch
+    // Not while the shell draws its own prompt: the line has no row of its own to wait on.
+    readonly property bool holding: !root.keep && root.justSent && (root.running || root.surface === "none") && editor.cursorHidden && !root.scrollbackSearch
     onRunningChanged: {
         if (root.running) {
             root.justSent = true;
@@ -90,6 +91,15 @@ Item {
     readonly property real textX: root.pillX + root.pillWidth + root.cell
     readonly property real inset: root.docked ? 4 * root.ratio : 0
 
+    // The shell draws its own prompt: the editor follows it on the row it ends on, from the
+    // shell's cursor, with no row of context, since the prompt says where the command runs.
+    // Where too few columns are left past the prompt, it starts on the next row instead.
+    readonly property bool keep: root.terminal ? root.terminal.keepsShellPrompt : false
+    readonly property int keepRoom: 20
+    readonly property int cursorColumn: root.terminal ? root.terminal.cursorColumn : -1
+    readonly property bool besidePrompt: root.keep && root.cursorColumn >= 0 && root.cell > 0 && root.width / root.cell - root.cursorColumn >= root.keepRoom && !root.searching
+    readonly property int contextRows: root.keep ? 0 : 1
+
     // Where the line starts: over the shell's prompt, its context on the row above the
     // command's when the prompt has one to spare, else on the command's own; while a program
     // runs, under its cursor. -1 when that is out of view, and the line docks at the bottom.
@@ -108,6 +118,9 @@ Item {
             if (row < 0) {
                 return terminal.cursorRow < 0 ? -1 : terminal.cursorRow + 1;
             }
+            if (root.keep) {
+                return root.besidePrompt ? row : row + 1;
+            }
             return terminal.promptTop >= 0 && terminal.promptTop < row ? row - 1 : row;
         }
         if (root.holding || root.queueing || root.secret) {
@@ -119,9 +132,9 @@ Item {
     readonly property bool docked: root.shown && root.anchor < 0
     // How much of the pane's bottom the docked line covers, for what floats above it.
     readonly property real dockedHeight: root.docked ? body.height + root.inset * 2 : 0
-    readonly property bool contextShown: (root.editing || root.holding) && !root.searching
+    readonly property bool contextShown: (root.editing || root.holding) && !root.searching && !root.keep
     readonly property bool inputShown: ((root.editing || root.holding) && !root.searching) || root.queueing
-    readonly property real editorY: root.inset + (root.editing || root.holding ? root.line : 0)
+    readonly property real editorY: root.inset + (root.editing || root.holding ? root.contextRows * root.line : 0)
     readonly property int menuRows: root.editing && !root.searching && editor.choices.length > 0 ? editor.choices.length + (editor.menuLabel.length > 0 ? 1 : 0) : 0
     // The menu just opened: its choices fall into place, which a new selection does not replay.
     property bool menuOpening: false
@@ -141,7 +154,7 @@ Item {
     }
     readonly property int searchCount: root.search === Store.Dialog.history ? (root.history.state.count ?? 0) : root.search === Store.Dialog.paths ? (root.pathPicker.state.count ?? 0) : 0
     readonly property int listRows: Math.max(1, Math.min(root.searchRows, root.searchCount, root.screenRows - 2))
-    readonly property int rowCount: root.searching ? 2 + (root.scrollbackSearch ? 0 : root.listRows) : root.editing ? 1 + editor.visibleRows + root.menuRows : root.holding ? 1 + editor.visibleRows : root.queueing ? editor.visibleRows : root.secret ? 2 : 0
+    readonly property int rowCount: root.searching ? 2 + (root.scrollbackSearch ? 0 : root.listRows) : root.editing ? root.contextRows + editor.visibleRows + root.menuRows : root.holding ? 1 + editor.visibleRows : root.queueing ? editor.visibleRows : root.secret ? 2 : 0
     // The rows the line needs past the screen's last: the terminal rises by them, so the
     // line never covers output, and never so far that the line's first row leaves the view.
     readonly property int liftRows: root.shown && !root.docked ? Math.max(0, Math.min(root.anchor, root.anchor + root.rowCount - root.screenRows)) : 0
@@ -483,6 +496,7 @@ Item {
             Rectangle {
                 id: pill
                 readonly property color tone: !root.focused ? root.colors.overlay1 : root.queueing ? root.colors.overlay1 : editor.failed ? root.colors.red : root.compact ? modeChip.tint : editor.remote ? root.colors.mauve : root.colors.accent
+                visible: !root.keep || !root.editing
                 x: root.pillX
                 y: (root.line - height) / 2
                 width: root.pillWidth
@@ -1455,8 +1469,9 @@ Item {
             NumberAnimation { duration: 200 }
         }
         // The editor lays its text out from a two-column indent: the text starts where a
-        // separator's command does.
-        x: root.textX - root.cell * 2
+        // separator's command does, or past the shell's own prompt.
+        // The terminal says it is at the prompt, not the editor's own state, which its width feeds.
+        x: (root.keep && root.terminal && root.terminal.promptRow >= 0 ? (root.besidePrompt ? root.cursorColumn * root.cell : 0) : root.textX) - root.cell * 2
         y: body.y + root.editorY
         width: editor.columns * root.cell + root.cell
         height: editor.visibleRows * root.line

@@ -726,7 +726,9 @@ namespace telar::gui::application::prompt {
 
   void configureShell(Session& session) {
     if (session.readsRows()) {
-      session.link.send(ConfigureShellPrompt{.bare = session.configuration.prompt.mode == PromptMode::telar});
+      const auto& prompt = session.configuration.prompt;
+
+      session.link.send(ConfigureShellPrompt{.bare = prompt.mode == PromptMode::telar && prompt.shell_prompt == PromptShellPrompt::hide});
     }
   }
 
