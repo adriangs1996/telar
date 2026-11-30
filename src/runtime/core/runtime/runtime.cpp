@@ -35,16 +35,6 @@ namespace telar::runtime {
       return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
     }
 
-    // The socket to listen on, once a fresh start has set the previous session aside: the listener
-    // makes the runtime reachable, so a client that finds the socket finds the session set aside.
-    tbc::val_a<std::string_view> setAsideBeforeListening(ConcurrentMemory& memory, tbc::ref_a<RuntimeOptions> options) {
-      if (options.fresh && !options.session.path.empty()) {
-        checkpoint::FileStore<ConcurrentMemory>::setAside(memory, options.session.path);
-      }
-
-      return options.socket;
-    }
-
     // The bytes a key's encoding takes at most.
     constexpr std::size_t encoded_key_bytes = 128;
 
@@ -1924,7 +1914,14 @@ namespace telar::runtime {
         poller_(poller),
         background_(background),
         proxy_(proxy),
-        listener_(setAsideBeforeListening(memory, options)),
+        // A fresh start sets the previous session aside once it owns the socket, so a start that finds
+        // a runtime running leaves that runtime's session alone, and before it listens, so a client
+        // that finds the socket finds the session set aside.
+        listener_(options.socket, [&memory, &options] {
+          if (options.fresh && !options.session.path.empty()) {
+            checkpoint::FileStore<ConcurrentMemory>::setAside(memory, options.session.path);
+          }
+        }),
         model_(memory, options.graphics),
         clients_(memory),
         admissions_(poller_, limits_),

@@ -277,16 +277,18 @@ namespace {
     const auto path = std::string{directory.data()} + "/runtime.sock";
 
     {
-      LocalListener listener{path};
+      bool locked = false;
+      LocalListener listener{path, [&locked, &path] { locked = ::access(path.c_str(), F_OK) != 0; }};
       bool rejected = false;
 
+      check(locked);
       try {
-        LocalListener duplicate{path};
+        LocalListener duplicate{path, [&locked] { locked = false; }};
       } catch (const SystemError&) {
         rejected = true;
       }
 
-      check(rejected);
+      check(rejected && locked);
       struct stat state{};
 
       check(::lstat(path.c_str(), &state) == 0 && S_ISSOCK(state.st_mode));

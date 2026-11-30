@@ -67,7 +67,7 @@ namespace telar::runtime {
 
   }
 
-  LocalListener::LocalListener(std::string_view path) {
+  LocalListener::LocalListener(std::string_view path, ds::Function<void()> locked) {
     const auto separator = path.rfind('/');
     if (path.empty() || path.front() != '/' || path.size() >= path_.size() || separator == path.size() - 1) {
       throw SystemError{"invalid absolute runtime socket path", EINVAL};
@@ -94,6 +94,10 @@ namespace telar::runtime {
 
     if (::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
       throw SystemError{"runtime is already running"};
+    }
+
+    if (locked) {
+      locked();
     }
 
     sockaddr_un address{};

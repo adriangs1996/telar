@@ -18,7 +18,9 @@ export {
 
     class LocalListener {
     public:
-      explicit LocalListener(std::string_view path);
+      // `locked` runs once this process holds the socket's lock and before it binds the socket, so
+      // it runs only in the process that will listen, and before any client can reach it.
+      explicit LocalListener(std::string_view path, ds::Function<void()> locked = {});
       ~LocalListener();
       LocalListener(const LocalListener&) = delete;
       LocalListener& operator=(const LocalListener&) = delete;
