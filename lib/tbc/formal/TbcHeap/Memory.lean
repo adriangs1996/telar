@@ -47,10 +47,11 @@ Two gaps make it more permissive than C++, and the lowering must not rely on eit
   defined here. tbc mitigates it: it rejects every cast that removes `const` outside `tbc::raw`
   (`tbc-const-cast`), so checked code has no pointer to write such an object through.
 
-The proofs about `ds` (`TbcHeap/Option.lean`) state and use memory only through the lemmas of this
-file and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`, `alloc_*`,
-`Root`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`, `Mem.alloc` or a
-block's cells, so that the cells may later become bytes without changing those proofs.
+The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`) state and use memory only
+through the lemmas of this file, of `TbcHeap/Write.lean` and the memory lemmas of
+`TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`, `alloc_*`, `Root`, `Own`, `Fresh` and the
+frame lemmas), never through the definitions of `Mem.read`, `Mem.alloc` or a block's cells, so that
+the cells may later become bytes without changing those proofs.
 
 ## What is trusted
 

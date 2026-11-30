@@ -4,4 +4,9 @@ import TbcHeap.Semantics
 import TbcHeap.Calls
 import TbcHeap.Text
 import TbcHeap.Option
+import TbcHeap.Print
+import TbcHeap.Lowered.OptionInt
+import TbcHeap.Write
+import TbcHeap.Steps
+import TbcHeap.OptionInt
 import TbcHeap.Audit

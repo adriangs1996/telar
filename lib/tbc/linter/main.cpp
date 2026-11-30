@@ -50,6 +50,7 @@ namespace {
     bool colors;
     std::string header_filter;
     std::string core_directory;
+    std::string heap_directory;
     tbc_lint::blank_line_fixes& fixes;
     tbc_lint::interface_modules& interfaces;
     tbc_lint::checked_definitions& checked;
@@ -173,6 +174,7 @@ namespace {
         .errors = settings.errors,
         .header_filter = settings.header_filter,
         .core_output = settings.core_directory.empty() ? std::string() : settings.core_directory + "/" + tbc_lint::coreFileName(source),
+        .heap_output = settings.heap_directory.empty() ? std::string() : settings.heap_directory + "/" + tbc_lint::coreFileName(source),
         .fixes = &settings.fixes,
         .interfaces = &settings.interfaces,
         .checked = &settings.checked,
@@ -235,6 +237,7 @@ int main(int argc, const char** argv) try {
   const llvm::cl::opt<std::string> container_allowlist("standard-containers-allowlist", llvm::cl::desc("File naming the folders standard-containers still allows, one per line"), llvm::cl::cat(category));
   const llvm::cl::list<std::string> scopes("scope", llvm::cl::desc("<check>=<file>, where the file names, one per line, the sources the check applies to; a check with no scope applies to every source, so that one run parses each source once for checks of different scopes"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> emit_core("emit-core", llvm::cl::desc("Directory where each unit writes the functions its file defines in tbc-core's form (lib/tbc/formal)"), llvm::cl::cat(category));
+  const llvm::cl::opt<std::string> emit_heap("emit-heap", llvm::cl::desc("Directory where each unit writes, in tbc-heap's form (lib/tbc/formal/TbcHeap), the template instantiations its file makes and the functions they call"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> interface_allowlist("interface-allowlist", llvm::cl::desc("File naming the modules interface-bodies allows to keep bodies, one per line"), llvm::cl::cat(category));
 
   // A run that only replays stamps checks no source.
@@ -336,6 +339,7 @@ int main(int argc, const char** argv) try {
       .colors = llvm::errs().has_colors(),
       .header_filter = header_filter,
       .core_directory = emit_core,
+      .heap_directory = emit_heap,
       .fixes = fixes,
       .interfaces = interfaces,
       .checked = checked,

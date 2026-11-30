@@ -5,6 +5,7 @@
 #include "checked_definitions.hpp"
 #include "const_overloads.hpp"
 #include "core_lowering.hpp"
+#include "heap_lowering.hpp"
 #include "interface_bodies.hpp"
 #include "lifetime_analysis.hpp"
 #include "standard_containers.hpp"
@@ -51,6 +52,9 @@ namespace tbc_lint {
     std::string header_filter;
     // The file this unit's functions are written to in tbc-core's form, or nothing.
     std::string core_output;
+    // The file this unit's instantiations and their callees are written to in tbc-heap's form, or
+    // nothing.
+    std::string heap_output = {};
     blank_line_fixes* fixes = nullptr;
     interface_modules* interfaces = nullptr;
     checked_definitions* checked = nullptr;
@@ -81,6 +85,7 @@ namespace tbc_lint {
     std::optional<blank_line_check> blank_lines_;
     std::optional<standard_container_check> containers_;
     std::optional<core_emitter> core_;
+    std::optional<heap_emitter> heap_;
     bool has_matchers_ = false;
   };
 }

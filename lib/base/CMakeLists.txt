@@ -44,6 +44,11 @@ if(BUILD_TESTING)
   endforeach()
   add_dependencies(telar-base-tests telar-base-headers telar-base-imports)
 
+  # The instantiations of telar::ds that lib/tbc/formal/TbcHeap proves, which the test tbc.heap
+  # lowers with this tree's flags (cmake/scripts/heap.cmake).
+  add_library(telar-base-heap-fixture OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/../tbc/tests/fixtures/heap/ds_int.cpp")
+  target_link_libraries(telar-base-heap-fixture PRIVATE telar::base)
+
   # Probes run by hand by tools/bench_memory_call.py, never by CTest. `base-probes` builds them.
   # The -single probe links one implementation of Memory, the other several.
   foreach(probe IN ITEMS memory-call-probe memory-call-probe-single)

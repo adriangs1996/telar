@@ -29,7 +29,9 @@ either outcome it has only read the memory, its own local dead again when it ret
 The proofs state and change memory only through the lemmas of `TbcHeap/Memory.lean` and
 `TbcHeap/Semantics.lean`.
 
-Trusted: that `getText` is what Clang compiles `get` to, up to the layout above.
+Trusted: that `getText` is what Clang compiles `get` to, up to the layout above. `TbcHeap/OptionInt.lean`
+proves the same triple of the `get` tbc lowers from Clang's AST (`TbcHeap.Lowered.OptionInt.getFn`),
+which holds `&value_` in a temporary; this hand-written one stays as a cross-check of the two.
 -/
 
 namespace TbcHeap.OptionInt

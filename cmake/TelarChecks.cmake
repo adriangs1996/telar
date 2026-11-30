@@ -118,6 +118,15 @@ function(_telar_checks_define)
     set_tests_properties(tbc.certify PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
   endif()
 
+  # The instantiations of telar::ds that lib/tbc/formal/TbcHeap proves lower, with this tree's flags,
+  # to the terms the proofs are about (lib/tbc/docs/rust-parity.md, phase 5).
+  if(TELAR_LAKE AND TARGET telar-base-heap-fixture AND BUILD_TESTING)
+    add_test(NAME tbc.heap
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DLAKE=${TELAR_LAKE}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/heap.cmake")
+    set_tests_properties(tbc.heap PROPERTIES LABELS tbc TIMEOUT 1800)
+  endif()
+
   # The units the migration has brought into the safe subset stay in it (lib/tbc/docs/rust-parity.md,
   # phase 8).
   if(scope_lifetime AND BUILD_TESTING)

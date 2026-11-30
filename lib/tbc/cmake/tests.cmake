@@ -49,6 +49,11 @@ if(TBC_BUILD_LINTER)
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/core_lowering_test.py"
         "$<TARGET_FILE:tbc-lint>" "${tbc_clang}" "${CMAKE_OSX_SYSROOT}" "${TBC_VERIFY}")
     set_tests_properties(tbc-core-lowering PROPERTIES TIMEOUT 240)
+
+    add_test(NAME tbc-heap-lowering
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/heap_lowering_test.py"
+        "$<TARGET_FILE:tbc-lint>" "${CMAKE_OSX_SYSROOT}" "${TBC_VERIFY}")
+    set_tests_properties(tbc-heap-lowering PROPERTIES TIMEOUT 240)
   endif()
 
   add_test(NAME tbc-lint-standard-containers
