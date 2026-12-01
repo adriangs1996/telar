@@ -1,13 +1,14 @@
-import TbcCore.Soundness
-import TbcCore.NoAlias
-import TbcCore.Frame
+import TbcCore
+import TbcCore.Sweep
 
 /-!
 # What the theorems rest on
 
 The build fails if a theorem below comes to depend on more than Lean's three standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`): a `sorry` shows up here as `sorryAx`, and any axiom
-added to the development as itself.
+added to the development as itself. It imports the library's root, `TbcCore.lean`, so that the sweep at the
+end covers every module the library holds; the root does not import it, and `lakefile.toml` builds it with
+the library.
 -/
 
 /-- info: 'TbcCore.Func.check_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -117,3 +118,11 @@ example : kills.check = true ∧ kills.callFree = true ∧ kills.keepsParams = f
 example : ((kills.run 2 (kills.start [5])).mem.allocs 0).alive = false := by decide
 
 end TbcCore.Audit
+
+/-! Every declaration of a `TbcCore` module, private ones and the lemmas' too, rests on the standard axioms
+only, and none but the reader of `tbc-verify`'s files, `TbcCore.Text`'s `partial` parser and the `Repr` derived
+for its S-expressions, which no theorem is about, is `opaque`, `partial`, `unsafe`, `@[implemented_by]` or
+`@[extern]`: the sweep below fails the build otherwise. -/
+
+run_cmd TbcCore.sweep `TbcCore [`TbcCore.Sexp.tokens, `TbcCore.Sexp.tokens.go, `TbcCore.Sexp.parseOne,
+  `TbcCore.Sexp.parseAll, `TbcCore.instReprSexp.repr]

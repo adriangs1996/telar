@@ -1353,6 +1353,13 @@ theorem reserve_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : N
   reserve_correct program h.1 h.2.1 h'.1 h.2.2.1 h'.2.1 h'.2.2.1 h'.2.2.2.1
     h.2.2.2.2.2.2.2.2.1 h'.2.2.2.2.1 h'.2.2.2.2.2.2.2.2.1 pb off v l c
 
+theorem emplaceV_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (q : Value) (y : Int) :
+    Triple program emplaceFn_2 (EmplacePre pb off v l q y) (EmplacePost pb off v l y) :=
+  have h := TbcHeap.Lowered.BoxInt.program_finds
+  have h' := program_finds_vec
+  emplaceV_correct program h.1 h.2.1 h'.1 h.2.2.1 h'.2.1 h'.2.2.1 h'.2.2.2.1
+    h.2.2.2.2.2.2.2.2.1 h'.2.2.2.2.1 h.2.2.2.2.1 h'.2.2.2.2.2.1 h'.2.2.2.2.2.2.1 pb off v l q y
+
 theorem push_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (y : Int) :
     Triple program pushFn (PushPre pb off v l y) (EmplacePost pb off v l y) :=
   have h := TbcHeap.Lowered.BoxInt.program_finds
@@ -1370,6 +1377,20 @@ theorem reserve_grants (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Na
   have f' := program_finds_vec
   obtain ⟨n, r, e, p, gr⟩ := reserve_oracle program f.1 f.2.1 f'.1 f.2.2.1 f'.2.1 f'.2.2.1 f'.2.2.2.1
     f.2.2.2.2.2.2.2.2.1 f'.2.2.2.2.1 f'.2.2.2.2.2.2.2.2.1 pb off v l c o m vs k h
+  match r, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr hc hg x)
+
+/-- Under an oracle that gives every allocation, `emplace<int>` returns when the grown count is within the
+maximum. -/
+theorem emplaceV_grants (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (q : Value) (y : Int) {o : Oracle}
+    (hg : Grants o) (hc : TbcDs.Vec.grown 16 v.raw.cap (v.size + 1) ≤ maxCount) {m : Mem} {vs : List Value} (k : Nat)
+    (h : EmplacePre pb off v l q y m vs) : ∃ n w, (program.run o n (emplaceFn_2.call m vs k)).Ends (.ret w) := by
+  have f := TbcHeap.Lowered.BoxInt.program_finds
+  have f' := program_finds_vec
+  obtain ⟨n, r, e, p, gr⟩ := emplaceV_oracle program f.1 f.2.1 f'.1 f.2.2.1 f'.2.1 f'.2.2.1 f'.2.2.2.1
+    f.2.2.2.2.2.2.2.2.1 f'.2.2.2.2.1 f.2.2.2.2.1 f'.2.2.2.2.2.1 f'.2.2.2.2.2.2.1 pb off v l q y o m vs k h
   match r, e, p, gr with
   | .ret w, e, _, _ => exact ⟨n, w, e⟩
   | .trap, _, p, _ => exact p.elim

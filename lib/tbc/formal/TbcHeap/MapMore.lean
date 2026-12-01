@@ -17,6 +17,8 @@ holds them, run as `program`, against `TbcDs/Map.lean` and the operations `TbcDs
   else `rehash` into the model's `reserveCap count` slots, the doubling loop run against `TbcDs.MapM.capLoop`;
   `std::bad_array_new_length` past `SIZE_MAX / 2` or where `allocateBlock`'s bytes overflow (`allocateBlock_big`,
   `rehash_big`), and `std::bad_alloc` when `malloc` refuses the block.
+- `insert_room_keeps_growth`: a new key's `insert` with a slot to spare keeps the storage and does not lower
+  `size_ + growth_left_`, so the inserts that `reserve` made room for stay in its storage.
 - `moveCtor_correct`: `this` takes `other`'s map, allocator and storage through five `std::exchange`s, and
   `other` is left empty; only the two `Map`s' 48 bytes change.
 
@@ -56,7 +58,7 @@ def ReservePost (pb off g : Nat) (st : MapState) (count : Nat) (m : Mem) (_ : Li
 /-- `assign(key, value)`: false, the key's entry holding the value in its slot, every other byte as it
 was but the entry's 8 bytes, when the map holds the key; true and what `insert` gives otherwise: the map
 holding the key with the value besides what it held, one more entry, in the same storage when it had a slot
-to spare, else in new storage. When growing fails, the exception, and the `Map` as it was with nothing
+to spare, the table then the model's `add` (`Added`), else in new storage. When growing fails, the exception, and the `Map` as it was with nothing
 allocated. It never traps. -/
 def AssignPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some r), m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧
@@ -65,7 +67,8 @@ def AssignPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List 
           Writes m m' (.ptr hb (st.map.mask + 9 + 8 * i) 0) 8) ∨
         (r = .int 1 ∧ (∀ w, ¬ st.map.Holds k w) ∧ st'.size = st.size + 1 ∧
           (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
-          (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off)))
+          (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off) ∧
+          (0 < st.growth → Added st st' k v)))
   | .unwind e, m' => st.growth = 0 ∧ (∀ w, ¬ st.map.Holds k w) ∧
       e = "std::bad_alloc" ∧ MapAt m' pb off g st ∧ Loads m m'
   | _, _ => False
@@ -287,7 +290,7 @@ private theorem rs_step {pb off count j : Nat} {m0 mz m : Mem} {L : List Nat} {k
     (v := .int ((2 ^ (j + 1 + 3) - 1 : Nat) : Int)) E3 rfl rfl rfl
     (fun m' E' => rvalue_binop' (E'.int (x := 14) rfl (.head _) rfl)
       (E'.int (x := 15) rfl (.head _) rfl)
-      (by rw [g_add_eval (by omega) (by decide) (by omega)]; congr 2; omega)) (g_u64 (by omega))
+      (by rw [TbcHeap.Lowered.VecInt.add_eval (by omega) (by decide) (by omega)]; congr 2; omega)) (g_u64 (by omega))
   obtain ⟨m5, s5, E5, -⟩ := g_assign (P := program) (o := orc) (k := k) (b := 6) (i := 8) (x := 8)
     (cs := [(0, u64, .int (2 ^ (j + 3) - 1 : Nat))]) (v := .int ((2 ^ (j + 1 + 3) - 1 : Nat) : Int)) E4 rfl
     (by simp [upd, h8]) rfl (rvalue_use (E4.var (x := 16) rfl (.head _) rfl)) (g_u64 (by omega))
@@ -352,7 +355,7 @@ theorem call_done {P : Program} {o : Oracle} {f : Func} {m : Mem} {vs : List Val
   obtain ⟨n, hn⟩ := R
   have hn' : P.run o n (f.call m vs k) = s := by rw [enter_call k acc]; exact hn
   have gl : s.mem.globals = m.globals := by
-    rw [← hn']; exact (TbcHeap.LoadFrame.run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
+    rw [← hn']; exact (TbcHeap.Lowered.MapInt.bits_run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
   exact ⟨n, r, by rw [hn']; exact e, by rw [hn']; exact hp gl⟩
 
 /-- The globals along a run from a call's frame. -/
@@ -360,7 +363,7 @@ theorem reach_glob {P : Program} {o : Oracle} {f : Func} {m : Mem} {vs : List Va
     (R : Reach P o (St (m.allocLocals f.locals vs).1 k (F f (List.range' m.next f.locals.length) 0 0)) s) :
     s.mem.globals = m.globals := by
   obtain ⟨n, hn⟩ := R
-  rw [← hn]; exact (TbcHeap.LoadFrame.run_globals n _).trans (g_allocLocals _ _ _)
+  rw [← hn]; exact (TbcHeap.Lowered.MapInt.bits_run_globals n _).trans (bits_globals_allocLocals _ _)
 
 
 
@@ -525,7 +528,7 @@ private theorem reserve_main (pb off g : Nat) (st : MapState) (count : Nat) :
     (v := .int ((st.size + st.growth : Nat) : Int)) E0 rfl rfl rfl
     (fun m' E => rvalue_binop' (E.atInt (r := 0) (off := 32) rfl (.head _) rfl (rd E).1 (by rw [(rd E).2]; exact h.size))
       (E.atInt (r := 0) (off := 40) rfl (.head _) rfl (rd E).1 (by rw [(rd E).2]; exact h.growth))
-      (g_add_eval (by omega) (by omega) (by omega))) (g_u64 (by omega))
+      (TbcHeap.Lowered.VecInt.add_eval (by omega) (by omega) (by omega))) (g_u64 (by omega))
   obtain ⟨m2, R2, E2, -⟩ := g_live_assign (P := program) (o := orc) (k := k) (b := 0) (i := 2) (x := 3)
     (v := .int (if count ≤ st.size + st.growth then 1 else 0)) E1 rfl rfl rfl
     (fun m' E => rvalue_binop' (E.int (x := 1) rfl (.head _) rfl) (E.int (x := 2) rfl (.head _) rfl)
@@ -678,7 +681,7 @@ private theorem assign_gen (pb off g : Nat) (st : MapState) (k v : Int)
   have h2 : Has assignFn _ _ 2 (.int v) := has_param (f := assignFn) (m := m) (vs := vs) (i := 2) (ty := i32) rfl
     (by rw [← hvs]; rfl) (i32_adm hv)
   have LE : Lw m.next (fun _ => False) m (m.allocLocals assignFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals assignFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals assignFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   have plt := own_lt hm.own fresh
   -- `hash = hashOf(key)`, `index = locate(key, hash)`.
   obtain ⟨m1, st1, S1, -, sl3, K1, lo1⟩ := s_live_val (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 3)
@@ -782,19 +785,20 @@ private theorem assign_gen (pb off g : Nat) (st : MapState) (k v : Int)
           (fun hb hs => Same.of_eq (Mem.release_other _ _ fun hl => by
             have := hnew hb rfl hs; have := S6.inv.below hb hl; omega)) rfl
       exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun h => absurd h (by omega),
-        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl⟩⟩, fun _ _ _ e => by cases e⟩
+        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl, fun h => absurd h (by omega)⟩⟩,
+        fun _ _ _ e => by cases e⟩
     obtain ⟨n, out, mA, hpost, ha⟩ := call_rule (o := orc) (s := St m6 kk4 (F assignFn _ 2 0))
-      (add_room_strong pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v) rfl rfl rfl hops ffind_add ⟨hpre, hroom'⟩
+      (add_room_grow pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v) rfl rfl rfl hops ffind_add ⟨hpre, hroom'⟩
     cases out with
-    | trap => exact hpost.1.elim
-    | unwind e => exact absurd hpost.1.1 (by omega)
+    | trap => exact hpost.elim
+    | unwind e => exact hpost.elim
     | ret rv =>
     cases rv with
-    | some _ => exact hpost.1.elim
+    | some _ => exact hpost.elim
     | none =>
-    obtain ⟨⟨st', hmA, hmem, hsz, hhold, hfr, -⟩, hsto⟩ := hpost
+    obtain ⟨st', hmA, hmem, hsz, -, hhold, had, fr⟩ := hpost
+    have hsto := fr.same
     obtain ⟨kA, eA⟩ := ha.ret_ex
-    have fr := hfr hroom'
     have S7 : FS assignFn [(.ptr pb off 0, 48)] (Storage m pb off) m mA _ :=
       ⟨(S6.inv.weaken (fun r hr => by cases hr) (fun _ h => h.elim)).call
         (fr.keeps.weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hb => hb.same spb) fr.dead fr.fresh fr.next,
@@ -808,7 +812,7 @@ private theorem assign_gen (pb off g : Nat) (st : MapState) (k v : Int)
       hmA.same (Same.of_eq (RL pb plt)) (Same.of_eq (RL g glt))
         (fun hb hs => Same.of_eq (RL hb (hm.storage_lt fresh ((hsto hb hs).same spb)))) rfl
     exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun _ => ⟨kF, freshF, deadF, nextF,
-      fun hb hs => (hsto hb (hs.same (Same.of_eq (RL pb plt)))).same spb⟩, fun h => absurd h (by omega)⟩⟩,
+      fun hb hs => (hsto hb (hs.same (Same.of_eq (RL pb plt)))).same spb⟩, fun h => absurd h (by omega), fun _ => had⟩⟩,
       fun _ _ _ e => by cases e⟩
   · -- There: `entriesMut()[index].value = value`, false.
     have hne : ((i : Nat) : Int) ≠ 18446744073709551615 := by have := hm.locMaskLt; omega
@@ -1640,8 +1644,8 @@ open TbcHeap.LoadFrame
 open TbcHeap.Lowered.MapInt.LocateProof
 
 theorem findMut_finds :
-    program.find entriesMutFn.name = some entriesMutFn ∧ program.find operator__Fn_3.name = some operator__Fn_3 :=
-  ⟨find_of_index 27 rfl (by decide +kernel), find_of_index 53 rfl (by decide +kernel)⟩
+    program.find entriesMutFn.name = some entriesMutFn ∧ program.find operator__Fn_4.name = some operator__Fn_4 :=
+  ⟨find_of_index 27 rfl (by decide +kernel), find_of_index 56 rfl (by decide +kernel)⟩
 
 theorem findMut_correct (pb off g : Nat) (st : MapState) (k : Int) (hk : IntOk k) :
     Triple program findMutFn (MapPre pb off g st [.int k]) (FindPost pb off g st k) := by
@@ -2029,6 +2033,17 @@ theorem assign_grants (pb off g : Nat) (st : MapState) (k v : Int) {o : Oracle} 
   | .ret w, e, _, _ => exact ⟨n, w, e⟩
   | .trap, _, p, _ => exact p.elim
   | .unwind x, _, _, gr => exact absurd rfl (gr small hg x)
+
+/-- A new key's `insert` with a slot to spare keeps the storage and does not lower `size_ + growth_left_`: so after
+`reserve(count)`, which leaves `count ≤ size_ + growth_left_`, a map of fewer than `count` entries has a slot to
+spare, and each new key's `insert` up to `count` entries stays in that storage. -/
+theorem insert_room_keeps_growth {pb off g : Nat} {st : MapState} {k v : Int} {m m' : Mem} {vs : List Value}
+    (h : InsertPost pb off g st k v m vs (.ret (some (.int 1))) m') (room : 0 < st.growth) :
+    ∃ st', MapAt m' pb off g st' ∧ st.size + st.growth ≤ st'.size + st'.growth ∧ MapFrame m m' pb off := by
+  obtain ⟨st', hm', -, ⟨e, -⟩ | ⟨-, -, hsz, -, F, -, had⟩⟩ := h
+  · cases e
+  · obtain ⟨_, _, -, -, -, hg⟩ := had room
+    exact ⟨st', hm', by rw [hsz, hg]; split <;> omega, F room⟩
 
 /-- The move constructor: `this` holds `other`'s map in `other`'s storage, and `other` the empty map. -/
 theorem moveCtor_correct (pb off ob ooff g : Nat) (st : MapState) :

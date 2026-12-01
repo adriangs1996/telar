@@ -35,7 +35,8 @@ export {
     // - shared_, listening_, listening_count_, listening_read_, owners_, handshaking_, handshakes_
     //   and live_ are read and written under mutex_ on every thread.
     // - clients_stamp_ and clients_checked_ are read and written only by cutRevoked, which only
-    //   run calls, on one thread.
+    //   run calls. run is public: that one thread at a time runs it is its caller's contract, which
+    //   the type does not enforce.
     // - connections_ and stopping_ are atomic.
     class [[tbc::send]] [[tbc::sync]] Server {
     public:
@@ -69,7 +70,7 @@ export {
       [[nodiscard]] std::uint16_t port() const noexcept;
       [[nodiscard]] const PublicKey& key() const noexcept;
 
-      // Answers clients until `stop`, each on a thread of its own.
+      // Answers clients until `stop`, each on a thread of its own. One thread at a time runs it.
       void run() noexcept;
 
       // Ends `run` from another thread or a signal handler.

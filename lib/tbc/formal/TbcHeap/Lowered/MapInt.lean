@@ -118,7 +118,7 @@ def cloneFn : Func :=
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.«at» 1 0 .ptr))), .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsEC1ERS7_" [(.copy (.var 0)), (.copy (.var 2))]], term := .goto 1, unwind := none },
         { stmts := [.live 3, .assign (.var 3) (.cast ⟨64, false⟩ (.const 0)), .live 4, .assign (.var 4) (.binop .eq ⟨64, false⟩ (.copy (.«at» 1 24 (.int ⟨64, false⟩))) (.copy (.var 3)))], term := .branch (.copy (.var 4)) 3 4, unwind := none },
-        { stmts := [.call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsED1Ev" [(.copy (.var 0))]], term := .resume, unwind := none },
+        { stmts := [.dead 31, .dead 30, .dead 29, .dead 28, .dead 27, .dead 26, .dead 25, .dead 24, .dead 23, .dead 22, .dead 21, .dead 20, .dead 19, .dead 18, .dead 17, .dead 16, .dead 15, .dead 14, .dead 13, .dead 12, .dead 11, .dead 10, .dead 9, .dead 8, .dead 7, .dead 6, .dead 5, .dead 4, .dead 3, .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsED1Ev" [(.copy (.var 0))]], term := .resume, unwind := none },
         { stmts := [], term := .ret none, unwind := none },
         { stmts := [.live 5, .live 6, .assign (.var 6) (.use (.addr 5)), .live 7, .assign (.var 7) (.use (.copy (.«at» 1 0 .ptr))), .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE13allocateBlockERS7_m" [(.copy (.var 6)), (.copy (.var 7)), (.copy (.«at» 1 24 (.int ⟨64, false⟩)))], .live 8, .call (some (.var 8)) "_ZN3tbc3rawIaEEPT_S2_" [(.copy (.«at» 6 0 .ptr))], .assign (.«at» 0 8 .ptr) (.use (.copy (.var 8))), .live 9, .call (some (.var 9)) "_ZN3tbc3rawIN5telar2dsW5telarW4baseW2ds3MapIiiNS1_S4_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5EntryEEEPT_SE_" [(.copy (.«at» 6 8 .ptr))], .assign (.«at» 0 16 .ptr) (.use (.copy (.var 9))), .assign (.«at» 0 24 (.int ⟨64, false⟩)) (.use (.copy (.«at» 1 24 (.int ⟨64, false⟩)))), .live 10, .live 11, .assign (.var 11) (.use (.addr 10)), .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE10controlMutEv" [(.copy (.var 11)), (.copy (.var 0))], .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE12resetControlENSt3__14spanIaLm18446744073709551615EEE" [(.copy (.«at» 11 0 .ptr)), (.copy (.«at» 11 8 (.int ⟨64, false⟩)))], .dead 10, .live 12, .live 13, .assign (.var 13) (.cast ⟨64, false⟩ (.const 0)), .assign (.var 12) (.use (.copy (.var 13)))], term := .goto 5, unwind := some 2 },
         { stmts := [.live 14, .assign (.var 14) (.binop .lt ⟨64, false⟩ (.copy (.var 12)) (.copy (.«at» 1 24 (.int ⟨64, false⟩))))], term := .branch (.copy (.var 14)) 6 8, unwind := none },
@@ -523,6 +523,30 @@ def releaseFn : Func :=
     blocks :=
       [ { stmts := [.call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE14destroyEntriesEv" [(.copy (.var 0))], .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE10deallocateEv" [(.copy (.var 0))], .live 1, .call (some (.var 1)) "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE12emptyControlEv" [], .assign (.«at» 0 8 .ptr) (.use (.copy (.var 1))), .assign (.«at» 0 16 .ptr) (.use .null), .live 2, .assign (.var 2) (.cast ⟨64, false⟩ (.const 0)), .assign (.«at» 0 24 (.int ⟨64, false⟩)) (.use (.copy (.var 2))), .live 3, .assign (.var 3) (.cast ⟨64, false⟩ (.const 0)), .assign (.«at» 0 32 (.int ⟨64, false⟩)) (.use (.copy (.var 3))), .live 4, .assign (.var 4) (.cast ⟨64, false⟩ (.const 0)), .assign (.«at» 0 40 (.int ⟨64, false⟩)) (.use (.copy (.var 4)))], term := .ret none, unwind := none } ] }
 
+/-- `telar::ds::operator==(const Iterator &, const Iterator &)` -/
+def operator__Fn_2 : Func :=
+  { name := "_ZN5telar2dseqERKNS0_W5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE8IteratorESC_"
+    display := "telar::ds::operator==(const Iterator &, const Iterator &)"
+    locals := [.val .ptr, .val .ptr, .val (.int ⟨1, false⟩)]
+    params := 2
+    blocks :=
+      [ { stmts := [.live 2, .assign (.var 2) (.ptrcmp .eq (.copy (.«at» 0 0 .ptr)) (.copy (.«at» 1 0 .ptr)))], term := .ret (some (.copy (.var 2))), unwind := none } ] }
+
+/-- `telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::retain<KeepPositive>(KeepPositive)` -/
+def retainFn : Func :=
+  { name := "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE6retainI12KeepPositiveEEmT_"
+    display := "telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::retain<KeepPositive>(KeepPositive)"
+    locals := [.val .ptr, .obj 1, .val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .obj 16, .val .ptr, .val .ptr, .val (.int ⟨32, true⟩), .val (.int ⟨1, false⟩), .obj 16, .val .ptr, .val .ptr, .val .ptr, .obj 16, .val .ptr, .val .ptr, .val .ptr, .val (.int ⟨1, false⟩), .val (.int ⟨1, false⟩)]
+    params := 1
+    blocks :=
+      [ { stmts := [.live 1, .live 2, .assign (.var 2) (.use (.addr 1)), .live 3, .live 4, .assign (.var 4) (.cast ⟨64, false⟩ (.const 0)), .assign (.var 3) (.use (.copy (.var 4))), .live 5, .live 6, .assign (.var 6) (.cast ⟨64, false⟩ (.const 0)), .assign (.var 5) (.use (.copy (.var 6)))], term := .goto 1, unwind := none },
+        { stmts := [.live 7, .assign (.var 7) (.binop .lt ⟨64, false⟩ (.copy (.var 5)) (.copy (.«at» 0 24 (.int ⟨64, false⟩))))], term := .branch (.copy (.var 7)) 2 4, unwind := none },
+        { stmts := [.live 8, .live 9, .assign (.var 9) (.use (.addr 8)), .call none "_ZNK5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE11controlViewEv" [(.copy (.var 9)), (.copy (.var 0))], .live 10, .call (some (.var 10)) "_ZNKSt3__14spanIKaLm18446744073709551615EEixB9fqe230105Em" [(.copy (.var 9)), (.copy (.var 5))], .live 11, .assign (.var 11) (.cast ⟨32, true⟩ (.copy (.«at» 10 0 (.int ⟨8, true⟩)))), .live 12, .assign (.var 12) (.binop .le ⟨32, true⟩ (.const 0) (.copy (.var 11))), .dead 8], term := .branch (.copy (.var 12)) 5 3, unwind := none },
+        { stmts := [.assign (.var 5) (.binop .add ⟨64, false⟩ (.copy (.var 5)) (.const 1))], term := .goto 1, unwind := none },
+        { stmts := [], term := .ret (some (.copy (.var 3))), unwind := none },
+        { stmts := [.live 13, .live 14, .assign (.var 14) (.use (.addr 13)), .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE10entriesMutEv" [(.copy (.var 14)), (.copy (.var 0))], .live 15, .call (some (.var 15)) "_ZNKSt3__14spanIN5telar2dsW5telarW4baseW2ds3MapIiiNS1_S4_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5EntryELm18446744073709551615EEixB9fqe230105Em" [(.copy (.var 14)), (.copy (.var 5))], .live 16, .assign (.var 16) (.offset (.copy (.var 15)) (.const 0) 1), .live 17, .live 18, .assign (.var 18) (.use (.addr 17)), .call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE10entriesMutEv" [(.copy (.var 18)), (.copy (.var 0))], .live 19, .call (some (.var 19)) "_ZNKSt3__14spanIN5telar2dsW5telarW4baseW2ds3MapIiiNS1_S4_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5EntryELm18446744073709551615EEixB9fqe230105Em" [(.copy (.var 18)), (.copy (.var 5))], .live 20, .assign (.var 20) (.offset (.copy (.var 19)) (.const 4) 1), .live 21, .call (some (.var 21)) "_ZNK12KeepPositiveclERKiRi" [(.copy (.var 2)), (.copy (.var 16)), (.copy (.var 20))], .live 22, .assign (.var 22) (.binop .eq ⟨1, false⟩ (.copy (.var 21)) (.const 0)), .dead 13, .dead 17], term := .branch (.copy (.var 22)) 6 3, unwind := none },
+        { stmts := [.call none "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5eraseEm" [(.copy (.var 0)), (.copy (.var 5))], .assign (.var 3) (.binop .add ⟨64, false⟩ (.copy (.var 3)) (.const 1))], term := .goto 3, unwind := none } ] }
+
 /-- `KeepPositive::operator()(const int &, int &) const` -/
 def operatorFn_2 : Func :=
   { name := "_ZNK12KeepPositiveclERKiRi"
@@ -531,6 +555,15 @@ def operatorFn_2 : Func :=
     params := 3
     blocks :=
       [ { stmts := [.live 3, .assign (.var 3) (.binop .lt ⟨32, true⟩ (.const 0) (.copy (.«at» 2 0 (.int ⟨32, true⟩))))], term := .ret (some (.copy (.var 3))), unwind := none } ] }
+
+/-- `atEnd(const telar::ds::Map<int, int, telar::SystemAllocator, KeyBits> &)` -/
+def atEndFn : Func :=
+  { name := "_Z5atEndRKN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsEE"
+    display := "atEnd(const telar::ds::Map<int, int, telar::SystemAllocator, KeyBits> &)"
+    locals := [.val .ptr, .obj 16, .val .ptr, .obj 16, .val .ptr, .val (.int ⟨1, false⟩)]
+    params := 1
+    blocks :=
+      [ { stmts := [.live 1, .live 2, .assign (.var 2) (.use (.addr 1)), .call none "_ZNK5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5beginEv" [(.copy (.var 2)), (.copy (.var 0))], .live 3, .live 4, .assign (.var 4) (.use (.addr 3)), .call none "_ZNK5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE3endEv" [(.copy (.var 4)), (.copy (.var 0))], .live 5, .call (some (.var 5)) "_ZN5telar2dseqERKNS0_W5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE8IteratorESC_" [(.copy (.var 2)), (.copy (.var 4))]], term := .ret (some (.copy (.var 5))), unwind := none } ] }
 
 /-- `telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::Iterator::skip()` -/
 def skipFn : Func :=
@@ -572,7 +605,7 @@ def exchangeFn_3 : Func :=
       [ { stmts := [.live 2, .call (some (.var 2)) "_ZNSt3__110__exchangeB9fqe230105ImiEET_RS1_OT0_" [(.copy (.var 0)), (.copy (.var 1))]], term := .ret (some (.copy (.var 2))), unwind := none } ] }
 
 /-- `std::__1::span<const signed char>::operator[](size_type) const` -/
-def operator__Fn_2 : Func :=
+def operator__Fn_3 : Func :=
   { name := "_ZNKSt3__14spanIKaLm18446744073709551615EEixB9fqe230105Em"
     display := "std::__1::span<const signed char>::operator[](size_type) const"
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
@@ -583,7 +616,7 @@ def operator__Fn_2 : Func :=
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) 1)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
 /-- `std::__1::span<telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::Entry>::operator[](size_type) const` -/
-def operator__Fn_3 : Func :=
+def operator__Fn_4 : Func :=
   { name := "_ZNKSt3__14spanIN5telar2dsW5telarW4baseW2ds3MapIiiNS1_S4_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5EntryELm18446744073709551615EEixB9fqe230105Em"
     display := "std::__1::span<telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::Entry>::operator[](size_type) const"
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
@@ -612,7 +645,7 @@ def rawFn_2 : Func :=
       [ { stmts := [], term := .ret (some (.copy (.var 0))), unwind := none } ] }
 
 /-- `std::__1::span<const telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::Entry>::operator[](size_type) const` -/
-def operator__Fn_4 : Func :=
+def operator__Fn_5 : Func :=
   { name := "_ZNKSt3__14spanIKN5telar2dsW5telarW4baseW2ds3MapIiiNS1_S4_W6memoryW10allocators15SystemAllocatorE7KeyBitsE5EntryELm18446744073709551615EEixB9fqe230105Em"
     display := "std::__1::span<const telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::Entry>::operator[](size_type) const"
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
@@ -799,7 +832,7 @@ def spanOverFn_5 : Func :=
         { stmts := [], term := .trap "std::terminate", unwind := none } ] }
 
 /-- `std::__1::span<std::byte>::operator[](size_type) const` -/
-def operator__Fn_5 : Func :=
+def operator__Fn_6 : Func :=
   { name := "_ZNKSt3__14spanISt4byteLm18446744073709551615EEixB9fqe230105Em"
     display := "std::__1::span<std::byte>::operator[](size_type) const"
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
@@ -819,7 +852,7 @@ def sizeFn_2 : Func :=
       [ { stmts := [], term := .ret (some (.copy (.«at» 0 8 (.int ⟨64, false⟩)))), unwind := none } ] }
 
 /-- `std::__1::span<signed char>::operator[](size_type) const` -/
-def operator__Fn_6 : Func :=
+def operator__Fn_7 : Func :=
   { name := "_ZNKSt3__14spanIaLm18446744073709551615EEixB9fqe230105Em"
     display := "std::__1::span<signed char>::operator[](size_type) const"
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
@@ -1306,17 +1339,19 @@ def items : List Item :=
     .func destroyEntriesFn,
     .func deallocateFn,
     .func releaseFn,
-    .unsupported "_ZN5telar2dsW5telarW4baseW2ds3MapIiiNS_S2_W6memoryW10allocators15SystemAllocatorE7KeyBitsE6retainI12KeepPositiveEEmT_" "telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::retain<KeepPositive>(KeepPositive)" "a temporary bound to a reference in a condition",
+    .func operator__Fn_2,
+    .func retainFn,
     .func operatorFn_2,
+    .func atEndFn,
     .func skipFn,
     .func exchangeFn,
     .func exchangeFn_2,
     .func exchangeFn_3,
-    .func operator__Fn_2,
     .func operator__Fn_3,
+    .func operator__Fn_4,
     .func rawFn,
     .func rawFn_2,
-    .func operator__Fn_4,
+    .func operator__Fn_5,
     .func construct_atFn,
     .func OptionFn,
     .func OptionFn_2,
@@ -1335,9 +1370,9 @@ def items : List Item :=
     .func dataFn,
     .func allocateBytesFn,
     .func spanOverFn_5,
-    .func operator__Fn_5,
-    .func sizeFn_2,
     .func operator__Fn_6,
+    .func sizeFn_2,
+    .func operator__Fn_7,
     .func dataFn_2,
     .func matchFn,
     .func sizeFn_3,

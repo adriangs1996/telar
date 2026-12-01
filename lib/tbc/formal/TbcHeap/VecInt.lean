@@ -1219,13 +1219,14 @@ def PopPre (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (m : Me
 
 /-- It returns, `Vec.pop` gives the `Vec`'s model and the `Option`, the last value or none; the `Vec`
 holds the list without its last value, and the result is an `Option<int>` modeled by the `Option`; only
-the two objects and the `Vec`'s storage changed below the call, and the storage is the block it was. It
-neither traps nor throws. -/
+the two objects and the `Vec`'s storage changed below the call, the storage is the block it was, and
+`memory_` is as it was. It neither traps nor throws. -/
 def PopPost (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ v' o ox, v.pop = .ok (v', o) ∧ o = l.getLast? ∧ VecAt m' pb off v' l.dropLast ∧ ox.Rep o ∧
       OptMut m' r ox o ∧ KeepsOut m.next m m' [(.ptr pb off 0, 32), (r, 8)] (Owns m pb off) ∧
-      (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
+      (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧ m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
+      m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
 theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionFn)
@@ -1346,7 +1347,10 @@ theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionF
     have l0 : l = [] := List.eq_nil_of_length_eq_zero (by rw [← h.rep.1]; exact z)
     subst l0
     refine ⟨v, none, emptyOpt, by simp [TbcDs.Vec.pop, z], rfl, ?_, ⟨rfl, rfl⟩, ?_,
-      kF.weaken' (by simp; exact Or.inl (Or.inr (Within.refl _ _))) (by simp), fun hb o => ?_, freshF, deadF, nextF⟩
+      kF.weaken' (by simp; exact Or.inl (Or.inr (Within.refl _ _))) (by simp), fun hb o => ?_,
+      kF.read pb _ 0 .ptr plt id (by
+        simp only [List.mem_singleton, forall_eq]; exact fun _ _ _ e => by cases e; exact Or.inl (Ne.symm rne)),
+      freshF, deadF, nextF⟩
     · refine h.of_reads (fun o ty _ => kF.read pb _ 0 ty plt id (by
           simp only [List.mem_singleton, forall_eq]; exact fun _ _ _ e => by cases e; exact Or.inl (Ne.symm rne)))
         (fun n' r' => kF.root pb n' plt id r') fun hb o _ ha => ha.of_keepsOut kF (ha.lt fresh) id ?_
@@ -1654,13 +1658,14 @@ theorem pop_correct (P : Program) (found_c : P.find OptionFn.name = some OptionF
       · intro _ _ _ e; cases e; exact Or.inl (Ne.symm rnh')
       · intro _ _ _ e; cases e; exact Or.inl hne
       · intro _ _ _ e; rw [hq] at e; cases e; rw [i32_width]; omega
-    refine ⟨v', some x, ox, hpop, hl'', ⟨rep'', ⟨n, kF.root pb n plt id root, fits⟩, ?_, ⟨.ptr hb 0 0, ?_, Or.inr ⟨hb, rfl,
-      hne, haF⟩⟩, rsF, ?_, h.bound⟩, om12.opt.rep, ?_, kF.weaken' ?_ (by simp), fun hb' o => ?_, freshF, deadF, nextF⟩
-    · obtain ⟨q', rq', aq'⟩ := h.memory
-      refine ⟨q', ?_, aq'⟩
+    have rmF : (m15.release fr13.next.next).read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr := by
       have := kF.read pb (off + 0) 0 .ptr plt id (outs1 0 .ptr (by simp [ptr_width]))
-      rw [Nat.add_zero] at this
-      rw [this]; exact rq'
+      rwa [Nat.add_zero] at this
+    refine ⟨v', some x, ox, hpop, hl'', ⟨rep'', ⟨n, kF.root pb n plt id root, fits⟩, ?_, ⟨.ptr hb 0 0, ?_, Or.inr ⟨hb, rfl,
+      hne, haF⟩⟩, rsF, ?_, h.bound⟩, om12.opt.rep, ?_, kF.weaken' ?_ (by simp), fun hb' o => ?_, rmF, freshF, deadF,
+      nextF⟩
+    · obtain ⟨q', rq', aq'⟩ := h.memory
+      exact ⟨q', by rw [rmF]; exact rq', aq'⟩
     · rw [kF.read pb _ 0 .ptr plt id (outs1 8 .ptr (by simp [ptr_width]))]; exact ri
     · rw [kF.read pb _ 0 u64 plt id (outs1 24 u64 (by simp))]; exact h.cap
     · have rroot14 : m14.Root rb nr := I14.keeps.root rb nr rlt id rroot

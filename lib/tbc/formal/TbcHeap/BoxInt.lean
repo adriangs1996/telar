@@ -25,6 +25,8 @@ callees' triples:
   allocated, so nothing leaks. `TbcDs`'s `BoxM.make` cannot fail:
   that half of the theorem is new specification, the model's silence on allocation made explicit.
   The argument lies in another block than the result, which Clang passes `sret noalias`.
+  `makeBox_oracle` adds that under an oracle that `Grants` it does not throw, as it asks `malloc` for 4
+  bytes; `makeBox_grants` states it of `program`: it returns.
   The `try`/`catch (...)` around `std::construct_at` is never entered: `construct_at<int>` never
   throws, by its own triple.
 - `get_correct`: `get` returns the value's block exactly when `BoxM.get` gives a value, which a load
@@ -694,12 +696,13 @@ def MakePost (r q : Value) (y : Int) (m : Mem) (_ : List Value) : Outcome → Me
   | .unwind e, m' => e = "std::bad_alloc" ∧ Keeps m.next m m' r 16 ∧ m'.Fresh ∧ m'.DeadFrom m.next
   | _, _ => False
 
-theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
+/-- `makeBox`'s triple, and under an oracle that `Grants` it does not throw: it asks `malloc` for 4 bytes. -/
+theorem makeBox_oracle (P : Program) (nf : P.find "malloc" = none)
     (found_a : P.find allocateFn_2.name = some allocateFn_2)
     (found_b : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_c : P.find construct_atFn.name = some construct_atFn)
     (found_k : P.find BoxFn_3.name = some BoxFn_3) (r q z : Value) (y : Int) :
-    Triple P makeBoxFn (MakePre r q z y) (MakePost r q y) := by
+    TripleO P makeBoxFn (MakePre r q z y) (fun o m vs res m' => MakePost r q y m vs res m' ∧ Granted o res) := by
   intro orc m vs k ⟨fresh, hvs, ⟨rb, roff, rn, hr, root, rfits⟩, aq, hz, ay, cz, _⟩
   subst hvs hr
   obtain ⟨zb, zoff, zt, rfl⟩ := cz.ptr
@@ -754,9 +757,9 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
     exact c1.live (x := 4) (by simp [fr, List.range']) _
   have next2 : m2.next = N + 7 := by simp [m2, next1]
   -- `allocateBytes(memory, 4, 4)`.
-  obtain ⟨n3, r3, m3, hpost3, hafter3⟩ :=
-    call_rule (o := orc) (s := { mem := m2, made := k, stack := [fr2], status := .running })
-      (allocateBytes_correct P nf found_a q 4 4) rfl rfl rfl eval2 found_b ⟨fresh2, rfl, aq, by decide, by decide, by decide, by decide⟩
+  obtain ⟨n3, r3, m3, ⟨hpost3, gr3⟩, hafter3⟩ :=
+    call_rule_oracle (o := orc) (s := { mem := m2, made := k, stack := [fr2], status := .running })
+      (allocateBytes_oracle P nf found_a q 4 4) rfl rfl rfl eval2 found_b ⟨fresh2, rfl, aq, by decide, by decide, by decide, by decide⟩
   have lowM : ∀ b, b < N → m2.blocks b = m.blocks b := fun b lt => by rw [low2 _ (by omega), lowE _ (Or.inl lt)]
   have hrun0 : ∀ j, P.run orc (2 + j) (makeBoxFn.call m [.ptr rb roff 0, q, .ptr zb zoff zt] k) =
       P.run orc j { mem := m2, made := k, stack := [fr2], status := .running } := by
@@ -776,7 +779,7 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
       rcases al.confined conf2 with ⟨-, c⟩ | ⟨hb, e, -⟩
       · exact c
       · cases e
-    refine ⟨rfl, Keeps.of_blocks fun b lt => ?_, al.fresh.release _, conf3.release⟩
+    refine ⟨⟨rfl, Keeps.of_blocks fun b lt => ?_, al.fresh.release _, conf3.release⟩, gr3 (by decide)⟩
     rw [Mem.release_other _ _ (by rw [locs2]; simp; omega), al.low _ (by omega), lowM b lt]
   | ret rv =>
   cases rv with
@@ -941,8 +944,9 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
     exact hy6
   have rdF : (m7.release fr7.next).read (.ptr rb roff 0) .ptr = some (.ptr hb 0 0) := by
     rw [read_of_block_eq (relF rb nrb)]; exact rv7
-  refine ⟨{ value := some (some y) }, hb, rfl, ⟨rfl, ⟨rb, roff, rn, rfl, ?_, rfits⟩, ⟨q, ?_, aq⟩,
-    fun y' e => by cases e; exact ⟨hb, rdF, heapF⟩, fun e => by cases e⟩, rdF, ?_, by omega, ?_, ?_, ?_⟩
+  refine ⟨⟨{ value := some (some y) }, hb, rfl, ⟨rfl, ⟨rb, roff, rn, rfl, ?_, rfits⟩, ⟨q, ?_, aq⟩,
+    fun y' e => by cases e; exact ⟨hb, rdF, heapF⟩, fun e => by cases e⟩, rdF, ?_, by omega, ?_, ?_, ?_⟩,
+    fun _ _ e => by cases e⟩
   · exact Mem.Root.of_block_eq (relF rb nrb) (k7'.root _ _ (by have := wr6.next; omega) root6)
   · rw [Value.shift, read_of_block_eq (relF rb nrb)]; exact rq7
   · rw [Value.shift, read_of_block_eq (relF rb nrb)]; exact rq7
@@ -954,6 +958,14 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
     have c6 : Confined N m6 (hb :: fr2.locals) := c5.call wr6.keeps wr6.dead
     have c7 : Confined N m7 (hb :: fr2.locals) := c6.call wr7.keeps wr7.dead
     exact c7.release_but (fr := fr7.next)
+
+theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
+    (found_a : P.find allocateFn_2.name = some allocateFn_2)
+    (found_b : P.find allocateBytesFn.name = some allocateBytesFn)
+    (found_c : P.find construct_atFn.name = some construct_atFn)
+    (found_k : P.find BoxFn_3.name = some BoxFn_3) (r q z : Value) (y : Int) :
+    Triple P makeBoxFn (MakePre r q z y) (MakePost r q y) :=
+  (makeBox_oracle P nf found_a found_b found_c found_k r q z y).triple fun _ _ _ _ _ h => h.1
 
 /-! ## `get` -/
 
@@ -2466,6 +2478,16 @@ theorem dtor_program (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
   have h := program_finds
   dtor_correct program h.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2 p bx x
 
+theorem drop_program (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
+    Triple program dropFn (DropPre p bx x) (DropPost p bx x) :=
+  have h := program_finds
+  drop_correct program h.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.1 p bx x
+
+theorem reset_program (p : Value) (bx : TbcDs.BoxM Int) (x : Option Int) :
+    Triple program resetFn_2 (DropPre p bx x) (DropPost p bx x) :=
+  have h := program_finds
+  reset_correct program h.2.1 h.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.1 h.2.2.2.2.2.2.2.2.2 p bx x
+
 theorem program_finds_exchange :
     program.find exchangeFn.name = some exchangeFn ∧ program.find __exchangeFn.name = some __exchangeFn := by
   decide +kernel
@@ -2481,5 +2503,15 @@ theorem moveAssign_program (p o : Value) (bx bo : TbcDs.BoxM Int) (x xo : Option
 theorem makeBox_not_ub {r q z : Value} {y : Int} {m : Mem} {vs : List Value} (h : MakePre r q z y m vs)
     (orc : Oracle) (k : Nat) : ∀ n, (program.run orc n (makeBoxFn.call m vs k)).status ≠ .ub :=
   (makeBox_program r q z y).no_ub orc k h
+
+/-- Under an oracle that gives every allocation, `makeBox` returns: its 4 bytes are within `PTRDIFF_MAX`. -/
+theorem makeBox_grants (r q z : Value) (y : Int) {o : Oracle} (hg : Grants o) {m : Mem} {vs : List Value} (k : Nat)
+    (h : MakePre r q z y m vs) : ∃ n w, (program.run o n (makeBoxFn.call m vs k)).Ends (.ret w) := by
+  have f := program_finds
+  obtain ⟨n, res, e, p, gr⟩ := makeBox_oracle program f.1 f.2.2.1 f.2.2.2.1 f.2.2.2.2.1 f.2.2.2.2.2.1 r q z y o m vs k h
+  match res, e, p, gr with
+  | .ret w, e, _, _ => exact ⟨n, w, e⟩
+  | .trap, _, p, _ => exact p.elim
+  | .unwind x, _, _, gr => exact absurd rfl (gr hg x)
 
 end TbcHeap.Lowered.BoxInt

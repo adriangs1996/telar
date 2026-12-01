@@ -1,5 +1,5 @@
 import TbcHeap
-import Lean
+import TbcCore.Sweep
 
 /-!
 # What the proofs of tbc-heap rest on
@@ -1028,34 +1028,73 @@ here. -/
 #guard_msgs in
 #print axioms TbcHeap.Lowered.MapClone.clone_not_ub
 
+/-- info: 'TbcHeap.read_admits' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.read_admits
+
+/-- info: 'TbcHeap.read_of_not_ptr' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcHeap.read_of_not_ptr
+
+/-- info: 'TbcHeap.Lowered.BoxInt.makeBox_oracle' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.makeBox_oracle
+
+/-- info: 'TbcHeap.Lowered.BoxInt.makeBox_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.makeBox_grants
+
+/-- info: 'TbcHeap.Lowered.BoxInt.drop_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.drop_program
+
+/-- info: 'TbcHeap.Lowered.BoxInt.reset_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.BoxInt.reset_program
+
+/-- info: 'TbcHeap.Lowered.OptionInt.get_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.OptionInt.get_program
+
+/-- info: 'TbcHeap.Lowered.VecRead.backMut_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecRead.backMut_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.emplaceV_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.emplaceV_program
+
+/-- info: 'TbcHeap.Lowered.VecInt.emplaceV_grants' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.VecInt.emplaceV_grants
+
+/-- info: 'TbcHeap.Lowered.MapMore.insert_room_keeps_growth' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapMore.insert_room_keeps_growth
+
+/-- info: 'TbcHeap.Lowered.MapIterEnd.eq_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapIterEnd.eq_correct
+
+/-- info: 'TbcHeap.Lowered.MapIterEnd.eq_program' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapIterEnd.eq_program
+
+/-- info: 'TbcHeap.Lowered.MapRetain.keep_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapRetain.keep_correct
+
+/-- info: 'TbcHeap.Lowered.MapRetain.retain_correct' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapRetain.retain_correct
+
+/-- info: 'TbcHeap.Lowered.MapRetain.retain_not_ub' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcHeap.Lowered.MapRetain.retain_not_ub
+
 /-! Every declaration of a `TbcHeap` module, private ones, the lemmas', the examples' and those it adds to
 other namespaces (`TbcCore.IntTy.ofBytes_encode`) too, rests on the standard axioms only, and none is
 `opaque`, `partial`, `unsafe`, `@[implemented_by]` or `@[extern]`, whose body the kernel does not check
 or code replaces: the sweep below fails the build otherwise. -/
 
-run_cmd do
-  let env ← Lean.getEnv
-  let ok : List Lean.Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let mut n : Nat := 0
-  let mut bad : Array (Lean.Name × Array Lean.Name) := #[]
-  let mut unchecked : Array Lean.Name := #[]
-  for (c, info) in env.constants.toList do
-    let module := match env.getModuleIdxFor? c with
-      | some i => env.header.moduleNames[i.toNat]!
-      | none => env.mainModule
-    if (`TbcHeap).isPrefixOf module then
-      n := n + 1
-      let ax ← Lean.Elab.Command.liftCoreM (Lean.collectAxioms c)
-      let extra := ax.filter (fun a => !ok.contains a)
-      if !extra.isEmpty then bad := bad.push (c, extra)
-      let isOpaque := match info with
-        | .opaqueInfo _ => true
-        | _ => false
-      -- Lean gives each inductive a `ctorIdx`, which code computes by `ctorIdx._impl`.
-      let generated := c.isInternal || (c matches .str _ "ctorIdx" && (env.find? c.getPrefix).any (·.isInductive))
-      if !generated && (isOpaque || info.isUnsafe || (Lean.Compiler.implementedByAttr.getParam? env c).isSome ||
-          Lean.isExtern env c) then
-        unchecked := unchecked.push c
-  if !bad.isEmpty then throwError m!"declarations of the TbcHeap modules on non-standard axioms: {bad}"
-  if !unchecked.isEmpty then throwError m!"opaque, partial, unsafe, implemented_by or extern declarations of the TbcHeap modules: {unchecked}"
-  Lean.logInfo m!"{n} declarations of the TbcHeap modules, all on the standard axioms"
+run_cmd TbcCore.sweep `TbcHeap

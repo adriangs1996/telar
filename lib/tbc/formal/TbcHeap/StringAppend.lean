@@ -139,7 +139,7 @@ theorem cpoData_program (q v p : Value) (n : Nat) (ap : MemTy.ptr.admits p = tru
       obtain ⟨b, o, t, rfl⟩ : ∃ b o t, v = .ptr b o t := by
         cases v with
         | ptr b o t => exact ⟨b, o, t, rfl⟩
-        | _ => simp [Mem.read] at h
+        | _ => rw [read_of_not_ptr m (by simp)] at h; cases h
       exact h)
 
 /-- `ranges::size(view)`. -/
@@ -454,14 +454,16 @@ def CtorTextPre (pb off : Nat) (q p : Value) (x : List Char) (m : Mem) (vs : Lis
     MemTy.ptr.admits q = true ∧ x.length ≤ ptrdiffMax ∧ TextOut m pb p x ∧
     (∃ g, m.globals dataGlobal.name = some g) ∧ (∃ g, m.globals sizeGlobal.name = some g)
 
-/-- It leaves the `String` of `TbcDs`'s `ofText`, with the allocator, writing nothing but its 32 bytes, and no block
-from `m.next` on alive but the storage it owns. `std::bad_array_new_length` where `ofText` traps, and
+/-- It leaves the `String` of `TbcDs`'s `ofText`, with the allocator, writing nothing but its 32 bytes; the storage it
+owns is a block from `m.next` on, new, and no other block from `m.next` on is alive. `std::bad_array_new_length` where
+`ofText` traps, and
 `std::bad_alloc` on `malloc`'s null past 23 bytes, leave nothing allocated; the `String`'s bytes, of an object never
 constructed, are then any. -/
 def CtorTextPost (pb off : Nat) (q : Value) (x : List Char) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => (∃ s, TbcDs.Str.ofText maximum x = .ok s ∧ StrAt m' pb off s x) ∧
       m'.read (.ptr pb off 0) .ptr = some q ∧ KeepsOut m.next m m' [(.ptr pb off 0, 32)] (fun _ => False) ∧
-      (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b) ∧ m'.Fresh ∧ m.next ≤ m'.next
+      (∀ hb, Owns m' pb off hb → m.next ≤ hb) ∧ (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b) ∧
+      m'.Fresh ∧ m.next ≤ m'.next
   | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ TbcDs.Str.ofText maximum x = .trap) ∨
       (e = "std::bad_alloc" ∧ 23 < x.length ∧ TbcDs.Str.ofText maximum x ≠ .trap)) ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (fun _ => False) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
@@ -904,7 +906,12 @@ theorem ct_inline {P : Program} (found_vs : P.find sizeFn_4.name = some sizeFn_4
       Or.inl ⟨heap, TF, by rw [read_of_block_eq bF]; exact rTag⟩⟩
   have noAlive : ∀ b, m0.next ≤ b → ((m18.release (F StringFn_2 L17 1 25)).blocks b).alive = true →
       Owns (m18.release (F StringFn_2 L17 1 25)) pb off b := fun b le al => by rw [deadF b le] at al; cases al
-  exact R.done (r := .ret none) ⟨rfl, rfl⟩ ⟨⟨⟨s, hs, SF⟩, rqF, kF, noAlive, freshF, nextF⟩, fun _ _ _ he => by cases he⟩
+  -- Inline, its bytes at `+8` are `char`s: it owns no block.
+  have noOwn : ∀ hb, ¬Owns (m18.release (F StringFn_2 L17 1 25)) pb off hb := fun hb ow =>
+    if h0 : x.length = 0 then read_ptr_of_read_i8 (by simpa [h0] using TF.2) ow
+    else read_ptr_of_read_i8 (by simpa using TF.1 0 (by omega)) ow
+  exact R.done (r := .ret none) ⟨rfl, rfl⟩
+    ⟨⟨⟨s, hs, SF⟩, rqF, kF, fun hb ow => absurd ow (noOwn hb), noAlive, freshF, nextF⟩, fun _ _ _ he => by cases he⟩
 /-- `rounded` of a size within the maximum is below `2^62`. -/
 theorem rounded_lt {c r : Nat} (h : TbcDs.Str.rounded maximum c = .ok r) : c ≤ r ∧ r < 2 ^ 62 := by
   have ge := TbcDs.Str.rounded_ge h
@@ -1130,13 +1137,15 @@ theorem ct_heap {P : Program} (found_vs : P.find sizeFn_4.name = some sizeFn_4)
   have rel : ∀ b, (b < m0.next ∨ m6.next ≤ b) → (m7.release (F StringFn_2 L4 2 8)).blocks b = m7.blocks b := fun b hb =>
     Mem.release_other _ (F StringFn_2 L4 2 8) fun hm => by have := I6.above b hm; have := I6.below b hm; omega
   have plt' : pb < m0.next := plt
-  refine R9.done (r := .ret none) ⟨rfl, rfl⟩ ⟨⟨⟨s', hof, ?_⟩, ?_, ?_, ?_, (RW.fresh).release _, ?_⟩, fun _ _ _ e => by cases e⟩
+  refine R9.done (r := .ret none) ⟨rfl, rfl⟩ ⟨⟨⟨s', hof, ?_⟩, ?_, ?_, fun b ow => ?_, ?_, (RW.fresh).release _, ?_⟩,
+    fun _ _ _ e => by cases e⟩
   · refine strBlocks (by simpa using S7) (rel pb (Or.inl plt)) fun b ow => rel b (Or.inr ?_)
     unfold Owns at ow ow7; rw [ow7] at ow; cases ow; exact le7
   · rw [read_of_block_eq (rel pb (Or.inl plt)), mem7, KP.read, q2]
   · exact (I6.keeps.weaken (rs' := [(.ptr pb off 0, 32)]) (own' := fun _ => False) (by simp) (by simp)).trans
       ((RW.keeps.mono I6.next).weaken (by simp) fun b o' => noOwn b o') |>.trans
       (KeepsOut.of_eq fun b lt => rel b (Or.inl lt))
+  · unfold Owns at ow ow7; rw [read_of_block_eq (rel pb (Or.inl plt)), ow7] at ow; cases ow; omega
   · intro b le alv
     by_cases hm : b ∈ L4
     · rw [Mem.release_local _ (F StringFn_2 L4 2 8) hm] at alv; cases alv

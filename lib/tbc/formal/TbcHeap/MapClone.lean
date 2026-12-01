@@ -11,8 +11,8 @@ allocator (`allocateBlock`), stores it, `resetControl`s it (a `memset` and the s
 slot by slot: a full slot's entry by `std::construct_at` with the trivial copy constructor, which the
 lowering gives as a `memcpy` of its 8 bytes (`copyEntry_correct`), counting it in `size_`, and every
 byte that is not empty by `setControl`, so that removed slots stay removed; then `growth_left_`. The
-rest of the function after the copy's construction unwinds to a landing pad that destroys the copy
-(`dtor_correct`) and resumes: only `allocateBlock` throws, `std::bad_alloc` when `malloc` gives null,
+rest of the function after the copy's construction unwinds to a landing pad that ends the locals made
+after the copy, the last first, destroys the copy (`dtor_correct`) and resumes: only `allocateBlock` throws, `std::bad_alloc` when `malloc` gives null,
 before the copy holds the block, so the pad frees nothing.
 
 `clone_correct`: on return the result holds `MapM.clone` of the table (`TbcDs/MapClone.lean`), the same
@@ -376,7 +376,7 @@ private theorem cl_inc (C : CCtx m0 pb off g st rb roff hb) {hbN j : Nat} {mz m 
   have Mlt := C.Mlt
   obtain ⟨m1, s1, E1, -⟩ := g_assign (P := program) (o := orc) (k := k) (b := 7) (i := 0) (x := 12) (v := .int (j + 1 : Nat))
     E rfl h12 rfl (rvalue_binop' (E.int (x := 12) h12 (.head _) rfl) (int_const 1)
-      (g_add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
+      (TbcHeap.Lowered.VecInt.add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
   refine ⟨m1, (Reach.one s1).step (g_goto rfl), ⟨E1.weaken fun x cs h => ?_,
     cp.blk ((E1.frz rb (by simp)).trans (E.frz rb (by simp)).symm) ((E1.frz hbN (by simp)).trans (E.frz hbN (by simp)).symm),
     by omega⟩⟩
@@ -740,7 +740,7 @@ private theorem cl_full (C : CCtx m0 pb off g st rb roff hb) {hbN j : Nat} {mz m
     (i := 15) (q := .ptr rb roff 0) (n := 48) (pb := rb) (po := roff) (off := 32) (ty := u64) E15 rfl rfl (.head _) rfl
     (C.own E15 C.rblt C.orb) C.rblt (by rw [C.size E15 C.rblt C.orb]; have := C.frb; simp [MemTy.width]; omega)
     (rvalue_binop' (E15.atInt (r := 0) (off := 32) rfl (.head _) rfl (C.own E15 C.rblt C.orb) cp15.f32) (int_const 1)
-      (g_add_eval (a := fullBelow st.map j) (b := 1) (by omega) (by decide) (by omega)))
+      (TbcHeap.Lowered.VecInt.add_eval (a := fullBelow st.map j) (b := 1) (by omega) (by decide) (by omega)))
     (g_u64 (n := fullBelow st.map j + 1) (by omega)) (.head _)
     (fun qb qo qt e => by cases e; exact ⟨rfl, by omega, by simp [MemTy.width]⟩) ⟨_, _, _, rfl⟩
   have cp16 : CopyAt m16 rb roff hbN st.map st.memory (fullBelow st.map (j + 1)) j (j + 1) :=
@@ -1012,32 +1012,77 @@ private theorem HB.blk {m m' : Mem} {hbN M : Nat} (h : HB m hbN M) (e : m'.block
   ⟨Mem.Own.of_block_eq e h.1, by rw [e]; exact h.2.1, by rw [e]; exact h.2.2⟩
 
 
+/-- A run of `dead x` from statement `i` of block `b`, the locals `xs` in order, in a frame handling `ex`:
+each local's block ends, every block below `m0.next` stays, and `σ` tracks the other locals as it did. -/
+private theorem g_deads {P : Program} {o : Oracle} {k : Nat} {f : Func} {m0 mz : Mem} {rs : List (Value × Nat)}
+    {own : Nat → Prop} {H Z L : List Nat} {σ : Nat → Option Cells} {b : Nat} {blk : Block} {ex : Option String}
+    {rest : List Stmt} (hb : f.blocks[b]? = some blk) :
+    ∀ (xs : List Nat) {m : Mem} {i : Nat}, Env f m0 rs own H Z mz m L σ → blk.stmts.drop i = xs.map .dead ++ rest →
+      (∀ x ∈ xs, x < L.length) →
+      ∃ m', Reach P o { mem := m, made := k, stack := [{ F f L b i with exn := ex }], status := .running }
+          { mem := m', made := k, stack := [{ F f L b (i + xs.length) with exn := ex }], status := .running } ∧
+        Env f m0 rs own H Z mz m' L (fun y => if y ∈ xs then none else σ y) ∧
+        ∀ c, c < m0.next → m'.blocks c = m.blocks c
+  | [], m, _, E, _, _ => ⟨m, Reach.refl _, E.weaken fun _ cs h => ⟨cs, by simpa using h, fun _ h => h⟩, fun _ _ => rfl⟩
+  | x :: xs, m, i, E, hd, hx => by
+    have hi : blk.stmts[i]? = some (.dead x) := by
+      have := congrArg (·[0]?) hd
+      simpa using this
+    have hs : (F f L b i).stmt? = some (.dead x) := by simp [Frame.stmt?, hb, hi]
+    obtain ⟨bx, hl⟩ := get_of_lt (hx x (.head _))
+    obtain ⟨m1, s1, E1, -⟩ := g_dead (P := P) (o := o) (k := k) E hs (hx x (.head _))
+    obtain rfl : m1 = m.endBlock bx := by
+      have := s1.symm.trans (step_stmt (more := []) (m' := m.endBlock bx) (fr' := (F f L b i).next) hs (by simp)
+        (by simp [Mem.exec, hl]))
+      simp only [State.mk.injEq] at this; exact this.1
+    obtain ⟨m', R, E', bl⟩ := g_deads (P := P) (o := o) (k := k) (ex := ex) hb xs (i := i + 1) E1
+      (by rw [← List.drop_drop, hd]; rfl) fun y hy => hx y (.tail _ hy)
+    refine ⟨m', (Reach.one (step_stmt (fr := { F f L b i with exn := ex }) (m' := m.endBlock bx)
+      (fr' := { F f L b (i + 1) with exn := ex }) hs (by simp) (by simp [Mem.exec, hl, Frame.next]))).trans
+      (by rw [show i + (x :: xs).length = i + 1 + xs.length by simp; omega]; exact R),
+      E'.weaken fun y cs h => ⟨cs, ?_, fun _ h => h⟩,
+      fun c lt => (bl c lt).trans (Mem.endBlock_other _ (by have := (E.below hl).1; omega))⟩
+    simp only [upd, List.mem_cons] at h ⊢
+    by_cases e1 : y = x <;> by_cases e2 : y ∈ xs <;> simp_all
+
 set_option maxHeartbeats 4000000 in
-/-- Block 2, the landing pad: `~Map` of the copy, still the empty map, then `resume`. -/
+/-- Block 2, the landing pad: the `dead`s of the locals after the copy, `~Map` of the copy, still the
+empty map, then `resume`. -/
 private theorem cl_cleanup {m0 m10 mz : Mem} {rb roff g : Nat} {q : Value} {L Z : List Nat} {σ : Nat → Option Cells}
     (E : Env cloneFn m0 (RS rb roff) (fun _ => False) [] Z mz m10 L σ) (h0 : σ 0 = some [(0, .ptr, .ptr rb roff 0)])
-    (map10 : MapAt m10 rb roff g (emptyState q)) (e : String) (orc : Oracle) (kU : Nat) :
+    (map10 : MapAt m10 rb roff g (emptyState q)) (rlt : rb < m0.next) (glt : g < m0.next) (e : String) (orc : Oracle)
+    (kU : Nat) :
     ∃ s', Reach program orc
         { mem := m10, made := kU, stack := [{ F cloneFn L 2 0 with exn := some e }], status := .running } s' ∧
       s'.Ends (.unwind e) ∧ KeepsOut m0.next m0 s'.mem (RS rb roff) (fun _ => False) ∧ s'.mem.Fresh ∧
       s'.mem.DeadFrom m0.next ∧ m0.next ≤ s'.mem.next := by
-  let fr2 : Frame := { F cloneFn L 2 0 with exn := some e }
-  have ev : m10.operands fr2 [.copy (.var 0)] = .ok (m10, [.ptr rb roff 0]) :=
-    g_ops1 ((operand_exn m10 (F cloneFn L 2 0) (some e) _).trans (E.var (b := 2) (i := 0) (x := 0) h0 (.head _) rfl))
+  obtain ⟨m2, R2, E2, bl2⟩ := g_deads (P := program) (o := orc) (k := kU) (ex := some e)
+    (rest := [.call none _MapFn.name [.copy (.var 0)]]) (b := 2) rfl ((List.range' 3 29).reverse) (i := 0) E rfl
+    (fun x hx => by rw [E.len]; simp at hx; simp [cloneFn]; omega)
+  have noSto : ∀ b, ¬ Storage m10 rb roff b := fun b ⟨⟨M, rM, pM⟩, _⟩ => by
+    rw [map10.mask] at rM; cases rM; exact absurd pM (Nat.lt_irrefl 0)
+  have map2 : MapAt m2 rb roff g (emptyState q) := map10.blk
+    (fun c hc => bl2 c (by rcases hc with rfl | rfl | hc <;> first | exact rlt | exact glt | exact (noSto c hc).elim))
+    (gl_reach R2)
+  let fr2 : Frame := { F cloneFn L 2 29 with exn := some e }
+  have ev : m2.operands fr2 [.copy (.var 0)] = .ok (m2, [.ptr rb roff 0]) :=
+    g_ops1 ((operand_exn m2 (F cloneFn L 2 29) (some e) _).trans
+      (E2.var (b := 2) (i := 29) (x := 0) (cs := [(0, .ptr, .ptr rb roff 0)]) (by simp [h0]) (.head _) rfl))
   obtain ⟨n1, r1, m1, hp1, ha1⟩ := call_rule (P := program) (o := orc)
-    (s := { mem := m10, made := kU, stack := [fr2], status := .running }) (dest := none)
-    (dtor_correct rb roff g (emptyState q)) rfl rfl rfl ev (by decide +kernel) ⟨E.inv.fresh, rfl, map10⟩
+    (s := { mem := m2, made := kU, stack := [fr2], status := .running }) (dest := none) (g := _MapFn.name)
+    (dtor_correct rb roff g (emptyState q)) rfl rfl rfl ev (by decide +kernel) ⟨E2.inv.fresh, rfl, map2⟩
   rcases r1 with ((_ | _) | _ | _) <;> try exact hp1.elim
   obtain ⟨K1, -, fresh1, dead1, next1⟩ := hp1
   obtain ⟨k1, hk1⟩ := ha1.ret_ex
-  have noSto : ∀ b, ¬ Storage m10 rb roff b := fun b ⟨⟨M, rM, pM⟩, _⟩ => by
-    rw [map10.mask] at rM; cases rM; exact absurd pM (Nat.lt_irrefl 0)
-  have I1 := E.inv.call (K1.weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) (fun b hs => (noSto b hs).elim)) dead1 fresh1 next1
+  have noSto2 : ∀ b, ¬ Storage m2 rb roff b := fun b ⟨⟨M, rM, pM⟩, _⟩ => by
+    rw [map2.mask] at rM; cases rM; exact absurd pM (Nat.lt_irrefl 0)
+  have I1 := E2.inv.call (K1.weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) (fun b hs => (noSto2 b hs).elim))
+    dead1 fresh1 next1
   obtain ⟨kF, freshF, deadF, nextF⟩ := I1.release (fr := fr2.next) rfl
-  have R1 : Reach program orc { mem := m10, made := kU, stack := [fr2], status := .running }
+  have R1 : Reach program orc { mem := m2, made := kU, stack := [fr2], status := .running }
       { mem := m1, made := k1, stack := [fr2], status := .ret none } := ⟨n1, hk1⟩
-  exact ⟨_, R1.step (step_resume (g := _MapFn.name) (args := [.copy (.var 0)]) rfl)
-    |>.step (step_resume_term rfl rfl), ⟨rfl, rfl⟩, kF, freshF, deadF, nextF⟩
+  exact ⟨_, R2.trans (R1.step (step_resume (g := _MapFn.name) (args := [.copy (.var 0)]) rfl)
+    |>.step (step_resume_term rfl rfl)), ⟨rfl, rfl⟩, kF, freshF, deadF, nextF⟩
 
 set_option maxHeartbeats 16000000 in
 private theorem clone_main (rb roff pb off g : Nat) (st : MapState) :
@@ -1175,7 +1220,7 @@ private theorem clone_main (rb roff pb off g : Nat) (st : MapState) :
       have map10 : MapAt m10 rb roff g (emptyState st.memory) :=
         keep0 map3 rfl (fun o ty => by rw [ld10.read rb o 0 ty rlt9, read_of_block_eq (E9.frz rb (by simp))])
           (fun o ty => rdG E10 o ty) (ownR E10).1 (ownR E10).2 (ownG E10).1 (ownG E10).2 gl10
-      obtain ⟨s', R', hend, kF, freshF, deadF, nextF⟩ := cl_cleanup E10 rfl map10 e orc kU
+      obtain ⟨s', R', hend, kF, freshF, deadF, nextF⟩ := cl_cleanup E10 rfl map10 rlt glt e orc kU
       refine (R10.trans R').done (post := fun r m' => ClonePost rb roff pb off g st m [.ptr rb roff 0, .ptr pb off 0] r m' ∧
         Granted orc r) (r := .unwind e) hend ⟨⟨he, Nat.pos_of_ne_zero hM, kF.single, freshF, deadF, nextF⟩, granted small⟩
     | .ret none, hp10, ha10, granted =>

@@ -1206,6 +1206,9 @@ theorem bits_run_globals : ∀ (n : Nat) (s : State), (P.run o n s).mem.globals 
   | 0, _ => rfl
   | n + 1, s => (bits_run_globals n (P.step o s)).trans (bits_globals_step s)
 
+theorem Reach.glob {s s' : State} (h : TbcHeap.Flow.Reach P o s s') : s'.mem.globals = s.mem.globals := by
+  obtain ⟨n, e⟩ := h; rw [← e]; exact bits_run_globals n s
+
 end Globals
 
 /-! ## `readWord` and `Group::load`

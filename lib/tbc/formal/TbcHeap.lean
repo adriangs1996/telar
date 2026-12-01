@@ -57,3 +57,4 @@ import TbcHeap.StringClone
 import TbcHeap.StringShrink
 import TbcHeap.StringMoveAssign
 import TbcHeap.MapMove
+import TbcHeap.MapRetain

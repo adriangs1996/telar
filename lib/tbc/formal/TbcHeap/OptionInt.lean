@@ -888,6 +888,9 @@ theorem program_finds :
       program.find destroy_atFn.name = some destroy_atFn ∧ program.find __destroy_atFn.name = some __destroy_atFn := by
   decide +kernel
 
+theorem get_program (p : Value) (o : TbcDs.Opt Int) (x : Option Int) :
+    Triple program getFn (GetPre p o x) (GetPost p o) := get_correct program p o x
+
 theorem reset_program (p : Value) (o : TbcDs.Opt Int) (x : Option Int) :
     Triple program resetFn (ResetPre p o x) (ResetPost p o) :=
   reset_correct program program_finds.2.2.1 program_finds.2.2.2 p o x

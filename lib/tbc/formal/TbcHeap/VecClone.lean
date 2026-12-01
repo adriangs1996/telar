@@ -1,5 +1,6 @@
 import TbcHeap.MoveClone
 import TbcHeap.VecExtend
+import TbcHeap.VecEdit
 
 /-!
 # `Vec<int>::clone()`, as lowered
@@ -13,7 +14,7 @@ the result's 32 bytes. On `malloc`'s null, `std::bad_alloc` unwinds with nothing
 `TbcDs`, whose operations cannot fail, does not state; under an oracle that `Grants`, it returns
 (`clone_grants`).
 
-The callee `Vec(memory)` (`VecFn`, `vecNew_correct`) is proven here; `copy` is `VecExtend.lean`'s
+The callee `Vec(memory)` (`VecFn`, `vecNew_correct`) is `VecEdit.new_correct`'s triple; `copy` is `VecExtend.lean`'s
 (`copy_correct`), and `reserve`, the destructor and what they call are `VecPush.lean`'s and `VecInt.lean`'s.
 -/
 
@@ -51,94 +52,20 @@ theorem read_apart {m m' : Mem} {b off o : Nat} {t : Tag} {ty ty' : MemTy} {v : 
     m'.read (.ptr b o t) ty' = m.read (.ptr b o t) ty' :=
   read_store_disjoint hs fun _ _ _ _ _ e e' => by cases e; cases e'; exact d
 
-set_option maxHeartbeats 1600000 in
+/-- `VecEdit.new_correct`, of the result's place `rb`, `roff`: its 32 bytes the only ones written. -/
 theorem vecNew_correct (P : Program) (rb roff : Nat) (q : Value) :
-    Triple P VecFn (VecNewPre rb roff q) (VecNewPost rb roff q) := by
-  intro orc m vs k ⟨fresh, hvs, ⟨n, root, fits⟩, aq⟩
-  subst hvs
-  have rlt : rb < m.next := fresh.lt_of_canRead (root.canRead roff)
-  have acc : VecFn.accepts [.ptr rb roff 0, q] = true := by simp only [Func.accepts, VecFn]; simp [aq]; rfl
-  show Fin P orc _ _
-  rw [enter_call k acc]
-  let N := m.next
-  let mE := (m.allocLocals VecFn.locals [.ptr rb roff 0, q]).1
-  let L0 := (entry VecFn m).locals
-  have nextE : mE.next = N + 4 := by rw [enter_next]; rfl
-  have v0 : Val mE (F VecFn L0 0 0) 0 (N + 0) .ptr (.ptr rb roff 0) := enter_param rfl rfl
-  have v1 : Val mE (F VecFn L0 0 0) 1 (N + 1) .ptr q := enter_param rfl rfl
-  let rs : List (Value × Nat) := [(.ptr rb roff 0, 32)]
-  have I0 : Inv rs (fun _ => False) m mE L0 := Inv.enter fresh
-  have inside : ∀ k' (ty : MemTy), k' + ty.width ≤ 32 → ∀ pb poff pt qb qoff qt, Value.ptr rb roff 0 = .ptr pb poff pt →
-      Value.ptr rb (roff + k') 0 = .ptr qb qoff qt → pb = qb ∧ poff ≤ qoff ∧ qoff + ty.width ≤ poff + 32 :=
-    fun k' ty hk _ _ _ _ _ _ e e' => by cases e; cases e'; exact ⟨rfl, by omega, by omega⟩
-  -- `memory_ = memory`, `items_ = nullptr`.
-  have rootE : mE.Root rb n := (I0.keeps.root rb n rlt id root)
-  obtain ⟨m1, hw1, hs1, rd1, root1, n1, o1⟩ := field_store (k := 0) (ty := .ptr) (v := q) v0 rootE
-    (by simp [ptr_width]; omega) aq
-  have st1 : P.step orc (St mE k (F VecFn L0 0 0)) = St m1 k (F VecFn L0 0 1) :=
-    step_stmt rfl (by simp) (exec_assign (rvalue_use v1.operand) hw1)
-  have I1 : Inv rs (fun _ => False) m m1 L0 :=
-    I0.store (p := .ptr rb roff 0) (n := 32) hs1 (by simp [rs]) (inside 0 .ptr (by simp [ptr_width])) ⟨_, _, _, rfl⟩
-  obtain ⟨m2, hw2, hs2, rd2, root2, n2, o2⟩ := field_store (k := 8) (ty := .ptr) (v := .null)
-    (vmv (L' := L0) (b' := 0) (i' := 1) v0 rfl (o1 _ (by omega))) root1 (by simp [ptr_width]; omega) rfl
-  have st2 : P.step orc (St m1 k (F VecFn L0 0 1)) = St m2 k (F VecFn L0 0 2) :=
-    step_stmt rfl (by simp) (exec_assign rfl hw2)
-  have I2 : Inv rs (fun _ => False) m m2 L0 :=
-    I1.store (p := .ptr rb roff 0) (n := 32) hs2 (by simp [rs]) (inside 8 .ptr (by simp [ptr_width])) ⟨_, _, _, rfl⟩
-  -- `live 2`, `0`, `size_ = 0`.
-  obtain ⟨m3, R3, v23, I3, n3, e3⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn) (b := 0) (i := 2)
-    (x := 2) (b0 := N + 2) (ty := u64) (rv := .cast ⟨64, false⟩ (.const 0)) (v := .int 0) I2 rfl
-    (by simp [L0, N, VecFn]) rfl rfl (fun _ _ => rvalue_cast_eq (int_const 0) rfl) rfl
-  have root3 : m3.Root rb n := Mem.Root.of_block_eq (e3 _ (by omega) (by omega)) root2
-  obtain ⟨m4, hw4, hs4, rd4, root4, n4, o4⟩ := field_store (k := 16) (ty := u64) (v := .int 0)
-    (vmv (L' := L0.set 2 m2.next) (b' := 0) (i' := 4) v0 (List.getElem?_set_ne (by decide))
-      (by rw [e3 _ (by omega) (by omega), o2 _ (by omega), o1 _ (by omega)])) root3 (by simp [u64_width]; omega) rfl
-  have st4 : P.step orc (St m3 k (F VecFn (L0.set 2 m2.next) 0 4)) = St m4 k (F VecFn (L0.set 2 m2.next) 0 5) :=
-    step_stmt rfl (by simp) (exec_assign (rvalue_use v23.operand) hw4)
-  have I4 : Inv rs (fun _ => False) m m4 (L0.set 2 m2.next) :=
-    I3.store (p := .ptr rb roff 0) (n := 32) hs4 (by simp [rs]) (inside 16 u64 (by simp [u64_width])) ⟨_, _, _, rfl⟩
-  -- `live 3`, `0`, `capacity_ = 0`.
-  obtain ⟨m5, R5, v35, I5, n5, e5⟩ := live_assign (P := P) (o := orc) (k := k) (fn := VecFn) (b := 0) (i := 5)
-    (x := 3) (b0 := N + 3) (ty := u64) (rv := .cast ⟨64, false⟩ (.const 0)) (v := .int 0) I4 rfl
-    (by rw [List.getElem?_set_ne (by decide)]; simp [L0, N, VecFn]) rfl rfl (fun _ _ => rvalue_cast_eq (int_const 0) rfl) rfl
-  have root5 : m5.Root rb n := Mem.Root.of_block_eq (e5 _ (by omega) (by omega)) root4
-  obtain ⟨m6, hw6, hs6, rd6, root6, n6, o6⟩ := field_store (k := 24) (ty := u64) (v := .int 0)
-    (vmv (L' := (L0.set 2 m2.next).set 3 m4.next) (b' := 0) (i' := 7) v0
-      (by rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)])
-      (by rw [e5 _ (by omega) (by omega), o4 _ (by omega), e3 _ (by omega) (by omega), o2 _ (by omega), o1 _ (by omega)]))
-    root5 (by simp [u64_width]; omega) rfl
-  have st6 : P.step orc (St m5 k (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 7)) =
-      St m6 k (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8) :=
-    step_stmt rfl (by simp) (exec_assign (rvalue_use v35.operand) hw6)
-  have I6 : Inv rs (fun _ => False) m m6 ((L0.set 2 m2.next).set 3 m4.next) :=
-    I5.store (p := .ptr rb roff 0) (n := 32) hs6 (by simp [rs]) (inside 24 u64 (by simp [u64_width])) ⟨_, _, _, rfl⟩
-  have stE : P.step orc (St m6 k (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8)) =
-      { mem := m6.release (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8), made := k, stack := [],
-        status := .ret none } := step_ret_none' rfl
-  refine (((((((Reach.one st1).step st2).trans R3).step st4).trans R5).step st6).step stE).done (r := .ret none)
-    ⟨rfl, rfl⟩ ?_
-  obtain ⟨KF, freshF, deadF, nextF⟩ := I6.release (fr := F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8) rfl
-  have eF := release_low (m := m6) (fr := F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8) I6.above rlt
-  have e35 : m5.blocks rb = m4.blocks rb := e5 _ (by omega) (by omega)
-  have e13 : m3.blocks rb = m2.blocks rb := e3 _ (by omega) (by omega)
-  -- Each field reads what its store wrote.
-  have r0 : (m6.release (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8)).read (.ptr rb roff 0) .ptr = some q := by
-    rw [read_of_block_eq eF, read_apart hs6 (by simp [ptr_width]), read_of_block_eq e35, read_apart hs4 (by simp [ptr_width]),
-      read_of_block_eq e13, read_apart hs2 (by simp [ptr_width])]
-    simpa using rd1
-  have r8 : (m6.release (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8)).read (.ptr rb (roff + 8) 0) .ptr = some .null := by
-    rw [read_of_block_eq eF, read_apart hs6 (by simp [ptr_width]), read_of_block_eq e35, read_apart hs4 (by simp [ptr_width]),
-      read_of_block_eq e13]
-    exact rd2
-  have r16 : (m6.release (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8)).read (.ptr rb (roff + 16) 0) u64 =
-      some (.int 0) := by
-    rw [read_of_block_eq eF, read_apart hs6 (by simp [u64_width]), read_of_block_eq e35]
-    exact rd4
-  have r24 : (m6.release (F VecFn ((L0.set 2 m2.next).set 3 m4.next) 0 8)).read (.ptr rb (roff + 24) 0) u64 =
-      some (.int 0) := by
-    rw [read_of_block_eq eF]; exact rd6
-  exact ⟨⟨⟨rfl, Nat.le_refl 0, fun _ => rfl⟩, ⟨n, Mem.Root.of_block_eq eF root6, fits⟩, ⟨q, r0, aq⟩,
-    ⟨.null, r8, Or.inl ⟨rfl, rfl⟩⟩, r16, r24, by simp [emptyVec, TbcDs.Raw.fresh]⟩, r0, r8, KF, freshF, deadF, nextF⟩
+    Triple P VecFn (VecNewPre rb roff q) (VecNewPost rb roff q) := fun o m vs k ⟨fresh, hvs, ⟨n, root, fits⟩, aq⟩ => by
+  obtain ⟨j, r, he, hp⟩ := VecEdit.new_correct P (.ptr rb roff 0) q o m vs k ⟨fresh, hvs, ⟨rb, roff, n, rfl, root, fits⟩, aq⟩
+  refine ⟨j, r, he, ?_⟩
+  cases r with
+  | ret v =>
+    cases v with
+    | none =>
+      obtain ⟨rb', roff', e, hv, hq, h8, w⟩ := hp
+      cases e
+      exact ⟨hv, hq, h8, KeepsOut.of_keeps w.keeps ⟨32, by simp, Nat.le_refl _⟩, w.fresh, w.dead, w.next⟩
+    | some _ => exact hp.elim
+  | _ => exact hp.elim
 
 /-! ## Frames that hold a block their callee allocated -/
 

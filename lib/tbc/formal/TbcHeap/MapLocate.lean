@@ -13,7 +13,7 @@ The run follows the model: the loop over groups by induction on the model's fuel
 (`LocateProof.outer`), the loop over the ranks `match` reports by induction on how many are left
 (`LocateProof.inner`), each stretch of blocks a lemma that hands the rest of the run to a
 continuation. The frame changes nothing below itself but its locals (`LoadFrame.LInv`), and no run
-changes the globals (`LoadFrame.run_globals`), so the run ends with the `Map` it started with.
+changes the globals (`MapInt.bits_run_globals`), so the run ends with the `Map` it started with.
 -/
 
 namespace TbcHeap.LoadFrame
@@ -30,330 +30,14 @@ macro_rules
 /-! ## No step changes the globals
 
 The `Map` names `empty_group` through `Mem.globals`, which a load, a store, an allocation and a
-call leave as they were: what a run ends in names the global as its start did. -/
+call leave as they were (`MapInt.bits_run_globals`): what a run ends in names the global as its start did. -/
 
-section Globals
-
-variable {P : Program} {o : Oracle} {fr : Frame} {m m' : Mem}
-
-private theorem locate_gl_load {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) :
-    m'.globals = m.globals := by
-  unfold Mem.load at h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  cases (Prod.mk.inj (pure_ok h)).1
-  rfl
-
-private theorem locate_gl_store {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :
-    m'.globals = m.globals := by
-  unfold Mem.store at h
-  split at h
-  · obtain ⟨_, -, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases pure_ok h
-    rfl
-  · cases h
-
-private theorem locate_gl_kill {p : Value} {ty : MemTy} (h : m.kill p ty = .ok m') : m'.globals = m.globals := by
-  unfold Mem.kill at h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  cases pure_ok h
-  rfl
-
-private theorem locate_gl_place {p : Place} {ptr : Value} {ty : MemTy} (h : m.place fr p = .ok (m', ptr, ty)) :
-    m'.globals = m.globals := by
-  cases p with
-  | var x =>
-    unfold Mem.place at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-  | «at» r off ty =>
-    unfold Mem.place at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    obtain ⟨⟨m1, base⟩, h1, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact locate_gl_load h1
-
-private theorem locate_gl_operand {op : Operand} {v : Value} (h : m.operand fr op = .ok (m', v)) :
-    m'.globals = m.globals := by
-  cases op with
-  | copy p =>
-    unfold Mem.operand at h
-    obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-    exact (locate_gl_load h).trans (locate_gl_place h1)
-  | addr x =>
-    unfold Mem.operand at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-  | global g =>
-    unfold Mem.operand at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-  | _ => cases (Prod.mk.inj (pure_ok h)).1; rfl
-
-private theorem locate_gl_int {op : Operand} {n : Int} (h : m.int fr op = .ok (m', n)) : m'.globals = m.globals := by
-  unfold Mem.int at h
-  obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-  cases v with
-  | int _ => cases (Prod.mk.inj (pure_ok h)).1; exact locate_gl_operand h1
-  | _ => cases h
-
-private theorem locate_gl_operands {ops : List Operand} {vs : List Value} (h : m.operands fr ops = .ok (m', vs)) :
-    m'.globals = m.globals := by
-  induction ops generalizing m vs with
-  | nil => cases (Prod.mk.inj (pure_ok h)).1; rfl
-  | cons op ops ih =>
-    unfold Mem.operands at h
-    obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, vs'⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (ih h2).trans (locate_gl_operand h1)
-
-private theorem locate_gl_rvalue {rv : Rvalue} {v : Value} (h : m.rvalue fr rv = .ok (m', v)) :
-    m'.globals = m.globals := by
-  cases rv with
-  | use op => exact locate_gl_operand h
-  | cast ty a =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact locate_gl_int h1
-  | offset a i scale =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_int h2).trans (locate_gl_operand h1)
-  | ptrcmp op a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_operand h2).trans (locate_gl_operand h1)
-  | bitop op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_int h2).trans (locate_gl_int h1)
-  | count op ty a f =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_int h2).trans (locate_gl_int h1)
-  | binop op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_int h2).trans (locate_gl_int h1)
-  | shift op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_int h2).trans (locate_gl_int h1)
-
-private theorem locate_gl_write {p : Place} {v : Value} (h : m.write fr p v = .ok m') : m'.globals = m.globals := by
-  unfold Mem.write at h
-  obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-  exact (locate_gl_store h).trans (locate_gl_place h1)
-
-private theorem locate_gl_exec {st : Stmt} {fr' : Frame} (h : m.exec fr st = .ok (m', fr')) : m'.globals = m.globals := by
-  cases st with
-  | assign p rv =>
-    unfold Mem.exec at h
-    obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-    obtain ⟨m2, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_write h2).trans (locate_gl_rvalue h1)
-  | kill p =>
-    unfold Mem.exec at h
-    obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-    obtain ⟨m2, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (locate_gl_kill h2).trans (locate_gl_place h1)
-  | live x =>
-    simp only [Mem.exec] at h
-    split at h
-    · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  | dead x =>
-    simp only [Mem.exec] at h
-    split at h
-    · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  | call => cases h
-
-private theorem locate_gl_allocLocals : ∀ (m : Mem) (ts : List LocalTy) (vs : List Value),
-    (m.allocLocals ts vs).1.globals = m.globals
-  | _, [], _ => rfl
-  | m, t :: ts, vs => (locate_gl_allocLocals (m.alloc (t.block vs.head?)) ts vs.tail).trans rfl
-
-private theorem locate_gl_enter {f : Func} {vs : List Value} {fr' : Frame} (h : f.enter m vs = .ok (m', fr')) :
-    m'.globals = m.globals := by
-  unfold Func.enter at h
-  split at h
-  · cases (Prod.mk.inj (Res.ok.inj h)).1
-    exact locate_gl_allocLocals _ _ _
-  · cases h
-
-private theorem locate_gl_extern {k : Nat} {e : Extern} {vs : List Value} {k' : Nat} {v : Option Value}
-    (h : e.run o k m vs = .ok (m', k', v)) : m'.globals = m.globals := by
-  unfold Extern.run at h
-  split at h
-  · split at h
-    · split at h
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  · split at h
-    · split at h
-      · split at h
-        · obtain ⟨m1, h1, h⟩ := bind_ok h
-          cases (Prod.mk.inj (pure_ok h)).1
-          have := locate_gl_store h1
-          exact this
-        · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-  · split at h
-    · obtain ⟨a, ha, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      split at h
-      · cases h
-      · obtain ⟨_, -, h⟩ := bind_ok h
-        obtain ⟨_, -, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      obtain ⟨_, -, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · cases h
-
-private theorem locate_gl_instr {k k' : Nat} {top : List Frame} {st : Status}
-    (h : P.instr o m k fr = .ok (m', k', top, st)) : m'.globals = m.globals := by
-  unfold Program.instr at h
-  split at h
-  · cases h
-  · split at h
-    · obtain ⟨⟨m1, vs⟩, h1, h⟩ := bind_ok h
-      dsimp only at h
-      split at h
-      · obtain ⟨⟨m2, callee⟩, h2, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        exact (locate_gl_enter h2).trans (locate_gl_operands h1)
-      · split at h
-        · obtain ⟨⟨m2, k2, v⟩, h2, h⟩ := bind_ok h
-          cases (Prod.mk.inj (pure_ok h)).1
-          exact (locate_gl_extern h2).trans (locate_gl_operands h1)
-        · cases h
-    · obtain ⟨⟨m1, fr1⟩, h1, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      exact locate_gl_exec h1
-    · split at h
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · obtain ⟨⟨m1, n⟩, h1, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        exact locate_gl_int h1
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        have := locate_gl_operand h1
-        exact this
-      · cases h
-      · cases h
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · split at h
-        · cases (Prod.mk.inj (pure_ok h)).1; rfl
-        · cases h
-
-private theorem locate_gl_resume {v : Option Value} (h : m.resume fr v = .ok m') : m'.globals = m.globals := by
-  unfold Mem.resume at h
-  split at h
-  · split at h
-    · exact locate_gl_write h
-    · cases h
-  · cases h; rfl
-  · cases h
-
-private theorem locate_gl_step (s : State) : (P.step o s).mem.globals = s.mem.globals := by
-  obtain ⟨mem, made, stack, status⟩ := s
-  unfold Program.step
-  cases status with
-  | running =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only
-      split
-      · rename_i h; exact locate_gl_instr h
-      · rfl
-      · rfl
-  | ret v =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only
-      split
-      · rename_i h; exact locate_gl_resume h
-      · rfl
-      · rfl
-  | unwind e =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only [State.unwindInto]
-      split <;> rfl
-  | trap => rfl
-  | ub => rfl
-
-/-- No run changes the globals. -/
-theorem run_globals : ∀ (n : Nat) (s : State), (P.run o n s).mem.globals = s.mem.globals
-  | 0, _ => rfl
-  | n + 1, s => (run_globals n (P.step o s)).trans (locate_gl_step s)
-
-theorem call_globals {f : Func} (vs : List Value) (k : Nat) : (f.call m vs k).mem.globals = m.globals := by
+theorem call_globals {f : Func} {m : Mem} (vs : List Value) (k : Nat) : (f.call m vs k).mem.globals = m.globals := by
   unfold Func.call
   split
-  · rename_i h; exact locate_gl_enter h
+  · rename_i h; exact TbcHeap.Lowered.MapInt.bits_globals_enter h
   · rfl
   · rfl
-
-end Globals
 
 /-! ## A frame that only loads
 
@@ -534,7 +218,7 @@ theorem store (I : LInv f m0 m L σ) {x c : Nat} {ty : MemTy} {v : Value} {cs : 
       have eb := oth c2 ne
       exact ⟨c2, t', h1, h2, Mem.Own.of_block_eq eb own2, by rw [eb]; exact sz2,
         fun cl hc => by rw [read_of_block_eq eb]; exact rd2 cl hc⟩
-  · rw [← I.gl]; exact locate_gl_write hw
+  · rw [← I.gl]; exact TbcHeap.Lowered.MapInt.bits_globals_write hw
 
 /-- `x = rv`, `rv` changing nothing. -/
 theorem assign (I : LInv f m0 m L σ) {x : Nat} {rv : Rvalue} {ty : MemTy} {v : Value}
@@ -580,7 +264,7 @@ theorem callv (I : LInv f m0 m L σ) {x : Nat} {g : String} {args : List Operand
   obtain ⟨n, r, m2, hp, ha⟩ := call_rule (o := o) (s := St m k (F f L b i)) spec rfl rfl hs ev found hpre
   obtain ⟨rfl, ld⟩ := hpost r m2 hp
   have hg : m2.globals = m.globals := by
-    have := run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
+    have := TbcHeap.Lowered.MapInt.bits_run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
   obtain ⟨k2, hs2⟩ := ha.ret_ex
   have I2 : LInv f m0 m2 L σ := by
     refine ⟨I.inv.call (KeepsOut.of_loads ld (Nat.le_refl _)) ld.gone ld.fresh ld.next, I.inj, I.len, ?_, hg.trans I.gl⟩
@@ -607,7 +291,7 @@ theorem callvQ (I : LInv f m0 m L σ) {x : Nat} {g : String} {args : List Operan
   obtain ⟨n, r, m2, hp, ha⟩ := call_rule (o := o) (s := St m k (F f L b i)) spec rfl rfl hs ev found hpre
   obtain ⟨U, rfl, ld, adm, hq⟩ := hpost r m2 hp
   have hg : m2.globals = m.globals := by
-    have := run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
+    have := TbcHeap.Lowered.MapInt.bits_run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
   obtain ⟨k2, hs2⟩ := ha.ret_ex
   have I2 : LInv f m0 m2 L σ := by
     refine ⟨I.inv.call (KeepsOut.of_loads ld (Nat.le_refl _)) ld.gone ld.fresh ld.next, I.inj, I.len, ?_, hg.trans I.gl⟩
@@ -634,7 +318,7 @@ theorem calln (I : LInv f m0 m L σ) {x c : Nat} {g : String} {args : List Opera
   obtain ⟨n, r, m2, hp, ha⟩ := call_rule (o := o) (s := St m k (F f L b i)) spec rfl rfl hs ev found hpre
   obtain ⟨rfl, W, rd⟩ := hpost r m2 hp
   have hg : m2.globals = m.globals := by
-    have := run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
+    have := TbcHeap.Lowered.MapInt.bits_run_globals (P := P) (o := o) n (St m k (F f L b i)); rw [ha.1] at this; exact this
   obtain ⟨k2, hs2⟩ := ha.ret_ex
   have hc0 := I.ge_of_mem h0
   have hn := I.inv.next
@@ -715,7 +399,7 @@ theorem LInv.enter {vs : List Value} (fresh : m0.Fresh) (σ : Nat → Option Cel
       rw [List.getElem?_range' ly] at hy
       simp only [Option.some.injEq] at hx hy
       omega,
-    by simp, henv, locate_gl_allocLocals _ _ _⟩
+    by simp, henv, TbcHeap.Lowered.MapInt.bits_globals_allocLocals _ _⟩
 
 end Frame
 
@@ -1067,14 +751,14 @@ theorem locate_finds_prog :
     program.find tagOfFn.name = some tagOfFn ∧ program.find controlViewFn.name = some controlViewFn ∧
       program.find subspanFn.name = some subspanFn ∧ program.find loadFn.name = some loadFn ∧
       program.find matchFn.name = some matchFn ∧ program.find firstFn.name = some firstFn ∧
-      program.find entriesViewFn.name = some entriesViewFn ∧ program.find operator__Fn_4.name = some operator__Fn_4 ∧
+      program.find entriesViewFn.name = some entriesViewFn ∧ program.find operator__Fn_5.name = some operator__Fn_5 ∧
       program.find matchEmptyFn.name = some matchEmptyFn ∧ program.find hashOfFn.name = some hashOfFn ∧
       program.find locateFn.name = some locateFn :=
   ⟨find_of_index 29 rfl (by decide +kernel), find_of_index 24 rfl (by decide +kernel),
-    find_of_index 67 rfl (by decide +kernel), find_of_index 68 rfl (by decide +kernel),
-    find_of_index 79 rfl (by decide +kernel), find_of_index 71 rfl (by decide +kernel),
-    find_of_index 26 rfl (by decide +kernel), find_of_index 56 rfl (by decide +kernel),
-    find_of_index 69 rfl (by decide +kernel), find_of_index 23 rfl (by decide +kernel),
+    find_of_index 70 rfl (by decide +kernel), find_of_index 71 rfl (by decide +kernel),
+    find_of_index 82 rfl (by decide +kernel), find_of_index 74 rfl (by decide +kernel),
+    find_of_index 26 rfl (by decide +kernel), find_of_index 59 rfl (by decide +kernel),
+    find_of_index 72 rfl (by decide +kernel), find_of_index 23 rfl (by decide +kernel),
     find_of_index 38 rfl (by decide +kernel)⟩
 
 /-- The word of the group at `o`. -/

@@ -122,15 +122,6 @@ private theorem _root_.TbcHeap.Val.of_loads {m m' : Mem} {fr : Frame} {x c : Nat
     (h : Val m fr x c ty v) (ld : Loads m m') (lt : c < m.next) : Val m' fr x c ty v :=
   ⟨⟨h.loc, ld.own c lt h.own, (ld.root c _ lt h.own.root).2.1.trans h.size⟩, by rw [ld.read c 0 0 ty lt]; exact h.read⟩
 
-private theorem add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a + b < 2 ^ 64) :
-    TbcCore.BinOp.eval .add ⟨64, false⟩ a b = .ok ((a + b : Nat) : Int) := by
-  have e1 : (a : Int) % 2 ^ 64 = a := Int.emod_eq_of_lt (by omega) (by omega)
-  have e2 : (b : Int) % 2 ^ 64 = b := Int.emod_eq_of_lt (by omega) (by omega)
-  have e3 : ((a : Int) + b) % 2 ^ 64 = ((a + b : Nat) : Int) := by
-    rw [← Int.natCast_add]; exact Int.emod_eq_of_lt (Int.natCast_nonneg _) (by omega)
-  simp only [TbcCore.BinOp.eval]
-  simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1, e2, e3]
-
 /-! ## The representation -/
 
 /-- The block a `String` owns: its heap storage. -/
@@ -632,7 +623,7 @@ theorem release_correct (P : Program) (nf : P.find "free" = none) (found_o : P.f
       (by simp [g3, g2, g1, g0, F1, fr, releaseFn_2]) (by simp [g3, g2, g1, g0, F1, fr, releaseFn_2])
       (rvalue_binop' ((v33.over (x := 4) (by decide) (e4 _ (by nx) (by nx))).live (x := 3) (y := 5) (by decide) (by nx)
           (by nx)).int (v44.live (x := 4) (y := 5) (by decide) (by nx) (by nx)).int
-        (add_eval (a := s.bytes.cap) (b := 1) (by omega) (by decide) (by omega)))
+        (TbcHeap.Lowered.VecInt.add_eval (a := s.bytes.cap) (b := 1) (by omega) (by decide) (by omega)))
       (by simp [MemTy.admits, IntTy.holds]; omega)
     let g4 := (fput g3 5 m4.next).next
     -- `live 6`, the alignment.
@@ -826,7 +817,7 @@ theorem rounded_correct (P : Program) : ∀ c, Triple P roundedCapacityFn (Round
       (by simp [g0, fr1, fr, roundedCapacityFn]) (by simp [g0, fr1, fr, roundedCapacityFn])
       (by simp [g0, fr1, fr, roundedCapacityFn]) (by simp [g0, fr1, fr, roundedCapacityFn])
       (rvalue_binop' ((v01.jump 2).live (x := 0) (y := 2) (by decide) (by nx) (by nx)).int (int_const _)
-        (add_eval (a := c) (b := 16) clt (by decide) (by omega)))
+        (TbcHeap.Lowered.VecInt.add_eval (a := c) (b := 16) clt (by decide) (by omega)))
       (by simp [MemTy.admits, TbcCore.IntTy.holds]; omega)
     let g1 := (fput g0 2 m1.next).next
     -- `live 3`, `& ~15` into it.

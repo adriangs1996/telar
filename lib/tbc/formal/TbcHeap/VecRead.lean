@@ -845,6 +845,10 @@ theorem back_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) :
     Triple program backFn (VecPre pb off v l) (BackReadPost pb off v l) :=
   back_correct program program_finds_read.1 pb off v l
 
+theorem backMut_program (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) :
+    Triple program backMutFn (VecPre pb off v l) (BackPost pb off v l) :=
+  backMut_correct program program_finds_read.1 pb off v l
+
 theorem view_program (r : Value) (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) :
     Triple program viewFn (ViewPre r pb off v l) (ViewPost r pb off v l) :=
   have h := program_finds_read

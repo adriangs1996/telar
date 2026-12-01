@@ -103,7 +103,8 @@ of `MapBits.lean`, are proven from the bytes) state and use memory only through 
 `TbcHeap/Write.lean` and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`,
 `alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,
 `Mem.alloc` or a block's bytes; `memcpy_ok` and `memmove_ok` in `TbcHeap/Exec.lean`, which state what
-the copy reads, are proven from the bytes. A read depends only on the bytes it covers (`Blk.get_congr`),
+the copy reads, and `param_block` in `TbcHeap/Run.lean`, what a parameter's block reads on entry, are proven
+from the bytes. A read depends only on the bytes it covers (`Blk.get_congr`),
 reads back what a store wrote (`Blk.get_put_same`), and a byte of an unsigned integer reads as its
 little-endian byte (`read_byte_of_read`).
 
@@ -119,8 +120,10 @@ trivially copyable record of scalars passed by value (`std::string_view`, `std::
 its scalars, each of its own type, which the callee stores into storage of its own, where Clang coerces
 it to integer registers (`[2 x i64]` on arm64) and LLVM is trusted to carry a pointer's provenance
 through them, and the padding of such a by-value record, which its scalars do not carry, is
-uninitialized in the callee's storage here, where the registers carry the caller's bytes; and a trivial assignment of a class is a `memcpy` of its bytes, as
-Clang emits `llvm.memcpy` for it. The library code lowered is libc++'s in hardening mode FAST, the
+uninitialized in the callee's storage here, where the registers carry the caller's bytes; and a trivial
+assignment of a class, and a trivial copy or move construction of one (a field's or a placement new's), is
+a `memcpy` of its bytes, as Clang emits `llvm.memcpy` for it, but for a class without data, which is copied
+by no code: Clang's `EmitAggregateCopy` leaves an empty class out, and the lowering emits nothing for it. The library code lowered is libc++'s in hardening mode FAST, the
 build's, whose checks it keeps as traps.
 
 The theorems cover one target: the terms macOS on arm64 lowers to with the build's flags, which
@@ -1145,6 +1148,17 @@ theorem read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.
       exact key _ hN
     · cases h
   | _ => cases h
+
+/-- An integer that reads is a value its type admits. -/
+theorem read_admits {m : Mem} {p : Value} {it : TbcCore.IntTy} {n : Int} (h : m.read p (.int it) = some (.int n)) :
+    (MemTy.int it).admits (.int n) = true :=
+  read_holds h
+
+/-- A read through a value that is not a pointer is `none`. -/
+theorem read_of_not_ptr (m : Mem) {p : Value} (h : ∀ b off t, p ≠ .ptr b off t) (ty : MemTy) : m.read p ty = none := by
+  cases p with
+  | ptr b off t => exact absurd rfl (h b off t)
+  | _ => rfl
 
 /-- A store writes a value of its type. -/
 theorem store_admits {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :

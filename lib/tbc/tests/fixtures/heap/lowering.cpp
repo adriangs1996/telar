@@ -1187,6 +1187,29 @@ inline void stored(int* target, int value) {
   *target = std::move(value);
 }
 
+// So does `std::as_const(x)`.
+// EXPECT: heapfunc storedConst(int *, int)
+// HOLDS: storedConst(int *, int) (assign (at 0 0 (int 32 signed)) (use (copy (var 1))))
+inline void storedConst(int* target, int value) {
+  *target = std::as_const(value);
+}
+
+// An operator that is not a method, as a hidden friend, is a call of its operands in order.
+struct Mark {
+  // EXPECT: heapfunc operator==(const Mark &, const Mark &)
+  friend inline bool operator==(const Mark& left, const Mark& right) noexcept {
+    return left.at == right.at;
+  }
+
+  int at;
+};
+
+// EXPECT: heapfunc sameMark(const Mark &, const Mark &)
+// HOLDS: sameMark(const Mark &, const Mark &) (call (var 2) _ZeqRK4MarkS1_ (copy (var 0)) (copy (var 1)))
+inline bool sameMark(const Mark& left, const Mark& right) {
+  return left == right;
+}
+
 // A record variable left to its trivial default construction is storage of its own, uninitialized, as
 // Clang's alloca is.
 // EXPECT: heapfunc defaulted(int)
@@ -1268,6 +1291,19 @@ inline Held guarded(int* pointer) {
   return held;
 }
 
+// The locals made after the variable end before the cleanup destroys it, the last first, as C++ ends them
+// on an unwind before it destroys the variable.
+// EXPECT: heapfunc guardedLate(int *)
+// HOLDS: guardedLate(int *) (block ((dead 2) (call _ _ZN4HeldD1Ev (copy (var 0)))) (resume))
+inline Held guardedLate(int* pointer) {
+  Held held{pointer};
+  int late = 5;
+
+  held.pointer_ = &late;
+  mayThrow();
+  return held;
+}
+
 // Not in a noexcept function, whose unwinding ends in std::terminate.
 // EXPECT: unsupported guardedQuietly(int *)
 inline Held guardedQuietly(int* pointer) noexcept {
@@ -1310,4 +1346,38 @@ inline int initializedCount() {
   Initialized copied{made};
 
   return copied.count_;
+}
+
+// A trivial copy of a class without data is no code, as Clang's: [[no_unique_address]] may put the class at
+// another object's address, whose byte a copy of one byte would change.
+struct Empty {};
+
+// EXPECT: heapfunc copiedEmpty(void *, const Empty &)
+// HOLDS: copiedEmpty(void *, const Empty &) (block () (ret (copy (var 0))))
+inline Empty* copiedEmpty(void* storage, const Empty& empty) {
+  return ::new (storage) Empty(empty);
+}
+
+// EXPECT: heapfunc assignedEmpty(Empty &, const Empty &)
+// HOLDS: assignedEmpty(Empty &, const Empty &) (block () (ret))
+inline void assignedEmpty(Empty& target, const Empty& source) {
+  target = source;
+}
+
+struct Tagged {
+  // EXPECT: heapfunc Tagged::Tagged(const Empty &, int)
+  // HOLDS: Tagged::Tagged(const Empty &, int) (block ((assign (at 0 0 (int 32 signed)) (use (copy (var 2))))) (ret))
+  Tagged(const Empty& tag, int value) noexcept
+      : value_(value),
+        tag_(tag) {}
+
+  int value_;
+  [[no_unique_address]] Empty tag_;
+};
+
+// EXPECT: heapfunc tagged(const Empty &)
+inline int tagged(const Empty& tag) {
+  Tagged made(tag, 513);
+
+  return made.value_;
 }

@@ -1,23 +1,12 @@
-import TbcDs.Vec
-import TbcDs.Option
-import TbcDs.String
-import TbcDs.Map
-import TbcDs.OptionRest
-import TbcDs.VecRest
-import TbcDs.VecMove
-import TbcDs.StringRest
-import TbcDs.MapRest
-import TbcDs.MapIter
-import TbcDs.MapClone
-import TbcDs.StringText
-import TbcDs.StringShrink
-import TbcDs.MapMove
+import TbcDs
+import TbcCore.Sweep
 
 /-!
 # What the proofs of `ds` rest on
 
 The build fails if a theorem of `ds` rests on more than Lean's standard axioms; a `sorry` would show
-up here as `sorryAx`.
+up here as `sorryAx`. It imports the library's root, `TbcDs.lean`, so that the sweep at the end covers every
+module the library holds; the root does not import it, and `lakefile.toml` builds it with the library.
 -/
 
 /-- info: 'TbcDs.Vec.push_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
@@ -305,3 +294,9 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.MapM.moveAssign_rep' depends on axioms: [propext] -/
 #guard_msgs in
 #print axioms TbcDs.MapM.moveAssign_rep
+
+/-! Every declaration of a `TbcDs` module, private ones and the lemmas' too, rests on the standard axioms only,
+and none is `opaque`, `partial`, `unsafe`, `@[implemented_by]` or `@[extern]`: the sweep below fails the build
+otherwise. -/
+
+run_cmd TbcCore.sweep `TbcDs

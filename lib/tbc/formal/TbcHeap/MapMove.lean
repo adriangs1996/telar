@@ -781,11 +781,6 @@ def σL (pb off ob ooff j : Nat) : Nat → Option Cells := fun x =>
   if x = 0 then some [(0, .ptr, .ptr pb off 0)] else if x = 1 then some [(0, .ptr, .ptr ob ooff 0)] else
   if x = 20 then some [(0, u64, .int j)] else none
 
-/-- A run keeps the globals. -/
-private theorem _root_.TbcHeap.Lowered.MapInt.GReach.glob {P : Program} {o : Oracle} {s s' : State} (h : Reach P o s s') :
-    s'.mem.globals = s.mem.globals := by
-  obtain ⟨n, e⟩ := h; rw [← e]; exact TbcHeap.LoadFrame.run_globals n s
-
 /-- `this` after the `add`s of `other`'s full slots below `j`, in the storage `reserve` left it (in `mR`), the
 block `hbs` if any; and `other` as it was, its storage `hbo` if any. -/
 structure Twin (mR m : Mem) (pb off ob ooff g : Nat) (st so : MapState) (hbs hbo j : Nat) : Prop where
@@ -880,7 +875,7 @@ private theorem _root_.TbcHeap.Lowered.MapInt.Env.zall {f : Func} {m0 mz m : Mem
 /-- What a call returned to leaves of the globals: as the run started. -/
 theorem after_glob {P : Program} {o : Oracle} {n : Nat} {s : State} {fr : Frame} {v : Option Value} {m' : Mem}
     (h : (P.run o n s).After fr [] (.ret v) m') : m'.globals = s.mem.globals := by
-  rw [← h.1]; exact TbcHeap.LoadFrame.run_globals n s
+  rw [← h.1]; exact TbcHeap.Lowered.MapInt.bits_run_globals n s
 
 /-- `other`'s storage, while it has slots. -/
 theorem Twin.store {mR m : Mem} {pb off ob ooff g : Nat} {st so : MapState} {hbs hbo j : Nat}
@@ -915,7 +910,7 @@ theorem lp_inc (C : DCtx m0 mR pb off ob ooff g so hbs hbo) {j : Nat} {mz m : Me
   have Mlt := C.Mlt
   obtain ⟨m1, s1, E1, -⟩ := g_assign (P := program) (o := orc) (k := k) (b := 7) (i := 0) (x := 20)
     (v := .int (j + 1 : Nat)) E rfl h20 rfl (rvalue_binop' (E.int (x := 20) h20 (.head _) rfl) (int_const 1)
-      (g_add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
+      (TbcHeap.Lowered.VecInt.add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
   have R := (Reach.one s1).step (g_goto rfl)
   refine ⟨m1, R, ⟨E1.weaken fun x cs h => ?_, T, dT, (Reach.glob R).trans gl, glz, by omega⟩⟩
   simp only [σL] at h
@@ -1087,7 +1082,7 @@ theorem lp_full (C : DCtx m0 mR pb off ob ooff g so hbs hbo) {j : Nat} {mz m : M
         rcases hq with rfl | rfl <;> cases e <;>
           exact ⟨C.hop, nog14, hblt, fun hb hs e' => C.hoR (e' ▸ (T14.sto hb).1 hs)⟩⟩, room⟩
   rcases r15 with ((_ | _) | _ | _) <;> try exact hp15.elim
-  obtain ⟨st', hm', hmem', hsz', hgr', hhold', MF⟩ := hp15
+  obtain ⟨st', hm', hmem', hsz', hgr', hhold', -, MF⟩ := hp15
   obtain ⟨k15, R15⟩ := g_back rfl ha15
   have g15 : m15.globals = m0.globals := (after_glob ha15).trans g14
   have E15 := E14.callK MF.keeps (fun r hr => by simp at hr; subst hr; exact ⟨_, by simp [RSd], Within.refl _ _⟩)

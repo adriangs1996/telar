@@ -825,7 +825,7 @@ def cloneFn_2 : Func :=
     blocks :=
       [ { stmts := [.live 2, .assign (.var 2) (.use (.copy (.«at» 1 0 .ptr))), .call none "_ZN5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEEC1ERS7_" [(.copy (.var 0)), (.copy (.var 2))]], term := .goto 1, unwind := none },
         { stmts := [.live 3, .live 4, .assign (.var 4) (.use (.addr 3)), .call none "_ZNK5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEE4viewEv" [(.copy (.var 4)), (.copy (.var 1))], .call none "_ZN5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEE6appendENSt3__117basic_string_viewIcNS9_11char_traitsIcEEEE" [(.copy (.var 0)), (.copy (.«at» 4 0 .ptr)), (.copy (.«at» 4 8 (.int ⟨64, false⟩)))], .dead 3], term := .ret none, unwind := some 2 },
-        { stmts := [.call none "_ZN5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEED1Ev" [(.copy (.var 0))]], term := .resume, unwind := none } ] }
+        { stmts := [.dead 4, .dead 3, .call none "_ZN5telar2dsW5telarW4baseW2ds6StringINS_S2_W6memoryW10allocators15SystemAllocatorEED1Ev" [(.copy (.var 0))]], term := .resume, unwind := none } ] }
 
 /-- `telar::ds::String<telar::SystemAllocator>::size() const` -/
 def sizeFn_2 : Func :=

@@ -779,9 +779,9 @@ export {
 #pragma clang unsafe_buffer_usage begin
         Value removed = std::move(tbc::raw(items_)[index]);
 
-        // The later values move down one slot each: as bytes when the type copies as its bytes, as
-        // std::move does then, through memmove, which tbc lowers (formal/TbcHeap).
-        if constexpr (std::is_trivially_copyable_v<Value>) {
+        // The later values move down one slot each: as bytes when the type copies as its bytes and its move
+        // assignment is trivial, as std::move does then, through memmove, which tbc lowers (formal/TbcHeap).
+        if constexpr (std::is_trivially_copyable_v<Value> && std::is_trivially_move_assignable_v<Value>) {
           std::memmove(static_cast<void*>(items_ + index), static_cast<const void*>(items_ + index + 1), ((size_ - index) * sizeof(Value)) - sizeof(Value));
         } else {
           std::move(items_ + index + 1, items_ + size_, items_ + index);
@@ -1829,10 +1829,13 @@ export {
       std::size_t retain(Predicate keep) {
         std::size_t dropped = 0;
 
+        // Two tests, so that each condition's span temporaries end with it, as tbc lowers (formal/TbcHeap).
         for (std::size_t index = 0; index < mask_; ++index) {
-          if (controlView()[index] >= 0 && !keep(std::as_const(entriesMut()[index].key), entriesMut()[index].value)) {
-            erase(index);
-            ++dropped;
+          if (controlView()[index] >= 0) {
+            if (!keep(std::as_const(entriesMut()[index].key), entriesMut()[index].value)) {
+              erase(index);
+              ++dropped;
+            }
           }
         }
 

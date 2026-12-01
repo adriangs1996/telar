@@ -365,10 +365,13 @@ namespace tbc_lint {
               return false;
             }
 
-            const auto target = temporary("(ptr)");
+            if (!emptyRecord(member->getType())) {
+              const auto target = temporary("(ptr)");
 
-            emit("(assign " + var(target) + " (offset " + copyOf(self) + " (const " + std::to_string(*offset) + ") 1))");
-            emit("(call _ memcpy " + copyOf(target) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(member->getType()).getQuantity()) + "))");
+              emit("(assign " + var(target) + " (offset " + copyOf(self) + " (const " + std::to_string(*offset) + ") 1))");
+              emit("(call _ memcpy " + copyOf(target) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(member->getType()).getQuantity()) + "))");
+            }
+
             endFullExpression();
             continue;
           }
@@ -433,6 +436,14 @@ namespace tbc_lint {
         }
 
         return nullptr;
+      }
+
+      // A class without data, whose trivial copy or move Clang's EmitAggregateCopy leaves out: copying its one
+      // byte would write the byte of another object that [[no_unique_address]] puts at its address.
+      [[nodiscard]] static bool emptyRecord(clang::QualType type) {
+        const auto* record = type->getAsCXXRecordDecl();
+
+        return record != nullptr && record->isEmpty();
       }
 
       // The initializer Clang adds for a field no written one names: a trivial default construction.
@@ -708,8 +719,8 @@ namespace tbc_lint {
         }
       }
 
-      // std::move and std::forward, which Clang folds as builtins into the reference they are given,
-      // as its code generation does.
+      // std::move, std::forward and std::as_const, which Clang folds as builtins into the reference they are
+      // given, as its code generation does.
       static const clang::Expr* identityArgument(const clang::Expr* expression) {
         const auto* call = llvm::dyn_cast<clang::CallExpr>(expression);
         if (call == nullptr || call->getNumArgs() != 1) {
@@ -718,7 +729,7 @@ namespace tbc_lint {
 
         const auto builtin = call->getBuiltinCallee();
 
-        return builtin == clang::Builtin::BImove || builtin == clang::Builtin::BIforward ? call->getArg(0) : nullptr;
+        return builtin == clang::Builtin::BImove || builtin == clang::Builtin::BIforward || builtin == clang::Builtin::BIas_const ? call->getArg(0) : nullptr;
       }
 
       // Whether evaluating the expression may change memory or call a function: then a value read before
@@ -927,7 +938,7 @@ namespace tbc_lint {
           }
 
           if (found == locals_.end()) {
-            return missing("a variable that is not a parameter");
+            return missing(std::string(nonlocal));
           }
 
           if (!reference->getDecl()->getType()->isReferenceType()) {
@@ -969,14 +980,15 @@ namespace tbc_lint {
       }
 
       // A local holding `pointer + index` elements of `type`, or `pointer - index` when `negated`, the GEP
-      // Clang emits: tbc-heap's offset of `index` times the element's size, the pointer evaluated first. Clang's GEP is inbounds, -fwrapv
+      // Clang emits: tbc-heap's offset of `index` times the element's size, the pointer evaluated first. An
+      // index wider than the pointer's 64 bits, which Clang truncates first, is not lowered, added or subtracted. Clang's GEP is inbounds, -fwrapv
       // or not (only -fwrapv-pointer drops it), so a result outside its object is poison; tbc-heap's
       // offset is undefined outside [0, size] of a live block, and no block is larger than PTRDIFF_MAX,
       // so every offset it defines is one the GEP computes without overflow. A variable-length array's
       // size is no constant of the layout, which getTypeSizeInChars gives as 0.
       std::optional<std::size_t> elementAt(const clang::Expr* pointer, const clang::Expr* index, clang::QualType type, bool negated = false) {
-        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType() || (negated && context_.getTypeSize(index->getType()) > 64)) {
-          return missing("pointer arithmetic on what is not a complete object type of constant size by an integer");
+        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType() || context_.getTypeSize(index->getType()) > 64) {
+          return missing("pointer arithmetic on what is not a complete object type of constant size by an integer of at most 64 bits");
         }
 
         auto base = operand(pointer);
@@ -1043,6 +1055,10 @@ namespace tbc_lint {
         return text.str();
       }
 
+      // Why a variable that is not the function's own is not lowered: it is not one of those `constantGlobal`
+      // accepts.
+      static constexpr std::string_view nonlocal = "a variable of another frame, or a global that is not constant, constant-initialized and externally visible, or that is weak or selectany, whose bytes the linker may take from another unit";
+
       // A variable whose address names the same bytes in every unit and which no code may write: of static
       // storage, not thread-local, externally visible, const and not volatile, without a mutable field,
       // constant-initialized, as `empty_group`. A weak or selectany definition is not one: the linker may
@@ -1091,7 +1107,7 @@ namespace tbc_lint {
         if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(target); reference != nullptr && !reference->getDecl()->getType()->isReferenceType()) {
           const auto found = locals_.find(reference->getDecl());
           if (found == locals_.end()) {
-            return missing("a variable that is not a parameter");
+            return missing(std::string(nonlocal));
           }
 
           return var(found->second);
@@ -1134,7 +1150,11 @@ namespace tbc_lint {
             return globalAddress(*llvm::cast<clang::VarDecl>(reference->getDecl()));
           }
 
-          if (found == locals_.end() || !framed_.contains(found->second)) {
+          if (found == locals_.end()) {
+            return missing(std::string(nonlocal));
+          }
+
+          if (!framed_.contains(found->second)) {
             return missing("the address of a variable whose storage may end before its frame's");
           }
 
@@ -1818,7 +1838,10 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          emit("(call _ memcpy " + copyOf(local) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(made.getAllocatedType()).getQuantity()) + "))");
+          if (!emptyRecord(made.getAllocatedType())) {
+            emit("(call _ memcpy " + copyOf(local) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(made.getAllocatedType()).getQuantity()) + "))");
+          }
+
           return copyOf(local);
         }
 
@@ -1963,7 +1986,9 @@ namespace tbc_lint {
           return fail("the builtin " + callee->getNameAsString());
         }
 
-        const auto* overloaded = llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call);
+        // An operator that is not a method, as a hidden friend's `a == b`, is a call of its operands in order,
+        // as Clang evaluates them for the Itanium C++ ABI.
+        const auto* overloaded = llvm::isa<clang::CXXMethodDecl>(callee) ? llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call) : nullptr;
         if (overloaded != nullptr && overloaded->getOperator() != clang::OO_Subscript && overloaded->getOperator() != clang::OO_Call) {
           return fail("an operator call other than a method's [] or ()");
         }
@@ -2357,8 +2382,8 @@ namespace tbc_lint {
         const auto* left = compound.getLHS();
         const auto* right = compound.getRHS();
         const auto type = left->getType()->getPointeeType();
-        if (compound.getOpcode() != clang::BO_AddAssign || type.isNull() || type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !right->getType()->isIntegerType() || right->getType()->isEnumeralType()) {
-          return fail("a compound assignment other than a pointer advanced by an integer");
+        if (compound.getOpcode() != clang::BO_AddAssign || type.isNull() || type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !right->getType()->isIntegerType() || right->getType()->isEnumeralType() || context_.getTypeSize(right->getType()) > 64) {
+          return fail("a compound assignment other than a pointer advanced by an integer of at most 64 bits");
         }
 
         auto value = operand(right);
@@ -2472,7 +2497,10 @@ namespace tbc_lint {
           return false;
         }
 
-        emit("(call _ memcpy " + *target + " " + *source + " (const " + std::to_string(size) + "))");
+        if (!emptyRecord(type)) {
+          emit("(call _ memcpy " + *target + " " + *source + " (const " + std::to_string(size) + "))");
+        }
+
         return true;
       }
 
@@ -3073,14 +3101,16 @@ namespace tbc_lint {
           jump(constructed);
           startBlock(constructed);
           cleanup_ = newBlock();
+          cleaned_ = types_.size();
           handlers_.push_back(*cleanup_);
         }
 
         return true;
       }
 
-      // The cleanup of a named return value whose destructor is not trivial, if any: on an unwind, its
-      // destructor at the result's pointer, then the exception goes on out of the function.
+      // The cleanup of a named return value whose destructor is not trivial, if any: on an unwind, the
+      // locals made after the variable end, the last first, as C++ ends them before it destroys the variable;
+      // then its destructor at the result's pointer, and the exception goes on out of the function.
       void cleanup() {
         if (!cleanup_ || !result_slot_) {
           return;
@@ -3092,6 +3122,10 @@ namespace tbc_lint {
 
         handlers_.pop_back();
         startBlock(block);
+        for (auto local = types_.size(); local > cleaned_; --local) {
+          emit("(dead " + std::to_string(local - 1) + ")");
+        }
+
         emitCall(*destructor, "_", {copyOf(result)});
         callees_.push_back(destructor);
         terminate({.text = "(resume)"});
@@ -3360,6 +3394,8 @@ namespace tbc_lint {
       // The first may be the named return value's cleanup, which no try is around (`tried`).
       std::vector<std::size_t> handlers_;
       std::optional<std::size_t> cleanup_;
+      // The first local made after the named return value's construction, which the cleanup ends.
+      std::size_t cleaned_ = 0;
       std::size_t catching_ = 0;
       // How deep in blocks the statement is, 1 in the function's own; the variables declared at 1.
       std::size_t scope_ = 0;

@@ -567,22 +567,6 @@ theorem valueOr_correct (P : Program) (p : Value) (o : TbcDs.Opt Int) (x : Optio
 theorem rootW {m : Mem} {b n : Nat} (h : m.Root b n) (off : Nat) : m.CanWrite (.ptr b off 0) :=
   TbcHeap.Lowered.BoxInt.Mem.Root.canWrite h off
 
-/-- An `int` a load reads is a value of its type. -/
-theorem read_admits {m : Mem} {p : Value} {it : TbcCore.IntTy} {n : Int} (h : m.read p (.int it) = some (.int n)) :
-    (MemTy.int it).admits (.int n) = true := by
-  simp only [Mem.read] at h
-  split at h
-  · split at h
-    · simp only [Blk.get, Option.bind_eq_some_iff] at h
-      obtain ⟨N, -, h⟩ := h
-      simp only [TbcCore.IntTy.ofBytes] at h
-      generalize (if it.signed = true ∧ 2 ^ (it.bits - 1) ≤ N then (N : Int) - 2 ^ (8 * (MemTy.int it).width) else N) = v at h
-      by_cases hh : it.holds v = true
-      · rw [if_pos hh] at h; cases h; exact hh
-      · rw [if_neg hh] at h; cases h
-    · cases h
-  · cases h
-
 /-- What `take` needs: a fresh memory; the result's place, the root of a block of the caller with 8
 bytes there; and `this` designating a `ds::Option<int>` whose model is `o`, holding `x`, the root of its
 block, another than the result's: the result is passed `sret noalias`, and the proof keeps objects

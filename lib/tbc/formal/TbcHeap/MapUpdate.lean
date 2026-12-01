@@ -15,7 +15,7 @@ The runs are followed statement by statement: a frame of the function at a block
 alone on the stack (`St`), the rest of its run ending as the postcondition says (`Fin`). A local is
 tracked by what it holds (`Has`), its block hidden; each step states what it leaves of the other
 locals (`Keep`) and of the blocks below the frame (`Lw`), which the locals' distinct blocks (`Dist`)
-give. No run changes the globals (`globals_run_update`), which `MapAt`'s global needs and no callee's
+give. No run changes the globals (`bits_run_globals`), which `MapAt`'s global needs and no callee's
 triple states.
 -/
 
@@ -816,317 +816,11 @@ theorem fs_enter {f : Func} {m : Mem} {vs : List Value} {rs : List (Value × Nat
     (fresh : m.Fresh) : FS f rs own m (m.allocLocals f.locals vs).1 (List.range' m.next f.locals.length) :=
   ⟨Inv.enter fresh, dist_range _ _, by simp⟩
 
-/-! ## No step changes the globals
-
-`Mem.globals` names each global's block as the program was loaded; every step builds its memory with
-`{ m with blocks }`, so the name of `empty_group` stays. The callees' triples do not say so: a caller
-of one gets it from the run (`globals_run_update`). -/
-
-section Globals
-
-variable {P : Program} {o : Oracle} {fr : Frame} {m m' : Mem}
-
-theorem g_load {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) : m'.globals = m.globals := by
-  unfold Mem.load at h
-  obtain ⟨⟨b, off, t⟩, -, h⟩ := bind_ok h
-  obtain ⟨a, -, h⟩ := bind_ok h
-  obtain ⟨w, -, h⟩ := bind_ok h
-  cases (Prod.mk.inj (pure_ok h)).1
-  rfl
-
-theorem g_store {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') : m'.globals = m.globals := by
-  obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := store_ok h; rfl
-
-theorem g_kill {p : Value} {ty : MemTy} (h : m.kill p ty = .ok m') : m'.globals = m.globals := by
-  unfold Mem.kill at h
-  obtain ⟨⟨b, off, t⟩, -, h⟩ := bind_ok h
-  obtain ⟨_, -, h⟩ := bind_ok h
-  obtain ⟨a, -, h⟩ := bind_ok h
-  cases pure_ok h
-  rfl
-
-theorem g_place {p : Place} {ptr : Value} {ty : MemTy} (h : m.place fr p = .ok (m', ptr, ty)) :
-    m'.globals = m.globals := by
-  cases p with
-  | var x =>
-    unfold Mem.place at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-  | «at» r off ty =>
-    unfold Mem.place at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    obtain ⟨⟨m1, base⟩, h1, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact g_load h1
-
-theorem g_operand {op : Operand} {v : Value} (h : m.operand fr op = .ok (m', v)) : m'.globals = m.globals := by
-  cases op with
-  | const n => cases (Prod.mk.inj (pure_ok h)).1; rfl
-  | copy p =>
-    unfold Mem.operand at h
-    obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-    exact (g_load h).trans (g_place h1)
-  | null => cases (Prod.mk.inj (pure_ok h)).1; rfl
-  | addr x =>
-    unfold Mem.operand at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-  | global g =>
-    unfold Mem.operand at h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    rfl
-
-theorem g_int {op : Operand} {n : Int} (h : m.int fr op = .ok (m', n)) : m'.globals = m.globals := by
-  unfold Mem.int at h
-  obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-  cases v with
-  | int _ => cases (Prod.mk.inj (pure_ok h)).1; exact g_operand h1
-  | _ => cases h
-
-theorem g_operands {ops : List Operand} {vs : List Value} (h : m.operands fr ops = .ok (m', vs)) :
-    m'.globals = m.globals := by
-  induction ops generalizing m vs with
-  | nil => cases (Prod.mk.inj (pure_ok h)).1; rfl
-  | cons op ops ih =>
-    unfold Mem.operands at h
-    obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, vs'⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (ih h2).trans (g_operand h1)
-
-theorem g_rvalue {rv : Rvalue} {v : Value} (h : m.rvalue fr rv = .ok (m', v)) : m'.globals = m.globals := by
-  cases rv with
-  | use op => exact g_operand h
-  | cast ty a =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact g_int h1
-  | binop op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_int h2).trans (g_int h1)
-  | offset a i scale =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_int h2).trans (g_operand h1)
-  | ptrcmp op a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_operand h2).trans (g_operand h1)
-  | bitop op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_int h2).trans (g_int h1)
-  | shift op ty a b =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    obtain ⟨_, -, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_int h2).trans (g_int h1)
-  | count op ty a f =>
-    unfold Mem.rvalue at h
-    obtain ⟨⟨m1, x⟩, h1, h⟩ := bind_ok h
-    obtain ⟨⟨m2, y⟩, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_int h2).trans (g_int h1)
-
-theorem g_write {p : Place} {v : Value} (h : m.write fr p v = .ok m') : m'.globals = m.globals := by
-  unfold Mem.write at h
-  obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-  exact (g_store h).trans (g_place h1)
-
-theorem g_exec {st : Stmt} {fr' : Frame} (h : m.exec fr st = .ok (m', fr')) : m'.globals = m.globals := by
-  cases st with
-  | assign p rv =>
-    unfold Mem.exec at h
-    obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-    obtain ⟨m2, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_write h2).trans (g_rvalue h1)
-  | kill p =>
-    unfold Mem.exec at h
-    obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
-    obtain ⟨m2, h2, h⟩ := bind_ok h
-    cases (Prod.mk.inj (pure_ok h)).1
-    exact (g_kill h2).trans (g_place h1)
-  | live x =>
-    simp only [Mem.exec] at h
-    split at h
-    · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  | dead x =>
-    simp only [Mem.exec] at h
-    split at h
-    · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  | call => cases h
-
-theorem g_allocLocals (m : Mem) (ts : List LocalTy) (vs : List Value) :
-    (m.allocLocals ts vs).1.globals = m.globals := by
-  induction ts generalizing m vs with
-  | nil => rfl
-  | cons t ts ih => exact ih _ vs.tail
-
-theorem g_extern {k : Nat} {e : Extern} {vs : List Value} {k' : Nat} {v : Option Value}
-    (h : e.run o k m vs = .ok (m', k', v)) : m'.globals = m.globals := by
-  unfold Extern.run at h
-  split at h
-  · split at h
-    · split at h
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  · split at h
-    · split at h
-      · split at h
-        · obtain ⟨m1, h1, h⟩ := bind_ok h
-          cases (Prod.mk.inj (pure_ok h)).1
-          exact (g_store h1).trans rfl
-        · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-      · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-    · cases h
-  · cases (Prod.mk.inj (Res.ok.inj h)).1; rfl
-  · split at h
-    · obtain ⟨a, ha, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨⟨bd, od, td⟩, -, h⟩ := bind_ok h
-      obtain ⟨⟨bs, os, ts⟩, -, h⟩ := bind_ok h
-      split at h
-      · cases h
-      · obtain ⟨a, ha, h⟩ := bind_ok h
-        obtain ⟨a', ha', h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨⟨bd, od, td⟩, -, h⟩ := bind_ok h
-      obtain ⟨⟨bs, os, ts⟩, -, h⟩ := bind_ok h
-      obtain ⟨a, ha, h⟩ := bind_ok h
-      obtain ⟨a', ha', h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · split at h
-    · simp only at h
-      obtain ⟨⟨bd, od, td⟩, -, h⟩ := bind_ok h
-      obtain ⟨a, ha, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      rfl
-    · cases h
-  · cases h
-
-theorem g_instr {k k' : Nat} {top : List Frame} {st : Status} (h : P.instr o m k fr = .ok (m', k', top, st)) :
-    m'.globals = m.globals := by
-  unfold Program.instr at h
-  split at h
-  · cases h
-  · split at h
-    · obtain ⟨⟨m1, vs⟩, h1, h⟩ := bind_ok h
-      dsimp only at h
-      split at h
-      · obtain ⟨⟨m2, callee⟩, h2, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        unfold Func.enter at h2
-        split at h2
-        · cases (Prod.mk.inj (Res.ok.inj h2)).1
-          exact (g_allocLocals _ _ _).trans (g_operands h1)
-        · cases h2
-      · split at h
-        · obtain ⟨⟨m2, k2, v⟩, h2, h⟩ := bind_ok h
-          cases (Prod.mk.inj (pure_ok h)).1
-          exact (g_extern h2).trans (g_operands h1)
-        · cases h
-    · obtain ⟨⟨m1, fr1⟩, h1, h⟩ := bind_ok h
-      cases (Prod.mk.inj (pure_ok h)).1
-      exact g_exec h1
-    · split at h
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · obtain ⟨⟨m1, n⟩, h1, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        exact g_int h1
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
-        cases (Prod.mk.inj (pure_ok h)).1
-        exact (show (m1.release fr).globals = m1.globals from rfl).trans (g_operand h1)
-      · cases h
-      · cases h
-      · cases (Prod.mk.inj (pure_ok h)).1; rfl
-      · split at h
-        · cases (Prod.mk.inj (pure_ok h)).1; rfl
-        · cases h
-
-theorem g_step (s : State) : (P.step o s).mem.globals = s.mem.globals := by
-  obtain ⟨mem, made, stack, status⟩ := s
-  unfold Program.step
-  cases status with
-  | running =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only
-      split
-      · rename_i h; exact g_instr h
-      · rfl
-      · rfl
-  | ret v =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only
-      split
-      · rename_i h
-        unfold Mem.resume at h
-        split at h
-        · split at h
-          · exact g_write h
-          · cases h
-        · cases h; rfl
-        · cases h
-      · rfl
-      · rfl
-  | unwind e =>
-    cases stack with
-    | nil => rfl
-    | cons fr more =>
-      simp only [State.unwindInto]
-      split <;> rfl
-  | trap => rfl
-  | ub => rfl
-
-/-- A run keeps the memory's globals. -/
-theorem globals_run_update : ∀ (n : Nat) (s : State), (P.run o n s).mem.globals = s.mem.globals
-  | 0, _ => rfl
-  | n + 1, s => (globals_run_update n (P.step o s)).trans (g_step s)
-
-end Globals
-
 /-- To end as `post` says, it suffices to end as it says of a memory with the globals of `s`'s. -/
 theorem Fin.glob {P : Program} {o : Oracle} {s : State} {post : Outcome → Mem → Prop}
     (h : Fin P o s fun r m' => m'.globals = s.mem.globals → post r m') : Fin P o s post := by
   obtain ⟨n, r, e, p⟩ := h
-  exact ⟨n, r, e, p (globals_run_update n s)⟩
+  exact ⟨n, r, e, p (bits_run_globals n s)⟩
 
 /-! ## Words and offsets -/
 
@@ -1195,11 +889,11 @@ theorem groupFree_of_mask {s : TbcDs.MapM Int Int} {o : Nat} :
 
 /-! ## `firstFree` -/
 
-theorem ffind_subspan : program.find subspanFn.name = some subspanFn :=LocateProof.find_of_index 67 rfl (by decide +kernel)
-theorem ffind_load : program.find loadFn.name = some loadFn :=LocateProof.find_of_index 68 rfl (by decide +kernel)
-theorem ffind_matchFree : program.find matchEmptyOrRemovedFn.name = some matchEmptyOrRemovedFn :=LocateProof.find_of_index 81 rfl (by decide +kernel)
-theorem ffind_first : program.find firstFn.name = some firstFn :=LocateProof.find_of_index 71 rfl (by decide +kernel)
-theorem ffind_size3 : program.find sizeFn_3.name = some sizeFn_3 :=LocateProof.find_of_index 80 rfl (by decide +kernel)
+theorem ffind_subspan : program.find subspanFn.name = some subspanFn :=LocateProof.find_of_index 70 rfl (by decide +kernel)
+theorem ffind_load : program.find loadFn.name = some loadFn :=LocateProof.find_of_index 71 rfl (by decide +kernel)
+theorem ffind_matchFree : program.find matchEmptyOrRemovedFn.name = some matchEmptyOrRemovedFn :=LocateProof.find_of_index 84 rfl (by decide +kernel)
+theorem ffind_first : program.find firstFn.name = some firstFn :=LocateProof.find_of_index 74 rfl (by decide +kernel)
+theorem ffind_size3 : program.find sizeFn_3.name = some sizeFn_3 :=LocateProof.find_of_index 83 rfl (by decide +kernel)
 
 /-- What a function of a word returns: its value, and it only loads. -/
 theorem ret_loads {w : Value} {m : Mem} {vs : List Value} :
@@ -1689,7 +1383,7 @@ theorem firstFree_lt {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.mask) 
   exact ⟨this.1, this.2.1⟩
 
 /-- The `Map` after `add` wrote slot `slot`, the first free one of the key's probe: its fields, control
-bytes and entries as `TbcDs.MapM.set` says, the rest as it was. -/
+bytes and entries as `TbcDs.MapM.set` says (`Added`), the rest as it was. -/
 theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapState} {k v : Int}
     (hm : MapAt m pb off g st) (h7 : 7 ≤ st.map.mask) (hroom : st.growth + 1 ≤ st.map.emptyCount) (hg0 : 0 < st.growth)
     (hpd : 9 * (st.map.mask + 1) ≤ ptrdiffMax) (hbpb : hb ≠ pb) (hbg : hb ≠ g)
@@ -1715,8 +1409,7 @@ theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapState} {k 
       mF.read (.ptr hb (st.map.mask + 9 + 8 * i + 4) 0) i32 = m.read (.ptr hb (st.map.mask + 9 + 8 * i + 4) 0) i32)
     (es : mF.read (.ptr hb (st.map.mask + 9 + 8 * slot) 0) i32 = some (.int k) ∧
       mF.read (.ptr hb (st.map.mask + 9 + 8 * slot + 4) 0) i32 = some (.int v)) :
-    ∃ st', MapAt mF pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
-      st'.growth = st.growth - (if st.map.control slot = .empty then 1 else 0) ∧
+    ∃ st', MapAt mF pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧ Added st st' k v ∧
       ∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w := by
   have hs : start st.map.mask k ≤ st.map.mask := by
     unfold start; have := Nat.mod_lt (hashOf k / 128) (show 0 < st.map.mask + 1 by omega); omega
@@ -1734,7 +1427,7 @@ theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapState} {k 
     (st.growth - (if st.map.control slot = .empty then 1 else 0)) st.memory,
     ⟨opb, by rw [spb]; exact hm.fits, hm.apart, hm.global.same sg gl, by rw [r0]; exact hm.memory, hm.memoryPtr,
       by rw [r24]; exact hm.mask, r32, r40, inv', probe', uniq', ?_, ?_, ?_,
-      TbcDs.MapM.add_noSentinel hm.noSentinel hadd, ?_⟩, rfl, rfl, rfl, hold'⟩
+      TbcDs.MapM.add_noSentinel hm.noSentinel hadd, ?_⟩, rfl, rfl, ⟨slot, fuel, hff, slt, rfl, rfl⟩, hold'⟩
   · intro i hi b hb'
     simp only [TbcDs.MapM.set] at hb'
     split at hb'
@@ -1775,11 +1468,11 @@ theorem ffind_controlView : program.find controlViewFn.name = some controlViewFn
 theorem ffind_controlMut : program.find controlMutFn.name = some controlMutFn :=LocateProof.find_of_index 25 rfl (by decide +kernel)
 theorem ffind_entriesMut : program.find entriesMutFn.name = some entriesMutFn :=LocateProof.find_of_index 27 rfl (by decide +kernel)
 theorem ffind_firstFree : program.find firstFreeFn.name = some firstFreeFn :=LocateProof.find_of_index 39 rfl (by decide +kernel)
-theorem ffind_indexByte : program.find operator__Fn_2.name = some operator__Fn_2 :=LocateProof.find_of_index 52 rfl (by decide +kernel)
-theorem ffind_indexEntry : program.find operator__Fn_3.name = some operator__Fn_3 :=LocateProof.find_of_index 53 rfl (by decide +kernel)
+theorem ffind_indexByte : program.find operator__Fn_3.name = some operator__Fn_3 :=LocateProof.find_of_index 55 rfl (by decide +kernel)
+theorem ffind_indexEntry : program.find operator__Fn_4.name = some operator__Fn_4 :=LocateProof.find_of_index 56 rfl (by decide +kernel)
 theorem ffind_tagOf : program.find tagOfFn.name = some tagOfFn :=LocateProof.find_of_index 29 rfl (by decide +kernel)
 theorem ffind_setControl : program.find setControlFn.name = some setControlFn :=LocateProof.find_of_index 36 rfl (by decide +kernel)
-theorem ffind_construct : program.find construct_atFn_2.name = some construct_atFn_2 :=LocateProof.find_of_index 82 rfl (by decide +kernel)
+theorem ffind_construct : program.find construct_atFn_2.name = some construct_atFn_2 :=LocateProof.find_of_index 85 rfl (by decide +kernel)
 
 /-- What a view of the storage leaves: the span, written into the object. -/
 theorem view_post {count : Nat → Nat} {r p : Value} {M : Nat} {m : Mem} {vs : List Value} :
@@ -1798,13 +1491,9 @@ theorem ptr_w : MemTy.ptr.width = 8 := rfl
 theorem i32_w : i32.width = 4 := rfl
 theorem i8_w : i8.width = 1 := rfl
 
-theorem Reach.glob {P : Program} {o : Oracle} {s s' : State} (h : Reach P o s s') :
-    s'.mem.globals = s.mem.globals := by
-  obtain ⟨n, e⟩ := h; rw [← e]; exact globals_run_update n s
-
 theorem step_glob {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') :
     s'.mem.globals = s.mem.globals := by
-  rw [← h]; exact globals_run_update 1 s
+  rw [← h]; exact bits_run_globals 1 s
 
 /-- The storage a `Map` holds is a block below `m.next`. -/
 theorem MapAt.storage_lt {m : Mem} {pb off g hb : Nat} {st : MapState} (h : MapAt m pb off g st) (fresh : m.Fresh)
@@ -1827,13 +1516,13 @@ theorem Storage.same {m m' : Mem} {pb off hb : Nat} (hs : Storage m' pb off hb) 
   exact ⟨⟨M, by rw [← sp.2.1]; exact rM, pM⟩, by rw [← sp.2.1]; exact r8⟩
 
 /-- What `add` leaves from block 2 on, in a frame entered from `M` with the blocks `X` alive beside its
-locals: the `Map` holding the key with the value besides what it held, one more entry, in its storage
-`hb`; below the frame only the `Map`'s 48 bytes and the blocks `own` changed; from the frame's start on
+locals: the `Map` holding the key with the value besides what it held, one more entry, the model's `add`
+(`Added`), in its storage `hb`; below the frame only the `Map`'s 48 bytes and the blocks `own` changed; from the frame's start on
 only the blocks of `X` alive. -/
 def AddTail (M : Mem) (X : List Nat) (pb off g hb : Nat) (own : Nat → Prop) (st : MapState) (k v : Int)
     (r : Outcome) (mF : Mem) : Prop :=
   r = .ret none ∧ (∃ st', MapAt mF pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
-      (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧ st.growth ≤ st'.growth + 1) ∧
+      (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧ Added st st' k v) ∧
     KeepsOut M.next M mF [(.ptr pb off 0, 48)] own ∧ mF.Fresh ∧
     (∀ c, M.next ≤ c → c ∉ X → (mF.blocks c).alive = false) ∧ M.next ≤ mF.next ∧
     ∀ hb', Storage mF pb off hb' ↔ hb' = hb
@@ -2097,7 +1786,7 @@ theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat} {own :
   have sg : Same mB (n25.release (F addFn _ 4 25)) g :=
     (((((((LP g gD ng).trans (T1 g gD id)).trans (St g gD hbg.symm)).trans (T2 g gD id)).trans
       (LC g gD hbg.symm)).trans (L24 g gD id)).trans (Same.of_eq (oth25 g ng))).trans (Same.of_eq (RL g gD))
-  obtain ⟨st', hmF, hmem, hszF, _hgF, hhold⟩ := add_mapAt (mF := n25.release (F addFn _ 4 25)) hm h7 hroom hgr0 hpd hbpb hbg rctl
+  obtain ⟨st', hmF, hmem, hszF, had, hhold⟩ := add_mapAt (mF := n25.release (F addFn _ 4 25)) hm h7 hroom hgr0 hpd hbpb hbg rctl
     rent sto hk hv absent hff (Mem.Own.of_block_eq (RL pb pD) opb25) (by rw [RL pb pD, spb25, (spb24.1 opb).2, spb])
     (rdF off .ptr (Or.inl (by rw [ptr_w]; omega)) (Or.inl (by rw [ptr_w]; omega)))
     (rdF (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)) (Or.inl (by rw [ptr_w]; omega)))
@@ -2130,7 +1819,7 @@ theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat} {own :
     ⟨by rw [ehb]; exact pk1, by rw [ehb]; exact pk2⟩
   have r8F := rdF (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)) (Or.inl (by rw [ptr_w]; omega))
   have r24F := rdF (off + 24) u64 (Or.inl (by rw [u64_w]; omega)) (Or.inl (by rw [u64_w]; omega))
-  refine ⟨rfl, ⟨st', hmF, hmem, hszF, hhold, by rw [_hgF]; split <;> omega⟩, kF, freshF, deadF, nextF,
+  refine ⟨rfl, ⟨st', hmF, hmem, hszF, hhold, had⟩, kF, freshF, deadF, nextF,
     fun hb' => ⟨fun hs => ?_, ?_⟩⟩
   · have r8' := hs.2
     rw [r8F, rctl] at r8'; cases r8'; rfl
@@ -2335,11 +2024,12 @@ theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {own : Na
       (by rw [(LA pb pD id).2.1]; exact hm.growth) (fun off' ty' _ => (LA pb pD id).2.1 _ _ _) (by simp [he]) hG
 
 /-- `add` with room: the map holds the key with the value besides what it held, one more entry, at most one
-slot less to spare, in the storage it had; only the `Map` and its storage change. -/
+slot less to spare, the table the model's `add` (`Added`), in the storage it had; only the `Map` and its
+storage change. -/
 def AddRoomPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
       st.growth ≤ st'.growth + 1 ∧ (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
-      MapFrame m m' pb off
+      Added st st' k v ∧ MapFrame m m' pb off
   | _, _ => False
 
 set_option maxHeartbeats 2000000 in
@@ -2378,7 +2068,7 @@ theorem add_room_grow (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : In
   have h3 : Has addFn _ _ 3 (.ptr vb vo vt) := has_param (f := addFn) (m := m) (vs := vs) (i := 3) (ty := .ptr) rfl
     (by rw [← hvs]; rfl) rfl
   have LE : Lw m.next (fun _ => False) m (m.allocLocals addFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals addFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals addFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   -- `growth_left_ == 0`: no.
   obtain ⟨m1, st1, S1, -, sl4, K1, lo1⟩ := s_live_val (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 4)
     (ty := u64) S0 rfl rfl
@@ -2410,8 +2100,9 @@ theorem add_room_grow (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : In
     (skb.2.2.2 _ _ ck) (svb.2.2.2 _ _ cv) ⟨akp, akh hb hst, aklt⟩ ⟨avp, avh hb hst, avlt⟩ plt glt (Or.inl hblt)
     (fun _ => hst) (gl4.trans gE.symm).symm).mono ?_
   rintro r mF post gl
-  obtain ⟨rfl, ⟨st', hmF, hmem, hsz, hhold, hgro⟩, kF, freshF, deadF, nextF, stoF⟩ := post gl
-  refine ⟨st', hmF, hmem, hsz, hgro, hhold, kF, freshF, fun c le => deadF c le (by simp), nextF, fun hb' hs => ?_⟩
+  obtain ⟨rfl, ⟨st', hmF, hmem, hsz, hhold, had⟩, kF, freshF, deadF, nextF, stoF⟩ := post gl
+  have hgro : st.growth ≤ st'.growth + 1 := by obtain ⟨_, _, -, -, -, e⟩ := had; rw [e]; split <;> omega
+  refine ⟨st', hmF, hmem, hsz, hgro, hhold, had, kF, freshF, fun c le => deadF c le (by simp), nextF, fun hb' hs => ?_⟩
   rw [(stoF hb').1 hs]; exact hst
 
 /-- `add` with room, and the storage it leaves is the one it had. -/
@@ -2422,7 +2113,7 @@ theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : 
     obtain ⟨n, r, e, p⟩ := add_room_grow pb off g st kp vp k v o m vs kk h
     refine ⟨n, r, e, ?_⟩
     match r, p with
-    | .ret none, ⟨st', hm', hmem, hsz, _, hold, F⟩ =>
+    | .ret none, ⟨st', hm', hmem, hsz, _, hold, _, F⟩ =>
       exact ⟨⟨st', hm', hmem, hsz, hold, fun _ => F, fun h0 => absurd h0 (by have := h.2; omega)⟩, F.same⟩
     | .ret (some _), p => exact p.elim
     | .trap, p => exact p.elim
@@ -2495,11 +2186,11 @@ private theorem countBelow_pos_of {p : Nat → Bool} {i : Nat} (hp : p i = true)
     · have := countBelow_pos_of hp n (by omega); omega
 
 private theorem ffind_destroy : program.find destroy_atFn.name = some destroy_atFn :=
-  LocateProof.find_of_index 66 rfl (by decide +kernel)
-private theorem ffind_matchEmpty : program.find matchEmptyFn.name = some matchEmptyFn :=
   LocateProof.find_of_index 69 rfl (by decide +kernel)
+private theorem ffind_matchEmpty : program.find matchEmptyFn.name = some matchEmptyFn :=
+  LocateProof.find_of_index 72 rfl (by decide +kernel)
 private theorem ffind_lastFromEnd : program.find lastFromEndFn.name = some lastFromEndFn :=
-  LocateProof.find_of_index 70 rfl (by decide +kernel)
+  LocateProof.find_of_index 73 rfl (by decide +kernel)
 
 /-- The `Map` after `erase` of slot `i`: its fields, control bytes and entries as `TbcDs.MapM.erase` says, the
 rest as it was. -/
@@ -2933,7 +2624,7 @@ theorem add_grow_strong
   have h3 : Has addFn _ _ 3 (.ptr vb vo vt) := has_param (f := addFn) (m := m) (vs := vs) (i := 3) (ty := .ptr) rfl
     (by rw [← hvs]; rfl) rfl
   have LE : Lw m.next (fun _ => False) m (m.allocLocals addFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals addFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals addFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   -- `growth_left_ == 0`: yes.
   obtain ⟨m1, st1, S1, -, sl4, K1, lo1⟩ := s_live_val (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 4)
     (ty := u64) S0 rfl rfl
@@ -3133,7 +2824,7 @@ theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
   have h2 : Has insertFn _ _ 2 (.int v) := has_param (f := insertFn) (m := m) (vs := vs) (i := 2) (ty := i32) rfl
     (by rw [← hvs]; rfl) (i32_adm hv)
   have LE : Lw m.next (fun _ => False) m (m.allocLocals insertFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals insertFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals insertFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   have plt := own_lt hm.own fresh
   -- `hash = hashOf(key)`, `index = locate(key, hash)`.
   obtain ⟨m1, st1, S1, -, sl3, K1, lo1⟩ := s_live_val (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 3)
@@ -3237,19 +2928,20 @@ theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
           (fun hb hs => Same.of_eq (Mem.release_other _ _ fun hl => by
             have := hnew hb rfl hs; have := S6.inv.below hb hl; omega)) rfl
       exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun h => absurd h (by omega),
-        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl⟩⟩, fun _ _ _ e => by cases e⟩
+        fun h => S6.grow_release (hgf h) plt (fun hb hs => hm.storage_lt fresh hs) spb rfl, fun h => absurd h (by omega)⟩⟩,
+        fun _ _ _ e => by cases e⟩
     obtain ⟨n, out, mA, hpost, ha⟩ := call_rule (o := orc) (s := St m6 kk4 (F insertFn _ 2 0))
-      (add_room_strong pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v) rfl rfl rfl hops ffind_add ⟨hpre, hroom'⟩
+      (add_room_grow pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v) rfl rfl rfl hops ffind_add ⟨hpre, hroom'⟩
     cases out with
-    | trap => exact hpost.1.elim
-    | unwind e => exact absurd hpost.1.1 (by omega)
+    | trap => exact hpost.elim
+    | unwind e => exact hpost.elim
     | ret rv =>
     cases rv with
-    | some _ => exact hpost.1.elim
+    | some _ => exact hpost.elim
     | none =>
-    obtain ⟨⟨st', hmA, hmem, hsz, hhold, hfr, -⟩, hsto⟩ := hpost
+    obtain ⟨st', hmA, hmem, hsz, -, hhold, had, fr⟩ := hpost
+    have hsto := fr.same
     obtain ⟨kA, eA⟩ := ha.ret_ex
-    have fr := hfr hroom'
     have S7 : FS insertFn [(.ptr pb off 0, 48)] (Storage m pb off) m mA _ :=
       ⟨(S6.inv.weaken (fun r hr => by cases hr) (fun _ h => h.elim)).call
         (fr.keeps.weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hb => hb.same spb) fr.dead fr.fresh fr.next,
@@ -3263,7 +2955,7 @@ theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
       hmA.same (Same.of_eq (RL pb plt)) (Same.of_eq (RL g glt))
         (fun hb hs => Same.of_eq (RL hb (hm.storage_lt fresh ((hsto hb hs).same spb)))) rfl
     exact ⟨⟨st', hmF, hmem, Or.inr ⟨rfl, absent, hsz, hhold, fun _ => ⟨kF, freshF, deadF, nextF,
-      fun hb hs => (hsto hb (hs.same (Same.of_eq (RL pb plt)))).same spb⟩, fun h => absurd h (by omega)⟩⟩,
+      fun hb hs => (hsto hb (hs.same (Same.of_eq (RL pb plt)))).same spb⟩, fun h => absurd h (by omega), fun _ => had⟩⟩,
       fun _ _ _ e => by cases e⟩
   · -- There: false.
     have hne : ((i : Nat) : Int) ≠ 18446744073709551615 := by have := hm.locMaskLt; omega
@@ -3339,7 +3031,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have h1 : Has eraseFn _ _ 1 (.int (i : Int)) := has_param (f := eraseFn) (m := m) (vs := vs) (i := 1) (ty := u64) rfl
     (by rw [← hvs]; rfl) (adm64 (by omega))
   have LE : Lw m.next (fun _ => False) m (m.allocLocals eraseFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals eraseFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals eraseFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   -- `destroy_at(entriesMut()[index])`.
   obtain ⟨m1, st1, S1, -, ob2, K1, lo1⟩ := s_live_obj (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 2)
     S0 rfl rfl
@@ -3964,10 +3656,10 @@ private theorem optCtor_map (r : Value) :
   TbcHeap.Lowered.VecInt.optCtor_correct program r
 
 private theorem ffind_option : program.find OptionFn.name = some OptionFn :=
-  LocateProof.find_of_index 58 rfl (by decide +kernel)
+  LocateProof.find_of_index 61 rfl (by decide +kernel)
 private theorem ffind_optionSome : program.find OptionFn_2.name = some OptionFn_2 :=
-  LocateProof.find_of_index 59 rfl (by decide +kernel)
-private theorem ffind_rawEntry : program.find rawFn_2.name = some rawFn_2 := LocateProof.find_of_index 55 rfl (by decide +kernel)
+  LocateProof.find_of_index 62 rfl (by decide +kernel)
+private theorem ffind_rawEntry : program.find rawFn_2.name = some rawFn_2 := LocateProof.find_of_index 58 rfl (by decide +kernel)
 private theorem ffind_erase : program.find eraseFn.name = some eraseFn := LocateProof.find_of_index 28 rfl (by decide +kernel)
 
 set_option maxHeartbeats 8000000 in
@@ -3992,7 +3684,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
   have h2 : Has removeFn _ _ 2 (.int k) := has_param (f := removeFn) (m := m) (vs := vs) (i := 2) (ty := i32) rfl
     (by rw [← hvs]; rfl) (i32_adm hk)
   have LE : Lw m.next (fun _ => False) m (m.allocLocals removeFn.locals vs).1 := Lw.of_low fun c lt => enter_low lt
-  have gE : (m.allocLocals removeFn.locals vs).1.globals = m.globals := g_allocLocals _ _ _
+  have gE : (m.allocLocals removeFn.locals vs).1.globals = m.globals := bits_globals_allocLocals _ _
   have nrb : ¬Storage m pb off rb := fun hs => rbh rb hs rfl
   -- `index = locate(key, hashOf(key))`.
   obtain ⟨m1, st1, S1, -, sl3, K1, lo1⟩ := s_live_val (P := program) (o := orc) (k := kk) (b := 0) (i := 0) (x := 3)
@@ -4221,6 +3913,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     have optF := TbcHeap.Lowered.VecInt.OptMut.of_block_eq optE (RL rb rlt)
     obtain ⟨hiff, -⟩ := TbcDs.MapM.erase_holds hm.unique hi hfull hent empties
     exact ⟨st', _, some w, hmF, hmem, ⟨rfl, rfl⟩, optF, kF,
-      fun hb' hs => (hsto hb' (hs.same (Same.of_eq (RL pb plt)))).same spb20, freshF, deadF, nextF, Or.inr ⟨w, rfl, ⟨i, hi, hfull, hent⟩, hsz, by rw [hmap]; exact hiff⟩⟩
+      fun hb' hs => (hsto hb' (hs.same (Same.of_eq (RL pb plt)))).same spb20, freshF, deadF, nextF, Or.inr ⟨w, rfl, ⟨i, hi, hfull, hent⟩, hsz, by rw [hmap]; exact hiff,
+      i, empties, hi, hent, hmap⟩⟩
 
 end TbcHeap.Lowered.MapInt

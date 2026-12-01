@@ -333,11 +333,6 @@ theorem ne32_eval {a : Int} (h1 : -128 ≤ a) (h2 : a < 128) :
 theorem admits32_byte {x : Int} (h1 : -128 ≤ x) (h2 : x < 128) : (i32 : MemTy).admits (.int x) = true := by
   simp [MemTy.admits, TbcCore.IntTy.holds]; omega
 
-/-- A run's memory names the globals as its start's. -/
-theorem reach_globals {P : Program} {o : Oracle} {s s' : State} (h : Reach P o s s') :
-    s'.mem.globals = s.mem.globals := by
-  obtain ⟨n, rfl⟩ := h; exact TbcHeap.LoadFrame.run_globals n s
-
 /-- The first block of `operator*` and `operator->`. -/
 def derefHead : Block :=
   { stmts := [.live 1, .assign (.var 1) (.use (.copy (.«at» 0 0 .ptr))), .live 2,
@@ -511,7 +506,7 @@ theorem deref_correct (P : Program) (ib io pb off g : Nat) (st : MapState) (p : 
       (by simp [Frame.term?, fr2, hf, hb, hi, operator_Fn])
     have R : Reach P o (operator_Fn.call m [.ptr ib io 0] k) _ :=
       R1.trans (Reach.one st2) |>.trans (Reach.one st3) |>.trans (Reach.one st4)
-    have gl := (reach_globals R).trans (TbcHeap.LoadFrame.call_globals _ _)
+    have gl := (TbcHeap.Lowered.MapInt.Reach.glob R).trans (TbcHeap.LoadFrame.call_globals _ _)
     have ld := U.loads
     have clt := Flow.own_lt T.own fresh
     refine R.done (r := .ret (some (ep.shift (8 * p)))) ⟨rfl, rfl⟩
@@ -544,7 +539,7 @@ theorem arrow_correct (P : Program) (ib io pb off g : Nat) (st : MapState) (p : 
       (Flow.op_at v0 own_i1 (by rw [read_of_block_eq (F1.low ib ilt)]; exact re))
     have U : Untouched m (m1.release fr1) := Untouched.release F1.low F1.inv.fresh F1.inv.next F1.inv.conf F1.inv.above
     have R : Reach P o (operator_Fn_2.call m [.ptr ib io 0] k) _ := R1.trans (Reach.one st2)
-    have gl := (reach_globals R).trans (TbcHeap.LoadFrame.call_globals _ _)
+    have gl := (TbcHeap.Lowered.MapInt.Reach.glob R).trans (TbcHeap.LoadFrame.call_globals _ _)
     have ld := U.loads
     have clt := Flow.own_lt T.own fresh
     refine R.done (r := .ret (some (ep.shift (8 * p)))) ⟨rfl, rfl⟩
@@ -1251,7 +1246,7 @@ theorem begin_correct (P : Program) (found_ctor : P.find IteratorFn.name = some 
     exact (Flow.Reach.step ⟨n1, hs1⟩ (step_resume rfl)).step st2
   have gl : (m1.release (F beginFn L 0 1)).globals = m.globals := by
     obtain ⟨n, hn⟩ := R
-    have := TbcHeap.LoadFrame.run_globals (P := P) (o := o) n (beginFn.call m [.ptr rb ro 0, .ptr pb off 0] k)
+    have := TbcHeap.Lowered.MapInt.bits_run_globals (P := P) (o := o) n (beginFn.call m [.ptr rb ro 0, .ptr pb off 0] k)
     rw [hn] at this; exact this.trans (TbcHeap.LoadFrame.call_globals _ _)
   have rdO : ∀ b o' ty, b < m.next → b ≠ rb →
       (m1.release (F beginFn L 0 1)).read (.ptr b o' 0) ty = m.read (.ptr b o' 0) ty := fun b o' ty lt ne =>

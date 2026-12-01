@@ -6,7 +6,8 @@ import TbcHeap.StringSize
 
 The triple of `clone()` (`cloneFn_2`): `String copy{*memory_}` (`StringFn`, `StringInt.ctor_program`) into the
 result, the `sret` pointer `var 0`; then `copy.append(view())` (`appendFn`, whose triple is a hypothesis here,
-`TbcHeap/StringAppendMore.lean`), in a block whose landing pad runs `~String` on the result and `resume`s. The
+`TbcHeap/StringAppendMore.lean`), in a block whose landing pad ends the view's locals, runs `~String` on the result
+and `resume`s. The
 copy holds the original's text, as `TbcDs`'s `append` of it to the empty string gives it; the original is as it
 was. Where `append` throws, the copy, still the empty inline `String`, is destroyed, and nothing is allocated.
 
@@ -144,17 +145,19 @@ def ClonePre (rb roff pb off : Nat) (s : TbcDs.Str) (t : List Char) (m : Mem) (v
 
 /-- On a return, the result holds the original's text, as `TbcDs`'s `append` of it to the empty `String` gives it,
 with the original's allocator; the original is as it was; nothing below the call changed but the result's 32
-bytes, and no block from `m.next` on is alive but the result's storage. Where `append` throws, past the maximum
-where `TbcDs`'s `append` traps or on `malloc`'s null, the landing pad destroys the result, which `append` left the
-empty `String`, and nothing is allocated; the result's bytes, of an object never returned, are then any. -/
+bytes, the storage the result owns is a block from `m.next` on, new, and no block from `m.next` on is alive but
+it. Where `append` throws, past the maximum where `TbcDs`'s `append` traps or, past the empty `String`'s 23 bytes
+inline, on `malloc`'s null, the landing pad destroys the result, which `append` left the empty `String`, and
+nothing is allocated; the result's bytes, of an object never returned, are then any. -/
 def ClonePost (rb roff pb off : Nat) (s : TbcDs.Str) (t : List Char) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret none, m' => ∃ s', TbcDs.Str.append maximum TbcDs.Str.empty (.outside t) = .ok s' ∧ StrAt m' rb roff s' t ∧
       m'.read (.ptr rb roff 0) .ptr = m.read (.ptr pb off 0) .ptr ∧ StrAt m' pb off s t ∧
-      KeepsOut m.next m m' (RS rb roff) (fun _ => False) ∧ (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' rb roff b) ∧
-      m'.Fresh ∧ m.next ≤ m'.next
+      KeepsOut m.next m m' (RS rb roff) (fun _ => False) ∧ (∀ hb, Owns m' rb roff hb → m.next ≤ hb) ∧
+      (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' rb roff b) ∧ m'.Fresh ∧ m.next ≤ m'.next
   | .unwind e, m' => ((e = "std::bad_array_new_length" ∧ TbcDs.Str.append maximum TbcDs.Str.empty (.outside t) = .trap) ∨
-      (e = "std::bad_alloc" ∧ TbcDs.Str.append maximum TbcDs.Str.empty (.outside t) ≠ .trap)) ∧ StrAt m' pb off s t ∧
+      (e = "std::bad_alloc" ∧ 23 < t.length ∧ TbcDs.Str.append maximum TbcDs.Str.empty (.outside t) ≠ .trap)) ∧
+      StrAt m' pb off s t ∧
       KeepsOut m.next m m' (RS rb roff) (fun _ => False) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
@@ -351,8 +354,9 @@ theorem clone_correct (P : Program)
         m6.read (.ptr rb (roff + 8) 0) .ptr := read_of_block_eq (rel rb (Or.inl rlt)) _ _ _
     refine (R5.trans ⟨n6, hs6⟩ |>.step st6 |>.step st7 |>.step st8).done (r := .ret none) ⟨rfl, rfl⟩
       ⟨⟨s', hap, strBlocks S6' (rel rb (Or.inl rlt)) (fun hb ow => rel hb (Or.inr (own6 hb ow))), ?_,
-        StrAt.keepOut h fresh KF (Nat.le_refl _) id outP fun hb ow => ⟨id, apRS (nst hb ow)⟩, KF, ?_,
-        (RW.fresh.endBlock _).release _, ?_⟩, fun _ _ _ he => by cases he⟩
+        StrAt.keepOut h fresh KF (Nat.le_refl _) id outP fun hb ow => ⟨id, apRS (nst hb ow)⟩, KF,
+        fun hb ow => Nat.le_trans I5.next (own6 hb ((owns_of_read rF hb).1 ow)), ?_, (RW.fresh.endBlock _).release _, ?_⟩,
+        fun _ _ _ he => by cases he⟩
     · rw [read_of_block_eq (rel rb (Or.inl rlt)), mem6,
         W5.keeps.read rb roff 0 .ptr (by omega) (fun _ _ _ e => by cases e; exact Or.inl (by omega)),
         read_of_block_eq (e34 rb (by omega) (by omega) (by omega)), rq2, hq]
@@ -370,7 +374,7 @@ theorem clone_correct (P : Program)
             | false => rw [RW.keeps.dead b lt hm2] at alv; cases alv
           · exact (owns_of_read rF b).2 (RW.new b (by omega) alv)
     · simp only [Mem.release_next, Mem.endBlock_next]; have := RW.next; have := I5.next; omega
-  · -- `append` threw: the landing pad, `~String` of the result, and `resume`.
+  · -- `append` threw: the landing pad, `dead 4`, `dead 3`, `~String` of the result, and `resume`.
     obtain ⟨⟨exc, SU, KA, frU, dU, nxU⟩, gr⟩ := hp6
     replace KA : KeepsAll m5.next m5 m6 := KA
     replace dU : m6.DeadFrom m5.next := dU
@@ -379,28 +383,49 @@ theorem clone_correct (P : Program)
     rw [unwindInto_pad (l := 2) rfl] at hU
     let fr2 : Frame := ⟨cloneFn_2, L4, 2, 0, some e⟩
     have IU : Inv (RS rb roff) (fun _ => False) m m6 L4 := I5.call (KeepsOut.of_all KA) dU frU nxU
-    have v06 : Val m6 fr2 0 (m.next + 0) .ptr (.ptr rb roff 0) :=
-      (TbcHeap.Flow.vmvK (b' := 2) (i' := 0) v05 rfl KA (by omega)).retarget rfl rfl
+    have l44 : L4[4]? = some m3.next := by
+      rw [← hL4]; exact List.getElem?_set_self (by
+        rw [← hL3, ← hL1, List.length_set, List.length_set]; show 4 < (List.range' m.next 5).length; simp)
+    have l43 : L4[3]? = some m2.next := by rw [g4 3 (by decide)]; exact l33
+    -- `dead 4`, `dead 3`: the view's blocks, from `m.next` on, end.
+    let mD := (m6.endBlock m3.next).endBlock m2.next
+    let kU := (P.run orc n6 (St m5 k5 (F cloneFn_2 L4 1 4))).made
+    have stA : P.step orc (St m6 kU fr2) = St (m6.endBlock m3.next) kU fr2.next :=
+      step_stmt rfl (by simp) (by simp only [Mem.exec, show fr2.locals = L4 from rfl, l44])
+    have stB : P.step orc (St (m6.endBlock m3.next) kU fr2.next) = St mD kU fr2.next.next :=
+      step_stmt rfl (by simp) (by simp only [Mem.exec, show fr2.next.locals = L4 from rfl, l43]; rfl)
+    have IA := (step_dead (P := P) (o := orc) (k := 0) (fn := cloneFn_2) (b := 2) (i := 0) IU rfl l44).2
+    have IB : Inv (RS rb roff) (fun _ => False) m mD L4 :=
+      (step_dead (P := P) (o := orc) (k := 0) (fn := cloneFn_2) (b := 2) (i := 1) IA rfl l43).2
+    have eD : ∀ c, c < m2.next → mD.blocks c = m6.blocks c := fun c lt => by
+      rw [Mem.endBlock_other _ (show c ≠ m2.next by omega), Mem.endBlock_other _ (show c ≠ m3.next by omega)]
+    have v06 : Val mD fr2.next.next 0 (m.next + 0) .ptr (.ptr rb roff 0) :=
+      (vmv (b' := 2) (i' := 2) (TbcHeap.Flow.vmvK (b' := 2) (i' := 0) v05 rfl KA (by omega)) rfl
+        (eD (m.next + 0) (by omega))).retarget rfl rfl
+    have SD : StrAt mD rb roff TbcDs.Str.empty [] :=
+      strBlocks SU (eD rb (by omega)) fun hb ow => absurd ow (StringSize.str_no_owns SU rfl hb)
     obtain ⟨n7, r7, m7, hp7, ha7⟩ := call_rule (o := orc)
-      (s := { mem := m6, made := (P.run orc n6 (St m5 k5 (F cloneFn_2 L4 1 4))).made, stack := [fr2], status := .running })
+      (s := St mD kU fr2.next.next)
       (dest := none) (spec_dt rb roff TbcDs.Str.empty []) rfl rfl rfl (operands_cons v06.operand operands_nil) found_dt
-      ⟨IU.fresh, rfl, SU⟩
+      ⟨IB.fresh, rfl, SD⟩
     rcases r7 with ((_ | _) | _ | _) <;> try exact hp7.elim
     obtain ⟨KD, -, frD, dD, nxD⟩ := hp7
     obtain ⟨k7, hs7⟩ := ha7.ret_ex
     have ID : Inv (RS rb roff) (fun _ => False) m m7 L4 :=
-      IU.call (KD.weaken (by simp) fun b o => absurd o (StringSize.str_no_owns SU rfl b)) dD frD nxD
-    have st9 : P.step orc { mem := m7, made := k7, stack := [fr2], status := .ret none } =
-        { mem := m7, made := k7, stack := [fr2.next], status := .running } := step_resume rfl
-    have st10 : P.step orc { mem := m7, made := k7, stack := [fr2.next], status := .running } =
-        { mem := m7.release fr2.next, made := k7, stack := [], status := .unwind e } := step_resume_term rfl rfl
-    obtain ⟨KF, freshF, deadF, nextF⟩ := ID.release (fr := fr2.next) rfl
-    refine (R5.trans ⟨n6, hU⟩ |>.trans ⟨n7, hs7⟩ |>.step st9 |>.step st10).done (r := .unwind e) ⟨rfl, rfl⟩
+      IB.call (KD.weaken (by simp) fun b o => absurd o (StringSize.str_no_owns SD rfl b)) dD frD nxD
+    have st9 : P.step orc { mem := m7, made := k7, stack := [fr2.next.next], status := .ret none } =
+        { mem := m7, made := k7, stack := [fr2.next.next.next], status := .running } := step_resume rfl
+    have st10 : P.step orc { mem := m7, made := k7, stack := [fr2.next.next.next], status := .running } =
+        { mem := m7.release fr2.next.next.next, made := k7, stack := [], status := .unwind e } :=
+      step_resume_term rfl rfl
+    obtain ⟨KF, freshF, deadF, nextF⟩ := ID.release (fr := fr2.next.next.next) rfl
+    refine (R5.trans ⟨n6, hU⟩ |>.step stA |>.step stB |>.trans ⟨n7, hs7⟩ |>.step st9 |>.step st10).done
+      (r := .unwind e) ⟨rfl, rfl⟩
       ⟨⟨?_, StrAt.keepOut h fresh KF (Nat.le_refl _) id outP fun hb ow => ⟨id, apRS (nst hb ow)⟩, KF, freshF, deadF,
         nextF⟩, gr⟩
-    rcases exc with ⟨he, ht⟩ | ⟨he, -, hnt⟩
+    rcases exc with ⟨he, ht⟩ | ⟨he, room, hnt⟩
     · exact Or.inl ⟨he, ht⟩
-    · exact Or.inr ⟨he, hnt⟩
+    · exact Or.inr ⟨he, by simpa [TbcDs.Str.empty, TbcDs.Str.inline, TbcDs.Str.textLength] using room, hnt⟩
 
 /-! ## Over the lowered program -/
 

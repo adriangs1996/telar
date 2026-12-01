@@ -491,14 +491,6 @@ def ValPost (v : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some w), m' => w = v ∧ Loads m m'
   | _, _ => False
 
-theorem g_add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a + b < 2 ^ 64) :
-    TbcCore.BinOp.eval .add ⟨64, false⟩ a b = .ok ((a + b : Nat) : Int) := by
-  have e1 : (a : Int) % 2 ^ 64 = a := Int.emod_eq_of_lt (by omega) (by omega)
-  have e2 : (b : Int) % 2 ^ 64 = b := Int.emod_eq_of_lt (by omega) (by omega)
-  have e3 : ((a : Int) + b) % 2 ^ 64 = a + b := Int.emod_eq_of_lt (by omega) (by omega)
-  simp only [TbcCore.BinOp.eval, TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1, e2, e3]
-  congr 1
-
 theorem g_u64 {n : Nat} (h : n < 2 ^ 64) : u64.admits (.int n) = true := by
   simp [MemTy.admits, IntTy.holds]; omega
 
@@ -558,7 +550,7 @@ theorem grow_entriesOffset_correct (c : Nat) (hc : CapOk c) :
   obtain ⟨k2, m3, R3, E3, n3⟩ := g_backv (E1.loads ld2) rfl ha2 (x := 1) rfl rfl (g_u64 (by omega))
   obtain ⟨m4, R4, E4, n4⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 2) (x := 2) E3 rfl rfl rfl
     (fun m' E => rvalue_binop' (E.int (x := 1) rfl (.head _) rfl)
-      (int_const 4) (g_add_eval (a := c + 8) (b := 4) (by omega) (by decide) (by omega))) (g_u64 (n := c + 8 + 4) (by omega))
+      (int_const 4) (TbcHeap.Lowered.VecInt.add_eval (a := c + 8) (b := 4) (by omega) (by decide) (by omega))) (g_u64 (n := c + 8 + 4) (by omega))
   obtain ⟨m5, R5, E5, n5⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 4) (x := 3) E4 rfl rfl rfl
     (fun m' E => rvalue_cast_eq (int_const 1) rfl) (g_u64 (n := 1) (by omega))
   obtain ⟨m6, R6, E6, n6⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 6) (x := 4) E5 rfl rfl rfl
@@ -611,7 +603,7 @@ theorem grow_blockBytes_correct (c : Nat) (hc : CapOk c) :
       (VecInt.mul_eval (a := c) (b := 8) (by omega) (by decide) (by omega))) (g_u64 (n := c * 8) (by omega))
   obtain ⟨m5, R5, E5, n5⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 4) (x := 3) E4 rfl rfl rfl
     (fun m' E => rvalue_binop' (E.int (x := 1) rfl (.head _) rfl) (E.int (x := 2) rfl (.head _) rfl)
-      (g_add_eval (a := c + 9) (b := c * 8) (by omega) (by omega) (by omega))) (g_u64 (n := c + 9 + c * 8) (by omega))
+      (TbcHeap.Lowered.VecInt.add_eval (a := c + 9) (b := c * 8) (by omega) (by omega) (by omega))) (g_u64 (n := c + 9 + c * 8) (by omega))
   have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m5) (fr := F f _ 0 6) rfl
     (E5.var (x := 3) rfl (.head _) rfl)
   have R : Reach program orc (St (m.allocLocals f.locals [.int c]).1 k (F f (List.range' m.next f.locals.length) 0 0))
@@ -835,15 +827,15 @@ def ByteIndexPre (rb ro pb po n i : Nat) (m : Mem) (vs : List Value) : Prop :=
     m.read (.ptr rb (ro + 8) 0) u64 = some (.int n) ∧ m.Own pb ∧ po + n ≤ (m.blocks pb).size ∧ i < n
 
 theorem indexByte_grow (rb ro pb po n i : Nat) :
-    Triple program operator__Fn_5 (ByteIndexPre rb ro pb po n i) (ValPost (.ptr pb (po + i) 0)) := by
+    Triple program operator__Fn_6 (ByteIndexPre rb ro pb po n i) (ValPost (.ptr pb (po + i) 0)) := by
   intro orc m vs k ⟨fresh, hvs, owr, rp, rn, owp, fitp, il⟩
   subst hvs
   have rlt : rb < m.next := Nat.lt_of_not_le fun h => by have := fresh rb h; rw [owr.1] at this; cases this
   have plt : pb < m.next := Nat.lt_of_not_le fun h => by have := fresh pb h; rw [owp.1] at this; cases this
   have nlt : n < 2 ^ 64 := u64_lt rn
-  have acc : operator__Fn_5.accepts [.ptr rb ro 0, .int i] = true := by
-    simp [Func.accepts, operator__Fn_5, MemTy.admits, IntTy.holds] <;> omega
-  let f := operator__Fn_5
+  have acc : operator__Fn_6.accepts [.ptr rb ro 0, .int i] = true := by
+    simp [Func.accepts, operator__Fn_6, MemTy.admits, IntTy.holds] <;> omega
+  let f := operator__Fn_6
   have E00 := Env.enter (f := f) fresh acc
   have E0 : Env f m [] (fun _ => False) [] [rb, pb] (m.allocLocals f.locals [.ptr rb ro 0, .int i]).1 _ _ _ :=
     ⟨E00.inv, E00.nodup, E00.apart, fun z hz hm => by simp at hz hm; omega,
@@ -1944,7 +1936,7 @@ theorem rh_inc (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : TbcDs.MapM
   have Mlt : st.map.mask < 2 ^ 60 := by have := C.small; unfold ptrdiffMax at this; omega
   obtain ⟨m1, s1, E1, -⟩ := g_assign (P := program) (o := orc) (k := k) (b := 3) (i := 0) (x := 9) (v := .int (j + 1 : Nat))
     E rfl h9 rfl (rvalue_binop' (E.int (x := 9) h9 (.head _) rfl) (int_const 1)
-      (g_add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
+      (TbcHeap.Lowered.VecInt.add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
   refine ⟨m1, (Reach.one s1).step (g_goto rfl), ⟨E1.weaken fun x cs h => ?_, l2,
     sto.blk ((E1.frz hbN (by simp)).trans (E.frz hbN (by simp)).symm), model, by omega⟩⟩
   simp only [σL] at h
@@ -2845,7 +2837,7 @@ theorem rehash_grow (pb off g : Nat) (st : MapState) (c : Nat) :
   have acc : rehashFn.accepts [.ptr pb off 0, .int c] = true := by
     simp [Func.accepts, rehashFn, MemTy.admits, IntTy.holds] <;> omega
   have glob : ∀ n, (program.run orc n (rehashFn.call m [.ptr pb off 0, .int c] k)).mem.globals = m.globals := fun n =>
-    (TbcHeap.LoadFrame.run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
+    (TbcHeap.Lowered.MapInt.bits_run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
   rcases rh_entry fresh h cap orc k acc with ⟨e, s', ⟨n, hn⟩, hend, he, ng, ld⟩ | ⟨m1, L1, mz1, k1, b2, hbN, R, LA, small⟩
   · refine ⟨n, .unwind e, by rw [hn]; exact hend, ?_⟩
     have gl := glob n
@@ -2905,7 +2897,7 @@ private theorem grow_tail {pb off g : Nat} {st : MapState} {m0 m1 mz : Mem} {L :
       (GrowPost pb off g st m0 [.ptr pb off 0] r (program.run orc n (growFn.call m0 [.ptr pb off 0] k)).mem ∧
         (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted orc r)) := by
   have glob : ∀ n, (program.run orc n (growFn.call m0 [.ptr pb off 0] k)).mem.globals = m0.globals := fun n =>
-    (TbcHeap.LoadFrame.run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
+    (TbcHeap.Lowered.MapInt.bits_run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
   have ⟨n0, hn0⟩ := R0
   have gl1 : m1.globals = m0.globals := by have := glob n0; rw [hn0] at this; exact this
   have hpb : pb < m0.next := own_lt h0.own fresh0
@@ -3100,7 +3092,7 @@ private theorem grow_main (pb off g : Nat) (st : MapState) :
         (v := .int ((st.map.mask * 2 + 1 : Nat) : Int)) E12 rfl rfl rfl
         (fun m' E => rvalue_binop' (E.int (x := 12) (cs := [(0, u64, .int ((st.map.mask * 2 : Nat) : Int))]) (by simp [upd]) (.head _) rfl)
           (E.int (x := 13) (cs := [(0, u64, .int ((1 : Nat) : Int))]) (by simp [upd]) (.head _) rfl)
-          (g_add_eval (a := st.map.mask * 2) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
+          (TbcHeap.Lowered.VecInt.add_eval (a := st.map.mask * 2) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
       obtain ⟨m14, s14, E14, -⟩ := g_assign (P := program) (o := orc) (k := k) (f := f) (b := 6) (i := 8) (x := 6)
         (v := .int ((st.map.mask * 2 + 1 : Nat) : Int)) (cs := []) E13 rfl (by simp [upd, h68]) rfl
         (rvalue_use (E13.var (x := 14) (cs := [(0, u64, .int ((st.map.mask * 2 + 1 : Nat) : Int))]) (by simp [upd]) (.head _) rfl))

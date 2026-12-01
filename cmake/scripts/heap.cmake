@@ -1,9 +1,9 @@
 # cmake -DBUILD_DIRECTORY=<build> [-DTBC_LINTER=<tbc-lint>] [-DTBC_VERIFY=<tbc-verify> | -DLAKE=<lake>]
 #       -P cmake/scripts/heap.cmake
 #
-# tbc-lint is found as the other checks find it (.tbc.json); with LAKE, the proofs (TbcHeap) and
-# tbc-verify are built first, which the tree's test tbc.heap and CI do, so that a run that passes is
-# one whose proofs compile.
+# tbc-lint is found as the other checks find it (.tbc.json); with LAKE, every library of the proofs, with
+# its Audit, whose sweep fails on a `sorry`, and tbc-verify are built first, which the tree's test tbc.heap
+# and CI do, so that a run that passes is one whose proofs compile.
 #
 # Builds the fixtures' target and telar-base, so that the lowering parses the modules of the current
 # source, then lowers lib/tbc/tests/fixtures/heap/ds_int.cpp and map_int.cpp, which instantiate the
@@ -28,7 +28,7 @@ if(NOT TBC_VERIFY)
   if(NOT LAKE)
     message(FATAL_ERROR "heap.cmake needs -DTBC_VERIFY= or -DLAKE=")
   endif()
-  execute_process(COMMAND "${LAKE}" build TbcHeap tbc-verify WORKING_DIRECTORY "${project}/lib/tbc/formal" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+  execute_process(COMMAND "${LAKE}" build WORKING_DIRECTORY "${project}/lib/tbc/formal" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
   set(TBC_VERIFY "${project}/lib/tbc/formal/.lake/build/bin/tbc-verify")
 endif()
 

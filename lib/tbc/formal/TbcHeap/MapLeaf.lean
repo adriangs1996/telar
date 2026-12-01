@@ -1067,25 +1067,6 @@ theorem leaf_size_view {P : Program} {f : Func} {pre : Mem → List Value → Pr
   match r, hq with
   | .ret (some _), ⟨e, ld, _, _⟩ => exact ⟨e, ld⟩
 
-/-- An integer that reads is a value of its type. -/
-private theorem leaf_read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.int ty) = some (.int n)) :
-    ty.holds n = true := by
-  cases p with
-  | ptr b off t =>
-    simp only [Mem.read] at h
-    split at h
-    · simp only [Blk.get] at h
-      obtain ⟨N, -, hN⟩ := Option.bind_eq_some_iff.1 h
-      simp only [TbcCore.IntTy.ofBytes] at hN
-      have key : ∀ v : Int, (if ty.holds v then some (Value.int v) else none) = some (.int n) → ty.holds n = true := by
-        intro v hv
-        by_cases hh : ty.holds v = true
-        · rw [ite_eq_left hh] at hv; cases hv; exact hh
-        · rw [ite_eq_right hh] at hv; cases hv
-      exact key _ hN
-    · cases h
-  | _ => cases h
-
 /-! ## `std::span<T>::operator[]` -/
 
 /-- `IndexPost`, and no block but `this`'s changes. -/
@@ -1360,23 +1341,23 @@ private theorem leaf_found_size4 : program.find sizeFn_4.name = some sizeFn_4 :=
 private theorem leaf_found_size5 : program.find sizeFn_5.name = some sizeFn_5 := by decide +kernel
 
 theorem indexConstByte_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_2 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_2.name operator__Fn_2.display sizeFn_3.name 1 sizeFn_3 leaf_found_size3
+    Triple program operator__Fn_3 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_3.name operator__Fn_3.display sizeFn_3.name 1 sizeFn_3 leaf_found_size3
     leaf_sizeShape3 r b o tg n i
 
 theorem indexByte_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_6 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_6.name operator__Fn_6.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
+    Triple program operator__Fn_7 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_7.name operator__Fn_7.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
     leaf_sizeShape2 r b o tg n i
 
 theorem indexEntry_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_3 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_3.name operator__Fn_3.display sizeFn_4.name 8 sizeFn_4 leaf_found_size4
+    Triple program operator__Fn_4 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_4.name operator__Fn_4.display sizeFn_4.name 8 sizeFn_4 leaf_found_size4
     leaf_sizeShape4 r b o tg n i
 
 theorem indexConstEntry_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_4 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_4.name operator__Fn_4.display sizeFn_5.name 8 sizeFn_5 leaf_found_size5
+    Triple program operator__Fn_5 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_5.name operator__Fn_5.display sizeFn_5.name 8 sizeFn_5 leaf_found_size5
     leaf_sizeShape5 r b o tg n i
 
 
@@ -1543,7 +1524,7 @@ theorem construct_correct (p kp vp : Value) (k v : Int) :
   have poff1 : m1.offset (.ptr b off t) ((0 : Nat) : Int) 1 = .ok (.ptr b off t) := by
     simpa using offset_in (m := m1) (t := t) 0 hw1.alive (by omega)
   obtain ⟨m2, hs2, hw2, hr2, sz2, n2, o2⟩ := store_canWrite hw1 (ty := i32) (v := .int k) (by simp [MemTy.width]; omega)
-    (by have := leaf_read_holds hq; simpa [MemTy.admits] using this)
+    (by have := read_holds hq; simpa [MemTy.admits] using this)
   have step1 : program.step orc { mem := mE, made := kk, stack := [fr], status := .running } =
       { mem := m2, made := kk, stack := [fr.next], status := .running } :=
     step_stmt rfl (by simp) (exec_assign (operand_at v1.loc v1.own v1.read qoffE l1)
@@ -1576,7 +1557,7 @@ theorem construct_correct (p kp vp : Value) (k v : Int) :
     offset_in 4 hw3.alive (by rw [keep3 b ne', sz2]; omega)
   obtain ⟨m4, hs4, hw4, hr4, -, n4, o4⟩ := store_canWrite hw3 (ty := i32) (v := .int v)
     (by rw [keep3 b ne', sz2]; simp [MemTy.width]; omega)
-    (by have := leaf_read_holds hq'; simpa [MemTy.admits] using this)
+    (by have := read_holds hq'; simpa [MemTy.admits] using this)
   have step2 : program.step orc { mem := m2, made := kk, stack := [fr.next], status := .running } =
       { mem := m4, made := kk, stack := [fr.next.next], status := .running } :=
     step_stmt rfl (by simp) (exec_assign (operand_at v12.next.loc v12.own v12.read roffE l3)
@@ -2150,11 +2131,11 @@ theorem leaf_index_keeps {s b o : Nat} {tg : Tag} {n i : Nat} {q : Value} {M : M
   | .trap, ⟨h, _⟩ => exact absurd hi (by omega)
 
 private theorem leaf_indexByteS : ∀ r b o tg n i,
-    Triple program operator__Fn_6 (IndexPre 1 r b o tg n i) (LeafIndexPost 1 b o tg n i r) :=
-  leaf_index_core program operator__Fn_6.name operator__Fn_6.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
+    Triple program operator__Fn_7 (IndexPre 1 r b o tg n i) (LeafIndexPost 1 b o tg n i r) :=
+  leaf_index_core program operator__Fn_7.name operator__Fn_7.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
     leaf_sizeShape2
 
-private theorem leaf_found_index5 : program.find operator__Fn_6.name = some operator__Fn_6 := by decide +kernel
+private theorem leaf_found_index5 : program.find operator__Fn_7.name = some operator__Fn_7 := by decide +kernel
 
 set_option maxHeartbeats 8000000 in
 theorem setControl_correct (cb co M i : Nat) (c : Int) :
@@ -2346,7 +2327,7 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
     (k := k7) (fr := F9) (x := 10) (b := m.next + 10) (ty := .ptr) I9
     (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn])
     (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn]) rfl
-    (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_6]) rfl
+    (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_7]) rfl
     (leaf_operands_cons v5e.operand (leaf_operands_cons v2e.operand operands_nil))
     (leaf_indexByteS (.ptr L 0 0) cb co 0 (M + 8) i) leaf_found_index5 pre10 id (leaf_index_keeps (by omega))
   obtain ⟨-, rfl, ld11, ot11⟩ := post11
@@ -2514,7 +2495,7 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
     (k := k11) (fr := G8) (x := 19) (b := m.next + 19) (ty := .ptr) IH
     (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn])
     (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn]) rfl
-    (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_6])
+    (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_7])
     rfl (leaf_operands_cons (v5H.live (by decide) (by omega) (by omega)).operand
       (leaf_operands_cons (vHH.live (by decide) (by omega) (by omega)).operand operands_nil))
     (leaf_indexByteS (.ptr L 0 0) cb co 0 (M + 8) (mirror M i)) leaf_found_index5 pre13 id (leaf_index_keeps milt)

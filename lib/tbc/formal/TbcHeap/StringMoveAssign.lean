@@ -54,10 +54,11 @@ def MovePre (pb off ob ooff : Nat) (s : TbcDs.Str) (t : List Char) (so : TbcDs.S
 /-- It returns `this`. From itself, nothing changed. Otherwise `this` holds the other's text and the other none, as
 `TbcDs`'s `moveAssign` gives them, each with its allocator as it was; nothing below the call changed but the two
 objects' 32 bytes and the storage they owned. With one allocator or the other inline, `this`'s storage is freed and
-the other's, if any, is `this`'s, nothing allocated; between two allocators, the other's storage is freed and
-`this` keeps its own or frees it for grown storage, the only block from `m.next` on alive. Between two allocators
-`append` may throw, where `moveAssign` traps or on `malloc`'s null: `this` is then the cleared `String`, its storage
-kept, the other as it was, nothing allocated. -/
+the other's, if any, is `this`'s, nothing allocated; between two allocators, the other's storage is freed and, with
+room for the other's text in `this`'s capacity, `this` keeps its own storage, nothing allocated; without, it frees
+it for grown storage, a block from `m.next` on, new, and the only one alive. Between two allocators `append` may
+throw, where `moveAssign` traps or, without room, on `malloc`'s null: `this` is then the cleared `String`, its
+storage kept, the other as it was, nothing allocated. -/
 def MovePost (pb off ob ooff : Nat) (s : TbcDs.Str) (t : List Char) (so : TbcDs.Str) (u : List Char) (same : Bool)
     (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => v = .ptr pb off 0 ∧
@@ -69,12 +70,14 @@ def MovePost (pb off ob ooff : Nat) (s : TbcDs.Str) (t : List Char) (so : TbcDs.
          ((same = true ∨ so.heap = false) → (∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧
            (∀ hb, Owns m ob ooff hb → Owns m' pb off hb) ∧ m'.DeadFrom m.next) ∧
          ((same = false ∧ so.heap = true) → (∀ hb, Owns m ob ooff hb → (m'.blocks hb).alive = false) ∧
-           (∀ hb, Owns m pb off hb → Owns m' pb off hb ∨ (m'.blocks hb).alive = false) ∧
-           (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b)) ∧
+           (u.length ≤ s.bytes.cap → (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧ m'.DeadFrom m.next) ∧
+           (s.bytes.cap < u.length → (∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧
+             (∀ hb, Owns m' pb off hb → m.next ≤ hb) ∧
+             (∀ b, m.next ≤ b → (m'.blocks b).alive = true → Owns m' pb off b))) ∧
          m'.Fresh ∧ m.next ≤ m'.next))
   | .unwind e, m' => ¬(pb = ob ∧ off = ooff) ∧ same = false ∧ so.heap = true ∧
       ((e = "std::bad_array_new_length" ∧ s.moveAssign maximum same so = .trap) ∨
-        (e = "std::bad_alloc" ∧ s.moveAssign maximum same so ≠ .trap)) ∧
+        (e = "std::bad_alloc" ∧ s.bytes.cap < u.length ∧ s.moveAssign maximum same so ≠ .trap)) ∧
       (∃ s1, s.clear = .ok s1 ∧ StrAt m' pb off s1 []) ∧ StrAt m' ob ooff so u ∧
       m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (Owns m pb off) ∧ (∀ hb, Owns m pb off hb → Owns m' pb off hb) ∧
@@ -376,6 +379,13 @@ theorem clear_heap {s s1 : TbcDs.Str} {t : List Char} (h : s.Rep t) (hc : s.clea
   obtain ⟨s', he, hh, -⟩ := TbcDs.Str.setSize_ok (s := s) (n := 0) (Nat.zero_le _) h.2.2.1
   unfold TbcDs.Str.clear at hc
   rw [he] at hc; cases hc; exact hh
+
+/-- `clear()` leaves the whole capacity as room. -/
+theorem clear_room {s s1 : TbcDs.Str} {t : List Char} (h : s.Rep t) (hc : s.clear = .ok s1) :
+    s1.bytes.cap - s1.size = s.bytes.cap := by
+  obtain ⟨s', he, -, hz, hcap, -⟩ := TbcDs.Str.setSize_ok (s := s) (n := 0) (Nat.zero_le _) h.2.2.1
+  unfold TbcDs.Str.clear at hc
+  rw [he] at hc; cases hc; rw [hz, hcap]; rfl
 
 theorem inv_perm {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem} {l l' : List Nat} (h : Inv rs own m0 m l)
     (e : ∀ b, b ∈ l ↔ b ∈ l') : Inv rs own m0 m l' :=
@@ -813,6 +823,8 @@ theorem ma_copy {P : Program}
         { mem := m10.release (F operator_Fn_7 L9 4 11), made := k10, stack := [], status := .ret (some (.ptr pb off 0)) } :=
       R4.trans ⟨n5, hs5⟩ |>.step st6 |>.step st7 |>.trans ⟨n7, hs7⟩ |>.step st8 |>.trans R9 |>.trans ⟨n10, hs10⟩
         |>.step st11 |>.step st12
+    have o4 : ∀ hb, Owns m0 pb off hb → Owns m4 pb off hb := fun hb ow =>
+      (owns_of_read (K14.read pb _ 0 .ptr plt id (out14 pb _ .ptr plt)) hb).2 (IP.owns hb ((ownsP hb).2 ow))
     refine R12.done (r := .ret (some (.ptr pb off 0))) ⟨rfl, rfl⟩ ⟨⟨rfl, Or.inr ⟨s2, TbcDs.Str.empty,
       by rw [hc, moveAssign_copy hcl ho0.rep hh, hap]; rfl, SF,
       ⟨TbcDs.Str.empty_rep, (fun _ h => by cases h), KF.owned ob olt nown ho0.own, by rw [rootO.2.1]; exact ho0.fits,
@@ -821,26 +833,34 @@ theorem ma_copy {P : Program}
           by rw [read_of_block_eq (eF ob olt)]; exact r31⟩⟩,
       by rw [rdPF off .ptr (by omega) (by simp only [ptr_width]; omega), mem5, memP4],
       rO ooff .ptr (by omega) (by simp only [ptr_width]; omega), KF, fun hm => absurd hm (by rw [hc, hh]; simp),
-      fun _ => ⟨?_, ?_, ?_⟩, freshF, nextF⟩⟩, fun _ _ _ he => by cases he⟩
+      fun _ => ⟨?_, fun room => ?_, fun room => ?_⟩, freshF, nextF⟩⟩, fun _ _ _ he => by cases he⟩
     · intro hb ow
       have e := StringSize.owns_unique ow or8
       subst e
       have d7' := freed7 hb ((owns_of_read eOD hb).2 ow)
       have d9 : (m9.blocks hb).alive = false := by rw [e9 hb (by omega) (by omega)]; exact d7'
       rw [eF hb ohlt]; exact kk.dead hb (by omega) d9
-    · intro hb ow
-      have hlt := pown hb ow
-      have o4 : Owns m4 pb off hb := (owns_of_read (K14.read pb _ 0 .ptr plt id (out14 pb _ .ptr plt)) hb).2
-        (IP.owns hb ((ownsP hb).2 ow))
-      rcases RW.old hb o4 with o5 | d5
-      · exact Or.inl ((ownsF hb).2 o5)
-      · right
-        have dD : ((m5.endBlock m1.next).blocks hb).alive = false := by rw [Mem.endBlock_other _ (by omega)]; exact d5
+    · rcases arms with ⟨fit, keep, -⟩ | ⟨nf, -⟩
+      · refine ⟨fun hb ow => (ownsF hb).2 (keep hb (o4 hb ow)), fun b le => ?_⟩
+        cases al : ((m10.release (F operator_Fn_7 L9 4 11)).blocks b).alive with
+        | false => rfl
+        | true =>
+          have x := aliveF b le al
+          have := pown b (owns4 b (owns_back S14 S5' (append_inplace_heap hap fit) keep b (xo b x)))
+          have := (hX b x).1
+          have := I4.next
+          omega
+      · rw [clear_room h0.rep hcl] at nf; omega
+    · rcases arms with ⟨fit, -⟩ | ⟨-, dead5, hbN, owN, leN⟩
+      · rw [clear_room h0.rep hcl] at fit; omega
+      refine ⟨fun hb ow => ?_, fun hb ow => ?_, fun b le al => (ownsF b).2 (xo b (aliveF b le al))⟩
+      · have hlt := pown hb ow
+        have dD : ((m5.endBlock m1.next).blocks hb).alive = false := by
+          rw [Mem.endBlock_other _ (by omega)]; exact dead5 hb (o4 hb ow)
         have d7' : (m7.blocks hb).alive = false := KO7.dead hb (by simp; omega) dD
         have d9 : (m9.blocks hb).alive = false := by rw [e9 hb (by omega) (by omega)]; exact d7'
         rw [eF hb hlt]; exact kk.dead hb (by omega) d9
-    · intro b le al
-      exact (ownsF b).2 (xo b (aliveF b le al))
+      · rw [StringSize.owns_unique ((ownsF hb).1 ow) owN]; have := I4.next; omega
   · -- `append` threw: it unwinds out of the frame.
     obtain ⟨⟨exc, SU, KA, frU, dU, nxU⟩, gr⟩ := hp5
     replace KA : KeepsAll m4.next m4 m5 := KA
@@ -863,9 +883,9 @@ theorem ma_copy {P : Program}
             intro r hr; simp only [List.mem_singleton] at hr; subst hr; intro _ _ _ e; cases e; exact no1 hb ow⟩,
         by rw [read_of_block_eq (eF pb plt), (KA .null 0).read pb off 0 .ptr (by omega) (fun _ _ _ e => by cases e), memP4],
         KF, fun hb ow => ?_, freshF, deadF, nextF⟩, fun nt => gr fun t => nt (mvA.2 t)⟩
-    · rcases exc with ⟨he, ht⟩ | ⟨he, -, hnt⟩
+    · rcases exc with ⟨he, ht⟩ | ⟨he, room, hnt⟩
       · exact Or.inl ⟨he, mvA.2 ht⟩
-      · exact Or.inr ⟨he, fun t => hnt (mvA.1 t)⟩
+      · exact Or.inr ⟨he, by rw [clear_room h0.rep hcl] at room; exact room, fun t => hnt (mvA.1 t)⟩
     · have hlt := pown hb ow
       have o4 : Owns m4 pb off hb := (owns_of_read (K14.read pb _ 0 .ptr plt id (out14 pb _ .ptr plt)) hb).2
         (IP.owns hb ((ownsP hb).2 ow))

@@ -1,6 +1,5 @@
-import TbcConc.Race
-import TbcConc.Typed.Examples
-import Lean
+import TbcConc
+import TbcCore.Sweep
 
 /-!
 # What the concurrency proofs rest on
@@ -17,19 +16,7 @@ shows up here as `sorryAx`, an added axiom as itself, and `native_decide` as `Le
 /-! Every declaration under `TbcConc`, the examples' and the lemmas' too, rests on the standard
 axioms only: the sweep below fails the build otherwise. -/
 
-run_cmd do
-  let env ← Lean.getEnv
-  let ok : List Lean.Name := [``propext, ``Classical.choice, ``Quot.sound]
-  let mut n : Nat := 0
-  let mut bad : Array (Lean.Name × Array Lean.Name) := #[]
-  for (c, _) in env.constants.toList do
-    if (`TbcConc).isPrefixOf c then
-      n := n + 1
-      let ax ← Lean.Elab.Command.liftCoreM (Lean.collectAxioms c)
-      let extra := ax.filter (fun a => !ok.contains a)
-      if !extra.isEmpty then bad := bad.push (c, extra)
-  if !bad.isEmpty then throwError m!"declarations under TbcConc on non-standard axioms: {bad}"
-  Lean.logInfo m!"{n} declarations under TbcConc, all on the standard axioms"
+run_cmd TbcCore.sweep `TbcConc
 
 /-! ## The typed model: `TbcConc.Typed` -/
 

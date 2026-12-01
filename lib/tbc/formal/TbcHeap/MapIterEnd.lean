@@ -2,11 +2,12 @@ import TbcHeap.Flow
 import TbcHeap.MapIter
 
 /-!
-# `ds::Map`'s `Iterator::operator++()` and `Map::end()`
+# `ds::Map`'s `Iterator::operator++()`, `Map::end()` and `operator==` of two iterators
 
-`operator++` (`operator__Fn`) and `end() const` (`endFn`), as `TbcHeap/Lowered/MapInt.lean` holds them,
-against the model of iteration in `TbcDs/MapIter.lean`, over the representation `IterAt` and
-`MapIterAt` of `TbcHeap/MapIter.lean`; and the libc++ leaves `end()` calls: `span<const Entry>::data()`
+`operator++` (`operator__Fn`), `end() const` (`endFn`) and the hidden friend `operator==` of two
+iterators (`operator__Fn_2`), as `TbcHeap/Lowered/MapInt.lean` holds them, against the model of
+iteration in `TbcDs/MapIter.lean`, over the representation `IterAt` and `MapIterAt` of
+`TbcHeap/MapIter.lean`; and the libc++ leaves `end()` calls: `span<const Entry>::data()`
 (`dataFn_3`), `span<const Entry>::end()` (`endFn_2`), the `__wrap_iter` constructor (`__wrap_iterFn`),
 its `operator->` (`operator_Fn_4`), and `to_address` of it (`to_addressFn`, `__to_addressFn`,
 `__to_addressFn_2`).
@@ -18,6 +19,8 @@ What is proven:
 - `end_correct`: it constructs at the result's place the iterator at position `mask`, the sentinel,
   with `entry_` at the end of the entries (null for the empty map); the `Map` is as it was and nothing
   but the result's 16 bytes changes.
+- `eq_correct`: of two iterators of one `Map`, at positions `p` and `p'`, it compares their `control_`
+  pointers and returns `1` when `p = p'`, else `0`; nothing below the call changes.
 -/
 
 namespace TbcHeap.Lowered.MapIterEnd
@@ -569,8 +572,8 @@ set_option maxHeartbeats 4000000 in
 theorem end_correct (P : Program)
     (found_cv : P.find controlViewFn.name = some controlViewFn)
     (spec_cv : ∀ r pb off p M, Triple P controlViewFn (FieldViewPre 8 (· + 8) r pb off p M) (FieldViewPost (· + 8) r p M))
-    (found_ix : P.find operator__Fn_2.name = some operator__Fn_2)
-    (spec_ix : ∀ r b o tg n i, Triple P operator__Fn_2 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i))
+    (found_ix : P.find operator__Fn_3.name = some operator__Fn_3)
+    (spec_ix : ∀ r b o tg n i, Triple P operator__Fn_3 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i))
     (found_ev : P.find entriesViewFn.name = some entriesViewFn)
     (spec_ev : ∀ r pb off p M, Triple P entriesViewFn (FieldViewPre 16 id r pb off p M) (FieldViewPost id r p M))
     (found_se : P.find endFn_2.name = some endFn_2)
@@ -861,7 +864,7 @@ theorem end_correct (P : Program)
       |>.trans R9 |>.trans R10 |>.trans R11 |>.step st12 |>.trans R13 |>.trans R14 |>.step st15
   have gl : (m14.release (F endFn L12 0 17)).globals = m.globals := by
     obtain ⟨n, hn⟩ := R
-    have := TbcHeap.LoadFrame.run_globals (P := P) (o := o) n (endFn.call m [.ptr rb ro 0, .ptr pb off 0] k)
+    have := TbcHeap.Lowered.MapInt.bits_run_globals (P := P) (o := o) n (endFn.call m [.ptr rb ro 0, .ptr pb off 0] k)
     rw [hn] at this; exact this.trans (TbcHeap.LoadFrame.call_globals _ _)
   have rdO : ∀ b o' ty, b < m.next → b ≠ rb →
       (m14.release (F endFn L12 0 17)).read (.ptr b o' 0) ty = m.read (.ptr b o' 0) ty := fun b o' ty lt ne =>
@@ -878,13 +881,68 @@ theorem end_correct (P : Program)
   · exact ⟨kO.single, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite (kO.owned rb rlt id own_r).root ro, freshO, nextO,
       deadO⟩
 
+/-! ## `operator==` -/
+
+/-- What `operator==` needs: two iterators, each in a block reached only through its root, at positions
+`p` and `p'` of the `Map` at `off` in block `pb`. -/
+def EqPre (ib io jb jo pb off g : Nat) (st : MapState) (p p' : Nat) (m : Mem) (vs : List Value) : Prop :=
+  m.Fresh ∧ vs = [.ptr ib io 0, .ptr jb jo 0] ∧ m.Own ib ∧ m.Own jb ∧ MapAt m pb off g st ∧
+    MapIterAt m ib io pb off p ∧ MapIterAt m jb jo pb off p' ∧ st.map.Pos p ∧ st.map.Pos p'
+
+/-- **`operator==`**: `1` when the two iterators are at one position, else `0`; nothing below the call
+changes. -/
+theorem eq_correct (P : Program) (ib io jb jo pb off g : Nat) (st : MapState) (p p' : Nat) :
+    Triple P operator__Fn_2 (EqPre ib io jb jo pb off g st p p') (RetPost (.int (if p = p' then 1 else 0))) := by
+  intro o m vs k ⟨fresh, hvs, own_i, own_j, hmap, ⟨cb, ep, hc, he, ri, _⟩, ⟨cb', _, hc', _, rj, _⟩, pos, pos'⟩
+  subst hvs
+  rw [hc] at hc'; cases hc'
+  have T := mapTable hmap hc he
+  have pm : p ≤ st.map.mask := by rcases pos with e | ⟨lt, -⟩ <;> omega
+  have pm' : p' ≤ st.map.mask := by rcases pos' with e | ⟨lt, -⟩ <;> omega
+  have acc : operator__Fn_2.accepts [.ptr ib io 0, .ptr jb jo 0] = true := by
+    simp [Func.accepts, operator__Fn_2, MemTy.admits]
+  have F0 : Fr m (m.allocLocals operator__Fn_2.locals [.ptr ib io 0, .ptr jb jo 0]).1 (entry operator__Fn_2 m).locals :=
+    Fr.enter fresh
+  have v0 : Val (m.allocLocals operator__Fn_2.locals [.ptr ib io 0, .ptr jb jo 0]).1 (entry operator__Fn_2 m) 0
+      (m.next + 0) .ptr (.ptr ib io 0) := enter_param rfl rfl
+  have v1 : Val (m.allocLocals operator__Fn_2.locals [.ptr ib io 0, .ptr jb jo 0]).1 (entry operator__Fn_2 m) 1
+      (m.next + 1) .ptr (.ptr jb jo 0) := enter_param rfl rfl
+  have l2 : (entry operator__Fn_2 m).locals[2]? = some (m.next + 2) := by simp [operator__Fn_2]
+  have nx := F0.inv.next
+  have hb2 := F0.inv.below _ (List.mem_of_getElem? l2)
+  -- `live 2`; the comparison of the two `control_` into it.
+  obtain ⟨m1, st1, F1, s2, -, T1, -⟩ := live_step (P := P) (o := o) (k := k) (fr := entry operator__Fn_2 m) (x := 2)
+    (ty := .int ⟨1, false⟩) F0 (by simp [operator__Fn_2]) l2 rfl
+  let fr1 : Frame := { entry operator__Fn_2 m with locals := ((entry operator__Fn_2 m).locals.set 2
+    (m.allocLocals operator__Fn_2.locals [.ptr ib io 0, .ptr jb jo 0]).1.next) }.next
+  have v0' := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
+  have v1' := T1 1 _ _ _ (by decide) (by omega) (by omega) v1
+  have ilt := own_lt own_i fresh
+  have jlt := own_lt own_j fresh
+  have clt := own_lt T.own fresh
+  obtain ⟨m2, st2, F2, v2, -, -, -⟩ := assign_step (P := P) (o := o) (k := k) (fr := fr1)
+    (rv := .ptrcmp .eq (.copy (.«at» 0 0 .ptr)) (.copy (.«at» 1 0 .ptr)))
+    (v := .int (if p = p' then 1 else 0)) F1 s2 (by omega) (by simp [fr1, operator__Fn_2])
+    (rvalue_ptrcmp' (op_at (k := 0) v0' (Mem.Own.of_block_eq (F1.low ib ilt) own_i)
+        (by rw [Nat.add_zero, F1.rd ilt]; exact ri))
+      (op_at (k := 0) v1' (Mem.Own.of_block_eq (F1.low jb jlt) own_j) (by rw [Nat.add_zero, F1.rd jlt]; exact rj))
+      (by
+        rw [ptrCmp_obj (by rw [F1.low cb clt]; exact T.own.1) (by rw [F1.low cb clt]; exact T.own.1)
+          (by rw [F1.low cb clt]; have := T.size; omega) (by rw [F1.low cb clt]; have := T.size; omega)]
+        simp))
+    (by split <;> rfl)
+  obtain ⟨st3, U⟩ := ret_step (P := P) (o := o) (k := k) (fr := fr1.next) F2 v2 (by simp [fr1, operator__Fn_2])
+  have R : Reach P o (operator__Fn_2.call m [.ptr ib io 0, .ptr jb jo 0] k) _ :=
+    Reach.one (by rw [enter_call k acc]; exact st1) |>.trans (Reach.one st2) |>.trans (Reach.one st3)
+  exact R.done (r := .ret (some (.int (if p = p' then 1 else 0)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
+
 /-! ## Over the lowered program -/
 
 theorem iterEnd_finds :
     program.find __to_addressFn_2.name = some __to_addressFn_2 ∧ program.find operator_Fn_4.name = some operator_Fn_4 ∧
       program.find __to_addressFn.name = some __to_addressFn ∧ program.find dataFn_3.name = some dataFn_3 ∧
       program.find sizeFn_5.name = some sizeFn_5 ∧ program.find __wrap_iterFn.name = some __wrap_iterFn ∧
-      program.find controlViewFn.name = some controlViewFn ∧ program.find operator__Fn_2.name = some operator__Fn_2 ∧
+      program.find controlViewFn.name = some controlViewFn ∧ program.find operator__Fn_3.name = some operator__Fn_3 ∧
       program.find entriesViewFn.name = some entriesViewFn ∧ program.find endFn_2.name = some endFn_2 ∧
       program.find to_addressFn.name = some to_addressFn ∧ program.find skipFn.name = some skipFn ∧
       program.find IteratorFn.name = some IteratorFn := by
@@ -914,5 +972,9 @@ theorem end_program (rb ro pb off g : Nat) (st : MapState) :
     indexConstByte_correct iterEnd_finds.2.2.2.2.2.2.2.2.1 entriesView_correct iterEnd_finds.2.2.2.2.2.2.2.2.2.1
     spanEnd_program iterEnd_finds.2.2.2.2.2.2.2.2.2.2.1 toAddr_program iterEnd_finds.2.2.2.2.2.2.2.2.2.2.2.2
     ctor_program rb ro pb off g st
+
+theorem eq_program (ib io jb jo pb off g : Nat) (st : MapState) (p p' : Nat) :
+    Triple program operator__Fn_2 (EqPre ib io jb jo pb off g st p p') (RetPost (.int (if p = p' then 1 else 0))) :=
+  eq_correct program ib io jb jo pb off g st p p'
 
 end TbcHeap.Lowered.MapIterEnd

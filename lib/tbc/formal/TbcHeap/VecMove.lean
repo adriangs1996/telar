@@ -61,7 +61,7 @@ and nothing is allocated. With another, `other`'s storage is freed; with room `t
 nothing is allocated; without, its old storage is freed and its new one, a block from `m.next` on, is the
 only one alive from there. Only with another allocator and no room does it unwind, `reserve`'s exception
 on `malloc`'s null or a count past the maximum, with `this` cleared in its storage and `other` as it was,
-nothing allocated. `TbcDs`'s `moveAssign` cannot fail, so that half is new specification. It never traps. -/
+nothing below the call changed but `this`'s `size_`, nothing allocated. `TbcDs`'s `moveAssign` cannot fail, so that half is new specification. It never traps. -/
 def MovePost (pb off : Nat) (v : TbcDs.Vec Int) (_ : List Int) (qb qoff : Nat) (w : TbcDs.Vec Int) (l' : List Int)
     (ab ao ab' ao' : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some r), m' => r = .ptr pb off 0 ∧ m'.Fresh ∧ m.next ≤ m'.next ∧
@@ -81,7 +81,7 @@ def MovePost (pb off : Nat) (v : TbcDs.Vec Int) (_ : List Int) (qb qoff : Nat) (
   | .unwind e, m' => ¬(pb = qb ∧ off = qoff) ∧ ¬(ab = ab' ∧ ao = ao') ∧ v.raw.cap < w.size ∧
       ((e = "std::bad_alloc" ∧ w.size ≤ maxCount) ∨ (e = "std::bad_array_new_length" ∧ maxCount < w.size)) ∧
       (∃ v0, v.truncate 0 = .ok v0 ∧ VecAt m' pb off v0 []) ∧ VecAt m' qb qoff w l' ∧
-      KeepsOut m.next m m' [(.ptr pb off 0, 32)] (fun _ => False) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧
+      KeepsOut m.next m m' [(.ptr pb (off + 16) 0, 8)] (fun _ => False) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧
       m.next ≤ m'.next
   | _, _ => False
 
@@ -1281,11 +1281,13 @@ theorem mv_diff (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free"
   obtain ⟨k1, hs1⟩ := ha1.ret_ex
   obtain ⟨v0m, ht0, VA1, ⟨K1, -, fresh1, next1, dead1⟩, -⟩ := hp1
   have cap0 : v0m.raw.cap = v.raw.cap := TbcDs.Vec.truncate_cap h.rep ht0
+  -- `clear()` wrote `size_` alone: the unwind keeps the rest of `this`.
+  have I1s : Inv [(.ptr pb (off + 16) 0, 8)] (fun _ => False) m M1 ([] ++ L) :=
+    (I.weaken (by simp) (by simp)).call (KeepsOut.of_keeps K1 ⟨8, by simp, Nat.le_refl _⟩) dead1 fresh1 next1
   have I1 : Inv [(.ptr pb off 0, 32)] (fun _ => False) m M1 ([] ++ L) :=
-    (I.weaken (by simp) (by simp)).call ((KeepsOut.of_keeps (rs := [(.ptr pb (off + 16) 0, 8)]) (own := fun _ => False)
-      K1 ⟨8, by simp, Nat.le_refl _⟩).weaken' (fun r hr => by
+    I1s.weaken' (fun r hr => by
         simp only [List.mem_singleton] at hr; subst hr
-        exact Or.inl ⟨_, List.mem_cons_self, within_ptr (by omega) (by omega)⟩) fun _ h => h) dead1 fresh1 next1
+        exact Or.inl ⟨_, List.mem_cons_self, within_ptr (by omega) (by omega)⟩) fun _ h => h
   have stR1 : P.step o { mem := M1, made := k1, stack := [F operator_Fn_6 L 4 0], status := .ret none } =
       St M1 k1 (F operator_Fn_6 L 4 1) := step_resume rfl
   have mvK1 : ∀ {y c ty u}, Val M (F operator_Fn_6 L 4 0) y c ty u → m.next ≤ c → c < M.next →
@@ -1318,13 +1320,15 @@ theorem mv_diff (P : Program) (nf : P.find "malloc" = none) (nfr : P.find "free"
     have I2 : Inv [(.ptr pb off 0, 32)] (fun _ => False) m M2 ([] ++ L) :=
       (I1.load hlS).call (KeepsOut.of_all ka) dead2 fresh2 next2
     obtain ⟨kF, freshF, deadF, nextF⟩ := I2.release (fr := F operator_Fn_6 L 4 1) rfl
+    obtain ⟨kS, -, -, -⟩ := ((I1s.load hlS).call (KeepsOut.of_all ka) dead2 fresh2 next2).release
+      (fr := F operator_Fn_6 L 4 1) rfl
     have VF : VecAt (M2.release (F operator_Fn_6 L 4 1)) pb off v0m [] :=
       VA2.of_eq (release_low I2.above plt) fun hb ow => release_low I2.above (by
         have h1 : Owns M1a pb off hb := by
           unfold Owns at ow ⊢; rw [(ka .null 0).read pb _ 0 .ptr (by omega) (fun _ _ _ e => by cases e)] at ow; exact ow
         exact ((h.owns_ne ((ownsA hb).1 h1)).2.lt fresh))
     refine (R2.trans ⟨n2, hs2⟩).done (r := .unwind e) ⟨rfl, rfl⟩ ⟨⟨self, same, by rw [cap0] at gt; exact gt, ?_,
-      ⟨v0m, ht0, VF⟩, otherK _ _ (fun _ h => h.elim) kF, kF, freshF, deadF, nextF⟩, gr2⟩
+      ⟨v0m, ht0, VF⟩, otherK _ _ (fun _ h => h.elim) kF, kS, freshF, deadF, nextF⟩, gr2⟩
     rcases he with ⟨he, big⟩ | ⟨he, ok⟩
     · exact Or.inr ⟨he, big⟩
     · exact Or.inl ⟨he, ok⟩

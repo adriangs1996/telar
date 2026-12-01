@@ -23,3 +23,9 @@ struct KeepPositive {
 };
 
 template decltype(sizeof(int)) telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::retain<KeepPositive>(KeepPositive);
+
+// Map::Iterator's operator== is a friend defined in the class, which the explicit instantiation does not
+// define: a loop over a Map defines it where it compares its iterator with end(), as this does.
+inline bool atEnd(const telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>& map) {
+  return map.begin() == map.end();
+}

@@ -394,6 +394,14 @@ def AddPre (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) (m : Mem
     m.CanRead kp ∧ m.CanRead vp ∧
     ∀ q ∈ [kp, vp], ∀ b o t, q = .ptr b o t → b ≠ pb ∧ b ≠ g ∧ b < m.next ∧ ∀ hb, Storage m pb off hb → b ≠ hb
 
+/-- `st'` is what `add` leaves of `st` with a slot to spare: its table the model's `TbcDs.MapM.add`, the key and the value
+under the key's byte in `slot`, the first free slot of its probe (`firstFree`), every other slot and the mask
+as they were; `growth_left_` one less when that slot was empty, else the same. -/
+def Added (st st' : MapState) (k v : Int) : Prop :=
+  ∃ slot fuel, st.map.firstFree fuel (start st.map.mask k) 0 = some slot ∧ slot < st.map.mask ∧
+    st'.map = st.map.set slot (.full (tag k)) (some (k, v)) ∧
+    st'.growth = st.growth - (if st.map.control slot = .empty then 1 else 0)
+
 /-- `add`: the map holds the key with the value besides what it held, one more entry, in the same
 storage when it had a slot to spare, else in new storage; or, when growing fails, the exception and the
 `Map` as it was. -/
@@ -427,14 +435,16 @@ def InsertPre (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (vs : List 
 
 /-- `insert(key, value)`: false and the map as it was when it holds the key; true and the map holding the
 key with the value besides what it held otherwise, one more entry, in the same storage when it had a
-slot to spare, else in new storage. Only the `Map` and its storage change. When growing fails, the
-exception, and the `Map` as it was with nothing allocated. It never traps. -/
+slot to spare, the table then the model's `add` (`Added`), else in new storage. Only the `Map` and its
+storage change. When growing fails, the exception, and the `Map` as it was with nothing allocated. It never
+traps. -/
 def InsertPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some r), m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧
       ((r = .int 0 ∧ (∃ w, st.map.Holds k w) ∧ st' = st ∧ Loads m m') ∨
         (r = .int 1 ∧ (∀ w, ¬ st.map.Holds k w) ∧ st'.size = st.size + 1 ∧
           (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
-          (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off)))
+          (0 < st.growth → MapFrame m m' pb off) ∧ (st.growth = 0 → GrowFrame m m' pb off) ∧
+          (0 < st.growth → Added st st' k v)))
   | .unwind e, m' => st.growth = 0 ∧ (∀ w, ¬ st.map.Holds k w) ∧
       e = "std::bad_alloc" ∧ MapAt m' pb off g st ∧ Loads m m'
   | _, _ => False
@@ -445,7 +455,8 @@ def RemovePre (r : Value) (pb off g : Nat) (st : MapState) (k : Int) (m : Mem) (
   m.Fresh ∧ vs = [r, .ptr pb off 0, .int k] ∧ MapAt m pb off g st ∧ IntOk k ∧
     ∃ rb roff nr, r = .ptr rb roff 0 ∧ m.Root rb nr ∧ roff + 8 ≤ nr ∧ rb ≠ pb ∧ rb ≠ g ∧ ∀ hb, Storage m pb off hb → rb ≠ hb
 
-/-- `remove(key)`: the key's value, which the map no longer holds, or none and the map as it was. Only
+/-- `remove(key)`: the key's value, which the map no longer holds, the table the model's `erase` of the
+key's slot, or none and the map as it was. Only
 the `Map`, its storage and the result change, and the storage is the one it had. It neither traps nor
 throws. -/
 def RemovePost (r : Value) (pb off g : Nat) (st : MapState) (k : Int) (m : Mem) (_ : List Value) :
@@ -456,7 +467,8 @@ def RemovePost (r : Value) (pb off g : Nat) (st : MapState) (k : Int) (m : Mem) 
       m.next ≤ m'.next ∧
       ((x = none ∧ (∀ w, ¬ st.map.Holds k w) ∧ st' = st) ∨
         (∃ w, x = some w ∧ st.map.Holds k w ∧ st'.size + 1 = st.size ∧
-          ∀ k' w', st'.map.Holds k' w' ↔ k' ≠ k ∧ st.map.Holds k' w'))
+          (∀ k' w', st'.map.Holds k' w' ↔ k' ≠ k ∧ st.map.Holds k' w') ∧
+          ∃ i empties, i < st.map.mask ∧ st.map.entries i = some (k, w) ∧ st'.map = st.map.erase i empties))
   | _, _ => False
 
 /-- What the constructor needs: `this`, 48 bytes reached only through its root, apart from the global,
