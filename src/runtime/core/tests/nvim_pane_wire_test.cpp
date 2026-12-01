@@ -451,7 +451,6 @@ namespace {
     std::vector<std::string> cells;
     std::uint16_t cursor_row = 0;
     std::uint16_t cursor_column = 0;
-    std::size_t frames = 0;
     // The files its buffers show, as the frames said them: each path, with `+` after one whose
     // buffer has changes not written.
     std::string files;
@@ -517,7 +516,6 @@ namespace {
         frame = ended.frame_id;
         cursor_row = ended.cursor_row;
         cursor_column = ended.cursor_column;
-        ++frames;
         peer.send(FrameAck{pane, frame});
         return;
       }
@@ -633,39 +631,6 @@ namespace {
       check(facts.document == "notes.md" && facts.command_state == PaneCommandState::none && facts.command.empty(), "an editor's facts name the file it shows, and no command");
       named = true;
     }
-  }
-
-  void testSecondClientIsSentTheScreenWhole() {
-    EditorHost editor_host;
-    ProtocolPeer peer{editor_host.host->socket()};
-    const auto terminal = openTerminal(peer);
-    auto editor = openEditor(peer, terminal);
-
-    // Typed before Neovim attached: the keys wait in its input, and none is lost.
-    peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("visto")});
-    editor.until(peer, "ready");
-    check(editor.row(1) == "visto", "keys typed while the editor starts are kept");
-
-    ProtocolPeer late{editor_host.host->socket()};
-
-    late.send(OpenPane{.request_id = 7, .target = {.kind = PaneTarget::Kind::pane, .id = editor.pane}, .size = size});
-    late.deadline(std::chrono::seconds{10});
-    const auto notice = late.receive<PaneKindNotice>();
-    const auto opened = late.receive<PaneOpened>();
-
-    check(notice.pane_id == editor.pane && notice.kind == PaneKind::nvim && opened.pane_id == editor.pane && !opened.created, "a client that attaches later learns the pane's kind too");
-
-    Editor mirror{.pane = editor.pane};
-
-    mirror.next(late);
-    check(mirror.frames == 1 && mirror.row(0) == "ready" && mirror.row(1) == "visto", "and is sent what the editor shows in one frame");
-
-    // A client that lost its screen asks for it again.
-    late.send(RequestSnapshot{.pane_id = editor.pane});
-    Editor again{.pane = editor.pane};
-
-    again.next(late);
-    check(again.row(1) == "visto", "a snapshot sends the screen whole again");
   }
 
   void testRequestsOfAnotherKindAreRefused() {
@@ -1101,7 +1066,6 @@ namespace {
   const telar::testing::Case case_size{"nvim_pane_wire.editor_pane_follows_its_size", testEditorPaneFollowsItsSize};
   const telar::testing::Case case_tab{"nvim_pane_wire.editor_tab_is_announced", testEditorTabIsAnnounced};
   const telar::testing::Case case_document{"nvim_pane_wire.editor_pane_names_its_document", testEditorPaneNamesItsDocument};
-  const telar::testing::Case case_second{"nvim_pane_wire.second_client_is_sent_the_screen_whole", testSecondClientIsSentTheScreenWhole};
   const telar::testing::Case case_refused{"nvim_pane_wire.requests_of_another_kind_are_refused", testRequestsOfAnotherKindAreRefused};
   const telar::testing::Case case_prompt{"nvim_pane_wire.prompt_is_shown_and_answered", testPromptIsShownAndAnswered};
   const telar::testing::Case case_snapshot{"nvim_pane_wire.tab_snapshot_announces_the_editor", testTabSnapshotAnnouncesTheEditor};

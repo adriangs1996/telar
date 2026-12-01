@@ -229,7 +229,7 @@ namespace {
     checkTransylvania("transylvania_vela", ThemeName::transylvania_vela, ThemeRgb{26, 23, 21});
     checkTransylvania("Transylvania-Sangre", ThemeName::transylvania_sangre, ThemeRgb{23, 21, 26});
     checkTransylvania("transylvania_conde", ThemeName::transylvania_conde, ThemeRgb{33, 34, 44});
-    check(default_theme_values == themeValuesByName("transylvania"), "Transylvania must be the default theme");
+    check(default_theme_values == themeValuesByName("transylvania-conde"), "Transylvania Conde must be the default theme");
     // A window paints the default theme before its configuration loads: its colors are the
     // default theme's, projected.
     auto unconfigured = projectTheme(default_theme_values);

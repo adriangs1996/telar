@@ -174,43 +174,43 @@ export {
     // lets go further.
     [[nodiscard]] Color legible(Color ink, Color ground, float ratio) noexcept;
 
-    // Transylvania's projected colors, so a window paints the default theme before its configuration loads.
+    // Transylvania Conde's projected colors, so a window paints the default theme before its configuration loads.
     struct DefaultTheme {
-      static constexpr Color background = Color::rgb(0x16181b);
-      static constexpr Color foreground = Color::rgb(0xd6d5d1);
-      static constexpr Color surface = Color::rgb(0x1f2125);
-      static constexpr Color elevated = Color::rgb(0x2d3036);
-      static constexpr Color border = Color::rgb(0x24272c);
-      static constexpr Color muted = Color::rgb(0x9ba2ab);
-      static constexpr Color accent = Color::rgb(0xa3b6d1);
+      static constexpr Color background = Color::rgb(0x21222c);
+      static constexpr Color foreground = Color::rgb(0xdadae0);
+      static constexpr Color surface = Color::rgb(0x282a36);
+      static constexpr Color elevated = Color::rgb(0x3b3e50);
+      static constexpr Color border = Color::rgb(0x2e303e);
+      static constexpr Color muted = Color::rgb(0x9f9fab);
+      static constexpr Color accent = Color::rgb(0xb5a4d7);
       static constexpr Color selection = elevated;
-      static constexpr Color cursor = Color::rgb(0xa3b6d1);
-      static constexpr Color success = Color::rgb(0xb0c79e);
-      static constexpr Color warning = Color::rgb(0xe5c984);
-      static constexpr Color failure = Color::rgb(0xf08879);
+      static constexpr Color cursor = Color::rgb(0xb5a4d7);
+      static constexpr Color success = Color::rgb(0xaac8a3);
+      static constexpr Color warning = Color::rgb(0xdfc892);
+      static constexpr Color failure = Color::rgb(0xdf7f78);
       static constexpr std::size_t palette_size = 16;
       static constexpr ds::Array<Color, palette_size> palette{
-          Color::rgb(0x1f2125),
-          Color::rgb(0xf08879),
-          Color::rgb(0xb0c79e),
-          Color::rgb(0xe5c984),
-          Color::rgb(0xa3b6d1),
-          Color::rgb(0xd8a7b9),
-          Color::rgb(0x8eb3c4),
-          Color::rgb(0xd6d5d1),
-          Color::rgb(0x757c86),
-          Color::rgb(0xf3a196),
-          Color::rgb(0xc2d3b3),
-          Color::rgb(0xead59e),
-          Color::rgb(0xb7c6db),
-          Color::rgb(0xe0bac8),
-          Color::rgb(0xa7c3d1),
-          Color::rgb(0xefeeec),
+          Color::rgb(0x282a36),
+          Color::rgb(0xdf7f78),
+          Color::rgb(0xaac8a3),
+          Color::rgb(0xdfc892),
+          Color::rgb(0xb5a4d7),
+          Color::rgb(0xd495b2),
+          Color::rgb(0x96bbca),
+          Color::rgb(0xdadae0),
+          Color::rgb(0x848498),
+          Color::rgb(0xe59993),
+          Color::rgb(0xbbd3b5),
+          Color::rgb(0xe5d3a8),
+          Color::rgb(0xc4b6df),
+          Color::rgb(0xddaac1),
+          Color::rgb(0xabc9d5),
+          Color::rgb(0xf1f1f4),
       };
     };
 
     struct Theme {
-      ThemeName name = ThemeName::transylvania;
+      ThemeName name = ThemeName::transylvania_conde;
       Color background = DefaultTheme::background;
       Color foreground = DefaultTheme::foreground;
       Color surface = DefaultTheme::surface;

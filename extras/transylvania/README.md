@@ -1,8 +1,8 @@
 # Transylvania for the browser
 
-Telar's Transylvania themes, Luna, Vela and Sangre, for Chrome and for
+Telar's Transylvania themes, Conde, Luna, Vela and Sangre, for Chrome and for
 [Stylus](https://github.com/openstyles/stylus). `generate.py` writes every file here from the
-`transylvania`, `transylvania-vela` and `transylvania-sangre` presets in
+`transylvania-conde`, `transylvania`, `transylvania-vela` and `transylvania-sangre` presets in
 `src/gui/features/configuration/configuration-themes.cppm`, so do not edit them by hand. After
 changing a preset, run:
 
@@ -13,8 +13,8 @@ extras/transylvania/generate.py --check  # fail if a file is out of date
 
 ## Chrome
 
-`chrome/luna`, `chrome/vela` and `chrome/sangre` are theme extensions. In `chrome://extensions`,
-turn on Developer mode, choose "Load unpacked" and select one of the three folders. Chrome keeps
+`chrome/conde`, `chrome/luna`, `chrome/vela` and `chrome/sangre` are theme extensions. In `chrome://extensions`,
+turn on Developer mode, choose "Load unpacked" and select one of the four folders. Chrome keeps
 one theme at a time; loading another replaces it, and "Reset to default" in
 `chrome://settings/appearance` removes it.
 
@@ -25,7 +25,8 @@ new tab links its accent.
 ## Stylus
 
 Open a `.user.css` file in the browser with Stylus installed, or paste it into a new style in
-Stylus's manager. Each style chooses the variant in its options.
+Stylus's manager. Each style chooses the variant in its options; Conde, Telar's default, comes
+selected.
 
 - `stylus/transylvania.user.css` applies to every site and leaves each page's own colors alone. It
   paints the text selection, the scrollbars and the form controls (`accent-color`) in

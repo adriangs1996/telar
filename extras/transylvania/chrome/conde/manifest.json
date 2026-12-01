@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Transylvania Conde",
+  "version": "1.0.0",
+  "description": "Telar's Transylvania Conde theme for Chrome.",
+  "theme": {
+    "colors": {
+      "frame": [25, 26, 33],
+      "frame_inactive": [25, 26, 33],
+      "frame_incognito": [25, 26, 33],
+      "frame_incognito_inactive": [25, 26, 33],
+      "background_tab": [25, 26, 33],
+      "background_tab_inactive": [25, 26, 33],
+      "background_tab_incognito": [25, 26, 33],
+      "background_tab_incognito_inactive": [25, 26, 33],
+      "toolbar": [40, 42, 54],
+      "toolbar_text": [218, 218, 224],
+      "toolbar_button_icon": [181, 164, 215],
+      "tab_text": [218, 218, 224],
+      "tab_background_text": [159, 159, 171],
+      "tab_background_text_inactive": [132, 132, 152],
+      "tab_background_text_incognito": [159, 159, 171],
+      "tab_background_text_incognito_inactive": [132, 132, 152],
+      "bookmark_text": [159, 159, 171],
+      "omnibox_background": [33, 34, 44],
+      "omnibox_text": [218, 218, 224],
+      "ntp_background": [33, 34, 44],
+      "ntp_text": [218, 218, 224],
+      "ntp_link": [181, 164, 215],
+      "ntp_header": [40, 42, 54]
+    }
+  }
+}

@@ -15,8 +15,10 @@ PRESETS = ROOT / 'src/gui/features/configuration/configuration-themes.cppm'
 VERSION = '1.0.0'
 NAMESPACE = 'github.com/adriangs1996/telar'
 
-# Variant, its preset in the GUI and its name in the browsers. Luna is the first: the default.
+# Variant, its preset in the GUI and its name in the browsers. Conde, Telar's default, is the first:
+# the userstyles' default.
 VARIANTS = (
+    ('conde', 'transylvania-conde', 'Conde'),
     ('luna', 'transylvania', 'Luna'),
     ('vela', 'transylvania-vela', 'Vela'),
     ('sangre', 'transylvania-sangre', 'Sangre'),
@@ -328,10 +330,10 @@ def outputs():
         manifest = re.sub(r'\[\s*(\d+),\s*(\d+),\s*(\d+)\s*\]', r'[\1, \2, \3]', manifest)
         files[f'chrome/{key}/manifest.json'] = manifest + '\n'
     files['stylus/transylvania.user.css'] = userstyle(
-        'Transylvania', 'Transylvania Luna, Vela or Sangre for the selection, scrollbars and form controls of every site.',
+        'Transylvania', 'Transylvania Conde, Luna, Vela or Sangre for the selection, scrollbars and form controls of every site.',
         GLOBAL_VARS, GLOBAL_BODY, variants)
     files['stylus/transylvania-github.user.css'] = userstyle(
-        'Transylvania for GitHub', 'GitHub in Transylvania Luna, Vela or Sangre.', '', GITHUB_BODY, variants)
+        'Transylvania for GitHub', 'GitHub in Transylvania Conde, Luna, Vela or Sangre.', '', GITHUB_BODY, variants)
     return files
 
 

@@ -267,8 +267,8 @@ theme = "cybervenom"
 ```
 
 Each preset defines Telar's chrome roles and the native terminal's foreground,
-background, ANSI palette and cursor colors. Built-ins are `transylvania` (the
-default), `transylvania-vela`, `transylvania-sangre`, `transylvania-conde`,
+background, ANSI palette and cursor colors. Built-ins are `transylvania-conde`
+(the default), `transylvania`, `transylvania-vela`, `transylvania-sangre`,
 `zenburn`, `shade`,
 `cybervenom`, `vesper`, `catppuccin` (Mocha), `tokyo-night`, `kanagawa` (Wave),
 `kanagawa-dragon`, `gruvbox`, `gruvbox-hard`, `dracula`, `pierre-dark`,

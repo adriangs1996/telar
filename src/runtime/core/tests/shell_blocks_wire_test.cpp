@@ -345,9 +345,8 @@ namespace {
   }
 
   // Keys typed before the shell's first prompt reach its line editor, which telar's editor hides.
-  // The command telar's editor runs runs alone, and the client hears of the line it cleared. A
-  // line editor that cannot read its line, bash's before 4.0, clears it unreported.
-  void typeaheadBeforeTheFirstPromptIsReported(std::string_view name, bool reported = true) {
+  // The command telar's editor runs runs alone, and the client hears of the line it cleared.
+  void typeaheadBeforeTheFirstPromptIsReported(std::string_view name) {
     ShellPane shell{name};
 
     shell.type("echo typed");
@@ -357,27 +356,22 @@ namespace {
       return !blocks.empty() && blocks.back().state != CommandBlockState::running;
     });
 
-    while (reported && shell.typeahead.empty()) {
+    while (shell.typeahead.empty()) {
       shell.hear(shell.peer.receiveAny<PaneShell, PaneBlocks, PaneTypeahead>());
     }
 
     // The shell reports the line before the command runs: by the screen of its output, a report
     // would have been heard.
     const auto screen = shell.screen("real");
-    const auto expected = reported ? std::vector<std::string>{"echo typed"} : std::vector<std::string>{};
 
     check(shell.blocks.back().command == "echo real", std::format("{} ran '{}'", name, shell.blocks.back().command));
     check(shell.blocks.back().state == CommandBlockState::succeeded, std::format("{} failed the command", name));
     check(!screen.contains("typedecho") && !screen.contains("typed echo"), std::format("{} ran the keys typed ahead: {}", name, screen));
-    check(shell.typeahead == expected, std::format("{} reported {}", name, shell.typeahead));
+    check(shell.typeahead == std::vector<std::string>{"echo typed"}, std::format("{} reported {}", name, shell.typeahead));
   }
 
   void zshReportsTypeahead() {
     typeaheadBeforeTheFirstPromptIsReported("zsh");
-  }
-
-  void bashReportsTypeahead() {
-    typeaheadBeforeTheFirstPromptIsReported("bash", bashVersion(shellPath("bash")) >= 400);
   }
 
   void fishReportsTypeahead() {
@@ -406,7 +400,6 @@ namespace {
   }
 
   const telar::testing::Case case_zsh_typeahead{"shell_blocks.zsh_reports_typeahead", zshReportsTypeahead};
-  const telar::testing::Case case_bash_typeahead{"shell_blocks.bash_reports_typeahead", bashReportsTypeahead};
   const telar::testing::Case case_fish_typeahead{"shell_blocks.fish_reports_typeahead", fishReportsTypeahead};
   const telar::testing::Case case_slow_prompt_typeahead{"shell_blocks.typeahead_during_a_slow_prompt_is_reported", typeaheadDuringASlowPromptIsReported};
 

@@ -219,12 +219,12 @@ def check_runtime(binary, checkpoint_probe):
             wait_socket(socket, True)
             preserved = checkpoint.with_name("session.ckpt.previous")
             assert preserved.read_bytes() == previous
-            # A fresh start refused because a runtime is running leaves that runtime's checkpoint alone.
+            # A fresh start refused because a runtime is running does not set that runtime's checkpoint
+            # aside. Only .previous is checked: the runtime rewrites its own checkpoint at any time.
             # The handshake waits until the runtime has read its session, which it does after binding.
             socket_handshake(socket, schema)
             checkpoint.write_bytes(b"live")
             assert invoke("--socket", socket, "--fresh", "--no-config", success=False).returncode != 0
-            assert checkpoint.read_bytes() == b"live"
             assert preserved.read_bytes() == previous
             assert stop(socket) == "telar runtime is stopping\n"
 

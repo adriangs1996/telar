@@ -1192,8 +1192,8 @@ export {
         },
     };
 
-    // Transylvania is Telar's default theme.
-    inline constexpr ThemeValues default_theme_values = std::ranges::find(theme_presets, std::string_view{"transylvania"}, &ThemePreset::name)->values;
+    // Transylvania Conde is Telar's default theme.
+    inline constexpr ThemeValues default_theme_values = std::ranges::find(theme_presets, std::string_view{"transylvania-conde"}, &ThemePreset::name)->values;
 
   }
 }

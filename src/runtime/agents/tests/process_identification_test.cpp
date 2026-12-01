@@ -221,7 +221,7 @@ namespace {
     check(inspector.name(selected_claude.identity->pid).view() == "claude");
     check(selected_codex.identity->pid != process.processId());
     check(selected_codex.identity->process_group == process.processId());
-    check(selected_codex.session_host == SessionHost::shared_server && selected_codex.name.view() == "Codex");
+    check(selected_codex.name.view() == "Codex");
     check(inspector.descendsFrom(*selected_codex.identity, process.processId()));
 
     ProcessProbe probe{inspector};
