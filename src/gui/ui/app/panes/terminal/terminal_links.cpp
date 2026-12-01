@@ -96,6 +96,10 @@ namespace telar::gui::qt {
   // Drawn row `index`, with its links, onto the drawn screen being put together.
   void TerminalItem::appendDrawnRow(std::size_t index) const {
     const auto* current = pane();
+    if (current == nullptr) {
+      return;
+    }
+
     const auto& screen = current->screen;
     const auto columns = static_cast<std::uint32_t>(screen.columns());
     // A link on this row, from `column` on, with its target.

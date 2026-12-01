@@ -22,9 +22,12 @@ namespace telar::gui::qt {
   WindowFontCatalog& WindowFontCatalog::forWindow(QQuickWindow& window) {
     auto* catalog = window.findChild<WindowFontCatalog*>(QString{}, Qt::FindDirectChildrenOnly);
     if (catalog == nullptr) {
-      auto created = std::make_unique<WindowFontCatalog>(window);
+      // The window owns it as its child.
+      catalog = std::make_unique<WindowFontCatalog>(window).release();
+    }
 
-      catalog = created.release();
+    if (catalog == nullptr) {
+      std::terminate();
     }
 
     return *catalog;

@@ -65,7 +65,7 @@ export namespace telar::gui::qt {
     return depth;
   }
 
-  [[tbc::hot_path]] inline bool sceneNodePrecedes(const QSGNode& first, const QSGNode& second) noexcept {
+  [[tbc::hot_path]] [[tbc::unsafe("each node climbs no more parents than sceneNodeDepth counted non-null, and at one depth two nodes have parents together or neither, so every parent taken is a node")]] inline bool sceneNodePrecedes(const QSGNode& first, const QSGNode& second) noexcept {
     const auto first_depth = sceneNodeDepth(first);
     const auto second_depth = sceneNodeDepth(second);
     const auto* left = &first;

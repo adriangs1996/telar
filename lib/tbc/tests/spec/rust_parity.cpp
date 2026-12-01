@@ -1249,6 +1249,123 @@ int parityGuardedParameter(const int* value) {
 
 // END CASE
 
+// CASE: parity.g4.null_copy_of_parameter
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A local pointer copied from a source not proven non-null is as nullable as its source, as a copied Option<&T> is.
+// SCENARIO: A copy of an unguarded parameter is dereferenced.
+int parityNullCopyOfParameter(const int* value) {
+  const int* const copy = value;
+
+  return *copy; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.null_copy_of_field
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A local pointer copied from a pointer field is as nullable as the field.
+// SCENARIO: A copy of a field is dereferenced unguarded.
+namespace parity {
+  struct PointerHolder {
+    const int* value = nullptr;
+  };
+}
+
+int parityNullCopyOfField(const parity::PointerHolder& holder) {
+  const int* const copy = holder.value;
+
+  return *copy; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.null_copy_of_conditional
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A conditional with a null alternative is nullable.
+// SCENARIO: The pointer a conditional chooses is dereferenced unguarded.
+int parityNullCopyOfConditional(const int& value, bool use) {
+  const int* const chosen = use ? &value : nullptr;
+
+  return *chosen; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.null_copy_of_call
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A local pointer a call initializes is nullable, as the call's result is.
+// SCENARIO: The pointer a declared function returns is dereferenced unguarded.
+const int* parityLookup(int key) noexcept;
+
+int parityNullCopyOfCall(int key) {
+  const int* const found = parityLookup(key);
+
+  return *found; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.guarded_copy
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A copy of a guarded pointer, or a guarded copy, is proven non-null.
+// SCENARIO: accept.
+int parityGuardedCopy(const int* value, const parity::PointerHolder& holder) {
+  if (value == nullptr) {
+    return 0;
+  }
+  const int* const copy = value;
+  const int* const field = holder.value;
+  if (field == nullptr) {
+    return *copy;
+  }
+
+  return *copy + *field;
+}
+
+// END CASE
+
+// CASE: parity.g4.guarded_conditional
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: nullableSource
+// STATUS: implemented
+// CONTRACT: A conditional's alternative is read as its branch sees it: `p != nullptr ? p : &q` is never null.
+// SCENARIO: accept.
+int parityGuardedConditional(const int* value, const int& fallback) {
+  const int* const chosen = value != nullptr ? value : &fallback;
+
+  return *chosen;
+}
+
+// END CASE
+
+// CASE: parity.g4.search_position
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: standardPosition
+// STATUS: implemented
+// CONTRACT: A standard search returns a position in its range, an element or the end, which is null only as an empty range's end is: past the end check it designates an element.
+// SCENARIO: accept.
+int paritySearchPosition(int key) {
+  static constexpr int table[]{1, 2, 3};
+  const int* const found = std::find(std::begin(table), std::end(table), key);
+  if (found == std::end(table)) {
+    return 0;
+  }
+
+  return *found;
+}
+
+// END CASE
+
 // CASE: parity.g4.null_literal
 // PAIR: parity.g4.null_literal
 // SOURCE: lib/tbc/linter/access_validity.cpp :: nullability

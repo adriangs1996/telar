@@ -803,6 +803,9 @@ namespace telar::gui::qt {
     }
 
     auto* item = runs_[index];
+    if (item == nullptr) {
+      return;
+    }
 
     item->setGrid(grid_);
     const auto bytes = display_.view().substr(run.start, run.end - run.start);
@@ -1065,6 +1068,9 @@ namespace telar::gui::qt {
         }
 
         auto* child = std::forward<Create>(create)();
+        if (child == nullptr) {
+          std::terminate();
+        }
 
         parent_.appendChildNode(child);
         return *child;
@@ -1094,6 +1100,10 @@ namespace telar::gui::qt {
 
       void setColor(const QColor& color) {
         material_.setColor(color);
+      }
+
+      [[nodiscard]] QSGGeometry& line() noexcept {
+        return geometry_;
       }
 
     private:
@@ -1176,13 +1186,13 @@ namespace telar::gui::qt {
         return std::make_unique<UnderlineNode>().release();
       });
 
-      auto* geometry = node.geometry();
+      auto& geometry = node.line();
 
-      geometry->allocate(wavy ? points : (points / 2) * 2);
-      geometry->setDrawingMode(wavy ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines);
-      auto vertices = geometryVertices<QSGGeometry::Point2D>(*geometry, static_cast<std::size_t>(geometry->vertexCount()));
+      geometry.allocate(wavy ? points : (points / 2) * 2);
+      geometry.setDrawingMode(wavy ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines);
+      auto vertices = geometryVertices<QSGGeometry::Point2D>(geometry, static_cast<std::size_t>(geometry.vertexCount()));
 
-      for (int index = 0; index < geometry->vertexCount(); ++index) {
+      for (int index = 0; index < geometry.vertexCount(); ++index) {
         const auto x = std::min(right, left + (index * step));
         const auto y = wavy ? baseline + (index % 2 == 0 ? -pixel : pixel) : baseline;
 

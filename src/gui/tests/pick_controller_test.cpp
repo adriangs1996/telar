@@ -114,14 +114,23 @@ namespace {
   template <typename Memory>
   struct Source {
     Memory& memory;
-    application::ConfigurationGeneration<Memory> generation;
+    telar::ds::Box<application::ConfigurationGeneration<Memory>, Memory> generation;
 
     Source(Memory& memory, std::string_view script)
         : memory(memory),
-          generation(memory, application::ConfigurationSourceText{.source = script, .directory = {}, .profile = {}}) {}
+          generation(load(memory, script)) {}
+
+    static telar::ds::Box<application::ConfigurationGeneration<Memory>, Memory> load(Memory& memory, std::string_view script) {
+      return telar::ds::makeBox<application::ConfigurationGeneration<Memory>>(memory, memory, application::ConfigurationSourceText{.source = script, .directory = {}, .profile = {}});
+    }
+
+    // A new generation the host has not been told of, as a reload is before its owner changes.
+    void reload(std::string_view script) {
+      generation = load(memory, script);
+    }
 
     [[nodiscard]] const features::components::Definitions* definitions() const noexcept {
-      return &generation.components().definitions();
+      return &generation->components().definitions();
     }
 
     // Answers at once, as the Lua thread would after its queue drains.
@@ -132,7 +141,7 @@ namespace {
       try {
         auto items = telar::ds::makeBox<features::components::PickItems>(memory);
 
-        generation.renderPick(index, context, items.getMut());
+        generation.getMut().renderPick(index, context, items.getMut());
         outcome.value.emplace(std::move(items));
       } catch (const std::exception& error) {
         outcome.error = QString::fromUtf8(error.what());
@@ -144,7 +153,7 @@ namespace {
     [[nodiscard]] QList<QByteArray> commandArguments(int reference, const char* field) const {
       QList<QByteArray> result;
 
-      generation.visitArguments(reference, field, [&](std::string_view argument) {
+      generation->visitArguments(reference, field, [&](std::string_view argument) {
         result.append(QByteArray{argument.data(), static_cast<qsizetype>(argument.size())});
       });
 
@@ -252,6 +261,10 @@ namespace {
     });
 
     require(contents(barrier) == "done" && host.commits == 1, "an old runtime's completed selection must not refresh its replacement");
+    controller.open(quiet_pick);
+    source.reload("return {api_version=2,client={picks={a=require('telar').pick({items={'only'},on_select={'/usr/bin/true','{}'}})}}}");
+    controller.choose(0, controller.state().value(QStringLiteral("identity")).toString());
+    require(controller.state().value(QStringLiteral("error")).toString() == QStringLiteral("Pick is no longer configured"), "a pick a reload dropped must fail rather than read past the definitions");
     controller.close();
   }
 

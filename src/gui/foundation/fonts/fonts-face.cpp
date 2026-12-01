@@ -398,6 +398,9 @@ namespace telar::gui::inline foundation::inline fonts {
     }
 
     auto* slot = face_->glyph;
+    if (slot == nullptr) {
+      throw std::runtime_error{"GlyphSlotMissing"};
+    }
 
     // slot is face_'s glyph slot, holding the glyph just loaded; FreeType edits it in place.
     [[tbc::unsafe("slot is the live glyph slot of face_ that FT_Load_Glyph filled, and each call edits only its glyph")]] {

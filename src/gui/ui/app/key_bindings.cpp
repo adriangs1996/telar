@@ -245,7 +245,7 @@ namespace telar::gui::qt {
       return true;
     }
 
-    if (event.phase == KeyPhase::press) {
+    if (lease == nullptr || event.phase == KeyPhase::press) {
       return false;
     }
 

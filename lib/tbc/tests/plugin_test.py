@@ -221,6 +221,38 @@ class PluginTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stderr)
                 self.assertIn(message, result.stderr)
 
+    def test_pass_plugin_drops_the_annotations_of_tbc_attributes(self):
+        # Without the pass, the marked local stays on the stack and the marked inline method keeps an
+        # out-of-line copy; another annotation stays either way.
+        source = self.write("annotated.cpp", """
+            struct Holder {
+              [[tbc::unsafe("the caller passes a valid pointer")]] int get(const int* pointer) const noexcept {
+                return *pointer;
+              }
+            };
+
+            int local(const int* pointer) noexcept {
+              [[tbc::unsafe("the caller passes a valid pointer")]] const int value = *pointer;
+
+              return value + Holder{}.get(pointer);
+            }
+
+            [[clang::annotate("kept")]] int other() {
+              return 1;
+            }
+            """)
+        output = self.root / "annotated.ll"
+        for passes in (False, True):
+            with self.subTest(passes=passes):
+                extra = ["-O2", "-S", "-emit-llvm", "-Wno-unused-command-line-argument", *([f"-fpass-plugin={PLUGIN}"] if passes else [])]
+                result = self.compile(source, output, plugin_args=("checks=none",), extra=extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                ir = output.read_text()
+                self.assertEqual("llvm.var.annotation" in ir, not passes)
+                self.assertEqual("tbc::unsafe" in ir, not passes)
+                self.assertEqual("_ZNK6Holder3getEPKi" in ir, not passes)
+                self.assertIn('c"kept\\00"', ir)
+
     def test_scope_restricts_checks_to_listed_sources(self):
         bad = self.write("excluded.cpp", """
             #include <vector>
@@ -248,6 +280,15 @@ class PluginTest(unittest.TestCase):
         )
         self.assertNotEqual(checked.returncode, 0, checked.stderr)
         self.assertIn("tbc-invalidated-borrow", checked.stderr)
+
+        # A scope the build names but the plugin cannot read fails the unit rather than skip the check.
+        unreadable = self.compile(
+            bad,
+            self.root / "unreadable.o",
+            plugin_args=("checks=lifetime", f"scope=lifetime={self.root / 'missing.txt'}", "warnings-as-errors"),
+        )
+        self.assertNotEqual(unreadable.returncode, 0, unreadable.stderr)
+        self.assertIn("cannot read the scope file", unreadable.stderr)
 
     def test_pure_c_gnu_attribute_supported(self):
         cfile = self.write("ffi.c", """

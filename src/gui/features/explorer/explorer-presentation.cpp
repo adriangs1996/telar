@@ -1636,7 +1636,7 @@ namespace telar::gui::features::explorer {
       addHint(result, keysOf(keymap, Command::pin), {.text = "over the panes"});
     }
 
-    addHint(result, keysOf(keymap, Command::toggle_diff), {.text = "diff", .enabled = entry && !row->directory});
+    addHint(result, keysOf(keymap, Command::toggle_diff), {.text = "diff", .enabled = entry && row != nullptr && !row->directory});
     addHint(result, keysOf(keymap, Command::stage), {.text = "stage", .enabled = entry});
     addHint(result, keysOf(keymap, Command::unstage), {.text = "unstage", .enabled = entry});
 

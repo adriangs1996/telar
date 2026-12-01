@@ -1,9 +1,9 @@
 # cmake -DBUILD_DIRECTORY=<build> [-DTBC_LINTER=<tbc-lint>] [-DJOBS=<n>] -P cmake/scripts/safety.cmake
 #
-# Runs tbc-lint's safety check (lib/tbc/docs/rust-parity.md, "The safe subset") on every unit the
-# tree builds that a developer writes, <build>/checks/safety.txt, which telar_checks() writes from the
-# lifetime check's scope, and fails on any report: no unit leaves the safe subset, nor joins the tree
-# outside it.
+# Runs tbc-lint's safety check (lib/tbc/docs/rust-parity.md, "The safe subset") on
+# <build>/checks/safety.txt, which telar_checks() writes from the lifetime check's scope: every unit
+# of a target that registers for lifetime, but the generated ones. It fails on any report: no unit of
+# those targets leaves the safe subset, nor joins them outside it.
 cmake_path(GET CMAKE_CURRENT_LIST_DIR PARENT_PATH cmake_directory)
 cmake_path(GET cmake_directory PARENT_PATH project)
 include("${project}/lib/tbc/cmake/tbcLifetimeCheck.cmake")

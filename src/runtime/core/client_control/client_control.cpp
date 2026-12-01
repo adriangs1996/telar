@@ -12,7 +12,7 @@ namespace telar::runtime {
     std::size_t count = 0;
 
     for (const auto* client : clients.items()) {
-      if (!routable(client)) {
+      if (client == nullptr || !routable(client)) {
         continue;
       }
 
@@ -54,7 +54,7 @@ namespace telar::runtime {
     }
 
     auto* target = resolve(clients, request.route);
-    if (!routable(target)) {
+    if (target == nullptr || !routable(target)) {
       throw RequestError{FailureCode::invalid_request, "Interactive client is absent, closing, or stale"};
     }
 

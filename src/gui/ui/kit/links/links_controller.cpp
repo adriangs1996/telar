@@ -88,6 +88,9 @@ namespace telar::gui::qt {
 
     forwards_.atMut(slot) = std::make_unique<Forward>();
     auto* forward = forwards_.atMut(slot).get();
+    if (forward == nullptr) {
+      return;
+    }
 
     forward->destination = QByteArray{destination.data(), static_cast<qsizetype>(destination.size())};
     forward->remote = port;

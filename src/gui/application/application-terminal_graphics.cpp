@@ -37,7 +37,7 @@ namespace telar::gui::application::terminal::graphics {
       const auto* pane = findPane(session.panes, pane_id);
       const auto* tab = pane == nullptr ? nullptr : features::workbench::find(session.tabs, pane->location);
       const auto index = tab == nullptr ? 0 : tab->layout.displayIndex(pane_id);
-      if (index != 0) {
+      if (pane != nullptr && index != 0) {
         const std::string_view foreground{pane->foreground};
         const auto name = !foreground.empty() && inspectUtf8(foreground) == Utf8Validation::valid ? foreground : "shell";
 
@@ -71,7 +71,6 @@ namespace telar::gui::application::terminal::graphics {
     template <typename Message, typename Source = std::nullptr_t>
     Change apply(Session& session, const Message& message, Source source = nullptr) {
       const auto pane_id = message.header.pane_id;
-      const auto clock = Access::clock(session);
       auto* pane = findPaneMut(session.panes, pane_id);
       if (pane == nullptr || !pane->attached) {
         return Change::none;
@@ -83,7 +82,9 @@ namespace telar::gui::application::terminal::graphics {
         if constexpr (std::same_as<Message, GraphicsSnapshot>) {
           changed = pane->graphics.snapshot(message);
           if (changed) {
-            feature::receive(session.graphics, pane_id, message.phase, clock());
+            const auto now = Access::now(session);
+
+            feature::receive(session.graphics, pane_id, message.phase, now);
           }
         } else if constexpr (std::same_as<Message, GraphicsImage>) {
           changed = pane->graphics.image(message);

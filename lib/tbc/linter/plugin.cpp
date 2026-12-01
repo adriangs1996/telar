@@ -248,6 +248,10 @@ namespace {
 
         auto listed = llvm::MemoryBuffer::getFile(*scope_file, /*IsText=*/true);
         if (!listed) {
+          // A scope the build names but the plugin cannot read would leave its check off unseen.
+          auto& diagnostics = compiler.getDiagnostics();
+
+          diagnostics.Report(diagnostics.getCustomDiagID(clang::DiagnosticsEngine::Error, "cannot read the scope file '%0' of tbc-plugin: %1")) << *scope_file << listed.getError().message();
           return false;
         }
 

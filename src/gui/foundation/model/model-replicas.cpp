@@ -441,7 +441,7 @@ namespace telar::gui::inline foundation::inline model {
       }
 
       for (const auto* previous : ordered.first(index)) {
-        if (previous->workspace == entry.workspace) {
+        if (previous != nullptr && previous->workspace == entry.workspace) {
           throw std::invalid_argument{"DuplicateWorkspace"};
         }
       }

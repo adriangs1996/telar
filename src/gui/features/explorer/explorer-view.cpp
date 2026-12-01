@@ -3899,7 +3899,7 @@ namespace telar::gui::features::explorer {
       // Where the window is, to return to when the path turns out to be nothing.
       const Back back{.machine = windowAt(view.windows, view.current).machine, .root = Text{view.memory, windowAt(view.windows, view.current).root.view()}, .selected = Text{view.memory, windowAt(view.windows, view.current).selected.view()}};
 
-      if (elsewhere) {
+      if (named != nullptr && elsewhere) {
         toMachine(view, named->id, path.empty() ? std::string_view{"~"} : path);
         // What a path of another machine is, its own listing says.
         expect(windowAt(view.windows, view.current), back, !path.empty());

@@ -11,6 +11,7 @@
 #include <clang/Basic/Sanitizers.h>
 #include <clang/Frontend/CompilerInstance.h>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/ADT/StringMap.h>
@@ -304,6 +305,75 @@ namespace tbc_lint {
       function.addFnAttr(llvm::Attribute::NoFree);
     }
 
+    // Whether an annotation's text names one of tbc's attributes.
+    bool tbcAnnotation(const llvm::Value& operand) {
+      const auto* global = llvm::dyn_cast<llvm::GlobalVariable>(operand.stripPointerCasts());
+      const auto* text = global != nullptr && global->hasInitializer() ? llvm::dyn_cast<llvm::ConstantDataSequential>(global->getInitializer()) : nullptr;
+
+      return text != nullptr && text->isCString() && text->getAsCString().starts_with("tbc::");
+    }
+
+    // Removes what code generation emits for the AnnotateAttr tbc's attributes lower to, which the
+    // checks have read in the AST by then: an llvm.var.annotation keeps its local on the stack, and an
+    // entry of llvm.global.annotations keeps an out-of-line copy of an inline function.
+    class annotation_strip_pass : public llvm::PassInfoMixin<annotation_strip_pass> {
+    public:
+      llvm::PreservedAnalyses run(llvm::Module& module, llvm::ModuleAnalysisManager& /*analyses*/) {
+        bool changed = false;
+
+        for (auto& function : module) {
+          const auto intrinsic = function.getIntrinsicID();
+          if (intrinsic != llvm::Intrinsic::var_annotation && intrinsic != llvm::Intrinsic::ptr_annotation) {
+            continue;
+          }
+
+          for (auto* user : llvm::make_early_inc_range(function.users())) {
+            auto* call = llvm::dyn_cast<llvm::CallBase>(user);
+            if (call == nullptr || call->arg_size() < 2 || !tbcAnnotation(*call->getArgOperand(1))) {
+              continue;
+            }
+
+            if (intrinsic == llvm::Intrinsic::ptr_annotation) {
+              call->replaceAllUsesWith(call->getArgOperand(0));
+            }
+
+            call->eraseFromParent();
+            changed = true;
+          }
+        }
+
+        auto* annotations = module.getNamedGlobal("llvm.global.annotations");
+        const auto* entries = annotations != nullptr && annotations->hasInitializer() ? llvm::dyn_cast<llvm::ConstantArray>(annotations->getInitializer()) : nullptr;
+        if (entries != nullptr) {
+          llvm::SmallVector<llvm::Constant*, 8> kept;
+
+          // By element, as the analyzer takes a ConstantArray's own operands for another User's.
+          for (unsigned index = 0; index < entries->getNumOperands(); ++index) {
+            auto* entry = entries->getAggregateElement(index);
+            const auto* text = entry == nullptr ? nullptr : entry->getAggregateElement(1U);
+            if (entry != nullptr && (text == nullptr || !tbcAnnotation(*text))) {
+              kept.push_back(entry);
+            }
+          }
+
+          if (kept.size() != entries->getNumOperands()) {
+            changed = true;
+            if (!kept.empty()) {
+              auto* type = llvm::ArrayType::get(entries->getType()->getElementType(), kept.size());
+              auto* replacement = new llvm::GlobalVariable(module, type, false, annotations->getLinkage(), llvm::ConstantArray::get(type, kept));
+
+              replacement->setSection(annotations->getSection());
+              replacement->takeName(annotations);
+            }
+
+            annotations->eraseFromParent();
+          }
+        }
+
+        return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+      }
+    };
+
     class frame_attributes_pass : public llvm::PassInfoMixin<frame_attributes_pass> {
     public:
       llvm::PreservedAnalyses run(llvm::Module& module, llvm::ModuleAnalysisManager& /*analyses*/) {
@@ -441,6 +511,7 @@ extern "C" LLVM_ATTRIBUTE_WEAK llvm::PassPluginLibraryInfo llvmGetPassPluginInfo
       .PluginVersion = "0.1",
       .RegisterPassBuilderCallbacks = [](llvm::PassBuilder& builder) {
         builder.registerPipelineStartEPCallback([](llvm::ModulePassManager& passes, llvm::OptimizationLevel /*level*/) {
+          passes.addPass(tbc_lint::annotation_strip_pass());
           passes.addPass(tbc_lint::frame_attributes_pass());
         });
       },

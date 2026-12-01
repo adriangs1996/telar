@@ -12,6 +12,13 @@ import telar.gui.foundation.core;
 namespace telar::gui::qt {
   using Qt::StringLiterals::operator""_s;
 
+  namespace {
+    // The children of an item, none of a null one.
+    QList<QQuickItem*> childrenOf(const QQuickItem* item) {
+      return item == nullptr ? QList<QQuickItem*>{} : item->childItems();
+    }
+  }
+
   void HistoryController::registerPanel(QQuickItem* panel) {
     panel_ = panel;
     search_host_ = panel == nullptr ? nullptr : panel->property("searchHost").value<QQuickItem*>();
@@ -231,7 +238,7 @@ namespace telar::gui::qt {
     ds::Option<float> row_height;
 
     for (const auto* delegate : content_->childItems()) {
-      for (const auto* item : delegate->childItems()) {
+      for (const auto* item : childrenOf(delegate)) {
         const auto* row = qobject_cast<const HistoryRowLayout*>(item);
         if (row == nullptr || !row->isVisible()) {
           continue;

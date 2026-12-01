@@ -226,7 +226,7 @@ namespace telar::gui::qt {
   // separator takes the top.
   bool TerminalItem::anchorFolds() {
     const auto* current = pane();
-    if (current->fold_revision == fold_revision_) {
+    if (current == nullptr || current->fold_revision == fold_revision_) {
       return false;
     }
 
@@ -318,7 +318,7 @@ namespace telar::gui::qt {
   void TerminalItem::startFoldMotion(application::FoldMap<>::Span span, bool closed) {
     const auto* current = pane();
     const auto cell = rowHeight();
-    if (span.first == 0 || span.count == 0 || cell <= 0) {
+    if (current == nullptr || span.first == 0 || span.count == 0 || cell <= 0) {
       return;
     }
 
@@ -356,7 +356,7 @@ namespace telar::gui::qt {
     const auto* current = pane();
     const auto cell = rowHeight();
     const auto progress = std::clamp(scrollTime().millisecondsSince(fold_motion_->start) / fold_motion_->duration_ms, 0.0, 1.0);
-    if (progress >= 1 || cell <= 0) {
+    if (current == nullptr || progress >= 1 || cell <= 0) {
       fold_motion_.reset();
       placeFoldMotion();
       layoutRows();
@@ -431,6 +431,10 @@ namespace telar::gui::qt {
   // older view while the runtime turns to a newer one is not a move.
   void TerminalItem::followRuntimeView(bool following) {
     const auto* current = pane();
+    if (current == nullptr) {
+      return;
+    }
+
     const auto& screen = current->screen;
     const auto& scroll = screen.scroll();
 
@@ -931,7 +935,7 @@ namespace telar::gui::qt {
   TerminalItem::Arrivals TerminalItem::arrivalsSince(bool at_end, bool telar) {
     const auto* current = pane();
 
-    if (at_end) {
+    if (at_end || current == nullptr) {
       away_rows_.reset();
       away_running_.clear();
       return {};

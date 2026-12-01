@@ -113,7 +113,8 @@ jobs:
           tools/cpp exec -- cmake -DCHECK=lifetime+interface_bodies+blank_lines \
             -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
 
-      # Every unit of the tree a developer writes stays in the safe subset (<build>/checks/safety.txt).
+      # Every unit of the lifetime check's scope but the generated ones stays in the safe subset
+      # (<build>/checks/safety.txt).
       - name: Check the safe subset
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/safety.cmake

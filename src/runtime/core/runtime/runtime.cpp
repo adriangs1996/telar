@@ -121,6 +121,10 @@ namespace telar::runtime {
       const auto* pane = located->pane;
       const auto* workspace = located->workspace;
       const auto* tab = located->tab;
+      if (pane == nullptr || workspace == nullptr || tab == nullptr) {
+        continue;
+      }
+
       auto provider = describeProvider(agent->provider);
       std::string_view icon;
       const auto* manifest = model.manifests.find(agent->provider);

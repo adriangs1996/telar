@@ -549,7 +549,8 @@ namespace tbc_lint {
         const borrow_state& current,
         const clang::ASTContext& context,
         llvm::SmallVectorImpl<active_loan>& created,
-        bool closure_loans
+        bool closure_loans,
+        llvm::SmallVectorImpl<borrow_place>& viewed
     ) {
       // A closure that captures a local by reference holds a loan of it while it lives, exclusive when
       // its body may mutate it, as a Rust closure does.
@@ -628,6 +629,23 @@ namespace tbc_lint {
           }
 
           const auto* field_init = list->getInit(idx++);
+
+          // A view built over a container or an array borrows it, as `std::span<const int>{values}` does.
+          // It is checked against the aggregate's own borrows only, as Rust rejects
+          // `Cursor { owner: &mut values, rest: &values }`.
+          if (const auto* view = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(stripBorrowExpr(field_init)); view != nullptr && view->getNumArgs() == 1 && !view->getConstructor()->isCopyOrMoveConstructor() && (view->getArg(0)->getType()->isRecordType() || view->getArg(0)->getType()->isArrayType())) {
+            if (auto target = extractPlace(view->getArg(0)); target && !isSharedOrSyncPlace(*target, context)) {
+              viewed.push_back(*target);
+            }
+
+            continue;
+          }
+
+          // A nested aggregate's borrows are the outer object's.
+          if (llvm::isa<clang::InitListExpr>(stripBorrowExpr(field_init))) {
+            extractAggregateBorrows(field_init, owner, current, context, created, false, viewed);
+            continue;
+          }
 
           if (isExclusiveBorrowType(field->getType()) || isSharedBorrowType(field->getType())) {
             if (auto target = extractPlace(field_init); target && !isSharedOrSyncPlace(*target, context)) {
@@ -1062,8 +1080,17 @@ namespace tbc_lint {
             } else {
               // Aggregate or class holding reference fields (two objects holding the same &mut).
               llvm::SmallVector<active_loan, 2> created;
+              llvm::SmallVector<borrow_place, 2> viewed;
 
-              extractAggregateBorrows(init, var, current, context, created, closure_loans);
+              extractAggregateBorrows(init, var, current, context, created, closure_loans, viewed);
+              if (emit && llvm::any_of(created, [&](const active_loan& loan) {
+                    return loan.exclusive && llvm::any_of(viewed, [&](const borrow_place& place) {
+                      return placesOverlap(place, loan.target);
+                    });
+                  })) {
+                reportBorrow(borrow_issue::conflicting_borrow, var->getLocation(), var->getLocation(), context, errors, reported);
+              }
+
               for (const auto& loan : created) {
                 if (!checkConflict(loan.target, loan.parent_borrower, loan.exclusive, true, var->getLocation(), live_vars)) {
                   current.addLoan(loan);

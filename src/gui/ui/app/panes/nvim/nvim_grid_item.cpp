@@ -209,8 +209,8 @@ namespace telar::gui::qt {
       next = Drawn{
           .revision = current->screen.revision(),
           .appearance = editor_->appearance(),
-          .layout = base ? shown->layout_revision : 0,
-          .status_row = base && shown->status_row ? static_cast<std::int32_t>(*shown->status_row) : -1,
+          .layout = base && shown != nullptr ? shown->layout_revision : 0,
+          .status_row = base && shown != nullptr && shown->status_row ? static_cast<std::int32_t>(*shown->status_row) : -1,
       };
     }
 

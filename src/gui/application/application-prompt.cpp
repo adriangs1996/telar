@@ -457,6 +457,10 @@ namespace telar::gui::application::prompt {
     }
 
     const auto* pane = findPane(session.panes, pane_id);
+    if (pane == nullptr) {
+      return Outcome::terminal;
+    }
+
     auto& line = *features::prompt::find(session.prompt_lines, pane_id);
     const auto clock = Access::clock(session);
     const auto now = [clock] {

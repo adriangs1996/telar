@@ -102,16 +102,17 @@ function(_telar_checks_define)
       list(APPEND scope_${check} ${selected})
     endforeach()
   endforeach()
-  # The safety check's scope is every unit of the lifetime check's a developer writes, before the
-  # generated ones join it: a new unit is checked as soon as the tree builds it, with no list to add
-  # it to (lib/tbc/docs/rust-parity.md, phase 8).
-  if(scope_lifetime)
-    set(scope_safety ${scope_lifetime})
-    list(REMOVE_DUPLICATES scope_safety)
-    list(SORT scope_safety)
-    list(JOIN scope_safety "\n" content)
-    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/safety.txt" CONTENT "${content}\n" @ONLY)
-  endif()
+  # The safety check's scope is the lifetime check's before the generated units join it: every unit
+  # of a target that registers for lifetime, so a new one is checked as soon as the tree builds it,
+  # with no list to add it to (lib/tbc/docs/rust-parity.md, phase 8). The targets that do not register,
+  # the wrappers of lib/clipboard, lib/ghostty and src/gui/qt and lib/ebnf's interfaces, stay outside
+  # it. Each scope is written even when it is empty, as tbc-plugin fails a unit whose scope it cannot
+  # read.
+  set(scope_safety ${scope_lifetime})
+  list(REMOVE_DUPLICATES scope_safety)
+  list(SORT scope_safety)
+  list(JOIN scope_safety "\n" content)
+  file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/safety.txt" CONTENT "${content}\n" @ONLY)
 
   foreach(check IN LISTS TELAR_CHECKS)
     get_property(generated GLOBAL PROPERTY TELAR_GENERATED_CHECK_SOURCES_${check})
@@ -161,8 +162,9 @@ function(_telar_checks_define)
   endif()
 
   # Every unit of checks/safety.txt stays in the safe subset, with the checks the plugin runs
-  # (lib/tbc/docs/rust-parity.md, phase 8).
-  if(scope_lifetime AND BUILD_TESTING)
+  # (lib/tbc/docs/rust-parity.md, phase 8). Only macOS's units have been migrated, so the test, as
+  # the plugin's safety check, runs there only.
+  if(scope_lifetime AND BUILD_TESTING AND APPLE)
     add_test(NAME tbc.safety
       COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
         "-DJOBS=${TELAR_CHECK_JOBS}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/safety.cmake")
@@ -171,13 +173,13 @@ function(_telar_checks_define)
 
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/check.cmake")
   foreach(check IN LISTS TELAR_CHECKS)
-    if(NOT scope_${check})
-      continue()
-    endif()
     list(REMOVE_DUPLICATES scope_${check})
     list(SORT scope_${check})
     list(JOIN scope_${check} "\n" content)
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/${check}.txt" CONTENT "${content}\n" @ONLY)
+    if(NOT scope_${check})
+      continue()
+    endif()
     set(names ${check})
     # The static analyzer runs over lint's sources as a check of its own.
     if(check STREQUAL "lint")

@@ -305,11 +305,13 @@ namespace telar::gui::qt {
       if (batch == nullptr) {
         batch = std::make_unique<RoundedRectangleBatchNode>().release();
         root.prependChildNode(batch);
-      } else {
+      } else if (next != nullptr) {
         next = next->nextSibling();
       }
 
-      batch->refresh(paints);
+      if (batch != nullptr) {
+        batch->refresh(paints);
+      }
     }
 
     while (next != nullptr) {

@@ -1064,6 +1064,12 @@ namespace telar::runtime {
   }
 
   void WordReader::collect(const Request& request, tbc::mut_a<Result> result) {
+    // Without the shell's names a command list is not whole, also when a provider throws; add only
+    // ever sets truncated, so it holds.
+    if (request.provider == CompletionProvider::command && !request.names) {
+      result.truncated = true;
+    }
+
     const auto prefix = request.prefix.view();
     const auto add = [&](std::string_view word, std::string_view description = {}) {
       result.truncated = !keep(memory_, result.words, {.prefix = prefix, .word = word, .description = description}) || result.truncated;
@@ -1082,11 +1088,6 @@ namespace telar::runtime {
       }
 
       commands({.path = request.path.view(), .prefix = prefix}, add);
-      // Without the shell's names the list is not whole; add only ever sets truncated, so it holds.
-      if (!request.names) {
-        result.truncated = true;
-      }
-
       break;
     case CompletionProvider::branch:
     case CompletionProvider::reference: {

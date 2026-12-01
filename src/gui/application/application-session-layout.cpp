@@ -705,7 +705,7 @@ namespace telar::gui::application {
     const auto active_closed = active_tab && sameTab(*active_tab, message.location);
     const auto* closing = findTab(message.location);
     const bool closing_known = closing != nullptr;
-    const auto position = closing_known ? closing->position : std::uint16_t{};
+    const auto position = closing != nullptr ? closing->position : std::uint16_t{};
     const auto replacement = features::workbench::tabAfterClose(tabs, message.location, position);
 
     discardTab(message.location);

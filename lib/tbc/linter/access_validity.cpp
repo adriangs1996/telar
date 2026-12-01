@@ -634,6 +634,60 @@ namespace tbc_lint {
       return false;
     }
 
+    // Whether a call is a standard algorithm that returns a position in the range it searches, as
+    // std::ranges::find does: it designates an element or the end, and is null only as the end of an
+    // empty range is, whose dereference is a question of bounds (G2), not of null.
+    bool standardPosition(const clang::CallExpr& call) {
+      const clang::NamedDecl* named = call.getDirectCallee();
+
+      // A std::ranges algorithm is a function object: the call names the object.
+      if (const auto* object = llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call); object != nullptr && object->getOperator() == clang::OO_Call && object->getNumArgs() != 0) {
+        const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(object->getArg(0)->IgnoreParenImpCasts());
+
+        named = reference == nullptr ? nullptr : reference->getDecl();
+      }
+
+      if (named == nullptr || named->getIdentifier() == nullptr || !standardDeclaration(*named)) {
+        return false;
+      }
+
+      const auto name = named->getName();
+
+      return name == "find" || name == "find_if" || name == "find_if_not" || name == "find_first_of" || name == "find_end" || name == "adjacent_find" || name == "search" || name == "lower_bound" || name == "upper_bound" || name == "partition_point" || name == "min_element" || name == "max_element";
+    }
+
+    // Whether the pointer a local is given may be null: a null literal or a call known to return one, and
+    // in safe code any source not proven non-null, a parameter, a field, a call or a nullable local, so a
+    // copy of an unchecked pointer is as nullable as what it copies.
+    void refineCondition(const clang::Expr* condition, bool taken, access_state& state, const clang::ASTContext& context);
+
+    bool nullableSource(const clang::Expr* source, const access_state& state, bool safe_subset, const clang::ASTContext& context) {
+      source = stripExpr(source);
+      if (source == nullptr) {
+        return false;
+      }
+
+      // Each alternative as its branch sees it: `p != nullptr ? p : q` is as nullable as q.
+      if (const auto* choice = llvm::dyn_cast<clang::AbstractConditionalOperator>(source)) {
+        auto taken = state;
+        auto other = state;
+
+        refineCondition(choice->getCond(), true, taken, context);
+        refineCondition(choice->getCond(), false, other, context);
+        return nullableSource(choice->getTrueExpr(), taken, safe_subset, context) || nullableSource(choice->getFalseExpr(), other, safe_subset, context);
+      }
+
+      if (const auto* call = llvm::dyn_cast<clang::CallExpr>(source); call != nullptr && standardPosition(*call)) {
+        return false;
+      }
+
+      if (isNullLiteral(source) || isKnownNullableCall(llvm::dyn_cast<clang::CallExpr>(source))) {
+        return true;
+      }
+
+      return safe_subset && isUnprovenNullablePointer(source, state, true);
+    }
+
     // Whether an expression is inherently non-null regardless of branch guards.
     bool inherentlyNonNull(const clang::Expr* expr, const access_state& state) {
       expr = stripExpr(expr);
@@ -1403,7 +1457,8 @@ namespace tbc_lint {
                 current.nullable_vars.erase(var);
               } else {
                 current.non_null.erase(var);
-                if (isNullLiteral(init) || isKnownNullableCall(llvm::dyn_cast_or_null<clang::CallExpr>(init))) {
+                // A range-for's own iterators walk its range, which is not null (U6).
+                if (!var->isImplicit() && nullableSource(init, current, options.safe_subset, context)) {
                   current.nullable_vars.insert(var);
                 }
               }
@@ -1614,7 +1669,7 @@ namespace tbc_lint {
                 current.nullable_vars.erase(decl);
               } else {
                 current.non_null.erase(decl);
-                if (isNullLiteral(binary->getRHS()) || isKnownNullableCall(llvm::dyn_cast_or_null<clang::CallExpr>(stripExpr(binary->getRHS())))) {
+                if (nullableSource(binary->getRHS(), current, options.safe_subset, context)) {
                   current.nullable_vars.insert(decl);
                 }
               }

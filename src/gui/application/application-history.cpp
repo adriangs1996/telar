@@ -155,9 +155,8 @@ namespace telar::gui::application::history {
 
     if (const auto typed = filters.chips.value(features::history::HistoryFilterKey::cwd)) {
       const auto* pane = focusedPane(session.panes, session.tabs, session.active_tab);
-      const auto relative = !typed->starts_with('/') && !typed->starts_with('~') && pane != nullptr && !pane->cwd.empty();
 
-      if (relative) {
+      if (pane != nullptr && !typed->starts_with('/') && !typed->starts_with('~') && !pane->cwd.empty()) {
         directory.assign(pane->cwd);
         if (*typed != ".") {
           directory.append("/");

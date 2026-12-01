@@ -801,7 +801,7 @@ export {
 
         for (const auto* pane : model.panes.items()) {
           const auto* terminal = pane == nullptr || pane->output_closed || pane->exit_status || pane->close_requested ? nullptr : pane->template as<TerminalBody>();
-          if (terminal == nullptr || !terminal->blocks) {
+          if (pane == nullptr || terminal == nullptr || !terminal->blocks) {
             continue;
           }
 

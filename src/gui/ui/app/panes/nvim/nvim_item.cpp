@@ -758,7 +758,7 @@ namespace telar::gui::qt {
     const auto* editor = editorState();
     const auto where = hit(position);
     const auto* grid = editor == nullptr || !where ? nullptr : editor->grid(where->grid);
-    if (grid == nullptr || !grid->mouse_enabled) {
+    if (editor == nullptr || grid == nullptr || !grid->mouse_enabled) {
       return Qt::ArrowCursor;
     }
 
@@ -1044,7 +1044,7 @@ namespace telar::gui::qt {
     const auto* grid = editor.grid(1);
     const auto row = editor.status_row;
     const bool present = grid != nullptr && row && *row < grid->screen.rows();
-    const auto revision = present ? grid->screen.rowRevision(*row) : 0;
+    const auto revision = present && grid != nullptr ? grid->screen.rowRevision(*row) : 0;
 
     // Read again only when Neovim drew the row again, it moved, or the grids are others.
     if (present == status_shown_ && (!present || (*row == status_row_ && revision == status_revision_ && editor.layout_revision == status_layout_))) {
@@ -1055,7 +1055,7 @@ namespace telar::gui::qt {
     status_layout_ = editor.layout_revision;
     status_row_ = row.valueOr(0);
     status_revision_ = revision;
-    if (!present) {
+    if (!present || grid == nullptr) {
       status_line_ = {{u"visible"_s, false}};
       statusLineChanged();
       return;

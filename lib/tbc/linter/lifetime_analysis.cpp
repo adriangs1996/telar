@@ -3818,6 +3818,11 @@ namespace tbc_lint {
           return call.getNumArgs() == 0 ? loans{} : reference(call.getArg(0), current);
         }
 
+        // `std::ref` and `std::cref` wrap their argument itself, as `&argument` does, or copy a wrapper.
+        if ((standardFunction(callee, "ref") || standardFunction(callee, "cref")) && call.getNumArgs() == 1) {
+          return standardType(call.getArg(0)->getType(), "reference_wrapper") ? value(call.getArg(0), current) : reference(call.getArg(0), current);
+        }
+
         if (object != nullptr && libraryRecord(objectType(*object)) && !standardType(objectType(*object), "function")) {
           if (const auto modeled = standardMember(call, *callee, *object, current)) {
             return unplaced(*modeled);
@@ -4499,6 +4504,11 @@ namespace tbc_lint {
           loans result;
 
           if (viewType(construction->getType()) && construction->getNumArgs() != 0) {
+            // A reference_wrapper designates its argument itself, as `&argument` does.
+            if (standardType(construction->getType(), "reference_wrapper") && !construction->getConstructor()->isCopyOrMoveConstructor()) {
+              return reference(construction->getArg(0), current);
+            }
+
             return storage(construction->getArg(0), current);
           }
 
@@ -4941,20 +4951,6 @@ namespace tbc_lint {
           return;
         }
 
-        // A local pointer the call goes through reborrows the variables it was lent from, as `client` in
-        // `client.roster()->open()` is reborrowed: their own borrows stay valid, as the borrower's do.
-        llvm::SmallPtrSet<const clang::ValueDecl*, 2> lenders;
-
-        if (borrower != nullptr && borrower->getType()->isPointerType()) {
-          if (const auto found = current.values.find(borrower); found != current.values.end()) {
-            for (const auto& source : found->second.values) {
-              if (source.variable != nullptr) {
-                lenders.insert(source.variable);
-              }
-            }
-          }
-        }
-
         // A place an input designates is reached only through the same part of that input.
         const auto reaches = [](const origin& source, const invalidation& place) {
           const auto& target = place.target;
@@ -4967,7 +4963,7 @@ namespace tbc_lint {
 
         for (auto* map : {&current.values, &current.references, &current.designated}) {
           for (auto& entry : *map) {
-            if (entry.first == borrower || lenders.contains(entry.first)) {
+            if (entry.first == borrower) {
               continue;
             }
 
@@ -5448,6 +5444,9 @@ namespace tbc_lint {
               // element itself or what the element's constructor receives, a pointer included.
               if (pointerLike(argument->getType()) && !forwarded && !sameType(argument->getType(), element)) {
                 incoming.merge(referencedContents(value(argument, current), current));
+              } else if (forwarded && standardType(element, "reference_wrapper") && !sameType(argument->getType(), element)) {
+                // A reference_wrapper emplaced from an object designates that object.
+                incoming.merge(reference(argument, current));
               } else {
                 incoming.merge(copiedValue(argument, current));
               }

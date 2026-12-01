@@ -1109,12 +1109,12 @@ int placeWriteThroughLentOther(places::lent_owner& owner) {
 
 // END CASE
 
-// CASE: place.write_through_held
+// CASE: place.write_through_checked
 // PAIR: place.write_through_local
-// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends is held in a local and checked before it is configured)
+// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends goes through a checked accessor before it is configured)
 // STATUS: implemented
-// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
-// SCENARIO: A controller built on a local arena lends its roster to a local pointer, which is checked and configured, then the controller is used again; accept.
+// CONTRACT: A call through what a function of one argument returns from a part a variable lends reborrows that variable, as Rust's elision lends the result from the one input and `held(client.roster_mut()).configure()` reborrows `client`: it ends other borrows of what it reaches, never the variable's own.
+// SCENARIO: The roster the controller lends passes through a function of that pointer alone, which checks it and returns it as a reference, then is configured, and the controller is used again; accept.
 namespace places {
   struct held_arena {
     std::vector<int> blocks;
@@ -1150,26 +1150,6 @@ namespace places {
   }
 }
 
-void placeWriteThroughHeld() {
-  places::held_arena arena;
-  places::held_controller controller{arena};
-  auto* const roster = controller.roster();
-  if (roster == nullptr) {
-    return;
-  }
-
-  roster->configure(1);
-  controller.open(2);
-}
-
-// END CASE
-
-// CASE: place.write_through_checked
-// PAIR: place.write_through_local
-// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends goes through a checked accessor before it is configured)
-// STATUS: implemented
-// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
-// SCENARIO: The roster the controller lends passes through a function of that pointer alone, which checks it and returns it as a reference, as Rust's elision lends it from the argument, then is configured, and the controller is used again; accept.
 void placeWriteThroughChecked() {
   places::held_arena arena;
   places::held_controller controller{arena};
@@ -1184,7 +1164,7 @@ void placeWriteThroughChecked() {
 // PAIR: place.write_through_local
 // SOURCE: src/gui/main.cpp :: main (the roster the window controller lends is held in a local and checked before it is configured)
 // STATUS: implemented
-// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
+// CONTRACT: A call through a local pointer to what a method of a variable lends ends the borrows other variables keep of what it reaches.
 // SCENARIO: A value inside the lent part is kept in another variable while the part grows through the local pointer; reject at the growth.
 namespace places {
   struct held_owner {
@@ -1201,6 +1181,54 @@ int placeWriteThroughHeldOther(places::held_owner& owner) {
 
   part->grow(); // expected-error [tbc-invalidated-borrow]
   return first;
+}
+
+// END CASE
+
+// CASE: place.write_through_checked_other
+// PAIR: place.write_through_local
+// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends goes through a checked accessor before it is configured)
+// STATUS: implemented
+// CONTRACT: A call through what a function of one argument returns from a part a variable lends reborrows only that variable: it ends the borrows other variables keep of what it reaches.
+// SCENARIO: A value inside the lent part is kept in another variable while the part grows through a function of the accessor's result alone; reject at the growth.
+int placeWriteThroughCheckedOther(places::held_owner& owner) {
+  auto* const part = owner.part();
+  if (part == nullptr || part->values.empty()) {
+    return 0;
+  }
+  const int& first = part->values[0];
+
+  places::checkedPart(owner.part()).grow(); // expected-error [tbc-invalidated-borrow]
+  return first;
+}
+
+// END CASE
+
+// CASE: place.write_through_pointer_to_holder
+// PAIR: place.write_through_local
+// SOURCE: lib/tbc/docs/rust-parity.md :: G1 (a cursor that keeps a mutable pointer to a container and a view of its elements)
+// STATUS: implemented
+// CONTRACT: An aggregate that keeps a mutable pointer to a place and a view of the same place holds two conflicting borrows, as Rust rejects `Cursor { owner: &mut values, rest: &values }`; a declared call through a local pointer to it ends the borrows the aggregate itself keeps of what it reaches.
+// SCENARIO: A callee known by its declaration resizes the container through the pointer field while the view field is read after it; reject the aggregate and the call.
+namespace places {
+  struct cursor {
+    std::vector<int>* owner;
+    std::span<const int> rest;
+  };
+
+  void advance(cursor* at);
+}
+
+int placeWriteThroughPointerToHolder(std::vector<int>& values) {
+  if (values.empty()) {
+    return 0;
+  }
+
+  places::cursor at{&values, values}; // expected-error [tbc-conflicting-borrow]
+  auto* const pointer = &at;
+
+  places::advance(pointer); // expected-error [tbc-invalidated-borrow]
+  return at.rest.front();
 }
 
 // END CASE

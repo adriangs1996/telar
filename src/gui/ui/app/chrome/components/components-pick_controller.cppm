@@ -265,7 +265,9 @@ export namespace telar::gui::qt {
     // application::components names the definitions, not the pick each one holds.
     using PickDefinition = std::ranges::range_value_t<decltype(std::declval<const application::components::Definitions&>().picks())>;
 
-    // The open pick's definition, or null when a reload dropped it since the pick opened.
+    // The open pick's definition, or null when the definitions no longer hold it. Its callers run while
+    // the host reports the pick's owner current, which a reload ends first; the guard keeps the read
+    // in bounds whatever the host reports.
     [[tbc::generic]] [[nodiscard]] const PickDefinition* configuredPick() const noexcept {
       const auto* const definitions = source_.definitions();
       if (definitions == nullptr || !index_ || *index_ >= definitions->picks().size()) {

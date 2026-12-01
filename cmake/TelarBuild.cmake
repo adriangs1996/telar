@@ -151,8 +151,11 @@ if(TELAR_TBC_PLUGIN)
     if(APPLE)
       string(APPEND telar_tbc_plugin_checks ",blank-lines,safety")
     endif()
+    # Loaded again as a pass plugin, it also drops the annotations its attributes lower to, which
+    # would keep a marked local on the stack and an out-of-line copy of a marked inline function.
     target_compile_options(telar-build-flags INTERFACE
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin=${telar_tbc_plugin}>"
+      "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fpass-plugin=${telar_tbc_plugin}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-checks=${telar_tbc_plugin_checks}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-warnings-as-errors>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-interface-allowlist=${CMAKE_SOURCE_DIR}/docs/build/interface-bodies-allowlist.txt>"
@@ -170,9 +173,9 @@ endif()
 # Give the functions tbc-verify certifies call-free LLVM's memory(argmem: readwrite) and nofree, which
 # the frame theorems of lib/tbc/formal/TbcCore/Frame.lean justify (lib/tbc/docs/rust-parity.md, phase
 # 7). The list is the certification of this tree, which `just certified-build` runs between two
-# builds; tbc-plugin.so, loaded again as a pass plugin, attaches the attributes. A definition keeps them
-# only while it lowers to the text the list certifies, and a unit that relies on another's
-# certification links only against an object of the same image certified from the same list
+# builds; tbc-plugin.so's pass attaches the attributes. A definition keeps them only while it lowers
+# to the text the list certifies, and a unit that relies on another's certification links only
+# against an object of the same image certified from the same list
 # (lib/tbc/linter/frame_attributes.cpp), so a list older than the code costs attributes or a link,
 # never a miscompilation; a listed definition its unit cannot vouch for, as under
 # -finstrument-functions, is an error of that unit. Every unit depends on the list, so a new one
@@ -188,7 +191,6 @@ if(TELAR_EMIT_CERTIFIED_ATTRIBUTES)
   endif()
   target_compile_options(telar-build-flags INTERFACE
     "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-frame=${telar_frame_list}>"
-    "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fpass-plugin=${telar_tbc_plugin}>"
     "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-Xclang -fdepfile-entry=${telar_frame_list}>")
 endif()
 

@@ -485,6 +485,11 @@ namespace telar::runtime {
     // The two halves of one TLS session, each reading and writing its own side of it, as a split
     // duplex is: the session is reached by address from both, as Rust's split does with raw parts.
     auto* const session = tbc::raw(&session_.getMut());
+    // Never true, as session is an object's address: it folds away, and proves the dereferences.
+    if (session == nullptr) {
+      return false;
+    }
+
     TlsStream child{*session, TlsSide::child};
     TlsStream origin{*session, TlsSide::origin};
 

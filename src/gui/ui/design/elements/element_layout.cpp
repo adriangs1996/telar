@@ -109,6 +109,10 @@ namespace telar::gui::qt {
       QList<Child> children;
 
       for (auto* item : items) {
+        if (item == nullptr) {
+          continue;
+        }
+
         const auto element = item->property("element").toMap();
         if (element.isEmpty() || !item->isVisible()) {
           continue;
@@ -484,6 +488,10 @@ namespace telar::gui::qt {
 
     for (const auto& child : children) {
       QQuickItem* const item = child.item;
+      if (item == nullptr) {
+        continue;
+      }
+
       const auto main = mainSpan(child, pass, cursor);
       const auto cross = crossSpan(child, pass);
       const Pose target{

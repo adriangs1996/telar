@@ -48,6 +48,9 @@ namespace telar::gui::qt {
     configuration_.themes.base = application::configuration::default_theme_values;
     configuration_.theme = projectTheme(configuration_.themes.base);
     const auto* style_hints = QGuiApplication::styleHints();
+    if (style_hints == nullptr) {
+      return;
+    }
 
     appearance_ = hostAppearance(style_hints->colorScheme());
     connect(style_hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
