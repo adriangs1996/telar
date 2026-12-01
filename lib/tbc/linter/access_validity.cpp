@@ -602,6 +602,12 @@ namespace tbc_lint {
         return isKnownNullableCall(call) || safe_subset;
       }
 
+      // A pointer read from memory, as `*slot`, `table[0]` or an array's element in a range-for, is as
+      // unproven as a field.
+      if (const auto* load = llvm::dyn_cast<clang::UnaryOperator>(pointer); llvm::isa<clang::ArraySubscriptExpr>(pointer) || (load != nullptr && load->getOpcode() == clang::UO_Deref)) {
+        return safe_subset;
+      }
+
       if (const auto* decl = baseDecl(pointer)) {
         if (state.non_null.contains(decl)) {
           return false;
@@ -609,6 +615,16 @@ namespace tbc_lint {
 
         if (state.nullable_vars.contains(decl)) {
           return true;
+        }
+
+        // A structured binding names a part of another object, as a field does.
+        if (llvm::isa<clang::BindingDecl>(decl)) {
+          return safe_subset;
+        }
+
+        // An init capture is as nullable as its initializer, which the enclosing function guards.
+        if (const auto* capture = llvm::dyn_cast<clang::VarDecl>(decl); capture != nullptr && capture->isInitCapture()) {
+          return safe_subset && !inherentlyNonNull(capture->getInit(), state);
         }
 
         if (const auto* param = llvm::dyn_cast<clang::ParmVarDecl>(decl)) {
@@ -634,26 +650,88 @@ namespace tbc_lint {
       return false;
     }
 
-    // Whether a call is a standard algorithm that returns a position in the range it searches, as
-    // std::ranges::find does: it designates an element or the end, and is null only as the end of an
-    // empty range is, whose dereference is a question of bounds (G2), not of null.
-    bool standardPosition(const clang::CallExpr& call) {
-      const clang::NamedDecl* named = call.getDirectCallee();
-
-      // A std::ranges algorithm is a function object: the call names the object.
+    // The callee a call names: a function, or the object a std::ranges algorithm is.
+    const clang::NamedDecl* calledName(const clang::CallExpr& call) {
       if (const auto* object = llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call); object != nullptr && object->getOperator() == clang::OO_Call && object->getNumArgs() != 0) {
         const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(object->getArg(0)->IgnoreParenImpCasts());
 
-        named = reference == nullptr ? nullptr : reference->getDecl();
+        return reference == nullptr ? nullptr : reference->getDecl();
       }
 
-      if (named == nullptr || named->getIdentifier() == nullptr || !standardDeclaration(*named)) {
+      return call.getDirectCallee();
+    }
+
+    // The arguments a call passes, without the object a std::ranges algorithm is.
+    llvm::ArrayRef<const clang::Expr*> passedArguments(const clang::CallExpr& call) {
+      const llvm::ArrayRef<const clang::Expr*> all{call.getArgs(), call.getNumArgs()};
+
+      return llvm::isa<clang::CXXOperatorCallExpr>(call) && !all.empty() ? all.drop_front() : all;
+    }
+
+    bool sameExpression(const clang::Expr* left, const clang::Expr* right, const clang::ASTContext& context) {
+      left = stripExpr(left);
+      right = stripExpr(right);
+      if (left == nullptr || right == nullptr) {
         return false;
       }
 
-      const auto name = named->getName();
+      llvm::FoldingSetNodeID left_id;
+      llvm::FoldingSetNodeID right_id;
 
-      return name == "find" || name == "find_if" || name == "find_if_not" || name == "find_first_of" || name == "find_end" || name == "adjacent_find" || name == "search" || name == "lower_bound" || name == "upper_bound" || name == "partition_point" || name == "min_element" || name == "max_element";
+      left->Profile(left_id, context, true);
+      right->Profile(right_id, context, true);
+      return left_id == right_id;
+    }
+
+    // Whether `end` is the end of `range`: `range.end()`, `std::end(range)` or `std::ranges::end(range)`.
+    bool endOf(const clang::Expr* end, const clang::Expr* range, const clang::ASTContext& context) {
+      const auto* call = llvm::dyn_cast_or_null<clang::CallExpr>(stripExpr(end));
+      const auto* named = call == nullptr ? nullptr : calledName(*call);
+      if (named == nullptr || named->getIdentifier() == nullptr || (named->getName() != "end" && named->getName() != "cend")) {
+        return false;
+      }
+
+      if (const auto* member = llvm::dyn_cast<clang::CXXMemberCallExpr>(call)) {
+        return sameExpression(member->getImplicitObjectArgument(), range, context);
+      }
+
+      const auto arguments = passedArguments(*call);
+
+      return standardDeclaration(*named) && arguments.size() == 1 && sameExpression(arguments.front(), range, context);
+    }
+
+    // The local a comparison `position != end` proves designates an element: a const local pointer
+    // initialized with a standard search of the namespace std, which returns an element of its range or
+    // its last position, compared with that last position. A member search, as std::char_traits::find,
+    // returns null when it finds nothing, and is not one.
+    const clang::ValueDecl* checkedPosition(const clang::Expr* position, const clang::Expr* end, const clang::ASTContext& context) {
+      const auto* reference = llvm::dyn_cast_or_null<clang::DeclRefExpr>(stripExpr(position));
+      const auto* local = reference == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(reference->getDecl());
+      if (local == nullptr || !local->hasLocalStorage() || !local->getType()->isPointerType() || !local->getType().isConstQualified()) {
+        return nullptr;
+      }
+
+      const auto* search = llvm::dyn_cast_or_null<clang::CallExpr>(stripExpr(local->getInit()));
+      const auto* named = search == nullptr ? nullptr : calledName(*search);
+      if (named == nullptr || named->getIdentifier() == nullptr || !standardDeclaration(*named) || !named->getDeclContext()->getRedeclContext()->isNamespace()) {
+        return nullptr;
+      }
+
+      const auto name = named->getName();
+      if (name != "find" && name != "find_if" && name != "find_if_not" && name != "find_first_of" && name != "find_end" && name != "adjacent_find" && name != "search" && name != "lower_bound" && name != "upper_bound" && name != "partition_point" && name != "min_element" && name != "max_element") {
+        return nullptr;
+      }
+
+      // An iterator pair names its last position; a range is compared with its end.
+      const auto arguments = passedArguments(*search);
+      if (arguments.empty()) {
+        return nullptr;
+      }
+
+      const bool pair = arguments.front()->getType()->isPointerType() && arguments.size() >= 2;
+      const bool matched = pair ? sameExpression(arguments[1], end, context) : endOf(end, arguments.front(), context);
+
+      return matched ? local : nullptr;
     }
 
     // Whether the pointer a local is given may be null: a null literal or a call known to return one, and
@@ -677,10 +755,6 @@ namespace tbc_lint {
         return nullableSource(choice->getTrueExpr(), taken, safe_subset, context) || nullableSource(choice->getFalseExpr(), other, safe_subset, context);
       }
 
-      if (const auto* call = llvm::dyn_cast<clang::CallExpr>(source); call != nullptr && standardPosition(*call)) {
-        return false;
-      }
-
       if (isNullLiteral(source) || isKnownNullableCall(llvm::dyn_cast<clang::CallExpr>(source))) {
         return true;
       }
@@ -688,11 +762,51 @@ namespace tbc_lint {
       return safe_subset && isUnprovenNullablePointer(source, state, true);
     }
 
+    // The initializer of the implicit local a range-for's `__begin` or `__range` reference names.
+    const clang::Expr* implicitInit(const clang::Expr* reference) {
+      const auto* name = llvm::dyn_cast_or_null<clang::DeclRefExpr>(stripExpr(reference));
+      const auto* local = name == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(name->getDecl());
+
+      return local == nullptr || !local->isImplicit() ? nullptr : stripExpr(local->getInit());
+    }
+
+    // Whether `*__begin` reads an element of a braced list whose elements are each proven non-null, as
+    // the elements of `for (auto* column : {&ids_, &started_})` are: the list is a const array the loop
+    // cannot change.
+    bool nonNullListElement(const clang::UnaryOperator& load, const access_state& state) {
+      const auto* begin = implicitInit(load.getSubExpr());
+      if (const auto* call = llvm::dyn_cast_or_null<clang::CXXMemberCallExpr>(begin)) {
+        begin = call->getImplicitObjectArgument();
+      }
+
+      const auto* list = implicitInit(begin);
+
+      while (list != nullptr && !llvm::isa<clang::InitListExpr>(list)) {
+        if (const auto* standard = llvm::dyn_cast<clang::CXXStdInitializerListExpr>(list)) {
+          list = stripExpr(standard->getSubExpr());
+        } else if (const auto* temporary = llvm::dyn_cast<clang::MaterializeTemporaryExpr>(list)) {
+          list = stripExpr(temporary->getSubExpr());
+        } else {
+          return false;
+        }
+      }
+
+      const auto* braced = llvm::dyn_cast_or_null<clang::InitListExpr>(list);
+
+      return braced != nullptr && braced->getNumInits() != 0 && llvm::all_of(braced->inits(), [&](const clang::Expr* element) {
+        return inherentlyNonNull(element, state);
+      });
+    }
+
     // Whether an expression is inherently non-null regardless of branch guards.
     bool inherentlyNonNull(const clang::Expr* expr, const access_state& state) {
       expr = stripExpr(expr);
       if (expr == nullptr) {
         return false;
+      }
+
+      if (const auto* load = llvm::dyn_cast<clang::UnaryOperator>(expr); load != nullptr && load->getOpcode() == clang::UO_Deref && nonNullListElement(*load, state)) {
+        return true;
       }
 
       if (llvm::isa<clang::CXXThisExpr>(expr) || llvm::isa<clang::CXXNewExpr>(expr) || llvm::isa<clang::StringLiteral>(expr) || expr->getType()->isArrayType()) {
@@ -822,6 +936,13 @@ namespace tbc_lint {
                 state.non_null.insert(decl);
                 state.recordMinValue(decl, 1);
               }
+            }
+
+            // A standard search's position past its end check designates an element.
+            if (const auto* position = checkedPosition(lhs, rhs, context)) {
+              state.non_null.insert(position);
+            } else if (const auto* reversed = checkedPosition(rhs, lhs, context)) {
+              state.non_null.insert(reversed);
             }
 
             // container.size() != 0 / !container.empty().
@@ -1451,7 +1572,8 @@ namespace tbc_lint {
 
             const auto* init = stripExpr(var->getInit());
 
-            if (var->getType()->isPointerType() || smartPointer(var->getType())) {
+            // A reference to a pointer is a copy of it for nullability.
+            if (var->getType().getNonReferenceType()->isPointerType() || smartPointer(var->getType())) {
               if (inherentlyNonNull(init, current)) {
                 current.non_null.insert(var);
                 current.nullable_vars.erase(var);
@@ -1663,7 +1785,7 @@ namespace tbc_lint {
               current.max_value[decl] = *constant;
             }
 
-            if (decl->getType()->isPointerType()) {
+            if (decl->getType().getNonReferenceType()->isPointerType()) {
               if (inherentlyNonNull(binary->getRHS(), current)) {
                 current.non_null.insert(decl);
                 current.nullable_vars.erase(decl);

@@ -224,7 +224,7 @@ namespace telar::gui::qt {
       found->message.assign(item.message.view());
       // The window owns its catalog; this layout only observes it.
       const auto measure_body = [catalog = tbc::raw(catalog_.data()), &fonts = *fonts_, pixels = chrome_.body](std::string_view label) {
-        return measure(*catalog, fonts, label, pixels, false);
+        return catalog == nullptr ? 0.0F : measure(*catalog, fonts, label, pixels, false);
       };
 
       found->body.wrap(found->message.view(), width - metrics_.px(application::notifications::NotificationMetrics::text_insets), measure_body);
@@ -250,7 +250,7 @@ namespace telar::gui::qt {
     auto action = application::notifications::NotificationActionLabel::target(item.target.kind);
     application::notifications::NotificationActionLabel::Buffer link_label;
     const auto measure_action = [catalog = tbc::raw(catalog_.data()), &fonts = *fonts_, pixels = chrome_.small](std::string_view label) {
-      return measure(*catalog, fonts, label, pixels, true);
+      return catalog == nullptr ? 0.0F : measure(*catalog, fonts, label, pixels, true);
     };
 
     if (!item.link.view().empty()) {

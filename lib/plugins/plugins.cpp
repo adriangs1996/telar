@@ -171,10 +171,10 @@ namespace telar::runtime::plugins {
 
       origin.required("url").string(url);
       origin.required("revision").string(revision);
-      for (auto [name, list] : {std::pair{"actions", &actions}, std::pair{"capabilities", &capabilities}}) {
+      for (auto [name, list] : {std::pair{"actions", std::ref(actions)}, std::pair{"capabilities", std::ref(capabilities)}}) {
         if (const auto& value = fields.optional(name)) {
           value->eachElement([&](const JsonValue& element) {
-            element.string(list->emplace(memory));
+            element.string(list.get().emplace(memory));
           });
         }
       }

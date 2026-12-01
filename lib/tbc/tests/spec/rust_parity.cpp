@@ -1,6 +1,7 @@
 // CHECKS: lifetime,bounds,safety
 #include "support.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <future>
 #include <new>
 #include <stop_token>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -1330,6 +1332,70 @@ int parityGuardedCopy(const int* value, const parity::PointerHolder& holder) {
   }
 
   return *copy + *field;
+}
+
+// END CASE
+
+// CASE: parity.g4.null_search_unchecked
+// PAIR: parity.g4.null_search
+// SOURCE: lib/tbc/linter/access_validity.cpp :: checkedPosition
+// STATUS: implemented
+// CONTRACT: A standard search's position is its range's end when it finds nothing, null for an empty range of null pointers.
+// SCENARIO: The position std::find returns is dereferenced with no comparison against the end.
+int paritySearchUnchecked(const int* first, const int* last, int key) {
+  const int* const found = std::find(first, last, key);
+
+  return *found; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.null_search_checked
+// PAIR: parity.g4.null_search
+// SOURCE: lib/tbc/linter/access_validity.cpp :: checkedPosition
+// STATUS: implemented
+// CONTRACT: A standard search's position compared unequal to the end of the range it searched designates an element.
+// SCENARIO: accept.
+int paritySearchChecked(const int* first, const int* last, int key) {
+  const int* const found = std::find(first, last, key);
+  if (found != last) {
+    return *found;
+  }
+
+  return 0;
+}
+
+// END CASE
+
+// CASE: parity.g4.null_traits_find
+// PAIR: parity.g4.null_search
+// SOURCE: lib/tbc/linter/access_validity.cpp :: checkedPosition
+// STATUS: implemented
+// CONTRACT: std::char_traits::find returns null when it finds nothing, so its result is nullable.
+// SCENARIO: The character's position is dereferenced unguarded.
+char parityTraitsFind(const char* text, std::size_t size) {
+  const char* const found = std::char_traits<char>::find(text, size, 'x');
+
+  return *found; // expected-error [tbc-nullable-dereference]
+}
+
+// END CASE
+
+// CASE: parity.g4.null_binding
+// PAIR: parity.g4.null_copy
+// SOURCE: lib/tbc/linter/access_validity.cpp :: isUnprovenNullablePointer
+// STATUS: implemented
+// CONTRACT: A structured binding of a pointer names a part of another object, nullable as a field is.
+// SCENARIO: The bound pointer is dereferenced unguarded.
+struct ParityPointerCount {
+  const int* first;
+  int count;
+};
+
+int parityNullBinding(const ParityPointerCount& pair) {
+  const auto [first, count] = pair;
+
+  return *first + count; // expected-error [tbc-nullable-dereference]
 }
 
 // END CASE

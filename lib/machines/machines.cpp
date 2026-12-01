@@ -199,9 +199,8 @@ namespace telar::runtime::machines {
     }
 
     MachineDiscovery result;
-    const ds::Array paths{&result.home_, &result.shell_, &result.endpoint_};
 
-    for (auto* const path : paths) {
+    for (auto* const path : {&result.home_, &result.shell_, &result.endpoint_}) {
       const auto end = output.find('\n');
       if (end == std::string_view::npos) {
         throw MachineFailure{MachineError::discovery_unreadable};

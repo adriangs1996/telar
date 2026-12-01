@@ -562,13 +562,12 @@ namespace telar::runtime {
     // An entry of the tab line with what is marked on it.
     const auto marked = [&](const NvimTabs::Entry& entry, const auto& marks) {
       const auto* const mark = std::ranges::find(marks, entry.handle, &NvimTabs::Mark::handle);
-      const bool found = mark != marks.end();
 
       return NvimTab{
           .handle = entry.handle,
           .name = clipped(entry.name.of(text), max_nvim_label_bytes),
-          .modified = found && mark->modified,
-          .diagnostics = found ? mark->diagnostics : std::uint16_t{0},
+          .modified = mark != marks.end() && mark->modified,
+          .diagnostics = mark != marks.end() ? mark->diagnostics : std::uint16_t{0},
       };
     };
 

@@ -2020,7 +2020,7 @@ namespace telar::runtime::cli {
     }
 
     for (const auto& [flag, value] : ds::Array<std::pair<std::string_view, const ds::Option<std::string_view>*>, 5>{{{"--config", &options.config}, {"--profile", &options.profile}, {"--theme", &options.theme}, {"--remote", &options.remote}, {"--machine", &options.machine}}}) {
-      if (*value) {
+      if (value != nullptr && *value) {
         arguments.emplace(memory, flag);
         arguments.emplace(memory, **value);
       }

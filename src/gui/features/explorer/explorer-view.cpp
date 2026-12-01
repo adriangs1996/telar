@@ -2837,7 +2837,7 @@ namespace telar::gui::features::explorer {
       const auto* mark = markOf(view.marks, letter, here);
       if (mark == nullptr) {
         // One of that letter set on another machine is that machine's.
-        const auto* other = std::ranges::find(view.marks, letter, [](const Place& place) {
+        const auto* const other = std::ranges::find(view.marks, letter, [](const Place& place) {
           return place.letter.view();
         });
 

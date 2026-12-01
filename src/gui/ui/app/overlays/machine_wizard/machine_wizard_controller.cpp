@@ -60,7 +60,7 @@ namespace telar::gui::qt {
     };
 
     const Reach& reachOf(const QString& key) {
-      const auto* found = std::ranges::find_if(reaches, [&](const Reach& reach) {
+      const auto* const found = std::ranges::find_if(reaches, [&](const Reach& reach) {
         return key == QLatin1String(reach.key);
       });
 

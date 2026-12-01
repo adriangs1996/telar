@@ -599,7 +599,7 @@ namespace telar::gui::features::explorer {
       const auto path = worktrees.path(checkout);
       const auto branch = worktrees.branch(checkout);
       const auto& roster = seen.context.roster;
-      const auto* own = std::ranges::find(worktrees.items, true, &Checkout::main);
+      const auto* const own = std::ranges::find(worktrees.items, true, &Checkout::main);
       const auto base = own == worktrees.items.end() ? std::string_view{} : parentOf(worktrees.path(*own));
       bool tilde = false;
       const auto below = base.size() > 1 && within(path, base) ? path.substr(base.size() + 1) : withoutHome(path, seen.context.home, tilde);
