@@ -24,6 +24,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "core" / "lowering.cpp"
 DEFINED = [
     "-fwrapv", "-fno-strict-aliasing", "-fno-finite-loops", "-fno-strict-float-cast-overflow",
     "-fsanitize=integer-divide-by-zero,shift,return", "-fsanitize-trap=integer-divide-by-zero,shift,return",
+    "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
 ]
 del sys.argv[1:]
 
@@ -95,6 +96,43 @@ class CoreLoweringTest(unittest.TestCase):
             interpreted = subprocess.run([str(CORE), "run", str(self.core), self.ids[name], *args], capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), "ub", name)
         self.assertGreater(len(self.undefined), 0)
+
+    def test_libcpp_hardening_traps_oob_view_indexing(self):
+        # Telar builds with _LIBCPP_HARDENING_MODE_FAST so std::span and std::string_view OOB trap.
+        scratch = Path(self.scratch.name)
+        oob_src = scratch / "oob_views.cpp"
+        oob_bin = scratch / "oob_views"
+        oob_src.write_text(
+            "#include <span>\n"
+            "#include <string_view>\n"
+            "int main(int argc, char** argv) {\n"
+            "  if (argc > 1 && argv[1][0] == 's') {\n"
+            "    int data[2] = {1, 2};\n"
+            "    std::span<const int> sp{data, 2};\n"
+            "    return sp[3];\n"
+            "  }\n"
+            "  std::string_view sv{\"ab\"};\n"
+            "  return static_cast<unsigned char>(sv[3]);\n"
+            "}\n"
+        )
+        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *sysroot(), str(oob_src), "-o", str(oob_bin)], check=True, capture_output=True, text=True, timeout=120)
+        for mode in ("s", "v"):
+            result = subprocess.run([str(oob_bin), mode], capture_output=True, text=True, timeout=30)
+            self.assertLess(result.returncode, 0, f"expected trap signal for OOB mode {mode}, got {result.returncode}")
+
+    def test_calls_oracle_audit_and_std_container_gate(self):
+        audit = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(self.core)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(audit.returncode, 0, audit.stderr)
+        self.assertIn("calls total=", audit.stdout)
+        self.assertIn("std_container=0", audit.stdout)
+        bad_core = Path(self.scratch.name) / "bad_std.core"
+        bad_core.write_text(
+            '(func bad_vec "bad_vec" (locals (int 64 unsigned)) (params 0)\n'
+            '  (block ((assign (var 0) (call _ZNKSt3__16vectorIiNS_9allocatorIiEEE4sizeEv (int 64 unsigned)))) (ret (copy (var 0)))))\n'
+        )
+        denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_core)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(denied.returncode, 1)
+        self.assertIn("std_container=1", denied.stdout)
 
 
 if __name__ == "__main__":

@@ -480,3 +480,38 @@ int flat_array(int a) {
 int sum_pair(const Pair& p) {
   return p.first + p.second;
 }
+
+// Views borrowing an owning local lower to real tbc-core references: using a view after mutating
+// its owner is rejected by Tree Borrows and reaches UB in tbc-core.
+#include <string_view>
+
+struct OwnedText {
+  int len = 0;
+
+  // EXPECT: OwnedText::view accepted
+  [[nodiscard]] std::string_view view() const {
+    return {};
+  }
+
+  // EXPECT: OwnedText::append accepted
+  void append(int n) {
+    len += n;
+  }
+};
+
+// EXPECT: view_borrow_ok accepted
+int view_borrow_ok(int n) {
+  OwnedText text;
+  auto v = text.view();
+  int sz = static_cast<int>(v.size());
+  text.append(n);
+  return sz;
+}
+
+// EXPECT: view_borrow_invalidated rejected
+int view_borrow_invalidated(int n) {
+  OwnedText text;
+  auto v = text.view();
+  text.append(n);
+  return static_cast<int>(v.size());
+}

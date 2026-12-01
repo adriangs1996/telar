@@ -14,6 +14,7 @@
 #include <clang/AST/StmtObjC.h>
 #include <clang/Basic/SourceManager.h>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
@@ -782,6 +783,7 @@ namespace tbc_lint {
         llvm::SmallPtrSet<const clang::VarDecl*, 16> flat_candidates;
         llvm::SmallPtrSet<const clang::VarDecl*, 16> array_candidates;
         llvm::SmallPtrSet<const clang::VarDecl*, 16> ptr_candidates;
+        llvm::SmallPtrSet<const clang::VarDecl*, 16> view_candidates;
 
         // Pass 1: gather local variable declarations.
         {
@@ -810,7 +812,9 @@ namespace tbc_lint {
                     }
                   }
                 } else if (!type->isReferenceType() && !type->isPointerType() && !type.isVolatileQualified()) {
-                  if (const auto* record = type->getAsCXXRecordDecl()) {
+                  if (var->hasInit() && (viewType(type) || viewAnnotation(type, context_).present)) {
+                    view_candidates.insert(var);
+                  } else if (const auto* record = type->getAsCXXRecordDecl()) {
                     field_path prefix;
                     std::vector<field_path> fields;
                     if (collectFlatFields(*record, prefix, fields)) {
@@ -841,7 +845,7 @@ namespace tbc_lint {
           }
         }
 
-        if (flat_candidates.empty() && array_candidates.empty() && ptr_candidates.empty()) {
+        if (flat_candidates.empty() && array_candidates.empty() && ptr_candidates.empty() && view_candidates.empty()) {
           return;
         }
 
@@ -859,6 +863,9 @@ namespace tbc_lint {
                   array_candidates.erase(var);
                   if (ptr_candidates.contains(var)) {
                     opaque_pointers_.insert(var);
+                  }
+                  if (view_candidates.contains(var)) {
+                    non_tracked_views_.insert(var);
                   }
                 }
               }
@@ -882,40 +889,57 @@ namespace tbc_lint {
             }
           }
 
-          // MemberExpr `v.f`: allowed for flattened local `v` when `f` is a FieldDecl.
+          // MemberExpr `v.f`: allowed for flattened local `v` when `f` is a FieldDecl,
+          // and for view_candidates when calling a member function `v.size()` / `v.empty()`.
           if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node)) {
             const auto* base = withoutNoOp(member->getBase());
-            if (!member->isArrow() && llvm::isa<clang::FieldDecl>(member->getMemberDecl())) {
+            if (!member->isArrow()) {
               if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(base)) {
-                if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
-                  return;
+                if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+                  if (llvm::isa<clang::FieldDecl>(member->getMemberDecl()) && flat_candidates.contains(var)) {
+                    return;
+                  }
+
+                  if (view_candidates.contains(var)) {
+                    return;
+                  }
                 }
               }
 
-              self_visit(self_visit, base);
-              return;
-            }
-          }
-
-          // Whole-object rvalue read of a flattened local (`return v;`, pass by value).
-          if (const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(node); cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue) {
-            if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(cast->getSubExpr()))) {
-              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
+              if (llvm::isa<clang::FieldDecl>(member->getMemberDecl())) {
+                self_visit(self_visit, base);
                 return;
               }
             }
           }
 
-          // Passing a flattened local to a `const T&` parameter is read-only and safe.
+          // Whole-object rvalue read of a flattened local or tracked view (`return v;`, pass by value).
+          if (const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(node); cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue) {
+            if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(cast->getSubExpr()))) {
+              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && (flat_candidates.contains(var) || view_candidates.contains(var))) {
+                return;
+              }
+            }
+          }
+
+          // Passing a flattened local or tracked view to a `const T&` parameter is read-only and safe.
           if (const auto* call = llvm::dyn_cast<clang::CallExpr>(node)) {
             const auto* callee = call->getDirectCallee();
+            if (const auto* op_call = llvm::dyn_cast<clang::CXXOperatorCallExpr>(call); op_call != nullptr && op_call->getOperator() == clang::OO_Equal && op_call->getNumArgs() > 0) {
+              if (const auto* lhs_ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(op_call->getArg(0)))) {
+                if (const auto* var = llvm::dyn_cast<clang::VarDecl>(lhs_ref->getDecl()); var != nullptr && view_candidates.contains(var)) {
+                  non_tracked_views_.insert(var);
+                }
+              }
+            }
+
             self_visit(self_visit, call->getCallee());
             for (unsigned i = 0; i < call->getNumArgs(); ++i) {
               const auto* arg = call->getArg(i);
               const bool is_const_ref = callee != nullptr && i < callee->getNumParams() && callee->getParamDecl(i)->getType()->isLValueReferenceType() && callee->getParamDecl(i)->getType().getNonReferenceType().isConstQualified();
               if (is_const_ref) {
                 if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(arg))) {
-                  if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
+                  if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && (flat_candidates.contains(var) || view_candidates.contains(var))) {
                     continue;
                   }
                 }
@@ -972,6 +996,9 @@ namespace tbc_lint {
               array_candidates.erase(var);
               if (ptr_candidates.contains(var)) {
                 opaque_pointers_.insert(var);
+              }
+              if (view_candidates.contains(var)) {
+                non_tracked_views_.insert(var);
               }
             }
 
@@ -1698,7 +1725,10 @@ namespace tbc_lint {
       std::string finishReferenceArgument(const prepared_ref& prep, const std::string& kind) {
         if (prep.is_place) {
           if (prep.place.starts_with("(deref ")) {
-            return "(" + kind + " " + prep.place.substr(7, prep.place.size() - 8) + ")";
+            const auto ref_idx = static_cast<unsigned>(std::stoul(prep.place.substr(7, prep.place.size() - 8)));
+            const std::string eff_kind = (view_ref_locals_.contains(ref_idx) && ref_idx < types_.size() && types_[ref_idx] == "(ref shared)") ? "shared" : kind;
+
+            return "(" + eff_kind + " " + std::to_string(ref_idx) + ")";
           }
 
           const auto reference = addLocal("(ref " + kind + ")");
@@ -2546,6 +2576,171 @@ namespace tbc_lint {
         return false;
       }
 
+      // Unwraps cleanups, temporary bindings, and implicit conversion wrappers around a view initializer.
+      static const clang::Expr* unwrapViewExpr(const clang::Expr* expr) {
+        while (expr != nullptr) {
+          expr = withoutNoOp(expr);
+          if (const auto* cleanups = llvm::dyn_cast_or_null<clang::ExprWithCleanups>(expr)) {
+            expr = cleanups->getSubExpr();
+          } else if (const auto* bind = llvm::dyn_cast_or_null<clang::CXXBindTemporaryExpr>(expr)) {
+            expr = bind->getSubExpr();
+          } else if (const auto* mat = llvm::dyn_cast_or_null<clang::MaterializeTemporaryExpr>(expr)) {
+            expr = mat->getSubExpr();
+          } else if (const auto* cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(expr); cast != nullptr && (cast->getCastKind() == clang::CK_ConstructorConversion || cast->getCastKind() == clang::CK_UserDefinedConversion || cast->getCastKind() == clang::CK_LValueToRValue)) {
+            expr = cast->getSubExpr();
+          } else {
+            break;
+          }
+        }
+
+        return expr;
+      }
+
+      // Whether a view type only grants read-only access (string_view, span<const T>, etc.).
+      static bool isReadOnlyViewType(clang::QualType type) {
+        const auto* record = recordOf(type);
+        if (record == nullptr) {
+          return true;
+        }
+
+        if (standardType(type, "basic_string_view")) {
+          return true;
+        }
+
+        if (standardType(type, "span")) {
+          if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
+            if (spec->getTemplateArgs().size() >= 1 && spec->getTemplateArgs()[0].getKind() == clang::TemplateArgument::Type) {
+              return spec->getTemplateArgs()[0].getAsType().isConstQualified();
+            }
+          }
+        }
+
+        return true;
+      }
+
+      // Lowers a local view (`auto v = vec.view()`, `tbc::ref_a` / `ds::` view) as a real `tbc-core`
+      // `(ref shared)` / `(ref unique)` borrow of its tracked owner local so Tree Borrows catches
+      // owner mutation or scope-exit while the view is still live.
+      bool tryViewBorrowInit(const clang::VarDecl& variable) {
+        if (!variable.hasInit() || non_tracked_views_.contains(&variable)) {
+          return false;
+        }
+
+        const auto type = variable.getType();
+        if (type->isReferenceType() || type->isPointerType() || type.isVolatileQualified()) {
+          return false;
+        }
+
+        if (!viewType(type) && !viewAnnotation(type, context_).present) {
+          return false;
+        }
+
+        const auto* init = unwrapViewExpr(variable.getInit());
+        if (init == nullptr) {
+          return false;
+        }
+
+        const clang::Expr* owner_expr = nullptr;
+        std::string kind = "shared";
+
+        if (const auto* member_call = llvm::dyn_cast<clang::CXXMemberCallExpr>(init)) {
+          const auto* method = member_call->getMethodDecl();
+          const auto* object = member_call->getImplicitObjectArgument();
+          if (method == nullptr || object == nullptr) {
+            return false;
+          }
+
+          owner_expr = object;
+          const bool is_shared_owner = method->isConst() || sharedRecord(*method->getParent()) || isReadOnlyViewType(type);
+          kind = is_shared_owner ? "shared" : "unique";
+        } else if (const auto* ctor = llvm::dyn_cast<clang::CXXConstructExpr>(init); ctor != nullptr && ctor->getNumArgs() >= 1) {
+          if (ctor->getNumArgs() == 1) {
+            const auto* arg0 = unwrapViewExpr(ctor->getArg(0));
+            if (const auto designated = trackedPlace(arg0); designated && designated->starts_with("(deref ")) {
+              const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+              if (view_ref_locals_.contains(src_ref)) {
+                owner_expr = arg0;
+                kind = (src_ref < types_.size() && types_[src_ref] == "(ref unique)") ? "unique" : "shared";
+              }
+            }
+          }
+
+          if (owner_expr == nullptr && viewsInto(*ctor, 0)) {
+            owner_expr = ctor->getArg(0);
+            kind = isReadOnlyViewType(type) ? "shared" : "unique";
+          }
+        } else if (llvm::isa<clang::DeclRefExpr>(init)) {
+          if (const auto designated = trackedPlace(init); designated && designated->starts_with("(deref ")) {
+            const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+            if (view_ref_locals_.contains(src_ref)) {
+              owner_expr = init;
+              kind = (src_ref < types_.size() && types_[src_ref] == "(ref unique)") ? "unique" : "shared";
+            }
+          }
+        }
+
+        if (owner_expr == nullptr) {
+          return false;
+        }
+
+        const auto designated = trackedPlace(owner_expr);
+        if (!designated) {
+          return false;
+        }
+
+        if (designated->starts_with("(var ")) {
+          // Do not borrow a non-owning view parameter/local (e.g. `sv.substr()` on a `string_view` param).
+          if (viewType(owner_expr->getType())) {
+            return false;
+          }
+
+          const auto owner_local = static_cast<unsigned>(std::stoul(designated->substr(5, designated->size() - 6)));
+          // Evaluate the initializer expression first so arguments/effects run, then bind the borrow.
+          if (!evalAny(variable.getInit())) {
+            return false;
+          }
+
+          const auto local = addLocal("(ref " + kind + ")");
+
+          locals_[&variable] = local;
+          ref_locals_.insert(&variable);
+          view_ref_locals_.insert(local);
+          scopes_.back().push_back({local, {}});
+          emit("(live " + std::to_string(local) + ")");
+          emit("(assign " + var(local) + " (borrow " + kind + " " + std::to_string(owner_local) + "))");
+          return true;
+        }
+
+        if (designated->starts_with("(deref ")) {
+          // Only copy shared refs; copying a unique ref would create two aliasing unique refs to the same target.
+          if (kind != "shared") {
+            return false;
+          }
+
+          const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+          const std::string expected_ref = "(ref " + kind + ")";
+          if (src_ref >= types_.size() || types_[src_ref] != expected_ref) {
+            return false;
+          }
+
+          if (!evalAny(variable.getInit())) {
+            return false;
+          }
+
+          const auto local = addLocal(expected_ref);
+
+          locals_[&variable] = local;
+          ref_locals_.insert(&variable);
+          view_ref_locals_.insert(local);
+          scopes_.back().push_back({local, {}});
+          emit("(live " + std::to_string(local) + ")");
+          emit("(assign " + var(local) + " (use (copy " + var(src_ref) + ")))");
+          return true;
+        }
+
+        return false;
+      }
+
       // Whether a local integer pointer's initializer is a tracked local borrow.
       bool isTrackedPointerInit(const clang::VarDecl& variable) {
         if (!variable.hasInit()) {
@@ -2709,6 +2904,11 @@ namespace tbc_lint {
           scopes_.back().push_back({local, {}});
           emit("(live " + std::to_string(local) + ")");
           return tryPointerValue(local, kind, variable.getInit());
+        }
+
+        // Tracked view borrow (`auto v = owner.view()`, `std::span`/`std::string_view` over local).
+        if (tryViewBorrowInit(variable)) {
+          return true;
         }
 
         // Flattened constant-indexed local array: one tracked local per element.
@@ -3468,6 +3668,8 @@ namespace tbc_lint {
       std::size_t params_ = 0;
       llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> ref_locals_;
+      llvm::SmallDenseSet<unsigned, 16> view_ref_locals_;
+      llvm::SmallPtrSet<const clang::VarDecl*, 16> non_tracked_views_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> opaque_pointers_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> flattenable_locals_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> flattenable_arrays_;

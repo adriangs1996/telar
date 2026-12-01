@@ -206,14 +206,105 @@ def explain (paths : List String) : IO UInt32 := do
       | .unsupported .. => pure ()
   pure 0
 
+def isSubstr (haystack needle : String) : Bool :=
+  (haystack.splitOn needle).length > 1
+
+def isBannedStdContainer (callee : String) : Bool :=
+  ["_ZNSt3__16vector", "_ZNKSt3__16vector",
+   "_ZNSt3__112basic_stringI", "_ZNKSt3__112basic_stringI",
+   "_ZNSt3__113unordered_map", "_ZNKSt3__113unordered_map",
+   "_ZNSt3__113unordered_set", "_ZNKSt3__113unordered_set",
+   "_ZNSt3__13map", "_ZNKSt3__13map",
+   "_ZNSt3__13set", "_ZNKSt3__13set",
+   "_ZNSt3__14list", "_ZNKSt3__14list",
+   "_ZNSt3__15deque", "_ZNKSt3__15deque"].any (fun p => callee.startsWith p)
+
+def isStdSymbol (callee : String) : Bool :=
+  callee.startsWith "_ZNSt" || callee.startsWith "_ZNKSt" || callee.startsWith "_ZSt"
+
+def isSyntheticCallee (callee : String) : Bool :=
+  callee.startsWith "__tbc_" || callee.startsWith "__dtor_" || callee.startsWith "__cxa_"
+
+def isTelarDsOrMemory (callee : String) : Bool :=
+  isSubstr callee "telar2ds" || isSubstr callee "W2ds" ||
+  isSubstr callee "telar6memory" || isSubstr callee "W6memory"
+
+/-- Audits every `(call ...)` in all accepted functions, partitioning callees into:
+verified safe functions, `TbcHeap`-proved / `telar::ds` primitives, `std::` views/utilities,
+`std::` owning containers, other `telar::` templates/headers, FFI/external, and synthetic `__tbc_*`. -/
+def auditCalls (args : List String) : IO UInt32 := do
+  let (denyStdContainers, paths) := match args with
+    | "--deny-std-containers" :: rest => (true, rest)
+    | rest => (false, rest)
+  let mut verified : Std.HashMap String Unit := {}
+  let mut funcs : Array Func := #[]
+  let mut seen : Std.HashMap String Unit := {}
+  for path in paths do
+    for item in ← load path do
+      match item with
+      | .func f =>
+        if !seen.contains f.name then
+          seen := seen.insert f.name ()
+          if f.check then
+            verified := verified.insert f.name ()
+            funcs := funcs.push f
+      | .unsupported .. => pure ()
+  let mut heapProved : Std.HashMap String Unit := {}
+  for item in TbcHeap.Lowered.DsInt.items ++ TbcHeap.Lowered.MapInt.items do
+    match item with
+    | .func hf => heapProved := heapProved.insert hf.name ()
+    | _ => pure ()
+  let mut nVerified : Nat := 0
+  let mut nDsProved : Nat := 0
+  let mut nDsOther : Nat := 0
+  let mut nStdUtil : Nat := 0
+  let mut nStdContainer : Nat := 0
+  let mut nTelarOther : Nat := 0
+  let mut nFfi : Nat := 0
+  let mut nSynthetic : Nat := 0
+  let mut stdViolations : Array String := #[]
+  for f in funcs do
+    for blk in f.blocks do
+      for st in blk.stmts do
+        match st with
+        | .assign _ (.call callee _ _) =>
+          if verified.contains callee then
+            nVerified := nVerified + 1
+          else if isSyntheticCallee callee then
+            nSynthetic := nSynthetic + 1
+          else if heapProved.contains callee then
+            nDsProved := nDsProved + 1
+          else if isTelarDsOrMemory callee then
+            nDsOther := nDsOther + 1
+          else if isStdSymbol callee then
+            if isBannedStdContainer callee then
+              nStdContainer := nStdContainer + 1
+              if stdViolations.size < 20 then
+                stdViolations := stdViolations.push s!"  {f.display} -> {callee}"
+            else
+              nStdUtil := nStdUtil + 1
+          else if isSubstr callee "5telar" then
+            nTelarOther := nTelarOther + 1
+          else
+            nFfi := nFfi + 1
+        | _ => pure ()
+  let total := nVerified + nDsProved + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
+  IO.println s!"calls total={total} verified={nVerified} ds_proved={nDsProved} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic}"
+  if denyStdContainers && nStdContainer > 0 then
+    for v in stdViolations do
+      IO.eprintln v
+    return 1
+  pure 0
+
 def main : List String → IO UInt32
   | "check" :: paths => check paths
   | "explain" :: paths => explain paths
+  | "calls" :: args => auditCalls args
   | "frame" :: paths => frame paths
   | "print-lean" :: args@(_ :: _) => printLean args
   | "match" :: args@(_ :: _) => matchLowered args
   | ["run", path, name] => run path name []
   | "run" :: path :: name :: args => run path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify calls [--deny-std-containers] FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG..."
     pure 2
