@@ -99,7 +99,7 @@ namespace telar::runtime::cli::api {
     // Every value of `Enum` the wire names, with its name: `name` is the wire's own function, so
     // the contract this prints cannot differ from the protocol.
     template <typename Enum, typename Name, typename Row>
-    void eachNamed(Name name, Row row) {
+    void eachNamed(Name& name, Row row) {
       for (unsigned value = 0; value <= std::numeric_limits<Byte>::max(); ++value) {
         if (const auto text = name(static_cast<Enum>(value)); !text.empty()) { // NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): every byte is tried, and `name` tells the ones the wire names
           row(text, value);
@@ -108,7 +108,7 @@ namespace telar::runtime::cli::api {
     }
 
     template <typename Enum, typename Name>
-    void appendNames(Text& output, Name name, bool json) {
+    void appendNames(Text& output, Name& name, bool json) {
       bool first = true;
 
       eachNamed<Enum>(name, [&](std::string_view text, unsigned value) {

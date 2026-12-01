@@ -572,7 +572,7 @@ namespace telar::gui::features::explorer {
 
       struct Group {
         std::string_view title;
-        bool (*belongs)(const Change&) noexcept;
+        bool (&belongs)(const Change&) noexcept;
       };
 
       const ds::Array<Group, 3> groups{

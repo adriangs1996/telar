@@ -124,11 +124,12 @@ namespace telar::gui::features::prompt {
   // NOLINTNEXTLINE(readability-function-size): the spec's matcher needs its scratch, and the words their shell's syntax
   tbc::val_a<Completion> complete(tbc::mut_a<Memory> memory, const CompletionContext& context, const ebnf::command_spec* spec, ebnf::match_scratch& scratch, History history, shell::Syntax syntax) {
     Completion result{memory};
-    const auto add = [&](std::string_view text, std::string_view description, bool joined = false) {
-      if (text.starts_with(context.partial.view()) && std::ranges::none_of(result.choices, [&](const Choice& choice) {
+    // Takes the choices per call, so the code between calls reads `result` freely.
+    const auto add = [&](Choices& choices, std::string_view text, std::string_view description, bool joined = false) {
+      if (text.starts_with(context.partial.view()) && std::ranges::none_of(choices, [&](const Choice& choice) {
             return choice.text == text;
           })) {
-        result.choices.push(Choice{
+        choices.push(Choice{
             .text = ds::String<Memory>{memory, text},
             .description = ds::String<Memory>{memory, description},
             .joined = joined,
@@ -143,7 +144,7 @@ namespace telar::gui::features::prompt {
       for (auto entry = history.rbegin(); entry != history.rend() && result.choices.size() < max_history_choices; ++entry) {
         // Only a line that holds the word typed can run a command that starts with it.
         if (const auto line = entry->view(); line.contains(context.partial.view())) {
-          add(reader.first(line, syntax), {});
+          add(result.choices, reader.first(line, syntax), {});
         }
       }
 
@@ -174,7 +175,7 @@ namespace telar::gui::features::prompt {
 
     for (const auto& candidate : std::span{candidates}.first(matched.count)) {
       if (candidate.kind == ebnf::candidate_kind::literal) {
-        add(ds::format(memory, "{}{}", candidate.prefix, candidate.text), candidate.description, candidate.glued);
+        add(result.choices, ds::format(memory, "{}{}", candidate.prefix, candidate.text), candidate.description, candidate.glued);
       } else if (std::ranges::find(result.providers, candidate.text) == result.providers.end()) {
         result.providers.emplace(memory, candidate.text);
         result.provider_prefix.assign(candidate.prefix);

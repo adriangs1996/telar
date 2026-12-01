@@ -247,6 +247,10 @@ namespace telar::gui::features::terminal::graphics {
   }
 
   void ImageResidencyTable::sweepRows(const void* context, Retained retained) {
+    if (retained == nullptr) {
+      return;
+    }
+
     std::size_t index = 0;
 
     while (index < count_) {
@@ -376,7 +380,10 @@ namespace telar::gui::features::terminal::graphics {
   }
 
   void ImageResidencyTable::discard(Row row) noexcept {
-    release_(resources_, handleOf(row));
+    [[tbc::unsafe("release_ is never null: the one constructor is protected, ImageResidency, its only subclass, passes it a captureless lambda, and the table is neither copied nor moved")]] {
+      release_(resources_, handleOf(row));
+    }
+
     auto& state = states_.atMut(row);
     if (state.stage == ImageTextureStage::spare) {
       --spares_;

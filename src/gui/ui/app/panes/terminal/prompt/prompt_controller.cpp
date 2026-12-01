@@ -60,11 +60,12 @@ namespace telar::gui::qt {
 
   bool PromptController::copyText(std::uint64_t pane_id, bool cut) {
     const auto selected = application::prompt::selectedText(store_.session(), pane_id);
-    if (selected.empty()) {
+    auto* const clipboard = QGuiApplication::clipboard();
+    if (selected.empty() || clipboard == nullptr) {
       return false;
     }
 
-    QGuiApplication::clipboard()->setText(toQString(selected));
+    clipboard->setText(toQString(selected));
     if (cut) {
       textCommand(pane_id, application::prompt::TextCommand::erase_selection);
     }
@@ -107,8 +108,8 @@ namespace telar::gui::qt {
       failed(QString::fromUtf8(error.what()));
     }
 
-    if (session.takeClipboardWrite()) {
-      QGuiApplication::clipboard()->setText(toQString(session.clipboard()));
+    if (auto* const clipboard = QGuiApplication::clipboard(); session.takeClipboardWrite() && clipboard != nullptr) {
+      clipboard->setText(toQString(session.clipboard()));
     }
 
     publish(pane_id);

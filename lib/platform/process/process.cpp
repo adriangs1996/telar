@@ -329,7 +329,7 @@ namespace telar::runtime {
     executable_.assign(found.data());
   }
 
-  bool BytesConsumer::operator()(std::span<const Byte> bytes) const {
+  [[tbc::unsafe("consume_ is never null: the only constructor sets it to the trampoline, and a copy or a move takes another BytesConsumer's")]] bool BytesConsumer::operator()(std::span<const Byte> bytes) const {
     return consume_(consumer_, bytes);
   }
 

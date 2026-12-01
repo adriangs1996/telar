@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.gui.foundation.model;
 
 import std;
@@ -387,7 +390,11 @@ namespace telar::gui::inline foundation::inline model {
     prepare(staging_entries_, retained, memory_);
     prepare(staging_worktrees_, snapshot.worktrees.size(), memory_);
     for (std::size_t index = 0; index < retained; ++index) {
-      assign(staging_entries_.atMut(index), *ordered[index]);
+      // The loops above set every entry below `count`, and `retained` is at most `count`.
+      const auto* entry = ordered[index];
+
+      TELAR_CHECK(entry != nullptr);
+      assign(staging_entries_.atMut(index), *entry);
     }
 
     for (std::size_t index = 0; index < snapshot.worktrees.size(); ++index) {

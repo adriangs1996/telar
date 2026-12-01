@@ -313,16 +313,16 @@ export {
     class PackageCopyStorage {
     public:
       [[tbc::generic]] explicit PackageCopyStorage(Memory& memory) noexcept
-          : memory_(&memory) {}
+          : memory_(memory) {}
 
       [[tbc::generic]] auto copy(const Package& package, int destination, std::string_view path) -> Package {
-        return copyPackage<Memory>(*memory_, package, destination, path, [](Memory& memory, std::string_view copied) {
+        return copyPackage<Memory>(memory_, package, destination, path, [](Memory& memory, std::string_view copied) {
           return Inspector::inspect(memory, copied);
         });
       }
 
     private:
-      Memory* memory_;
+      Memory& memory_;
     };
 
   }

@@ -165,6 +165,10 @@ namespace telar::gui::features::history {
   }
 
   void HistoryFacts::ErasedSink::operator()(std::string_view text, PaletteRole color) const {
+    if (call == nullptr) {
+      return;
+    }
+
     call(target, text, color);
   }
 

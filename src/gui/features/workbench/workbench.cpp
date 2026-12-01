@@ -28,6 +28,10 @@ namespace telar::gui::features::workbench {
       }
 
       std::ranges::sort(output.viewMut().first(count), [](const auto* left, const auto* right) {
+        if (left == nullptr || right == nullptr) {
+          return false;
+        }
+
         return left->position != right->position ? left->position < right->position : left->location.tab_id < right->location.tab_id;
       });
 
@@ -111,8 +115,9 @@ namespace telar::gui::features::workbench {
   ds::Option<TabLocation> tabAt(Tabs tabs, ds::Option<TabLocation> active, std::size_t index) noexcept {
     ds::Array<const Tab<Memory>*, maximum_tabs> sorted{};
     const auto count = ordered(tabs, active, sorted);
+    const auto* const tab = index < count ? sorted[index] : nullptr;
 
-    return index < count ? ds::Option{sorted[index]->location} : ds::none;
+    return tab == nullptr ? ds::none : ds::Option{tab->location};
   }
 
   ds::Option<TabLocation> tabBeside(Tabs tabs, ds::Option<TabLocation> active, std::int32_t offset) noexcept {
@@ -128,8 +133,9 @@ namespace telar::gui::features::workbench {
 
     const auto index = static_cast<std::int64_t>(found - candidates.begin());
     const auto next = (((index + offset) % size) + size) % size;
+    const auto* const tab = sorted[static_cast<std::size_t>(next)];
 
-    return sorted[static_cast<std::size_t>(next)]->location;
+    return tab == nullptr ? ds::none : ds::Option{tab->location};
   }
 
   ds::Option<TabLocation> tabAfterClose(Tabs tabs, TabLocation closing, std::uint16_t position) noexcept {

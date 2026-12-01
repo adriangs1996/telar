@@ -382,7 +382,7 @@ namespace telar::gui::qt {
   }
 
   bool KeyBindings::eventFilter(QObject* watched, QEvent* event) {
-    if (watched != window_ || window_ == nullptr) {
+    if (event == nullptr || watched != window_ || window_ == nullptr) {
       return false;
     }
 

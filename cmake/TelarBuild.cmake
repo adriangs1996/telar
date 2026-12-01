@@ -145,10 +145,11 @@ if(TELAR_TBC_PLUGIN)
     set(telar_tbc_plugin "${CMAKE_SOURCE_DIR}/lib/tbc/out/release/tbc-plugin.so")
   endif()
   if(EXISTS "${telar_tbc_plugin}")
-    # Only the macOS units have had the blank lines of docs/code-style.md applied.
+    # Only the macOS units have had the blank lines of docs/code-style.md applied, and been measured
+    # free of safety reports (lib/tbc/docs/rust-parity.md, phase 8).
     set(telar_tbc_plugin_checks "lifetime,interface-bodies,standard-containers")
     if(APPLE)
-      string(APPEND telar_tbc_plugin_checks ",blank-lines")
+      string(APPEND telar_tbc_plugin_checks ",blank-lines,safety")
     endif()
     target_compile_options(telar-build-flags INTERFACE
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin=${telar_tbc_plugin}>"
@@ -159,6 +160,7 @@ if(TELAR_TBC_PLUGIN)
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=lifetime=${CMAKE_BINARY_DIR}/checks/lifetime.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=interface-bodies=${CMAKE_BINARY_DIR}/checks/interface_bodies.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=blank-lines=${CMAKE_BINARY_DIR}/checks/blank_lines.txt>"
+      "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=safety=${CMAKE_BINARY_DIR}/checks/safety.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=standard-containers=${CMAKE_BINARY_DIR}/checks/standard_containers.txt>")
   else()
     message(FATAL_ERROR "tbc-plugin.so was not found at '${telar_tbc_plugin}'. Build it with `just tbc-plugin` or pass -DTELAR_TBC_PLUGIN=OFF.")

@@ -43,8 +43,8 @@ export namespace telar::gui::qt {
   // colors it is drawn in; no letter for a path as committed.
   [[tbc::hot_path]] inline void putChange(QVariantMap& record, PathChange change) {
     struct Mark {
-      const char* letter;
-      const char* tone;
+      std::string_view letter;
+      std::string_view tone;
     };
 
     const auto mark = [&] -> Mark {
@@ -70,7 +70,7 @@ export namespace telar::gui::qt {
       return {.letter = "", .tone = ""};
     }();
 
-    if (*mark.letter != 0) {
+    if (!mark.letter.empty()) {
       record.insert(u"badge"_s, QString::fromLatin1(mark.letter));
       record.insert(u"badgeTone"_s, QString::fromLatin1(mark.tone));
     }

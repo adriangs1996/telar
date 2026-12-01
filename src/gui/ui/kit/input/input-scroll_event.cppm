@@ -33,7 +33,8 @@ export namespace telar::gui::qt {
   class ScrollEventSequence {
   public:
     [[tbc::hot_path]] [[nodiscard]] inline bool compatibilityEvent(const QWheelEvent& event) noexcept {
-      const auto device = event.device() == nullptr ? 0 : event.device()->systemId();
+      const auto* const pointing_device = event.device();
+      const auto device = pointing_device == nullptr ? 0 : pointing_device->systemId();
       const auto has_delta = !event.angleDelta().isNull() || !event.pixelDelta().isNull();
       const auto compatibility = !has_delta && event.phase() == Qt::ScrollBegin && previous_had_delta_ && previous_phase_ == Qt::ScrollBegin && event.timestamp() == previous_timestamp_ && event.position() == previous_position_ && device == previous_device_;
 

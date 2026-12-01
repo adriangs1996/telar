@@ -148,7 +148,7 @@ export namespace telar::gui::qt {
     static constexpr int default_maximum_columns = 80;
     static constexpr int default_maximum_rows = 12;
 
-    [[nodiscard]] bool resolveGrid();
+    [[nodiscard]] bool resolveGrid(const QQuickWindow& scene_window);
     [[nodiscard]] Composed compose(std::string_view text, std::size_t cursor, std::string_view composing);
     void styleDisplay(const Composed& composed, const application::Pane<Memory>* pane);
     void markCommands(std::size_t typed);
@@ -158,7 +158,7 @@ export namespace telar::gui::qt {
     void placeRun(std::size_t index, const application::prompt::Run& run, const RunLook& look, QSizeF cell);
     [[nodiscard]] RunLook look(const application::prompt::Run& run, QSizeF cell, qint64 now, QVariantList& glows) const;
     [[nodiscard]] bool rowVisible(std::uint32_t row) const noexcept;
-    void paintSelection(QSGNode& group) const;
+    void paintSelection(QSGNode& group, QQuickWindow& scene_window) const;
     void paintUnderlines(QSGNode& group) const;
     void track(std::string_view text, bool animate);
     void animateInsertion(std::size_t prefix, std::string_view added, qint64 now);

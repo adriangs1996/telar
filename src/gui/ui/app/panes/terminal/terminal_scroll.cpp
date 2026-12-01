@@ -62,8 +62,8 @@ namespace telar::gui::qt {
   }
 
   std::uint64_t TerminalItem::scrollNow() const {
-    if (window() != nullptr) {
-      return WindowAnimationClock::forWindow(*window()).now();
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      return WindowAnimationClock::forWindow(*scene_window).now();
     }
 
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -123,8 +123,8 @@ namespace telar::gui::qt {
     scroll_release_.stop();
     scroll_frame_requested_ = true;
     polish();
-    if (window() != nullptr) {
-      window()->update();
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      scene_window->update();
     }
   }
 
@@ -141,8 +141,8 @@ namespace telar::gui::qt {
 
     applyScroll(driven_);
     if (moving || fold_motion_) {
-      if (window() != nullptr) {
-        window()->update();
+      if (auto* const scene_window = window(); scene_window != nullptr) {
+        scene_window->update();
       }
     } else {
       scroll_release_.start(row_release_delay);
@@ -303,7 +303,13 @@ namespace telar::gui::qt {
   }
 
   const application::FoldMap<>& TerminalItem::viewFolds() const noexcept {
-    return fold_motion_ ? transit_folds_ : pane()->folds;
+    // Every caller holds the pane; without one there are no folds of its own to show.
+    const auto* current = pane();
+    if (fold_motion_ || current == nullptr) {
+      return transit_folds_;
+    }
+
+    return current->folds;
   }
 
   // The output under a separator in view folds or unfolds as a body that shrinks or grows: its
@@ -470,7 +476,8 @@ namespace telar::gui::qt {
     const auto position = motion_.position();
     constexpr double row_tolerance = 1e-6;
     auto top = static_cast<std::uint64_t>(std::floor((position / cell) + row_tolerance));
-    const auto scale = window() == nullptr ? 1.0 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto scale = scene_window == nullptr ? 1.0 : scene_window->effectiveDevicePixelRatio();
     // Whole physical pixels keep the glyphs sharp while they move.
     auto shift = std::round((position - (static_cast<double>(top) * cell)) * scale) / scale;
     constexpr double half_pixel = 0.5;

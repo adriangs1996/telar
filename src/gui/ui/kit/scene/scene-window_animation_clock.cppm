@@ -23,7 +23,9 @@ export namespace telar::gui::qt {
       void (*destroy)(Memory& memory, void* items);
 
       [[tbc::hot_path]] inline void operator()(void* lane_items) const noexcept {
-        destroy(*memory, lane_items);
+        [[tbc::unsafe("memory and destroy are never null: WindowAnimationLane::make, the only maker of a Release, sets them from its memory reference and a lambda, and unique_ptr calls its deleter only for the items make boxed")]] {
+          destroy(*memory, lane_items);
+        }
       }
     };
 

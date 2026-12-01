@@ -7,6 +7,10 @@ import telar.gui.foundation.core;
 namespace telar::gui::inline foundation::inline drawing {
 
   void PaintSink::operator()(const RoundedRectanglePaint& paint) const {
+    if (call == nullptr) {
+      return;
+    }
+
     call(context, paint);
   }
 

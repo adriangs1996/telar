@@ -49,30 +49,30 @@ export namespace telar::gui::features::terminal::copy_mode {
     static constexpr std::size_t maximum_matches = CopyMode::maximum_matches;
 
     [[tbc::hot_path]] inline explicit CopyModeView(tbc::ref_a<CopyMode> mode) noexcept
-        : mode_(&mode) {}
+        : mode_(mode) {}
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::ref_a<ds::Option<CopyState>> state() const noexcept {
-      return mode_->state();
+      return mode_.state();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline bool active() const noexcept {
-      return mode_->active();
+      return mode_.active();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline std::uint64_t revision() const noexcept {
-      return mode_->revision();
+      return mode_.revision();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline ds::Option<CopyPointerOwner> pointerOwner() const noexcept {
-      return mode_->pointerOwner();
+      return mode_.pointerOwner();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::span<const PaneMatch>> matches() const noexcept {
-      return mode_->matches();
+      return mode_.matches();
     }
 
   private:
-    tbc::val_a<const CopyMode*> mode_;
+    tbc::ref_a<CopyMode> mode_;
   };
 
   [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<CopyModeView> view(tbc::ref_a<State> state) noexcept;

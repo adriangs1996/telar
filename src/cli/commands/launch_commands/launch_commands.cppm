@@ -9,7 +9,7 @@ import telar.base.memory.allocators;
 export {
   namespace telar::runtime::cli {
 
-    using Dispatch = int (*)(std::span<char* const>);
+    using Dispatch = int (&)(std::span<char* const>);
 
     int runMachineCommand(Memory& memory, std::span<char* const> words);
     // `telar server ...`, whose words start at `server`: the runtime's own commands, or those of

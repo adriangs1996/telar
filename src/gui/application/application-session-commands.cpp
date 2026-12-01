@@ -271,11 +271,16 @@ namespace telar::gui::application {
 
       reply.text = {};
     } break;
-    case ClientAction::pane_fullscreen:
+    case ClientAction::pane_fullscreen: {
       focusCommandPane(message.target_id);
       workbench::toggleFullscreen(*this);
-      reply.value = static_cast<std::int64_t>(activeTab()->fullscreen);
-      break;
+      const auto* tab = activeTab();
+      if (tab == nullptr) {
+        throw EncodingError{"PaneFullscreenUnavailable"};
+      }
+
+      reply.value = static_cast<std::int64_t>(tab->fullscreen);
+    } break;
     case ClientAction::pane_scroll:
       if (message.value < std::numeric_limits<std::int32_t>::min() || message.value > std::numeric_limits<std::int32_t>::max()) {
         throw EncodingError{"InvalidScrollDelta"};

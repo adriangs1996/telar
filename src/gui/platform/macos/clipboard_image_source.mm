@@ -124,7 +124,8 @@ namespace {
     while (offset < size) {
       const auto unread = bytes.subspan(offset);
       [[tbc::unsafe("read writes at most unread.size() bytes into unread, a subspan of bytes, from the descriptor checked open above")]] const auto count = ::read(descriptor.get(), unread.data(), unread.size());
-      if (count < 0 && errno == EINTR) {
+      [[tbc::unsafe("errno is the calling thread's own variable, whose address the C library's errno function returns, never null")]] const bool interrupted = count < 0 && errno == EINTR;
+      if (interrupted) {
         continue;
       }
 

@@ -414,6 +414,10 @@ namespace telar::runtime::machines {
   }
 
   MachineId MachineId::draw(void* random, void (*fill)(void*, std::span<std::uint8_t>)) {
+    if (fill == nullptr) {
+      throw std::invalid_argument{"A machine id needs a source of random bytes"};
+    }
+
     constexpr unsigned bits_per_byte = 8;
     constexpr unsigned entropy_bits = sizeof(std::uint64_t) * bits_per_byte;
 

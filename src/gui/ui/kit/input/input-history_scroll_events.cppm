@@ -22,11 +22,16 @@ export namespace telar::gui::qt {
         return;
       }
 
+      auto* const application = QCoreApplication::instance();
+      if (application == nullptr) {
+        return;
+      }
+
       installed_ = active;
       if (active) {
-        QCoreApplication::instance()->installNativeEventFilter(this);
+        application->installNativeEventFilter(this);
       } else {
-        QCoreApplication::instance()->removeNativeEventFilter(this);
+        application->removeNativeEventFilter(this);
       }
     }
 
@@ -35,7 +40,7 @@ export namespace telar::gui::qt {
     }
 
   protected:
-    using Handler = bool (*)(void* receiver, std::string_view event_type, const void* message);
+    using Handler = bool (&)(void* receiver, std::string_view event_type, const void* message);
 
     [[tbc::hot_path]] inline NativeScrollFilter(void* receiver, Handler handler) noexcept
         : receiver_(receiver),
@@ -52,7 +57,7 @@ export namespace telar::gui::qt {
   class HistoryScrollEvents final : public NativeScrollFilter {
   public:
     [[tbc::generic]] explicit HistoryScrollEvents(Receiver& receiver)
-        : NativeScrollFilter{&receiver, &handle} {}
+        : NativeScrollFilter{&receiver, handle} {}
 
   private:
     [[tbc::generic]] static bool handle(void* receiver, std::string_view event_type, const void* message) {

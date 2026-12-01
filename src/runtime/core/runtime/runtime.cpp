@@ -31,6 +31,15 @@ namespace telar::runtime {
     // What an agent's line starts with when it names the tool it runs.
     constexpr std::string_view agent_tool_mark = "» ";
 
+    // A null manifests option means the built-in ones, the option's default.
+    const AgentManifests& manifestsOf(const RuntimeOptions& options) noexcept {
+      if (options.manifests == nullptr) {
+        return builtinManifests();
+      }
+
+      return *options.manifests;
+    }
+
     std::uint64_t secondsNow() noexcept {
       return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
     }
@@ -1952,10 +1961,10 @@ namespace telar::runtime {
         workspaces_(memory),
         worktrees_(memory, limits_),
         executions_(memory, poller_, limits_),
-        process_inspector_(*options.manifests),
+        process_inspector_(manifestsOf(options)),
         agents_(memory),
         process_probe_(process_inspector_),
-        observations_(limits_, *options.manifests, process_probe_, background_),
+        observations_(limits_, manifestsOf(options), process_probe_, background_),
         media_(poller_, limits_),
         descents_(process_inspector_),
         session_(memory),
@@ -1975,7 +1984,7 @@ namespace telar::runtime {
         telemetry_(options.socket, proxy.status()) {
     model_.cli_executable = options.cli_executable;
     model_.capture_output = options.capture_output;
-    model_.manifests = *options.manifests;
+    model_.manifests = manifestsOf(options);
     agents_.enableDescriptions(descriptions_.enabled());
     session_.configure(model_, panes_, client_layouts_, options.session);
     poller_.watch(listener_.descriptor(), eventToken(EventSource::listener, 0));

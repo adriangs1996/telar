@@ -34,6 +34,10 @@ namespace telar::runtime {
   }
 
   void SystemCertificates::readBundle(void* target, void (*consume)(void*, std::span<const std::uint8_t>)) {
+    if (consume == nullptr) {
+      return;
+    }
+
     const auto* path = bundle();
     [[tbc::unsafe("bundle returns a NUL-terminated path, and file owns the BIO BIO_new_file returns, which BIO_free frees once")]] const std::unique_ptr<BIO, decltype(&BIO_free)> file{BIO_new_file(path, "r"), &BIO_free};
     if (!file) {
@@ -87,6 +91,10 @@ namespace telar::runtime {
   }
 
   void SystemCertificates::readKeychain(const char* path, void* target, void (*consume)(void*, std::span<const std::uint8_t>)) {
+    if (consume == nullptr) {
+      return;
+    }
+
     SecKeychainRef opened = nullptr;
     // SecKeychain is deprecated with no successor that opens a given keychain file; the
     // trust-settings API that replaces it reads which roots are trusted, not what a keychain holds.

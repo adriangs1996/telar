@@ -40,7 +40,9 @@ namespace telar::runtime {
 
     requester.connection.send(RequestCompleted{.request_id = request.request_id});
     // Found again: answering the requester borrowed the store both clients lie in.
-    resolve(clients, route)->connection.flagsMut().closing = true;
+    if (auto* const target = resolve(clients, route); target != nullptr) {
+      target->connection.flagsMut().closing = true;
+    }
   }
 
   void ClientControl::requestCommand(ClientStore& clients, std::uint64_t requester_id, const RequestClientCommand& request) {

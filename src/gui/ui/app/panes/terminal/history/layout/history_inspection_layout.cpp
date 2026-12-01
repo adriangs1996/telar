@@ -228,7 +228,9 @@ namespace telar::gui::qt {
       return;
     }
 
-    density_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+
+    density_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     const auto chrome = metrics(ratio);
     const auto geometry = application::history::HistoryInspectionGeometry::derive({.width = static_cast<float>(width() * density_), .height = static_cast<float>(height() * density_)}, chrome, {.x = physical(input_.value(u"cellWidth"_s)), .y = physical(input_.value(u"cellHeight"_s))});
 
@@ -258,6 +260,10 @@ namespace telar::gui::qt {
   }
 
   void HistoryInspectionLayout::wheelEvent(QWheelEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (input_.value(u"interactive"_s).toBool()) {
       const auto lines = wheel_.consume(scrollSample(*event, input_.value(u"cellHeight"_s).toDouble()));
 

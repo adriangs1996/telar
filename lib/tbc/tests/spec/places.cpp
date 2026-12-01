@@ -1109,6 +1109,102 @@ int placeWriteThroughLentOther(places::lent_owner& owner) {
 
 // END CASE
 
+// CASE: place.write_through_held
+// PAIR: place.write_through_local
+// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends is held in a local and checked before it is configured)
+// STATUS: implemented
+// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
+// SCENARIO: A controller built on a local arena lends its roster to a local pointer, which is checked and configured, then the controller is used again; accept.
+namespace places {
+  struct held_arena {
+    std::vector<int> blocks;
+  };
+
+  struct held_roster {
+    void configure(int value);
+  };
+
+  class held_controller {
+  public:
+    explicit held_controller(tbc::mut_a<held_arena> arena) noexcept
+        : arena_(&arena) {}
+
+    held_roster* roster() noexcept {
+      return &roster_;
+    }
+
+    void open(int value);
+
+  private:
+    tbc::val_a<held_arena*> arena_;
+    held_roster roster_;
+  };
+
+  template <typename Object>
+  Object& checkedPart(Object* object) noexcept {
+    if (object == nullptr) {
+      __builtin_trap();
+    }
+
+    return *object;
+  }
+}
+
+void placeWriteThroughHeld() {
+  places::held_arena arena;
+  places::held_controller controller{arena};
+  auto* const roster = controller.roster();
+  if (roster == nullptr) {
+    return;
+  }
+
+  roster->configure(1);
+  controller.open(2);
+}
+
+// END CASE
+
+// CASE: place.write_through_checked
+// PAIR: place.write_through_local
+// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends goes through a checked accessor before it is configured)
+// STATUS: implemented
+// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
+// SCENARIO: The roster the controller lends passes through a function of that pointer alone, which checks it and returns it as a reference, as Rust's elision lends it from the argument, then is configured, and the controller is used again; accept.
+void placeWriteThroughChecked() {
+  places::held_arena arena;
+  places::held_controller controller{arena};
+
+  places::checkedPart(controller.roster()).configure(1);
+  controller.open(2);
+}
+
+// END CASE
+
+// CASE: place.write_through_held_other
+// PAIR: place.write_through_local
+// SOURCE: src/gui/main.cpp :: main (the roster the window controller lends is held in a local and checked before it is configured)
+// STATUS: implemented
+// CONTRACT: A call through a local pointer to what a method of a variable lends, or through what a function of that pointer alone returns, reborrows that variable, as Rust's `let roster = client.roster_mut(); roster.configure()` does: it ends other borrows of what it reaches, never the variable's own.
+// SCENARIO: A value inside the lent part is kept in another variable while the part grows through the local pointer; reject at the growth.
+namespace places {
+  struct held_owner {
+    lent_part* part() noexcept;
+  };
+}
+
+int placeWriteThroughHeldOther(places::held_owner& owner) {
+  auto* const part = owner.part();
+  if (part == nullptr || part->values.empty()) {
+    return 0;
+  }
+  const int& first = part->values[0];
+
+  part->grow(); // expected-error [tbc-invalidated-borrow]
+  return first;
+}
+
+// END CASE
+
 // CASE: place.write_through_callback
 // PAIR: place.write_through_inferred
 // SOURCE: lib/base/text/json/json.cppm :: JsonValue::eachElement (each element is handed to the caller's consumer)

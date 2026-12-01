@@ -17,6 +17,10 @@ namespace telar::gui::qt {
     };
 
     int acceptFallbackFont(const fonts::FontMatch* match, void* context) noexcept {
+      if (match == nullptr) {
+        return telar_font_family_not_found;
+      }
+
       [[tbc::unsafe("loadFallbackFontData hands this validator only its own live FallbackRequest as context")]] auto& request = *static_cast<FallbackRequest*>(context);
 
       try {

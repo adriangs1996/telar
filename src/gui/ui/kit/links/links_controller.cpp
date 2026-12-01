@@ -151,6 +151,10 @@ namespace telar::gui::qt {
   }
 
   void LinksController::forwardEnded(Forward* ended) {
+    if (ended == nullptr) {
+      return;
+    }
+
     // A forward that never listened here could not be made: the person is told why. One that
     // did has only seen its port close there, which needs no word.
     if (ended->local == 0 && ended->pending) {

@@ -5,6 +5,7 @@ import telar.gui.qt;
 import telar.tbc;
 import :alpha_mask;
 import :qt_buffers;
+import :scene_nodes;
 import telar.gui.foundation.fonts;
 import telar.base.ds;
 import telar.gui.foundation.core;
@@ -80,7 +81,7 @@ export namespace telar::gui::qt {
     [[tbc::generic]] ChromeGlyphImages(tbc::mut_a<QQuickWindow> window, tbc::val_a<std::shared_ptr<FontSet>> fonts, [[maybe_unused]] fonts::GlyphRasterization rasterization = {})
         : window_(window),
           fonts_(std::move(fonts)),
-          software_(window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+          software_(softwareRendered(window)) {
       if constexpr (optical) {
         rasterization_.settings = rasterization;
       }

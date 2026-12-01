@@ -68,7 +68,8 @@ namespace telar::gui::qt {
   QSGNode* AttachmentImage::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
     std::unique_ptr<PreviewNode> node{dynamic_cast<PreviewNode*>(previous)};
 
-    if (image_.isNull() || window() == nullptr || width() <= 0 || height() <= 0) {
+    auto* const scene_window = window();
+    if (image_.isNull() || scene_window == nullptr || width() <= 0 || height() <= 0) {
       return nullptr;
     }
 
@@ -76,7 +77,7 @@ namespace telar::gui::qt {
       node = std::make_unique<PreviewNode>();
     }
 
-    if (!node->synchronize(*window(), image_)) {
+    if (!node->synchronize(*scene_window, image_)) {
       return nullptr;
     }
 

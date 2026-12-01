@@ -135,8 +135,8 @@ namespace telar::gui::qt {
     }
 
     // A command copied from the block's own text, not its rows, is written here.
-    if (session.takeClipboardWrite()) {
-      QGuiApplication::clipboard()->setText(toQString(session.clipboard()));
+    if (auto* const clipboard = QGuiApplication::clipboard(); session.takeClipboardWrite() && clipboard != nullptr) {
+      clipboard->setText(toQString(session.clipboard()));
     }
 
     terminalChanged(pane_id);

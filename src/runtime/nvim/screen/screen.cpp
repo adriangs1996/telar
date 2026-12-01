@@ -908,8 +908,13 @@ namespace telar::runtime {
 
           auto place = count++;
 
-          while (place > 0 && over(*grids[place - 1], *grid)) {
-            grids.atMut(place) = grids[place - 1];
+          while (place > 0) {
+            const auto* const previous = grids[place - 1];
+            if (previous == nullptr || !over(*previous, *grid)) {
+              break;
+            }
+
+            grids.atMut(place) = previous;
             --place;
           }
 
@@ -945,8 +950,8 @@ namespace telar::runtime {
 
     // The cell a place of the screen shows: the base grid's, unless a window's grid or a float
     // covers it, the topmost of them.
-    tbc::ref_a<NvimCell> cellShown(tbc::ref_a<NvimScreen> screen, tbc::ref_a<Floats> floats, ScreenPlace place) noexcept {
-      const auto* cell = &screen.grid(1)->row(place.row)[place.column];
+    tbc::ref_a<NvimCell> cellShown(tbc::ref_a<NvimScreen> screen, tbc::ref_a<NvimScreenGrid> base, tbc::ref_a<Floats> floats, ScreenPlace place) noexcept {
+      const auto* cell = &base.row(place.row)[place.column];
 
       for (const auto& grid : screen.grids()) {
         if (const auto* found = grid->placement == NvimPlacement::window ? covering(*grid, place) : nullptr) {
@@ -955,7 +960,12 @@ namespace telar::runtime {
       }
 
       for (std::size_t index = 0; index < floats.count; ++index) {
-        if (const auto* found = covering(*floats.grids[index], place)) {
+        const auto* const floating = floats.grids[index];
+        if (floating == nullptr) {
+          continue;
+        }
+
+        if (const auto* found = covering(*floating, place)) {
           cell = found;
         }
       }
@@ -979,7 +989,7 @@ namespace telar::runtime {
       auto end = text.size();
 
       for (std::uint32_t column = 0; column < base->columns; ++column) {
-        const auto& cell = cellShown(screen, floats, {.row = row, .column = column});
+        const auto& cell = cellShown(screen, *base, floats, {.row = row, .column = column});
 
         // The right half of a wide character has no text of its own.
         if ((cell.flags & NvimCell::continuation) != 0) {

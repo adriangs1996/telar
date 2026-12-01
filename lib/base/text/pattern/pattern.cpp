@@ -354,24 +354,25 @@ namespace telar::runtime {
     bool counted(Node& repeat) {
       constexpr std::size_t decimal = 10;
       auto cursor = at_ + 1;
-      const auto number = [&](std::uint16_t& value) {
-        const auto begin = cursor;
+      // Takes the cursor it advances for the call alone, so that between calls it is read here.
+      const auto number = [this](std::size_t& position, std::uint16_t& value) {
+        const auto begin = position;
         std::size_t read = 0;
 
-        while (cursor < source_.size() && digit(source_[cursor])) {
-          read = (read * decimal) + static_cast<std::size_t>(source_[cursor] - '0');
+        while (position < source_.size() && digit(source_[position])) {
+          read = (read * decimal) + static_cast<std::size_t>(source_[position] - '0');
           if (read > Pattern::maximum_repeat) {
             throw PatternError{"repetition count too large"};
           }
 
-          ++cursor;
+          ++position;
         }
 
         value = static_cast<std::uint16_t>(read);
-        return cursor != begin;
+        return position != begin;
       };
 
-      if (!number(repeat.minimum)) {
+      if (!number(cursor, repeat.minimum)) {
         return false;
       }
 
@@ -379,7 +380,7 @@ namespace telar::runtime {
         repeat.maximum = repeat.minimum;
       } else if (cursor < source_.size() && source_[cursor] == ',') {
         ++cursor;
-        repeat.unbounded = !number(repeat.maximum);
+        repeat.unbounded = !number(cursor, repeat.maximum);
         if (cursor >= source_.size() || source_[cursor] != '}') {
           return false;
         }

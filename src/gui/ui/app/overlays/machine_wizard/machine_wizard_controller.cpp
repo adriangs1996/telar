@@ -640,8 +640,9 @@ namespace telar::gui::qt {
   }
 
   void MachineWizardController::copyCommand() const {
-    if (wizard_) {
-      QGuiApplication::clipboard()->setText(serveCommand());
+    auto* const clipboard = QGuiApplication::clipboard();
+    if (wizard_ && clipboard != nullptr) {
+      clipboard->setText(serveCommand());
     }
   }
 

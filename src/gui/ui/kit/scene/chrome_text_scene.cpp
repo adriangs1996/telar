@@ -360,8 +360,9 @@ namespace telar::gui::qt {
 
         if constexpr (retain_meshes) {
           const auto index = retained_.next_mesh++;
-          if (index < meshes_.size() && meshes_[index]->accepts(glyphs, sampling, blend, placement)) {
-            meshes_[index]->replace(glyphs);
+          auto* const retained = index < meshes_.size() ? meshes_[index] : nullptr;
+          if (retained != nullptr && retained->accepts(glyphs, sampling, blend, placement)) {
+            retained->replace(glyphs);
           } else {
             auto mesh = std::make_unique<GlyphMesh>(std::move(glyphs), ink(paint), sampling, blend, placement);
 

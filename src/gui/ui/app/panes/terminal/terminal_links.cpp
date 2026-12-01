@@ -16,19 +16,21 @@ namespace telar::gui::qt {
   TerminalSurface TerminalItem::terminalSurface() const {
     const auto bounds = mapRectToScene(boundingRect());
     const auto* current = pane();
+    const auto* const scene_window = window();
 
     return {
         .content = {.x = static_cast<float>(bounds.x()), .y = static_cast<float>(bounds.y()), .width = static_cast<float>(bounds.width()), .height = static_cast<float>(bounds.height())},
         .cell = {.x = static_cast<float>(font_.cell.width()), .y = static_cast<float>(font_.cell.height())},
         .attachment_generation = current == nullptr ? 0 : current->attachment_generation,
-        .scale = window() == nullptr ? 1 : static_cast<float>(window()->effectiveDevicePixelRatio()),
+        .scale = scene_window == nullptr ? 1 : static_cast<float>(scene_window->effectiveDevicePixelRatio()),
     };
   }
 
   bool TerminalItem::linkEligible() const noexcept {
     const auto* current = pane();
+    const auto* const scene_window = window();
 
-    return controller_ != nullptr && current != nullptr && current->attached && window() != nullptr && window()->isActive() && isVisible() && isEnabled() && controller_->dialog() == Store::Dialog::none && !controller_->copy().active();
+    return controller_ != nullptr && current != nullptr && current->attached && scene_window != nullptr && scene_window->isActive() && isVisible() && isEnabled() && controller_->dialog() == Store::Dialog::none && !controller_->copy().active();
   }
 
   application::terminal::links::LinkModifiers TerminalItem::linkModifiers(Qt::KeyboardModifiers modifiers) noexcept {
@@ -371,8 +373,8 @@ namespace telar::gui::qt {
       link_gesture_.cancel();
     }
 
-    if (plan == application::terminal::links::LinkPress::copy && hit) {
-      QGuiApplication::clipboard()->setText(toQString(hit->match.target.text()));
+    if (auto* const clipboard = QGuiApplication::clipboard(); plan == application::terminal::links::LinkPress::copy && hit && clipboard != nullptr) {
+      clipboard->setText(toQString(hit->match.target.text()));
     }
 
     const auto consumed = plan == application::terminal::links::LinkPress::arm_exclusive || plan == application::terminal::links::LinkPress::discard || plan == application::terminal::links::LinkPress::copy;
@@ -396,6 +398,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::hoverEnterEvent(QHoverEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     observeLinkPointer(event->position(), event->modifiers());
     event->accept();
   }
@@ -403,7 +409,9 @@ namespace telar::gui::qt {
   void TerminalItem::hoverLeaveEvent(QHoverEvent* event) {
     link_pointer_.reset();
     clearLinkHover();
-    event->accept();
+    if (event != nullptr) {
+      event->accept();
+    }
   }
 
 }

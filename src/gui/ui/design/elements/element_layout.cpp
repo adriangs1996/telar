@@ -361,10 +361,17 @@ namespace telar::gui::qt {
     connect(child, &QQuickItem::implicitWidthChanged, this, &ElementLayout::relayout);
     connect(child, &QQuickItem::implicitHeightChanged, this, &ElementLayout::relayout);
     connect(child, &QQuickItem::visibleChanged, this, &ElementLayout::relayout);
-    if (const int signal_index = child->metaObject()->indexOfSignal("elementChanged()"); signal_index >= 0) {
-      const int slot_index = metaObject()->indexOfSlot("relayout()");
 
-      connect(child, child->metaObject()->method(signal_index), this, metaObject()->method(slot_index));
+    const auto* const child_meta = child->metaObject();
+    const auto* const own_meta = metaObject();
+    if (child_meta == nullptr || own_meta == nullptr) {
+      return;
+    }
+
+    if (const int signal_index = child_meta->indexOfSignal("elementChanged()"); signal_index >= 0) {
+      const int slot_index = own_meta->indexOfSlot("relayout()");
+
+      connect(child, child_meta->method(signal_index), this, own_meta->method(slot_index));
     }
   }
 
@@ -377,7 +384,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (!clock_.isNull()) {
       clock_->attach(*this);
     }

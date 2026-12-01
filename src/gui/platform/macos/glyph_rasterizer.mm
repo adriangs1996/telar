@@ -31,9 +31,9 @@ namespace {
   constexpr CGFloat synthetic_bold_divisor = 24;
   constexpr CGFloat synthetic_italic_slant = 0.21256;
 
-  [[tbc::unchecked("options->font holds font_len bytes that outlive the rasterizer the font is made for")]] CTFontRef createFontFromData(const telar_glyph_rasterizer_options* options) {
+  [[tbc::unchecked("options.font holds font_len bytes that outlive the rasterizer the font is made for")]] CTFontRef createFontFromData(const telar_glyph_rasterizer_options& options) {
     // kCFAllocatorNull: the data borrows the caller's font bytes, which outlive the rasterizer.
-    [[tbc::unsafe("options->font holds font_len bytes, at most telar_font_max_bytes, that the caller keeps for the rasterizer's life, and CFDataCreateWithBytesNoCopy follows the Create rule: data owns the reference it returns, or null")]] const NativeReference<CFDataRef> data{CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, options->font, static_cast<CFIndex>(options->font_len), kCFAllocatorNull)};
+    [[tbc::unsafe("options.font holds font_len bytes, at most telar_font_max_bytes, that the caller keeps for the rasterizer's life, and CFDataCreateWithBytesNoCopy follows the Create rule: data owns the reference it returns, or null")]] const NativeReference<CFDataRef> data{CFDataCreateWithBytesNoCopy(kCFAllocatorDefault, options.font, static_cast<CFIndex>(options.font_len), kCFAllocatorNull)};
     if (!data) {
       return nullptr;
     }
@@ -43,8 +43,8 @@ namespace {
       return nullptr;
     }
 
-    [[tbc::unsafe("postscript, when not null, is the caller's NUL-terminated name, and CFStringCreateWithCString follows the Create rule: name owns the reference it returns, or null")]] const NativeReference<CFStringRef> name{options->postscript != nullptr ? CFStringCreateWithCString(kCFAllocatorDefault, options->postscript, kCFStringEncodingUTF8) : nullptr};
-    if (options->postscript != nullptr && !name) {
+    [[tbc::unsafe("postscript, when not null, is the caller's NUL-terminated name, and CFStringCreateWithCString follows the Create rule: name owns the reference it returns, or null")]] const NativeReference<CFStringRef> name{options.postscript != nullptr ? CFStringCreateWithCString(kCFAllocatorDefault, options.postscript, kCFStringEncodingUTF8) : nullptr};
+    if (options.postscript != nullptr && !name) {
       return nullptr;
     }
 
@@ -54,7 +54,7 @@ namespace {
         // The array holds CTFontDescriptors, which follow the Get rule: descriptors keeps them.
         [[tbc::unsafe("i is below count, the array's size, and CTFontManagerCreateFontDescriptorsFromData fills it with CTFontDescriptors")]] const auto* descriptor = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors.get(), i));
         [[tbc::unsafe("descriptor is live, kept by descriptors; kCTFontNameAttribute's value is a CFString or null, and CTFontDescriptorCopyAttribute follows the Copy rule: candidate owns it")]] const NativeReference<CFStringRef> candidate{static_cast<CFStringRef>(CTFontDescriptorCopyAttribute(descriptor, kCTFontNameAttribute))};
-        [[tbc::unsafe("CFEqual compares name and candidate only when both are non-null")]] const bool matches = name ? candidate && (CFEqual(name.get(), candidate.get()) != 0U) : i == options->face_index;
+        [[tbc::unsafe("CFEqual compares name and candidate only when both are non-null")]] const bool matches = name ? candidate && (CFEqual(name.get(), candidate.get()) != 0U) : i == options.face_index;
         if (matches) {
           [[tbc::unsafe("descriptor is live, kept by descriptors, and CTFontCreateWithFontDescriptor follows the Create rule: the caller owns the font it returns, or null")]] CTFontRef const font = CTFontCreateWithFontDescriptor(descriptor, 1, nullptr);
 
@@ -121,7 +121,7 @@ void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) noexcept {
 }
 
 telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_options* options) noexcept {
-  if (options->font_len == 0 || options->font_len > telar_font_max_bytes ||
+  if (options == nullptr || options->font_len == 0 || options->font_len > telar_font_max_bytes ||
       options->side < 2 || options->side > telar_glyph_atlas_max_side || options->strength > UINT8_MAX) {
     return nullptr;
   }
@@ -134,7 +134,7 @@ telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_
   self->side = options->side;
   self->thicken = options->thicken != 0;
   [[tbc::unsafe("telarGlyphRasterizerCreate's precondition is createFontFromData's; createFontFromData follows the Create rule, so vary is handed a font this function owns, or null; vary returns a font the caller owns, or null, and base takes it")]] {
-    self->base.reset(vary(createFontFromData(options), options->variation));
+    self->base.reset(vary(createFontFromData(*options), options->variation));
   }
 
   [[tbc::unsafe("CGColorSpaceCreateWithName takes a constant name and follows the Create rule: space owns the reference it returns, or null")]] const NativeReference<CGColorSpaceRef> space{CGColorSpaceCreateWithName(kCGColorSpaceLinearGray)};
@@ -160,7 +160,7 @@ telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_
 }
 
 int telarGlyphRasterizerSelect(telar_glyph_rasterizer* self, uint32_t pixel_height) noexcept {
-  if (pixel_height == 0 || pixel_height > UINT16_MAX) {
+  if (self == nullptr || pixel_height == 0 || pixel_height > UINT16_MAX) {
     return -1;
   }
 
@@ -182,7 +182,7 @@ int telarGlyphRasterizerSelect(telar_glyph_rasterizer* self, uint32_t pixel_heig
 }
 
 int telarGlyphRasterizerMeasure(const telar_glyph_rasterizer* self, telar_glyph_raster* glyph) noexcept {
-  if (!self->regular || glyph->index > UINT16_MAX || glyph->style > maximum_glyph_style) {
+  if (self == nullptr || glyph == nullptr || !self->regular || glyph->index > UINT16_MAX || glyph->style > maximum_glyph_style) {
     return -1;
   }
 
@@ -215,7 +215,7 @@ int telarGlyphRasterizerMeasure(const telar_glyph_rasterizer* self, telar_glyph_
 }
 
 void telarGlyphRasterizerDraw(const telar_glyph_rasterizer* self, const telar_glyph_raster* glyph) noexcept {
-  if (!self->regular || glyph->x > self->side || glyph->y > self->side ||
+  if (self == nullptr || glyph == nullptr || !self->regular || glyph->x > self->side || glyph->y > self->side ||
       glyph->width > self->side - glyph->x || glyph->height > self->side - glyph->y ||
       glyph->width == 0 || glyph->height == 0) {
     return;

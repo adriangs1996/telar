@@ -11,6 +11,12 @@ export namespace telar::gui::qt {
     last,
   };
 
+  [[tbc::hot_path]] inline bool softwareRendered(const QQuickWindow& window) {
+    [[tbc::unsafe("Qt documents QQuickWindow::rendererInterface as always valid and never null, from the window's construction on")]] {
+      return window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
+    }
+  }
+
   [[tbc::hot_path]] inline std::unique_ptr<QSGImageNode> createSceneImage(const QQuickWindow& window) {
     std::unique_ptr<QSGImageNode> node{window.createImageNode()};
     if (!node) {

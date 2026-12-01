@@ -1,6 +1,3 @@
-module;
-#include "telar_base/diagnostics/config.hpp"
-
 export module telar.runtime.terminal.control:graphics_query;
 
 import std;
@@ -167,47 +164,31 @@ export namespace telar::runtime::control {
       constexpr std::size_t maximum_prefix_bytes = image_prefix.size() + number_prefix.size() + placement_prefix.size() + (3 * identifier_digits) + 1;
       constexpr std::string_view terminator = "\x1b\\";
       static_assert(maximum_reply_bytes > maximum_prefix_bytes + terminator.size());
-      ds::Array<char, maximum_reply_bytes> encoded{};
-      // One mutable borrow of the buffer, which `length` walks.
-      const auto output = encoded.viewMut();
-      std::size_t length = 0;
-      const auto text = [&](std::string_view bytes) {
-        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
-        length += bytes.size();
-      };
+      ReplyText<maximum_reply_bytes> encoded;
 
-      const auto identifier = [&](std::uint32_t value) {
-        const auto rest = output.first(maximum_prefix_bytes).subspan(length);
-        const auto formatted = std::to_chars(rest.data(), std::to_address(rest.end()), value);
-
-        // to_chars reports success as the errc of value 0, which names no error.
-        TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
-        length += std::string_view{rest.data(), formatted.ptr}.size();
-      };
-
-      text(image_prefix);
-      identifier(request.image);
+      encoded.text(image_prefix);
+      encoded.number(request.image);
       if (request.number != 0) {
-        text(number_prefix);
-        identifier(request.number);
+        encoded.text(number_prefix);
+        encoded.number(request.number);
       }
 
       if (request.placement != 0) {
-        text(placement_prefix);
-        identifier(request.placement);
+        encoded.text(placement_prefix);
+        encoded.number(request.placement);
       }
 
-      text(";");
+      encoded.text(";");
 
       // Result strings are internal diagnostics. Keep the bound explicit if a
       // future validator adds a longer message; only initialized bytes escape.
-      if (result.size() > output.size() - length - terminator.size()) {
+      if (result.size() > encoded.room() - terminator.size()) {
         throw std::length_error{"Graphics query reply exceeds its configured limit"};
       }
 
-      text(result);
-      text(terminator);
-      reply.append(std::string_view{std::span<const char>{output}.first(length)});
+      encoded.text(result);
+      encoded.text(terminator);
+      reply.append(encoded.view());
     }
 
     std::string_view validate(const GraphicsQuery& request) {

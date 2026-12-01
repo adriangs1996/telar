@@ -296,7 +296,7 @@ namespace telar::runtime {
     const auto items = workspaces.items();
 
     for (std::size_t index = 0; index < items.size(); ++index) {
-      if (items[index] == nullptr || items[index]->id != identity) {
+      if (const auto* const item = items[index]; item == nullptr || item->id != identity) {
         continue;
       }
 

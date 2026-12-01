@@ -159,7 +159,9 @@ export namespace telar::gui::inline foundation::inline core {
     void clear() noexcept {
       if (data_ != nullptr) {
         eraseSensitiveBytes(std::as_writable_bytes(bytesAt(data_, size_)));
-        memory_->deallocate(data_, capacity_, alignof(std::uint8_t));
+        [[tbc::unsafe("memory_ is never null: the constructor takes it from a reference, and a move from another SensitiveBytes's")]] {
+          memory_->deallocate(data_, capacity_, alignof(std::uint8_t));
+        }
       }
 
       data_ = nullptr;

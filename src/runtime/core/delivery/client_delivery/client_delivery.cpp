@@ -249,8 +249,11 @@ namespace telar::runtime {
   }
 
   bool ClipboardService::precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept {
-    const bool candidate_focus = candidate.attachment(pane)->desktop->focused;
-    const bool current_focus = current.attachment(pane)->desktop->focused;
+    // Both clients passed eligible, so both attach to the pane with a desktop.
+    const auto* const candidate_attachment = candidate.attachment(pane);
+    const auto* const current_attachment = current.attachment(pane);
+    const bool candidate_focus = candidate_attachment != nullptr && candidate_attachment->desktop && candidate_attachment->desktop->focused;
+    const bool current_focus = current_attachment != nullptr && current_attachment->desktop && current_attachment->desktop->focused;
     if (candidate_focus != current_focus) {
       return candidate_focus;
     }

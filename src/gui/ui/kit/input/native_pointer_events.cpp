@@ -26,7 +26,7 @@ namespace telar::gui::qt {
     bool sendEvent(QWindowSystemInterfacePrivate::WindowSystemEvent* event) override {
       QEvent::Type kind = QEvent::None;
 
-      if (event->type == QWindowSystemInterfacePrivate::Mouse) {
+      if (event != nullptr && event->type == QWindowSystemInterfacePrivate::Mouse) {
         // The type tag names the class, as Qt's own dispatch reads it: a dynamic_cast needs the private
         // class's type information, which Linux's Qt keeps inside its library, and throws bad_cast.
         [[tbc::unsafe("Qt gives a MouseEvent the Mouse type tag, checked above, as its own dispatch reads it")]] {

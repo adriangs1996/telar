@@ -250,17 +250,17 @@ namespace telar::runtime {
   void NvimFrames::collect(const NvimScreen& screen, const NvimScreenGrid& grid) {
     Staging staging;
     std::size_t taken = 0;
-    const auto flush = [&] {
-      if (staging.count == 0) {
+    const auto flush = [this](Staging& pending) {
+      if (pending.count == 0) {
         return;
       }
 
       const auto offset = cells_.size();
-      const auto size = encodeSpan(cells_, staging.cells.view().first(staging.count), staging.text.view().first(staging.text_size));
+      const auto size = encodeSpan(cells_, pending.cells.view().first(pending.count), pending.text.view().first(pending.text_size));
 
-      runs_.push({.start = staging.start, .count = static_cast<std::uint32_t>(staging.count), .offset = offset, .size = size});
-      staging.count = 0;
-      staging.text_size = 0;
+      runs_.push({.start = pending.start, .count = static_cast<std::uint32_t>(pending.count), .offset = offset, .size = size});
+      pending.count = 0;
+      pending.text_size = 0;
     };
 
     cells_.clear();
@@ -281,7 +281,7 @@ namespace telar::runtime {
 
       // Rows that follow one another share a span; a row after a gap starts its own.
       if (staging.count != 0 && staging.start + staging.count != first) {
-        flush();
+        flush(staging);
       }
 
       std::uint16_t last_highlight = std::numeric_limits<std::uint16_t>::max();
@@ -290,7 +290,7 @@ namespace telar::runtime {
 
       for (const auto& cell : grid.row(row_)) {
         if (staging.count == span_cells) {
-          flush();
+          flush(staging);
         }
 
         if (staging.count == 0) {
@@ -324,7 +324,7 @@ namespace telar::runtime {
       taken += grid.columns;
     }
 
-    flush();
+    flush(staging);
   }
 
   std::span<const Byte> NvimFrames::next(const NvimScreen& screen) {

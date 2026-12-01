@@ -463,8 +463,8 @@ namespace telar::runtime {
     std::size_t batch_bytes = 0;
     const unsigned read_limit = mode == ReadMode::burst ? batch_read_limit : 1;
     // Read the shell's state once per call, after the output that may have changed it.
-    const auto observed = [&](bool result) {
-      if (batch_bytes != 0) {
+    const auto observed = [this](bool result, std::size_t read_bytes) {
+      if (read_bytes != 0) {
         observeShell();
         terminal.followScrollback();
         if (blocks) {
@@ -479,7 +479,7 @@ namespace telar::runtime {
       const auto capacity = std::min(buffer.size(), batch_byte_limit - batch_bytes);
       if (terminal.hasPendingControl() || media->holdsRead(capacity)) {
         TELAR_DIAGNOSTIC(media->noteHeldRead());
-        return observed(true);
+        return observed(true, batch_bytes);
       }
 
       [[tbc::unsafe("read writes at most capacity bytes, at most buffer.size(), into buffer")]] const auto count = ::read(process->descriptor(), buffer.dataMut(), capacity);
@@ -496,14 +496,14 @@ namespace telar::runtime {
       }
 
       if (count < 0 && socketWouldBlock(sys::lastError())) {
-        return observed(true);
+        return observed(true, batch_bytes);
       }
 
       terminal.abortControl();
-      return observed(false);
+      return observed(false, batch_bytes);
     }
 
-    return observed(true);
+    return observed(true, batch_bytes);
   }
 
   void TerminalBody::ingest(std::span<const Byte> bytes, [[maybe_unused]] bool folded, std::string_view branch) {

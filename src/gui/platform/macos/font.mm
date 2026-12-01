@@ -47,7 +47,7 @@ namespace {
     return instance;
   }
 
-  int fillVariation(NSDictionary* variation, telar_font_variation* out) {
+  int fillVariation(NSDictionary* variation, telar_font_variation& out) {
     if (variation.count > telar_font_max_axes) {
       return -1;
     }
@@ -60,16 +60,16 @@ namespace {
         return -1;
       }
 
-      std::span{out->tags}[count] = tag.unsignedIntValue;
-      std::span{out->values}[count] = value.floatValue;
+      std::span{out.tags}[count] = tag.unsignedIntValue;
+      std::span{out.values}[count] = value.floatValue;
       count++;
     }
 
-    out->count = count;
+    out.count = count;
     return 0;
   }
 
-  [[tbc::unchecked("font is a live CTFont")]] int fill(CTFontRef font, telar_font_match* match) {
+  [[tbc::unchecked("font is a live CTFont")]] int fill(CTFontRef font, telar_font_match& match) {
     [[tbc::unsafe("the precondition makes font a live CTFont, and CFBridgingRelease hands the reference it owns by the Copy rule to ARC, which releases it; null, for a font without variation, becomes nil")]] NSDictionary* const variation = CFBridgingRelease(CTFontCopyVariation(font));
     [[tbc::unsafe("font is a live CTFont, as the precondition says and defaultInstance's requires; defaultInstance returns a font the caller owns, or null, and CFRetain of font returns it with one more reference, so face owns what it is given; CFRetain returns its argument, a CTFont")]] const NativeReference<CTFontRef> face{variation.count > 0 ? defaultInstance(font) : static_cast<CTFontRef>(CFRetain(font))};
     if (!face) {
@@ -86,19 +86,19 @@ namespace {
 
     const std::string_view path_text{path};
     const std::string_view name_text{name};
-    if (path_text.size() >= sizeof match->path || name_text.size() >= sizeof match->postscript) {
+    if (path_text.size() >= sizeof match.path || name_text.size() >= sizeof match.postscript) {
       return -1;
     }
 
-    *match = telar_font_match{};
-    if (fillVariation(variation, &match->variation) != 0) {
+    match = telar_font_match{};
+    if (fillVariation(variation, match.variation) != 0) {
       return -1;
     }
 
     // The zeroed match keeps each copy's terminator: both texts are shorter than their arrays.
-    std::ranges::copy(path_text, std::begin(match->path));
-    std::ranges::copy(name_text, std::begin(match->postscript));
-    match->face_index = -1;
+    std::ranges::copy(path_text, std::begin(match.path));
+    std::ranges::copy(name_text, std::begin(match.postscript));
+    match.face_index = -1;
     return 0;
   }
 
@@ -203,7 +203,7 @@ namespace {
 
   // Where a fallback search writes the font it accepts, and the caller's own check of it.
   struct FallbackTarget {
-    telar_font_match* match;
+    telar_font_match& match;
     telar_font_validator validator;
     void* context;
   };
@@ -216,12 +216,12 @@ namespace {
 
     struct stat info{};
     // fill zeroed the match before it copied a path shorter than the array.
-    [[tbc::unsafe("the match's path ends with a NUL within its array, and stat fills info, a struct stat of this frame")]] const bool described = stat(std::data(target.match->path), &info) == 0;
+    [[tbc::unsafe("the match's path ends with a NUL within its array, and stat fills info, a struct stat of this frame")]] const bool described = stat(std::data(target.match.path), &info) == 0;
     if (!described || !S_ISREG(info.st_mode) || std::cmp_greater(info.st_size, telar_font_max_bytes)) {
       return -1;
     }
 
-    return target.validator == nullptr ? 0 : target.validator(target.match, target.context);
+    return target.validator == nullptr ? 0 : target.validator(&target.match, target.context);
   }
 
   // The font Core Text's cascade from Menlo picks for the text.
@@ -284,6 +284,10 @@ namespace {
 }
 
 int telarGuiFindFont(const char* family, const char* style, telar_font_match* match) noexcept { // NOLINT(bugprone-easily-swappable-parameters): font.h's C ABI, which the Linux backend implements too.
+  if (match == nullptr) {
+    return telar_font_family_not_found;
+  }
+
   @autoreleasepool {
     [[tbc::unsafe("telarGuiFindFont's precondition: family is NUL-terminated")]] NSString* const requested = [NSString stringWithUTF8String:family];
     [[tbc::unsafe("telarGuiFindFont's precondition: style is NUL-terminated")]] NSString* const face = [NSString stringWithUTF8String:style];
@@ -299,7 +303,7 @@ int telarGuiFindFont(const char* family, const char* style, telar_font_match* ma
 
     [[tbc::unsafe("font, checked non-null, owns a live CTFont")]] {
       int status = verify(font.get(), query);
-      if (status == telar_font_found && fill(font.get(), match) != 0) {
+      if (status == telar_font_found && fill(font.get(), *match) != 0) {
         status = telar_font_family_not_found;
       }
 
@@ -309,13 +313,17 @@ int telarGuiFindFont(const char* family, const char* style, telar_font_match* ma
 }
 
 int telarGuiFindValidatedFallbackFont(const char* text, telar_font_match* match, telar_font_validator validator, void* context) noexcept {
+  if (match == nullptr) {
+    return -1;
+  }
+
   @autoreleasepool {
     [[tbc::unsafe("telarGuiFindValidatedFallbackFont's precondition: text is NUL-terminated")]] NSString* const requested = [NSString stringWithUTF8String:text];
     if (requested == nil || requested.length == 0 || requested.length > max_query_units) {
       return -1;
     }
 
-    const FallbackTarget target{.match = match, .validator = validator, .context = context};
+    const FallbackTarget target{.match = *match, .validator = validator, .context = context};
     if (acceptCascaded(requested, target) == 0) {
       return 0;
     }

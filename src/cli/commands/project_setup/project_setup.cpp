@@ -518,20 +518,21 @@ namespace telar::runtime::cli::pane_agents {
         return;
       }
 
-      const auto column = [&](std::string_view text, std::size_t width) {
-        out.text(text);
+      const auto column = [](Output& into, std::string_view text, std::size_t width) {
+        into.text(text);
         if (text.size() < width) {
-          out.data.resize(out.data.size() + width - text.size(), ' ');
+          into.data.resize(into.data.size() + width - text.size(), ' ');
         }
       };
 
-      const auto numeric = [&](std::uint64_t value, std::size_t width) {
-        const auto start = out.data.size();
+      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the value comes before its width, as the text does in column
+      const auto numeric = [](Output& into, std::uint64_t value, std::size_t width) {
+        const auto start = into.data.size();
 
-        out.number(value);
-        const auto used = out.data.size() - start;
+        into.number(value);
+        const auto used = into.data.size() - start;
         if (used < width) {
-          out.data.resize(out.data.size() + width - used, ' ');
+          into.data.resize(into.data.size() + width - used, ' ');
         }
       };
 
@@ -544,12 +545,12 @@ namespace telar::runtime::cli::pane_agents {
       constexpr std::size_t workspace_width = 18;
       constexpr std::size_t tab_width = 14;
 
-      numeric(agent.pane_id, pane_width);
-      numeric(agent.pane_generation, generation_width);
-      column(status, status_width);
-      column(provider, provider_width);
-      column(agent.workspace_label, workspace_width);
-      column(agent.tab_label, tab_width);
+      numeric(out, agent.pane_id, pane_width);
+      numeric(out, agent.pane_generation, generation_width);
+      column(out, status, status_width);
+      column(out, provider, provider_width);
+      column(out, agent.workspace_label, workspace_width);
+      column(out, agent.tab_label, tab_width);
       out.text(agent.session_title).text("\n");
     }
 

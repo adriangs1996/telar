@@ -33,7 +33,7 @@ namespace telar::gui::qt {
     glyphs::BoxCurve{shape, cell, thickness}.rasterize({.pixels = imageBytes(alpha), .stride = static_cast<std::size_t>(alpha.bytesPerLine()), .width = static_cast<std::uint16_t>(alpha.width()), .height = static_cast<std::uint16_t>(alpha.height())});
     std::unique_ptr<QSGTexture> texture;
 
-    if (window_.rendererInterface()->graphicsApi() != QSGRendererInterface::Software) {
+    if (!softwareRendered(window_)) {
       texture.reset(window_.createTextureFromImage(alpha.convertToFormat(QImage::Format_RGBA8888_Premultiplied)));
       if (!texture) {
         return ds::none;
@@ -85,7 +85,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    if (window_.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+    if (softwareRendered(window_)) {
       software(parent, image, paint);
     } else {
       appendCurveMask(parent, image, curveBounds(paint), paint.foreground);

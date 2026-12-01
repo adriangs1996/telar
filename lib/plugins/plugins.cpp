@@ -12,6 +12,10 @@ namespace telar::runtime::plugins {
   namespace {
 
     void hashLength(PackageHashing hashing, std::uint64_t length) {
+      if (hashing.update == nullptr) {
+        throw std::invalid_argument{"Plugin package hashing has no functions"};
+      }
+
       constexpr auto byte_bits = static_cast<unsigned>(std::numeric_limits<std::uint8_t>::digits);
       ds::Array<char, sizeof(length)> encoded{};
 
@@ -25,6 +29,10 @@ namespace telar::runtime::plugins {
 
     template <Allocator Memory>
     PackageDigest digest(Memory& memory, int directory, PackageHashing hashing) {
+      if (hashing.update == nullptr || hashing.finish == nullptr) {
+        throw std::invalid_argument{"Plugin package hashing has no functions"};
+      }
+
       using namespace std::string_view_literals;
       // The terminating NUL is part of the hashed domain.
       constexpr std::string_view domain = "telar-plugin-package-v1\0"sv;
@@ -472,6 +480,10 @@ namespace telar::runtime::plugins {
 
   template <Allocator Memory>
   Package copyPackage(Memory& memory, const Package& package, int destination, std::string_view path, Package (*inspect)(Memory& memory, std::string_view path)) {
+    if (inspect == nullptr) {
+      throw std::invalid_argument{"Plugin package copy has no inspector"};
+    }
+
     ds::String<Memory> source_path{memory, package.root.view()};
     [[tbc::unsafe("source_path is a String, whose bytes end in a NUL")]] FileDescriptor source{telarOpenDirectoryNoFollow(source_path.data())};
     if (!source) {
@@ -611,6 +623,10 @@ namespace telar::runtime::plugins {
 
   template <Allocator Memory>
   void registerPackages(ds::Vec<Package, Memory>& packages, Memory& memory, std::string_view directory, std::span<const ConfiguredPlugin> specifications, Package (*inspect)(Memory& memory, std::string_view directory, std::string_view path)) {
+    if (inspect == nullptr) {
+      throw std::invalid_argument{"Plugin registration has no inspector"};
+    }
+
     for (const auto& specification : specifications) {
       if (!specification.enabled) {
         continue;

@@ -160,7 +160,7 @@ export {
 
     private:
       inline void release() noexcept {
-        ErasingAllocator sensitive{*memory_};
+        [[tbc::unsafe("memory_ is never null: the constructor takes it from a reference, and a move from another SensitiveAllocation's")]] ErasingAllocator sensitive{*memory_};
 
         sensitive.deallocate(storage_, size_, alignof(std::uint8_t));
       }

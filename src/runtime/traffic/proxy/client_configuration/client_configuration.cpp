@@ -22,7 +22,7 @@ namespace telar::runtime {
   }
 
   void ProxyClientConfiguration::environment(void* target, void (*set)(void* target, std::string_view name, std::string_view value)) const {
-    if (!identity_ || !identity_->status.active) {
+    if (set == nullptr || !identity_ || !identity_->status.active) {
       return;
     }
 

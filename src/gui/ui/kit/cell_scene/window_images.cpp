@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.gui.ui.kit.cell_scene;
 
 import std;
@@ -40,6 +43,10 @@ namespace telar::gui::qt {
   }
 
   bool WindowImages::eventFilter(QObject* watched, QEvent* event) {
+    if (event == nullptr) {
+      return false;
+    }
+
     if (watched == &window_ && (event->type() == QEvent::Expose || event->type() == QEvent::Show || event->type() == QEvent::Hide || event->type() == QEvent::WindowStateChange || event->type() == QEvent::PlatformSurface)) {
       requested_visible_.store(window_.isVisible() && window_.visibility() != QWindow::Minimized, std::memory_order_relaxed);
     }
@@ -52,7 +59,11 @@ namespace telar::gui::qt {
       return *images;
     }
 
-    return *std::make_unique<WindowImages>(window).release();
+    // The window owns the images it parents.
+    auto* const images = std::make_unique<WindowImages>(window).release();
+
+    TELAR_CHECK(images != nullptr);
+    return *images;
   }
 
   WindowImages* WindowImages::findWindow(const QQuickWindow& window) noexcept {
@@ -101,8 +112,14 @@ namespace telar::gui::qt {
 
   WindowImages::PlacementSourceStamp WindowImages::placementStamp(const ImagePlacementSource& source) const noexcept {
     const Point cell{.x = static_cast<float>(source.cell.width()), .y = static_cast<float>(source.cell.height())};
+    const auto physical = application::terminal::graphics::ImageGeometry::physicalCell(cell, static_cast<float>(window_.effectiveDevicePixelRatio()));
 
-    return {.lifetime = source.store->lifetime(), .revision = source.store->revision(), .cell = application::terminal::graphics::ImageGeometry::physicalCell(cell, static_cast<float>(window_.effectiveDevicePixelRatio()))};
+    // A source without a store shows nothing: its stamp never changes.
+    if (source.store == nullptr) {
+      return {.cell = physical};
+    }
+
+    return {.lifetime = source.store->lifetime(), .revision = source.store->revision(), .cell = physical};
   }
 
   bool WindowImages::placementSourcesChanged(std::span<const ImagePlacementSource> sources) noexcept {
@@ -136,7 +153,7 @@ namespace telar::gui::qt {
     }
 
     return std::ranges::any_of(views, [this, catalog, &placement, source](const ImagePlacementSource& view) {
-      if (view.store->lifetime() != catalog) {
+      if (view.store == nullptr || view.store->lifetime() != catalog) {
         return false;
       }
 
@@ -149,10 +166,15 @@ namespace telar::gui::qt {
   void WindowImages::selectPlacements(std::span<const ImagePlacementSource> sources) noexcept {
     placements_.begin();
     for (std::size_t index = 0; index < sources.size(); ++index) {
-      const auto& store = *sources[index].store;
+      const auto& source_at = sources[index];
+      if (source_at.store == nullptr) {
+        continue;
+      }
+
+      const auto& store = *source_at.store;
       const auto lifetime = store.lifetime();
       if (std::ranges::any_of(sources.first(index), [lifetime](const ImagePlacementSource& source) {
-            return source.store->lifetime() == lifetime;
+            return source.store != nullptr && source.store->lifetime() == lifetime;
           })) {
         continue;
       }
@@ -175,7 +197,9 @@ namespace telar::gui::qt {
     if (placements_.finish()) {
       // Each owner is Qt's item, reached by address.
       for (const auto& source : sources) {
-        tbc::raw(source.owner)->update();
+        if (source.owner != nullptr) [[tbc::unsafe("raw returns the owner it is given, tested non-null above")]] {
+          tbc::raw(source.owner)->update();
+        }
       }
     }
 
@@ -350,7 +374,7 @@ namespace telar::gui::qt {
       auto* next = first_scene_;
       GraphicsScene* previous = nullptr;
 
-      while (next != nullptr && !sceneNodePrecedes(*scene->layers_.below_background, *next->layers_.below_background)) {
+      while (next != nullptr && !sceneNodePrecedes(scene->layers_.below_background, next->layers_.below_background)) {
         previous = next;
         next = next->next_;
       }
@@ -389,9 +413,9 @@ namespace telar::gui::qt {
         continue;
       }
 
-      for (const auto* layer : {scene->layers_.below_background, scene->layers_.below_text, scene->layers_.above_text}) {
-        admitLayer(*layer, budget);
-      }
+      admitLayer(scene->layers_.below_background, budget);
+      admitLayer(scene->layers_.below_text, budget);
+      admitLayer(scene->layers_.above_text, budget);
     }
 
     image_draws_ = budget.used();

@@ -32,7 +32,9 @@ namespace telar::runtime {
 
       ~CodecBuffer() {
         if (data_ != nullptr) {
-          allocator_->vtable->free(allocator_->ctx, data_, length_, alignment_, 0);
+          [[tbc::unsafe("data_ is set only from allocator_->vtable->alloc in the constructor, so allocator_ and its vtable, lent for region a, are live; libghostty's allocator vtable fills every function, free among them")]] {
+            allocator_->vtable->free(allocator_->ctx, data_, length_, alignment_, 0);
+          }
         }
       }
 

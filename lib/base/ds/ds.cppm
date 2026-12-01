@@ -241,7 +241,7 @@ export {
 
       // Each owner releases what it wrote to the value before it lets go; the last one acquires every
       // release before it destroys the value, as Rust's `drop` of an Arc does.
-      void drop() noexcept {
+      [[tbc::unsafe("memory_ is never null: makeArc's constructor takes it from a reference, and a copy or a move from another Arc's")]] void drop() noexcept {
         if (inner_ == nullptr || inner_->owners.fetch_sub(1, std::memory_order_release) != 1) {
           return;
         }
@@ -515,7 +515,7 @@ export {
 
       // The copy lives in the allocator's region, as its storage does, and borrows nothing else of this
       // Vec. Values that copy only explicitly, as a String, are cloned one by one.
-      [[nodiscard]] tbc::val_a<Vec> clone() const
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] [[nodiscard]] tbc::val_a<Vec> clone() const
         requires std::is_copy_constructible_v<Value> || requires(const Value& value) {
           { value.clone() } -> std::same_as<Value>;
         }
@@ -613,7 +613,7 @@ export {
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
         return *memory_;
       }
 
@@ -821,7 +821,7 @@ export {
 
           // A different slot, `kept` being behind `index`: read through a raw pointer, as Rust's `retain`
           // moves values within its buffer.
-          if (kept != index) {
+          if (kept != index) [[tbc::unsafe("the pointer is the address of viewMut()[index], a slot the span checks")]] {
             viewMut()[kept] = std::move(*tbc::raw(&viewMut()[index]));
           }
 
@@ -907,7 +907,7 @@ export {
         return storage;
       }
 
-      void deallocate(Value* storage, std::size_t count) noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] void deallocate(Value* storage, std::size_t count) noexcept {
         if (storage != nullptr) {
           memory_->deallocate(static_cast<void*>(storage), count * sizeof(Value), alignof(Value));
         }
@@ -1044,7 +1044,7 @@ export {
 
       // The copy lives in the allocator's region, as its storage does, and borrows nothing else of this
       // String.
-      [[nodiscard]] tbc::val_a<String> clone() const {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another String's")]] [[nodiscard]] tbc::val_a<String> clone() const {
         String copy{*memory_};
 
         copy.append(view());
@@ -1056,7 +1056,7 @@ export {
       }
 
       // The allocator its storage comes from, which a String built beside it shares.
-      [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another String's")]] [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
         return *memory_;
       }
 
@@ -1621,12 +1621,12 @@ export {
       public:
         // Each traps past the last entry, where the control byte is the sentinel, as Rust's iterator
         // returns None there instead of reading past the table.
-        [[nodiscard]] tbc::ref_a<Entry> operator*() const noexcept {
+        [[tbc::unsafe("skip leaves control_ at a full slot or at the sentinel, which the check traps at, and entry_ at that slot's entry")]] [[nodiscard]] tbc::ref_a<Entry> operator*() const noexcept {
           TELAR_CHECK(*control_ != Group::sentinel);
           return *entry_;
         }
 
-        [[nodiscard]] tbc::val_a<const Entry*> operator->() const noexcept {
+        [[tbc::unsafe("skip leaves control_ at a full slot or at the sentinel, which the check traps at, and entry_ at that slot's entry")]] [[nodiscard]] tbc::val_a<const Entry*> operator->() const noexcept {
           TELAR_CHECK(*control_ != Group::sentinel);
           return entry_;
         }
@@ -1810,7 +1810,7 @@ export {
 
       // Removes the key's entry and hands its value back, as Rust's `remove`: it leaves with what it
       // borrows, region `a`, and none of this Map's storage.
-      tbc::val_a<Option<Value>> remove(Lookup key) {
+      [[tbc::unsafe("the pointer is the address of entriesMut()[index], a slot the span checks")]] tbc::val_a<Option<Value>> remove(Lookup key) {
         const auto index = locate(key, hashOf(key));
         if (index == not_found) {
           return {};
@@ -2113,7 +2113,7 @@ export {
         }
       }
 
-      void deallocate() noexcept {
+      [[tbc::unsafe("memory_ is never null: the constructor takes it from a reference, and a move from another Map's")]] void deallocate() noexcept {
         if (mask_ != 0) {
           memory_->deallocate(control_, blockBytes(mask_), block_alignment);
         }
@@ -2227,7 +2227,7 @@ export {
 
       // The arguments are lent to this call alone, region `b` of no field, as Rust's `for<'b> FnMut(&'b T)`
       // takes them: the callable cannot keep them.
-      Result operator()(tbc::val_b<Arguments>... arguments) { // NOLINT(performance-unnecessary-value-param): each argument passes on as the signature takes it, as std::function's call does
+      [[tbc::unsafe("invoke_ is never null: it starts as callEmpty, and every constructor and assignment sets it to a callable's call, callEmpty or another Function's")]] Result operator()(tbc::val_b<Arguments>... arguments) { // NOLINT(performance-unnecessary-value-param): each argument passes on as the signature takes it, as std::function's call does
         return invoke_(storage_.dataMut(), std::forward<Arguments>(arguments)...);
       }
 

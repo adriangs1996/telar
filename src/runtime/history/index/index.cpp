@@ -882,7 +882,7 @@ namespace telar::runtime {
     Filter filter{.all_texts = query.matcher == nullptr || query.matcher->empty()};
     std::span<const Scored> matched;
 
-    if (!filter.all_texts) {
+    if (query.matcher != nullptr && !filter.all_texts) {
       matched = match(*query.matcher, query.cancelled);
       if (cancelledBy(query.cancelled)) {
         return {.cancelled = true};

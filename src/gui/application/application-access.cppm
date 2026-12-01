@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 // What the use cases of application::<feature> reach of the state they compose. A partition the
 // module does not export: only the module's own units import it, and ui cannot name Access.
 module telar.gui.application:access;
@@ -121,6 +124,9 @@ namespace telar::gui::application {
 
     // The session's clock, monotonic and in nanoseconds.
     [[nodiscard]] static std::uint64_t now(const Session& session) noexcept {
+      // A session without a clock is a caller's mistake: its constructors default to the awake clock.
+      TELAR_CHECK(session.now_ != nullptr);
+
       return session.now_();
     }
 

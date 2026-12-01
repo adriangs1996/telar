@@ -365,7 +365,7 @@ namespace telar::runtime {
       std::size_t offset = 0;
 
       while (offset + sizeof(if_msghdr2) <= length && detail.interface_count < HostDetail::maximum_interfaces) {
-        if_msghdr2 message;
+        if_msghdr2 message{};
 
         std::ranges::copy(std::as_bytes(buffer.subspan(offset, sizeof(message))), std::as_writable_bytes(std::span{&message, 1}).begin());
         if (message.ifm_msglen == 0) {

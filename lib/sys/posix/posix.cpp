@@ -26,11 +26,11 @@ namespace telar::sys {
 
   }
 
-  int lastError() noexcept {
+  [[tbc::unsafe("errno is the calling thread's own variable, whose address the C library's errno function returns, never null")]] int lastError() noexcept {
     return errno;
   }
 
-  void setLastError(int code) noexcept {
+  [[tbc::unsafe("errno is the calling thread's own variable, whose address the C library's errno function returns, never null")]] void setLastError(int code) noexcept {
     errno = code;
   }
 

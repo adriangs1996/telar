@@ -153,7 +153,12 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::copy() const {
-    QGuiApplication::clipboard()->setText(selectedText());
+    auto* const clipboard = QGuiApplication::clipboard();
+    if (clipboard == nullptr) {
+      return;
+    }
+
+    clipboard->setText(selectedText());
   }
 
   void NativeFormField::cut() {
@@ -167,7 +172,12 @@ namespace telar::gui::qt {
 
   void NativeFormField::paste() {
     cancelComposition();
-    auto pasted = QGuiApplication::clipboard()->text();
+    const auto* const clipboard = QGuiApplication::clipboard();
+    if (clipboard == nullptr) {
+      return;
+    }
+
+    auto pasted = clipboard->text();
 
     pasted.replace(u"\r\n"_s, u" "_s);
     pasted.replace(QLatin1Char('\r'), QLatin1Char(' '));
@@ -207,8 +217,8 @@ namespace telar::gui::qt {
 
     selectionChanged();
     invalidateLayout();
-    if (hasActiveFocus()) {
-      QGuiApplication::inputMethod()->update(Qt::ImQueryInput);
+    if (auto* const input_method = QGuiApplication::inputMethod(); input_method != nullptr && hasActiveFocus()) {
+      input_method->update(Qt::ImQueryInput);
     }
   }
 
@@ -237,14 +247,14 @@ namespace telar::gui::qt {
       updateInputContext();
     }
 
-    if (composing && hasActiveFocus()) {
+    if (auto* const input_method = QGuiApplication::inputMethod(); input_method != nullptr && composing && hasActiveFocus()) {
       {
         const QScopedValueRollback<bool> discarding{discarding_composition_, true};
 
-        QGuiApplication::inputMethod()->reset();
+        input_method->reset();
       }
 
-      QGuiApplication::inputMethod()->update(Qt::ImQueryInput);
+      input_method->update(Qt::ImQueryInput);
     }
 
     if (composing) {
@@ -282,7 +292,9 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::updatePolish() {
-    density_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+
+    density_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     try {
       if (metrics_dirty_) {
         resolveGrid();
@@ -316,8 +328,8 @@ namespace telar::gui::qt {
     }
 
     layoutChanged();
-    if (hasActiveFocus()) {
-      QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    if (auto* const input_method = QGuiApplication::inputMethod(); input_method != nullptr && hasActiveFocus()) {
+      input_method->update(Qt::ImCursorRectangle);
     }
   }
 

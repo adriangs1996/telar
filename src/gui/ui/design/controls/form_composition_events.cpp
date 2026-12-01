@@ -13,11 +13,16 @@ namespace telar::gui::qt {
       return;
     }
 
+    auto* const application = QCoreApplication::instance();
+    if (application == nullptr) {
+      return;
+    }
+
     installed_ = active;
     if (active) {
-      QCoreApplication::instance()->installNativeEventFilter(this);
+      application->installNativeEventFilter(this);
     } else {
-      QCoreApplication::instance()->removeNativeEventFilter(this);
+      application->removeNativeEventFilter(this);
     }
   }
 

@@ -82,7 +82,8 @@ namespace telar::gui::qt {
     }
 
     const auto visible = cue_.sample(waiting_, now_ns);
-    const auto density = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto density = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     ChromeMetrics chrome;
 
     chrome.ratio = static_cast<float>(ratio_ * density);
@@ -108,7 +109,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (clock_) {
       clock_->attach(*this);
     }

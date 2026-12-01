@@ -127,11 +127,12 @@ namespace telar::gui::qt {
   }
 
   void NotificationLayout::retireRemovedFocus(int first, int last) {
-    if (!controller_ || window() == nullptr) {
+    const auto* const scene_window = window();
+    if (!controller_ || scene_window == nullptr) {
       return;
     }
 
-    auto* focused = window()->activeFocusItem();
+    auto* focused = scene_window->activeFocusItem();
     if (focused == nullptr || !isAncestorOf(focused)) {
       return;
     }
@@ -170,7 +171,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (clock_) {
       clock_->attach(*this);
     }
@@ -178,8 +181,8 @@ namespace telar::gui::qt {
     invalidate();
   }
 
-  void NotificationLayout::refreshFonts() {
-    auto* catalog = &WindowFontCatalog::forWindow(*window());
+  void NotificationLayout::refreshFonts(QQuickWindow& scene_window) {
+    auto* catalog = &WindowFontCatalog::forWindow(scene_window);
     if (catalog_ != catalog) {
       disconnect(font_connection_);
       catalog_ = catalog;
@@ -299,14 +302,15 @@ namespace telar::gui::qt {
       stack_ = {};
     }
 
-    if (!eligible() || window() == nullptr) {
+    auto* const scene_window = window();
+    if (!eligible() || scene_window == nullptr) {
       cards_.reconcile({});
       stack_ = {};
       return;
     }
 
-    density_ = window()->effectiveDevicePixelRatio();
-    refreshFonts();
+    density_ = scene_window->effectiveDevicePixelRatio();
+    refreshFonts(*scene_window);
     const auto& display = controller_->display();
 
     chrome_ = display.chrome;

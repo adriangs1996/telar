@@ -1292,7 +1292,7 @@ namespace telar::runtime {
   }
 
   void Terminal::progressReported(GhosttyTerminal /*terminal*/, void* context, const GhosttyTerminalProgressReport* report) noexcept {
-    if (report->size < sizeof(GhosttyTerminalProgressReport)) {
+    if (report == nullptr || report->size < sizeof(GhosttyTerminalProgressReport)) {
       return;
     }
 
@@ -1304,6 +1304,10 @@ namespace telar::runtime {
   }
 
   bool Terminal::reportSize(GhosttyTerminal /*terminal*/, void* context, GhosttySizeReportSize* output) noexcept {
+    if (output == nullptr) {
+      return false;
+    }
+
     [[tbc::unsafe("ghostty hands back the userdata the constructor set, this Terminal, which owns the terminal that calls back")]] const auto size = static_cast<Terminal*>(context)->size_;
     if (size.cell_width_px == 0 || size.cell_height_px == 0) {
       return false;

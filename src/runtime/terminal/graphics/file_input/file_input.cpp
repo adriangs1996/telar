@@ -354,12 +354,12 @@ namespace telar::runtime {
 
   tbc::val_a<std::span<const std::uint8_t>> GraphicsFileInput::encodeChunk(tbc::val_a<std::span<char>> chunk, std::string_view control, std::span<const std::uint8_t> raw, bool more) {
     std::size_t length = 0;
-    const auto append = [&chunk, &length](std::string_view text) {
-      std::ranges::copy(text, chunk.subspan(length).begin());
-      length += text.size();
+    const auto append = [&chunk](std::size_t& position, std::string_view text) {
+      std::ranges::copy(text, chunk.subspan(position).begin());
+      position += text.size();
     };
 
-    append(introducer);
+    append(length, introducer);
     if (!control.empty()) {
       KittyControlFields fields{control};
 
@@ -368,18 +368,18 @@ namespace telar::runtime {
           continue;
         }
 
-        append({&field->key, 1});
-        append("=");
-        append(field->value);
-        append(",");
+        append(length, {&field->key, 1});
+        append(length, "=");
+        append(length, field->value);
+        append(length, ",");
       }
 
-      append("t=d,");
+      append(length, "t=d,");
     }
 
-    append(more ? "m=1;" : "m=0;");
+    append(length, more ? "m=1;" : "m=0;");
     length += base64::encode(raw, chunk.subspan(length)).unwrap();
-    append(terminator);
+    append(length, terminator);
     return byteView(std::string_view{chunk.data(), length});
   }
 

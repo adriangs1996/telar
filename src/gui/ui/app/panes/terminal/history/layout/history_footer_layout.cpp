@@ -149,7 +149,9 @@ namespace telar::gui::qt {
       return;
     }
 
-    density_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+
+    density_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     ratio_ = ratio;
     ChromeMetrics chrome;
 

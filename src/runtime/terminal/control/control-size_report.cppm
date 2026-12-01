@@ -1,13 +1,9 @@
-module;
-#include "telar_base/diagnostics/config.hpp"
-
 export module telar.runtime.terminal.control:size_report;
 
 import std;
 import telar.base.memory.allocators;
 import telar.vocabulary;
 import :reply;
-import telar.base.ds;
 
 export namespace telar::runtime::control {
 
@@ -47,47 +43,32 @@ export namespace telar::runtime::control {
     static_assert(sizeof(size.cols) == sizeof(std::uint16_t));
     static_assert(sizeof(size.cell_height_px) == sizeof(std::uint16_t));
     static_assert(sizeof(size.cell_width_px) == sizeof(std::uint16_t));
-    ds::Array<char, maximum_reply_bytes> encoded{};
     constexpr std::string_view prefix = sizeReportPrefix(Kind);
-    // One mutable borrow of the buffer, which `length` walks.
-    const auto output = encoded.viewMut();
-    std::size_t length = prefix.size();
-    const auto put = [&](char byte) {
-      output[length++] = byte;
-    };
+    ReplyText<maximum_reply_bytes> encoded;
 
-    const auto number = [&](std::uint32_t value) {
-      const auto rest = output.subspan(length);
-      const auto result = std::to_chars(rest.data(), std::to_address(rest.end()), value);
-
-      // to_chars reports success as the errc of value 0, which names no error.
-      TELAR_ASSERT(std::to_underlying(result.ec) == 0);
-      length += std::string_view{rest.data(), result.ptr}.size();
-    };
-
-    std::ranges::copy(prefix, output.first(prefix.size()).begin());
+    encoded.text(prefix);
     if constexpr (Kind == SizeReport::pixels) {
-      number(static_cast<std::uint32_t>(size.rows) * size.cell_height_px);
-      put(';');
-      number(static_cast<std::uint32_t>(size.cols) * size.cell_width_px);
+      encoded.number(static_cast<std::uint64_t>(size.rows) * size.cell_height_px);
+      encoded.put(';');
+      encoded.number(static_cast<std::uint64_t>(size.cols) * size.cell_width_px);
     } else if constexpr (Kind == SizeReport::cell) {
-      number(size.cell_height_px);
-      put(';');
-      number(size.cell_width_px);
+      encoded.number(size.cell_height_px);
+      encoded.put(';');
+      encoded.number(size.cell_width_px);
     } else {
-      number(size.rows);
-      put(';');
-      number(size.cols);
+      encoded.number(size.rows);
+      encoded.put(';');
+      encoded.number(size.cols);
       if constexpr (Kind == SizeReport::event) {
-        put(';');
-        number(static_cast<std::uint32_t>(size.rows) * size.cell_height_px);
-        put(';');
-        number(static_cast<std::uint32_t>(size.cols) * size.cell_width_px);
+        encoded.put(';');
+        encoded.number(static_cast<std::uint64_t>(size.rows) * size.cell_height_px);
+        encoded.put(';');
+        encoded.number(static_cast<std::uint64_t>(size.cols) * size.cell_width_px);
       }
     }
 
-    put('t');
-    reply.append(std::string_view{std::span<const char>{output}.first(length)});
+    encoded.put('t');
+    reply.append(encoded.view());
   }
 
 }

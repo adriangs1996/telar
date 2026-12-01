@@ -131,14 +131,15 @@ namespace telar::gui::qt {
 
   void ConfigurationLoader::snapshot(tbc::mut_a<ApplicationAllocator> memory, const application::ConfigurationGeneration<ApplicationAllocator>& generation, tbc::mut_a<ConfigurationSnapshot> result) {
     result.commands = ds::makeBox<runtime::config::RetainedCommandTabRegistry>(memory, generation.commandTabs());
-    const auto store = [&](int reference, const char* field) {
+    // The closure borrows only the arguments, so the loops below may still fill the fixed bars.
+    const auto store = [&arguments_by_field = result.arguments, &generation](int reference, const char* field) {
       QList<QByteArray> arguments;
 
       generation.visitArguments(reference, field, [&](std::string_view argument) {
         arguments.append(QByteArray{argument.data(), static_cast<qsizetype>(argument.size())});
       });
 
-      result.arguments.insert({.reference = reference, .field = QByteArray{field}}, arguments);
+      arguments_by_field.insert({.reference = reference, .field = QByteArray{field}}, arguments);
     };
 
     const auto& definitions = generation.components().definitions();

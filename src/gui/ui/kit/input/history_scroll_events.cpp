@@ -5,8 +5,8 @@ import telar.gui.qt;
 namespace telar::gui::qt {
 
   NativeScrollFilter::~NativeScrollFilter() {
-    if (installed_ && QCoreApplication::instance() != nullptr) {
-      QCoreApplication::instance()->removeNativeEventFilter(this);
+    if (auto* const application = QCoreApplication::instance(); installed_ && application != nullptr) {
+      application->removeNativeEventFilter(this);
     }
   }
 

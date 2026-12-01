@@ -544,6 +544,10 @@ namespace telar::runtime::lua {
 
   template <ModuleDomain domain>
   void LocalModules<domain>::visitNames(lua_State* state, void* target, void (*visit)(void*, std::string_view)) const {
+    if (visit == nullptr) {
+      return;
+    }
+
     constexpr int traversal_slots = 3;
     if (lua_checkstack(state, traversal_slots) == 0) {
       throw Error{"Cannot inspect local module dependencies"};
@@ -870,6 +874,10 @@ namespace telar::runtime::lua {
 
   void Value::visitFields(void* target, void (*consume)(void*, std::string_view, const Value&)) const {
     require(LUA_TTABLE, "must be a table");
+    if (consume == nullptr) {
+      return;
+    }
+
     lua_pushnil(state_);
     while (lua_next(state_, index_) != 0) {
       {

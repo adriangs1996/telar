@@ -93,7 +93,7 @@ namespace telar::gui::inline foundation::inline forms {
   }
 
   HistoryMatchHighlight::HistoryMatchHighlight(const HistoryMatchRanges& ranges) noexcept
-      : ranges_(&ranges) {}
+      : ranges_(ranges) {}
 
   std::size_t HistoryMatchHighlight::matched() const noexcept {
     return matched_;

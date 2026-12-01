@@ -200,48 +200,32 @@ export namespace telar::runtime::control {
       // The longest complete item is 24 bytes, including a present RGB value.
       constexpr std::size_t longest_item = std::string_view{";foreground=rgb:00/00/00"}.size();
       static_assert(longest_item <= maximum_color_reply);
-      ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `length` walks.
-      const auto output = encoded.viewMut();
-      std::size_t length = 0;
-      const auto put = [&](char byte) {
-        output[length++] = byte;
-      };
+      ReplyText<maximum_color_reply> encoded;
 
-      const auto text = [&](std::string_view bytes) {
-        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
-        length += bytes.size();
-      };
-
-      put(';');
+      encoded.put(';');
       if (selector < VtState::foreground) {
-        const auto rest = output.subspan(length);
-        const auto number = std::to_chars(rest.data(), std::to_address(rest.end()), selector);
-
-        // to_chars reports success as the errc of value 0, which names no error.
-        TELAR_ASSERT(std::to_underlying(number.ec) == 0);
-        length += std::string_view{rest.data(), number.ptr}.size();
+        encoded.number(selector);
       } else {
-        text(key);
+        encoded.text(key);
       }
 
-      put('=');
+      encoded.put('=');
 
       if (const auto color = context.state.color(selector)) {
-        text("rgb:");
+        encoded.text("rgb:");
         const ds::Array components{color->r, color->g, color->b};
 
         for (std::size_t index = 0; index < components.size(); ++index) {
           if (index != 0) {
-            put('/');
+            encoded.put('/');
           }
 
-          put(hexadecimal_digits[components[index] >> 4]);
-          put(hexadecimal_digits[components[index] & low_nibble]);
+          encoded.put(hexadecimal_digits[components[index] >> 4]);
+          encoded.put(hexadecimal_digits[components[index] & low_nibble]);
         }
       }
 
-      context.reply.append(std::string_view{std::span<const char>{output}.first(length)});
+      context.reply.append(encoded.view());
     }
 
     void traditionalColor(Context context, unsigned operation, ds::Option<unsigned> index, std::string_view terminator) {
@@ -259,58 +243,38 @@ export namespace telar::runtime::control {
         return;
       }
 
-      ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `length` walks.
-      const auto output = encoded.viewMut();
-      std::size_t length = 0;
-      const auto put = [&](char byte) {
-        output[length++] = byte;
-      };
+      ReplyText<maximum_color_reply> encoded;
 
-      const auto text = [&](std::string_view bytes) {
-        std::ranges::copy(bytes, output.subspan(length, bytes.size()).begin());
-        length += bytes.size();
-      };
-
-      const auto number = [&](unsigned value) {
-        const auto rest = output.subspan(length);
-        const auto formatted = std::to_chars(rest.data(), std::to_address(rest.end()), value);
-
-        // to_chars reports success as the errc of value 0, which names no error.
-        TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
-        length += std::string_view{rest.data(), formatted.ptr}.size();
-      };
-
-      text("\x1b]");
-      number(operation);
-      put(';');
+      encoded.text("\x1b]");
+      encoded.number(operation);
+      encoded.put(';');
       if (index) {
-        number(*index);
-        put(';');
+        encoded.number(*index);
+        encoded.put(';');
       }
 
-      text("rgb:");
+      encoded.text("rgb:");
       const ds::Array components{color->r, color->g, color->b};
       const bool sixteen_bit = context.policy.color_format == ColorFormat::sixteen_bit;
 
       for (std::size_t component = 0; component < components.size(); ++component) {
         if (component != 0) {
-          put('/');
+          encoded.put('/');
         }
 
         const auto high = hexadecimal_digits[components[component] >> 4];
         const auto low = hexadecimal_digits[components[component] & low_nibble];
 
-        put(high);
-        put(low);
+        encoded.put(high);
+        encoded.put(low);
         if (sixteen_bit) {
-          put(high);
-          put(low);
+          encoded.put(high);
+          encoded.put(low);
         }
       }
 
-      text(terminator);
-      context.reply.append(std::string_view{std::span<const char>{output}.first(length)});
+      encoded.text(terminator);
+      context.reply.append(encoded.view());
     }
 
     static ds::Option<unsigned> colorKey(std::string_view key) noexcept {

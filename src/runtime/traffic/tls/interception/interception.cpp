@@ -337,8 +337,11 @@ namespace telar::runtime {
 
       if (std::ranges::equal(names.first(size), selection->protocol())) {
         // OpenSSL keeps the name by address while the selection, the connection's app data, lives.
-        *selected = tbc::raw(selection->name_.data());
-        *length = selection->length_;
+        [[tbc::unsafe("OpenSSL's ALPN select callback hands out and outlen, where it reads the choice back, never null")]] {
+          *selected = tbc::raw(selection->name_.data());
+          *length = selection->length_;
+        }
+
         return SSL_TLSEXT_ERR_OK;
       }
 

@@ -4941,6 +4941,20 @@ namespace tbc_lint {
           return;
         }
 
+        // A local pointer the call goes through reborrows the variables it was lent from, as `client` in
+        // `client.roster()->open()` is reborrowed: their own borrows stay valid, as the borrower's do.
+        llvm::SmallPtrSet<const clang::ValueDecl*, 2> lenders;
+
+        if (borrower != nullptr && borrower->getType()->isPointerType()) {
+          if (const auto found = current.values.find(borrower); found != current.values.end()) {
+            for (const auto& source : found->second.values) {
+              if (source.variable != nullptr) {
+                lenders.insert(source.variable);
+              }
+            }
+          }
+        }
+
         // A place an input designates is reached only through the same part of that input.
         const auto reaches = [](const origin& source, const invalidation& place) {
           const auto& target = place.target;
@@ -4953,7 +4967,7 @@ namespace tbc_lint {
 
         for (auto* map : {&current.values, &current.references, &current.designated}) {
           for (auto& entry : *map) {
-            if (entry.first == borrower) {
+            if (entry.first == borrower || lenders.contains(entry.first)) {
               continue;
             }
 
@@ -5703,13 +5717,16 @@ namespace tbc_lint {
         return ownVariable(receiver(call));
       }
 
-      // The variable a call's receiver is reached through, along fields, dereferences and the methods
-      // that lend parts of it: `item` in `item.mutate()`, `slot` in `slot->graphics.stage()`, `client`
-      // in `client.roster()->open()`, or a field of this object. A call through it reborrows that
+      // The variable a call's receiver is reached through, along fields, dereferences, the methods that
+      // lend parts of it and the functions of one argument: `item` in `item.mutate()`, `slot` in
+      // `slot->graphics.stage()`, `client` in `client.roster()->open()`, or a field of this object. A call through it reborrows that
       // variable, as a Rust `&mut` does, so it never ends the variable's own borrows.
       [[nodiscard]] const clang::ValueDecl* receiverBorrower(const clang::CallExpr& call) const {
-        const auto* object = receiver(call);
+        return borrowerOf(receiver(call));
+      }
 
+      // The variable an object is reached through, as receiverBorrower walks it.
+      [[nodiscard]] const clang::ValueDecl* borrowerOf(const clang::Expr* object) const {
         while (object != nullptr) {
           object = clean(object);
           if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(object)) {
@@ -5724,6 +5741,10 @@ namespace tbc_lint {
             object = lent->getImplicitObjectArgument();
           } else if (const auto* access = llvm::dyn_cast<clang::CXXOperatorCallExpr>(object); access != nullptr && (access->getOperator() == clang::OO_Arrow || access->getOperator() == clang::OO_Star) && access->getNumArgs() != 0) {
             object = access->getArg(0);
+          } else if (const auto* checked = llvm::dyn_cast<clang::CallExpr>(object); checked != nullptr && !llvm::isa<clang::CXXOperatorCallExpr>(checked) && checked->getDirectCallee() != nullptr && checked->getNumArgs() == 1) {
+            // A function of one argument lends its result from it, as Rust's elision gives the result
+            // the one input's lifetime: `client` in `held(client.roster()).open()`.
+            object = checked->getArg(0);
           } else {
             break;
           }
@@ -6116,6 +6137,8 @@ namespace tbc_lint {
         }
 
         const auto offset = argumentOffset(call);
+        // What each pointer argument designates, with the variable it is lent through.
+        llvm::SmallVector<std::pair<llvm::SmallVector<invalidation, 4>, const clang::ValueDecl*>, 2> lent_places;
 
         for (unsigned index = 0; index < callee->getNumParams() && index + offset < call.getNumArgs(); ++index) {
           const auto* parameter = callee->getParamDecl(index);
@@ -6132,9 +6155,13 @@ namespace tbc_lint {
               places.push_back({.target = target, .range = owned_storage});
             }
           } else {
+            // A pointer lent by a variable reborrows it, as a receiver reached through it does: the
+            // call ends other borrows of what it designates, never that variable's own.
+            auto& lent = lent_places.emplace_back(llvm::SmallVector<invalidation, 4>{}, borrowerOf(argument)).first;
+
             for (const auto& source : actual.values) {
               if (source.variable != nullptr) {
-                places.push_back({.target = {.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, .range = owned_storage});
+                lent.push_back({.target = {.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, .range = owned_storage});
               }
             }
           }
@@ -6154,7 +6181,7 @@ namespace tbc_lint {
           reachedThrough(actual, select, by_reference ? type.getNonReferenceType() : type->getPointeeType(), {.variable = parameter, .level = storage_kind::inherited, .designated = true}, std::to_underlying(path_bound::dereferences), current, designated);
 
           if (!designated.empty()) {
-            invalidateAll(designated, &call, current, false, by_reference ? ownVariable(argument) : nullptr);
+            invalidateAll(designated, &call, current, false, by_reference ? ownVariable(argument) : borrowerOf(argument));
           }
         }
 
@@ -6163,6 +6190,10 @@ namespace tbc_lint {
         }
 
         invalidateAll(places, &call, current);
+        for (const auto& [lent, lender] : lent_places) {
+          invalidateAll(lent, &call, current, false, lender);
+        }
+
         if (!reached.empty()) {
           const auto* holder = receiverVariable(call);
 

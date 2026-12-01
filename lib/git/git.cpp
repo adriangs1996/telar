@@ -107,6 +107,10 @@ namespace telar::git {
     // order and at most `maximum_depth` directories deep; `name` holds the ref name of the entry
     // being read.
     void looseBranches(int heads, ds::String<Memory>& name, BranchWalk& walk) {
+      if (walk.visit == nullptr) {
+        return;
+      }
+
       constexpr std::size_t maximum_depth = 16;
       // The open directories from refs/heads down, and the length of `name` where each one's
       // entries start.
@@ -235,7 +239,7 @@ namespace telar::git {
 
     try {
       static_cast<void>(parseConfig(std::string_view{config_bytes_}, config_scratch_, [&](const ConfigEntry& entry) {
-        if (asciiEqualIgnoreCase(entry.section, "remote") && asciiEqualIgnoreCase(entry.key, "url") && !entry.subsection.empty()) {
+        if (visit != nullptr && asciiEqualIgnoreCase(entry.section, "remote") && asciiEqualIgnoreCase(entry.key, "url") && !entry.subsection.empty()) {
           visit(target, entry.subsection);
         }
 
@@ -264,7 +268,7 @@ namespace telar::git {
   }
 
   void StatusReader::visitReferences(std::string_view space, std::size_t limit, void* target, void (*visit)(void*, std::string_view)) const noexcept {
-    if (status_.repository != RepositoryState::ready || !common_) {
+    if (status_.repository != RepositoryState::ready || !common_ || visit == nullptr) {
       return;
     }
 
@@ -709,11 +713,12 @@ namespace telar::git {
       return config_state_;
     }
 
+    // Each visitor borrows `valid` for its own parse alone, so the checks between the parses read it.
     bool valid = true;
-    const auto visit = [&](bool worktree_file) {
-      return [&, worktree_file](const ConfigEntry& entry) {
+    const auto visit = [this](bool worktree_file, bool& verdict) {
+      return [this, worktree_file, &verdict](const ConfigEntry& entry) {
         if (asciiEqualIgnoreCase(entry.section, "core") && entry.subsection.empty()) {
-          valid = coreVariable(entry, worktree_file) && valid;
+          verdict = coreVariable(entry, worktree_file) && verdict;
         } else if (asciiEqualIgnoreCase(entry.section, "extensions") && entry.subsection.empty() && !worktree_file) {
           extension(entry);
         }
@@ -721,7 +726,7 @@ namespace telar::git {
         return true;
       };
     };
-    if (read == ReadStatus::ok && !parseConfig(std::string_view{config_bytes_}, config_scratch_, visit(false))) {
+    if (read == ReadStatus::ok && !parseConfig(std::string_view{config_bytes_}, config_scratch_, visit(false, valid))) {
       valid = false;
     }
 
@@ -734,7 +739,7 @@ namespace telar::git {
     if (valid && config_.worktree_config) {
       [[tbc::unsafe("the name is a string literal")]] const auto worktree_read = readWhole(gitdir_.get(), "config.worktree", worktree_config_bytes_, limits_.config_file, &inputs_.worktree_config);
       if (worktree_read == ReadStatus::invalid ||
-          (worktree_read == ReadStatus::ok && !parseConfig(std::string_view{worktree_config_bytes_}, config_scratch_, visit(true)))) {
+          (worktree_read == ReadStatus::ok && !parseConfig(std::string_view{worktree_config_bytes_}, config_scratch_, visit(true, valid)))) {
         valid = false;
       }
     } else {

@@ -98,7 +98,8 @@ namespace telar::runtime {
           continue;
         }
 
-        *std::ranges::copy(entry, name.dataMut()).out = '\0';
+        std::ranges::copy(entry, name.dataMut());
+        name.atMut(entry.size()) = '\0';
         [[tbc::unsafe("entry is checked shorter than name, and the NUL just written after it ends name; without O_CREAT open takes no mode")]] const FileDescriptor directory{::open(name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (directory && !visit(directory.get())) {
           return;
@@ -309,7 +310,8 @@ namespace telar::runtime {
         return found;
       }
 
-      *std::ranges::copy(name, file.dataMut()).out = '\0';
+      std::ranges::copy(name, file.dataMut());
+      file.atMut(name.size()) = '\0';
       forEachPathDirectory(request.path.view(), [&](int directory) {
         struct stat state{};
 
@@ -890,7 +892,8 @@ namespace telar::runtime {
             return false;
           }
 
-          *std::ranges::copy(user, name.dataMut()).out = '\0';
+          std::ranges::copy(user, name.dataMut());
+          name.atMut(user.size()) = '\0';
           [[tbc::unsafe("user is checked shorter than name, and the NUL written after it ends name; getpwnam_r fills account, its strings in storage, whose size is passed, and found points at account or is null")]] const bool known = ::getpwnam_r(name.data(), &account, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr && found->pw_dir != nullptr;
           if (!known) {
             return false;
@@ -1076,11 +1079,14 @@ namespace telar::runtime {
       builtins(request.shell, add_word);
       if (request.names) {
         words(request.names->view(), add_word);
-      } else {
-        result.truncated = true;
       }
 
       commands({.path = request.path.view(), .prefix = prefix}, add);
+      // Without the shell's names the list is not whole; add only ever sets truncated, so it holds.
+      if (!request.names) {
+        result.truncated = true;
+      }
+
       break;
     case CompletionProvider::branch:
     case CompletionProvider::reference: {

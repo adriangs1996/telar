@@ -237,7 +237,7 @@ export {
       // as long as the process. While the row is resolving only the thread writes its result; the
       // others read it, under state.mutex, once the thread marked it resolved under the same mutex.
       inline static int start(Row& row) noexcept {
-        pthread_attr_t attributes;
+        pthread_attr_t attributes{};
         [[tbc::unsafe("pthread_attr_init initializes the attributes it is given")]] const int initialized = ::pthread_attr_init(&attributes);
         if (initialized != 0) {
           return initialized;

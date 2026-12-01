@@ -204,10 +204,11 @@ namespace telar::gui::qt {
       QString run;
       bool marking = false;
       qsizetype next = 0;
-      const auto close = [&] {
-        if (!run.isEmpty()) {
-          runs.append(QVariantMap{{u"text"_s, run}, {u"matched"_s, marking}});
-          run.clear();
+      // The state comes per call: the loop reads and writes it between calls.
+      const auto close = [](QVariantList& closed, QString& open, bool matched) {
+        if (!open.isEmpty()) {
+          closed.append(QVariantMap{{u"text"_s, open}, {u"matched"_s, matched}});
+          open.clear();
         }
       };
 
@@ -215,7 +216,7 @@ namespace telar::gui::qt {
         const bool matched = next < typed.size() && letter.toCaseFolded() == typed[next].toCaseFolded();
 
         if (matched != marking) {
-          close();
+          close(runs, run, marking);
           marking = matched;
         }
 
@@ -223,7 +224,7 @@ namespace telar::gui::qt {
         next += matched ? 1 : 0;
       }
 
-      close();
+      close(runs, run, marking);
       if (next < typed.size()) {
         runs = {QVariantMap{{u"text"_s, word}, {u"matched"_s, false}}};
       }
@@ -558,7 +559,8 @@ namespace telar::gui::qt {
     }
 
     try {
-      const auto scale = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+      const auto* const scene_window = window();
+      const auto scale = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
       auto resolved = controller_->host().resolveFont(scale);
 
       font_ = std::move(resolved.font);
@@ -582,7 +584,8 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::refreshFonts() {
-    auto* catalog = window() == nullptr ? nullptr : &WindowFontCatalog::forWindow(*window());
+    auto* const scene_window = window();
+    auto* catalog = scene_window == nullptr ? nullptr : &WindowFontCatalog::forWindow(*scene_window);
     if (font_catalog_ != catalog) {
       QObject::disconnect(font_catalog_connection_);
       font_catalog_ = catalog;
@@ -787,6 +790,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::hoverMoveEvent(QHoverEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (const auto shape = pointerAt(event->position()); cursor().shape() != shape) {
       setCursor(shape);
     }
@@ -806,8 +813,8 @@ namespace telar::gui::qt {
     if (bounds != cursor_rect_) {
       cursor_rect_ = bounds;
       cursorChanged();
-      if (hasActiveFocus()) {
-        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+      if (auto* const input = QGuiApplication::inputMethod(); input != nullptr && hasActiveFocus()) {
+        input->update(Qt::ImCursorRectangle);
       }
     }
 
@@ -1162,6 +1169,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::keyPressEvent(QKeyEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto key = nvimKey(*event);
     if (!key || controller_ == nullptr) {
       // A modifier alone types nothing; the event is still the editor's.
@@ -1242,10 +1253,18 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::keyReleaseEvent(QKeyEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     event->accept();
   }
 
   void NvimItem::inputMethodEvent(QInputMethodEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (const auto committed = event->commitString(); !committed.isEmpty() && controller_ != nullptr) {
       QByteArray keys;
 
@@ -1350,6 +1369,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::mousePressEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     pressed();
     forceActiveFocus(Qt::MouseFocusReason);
     point(*event, nvim::NvimMouseAction::press);
@@ -1358,6 +1381,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::mouseMoveEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (held_) {
       point(*event, nvim::NvimMouseAction::drag);
     }
@@ -1366,6 +1393,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::mouseReleaseEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (held_) {
       point(*event, nvim::NvimMouseAction::release);
     }
@@ -1376,6 +1407,10 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::wheelEvent(QWheelEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto where = hit(event->position());
     if (!where || controller_ == nullptr || font_.cell.height() <= 0) {
       event->ignore();
@@ -1388,12 +1423,13 @@ namespace telar::gui::qt {
     wheel_rows_ += precise ? event->pixelDelta().y() / font_.cell.height() : event->angleDelta().y() / notch_angle * notch_rows;
     wheel_columns_ += precise ? event->pixelDelta().x() / font_.cell.width() : event->angleDelta().x() / notch_angle * notch_rows;
 
+    const auto modifiers = mouseModifiers(event->modifiers());
     const auto send = [&](qreal& travel, nvim::NvimMouseAction forward, nvim::NvimMouseAction backward) {
       auto steps = static_cast<int>(std::trunc(travel));
 
       travel -= steps;
       for (steps = std::clamp(steps, -maximum_wheel_steps, maximum_wheel_steps); steps != 0; steps += steps > 0 ? -1 : 1) {
-        controller_->point({.pane_id = pane_id_, .grid = where->grid, .row = where->row, .column = where->column, .button = nvim::NvimMouseButton::wheel, .action = steps > 0 ? forward : backward, .modifiers = mouseModifiers(event->modifiers())});
+        controller_->point({.pane_id = pane_id_, .grid = where->grid, .row = where->row, .column = where->column, .button = nvim::NvimMouseButton::wheel, .action = steps > 0 ? forward : backward, .modifiers = modifiers});
       }
     };
 

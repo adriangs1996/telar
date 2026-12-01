@@ -170,7 +170,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   auto HttpInterceptionSlot<Memory>::deadline(traffic::HttpControl* control) const noexcept -> ds::Option<Time> {
-    return (ticket_ != 0U) ? control->httpDeadline(ticket_) : ds::none;
+    return (ticket_ != 0U && control != nullptr) ? control->httpDeadline(ticket_) : ds::none;
   }
 
   template <Allocator Memory>
@@ -399,7 +399,7 @@ namespace telar::runtime {
         message_.decodeBody(message_.body);
       }
 
-      if (!interception_.policy().enabled || !interception_.begin(memory_, *control_, identity_.event(direction_), message_)) {
+      if (control_ == nullptr || !interception_.policy().enabled || !interception_.begin(memory_, *control_, identity_.event(direction_), message_)) {
         forward(false);
         return;
       }
@@ -411,7 +411,8 @@ namespace telar::runtime {
   }
 
   void Http1InterceptedRelay::resolve() noexcept {
-    if (!interception_.waiting()) {
+    // A slot waits only on a ticket begin took from control_, so control_ is set whenever it waits.
+    if (!interception_.waiting() || control_ == nullptr) {
       return;
     }
 

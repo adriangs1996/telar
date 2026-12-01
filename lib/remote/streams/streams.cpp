@@ -182,7 +182,7 @@ namespace telar::remote {
       }
 
       void queueExit() noexcept {
-        if (process_ == nullptr) {
+        if (process_ == nullptr || process_->reap == nullptr) {
           return;
         }
 
@@ -297,7 +297,7 @@ namespace telar::remote {
 
       void finishSink(std::uint8_t stream) noexcept {
         sinks_.atMut(stream).open = false;
-        if (process_ != nullptr && stream == static_cast<std::uint8_t>(Stream::input)) {
+        if (process_ != nullptr && process_->closeInput != nullptr && stream == static_cast<std::uint8_t>(Stream::input)) {
           process_->closeInput(process_->context);
         }
       }

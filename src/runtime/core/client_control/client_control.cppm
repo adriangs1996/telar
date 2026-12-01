@@ -269,7 +269,9 @@ export {
         });
 
         for (std::size_t index = 0; index < due.count; ++index) {
-          due.clients.atMut(index) = ordered[index]->id;
+          if (const auto* const client = ordered[index]; client != nullptr) {
+            due.clients.atMut(index) = client->id;
+          }
         }
 
         return due;

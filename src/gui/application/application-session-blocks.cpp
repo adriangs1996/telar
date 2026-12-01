@@ -15,6 +15,7 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.shell.syntax;
 import telar.base.ds;
+import :access;
 
 namespace telar::gui::application {
 
@@ -959,7 +960,7 @@ namespace telar::gui::application {
       if (features::notifications::CommandAlerts::alerts(configuration.long_commands, finished, watched)) {
         features::notifications::CommandAlerts::Message message;
 
-        notifications::publish(*this, features::notifications::CommandAlerts::input(finished, message), now_());
+        notifications::publish(*this, features::notifications::CommandAlerts::input(finished, message), Access::now(*this));
       }
     }
   }

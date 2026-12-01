@@ -102,6 +102,17 @@ function(_telar_checks_define)
       list(APPEND scope_${check} ${selected})
     endforeach()
   endforeach()
+  # The safety check's scope is every unit of the lifetime check's a developer writes, before the
+  # generated ones join it: a new unit is checked as soon as the tree builds it, with no list to add
+  # it to (lib/tbc/docs/rust-parity.md, phase 8).
+  if(scope_lifetime)
+    set(scope_safety ${scope_lifetime})
+    list(REMOVE_DUPLICATES scope_safety)
+    list(SORT scope_safety)
+    list(JOIN scope_safety "\n" content)
+    file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/safety.txt" CONTENT "${content}\n" @ONLY)
+  endif()
+
   foreach(check IN LISTS TELAR_CHECKS)
     get_property(generated GLOBAL PROPERTY TELAR_GENERATED_CHECK_SOURCES_${check})
     list(APPEND scope_${check} ${generated})
@@ -149,8 +160,8 @@ function(_telar_checks_define)
     set_tests_properties(tbc.heap PROPERTIES LABELS tbc TIMEOUT 1800)
   endif()
 
-  # The units the migration has brought into the safe subset stay in it (lib/tbc/docs/rust-parity.md,
-  # phase 8).
+  # Every unit of checks/safety.txt stays in the safe subset, with the checks the plugin runs
+  # (lib/tbc/docs/rust-parity.md, phase 8).
   if(scope_lifetime AND BUILD_TESTING)
     add_test(NAME tbc.safety
       COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"

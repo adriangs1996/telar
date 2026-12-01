@@ -109,7 +109,7 @@ export {
         }
 
         for (;;) {
-          nghttp2_nv field;
+          nghttp2_nv field{};
           int flags = NGHTTP2_HD_INFLATE_NONE;
           [[tbc::unsafe("ready_ says inflater_ was created, and the inflater reads at most bytes.size() bytes of bytes")]] const auto consumed = nghttp2_hd_inflate_hd2(inflater_, &field, &flags, bytes.data(), bytes.size(), 1);
           if (consumed < 0 || static_cast<std::size_t>(consumed) > bytes.size()) {

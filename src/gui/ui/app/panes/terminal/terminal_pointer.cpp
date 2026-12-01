@@ -87,7 +87,8 @@ namespace telar::gui::qt {
       return;
     }
 
-    const auto scale = current->screen.mouse().pixels && window() != nullptr ? window()->effectiveDevicePixelRatio() : 1;
+    const auto* const scene_window = window();
+    const auto scale = current->screen.mouse().pixels && scene_window != nullptr ? scene_window->effectiveDevicePixelRatio() : 1;
     const auto columns = static_cast<unsigned>(current->screen.columns());
     const auto rows = static_cast<unsigned>(current->screen.rows());
     const auto maximum_x = std::max(1U, columns * (current->screen.mouse().pixels ? current->size.cell_width_px : 1U));
@@ -139,6 +140,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::mousePressEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto* current = pane();
     if (current == nullptr || controller_ == nullptr) {
       return;
@@ -179,8 +184,10 @@ namespace telar::gui::qt {
       controller_->beginChild(view, sample);
     } else if (left && input.pane_id != 0 && input.inside) {
       selecting_ = controller_->copy().beginSelection(pane_id_, input.position);
-    } else if (event->button() == Qt::MiddleButton && QGuiApplication::clipboard()->supportsSelection()) {
-      controller_->paste(pane_id_, QGuiApplication::clipboard()->text(QClipboard::Selection));
+    } else if (event->button() == Qt::MiddleButton) {
+      if (const auto* const clipboard = QGuiApplication::clipboard(); clipboard != nullptr && clipboard->supportsSelection()) {
+        controller_->paste(pane_id_, clipboard->text(QClipboard::Selection));
+      }
     }
 
     event->accept();
@@ -191,6 +198,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::mouseMoveEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (event->buttons().testFlag(Qt::LeftButton) || selecting_ || captured_link_buttons_.testFlag(Qt::LeftButton)) {
       link_gesture_.cancel();
     }
@@ -217,6 +228,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::mouseReleaseEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto release = qScopeGuard([this, button = event->button()] {
       if (controller_ != nullptr) {
         controller_->release(button);
@@ -271,6 +286,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::wheelEvent(QWheelEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto* current = pane();
     if (current == nullptr || controller_ == nullptr) {
       return;
@@ -345,6 +364,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::hoverMoveEvent(QHoverEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     const auto* current = pane();
 
     if (controller_ != nullptr && controller_->copy().handlePointer(pointerInput(event->position(), application::terminal::copy_mode::CopyPointerKind::move, false))) {

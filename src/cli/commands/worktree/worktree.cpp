@@ -642,9 +642,9 @@ namespace telar::runtime::cli::repository {
     const auto ref = ds::format(memory, "refs/telar/transfer/{}", temporary.view().substr(temporary.view().rfind('/') + 1));
 
     git.read({"update-ref", ref, commit, ""});
-    const auto delete_ref = [&] {
+    const auto delete_ref = [&ref, &commit](Git& repository) {
       try {
-        git.read({"update-ref", "-d", ref, commit});
+        repository.read({"update-ref", "-d", ref, commit});
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): deleting the transfer ref is best effort; one left behind names a commit the clone holds
       }
     };
@@ -687,10 +687,10 @@ namespace telar::runtime::cli::repository {
       const auto output = capture(words.view(), bundle.get());
       auto result = parsePrepared(memory, output, {.commit = commit, .identity = identity});
 
-      delete_ref();
+      delete_ref(git);
       return result;
     } catch (...) {
-      delete_ref();
+      delete_ref(git);
       throw;
     }
   }

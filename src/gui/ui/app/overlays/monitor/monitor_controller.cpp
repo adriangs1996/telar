@@ -963,8 +963,13 @@ namespace telar::gui::qt {
   }
 
   void MonitorController::copyCommand() {
+    auto* const clipboard = QGuiApplication::clipboard();
+    if (clipboard == nullptr) {
+      return;
+    }
+
     if (const auto* const held = monitor::selectedDetail(monitor::state(store_.session()))) {
-      QGuiApplication::clipboard()->setText(text(held->arguments));
+      clipboard->setText(text(held->arguments));
     }
   }
 

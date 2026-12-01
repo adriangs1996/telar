@@ -1252,10 +1252,12 @@ export {
           return;
         }
 
+        auto& capture = *capture_;
+
         capture_cancelled_ = true;
-        const auto revision = capture_->stopCapture();
+        const auto revision = capture.stopCapture();
         if (!wait([&] {
-              return capture_->captureStopped(revision) && capture_child_ <= 0;
+              return capture.captureStopped(revision) && capture_child_ <= 0;
             },
                 cancelled)) {
           reply.result = Result::busy;
@@ -1329,11 +1331,14 @@ export {
           return;
         }
 
-        if (capture && capture_->captureStatus().state == traffic::Service::CaptureState::live) {
+        // The capture service when this start asks for it, which the check above found.
+        auto* const service = capture ? capture_ : nullptr;
+
+        if (service != nullptr && service->captureStatus().state == traffic::Service::CaptureState::live) {
           return;
         }
 
-        if ((capture && capture_->captureStatus().state == traffic::Service::CaptureState::offline) || (!capture && proxy_.redirectStatus() != redirect::MonitorState::idle && proxy_.redirectStatus() != redirect::MonitorState::cleanup_required)) {
+        if ((service != nullptr && service->captureStatus().state == traffic::Service::CaptureState::offline) || (!capture && proxy_.redirectStatus() != redirect::MonitorState::idle && proxy_.redirectStatus() != redirect::MonitorState::cleanup_required)) {
           reply.result = Result::busy;
           reply.message = "An existing helper must stop before its selection changes";
           return;
@@ -1390,7 +1395,7 @@ export {
 
         child = started;
         const auto ready = [&] {
-          return capture ? capture_->captureStatus().state == traffic::Service::CaptureState::live : proxy_.redirectStatus() == redirect::MonitorState::active;
+          return service != nullptr ? service->captureStatus().state == traffic::Service::CaptureState::live : proxy_.redirectStatus() == redirect::MonitorState::active;
         };
 
         wait([&] {
@@ -1401,8 +1406,8 @@ export {
           reply.result = Result::failed;
           reply.message = "The privileged helper did not confirm activation; authorization_argv also provides its terminal diagnostics";
           (capture ? capture_cancelled_ : redirect_cancelled_) = true;
-          if (capture) {
-            capture_->stopCapture();
+          if (service != nullptr) {
+            service->stopCapture();
           } else {
             proxy_.stopRedirect();
           }

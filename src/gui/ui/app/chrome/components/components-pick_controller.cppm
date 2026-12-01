@@ -117,7 +117,13 @@ export namespace telar::gui::qt {
         return;
       }
 
-      const auto& definition = source_.definitions()->picks()[*index_];
+      const auto* const pick = configuredPick();
+      if (pick == nullptr) {
+        fail(u"Pick is no longer configured"_s);
+        return;
+      }
+
+      const auto& definition = *pick;
       const auto selected = items_->at(matches[static_cast<std::size_t>(row)].index);
       SurfaceCommandRequest request;
 
@@ -180,7 +186,13 @@ export namespace telar::gui::qt {
 
       pending_ = false;
       try {
-        const auto& definition = source_.definitions()->picks()[*index_];
+        const auto* const pick = configuredPick();
+        if (pick == nullptr) {
+          fail(u"Pick is no longer configured"_s);
+          return;
+        }
+
+        const auto& definition = *pick;
         SurfaceCommandRequest request;
 
         request.arguments = source_.commandArguments(definition.reference, "command");
@@ -217,7 +229,13 @@ export namespace telar::gui::qt {
 
       try {
         auto context = host_.pickContext();
-        const auto& definition = source_.definitions()->picks()[*index_];
+        const auto* const pick = configuredPick();
+        if (pick == nullptr) {
+          fail(u"Pick is no longer configured"_s);
+          return;
+        }
+
+        const auto& definition = *pick;
         if (definition.command) {
           context.output = std::string_view{output.constData(), static_cast<std::size_t>(output.size())};
         }
@@ -242,6 +260,19 @@ export namespace telar::gui::qt {
       } catch (const std::exception& error) {
         fail(QString::fromUtf8(error.what()));
       }
+    }
+
+    // application::components names the definitions, not the pick each one holds.
+    using PickDefinition = std::ranges::range_value_t<decltype(std::declval<const application::components::Definitions&>().picks())>;
+
+    // The open pick's definition, or null when a reload dropped it since the pick opened.
+    [[tbc::generic]] [[nodiscard]] const PickDefinition* configuredPick() const noexcept {
+      const auto* const definitions = source_.definitions();
+      if (definitions == nullptr || !index_ || *index_ >= definitions->picks().size()) {
+        return nullptr;
+      }
+
+      return &definitions->picks()[*index_];
     }
 
     [[tbc::generic]] void fail(const QString& message) {

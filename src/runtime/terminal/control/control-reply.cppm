@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 export module telar.runtime.terminal.control:reply;
 
 import std;
@@ -12,6 +15,42 @@ export namespace telar::runtime::control {
   struct HexFormat {
     unsigned width = 1;
     bool upper = false;
+  };
+
+  // A reply spelled in a fixed buffer, so it is appended whole. Its methods borrow it one call at a
+  // time, as the closures that shared its length could not.
+  template <std::size_t Capacity>
+  class [[tbc::generic]] ReplyText {
+  public:
+    void put(char byte) noexcept {
+      bytes_.atMut(length_++) = byte;
+    }
+
+    void text(std::string_view part) noexcept {
+      std::ranges::copy(part, bytes_.viewMut().subspan(length_, part.size()).begin());
+      length_ += part.size();
+    }
+
+    void number(std::uint64_t value) noexcept {
+      const auto rest = bytes_.viewMut().subspan(length_);
+      const auto formatted = std::to_chars(rest.data(), std::to_address(rest.end()), value);
+
+      // to_chars reports success as the errc of value 0, which names no error.
+      TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
+      length_ += std::string_view{rest.data(), formatted.ptr}.size();
+    }
+
+    [[nodiscard]] std::size_t room() const noexcept {
+      return Capacity - length_;
+    }
+
+    [[nodiscard]] std::string_view view() const noexcept {
+      return std::string_view{bytes_.data(), length_};
+    }
+
+  private:
+    ds::Array<char, Capacity> bytes_{};
+    std::size_t length_ = 0;
   };
 
   // Generic over the caller's allocator, so it stays here.

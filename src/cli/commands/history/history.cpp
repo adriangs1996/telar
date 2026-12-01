@@ -1273,20 +1273,20 @@ namespace telar::runtime::cli::history {
           .dry_run = true,
       };
 
-      const auto send = [&] {
+      const auto send = [&memory, socket](const PruneHistory& message) {
         ControlSession session{memory, socket};
 
         session.receiveTimeout(timeout_seconds);
-        return session.template exchange<HistoryPruned>(request).removed;
+        return session.template exchange<HistoryPruned>(message).removed;
       };
 
       // The preview is the prune's own selection, counted by the runtime, so it is exactly what goes.
-      if ((options.dry_run || !options.assume_yes) && !previewPrune(memory, options, send())) {
+      if ((options.dry_run || !options.assume_yes) && !previewPrune(memory, options, send(request))) {
         return;
       }
 
       request.dry_run = false;
-      writeText(ds::format(memory, "removed {} entries\n", send()));
+      writeText(ds::format(memory, "removed {} entries\n", send(request)));
     }
 
     // Passes the entries the prune's filters match through the history's filters as the runtime
@@ -1302,15 +1302,15 @@ namespace telar::runtime::cli::history {
           .dry_run = true,
       };
 
-      const auto rewrite = [&] {
+      const auto rewrite = [&memory, socket](const RewriteHistory& message) {
         ControlSession session{memory, socket};
 
         session.receiveTimeout(timeout_seconds);
-        return session.template exchange<HistoryRewritten>(request);
+        return session.template exchange<HistoryRewritten>(message);
       };
 
       if (options.dry_run || !options.assume_yes) {
-        const auto preview = rewrite();
+        const auto preview = rewrite(request);
 
         writeText(ds::format(memory, "would remove {} entries and redact {}\n", preview.removed, preview.redacted));
         if (options.dry_run) {
@@ -1325,7 +1325,7 @@ namespace telar::runtime::cli::history {
       }
 
       request.dry_run = false;
-      const auto result = rewrite();
+      const auto result = rewrite(request);
 
       writeText(ds::format(memory, "removed {} entries and redacted {}\n", result.removed, result.redacted));
     }

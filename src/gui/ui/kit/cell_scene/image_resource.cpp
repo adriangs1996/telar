@@ -279,7 +279,7 @@ namespace telar::gui::qt {
       setOpacity(0);
       auto node = createSceneImage(window);
 
-      node->setTexture(resource_->texture_.get());
+      node->setTexture(resource.texture_.get());
       node->setOwnsTexture(false);
       node->setFiltering(QSGTexture::Linear);
       const auto& source = geometry.source;
@@ -295,7 +295,7 @@ namespace telar::gui::qt {
         next_->previous_ = tbc::raw(this);
       }
 
-      resource_->first_node_ = tbc::raw(this);
+      resource.first_node_ = tbc::raw(this);
     }
 
     ~ImageDrawNode() override;
@@ -328,7 +328,7 @@ namespace telar::gui::qt {
 
   // Out of line, so that this unit alone emits the class's vtable.
   void UploadTexture::commitTextureOperations([[maybe_unused]] QRhi* rhi, QRhiResourceUpdateBatch* updates) {
-    if (!pixels_.isNull()) {
+    if (updates != nullptr && !pixels_.isNull()) {
       updates->uploadTexture(rhiTexture(), pixels_);
       pixels_ = {};
     }
@@ -382,7 +382,12 @@ namespace telar::gui::qt {
     }
 
     clear();
-    std::unique_ptr<QRhiTexture> native{window.rhi()->newTexture(QRhiTexture::RGBA8, pixels.size())};
+    auto* const rhi = window.rhi();
+    if (rhi == nullptr) {
+      return false;
+    }
+
+    std::unique_ptr<QRhiTexture> native{rhi->newTexture(QRhiTexture::RGBA8, pixels.size())};
     if (!native || !native->create()) {
       return false;
     }
@@ -421,8 +426,8 @@ namespace telar::gui::qt {
 
       node->resource_ = nullptr;
       node->invalidate();
-      if (node->parent() != nullptr) {
-        node->parent()->removeChildNode(node.get());
+      if (auto* const parent_node = node->parent(); parent_node != nullptr) {
+        parent_node->removeChildNode(node.get());
       }
     }
   }

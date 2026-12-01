@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.gui.ui.kit.scene;
 
 import std;
@@ -68,7 +71,11 @@ namespace telar::gui::qt {
       }
     }
 
-    return *std::make_unique<WindowAnimationClock>(window).release();
+    // The window owns the clock it parents.
+    auto* const clock = std::make_unique<WindowAnimationClock>(window).release();
+
+    TELAR_CHECK(clock != nullptr);
+    return *clock;
   }
 
   void WindowAnimationClock::compose(std::span<const WindowAnimationLane::Make> lanes) noexcept {
@@ -117,7 +124,7 @@ namespace telar::gui::qt {
   }
 
   bool WindowAnimationClock::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::Expose) {
+    if (event != nullptr && event->type() == QEvent::Expose) {
       if (!sampleVisible(now())) {
         return true;
       }
@@ -137,8 +144,11 @@ namespace telar::gui::qt {
     // NOLINTNEXTLINE(modernize-loop-convert): a range-for would keep the moved storage.
     for (std::size_t index = 0; index < lanes_.size(); ++index) {
       const auto& lane = lanes_[index];
-      if (!lane.sample(lane.items.get(), timestamp, exposed, alive)) {
-        return false;
+
+      [[tbc::unsafe("a lane's sample is never null: WindowAnimationLane::make, the only maker of a lane, sets it from a lambda")]] {
+        if (!lane.sample(lane.items.get(), timestamp, exposed, alive)) {
+          return false;
+        }
       }
     }
 
@@ -156,7 +166,12 @@ namespace telar::gui::qt {
     ds::Option<std::uint64_t> earliest;
 
     for (const auto& lane : lanes_) {
-      const auto deadline = lane.deadline(lane.items.get(), timestamp);
+      ds::Option<std::uint64_t> deadline;
+
+      [[tbc::unsafe("a lane's deadline is never null: WindowAnimationLane::make, the only maker of a lane, sets it from a lambda")]] {
+        deadline = lane.deadline(lane.items.get(), timestamp);
+      }
+
       if (deadline && (!earliest || *deadline < *earliest)) {
         earliest = deadline;
       }

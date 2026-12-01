@@ -316,6 +316,7 @@ namespace telar::runtime {
   }
 
   ConcurrentMemory& CommandZones::memory() const noexcept {
+    TELAR_CHECK(shell_.memory_ != nullptr);
     return *shell_.memory_;
   }
 

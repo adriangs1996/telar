@@ -175,7 +175,10 @@ export {
         DescriptorWriter* writer;
 
         inline Appender& operator=(char character) {
-          writer->push(character);
+          [[tbc::unsafe("writer is never null: Appender is private to DescriptorWriter, whose format makes the one it hands format_to from this, and format_to only copies it")]] {
+            writer->push(character);
+          }
+
           return *this;
         }
 

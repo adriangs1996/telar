@@ -80,7 +80,7 @@ export {
 
           // A replaced invalid byte is one byte of the text, whatever the cluster drawn for it.
           const auto bytes = cursor.position() - start;
-          if (ranges_->covers(offset + start, bytes)) {
+          if (ranges_.covers(offset + start, bytes)) {
             sink({.x = bounds.x + x, .y = bounds.y, .width = width, .height = bounds.height}, *cluster);
             matched_ += bytes;
           }
@@ -90,7 +90,7 @@ export {
       }
 
     private:
-      const HistoryMatchRanges* ranges_;
+      const HistoryMatchRanges& ranges_;
       std::size_t matched_ = 0;
     };
 

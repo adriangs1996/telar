@@ -1293,6 +1293,10 @@ namespace telar::git {
   }
 
   bool CommitGraph::visitParents(const Commit& commit, std::size_t maximum, void* target, void (*output)(void*, std::uint32_t)) {
+    if (output == nullptr || commit.layer == nullptr) {
+      return false;
+    }
+
     const auto limit = commit.layer->base + commit.layer->count;
 
     if (commit.first == no_parent) {

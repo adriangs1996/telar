@@ -726,7 +726,10 @@ export {
         slots_.atMut(index).reset();
         occupied_.erase(index);
         half.getMut().finish(outcome, Clock::now());
-        producer_->publish(std::move(half));
+        // A slot is taken only once ensure found a producer, so this test always passes.
+        if (producer_ != nullptr) {
+          producer_->publish(std::move(half));
+        }
       }
 
       CaptureProducer* producer_;

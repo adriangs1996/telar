@@ -115,6 +115,10 @@ namespace telar::remote {
 
     // Answers with the first service the client offers that this gateway knows.
     int selectService(SSL* /*connection*/, const unsigned char** selected, unsigned char* length, const unsigned char* offered, unsigned offered_length, void* /*argument*/) noexcept { // NOLINT(readability-function-size): OpenSSL's ALPN callback takes six parameters
+      if (selected == nullptr || length == nullptr) {
+        return SSL_TLSEXT_ERR_ALERT_FATAL;
+      }
+
 #pragma clang unsafe_buffer_usage begin
       // OpenSSL hands the offer as a pointer and its length.
       [[tbc::unsafe("OpenSSL's ALPN callback contract hands offered_length bytes at offered")]] std::span<const unsigned char> names{offered, offered_length};
