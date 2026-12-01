@@ -56,6 +56,18 @@ def binOp : BinOp → String
   | .le => ".le"
   | .eq => ".eq"
   | .ne => ".ne"
+  | .fadd => ".fadd"
+  | .fsub => ".fsub"
+  | .fmul => ".fmul"
+  | .fdiv => ".fdiv"
+  | .flt => ".flt"
+  | .fle => ".fle"
+  | .feq => ".feq"
+  | .fne => ".fne"
+  | .sitof => ".sitof"
+  | .uitof => ".uitof"
+  | .ftosi => ".ftosi"
+  | .ftoui => ".ftoui"
 
 def bitOp : BitOp → String
   | .and => ".and"

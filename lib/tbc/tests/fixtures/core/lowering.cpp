@@ -427,3 +427,56 @@ int widened_div(int a, unsigned short b) {
   int d = b;
   return a / d;
 }
+
+// Switch cases lower natively without synthetic opaque calls.
+// EXPECT: switch_val accepted
+// RUN: switch_val 0
+// RUN: switch_val 2
+// RUN: switch_val 99
+int switch_val(int x) {
+  switch (x) {
+  case 0:
+    return 10;
+  case 1:
+  case 2:
+    return 20;
+  default:
+    return -1;
+  }
+}
+
+// IEEE-754 floating-point arithmetic, comparisons, and casts lower natively.
+// EXPECT: float_math accepted
+// RUN: float_math 3 4
+// RUN: float_math -5 2
+int float_math(int a, int b) {
+  double x = static_cast<double>(a) * 1.5;
+  double y = static_cast<double>(b) + 0.5;
+  double z = -(x - y);
+  return (z > 0.0) ? static_cast<int>(z) : static_cast<int>(-z);
+}
+
+// Plain local structs flatten into per-field locals with native Tree Borrows.
+// EXPECT: flat_struct accepted
+// RUN: flat_struct 3 4
+int flat_struct(int a, int b) {
+  Pair p{a, b};
+  int& ref = p.first;
+  ref += 10;
+  return p.first + p.second;
+}
+
+// Constant-indexed small local arrays flatten into per-element locals.
+// EXPECT: flat_array accepted
+// RUN: flat_array 5
+int flat_array(int a) {
+  int arr[3] = {a, a + 1, a + 2};
+  arr[1] += 10;
+  return arr[0] + arr[1] + arr[2];
+}
+
+// Struct parameters whose uses are all plain field accesses explode into per-field borrows.
+// EXPECT: sum_pair accepted
+int sum_pair(const Pair& p) {
+  return p.first + p.second;
+}

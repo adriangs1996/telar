@@ -21,8 +21,10 @@
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -306,6 +308,114 @@ namespace tbc_lint {
         return sanitizeAtom("__dtor_" + record->getQualifiedNameAsString());
       }
 
+      // Field path rooted at a non-pointer parameter `param.a.b`.
+      static std::optional<field_path> paramFieldPathFor(const clang::MemberExpr& member, const clang::ParmVarDecl* target_param) {
+        field_path path;
+        const clang::Expr* base = &member;
+
+        while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
+          if (step->isArrow()) {
+            return std::nullopt;
+          }
+
+          const auto* field = llvm::dyn_cast<clang::FieldDecl>(step->getMemberDecl());
+          const auto object = step->getBase()->getType();
+          const auto* holder = object.isNull() ? nullptr : object->getAsCXXRecordDecl();
+          if (field == nullptr || holder == nullptr || holder->getNumVBases() != 0 || field->getParent()->isUnion() || field->getType()->isReferenceType() || field->getType()->isAnyPointerType() || field->isMutable() || field->isBitField() || field->getType().isVolatileQualified()) {
+            return std::nullopt;
+          }
+
+          path.insert(path.begin(), field);
+          base = withoutNoOp(step->getBase());
+        }
+
+        const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(base);
+        if (ref == nullptr || ref->getDecl() != target_param) {
+          return std::nullopt;
+        }
+
+        return path;
+      }
+
+      // Collects all accessed plain fields of a non-pointer struct parameter `param` if every use of
+      // `param` in `body` is a field access with no prefix overlap.
+      std::optional<std::vector<field_path>> paramFields(const clang::Stmt* body, const clang::ParmVarDecl* param) const {
+        const auto inner = param->getType().getNonReferenceType();
+        const auto* record = inner.isNull() || inner.isVolatileQualified() ? nullptr : inner->getAsCXXRecordDecl();
+        if (record == nullptr || !record->hasDefinition() || record->isUnion() || record->isPolymorphic() || record->getNumVBases() != 0) {
+          return std::nullopt;
+        }
+
+        std::vector<field_path> fields;
+        bool ok = true;
+
+        auto visit = [&](auto&& self_visit, const clang::Stmt* node) -> void {
+          if (node == nullptr || !ok) {
+            return;
+          }
+
+          if (const auto* lambda = llvm::dyn_cast<clang::LambdaExpr>(node)) {
+            for (const auto& cap : lambda->captures()) {
+              if (cap.capturesVariable() && cap.getCapturedVar() == param) {
+                ok = false;
+                return;
+              }
+            }
+
+            self_visit(self_visit, lambda->getBody());
+            return;
+          }
+
+          if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node)) {
+            if (const auto path = paramFieldPathFor(*member, param)) {
+              if (!plainValueType(path->back()->getType())) {
+                ok = false;
+                return;
+              }
+
+              if (std::ranges::find(fields, *path) == fields.end()) {
+                fields.push_back(*path);
+              }
+
+              return;
+            }
+          }
+
+          if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(node); ref != nullptr && ref->getDecl() == param) {
+            ok = false;
+            return;
+          }
+
+          for (const auto* child : node->children()) {
+            self_visit(self_visit, child);
+          }
+        };
+
+        visit(visit, body);
+        if (!ok || fields.empty()) {
+          return std::nullopt;
+        }
+
+        for (const auto& outer : fields) {
+          for (const auto& inner_path : fields) {
+            if (&outer != &inner_path && outer.size() < inner_path.size() && std::equal(outer.begin(), outer.end(), inner_path.begin())) {
+              return std::nullopt;
+            }
+          }
+        }
+
+        std::ranges::sort(fields, [](const field_path& left, const field_path& right) {
+          return std::ranges::lexicographical_compare(left, right, {}, [](const clang::FieldDecl* field) {
+            return field->getFieldIndex();
+          },
+              [](const clang::FieldDecl* field) {
+                return field->getFieldIndex();
+              });
+        });
+
+        return fields;
+      }
+
       void lowerFunction(const clang::FunctionDecl& function) {
         const auto* self = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
         if (self != nullptr && !self->isInstance()) {
@@ -328,12 +438,32 @@ namespace tbc_lint {
           }
         }
 
-        // Parameters: reference params get a referent slot + borrowed ref local on entry;
+        // Parameters: struct parameters whose uses are all plain field accesses explode into per-field
+        // referents (like `this`); other reference params get a referent slot + borrowed ref local;
         // value params get an integer or opaque object slot.
         llvm::SmallVector<std::tuple<const clang::ParmVarDecl*, unsigned, std::string>, 8> referents;
+        llvm::SmallVector<std::tuple<const clang::ParmVarDecl*, field_path, unsigned, std::string>, 8> param_field_referents;
 
         for (const auto* parameter : function.parameters()) {
           const auto parameter_type = parameter->getType();
+          if (!function.isDefaulted() && function.getBody() != nullptr && !parameter_type->isPointerType()) {
+            if (const auto pfields = paramFields(function.getBody(), parameter)) {
+              const auto inner = parameter_type.getNonReferenceType();
+              const bool is_mut = !inner.isConstQualified() && !(inner->getAsCXXRecordDecl() != nullptr && sharedRecord(*inner->getAsCXXRecordDecl()));
+              for (const auto& path : *pfields) {
+                const bool const_field = llvm::any_of(path, [](const clang::FieldDecl* f) {
+                  return f->getType().isConstQualified();
+                });
+                const std::string kind = (is_mut && !const_field) ? "unique" : "shared";
+                const auto slot = addLocal(*plainValueType(path.back()->getType()));
+
+                param_field_referents.emplace_back(parameter, path, slot, kind);
+              }
+
+              continue;
+            }
+          }
+
           if (parameter_type->isReferenceType()) {
             const auto inner = parameter_type.getNonReferenceType();
             const std::string kind = *generalRefKind(parameter_type);
@@ -394,6 +524,13 @@ namespace tbc_lint {
           emit("(assign " + var(reference) + " (borrow " + kind + " " + std::to_string(referent) + "))");
         }
 
+        for (const auto& [parameter, path, referent, kind] : param_field_referents) {
+          const auto reference = addLocal("(ref " + kind + ")");
+
+          param_fields_[parameter][path] = reference;
+          emit("(assign " + var(reference) + " (borrow " + kind + " " + std::to_string(referent) + "))");
+        }
+
         // Defaulted or bodyless functions: model compiler-generated behavior directly.
         if (function.isDefaulted() || function.getBody() == nullptr) {
           if (self_ref_) {
@@ -415,6 +552,10 @@ namespace tbc_lint {
               }
             }
           }
+        }
+
+        if (function.getBody() != nullptr) {
+          analyzeBodyLocals(function.getBody());
         }
 
         if (!statement(function.getBody())) {
@@ -521,35 +662,335 @@ namespace tbc_lint {
         return std::string(object_type);
       }
 
+      [[nodiscard]] static std::optional<std::string> floatType(clang::QualType type) {
+        if (type.isNull()) {
+          return std::nullopt;
+        }
+
+        type = type.getNonReferenceType();
+        if (type.isVolatileQualified() || !type->isRealFloatingType()) {
+          return std::nullopt;
+        }
+
+        return std::string("(int 64 unsigned)");
+      }
+
       [[nodiscard]] std::optional<std::string> plainValueType(clang::QualType type) const {
         if (auto integer = intType(type)) {
           return integer;
         }
 
+        if (auto flt = floatType(type)) {
+          return flt;
+        }
+
         return plainObjectType(type);
       }
 
-      // Any non-void, non-reference type: integer when intType holds, opaque object otherwise.
+      // Any non-void, non-reference type: integer or float when known, opaque object otherwise.
       [[nodiscard]] std::string generalValueType(clang::QualType type) const {
         if (auto integer = intType(type)) {
           return *integer;
         }
 
+        if (auto flt = floatType(type)) {
+          return *flt;
+        }
+
         return std::string(object_type);
       }
 
-      // The kind of a reference or a pointer to a non-volatile integer (for tracked local pointers).
+      // The kind of a reference or a pointer to a non-volatile object (for tracked local pointers).
       static std::optional<std::string> refKind(clang::QualType type) {
         if (type.isNull() || (!type->isReferenceType() && !type->isPointerType())) {
           return std::nullopt;
         }
 
         const auto pointee = type->getPointeeType();
-        if (!pointee->isIntegerType() || pointee->isEnumeralType() || pointee.isVolatileQualified()) {
+        if (pointee.isNull() || pointee->isVoidType() || pointee->isFunctionType() || pointee.isVolatileQualified()) {
           return std::nullopt;
         }
 
+        if (const auto* record = pointee->getAsCXXRecordDecl(); record != nullptr && sharedRecord(*record)) {
+          return "shared";
+        }
+
         return pointee.isConstQualified() ? "shared" : "unique";
+      }
+
+      // Collects all leaf integer/enum fields of a plain, non-empty, non-polymorphic struct.
+      bool collectFlatFields(const clang::CXXRecordDecl& record, field_path& prefix, std::vector<field_path>& out) const {
+        if (!record.hasDefinition() || record.isUnion() || record.isPolymorphic() || record.getNumVBases() != 0 || record.getNumBases() != 0 || !plainRecord(record)) {
+          return false;
+        }
+
+        for (const auto* field : record.fields()) {
+          if (field->isBitField() || field->isMutable() || field->getType().isVolatileQualified() || field->getType()->isReferenceType()) {
+            return false;
+          }
+
+          prefix.push_back(field);
+          if (intType(field->getType()) || floatType(field->getType())) {
+            out.push_back(prefix);
+            if (out.size() > 32) {
+              return false;
+            }
+          } else if (const auto* sub = field->getType()->getAsCXXRecordDecl()) {
+            if (!collectFlatFields(*sub, prefix, out)) {
+              return false;
+            }
+          } else {
+            return false;
+          }
+          prefix.pop_back();
+        }
+
+        return !out.empty();
+      }
+
+      std::optional<std::pair<const clang::VarDecl*, field_path>> localFieldPath(const clang::MemberExpr& member) const {
+        field_path path;
+        const clang::Expr* base = &member;
+
+        while (const auto* step = llvm::dyn_cast<clang::MemberExpr>(base)) {
+          if (step->isArrow()) {
+            return std::nullopt;
+          }
+
+          const auto* field = llvm::dyn_cast<clang::FieldDecl>(step->getMemberDecl());
+          if (field == nullptr) {
+            return std::nullopt;
+          }
+
+          path.insert(path.begin(), field);
+          base = withoutNoOp(step->getBase());
+        }
+
+        const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(base);
+        const auto* var = ref == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(ref->getDecl());
+        if (var == nullptr || !flat_locals_.contains(var)) {
+          return std::nullopt;
+        }
+
+        return std::pair{var, std::move(path)};
+      }
+
+      // Pre-scans the function body to identify:
+      // 1. Plain local structs safe to flatten into per-field locals (`flattenable_locals_`).
+      // 2. Local pointers that cannot be represented as tracked `(ref ...)` locals (`opaque_pointers_`).
+      void analyzeBodyLocals(const clang::Stmt* body) {
+        llvm::SmallPtrSet<const clang::VarDecl*, 16> flat_candidates;
+        llvm::SmallPtrSet<const clang::VarDecl*, 16> array_candidates;
+        llvm::SmallPtrSet<const clang::VarDecl*, 16> ptr_candidates;
+
+        // Pass 1: gather local variable declarations.
+        {
+          llvm::SmallVector<const clang::Stmt*, 64> stack{body};
+          while (!stack.empty()) {
+            const auto* node = stack.pop_back_val();
+            if (node == nullptr) {
+              continue;
+            }
+
+            if (const auto* decl_stmt = llvm::dyn_cast<clang::DeclStmt>(node)) {
+              for (const auto* decl : decl_stmt->decls()) {
+                const auto* var = llvm::dyn_cast<clang::VarDecl>(decl);
+                if (var == nullptr || !var->hasLocalStorage() || llvm::isa<clang::DecompositionDecl>(var)) {
+                  continue;
+                }
+
+                const auto type = var->getType();
+                if (const auto* arr_ty = context_.getAsConstantArrayType(type); arr_ty != nullptr && !type.isVolatileQualified()) {
+                  const auto size = arr_ty->getZExtSize();
+                  const auto elem = arr_ty->getElementType();
+                  if (size > 0 && size <= 16 && (intType(elem) || floatType(elem))) {
+                    const bool ok_init = !var->hasInit() || llvm::isa_and_nonnull<clang::InitListExpr>(withoutNoOp(var->getInit()));
+                    if (ok_init) {
+                      array_candidates.insert(var);
+                    }
+                  }
+                } else if (!type->isReferenceType() && !type->isPointerType() && !type.isVolatileQualified()) {
+                  if (const auto* record = type->getAsCXXRecordDecl()) {
+                    field_path prefix;
+                    std::vector<field_path> fields;
+                    if (collectFlatFields(*record, prefix, fields)) {
+                      bool ok_init = !var->hasInit();
+                      if (var->hasInit()) {
+                        const auto* init = withoutNoOp(var->getInit());
+                        if (llvm::isa_and_nonnull<clang::InitListExpr>(init)) {
+                          ok_init = true;
+                        } else if (const auto* ctor = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(init)) {
+                          ok_init = leavesIndeterminate(*ctor) || (ctor->getNumArgs() == 0 && ctor->getConstructor()->isTrivial());
+                        }
+                      }
+
+                      if (ok_init) {
+                        flat_candidates.insert(var);
+                      }
+                    }
+                  }
+                } else if (type->isPointerType() && refKind(type)) {
+                  ptr_candidates.insert(var);
+                }
+              }
+            }
+
+            for (const auto* child : node->children()) {
+              stack.push_back(child);
+            }
+          }
+        }
+
+        if (flat_candidates.empty() && array_candidates.empty() && ptr_candidates.empty()) {
+          return;
+        }
+
+        // Pass 2: walk expressions top-down and disqualify unsafe uses.
+        auto visit = [&](auto&& self_visit, const clang::Stmt* node) -> void {
+          if (node == nullptr) {
+            return;
+          }
+
+          if (const auto* lambda = llvm::dyn_cast<clang::LambdaExpr>(node)) {
+            for (const auto& capture : lambda->captures()) {
+              if (capture.capturesVariable()) {
+                if (const auto* var = llvm::dyn_cast_or_null<clang::VarDecl>(capture.getCapturedVar())) {
+                  flat_candidates.erase(var);
+                  array_candidates.erase(var);
+                  if (ptr_candidates.contains(var)) {
+                    opaque_pointers_.insert(var);
+                  }
+                }
+              }
+            }
+
+            self_visit(self_visit, lambda->getBody());
+            return;
+          }
+
+          // Constant-index subscript `arr[k]`: safe for array_candidates when 0 <= k < N.
+          if (const auto* sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(node)) {
+            const auto* base = sub->getBase()->IgnoreParenImpCasts();
+            if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(base)) {
+              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && array_candidates.contains(var)) {
+                clang::Expr::EvalResult idx_res;
+                const auto* arr_ty = context_.getAsConstantArrayType(var->getType());
+                if (arr_ty != nullptr && sub->getIdx()->EvaluateAsInt(idx_res, context_) && !idx_res.Val.getInt().isNegative() && idx_res.Val.getInt().getZExtValue() < arr_ty->getZExtSize()) {
+                  return;
+                }
+              }
+            }
+          }
+
+          // MemberExpr `v.f`: allowed for flattened local `v` when `f` is a FieldDecl.
+          if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node)) {
+            const auto* base = withoutNoOp(member->getBase());
+            if (!member->isArrow() && llvm::isa<clang::FieldDecl>(member->getMemberDecl())) {
+              if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(base)) {
+                if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
+                  return;
+                }
+              }
+
+              self_visit(self_visit, base);
+              return;
+            }
+          }
+
+          // Whole-object rvalue read of a flattened local (`return v;`, pass by value).
+          if (const auto* cast = llvm::dyn_cast<clang::ImplicitCastExpr>(node); cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue) {
+            if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(cast->getSubExpr()))) {
+              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
+                return;
+              }
+            }
+          }
+
+          // Passing a flattened local to a `const T&` parameter is read-only and safe.
+          if (const auto* call = llvm::dyn_cast<clang::CallExpr>(node)) {
+            const auto* callee = call->getDirectCallee();
+            self_visit(self_visit, call->getCallee());
+            for (unsigned i = 0; i < call->getNumArgs(); ++i) {
+              const auto* arg = call->getArg(i);
+              const bool is_const_ref = callee != nullptr && i < callee->getNumParams() && callee->getParamDecl(i)->getType()->isLValueReferenceType() && callee->getParamDecl(i)->getType().getNonReferenceType().isConstQualified();
+              if (is_const_ref) {
+                if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(arg))) {
+                  if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && flat_candidates.contains(var)) {
+                    continue;
+                  }
+                }
+              }
+
+              self_visit(self_visit, arg);
+            }
+
+            return;
+          }
+
+          // Tracked pointer dereference `*p`: safe for ptr_candidates.
+          if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(node); unary != nullptr && unary->getOpcode() == clang::UO_Deref) {
+            const auto* sub = unary->getSubExpr()->IgnoreParenImpCasts();
+            if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(sub)) {
+              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); var != nullptr && ptr_candidates.contains(var)) {
+                return;
+              }
+            }
+          }
+
+          // Pointer reassignment `p = &local` or `p = q`: safe only if RHS is `&var` or another tracked ptr.
+          if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(node); binary != nullptr && binary->getOpcode() == clang::BO_Assign) {
+            if (const auto* lhs_ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(binary->getLHS()))) {
+              if (const auto* var = llvm::dyn_cast<clang::VarDecl>(lhs_ref->getDecl()); var != nullptr && ptr_candidates.contains(var)) {
+                const auto* rhs = withoutNoOp(binary->getRHS());
+                bool ok_rhs = false;
+                if (const auto* addr = llvm::dyn_cast_or_null<clang::UnaryOperator>(rhs); addr != nullptr && addr->getOpcode() == clang::UO_AddrOf) {
+                  if (llvm::isa_and_nonnull<clang::DeclRefExpr>(withoutNoOp(addr->getSubExpr()))) {
+                    ok_rhs = true;
+                  }
+                } else if (const auto* rcast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(rhs); rcast != nullptr && rcast->getCastKind() == clang::CK_LValueToRValue) {
+                  if (const auto* rref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(rcast->getSubExpr()))) {
+                    if (const auto* rvar = llvm::dyn_cast<clang::VarDecl>(rref->getDecl()); rvar != nullptr && ptr_candidates.contains(rvar)) {
+                      ok_rhs = true;
+                    }
+                  }
+                }
+
+                if (!ok_rhs) {
+                  opaque_pointers_.insert(var);
+                }
+
+                self_visit(self_visit, binary->getRHS());
+                return;
+              }
+            }
+          }
+
+          // Any other use of a candidate disqualifies it.
+          if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(node)) {
+            if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+              flat_candidates.erase(var);
+              array_candidates.erase(var);
+              if (ptr_candidates.contains(var)) {
+                opaque_pointers_.insert(var);
+              }
+            }
+
+            return;
+          }
+
+          for (const auto* child : node->children()) {
+            self_visit(self_visit, child);
+          }
+        };
+
+        visit(visit, body);
+        for (const auto* var : flat_candidates) {
+          flattenable_locals_.insert(var);
+        }
+
+        for (const auto* var : array_candidates) {
+          flattenable_arrays_.insert(var);
+        }
       }
 
       static std::optional<std::string> generalRefKind(clang::QualType type) {
@@ -693,10 +1134,46 @@ namespace tbc_lint {
           return ref_locals_.contains(variable) ? deref(*local) : var(*local);
         }
 
-        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression); const auto path = member != nullptr ? fieldPath(*member) : std::nullopt) {
-          const auto found = fields_.find(*path);
-          if (found != fields_.end()) {
-            return deref(found->second);
+        if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression)) {
+          if (const auto path = fieldPath(*member)) {
+            const auto found = fields_.find(*path);
+            if (found != fields_.end()) {
+              return deref(found->second);
+            }
+          }
+
+          if (const auto local_field = localFieldPath(*member)) {
+            const auto& map = flat_locals_.find(local_field->first)->second;
+            const auto found = map.find(local_field->second);
+            if (found != map.end()) {
+              return var(found->second);
+            }
+          }
+
+          for (const auto& [param, pmap] : param_fields_) {
+            if (const auto path = paramFieldPathFor(*member, param)) {
+              const auto found = pmap.find(*path);
+              if (found != pmap.end()) {
+                return deref(found->second);
+              }
+            }
+          }
+        }
+
+        if (const auto* sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(expression)) {
+          const auto* base = sub->getBase()->IgnoreParenImpCasts();
+          if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(base)) {
+            if (const auto* var_decl = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
+              if (const auto found = flat_arrays_.find(var_decl); found != flat_arrays_.end()) {
+                clang::Expr::EvalResult idx_res;
+                if (sub->getIdx()->EvaluateAsInt(idx_res, context_) && !idx_res.Val.getInt().isNegative()) {
+                  const auto idx = static_cast<std::size_t>(idx_res.Val.getInt().getZExtValue());
+                  if (idx < found->second.size()) {
+                    return var(found->second[idx]);
+                  }
+                }
+              }
+            }
           }
         }
 
@@ -898,6 +1375,16 @@ namespace tbc_lint {
         }
 
         if (const auto* init_list = llvm::dyn_cast<clang::InitListExpr>(expression)) {
+          if (intType(expression->getType()) || floatType(expression->getType())) {
+            if (init_list->getNumInits() == 0) {
+              return "(const 0)";
+            }
+
+            if (init_list->getNumInits() == 1) {
+              return evalAny(init_list->getInit(0));
+            }
+          }
+
           for (const auto* item : init_list->inits()) {
             if (!evalAny(item)) {
               return std::nullopt;
@@ -910,7 +1397,7 @@ namespace tbc_lint {
             }
           }
 
-          return "(copy " + var(emitOpaqueCall("__tbc_init_list", generalValueType(expression->getType()), "")) + ")";
+          return "(const 0)";
         }
 
         if (const auto* std_init = llvm::dyn_cast<clang::CXXStdInitializerListExpr>(expression)) {
@@ -918,7 +1405,7 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          return "(copy " + var(emitOpaqueCall("__tbc_init_list", generalValueType(expression->getType()), "")) + ")";
+          return "(const 0)";
         }
 
         if (const auto* lambda = llvm::dyn_cast<clang::LambdaExpr>(expression)) {
@@ -988,17 +1475,22 @@ namespace tbc_lint {
             return "(copy " + *designated + ")";
           }
 
-          if (member->getBase() != nullptr && !evalAny(member->getBase())) {
+          const bool on_this = member->getBase() != nullptr && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts());
+          if (member->getBase() != nullptr && !on_this && !evalAny(member->getBase())) {
             return std::nullopt;
           }
 
           const std::string res_type = generalValueType(expression->getType());
-          const std::string args = self_ref_ && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts()) ? " (" + self_kind_ + " " + std::to_string(*self_ref_) + ")" : "";
+          const std::string args = self_ref_ && on_this ? " (" + self_kind_ + " " + std::to_string(*self_ref_) + ")" : "";
 
           return "(copy " + var(emitOpaqueCall("__tbc_member", res_type, args)) + ")";
         }
 
         if (const auto* sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(expression)) {
+          if (const auto designated = trackedPlace(sub)) {
+            return "(copy " + *designated + ")";
+          }
+
           if (!evalAny(sub->getLHS()) || !evalAny(sub->getRHS())) {
             return std::nullopt;
           }
@@ -1007,6 +1499,11 @@ namespace tbc_lint {
         }
 
         if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
+          if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(reference->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
+            readFlatLocal(variable);
+            return "(const 0)";
+          }
+
           if (const auto designated = trackedPlace(reference)) {
             // A tracked pointer local read as a value (e.g. passed to a function or copied).
             if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(reference->getDecl()); variable != nullptr && variable->getType()->isPointerType() && !opaque_pointers_.contains(variable)) {
@@ -1021,13 +1518,20 @@ namespace tbc_lint {
 
         if (llvm::isa<clang::CXXThisExpr>(expression)) {
           if (self_ref_) {
-            return "(copy " + var(emitOpaqueCall("__tbc_this", std::string(object_type), " (" + self_kind_ + " " + std::to_string(*self_ref_) + ")")) + ")";
+            return "(copy " + deref(*self_ref_) + ")";
           }
 
           return "(const 0)";
         }
 
-        if (llvm::isa<clang::IntegerLiteral>(expression) || llvm::isa<clang::CXXBoolLiteralExpr>(expression) || llvm::isa<clang::CharacterLiteral>(expression) || llvm::isa<clang::FloatingLiteral>(expression) || llvm::isa<clang::StringLiteral>(expression) || llvm::isa<clang::CXXNullPtrLiteralExpr>(expression) || llvm::isa<clang::PredefinedExpr>(expression) || llvm::isa<clang::ImplicitValueInitExpr>(expression) || llvm::isa<clang::CXXScalarValueInitExpr>(expression) || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(expression) || llvm::isa<clang::SizeOfPackExpr>(expression) || llvm::isa<clang::SourceLocExpr>(expression) || llvm::isa<clang::CXXNoexceptExpr>(expression) || llvm::isa<clang::AddrLabelExpr>(expression) || llvm::isa<clang::ObjCStringLiteral>(expression) || llvm::isa<clang::ObjCEncodeExpr>(expression) || llvm::isa<clang::ObjCProtocolExpr>(expression) || llvm::isa<clang::ObjCSelectorExpr>(expression) || llvm::isa<clang::ObjCBoolLiteralExpr>(expression)) {
+        if (const auto* flt_lit = llvm::dyn_cast<clang::FloatingLiteral>(expression)) {
+          const double value = flt_lit->getValueAsApproximateDouble();
+          const auto bits = std::bit_cast<std::uint64_t>(value);
+
+          return "(const " + std::to_string(bits) + ")";
+        }
+
+        if (llvm::isa<clang::IntegerLiteral>(expression) || llvm::isa<clang::CXXBoolLiteralExpr>(expression) || llvm::isa<clang::CharacterLiteral>(expression) || llvm::isa<clang::StringLiteral>(expression) || llvm::isa<clang::CXXNullPtrLiteralExpr>(expression) || llvm::isa<clang::PredefinedExpr>(expression) || llvm::isa<clang::ImplicitValueInitExpr>(expression) || llvm::isa<clang::CXXScalarValueInitExpr>(expression) || llvm::isa<clang::UnaryExprOrTypeTraitExpr>(expression) || llvm::isa<clang::SizeOfPackExpr>(expression) || llvm::isa<clang::SourceLocExpr>(expression) || llvm::isa<clang::CXXNoexceptExpr>(expression) || llvm::isa<clang::AddrLabelExpr>(expression) || llvm::isa<clang::ObjCStringLiteral>(expression) || llvm::isa<clang::ObjCEncodeExpr>(expression) || llvm::isa<clang::ObjCProtocolExpr>(expression) || llvm::isa<clang::ObjCSelectorExpr>(expression) || llvm::isa<clang::ObjCBoolLiteralExpr>(expression)) {
           return "(const 0)";
         }
 
@@ -1152,6 +1656,18 @@ namespace tbc_lint {
 
         if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(withoutNoOp(argument))) {
           return prepareReferenceArgument(cleanups->getSubExpr());
+        }
+
+        if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(withoutNoOp(argument))) {
+          if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
+            readFlatLocal(variable);
+            const auto slot = addLocal(std::string(object_type));
+
+            scopes_.back().push_back({slot, {}});
+            emit("(live " + std::to_string(slot) + ")");
+            emit("(assign " + var(slot) + " (use (const 0)))");
+            return prepared_ref{.place = {}, .materialized_slot = slot, .is_place = false};
+          }
         }
 
         if (const auto designated = trackedPlace(argument)) {
@@ -1387,26 +1903,107 @@ namespace tbc_lint {
         switch (cast.getCastKind()) {
         case clang::CK_LValueToRValue: {
           if (const auto designated = trackedPlace(source)) {
-            if (intType(cast.getType())) {
-              return "(copy " + *designated + ")";
-            }
-
-            // Reading a volatile or non-integer tracked place.
-            if (source->getType().isVolatileQualified()) {
-              return "(copy " + var(emitOpaqueCall("__tbc_volatile_read", generalValueType(cast.getType()), "")) + ")";
-            }
-
             return "(copy " + *designated + ")";
           }
 
+          if (source->getType().isVolatileQualified()) {
+            if (!evalAny(source)) {
+              return std::nullopt;
+            }
+
+            return "(copy " + var(emitOpaqueCall("__tbc_volatile_read", generalValueType(cast.getType()), "")) + ")";
+          }
+
+          const auto val = evalAny(source);
+          if (!val) {
+            return std::nullopt;
+          }
+
+          const std::string target_type = generalValueType(cast.getType());
+          const auto val_type = operandCoreType(*val);
+          if (val_type && *val_type == target_type) {
+            return val;
+          }
+
+          if (val->starts_with("(const ") && target_type == object_type) {
+            return "(const 0)";
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_load", target_type, "")) + ")";
+        }
+        case clang::CK_NoOp:
+          return evalAny(source);
+        case clang::CK_NullToPointer:
+        case clang::CK_NullToMemberPointer: {
           if (!evalAny(source)) {
             return std::nullopt;
           }
 
-          return "(copy " + var(emitOpaqueCall("__tbc_load", generalValueType(cast.getType()), "")) + ")";
+          return "(const 0)";
         }
-        case clang::CK_NoOp:
-          return evalAny(source);
+        case clang::CK_UserDefinedConversion:
+        case clang::CK_ConstructorConversion: {
+          const auto val = evalAny(source);
+          if (!val) {
+            return std::nullopt;
+          }
+
+          const std::string target_type = generalValueType(cast.getType());
+          const auto val_type = operandCoreType(*val);
+          if (val_type && *val_type == target_type) {
+            return val;
+          }
+
+          if (target_type == object_type) {
+            return "(const 0)";
+          }
+
+          if (intType(cast.getType()) && intType(source->getType())) {
+            return temporary(target_type, "(cast " + target_type + " " + *val + ")");
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_cast", target_type, "")) + ")";
+        }
+        case clang::CK_FunctionToPointerDecay:
+        case clang::CK_ArrayToPointerDecay:
+        case clang::CK_DerivedToBase:
+        case clang::CK_UncheckedDerivedToBase:
+        case clang::CK_BaseToDerived:
+        case clang::CK_BitCast:
+        case clang::CK_LValueBitCast:
+        case clang::CK_ReinterpretMemberPointer:
+        case clang::CK_ToUnion:
+        case clang::CK_NonAtomicToAtomic:
+        case clang::CK_AtomicToNonAtomic:
+        case clang::CK_CPointerToObjCPointerCast:
+        case clang::CK_ObjCObjectLValueCast:
+        case clang::CK_ARCProduceObject:
+        case clang::CK_ARCConsumeObject:
+        case clang::CK_ARCReclaimReturnedObject:
+        case clang::CK_ARCExtendBlockObject:
+        case clang::CK_CopyAndAutoreleaseBlockObject:
+        case clang::CK_AnyPointerToBlockPointerCast:
+        case clang::CK_BlockPointerToObjCPointerCast:
+        case clang::CK_BuiltinFnToFnPtr: {
+          const auto val = evalAny(source);
+          if (!val) {
+            return std::nullopt;
+          }
+
+          const bool virtual_base = (cast.getCastKind() == clang::CK_DerivedToBase || cast.getCastKind() == clang::CK_BaseToDerived) && llvm::any_of(cast.path(), [](const clang::CXXBaseSpecifier* spec) {
+            return spec->isVirtual();
+          });
+          if (!virtual_base && generalValueType(cast.getType()) == object_type) {
+            const auto val_type = operandCoreType(*val);
+            if (val_type && *val_type == object_type) {
+              return val;
+            }
+
+            return "(const 0)";
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+        }
         case clang::CK_IntegralCast: {
           const auto target_int = intType(cast.getType());
           const auto source_int = intType(source->getType());
@@ -1435,6 +2032,79 @@ namespace tbc_lint {
             }
 
             return temporary(*target_int, "(binop ne " + *source_int + " " + *value + " (const 0))");
+          }
+
+          if (!evalAny(source)) {
+            return std::nullopt;
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), "")) + ")";
+        }
+        case clang::CK_FloatingCast: {
+          const auto val = evalAny(source);
+          if (!val) {
+            return std::nullopt;
+          }
+
+          if (floatType(cast.getType()) && floatType(source->getType())) {
+            return val;
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+        }
+        case clang::CK_IntegralToFloating: {
+          const auto source_int = intType(source->getType());
+          if (source_int && floatType(cast.getType())) {
+            const auto value = evalAny(source);
+            if (!value) {
+              return std::nullopt;
+            }
+
+            const bool is_signed = source->getType().getNonReferenceType()->isSignedIntegerOrEnumerationType();
+            const std::string op_name = is_signed ? "sitof" : "uitof";
+
+            return temporary("(int 64 unsigned)", "(binop " + op_name + " " + *source_int + " " + *value + " (const 0))");
+          }
+
+          if (!evalAny(source)) {
+            return std::nullopt;
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+        }
+        case clang::CK_FloatingToIntegral: {
+          const auto target_int = intType(cast.getType());
+          if (target_int && floatType(source->getType())) {
+            const auto value = evalAny(source);
+            if (!value) {
+              return std::nullopt;
+            }
+
+            const bool is_signed = cast.getType().getNonReferenceType()->isSignedIntegerOrEnumerationType();
+            const std::string op_name = is_signed ? "ftosi" : "ftoui";
+            const std::string mid_type = is_signed ? "(int 64 signed)" : "(int 64 unsigned)";
+            const auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
+            if (*target_int == mid_type) {
+              return mid;
+            }
+
+            return temporary(*target_int, "(cast " + *target_int + " " + mid + ")");
+          }
+
+          if (!evalAny(source)) {
+            return std::nullopt;
+          }
+
+          return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+        }
+        case clang::CK_FloatingToBoolean: {
+          if (floatType(source->getType()) && intType(cast.getType())) {
+            const auto value = evalAny(source);
+            if (!value) {
+              return std::nullopt;
+            }
+
+            return temporary("(int 1 unsigned)", "(binop fne (int 64 unsigned) " + *value + " (const 0))");
           }
 
           if (!evalAny(source)) {
@@ -1507,7 +2177,42 @@ namespace tbc_lint {
           return temporary(*res_int, "(binop " + *op + " " + *op_type + " " + (swap ? *right + " " + *left : *left + " " + *right) + ")");
         }
 
-        // Non-integer binary operator (floats, pointer arithmetic, spaceship, etc.).
+        // Native IEEE-754 floating-point binary operators (`+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, `!=`).
+        if (floatType(binary.getLHS()->getType()) && floatType(binary.getRHS()->getType())) {
+          bool fswap = false;
+          std::optional<std::string> fop;
+          switch (binary.getOpcode()) {
+          case clang::BO_Add: fop = "fadd"; break;
+          case clang::BO_Sub: fop = "fsub"; break;
+          case clang::BO_Mul: fop = "fmul"; break;
+          case clang::BO_Div: fop = "fdiv"; break;
+          case clang::BO_LT: fop = "flt"; break;
+          case clang::BO_LE: fop = "fle"; break;
+          case clang::BO_GT: fswap = true; fop = "flt"; break;
+          case clang::BO_GE: fswap = true; fop = "fle"; break;
+          case clang::BO_EQ: fop = "feq"; break;
+          case clang::BO_NE: fop = "fne"; break;
+          default: break;
+          }
+
+          if (fop) {
+            auto left = evalAny(binary.getLHS());
+            auto right = left ? evalAny(binary.getRHS()) : std::nullopt;
+            if (!left || !right) {
+              return std::nullopt;
+            }
+
+            const auto left_core = operandCoreType(*left);
+            const auto right_core = operandCoreType(*right);
+            if ((!left_core || *left_core == "(int 64 unsigned)") && (!right_core || *right_core == "(int 64 unsigned)")) {
+              const std::string res_ty = comparison ? "(int 1 unsigned)" : "(int 64 unsigned)";
+
+              return temporary(res_ty, "(binop " + *fop + " (int 64 unsigned) " + (fswap ? *right + " " + *left : *left + " " + *right) + ")");
+            }
+          }
+        }
+
+        // Non-integer binary operator (pointer arithmetic, spaceship, etc.).
         if (!evalAny(binary.getLHS()) || !evalAny(binary.getRHS())) {
           return std::nullopt;
         }
@@ -1530,6 +2235,15 @@ namespace tbc_lint {
             }
 
             return temporary(*type, "(binop sub " + *type + " (const 0) " + *value + ")");
+          }
+
+          if (floatType(unary.getType()) && floatType(source->getType())) {
+            const auto value = evalAny(source);
+            if (!value) {
+              return std::nullopt;
+            }
+
+            return temporary("(int 64 unsigned)", "(binop bitxor (int 64 unsigned) " + *value + " (const 9223372036854775808))");
           }
 
           if (!evalAny(source)) {
@@ -1687,6 +2401,27 @@ namespace tbc_lint {
           return "(copy " + *target + ")";
         }
 
+        if (target && floatType(compound.getLHS()->getType()) && floatType(compound.getRHS()->getType())) {
+          std::optional<std::string> fop;
+          switch (clang::BinaryOperator::getOpForCompoundAssignment(compound.getOpcode())) {
+          case clang::BO_Add: fop = "fadd"; break;
+          case clang::BO_Sub: fop = "fsub"; break;
+          case clang::BO_Mul: fop = "fmul"; break;
+          case clang::BO_Div: fop = "fdiv"; break;
+          default: break;
+          }
+
+          if (fop) {
+            const auto right = evalAny(compound.getRHS());
+            if (!right) {
+              return std::nullopt;
+            }
+
+            emit("(assign " + *target + " (binop " + *fop + " (int 64 unsigned) (copy " + *target + ") " + *right + "))");
+            return "(copy " + *target + ")";
+          }
+        }
+
         if (!evalAny(compound.getLHS()) || !evalAny(compound.getRHS())) {
           return std::nullopt;
         }
@@ -1840,6 +2575,49 @@ namespace tbc_lint {
         return false;
       }
 
+      void readFlatLocal(const clang::VarDecl* variable) {
+        const auto found = flat_locals_.find(variable);
+        if (found == flat_locals_.end()) {
+          return;
+        }
+
+        for (const auto& [path, local] : found->second) {
+          (void)temporary(types_[local], "(use (copy " + var(local) + "))");
+        }
+      }
+
+      bool initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list) {
+        unsigned idx = 0;
+        for (const auto* field : record.fields()) {
+          prefix.push_back(field);
+          const clang::Expr* item = (init_list != nullptr && idx < init_list->getNumInits()) ? init_list->getInit(idx) : nullptr;
+          ++idx;
+
+          if (intType(field->getType()) || floatType(field->getType())) {
+            const unsigned local = map.at(prefix);
+            if (item == nullptr || llvm::isa<clang::ImplicitValueInitExpr>(item)) {
+              emitAssign(var(local), types_[local], "(const 0)");
+            } else {
+              const auto val = evalAny(item);
+              if (!val) {
+                return false;
+              }
+
+              emitAssign(var(local), types_[local], *val);
+            }
+          } else if (const auto* sub_record = field->getType()->getAsCXXRecordDecl()) {
+            const auto* sub_init = item == nullptr ? nullptr : llvm::dyn_cast_or_null<clang::InitListExpr>(withoutNoOp(item));
+            if (!initFlatFields(map, *sub_record, prefix, sub_init)) {
+              return false;
+            }
+          }
+
+          prefix.pop_back();
+        }
+
+        return true;
+      }
+
       bool declaration(const clang::VarDecl& variable) {
         // Static or thread_local variables live outside the frame; evaluate initializer if any.
         if (!variable.hasLocalStorage()) {
@@ -1922,8 +2700,8 @@ namespace tbc_lint {
           return true;
         }
 
-        // Tracked local integer pointer (`int* p = &x;`).
-        if (type->isPointerType() && isTrackedPointerInit(variable)) {
+        // Tracked local pointer (`T* p = &x;`).
+        if (type->isPointerType() && !opaque_pointers_.contains(&variable) && isTrackedPointerInit(variable)) {
           const std::string kind = *refKind(type);
           const auto local = addLocal("(ref " + kind + ")");
 
@@ -1931,6 +2709,84 @@ namespace tbc_lint {
           scopes_.back().push_back({local, {}});
           emit("(live " + std::to_string(local) + ")");
           return tryPointerValue(local, kind, variable.getInit());
+        }
+
+        // Flattened constant-indexed local array: one tracked local per element.
+        if (flattenable_arrays_.contains(&variable)) {
+          const auto* arr_ty = context_.getAsConstantArrayType(type);
+          const auto count = static_cast<std::size_t>(arr_ty->getZExtSize());
+          const auto elem_core = generalValueType(arr_ty->getElementType());
+          auto& elems = flat_arrays_[&variable];
+          elems.reserve(count);
+
+          for (std::size_t i = 0; i < count; ++i) {
+            const auto local = addLocal(elem_core);
+
+            elems.push_back(local);
+            scopes_.back().push_back({local, {}});
+            emit("(live " + std::to_string(local) + ")");
+          }
+
+          if (!variable.hasInit()) {
+            return true;
+          }
+
+          if (const auto* init_list = llvm::dyn_cast_or_null<clang::InitListExpr>(withoutNoOp(variable.getInit()))) {
+            for (std::size_t i = 0; i < count; ++i) {
+              const clang::Expr* item = i < init_list->getNumInits() ? init_list->getInit(static_cast<unsigned>(i)) : nullptr;
+              if (item == nullptr || llvm::isa<clang::ImplicitValueInitExpr>(item)) {
+                emitAssign(var(elems[i]), elem_core, "(const 0)");
+              } else {
+                const auto val = evalAny(item);
+                if (!val) {
+                  return false;
+                }
+
+                emitAssign(var(elems[i]), elem_core, *val);
+              }
+            }
+          }
+
+          return true;
+        }
+
+        // Flattened plain local struct: one tracked local per leaf field.
+        if (flattenable_locals_.contains(&variable)) {
+          const auto* record = type->getAsCXXRecordDecl();
+          field_path prefix;
+          std::vector<field_path> field_paths;
+          collectFlatFields(*record, prefix, field_paths);
+
+          auto& map = flat_locals_[&variable];
+          for (const auto& path : field_paths) {
+            const auto leaf_type = generalValueType(path.back()->getType());
+            const auto local = addLocal(leaf_type);
+
+            map[path] = local;
+            scopes_.back().push_back({local, {}});
+            emit("(live " + std::to_string(local) + ")");
+          }
+
+          if (!variable.hasInit()) {
+            return true;
+          }
+
+          const auto* init = withoutNoOp(variable.getInit());
+          if (const auto* init_list = llvm::dyn_cast_or_null<clang::InitListExpr>(init)) {
+            prefix.clear();
+            return initFlatFields(map, *record, prefix, init_list);
+          }
+
+          if (const auto* ctor = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(init)) {
+            if (leavesIndeterminate(*ctor)) {
+              return true;
+            }
+
+            prefix.clear();
+            return initFlatFields(map, *record, prefix, nullptr);
+          }
+
+          return true;
         }
 
         // General local (integer, opaque pointer, float, struct, container, array).
@@ -2055,12 +2911,43 @@ namespace tbc_lint {
           }
         }
 
+        const auto cond_type = intType(sw.getCond()->getType());
+        const bool cond_signed = sw.getCond()->getType()->isSignedIntegerOrEnumerationType();
+        const unsigned cond_bits = cond_type ? static_cast<unsigned>(context_.getTypeSize(sw.getCond()->getType())) : 64;
+        std::optional<unsigned> cond_slot;
+        if (cond_type) {
+          cond_slot = addLocal(*cond_type);
+          emitAssign(var(*cond_slot), *cond_type, *cond_val);
+        }
+
         // Dispatch chain: branch to each case block, falling through to default or exit.
         for (const auto& [sc, target] : cases) {
           const auto next_check = newBlock();
-          const auto cond_local = emitOpaqueCall("__tbc_case", "(int 1 unsigned)", "");
+          const auto* cs = llvm::dyn_cast<clang::CaseStmt>(sc);
+          if (cond_slot && cs != nullptr && cs->getLHS() != nullptr) {
+            const llvm::APSInt lhs_val = cs->getLHS()->EvaluateKnownConstInt(context_);
+            const std::string lhs_str = llvm::toString(lhs_val.extOrTrunc(cond_bits), 10, cond_signed);
+            if (cs->getRHS() == nullptr) {
+              const auto cmp = temporary("(int 1 unsigned)", "(binop eq " + *cond_type + " (copy " + var(*cond_slot) + ") (const " + lhs_str + "))");
 
-          terminate("(branch (copy " + var(cond_local) + ") " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+              terminate("(branch " + cmp + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+            } else {
+              const llvm::APSInt rhs_val = cs->getRHS()->EvaluateKnownConstInt(context_);
+              const std::string rhs_str = llvm::toString(rhs_val.extOrTrunc(cond_bits), 10, cond_signed);
+              const auto hi_check = newBlock();
+              const auto ge_cmp = temporary("(int 1 unsigned)", "(binop le " + *cond_type + " (const " + lhs_str + ") (copy " + var(*cond_slot) + "))");
+
+              terminate("(branch " + ge_cmp + " " + std::to_string(hi_check) + " " + std::to_string(next_check) + ")");
+              startBlock(hi_check);
+              const auto le_cmp = temporary("(int 1 unsigned)", "(binop le " + *cond_type + " (copy " + var(*cond_slot) + ") (const " + rhs_str + "))");
+
+              terminate("(branch " + le_cmp + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+            }
+          } else {
+            const auto cond_local = emitOpaqueCall("__tbc_case", "(int 1 unsigned)", "");
+
+            terminate("(branch (copy " + var(cond_local) + ") " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+          }
           startBlock(next_check);
         }
 
@@ -2529,6 +3416,15 @@ namespace tbc_lint {
 
           terminate("(branch (copy " + var(more) + ") " + std::to_string(body) + " " + std::to_string(exit) + ")");
           startBlock(body);
+          if (const auto* decl_stmt = llvm::dyn_cast_or_null<clang::DeclStmt>(objc_for->getElement())) {
+            for (const auto* decl : decl_stmt->decls()) {
+              if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(decl)) {
+                if (const auto local = findLocal(variable)) {
+                  emitAssign(var(*local), generalValueType(variable->getType()), "(const 0)");
+                }
+              }
+            }
+          }
           if (!loopBody(objc_for->getBody(), header, exit)) {
             return false;
           }
@@ -2573,6 +3469,11 @@ namespace tbc_lint {
       llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> ref_locals_;
       llvm::SmallPtrSet<const clang::VarDecl*, 16> opaque_pointers_;
+      llvm::SmallPtrSet<const clang::VarDecl*, 16> flattenable_locals_;
+      llvm::SmallPtrSet<const clang::VarDecl*, 16> flattenable_arrays_;
+      llvm::DenseMap<const clang::VarDecl*, std::map<field_path, unsigned>> flat_locals_;
+      llvm::DenseMap<const clang::VarDecl*, std::vector<unsigned>> flat_arrays_;
+      llvm::DenseMap<const clang::ParmVarDecl*, std::map<field_path, unsigned>> param_fields_;
       std::map<field_path, unsigned> fields_;
       std::optional<unsigned> self_ref_;
       std::string self_kind_;

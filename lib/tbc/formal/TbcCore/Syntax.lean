@@ -61,6 +61,18 @@ inductive BinOp where
   | le
   | eq
   | ne
+  | fadd
+  | fsub
+  | fmul
+  | fdiv
+  | flt
+  | fle
+  | feq
+  | fne
+  | sitof
+  | uitof
+  | ftosi
+  | ftoui
   deriving DecidableEq, Repr, Inhabited
 
 /-- An argument of a call: an integer passed by value, or the referent of a reference local passed

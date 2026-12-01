@@ -187,7 +187,9 @@ def IntTy.min (ty : IntTy) : Int :=
 /-- The type of an operation's result on `ty`: a comparison gives a bool, 0 or 1, as in C++. -/
 def BinOp.result (op : BinOp) (ty : IntTy) : IntTy :=
   match op with
-  | .lt | .le | .eq | .ne => ⟨1, false⟩
+  | .lt | .le | .eq | .ne | .flt | .fle | .feq | .fne => ⟨1, false⟩
+  | .sitof | .uitof | .ftoui => ⟨64, false⟩
+  | .ftosi => ⟨64, true⟩
   | _ => ty
 
 /-- The result `r` of dividing `x` by `y`, values of `ty`: a trap for a zero divisor, undefined for
@@ -223,6 +225,18 @@ def BinOp.eval (op : BinOp) (ty : IntTy) (a b : Int) : Res Int :=
   | .le => .ok (if ty.wrap a ≤ ty.wrap b then 1 else 0)
   | .eq => .ok (if ty.wrap a = ty.wrap b then 1 else 0)
   | .ne => .ok (if ty.wrap a = ty.wrap b then 0 else 1)
+  | .fadd => .ok (ty.wrap (Float.toBits (Float.ofBits (UInt64.ofNat (ty.rawBits a)) + Float.ofBits (UInt64.ofNat (ty.rawBits b)))).toNat)
+  | .fsub => .ok (ty.wrap (Float.toBits (Float.ofBits (UInt64.ofNat (ty.rawBits a)) - Float.ofBits (UInt64.ofNat (ty.rawBits b)))).toNat)
+  | .fmul => .ok (ty.wrap (Float.toBits (Float.ofBits (UInt64.ofNat (ty.rawBits a)) * Float.ofBits (UInt64.ofNat (ty.rawBits b)))).toNat)
+  | .fdiv => .ok (ty.wrap (Float.toBits (Float.ofBits (UInt64.ofNat (ty.rawBits a)) / Float.ofBits (UInt64.ofNat (ty.rawBits b)))).toNat)
+  | .flt => .ok (if Float.ofBits (UInt64.ofNat (ty.rawBits a)) < Float.ofBits (UInt64.ofNat (ty.rawBits b)) then 1 else 0)
+  | .fle => .ok (if Float.ofBits (UInt64.ofNat (ty.rawBits a)) ≤ Float.ofBits (UInt64.ofNat (ty.rawBits b)) then 1 else 0)
+  | .feq => .ok (if Float.ofBits (UInt64.ofNat (ty.rawBits a)) == Float.ofBits (UInt64.ofNat (ty.rawBits b)) then 1 else 0)
+  | .fne => .ok (if Float.ofBits (UInt64.ofNat (ty.rawBits a)) != Float.ofBits (UInt64.ofNat (ty.rawBits b)) then 1 else 0)
+  | .sitof => .ok (IntTy.wrap ⟨64, false⟩ (Float.toBits (Float.ofInt (ty.wrap a))).toNat)
+  | .uitof => .ok (IntTy.wrap ⟨64, false⟩ (Float.toBits (Float.ofNat (ty.rawBits a))).toNat)
+  | .ftosi => .ok (IntTy.wrap ⟨64, true⟩ (Float.toInt64 (Float.ofBits (UInt64.ofNat (ty.rawBits a)))).toInt)
+  | .ftoui => .ok (IntTy.wrap ⟨64, false⟩ (Float.toUInt64 (Float.ofBits (UInt64.ofNat (ty.rawBits a)))).toNat)
 
 /-- The permission a fresh reference starts with: a `&` frozen, a `&mut` reserved. -/
 def Kind.perm : Kind → Perm

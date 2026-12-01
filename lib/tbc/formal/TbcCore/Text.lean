@@ -132,6 +132,18 @@ def binOp : Sexp → Except String BinOp
   | .atom "le" => .ok .le
   | .atom "eq" => .ok .eq
   | .atom "ne" => .ok .ne
+  | .atom "fadd" => .ok .fadd
+  | .atom "fsub" => .ok .fsub
+  | .atom "fmul" => .ok .fmul
+  | .atom "fdiv" => .ok .fdiv
+  | .atom "flt" => .ok .flt
+  | .atom "fle" => .ok .fle
+  | .atom "feq" => .ok .feq
+  | .atom "fne" => .ok .fne
+  | .atom "sitof" => .ok .sitof
+  | .atom "uitof" => .ok .uitof
+  | .atom "ftosi" => .ok .ftosi
+  | .atom "ftoui" => .ok .ftoui
   | s => .error s!"expected an operation, not {repr s}"
 
 def callArg : Sexp → Except String CallArg

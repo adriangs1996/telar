@@ -257,6 +257,14 @@ def rvalueVRange (a : AState) (x : Local) : Rvalue → VRange
     else match a.vrange y with
       | .bounded b => if b < dst.bits then .notNegOne else .any
       | _ => .any
+  | .cast dst (.copy (.deref r)) =>
+    if !dst.signed then .bounded dst.bits
+    else match a.refs r with
+      | .valid _ t =>
+        match a.vrange t with
+        | .bounded b => if b < dst.bits then .notNegOne else .any
+        | _ => .any
+      | _ => .any
   | .cast dst _ => if !dst.signed then .bounded dst.bits else .any
   | .use (.const c) =>
     match f.ty x with
@@ -270,6 +278,14 @@ def rvalueVRange (a : AState) (x : Local) : Rvalue → VRange
     else match f.ty x, f.ty y with
       | .int tx, .int ty => if tx == ty then a.vrange y else .any
       | _, _ => .any
+  | .use (.copy (.deref r)) =>
+    match a.refs r with
+    | .valid _ t =>
+      if t == x then .any
+      else match f.ty x, f.ty t with
+        | .int tx, .int ty => if tx == ty then a.vrange t else .any
+        | _, _ => .any
+    | _ => .any
   | _ => .any
 
 /-- Branch guard established for `x` by `rv` evaluated in state `a`. -/
