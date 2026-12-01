@@ -5,9 +5,8 @@
 # given one, which the tree's test tbc.certify does.
 #
 # Lowers every source of the lifetime check's scope to tbc-core (lib/tbc/docs/rust-parity.md) and
-# checks each function with tbc-verify, the checker lib/tbc/formal proves sound. A function the
-# checker rejects fails the run: what tbc-core cannot express yet is reported as unsupported, with
-# the first construct it lacks, and does not.
+# checks each function with tbc-verify, the checker lib/tbc/formal proves sound. Any function the
+# checker rejects or that tbc-core cannot lower (unsupported) fails the run.
 #
 # It also writes frame.txt, the certified functions whose body makes no call, which a tree configured
 # with TELAR_EMIT_CERTIFIED_ATTRIBUTES gives LLVM's memory(argmem: readwrite) and nofree
@@ -112,11 +111,14 @@ endif()
 
 message(STATUS "tbc-verify: ${accepted_count} functions certified, ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
 
-if(NOT verified EQUAL 0 OR rejected_count GREATER 0)
+if(NOT verified EQUAL 0 OR rejected_count GREATER 0 OR unsupported_count GREATER 0)
   foreach(line IN LISTS rejected)
     message(STATUS "  ${line}")
   endforeach()
-  message(FATAL_ERROR "tbc-verify rejected ${rejected_count} functions")
+  foreach(line IN LISTS unsupported)
+    message(STATUS "  ${line}")
+  endforeach()
+  message(FATAL_ERROR "tbc-verify failed: ${rejected_count} rejected, ${unsupported_count} unsupported")
 endif()
 
 # A function's entry is its tbc-core text, which the plugin compares with the lowering of the

@@ -195,9 +195,12 @@ the minimum divided by -1. -/
 def IntTy.divide (ty : IntTy) (x y r : Int) : Res Int :=
   if y = 0 then .trap else if ty.signed ∧ x = ty.min ∧ y = -1 then .ub else .ok (ty.wrap r)
 
-/-- An operation on the values of its operands in `ty`. Division by zero traps, as the build makes
-it trap and Rust panics; dividing the minimum by -1 is undefined, as it is in C++ and LLVM, which no
-flag traps. Comparisons give 1 or 0. -/
+/-- The bits of `n` in `ty`: `n` modulo `2 ^ bits`, as an unsigned number. -/
+def IntTy.rawBits (ty : IntTy) (n : Int) : Nat := (n % ((2 : Int) ^ ty.bits)).toNat
+
+/-- An operation on the values of its operands in `ty`. Division by zero and oversized shifts trap,
+as the build makes them trap and Rust panics; dividing the minimum by -1 is undefined, as it is in
+C++ and LLVM, which no flag traps. Comparisons give 1 or 0. -/
 def BinOp.eval (op : BinOp) (ty : IntTy) (a b : Int) : Res Int :=
   match op with
   | .add => .ok (ty.wrap (ty.wrap a + ty.wrap b))
@@ -205,6 +208,17 @@ def BinOp.eval (op : BinOp) (ty : IntTy) (a b : Int) : Res Int :=
   | .mul => .ok (ty.wrap (ty.wrap a * ty.wrap b))
   | .div => ty.divide (ty.wrap a) (ty.wrap b) ((ty.wrap a).tdiv (ty.wrap b))
   | .rem => ty.divide (ty.wrap a) (ty.wrap b) ((ty.wrap a).tmod (ty.wrap b))
+  | .bitand => .ok (ty.wrap (Nat.land (ty.rawBits a) (ty.rawBits b)))
+  | .bitor => .ok (ty.wrap (Nat.lor (ty.rawBits a) (ty.rawBits b)))
+  | .bitxor => .ok (ty.wrap (Nat.xor (ty.rawBits a) (ty.rawBits b)))
+  | .shl =>
+    let n := ty.wrap b
+    if 0 ≤ n ∧ n < ty.bits then .ok (ty.wrap (ty.rawBits a * 2 ^ n.toNat)) else .trap
+  | .shr =>
+    let n := ty.wrap b
+    if 0 ≤ n ∧ n < ty.bits then
+      .ok (ty.wrap (if ty.signed then (ty.wrap a).fdiv (2 ^ n.toNat) else ty.rawBits a / 2 ^ n.toNat))
+    else .trap
   | .lt => .ok (if ty.wrap a < ty.wrap b then 1 else 0)
   | .le => .ok (if ty.wrap a ≤ ty.wrap b then 1 else 0)
   | .eq => .ok (if ty.wrap a = ty.wrap b then 1 else 0)

@@ -68,6 +68,18 @@ def RefOk (f : Func) (m : Mem) (r : Local) (k : Kind) (t : Local) : Prop :=
   ∃ tag, (m.allocs r).cell = some (.ptr t tag) ∧ tag ≠ 0 ∧ f.inRange t = true ∧ f.isInt t = true ∧
     (m.allocs t).alive = true ∧ ∃ p, (m.allocs t).perms tag = some p ∧ compat k p
 
+def VRangeOk (f : Func) (m : Mem) (x : Local) : VRange → Prop
+  | .any => True
+  | .notNegOne => ∃ ty n, f.ty x = .int ty ∧ (m.allocs x).cell = some (.int n) ∧ ty.wrap n ≠ -1
+  | .bounded b => ∃ n, (m.allocs x).cell = some (.int n) ∧ 0 ≤ n ∧ n < (2 : Int) ^ b
+
+def GuardOk (f : Func) (m : Mem) (c : Local) : Guard → Prop
+  | .none => True
+  | .notNegOne x sense =>
+    ∀ nc, (m.allocs c).cell = some (.int nc) →
+      (if sense then nc ≠ 0 else nc = 0) →
+      ∃ ty n, f.ty x = .int ty ∧ (m.allocs x).cell = some (.int n) ∧ ty.wrap n ≠ -1
+
 structure Inv (f : Func) (a : AState) (m : Mem) : Prop where
   live : ∀ x, f.inRange x = true → a.live x = true → (m.allocs x).alive = true
   init : ∀ x, f.inRange x = true → a.init x = true → ∃ v, (m.allocs x).cell = some v ∧ typed f x v
@@ -76,6 +88,8 @@ structure Inv (f : Func) (a : AState) (m : Mem) : Prop where
     a.refs r = .valid k t → RefOk f m r k t
   fresh : ∀ b tag, (m.allocs b).perms tag ≠ none → tag < m.next
   next_pos : 0 < m.next
+  vrange : ∀ x, f.inRange x = true → VRangeOk f m x (a.vrange x)
+  guards : ∀ c, f.inRange c = true → GuardOk f m c (a.guards c)
 
 /-! ## Basic facts -/
 
@@ -131,6 +145,70 @@ def accessWhich : AccessKind → Kind → Bool
     (a.invalidate x w keep).init = a.init := rfl
 
 /-- What survives invalidation was valid before, and was not selected. -/
+@[simp] theorem AState.invalidate_vrange (a : AState) (x : Local) (w : Kind → Bool) (keep : Option Local) :
+    (a.invalidate x w keep).vrange = a.vrange := rfl
+@[simp] theorem AState.invalidate_guards (a : AState) (x : Local) (w : Kind → Bool) (keep : Option Local) :
+    (a.invalidate x w keep).guards = a.guards := rfl
+@[simp] theorem AState.setInit_vrange (a : AState) (x : Local) (v : Bool) : (a.setInit x v).vrange = a.vrange := rfl
+@[simp] theorem AState.setInit_guards (a : AState) (x : Local) (v : Bool) : (a.setInit x v).guards = a.guards := rfl
+@[simp] theorem AState.setLive_vrange (a : AState) (x : Local) (v : Bool) : (a.setLive x v).vrange = a.vrange := rfl
+@[simp] theorem AState.setLive_guards (a : AState) (x : Local) (v : Bool) : (a.setLive x v).guards = a.guards := rfl
+@[simp] theorem AState.setRef_vrange (a : AState) (x : Local) (r : RState) : (a.setRef x r).vrange = a.vrange := rfl
+@[simp] theorem AState.setRef_guards (a : AState) (x : Local) (r : RState) : (a.setRef x r).guards = a.guards := rfl
+@[simp] theorem AState.clearVal_live (a : AState) (x : Local) : (a.clearVal x).live = a.live := rfl
+@[simp] theorem AState.clearVal_init (a : AState) (x : Local) : (a.clearVal x).init = a.init := rfl
+@[simp] theorem AState.clearVal_refs (a : AState) (x : Local) : (a.clearVal x).refs = a.refs := rfl
+@[simp] theorem AState.setVRange_live (a : AState) (x : Local) (vr : VRange) : (a.setVRange x vr).live = a.live := rfl
+@[simp] theorem AState.setVRange_init (a : AState) (x : Local) (vr : VRange) : (a.setVRange x vr).init = a.init := rfl
+@[simp] theorem AState.setVRange_refs (a : AState) (x : Local) (vr : VRange) : (a.setVRange x vr).refs = a.refs := rfl
+@[simp] theorem AState.setVRange_guards (a : AState) (x : Local) (vr : VRange) : (a.setVRange x vr).guards = a.guards := rfl
+@[simp] theorem AState.setGuard_live (a : AState) (x : Local) (g : Guard) : (a.setGuard x g).live = a.live := rfl
+@[simp] theorem AState.setGuard_init (a : AState) (x : Local) (g : Guard) : (a.setGuard x g).init = a.init := rfl
+@[simp] theorem AState.setGuard_refs (a : AState) (x : Local) (g : Guard) : (a.setGuard x g).refs = a.refs := rfl
+@[simp] theorem AState.setGuard_vrange (a : AState) (x : Local) (g : Guard) : (a.setGuard x g).vrange = a.vrange := rfl
+
+theorem VRangeOk.of_cells {f : Func} {m m' : Mem} {x : Local} {vr : VRange}
+    (h : VRangeOk f m x vr) (he : ∀ y, (m'.allocs y).cell = (m.allocs y).cell) : VRangeOk f m' x vr := by
+  cases vr with
+  | any => trivial
+  | notNegOne => obtain ⟨ty, n, hty, hc, hne⟩ := h; exact ⟨ty, n, hty, by rw [he]; exact hc, hne⟩
+  | bounded b => obtain ⟨n, hc, h0, h1⟩ := h; exact ⟨n, by rw [he]; exact hc, h0, h1⟩
+
+theorem GuardOk.of_cells {f : Func} {m m' : Mem} {c : Local} {g : Guard}
+    (h : GuardOk f m c g) (he : ∀ y, (m'.allocs y).cell = (m.allocs y).cell) : GuardOk f m' c g := by
+  cases g with
+  | none => trivial
+  | notNegOne x s =>
+    intro nc hc hs
+    obtain ⟨ty, n, hty, hx, hne⟩ := h nc (by rw [← he]; exact hc) hs
+    exact ⟨ty, n, hty, by rw [he]; exact hx, hne⟩
+
+theorem VRangeOk.clearVal_set {f : Func} {a : AState} {m : Mem} {x y : Local} (al : Alloc)
+    (h : VRangeOk f m y (a.vrange y)) : VRangeOk f (m.set x al) y ((a.clearVal x).vrange y) := by
+  by_cases e : y = x
+  · subst e; simp [AState.clearVal, VRangeOk]
+  · simp only [AState.clearVal, update_other _ _ e]
+    cases hvr : a.vrange y with
+    | any => trivial
+    | notNegOne => rw [hvr] at h; obtain ⟨ty, n, hty, hc, hne⟩ := h; exact ⟨ty, n, hty, by simpa [e] using hc, hne⟩
+    | bounded b => rw [hvr] at h; obtain ⟨n, hc, h0, h1⟩ := h; exact ⟨n, by simpa [e] using hc, h0, h1⟩
+
+theorem GuardOk.clearVal_set {f : Func} {a : AState} {m : Mem} {x c : Local} (al : Alloc)
+    (h : GuardOk f m c (a.guards c)) : GuardOk f (m.set x al) c ((a.clearVal x).guards c) := by
+  by_cases ec : c = x
+  · subst ec; simp [AState.clearVal, GuardOk]
+  · simp only [AState.clearVal, ec, ite_false]
+    cases hg : a.guards c with
+    | none => trivial
+    | notNegOne t s =>
+      by_cases et : t = x
+      · simp [et, GuardOk]
+      · simp only [et, ite_false]
+        rw [hg] at h
+        intro nc hc hs
+        obtain ⟨ty, n, hty, ht, hne⟩ := h nc (by simpa [ec] using hc) hs
+        exact ⟨ty, n, hty, by simpa [et] using ht, hne⟩
+
 theorem AState.invalidate_valid {a : AState} {x : Local} {w : Kind → Bool} {keep : Option Local}
     {r : Local} {k : Kind} {t : Local} (h : (a.invalidate x w keep).refs r = .valid k t) :
     a.refs r = .valid k t ∧ ¬(t = x ∧ w k = true ∧ keep ≠ some r) := by
@@ -236,6 +314,10 @@ theorem Inv.access {f : Func} {a : AState} {m : Mem} {x : Local} {tg : Tag} {ak 
           exact inv.fresh b tag (by intro h; simp [h] at hne)
     · exact inv.fresh b tag (by simpa [e] using hne)
   · exact inv.next_pos
+  · intro y hy
+    exact (inv.vrange y hy).of_cells (fun z => by by_cases e : z = x <;> simp [e, Alloc.after])
+  · intro c hc
+    exact (inv.guards c hc).of_cells (fun z => by by_cases e : z = x <;> simp [e, Alloc.after])
 
 
 /-! ## Values -/
@@ -285,7 +367,7 @@ reference local. -/
 theorem Inv.restore {f : Func} {a : AState} {m m' : Mem} {x : Local} {w : Kind → Bool}
     {keep : Option Local} (inv : Inv f a m) (inv' : Inv f (a.invalidate x w keep) m')
     (hx : f.isInt x = false) : Inv f a m' := by
-  refine ⟨inv'.live, inv'.init, inv'.root, ?_, inv'.fresh, inv'.next_pos⟩
+  refine ⟨inv'.live, inv'.init, inv'.root, ?_, inv'.fresh, inv'.next_pos, inv'.vrange, inv'.guards⟩
   intro r k t hr hi hint hv
   by_cases e : t = x
   · subst e
@@ -460,6 +542,10 @@ theorem Inv.addTag {f : Func} {a : AState} {m : Mem} {x : Local} {p : Perm} (inv
       · exact Nat.lt_succ_of_lt (inv.fresh b tag (by simpa [et] using h))
     · exact Nat.lt_succ_of_lt (inv.fresh b tag (by simpa [e] using h))
   · exact Nat.succ_pos _
+  · intro y hy
+    exact (inv.vrange y hy).of_cells (fun z => by by_cases e : z = x <;> simp [e])
+  · intro c hc
+    exact (inv.guards c hc).of_cells (fun z => by by_cases e : z = x <;> simp [e])
 
 theorem borrow_sound {f : Func} {a : AState} {m : Mem} {k : Kind} {x : Local} (inv : Inv f a m)
     (hr : f.inRange x = true) (hx : f.isInt x = true) (hl : a.live x = true) :
@@ -499,28 +585,21 @@ theorem Func.operandOf_int {f : Func} {a a' : AState} {o : Operand} {ty : IntTy}
       · cases h
     · cases h
 
-theorem divisorOk_const {op : BinOp} {ty : IntTy} {c : Int} (h : Func.divisorOk op ty (.const c) = true) :
-    (op = .div ∨ op = .rem) → ty.signed = true → ty.wrap c ≠ -1 := by
-  rintro (rfl | rfl) hs <;> simp_all [Func.divisorOk]
-
-theorem divisorOk_copy {op : BinOp} {ty : IntTy} {p : Place} (h : Func.divisorOk op ty (.copy p) = true) :
-    (op = .div ∨ op = .rem) → ty.signed = false := by
-  rintro (rfl | rfl) <;> simp_all [Func.divisorOk]
-
 /-- An operation is undefined only when it divides the minimum by -1. -/
 theorem BinOp.eval_good {op : BinOp} {ty : IntTy} {a b : Int}
-    (h : (op = .div ∨ op = .rem) → ty.signed = true → ty.wrap b ≠ -1) :
+    (h : (op = .div ∨ op = .rem) → ty.signed = true → ty.wrap a = ty.min → ty.wrap b ≠ -1) :
     (op.eval ty a b).Good fun _ => True := by
   cases op
   all_goals simp only [BinOp.eval, Res.Good]
   all_goals first
     | trivial
+    | (by_cases hsh : 0 ≤ ty.wrap b ∧ ty.wrap b < ty.bits <;> simp [hsh])
     | (unfold IntTy.divide
        by_cases hy : ty.wrap b = 0
-       · simp [hy, Res.Good]
+       · simp [hy]
        · by_cases hm : ty.signed = true ∧ ty.wrap a = ty.min ∧ ty.wrap b = -1
-         · exact absurd hm.2.2 (h (by simp) hm.1)
-         · simp [hy, hm, Res.Good])
+         · exact absurd hm.2.2 (h (by simp) hm.1 hm.2.1)
+         · simp [hy, hm])
 
 @[simp] theorem AState.setInit_live (a : AState) (x : Local) (v : Bool) : (a.setInit x v).live = a.live := rfl
 @[simp] theorem AState.setInit_refs (a : AState) (x : Local) (v : Bool) : (a.setInit x v).refs = a.refs := rfl
@@ -537,7 +616,7 @@ what the checker knows of the value. -/
 theorem Inv.store {f : Func} {b : AState} {m : Mem} {x : Local} {v : Value} {r : RState}
     (inv : Inv f b m) (hfit : fits (f.ty x) v)
     (hr : f.isInt x = false → ∀ k t, r = .valid k t → ValRef f m v k t) :
-    Inv f ((b.setInit x true).setRef x r) (m.set x { m.allocs x with cell := some v }) := by
+    Inv f (((b.setInit x true).setRef x r).clearVal x) (m.set x { m.allocs x with cell := some v }) := by
   constructor
   · intro y hy hl
     by_cases e : y = x
@@ -546,7 +625,7 @@ theorem Inv.store {f : Func} {b : AState} {m : Mem} {x : Local} {v : Value} {r :
   · intro y hy hi
     by_cases e : y = x
     · subst e; exact ⟨v, by simp, typed_iff_fits.mpr hfit⟩
-    · simp only [AState.setRef_init, AState.setInit_init, update_other _ _ e] at hi
+    · simp only [AState.clearVal_init, AState.setRef_init, AState.setInit_init, update_other _ _ e] at hi
       simpa [e] using inv.init y hy hi
   · intro y hy
     by_cases e : y = x
@@ -555,12 +634,12 @@ theorem Inv.store {f : Func} {b : AState} {m : Mem} {x : Local} {v : Value} {r :
   · intro r' k t hr' hi hint hv
     by_cases e : r' = x
     · subst e
-      simp only [AState.setRef_refs, update_same] at hv
+      simp only [AState.clearVal_refs, AState.setRef_refs, update_same] at hv
       obtain ⟨tag, rfl, hne, ht, hti, ha, q, hq, hc⟩ := hr hint k t hv
       have tx : t ≠ r' := by intro e; subst e; simp [hint] at hti
       exact ⟨tag, by simp, hne, ht, hti, by simpa [tx] using ha, q, by simpa [tx] using hq, hc⟩
-    · simp only [AState.setRef_refs, update_other _ _ e] at hv
-      simp only [AState.setRef_init, AState.setInit_init, update_other _ _ e] at hi
+    · simp only [AState.clearVal_refs, AState.setRef_refs, update_other _ _ e] at hv
+      simp only [AState.clearVal_init, AState.setRef_init, AState.setInit_init, update_other _ _ e] at hi
       obtain ⟨tag, hc, hne, ht, hti, ha, q, hq, hcomp⟩ := inv.refs r' k t hr' hi hint hv
       refine ⟨tag, by simpa [e] using hc, hne, ht, hti, ?_, q, ?_, hcomp⟩
       · by_cases et : t = x
@@ -574,11 +653,15 @@ theorem Inv.store {f : Func} {b : AState} {m : Mem} {x : Local} {v : Value} {r :
     · subst e; exact inv.fresh b' tag (by simpa using h)
     · exact inv.fresh b' tag (by simpa [e] using h)
   · exact inv.next_pos
+  · intro y hy
+    exact VRangeOk.clearVal_set _ (inv.vrange y hy)
+  · intro c hc
+    exact GuardOk.clearVal_set _ (inv.guards c hc)
 
 /-- A store of an integer into an integer local, which the checker now calls initialized. -/
 theorem Inv.storeInt {f : Func} {b : AState} {m : Mem} {x : Local} {n : Int}
     (inv : Inv f b m) (hx : f.isInt x = true) :
-    Inv f (b.setInit x true) (m.set x { m.allocs x with cell := some (.int n) }) := by
+    Inv f ((b.setInit x true).clearVal x) (m.set x { m.allocs x with cell := some (.int n) }) := by
   constructor
   · intro y hy hl
     by_cases e : y = x
@@ -587,7 +670,7 @@ theorem Inv.storeInt {f : Func} {b : AState} {m : Mem} {x : Local} {n : Int}
   · intro y hy hi
     by_cases e : y = x
     · subst e; exact ⟨.int n, by simp, hx⟩
-    · simp only [AState.setInit_init, update_other _ _ e] at hi
+    · simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ e] at hi
       simpa [e] using inv.init y hy hi
   · intro y hy
     by_cases e : y = x
@@ -595,7 +678,7 @@ theorem Inv.storeInt {f : Func} {b : AState} {m : Mem} {x : Local} {n : Int}
     · simpa [e] using inv.root y (by simpa [e] using hy)
   · intro r' k t hr' hi hint hv
     have e : r' ≠ x := by intro e; subst e; simp [hx] at hint
-    simp only [AState.setInit_init, update_other _ _ e] at hi
+    simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ e] at hi
     obtain ⟨tag, hc, hne, ht, hti, ha, q, hq, hcomp⟩ := inv.refs r' k t hr' hi hint hv
     refine ⟨tag, by simpa [e] using hc, hne, ht, hti, ?_, q, ?_, hcomp⟩
     · by_cases et : t = x
@@ -609,6 +692,10 @@ theorem Inv.storeInt {f : Func} {b : AState} {m : Mem} {x : Local} {n : Int}
     · subst e; exact inv.fresh b' tag (by simpa using h)
     · exact inv.fresh b' tag (by simpa [e] using h)
   · exact inv.next_pos
+  · intro y hy
+    exact VRangeOk.clearVal_set _ (inv.vrange y hy)
+  · intro c hc
+    exact GuardOk.clearVal_set _ (inv.guards c hc)
 
 
 /-! ## Statements -/
@@ -637,17 +724,17 @@ theorem storable_ref {rv : Rvalue} {src : Ty} {k : Kind} (h : Func.storable rv s
 
 /-- `StorageLive`: a fresh allocation, whose old references the checker invalidates. -/
 theorem Inv.liveStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Local) :
-    Inv f (((a.invalidate x AState.every none).setLive x true).setInit x false) (m.set x Alloc.fresh) := by
+    Inv f ((((a.invalidate x AState.every none).setLive x true).setInit x false).clearVal x) (m.set x Alloc.fresh) := by
   constructor
   · intro y hy hl
     by_cases e : y = x
     · subst e; simp [Alloc.fresh]
-    · simp only [AState.setInit_live, AState.setLive_live, update_other _ _ e] at hl
+    · simp only [AState.clearVal_live, AState.setInit_live, AState.setLive_live, update_other _ _ e] at hl
       simpa [e] using inv.live y hy hl
   · intro y hy hi
     by_cases e : y = x
     · subst e; simp at hi
-    · simp only [AState.setInit_init, update_other _ _ e] at hi
+    · simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ e] at hi
       simpa [e] using inv.init y hy hi
   · intro y hy
     by_cases e : y = x
@@ -655,8 +742,8 @@ theorem Inv.liveStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Lo
     · simpa [e] using inv.root y (by simpa [e] using hy)
   · intro r k t hr hi hint hv
     have hr' : r ≠ x := by intro e; subst e; simp at hi
-    simp only [AState.setInit_init, update_other _ _ hr'] at hi
-    simp only [AState.setInit_refs, AState.setLive_refs] at hv
+    simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ hr'] at hi
+    simp only [AState.clearVal_refs, AState.setInit_refs, AState.setLive_refs] at hv
     obtain ⟨hv, hsel⟩ := AState.invalidate_valid hv
     have ht : t ≠ x := by intro e; exact hsel ⟨e, rfl, by simp⟩
     obtain ⟨tag, hc, hne, htr, hti, ha, q, hq, hcomp⟩ := inv.refs r k t hr hi hint hv
@@ -672,21 +759,25 @@ theorem Inv.liveStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Lo
       subst this; simpa using inv.next_pos
     · exact inv.fresh b tag (by simpa [e] using h)
   · exact inv.next_pos
+  · intro y hy
+    exact VRangeOk.clearVal_set _ (inv.vrange y hy)
+  · intro c hc
+    exact GuardOk.clearVal_set _ (inv.guards c hc)
 
 /-- `StorageDead`: the allocation dies, and the checker invalidates the references to it. -/
 theorem Inv.deadStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Local) :
-    Inv f (((a.invalidate x AState.every none).setLive x false).setInit x false)
+    Inv f ((((a.invalidate x AState.every none).setLive x false).setInit x false).clearVal x)
       (m.set x { m.allocs x with alive := false }) := by
   constructor
   · intro y hy hl
     by_cases e : y = x
     · subst e; simp at hl
-    · simp only [AState.setInit_live, AState.setLive_live, update_other _ _ e] at hl
+    · simp only [AState.clearVal_live, AState.setInit_live, AState.setLive_live, update_other _ _ e] at hl
       simpa [e] using inv.live y hy hl
   · intro y hy hi
     by_cases e : y = x
     · subst e; simp at hi
-    · simp only [AState.setInit_init, update_other _ _ e] at hi
+    · simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ e] at hi
       simpa [e] using inv.init y hy hi
   · intro y hy
     by_cases e : y = x
@@ -694,8 +785,8 @@ theorem Inv.deadStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Lo
     · simpa [e] using inv.root y (by simpa [e] using hy)
   · intro r k t hr hi hint hv
     have hr' : r ≠ x := by intro e; subst e; simp at hi
-    simp only [AState.setInit_init, update_other _ _ hr'] at hi
-    simp only [AState.setInit_refs, AState.setLive_refs] at hv
+    simp only [AState.clearVal_init, AState.setInit_init, update_other _ _ hr'] at hi
+    simp only [AState.clearVal_refs, AState.setInit_refs, AState.setLive_refs] at hv
     obtain ⟨hv, hsel⟩ := AState.invalidate_valid hv
     have ht : t ≠ x := by intro e; exact hsel ⟨e, rfl, by simp⟩
     obtain ⟨tag, hc, hne, htr, hti, ha, q, hq, hcomp⟩ := inv.refs r k t hr hi hint hv
@@ -705,6 +796,10 @@ theorem Inv.deadStmt {f : Func} {a : AState} {m : Mem} (inv : Inv f a m) (x : Lo
     · subst e; exact inv.fresh b tag (by simpa using h)
     · exact inv.fresh b tag (by simpa [e] using h)
   · exact inv.next_pos
+  · intro y hy
+    exact VRangeOk.clearVal_set _ (inv.vrange y hy)
+  · intro c hc
+    exact GuardOk.clearVal_set _ (inv.guards c hc)
 
 /-- A write of an integer through a valid `&mut`: the checker's `writeDeref`. -/
 theorem writeDeref_sound {f : Func} {a a' : AState} {m : Mem} {r : Local} {n : Int} (inv : Inv f a m)
@@ -785,23 +880,266 @@ theorem callArgs_sound {f : Func} {a a' : AState} {m : Mem} {g : String} {i : Na
         exact inv2
     | unique r =>
       simp only [Func.callArgs] at h
-      split at h
-      · cases h1 : f.writeDeref a r with
-        | none => simp [h1] at h
-        | some a1 =>
-          simp only [h1, Option.bind_eq_bind, Option.bind_some] at h
-          unfold Mem.callArgs
-          apply Res.Good.bind
-          refine (writeDeref_sound inv h1).mono ?_
-          intro m1 inv1
-          exact ih inv1 h
+      cases h1 : f.writeDeref a r with
+      | none => simp [h1] at h
+      | some a1 =>
+        simp only [h1, Option.bind_eq_bind, Option.bind_some] at h
+        unfold Mem.callArgs
+        apply Res.Good.bind
+        refine (writeDeref_sound inv h1).mono ?_
+        intro m1 inv1
+        exact ih inv1 h
+
+theorem IntTy.wrap_unsigned_bounds (ty : IntTy) (hs : ty.signed = false) (n : Int) :
+    0 ≤ ty.wrap n ∧ ty.wrap n < (2 : Int) ^ ty.bits := by
+  simp only [IntTy.wrap, hs, Bool.false_eq_true, ite_false]
+  have hpos : (0 : Int) < (2 : Int) ^ ty.bits := by
+    have : (0 : Nat) < 2 ^ ty.bits := Nat.two_pow_pos ty.bits
+    exact_mod_cast this
+  exact ⟨Int.emod_nonneg n (by omega), Int.emod_lt_of_pos n hpos⟩
+
+theorem IntTy.wrap_signed_of_bounded {dst : IntTy} {b : Nat} {n : Int}
+    (hs : dst.signed = true) (hb : b < dst.bits) (h0 : 0 ≤ n) (h1 : n < (2 : Int) ^ b) :
+    dst.wrap n ≠ -1 := by
+  simp only [IntTy.wrap, hs, ite_true]
+  have hle_nat : 2 ^ b ≤ 2 ^ (dst.bits - 1) := Nat.pow_le_pow_right (by omega) (by omega)
+  have hle : (2 : Int) ^ b ≤ (2 : Int) ^ (dst.bits - 1) := by exact_mod_cast hle_nat
+  have h2_nat : 2 ^ dst.bits = 2 * 2 ^ (dst.bits - 1) := by
+    cases hdb : dst.bits with
+    | zero => omega
+    | succ k => simp [Nat.pow_succ, Nat.mul_comm]
+  have h2 : ((2 ^ dst.bits : Nat) : Int) = 2 * (2 : Int) ^ (dst.bits - 1) := by exact_mod_cast h2_nat
+  have hmod : n % ((2 ^ dst.bits : Nat) : Int) = n := Int.emod_eq_of_lt h0 (by omega)
+  rw [Int.bmod_def, hmod, h2]
+  have hdiv : (2 * (2 : Int) ^ (dst.bits - 1) + 1) / 2 = (2 : Int) ^ (dst.bits - 1) := by omega
+  rw [hdiv]
+  split <;> omega
+
+theorem rvalueGuard_ne {a : AState} {c t : Local} {rv : Rvalue} {s : Bool}
+    (h : Func.rvalueGuard a c rv = .notNegOne t s) : t ≠ c := by
+  unfold Func.rvalueGuard at h
+  split at h
+  · split at h
+    · split at h
       · cases h
+      · cases h; simp_all
+    · cases h
+  · split at h <;> cases h; simp_all
+  · split at h <;> cases h; simp_all
+  · split at h <;> cases h; simp_all
+  · split at h <;> cases h; simp_all
+  · split at h <;> cases h; simp_all
+  · split at h <;> cases h; simp_all
+  · cases h
+
+theorem IntTy.wrap_wrap (ty : IntTy) (n : Int) : ty.wrap (ty.wrap n) = ty.wrap n := by
+  unfold IntTy.wrap
+  cases ty.signed with
+  | false => simp [Int.emod_emod]
+  | true => simp [Int.bmod_bmod]
+
+theorem BinOp.eval_unsigned_bounds {op : BinOp} {ty : IntTy} {a b n : Int}
+    (hs : (op.result ty).signed = false) (he : op.eval ty a b = .ok n) :
+    0 ≤ n ∧ n < (2 : Int) ^ (op.result ty).bits := by
+  cases op <;> simp only [BinOp.eval, BinOp.result] at hs he ⊢
+  all_goals (try simp only [IntTy.divide] at he)
+  all_goals (try split at he)
+  all_goals (try split at he)
+  all_goals cases he
+  all_goals first | exact IntTy.wrap_unsigned_bounds ty hs _ | omega
+
+def VRangeVal (f : Func) (x : Local) (v : Value) : VRange → Prop
+  | .any => True
+  | .notNegOne => ∃ ty n, f.ty x = .int ty ∧ v = .int n ∧ ty.wrap n ≠ -1
+  | .bounded b => ∃ n, v = .int n ∧ 0 ≤ n ∧ n < (2 : Int) ^ b
+
+def GuardVal (f : Func) (m : Mem) (v : Value) : Guard → Prop
+  | .none => True
+  | .notNegOne y sense =>
+    ∀ nc, v = .int nc →
+      (if sense then nc ≠ 0 else nc = 0) →
+      ∃ ty n, f.ty y = .int ty ∧ (m.allocs y).cell = some (.int n) ∧ ty.wrap n ≠ -1
+
+theorem int_var_cell {f : Func} {a a' : AState} {m m' : Mem} {y : Local} {n : Int}
+    (inv : Inv f a m) (h : f.intOperand a (.copy (.var y)) = some a')
+    (he : m.int (.copy (.var y)) = .ok (m', n)) :
+    (m.allocs y).cell = some (.int n) ∧ (∀ z, (m'.allocs z).cell = (m.allocs z).cell) := by
+  simp only [Mem.int, Mem.operand, Mem.readPlace, Mem.readVar] at he
+  cases hacc : (m.allocs y).access 0 .read with
+  | none => simp [hacc, Res.ofOption] at he
+  | some al =>
+    simp only [hacc, Res.ofOption, Res.ok_bind] at he
+    cases hc : al.cell with
+    | none => simp [hc, Res.ofOption] at he
+    | some v =>
+      simp only [hc, Res.ofOption, Res.ok_bind] at he
+      cases v with
+      | ptr _ _ => simp at he
+      | int nv =>
+        simp only [Res.pure_eq, Res.ok.injEq, Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl⟩ := he
+        have hcell : al.cell = (m.allocs y).cell := by
+          unfold Alloc.access at hacc
+          split at hacc
+          · split at hacc
+            · split at hacc
+              · cases hacc; rfl
+              · cases hacc
+            · cases hacc
+          · cases hacc
+        refine ⟨hcell ▸ hc, fun z => by by_cases e : z = y <;> simp [e, hcell]⟩
+
+theorem operandOf_var_ty {f : Func} {a a' : AState} {y : Local} {ty : IntTy}
+    (h : f.operandOf a (.copy (.var y)) ty = some a') :
+    f.inRange y = true ∧ f.ty y = .int ty := by
+  simp only [Func.operandOf, Func.operand, Func.readPlace] at h
+  split at h
+  · rename_i hc
+    split at hc
+    · rename_i hr
+      simp only [Option.some.injEq, Prod.mk.injEq] at hc
+      split at h
+      · rename_i heq; exact ⟨hr.1, hc.2.1.trans (congrArg Ty.int (by simpa using heq))⟩
+      · cases h
+    · cases hc
+  · cases h
+
+theorem int_sound_val {f : Func} {a a' : AState} {m : Mem} {o : Operand} (inv : Inv f a m)
+    (h : f.intOperand a o = some a') :
+    (m.int o).Good fun r =>
+      Inv f a' r.1 ∧
+      (∀ c, o = .const c → r.2 = c ∧ r.1 = m) ∧
+      (∀ y, o = .copy (.var y) → f.inRange y = true ∧ (r.1.allocs y).cell = some (.int r.2) ∧ ∀ z, (r.1.allocs z).cell = (m.allocs z).cell) := by
+  have hi := int_sound inv h
+  cases hres : m.int o with
+  | ub => rw [hres] at hi; exact hi.elim
+  | trap => trivial
+  | ok r =>
+    obtain ⟨m', n⟩ := r
+    rw [hres] at hi
+    refine ⟨hi, ?_, ?_⟩
+    · intro c e; subst e
+      simp only [Mem.int, Mem.operand, Res.pure_eq, Res.ok_bind, Res.ok.injEq, Prod.mk.injEq] at hres
+      exact ⟨hres.2.symm, hres.1.symm⟩
+    · intro y e; subst e
+      obtain ⟨hcell, hcells⟩ := int_var_cell inv h hres
+      have hry : f.inRange y = true := by
+        simp only [Func.intOperand, Func.operand, Func.readPlace] at h
+        split at h
+        · rename_i hc
+          split at hc
+          · rename_i hr; exact hr.1
+          · cases hc
+        · cases h
+      exact ⟨hry, by rw [hcells]; exact hcell, hcells⟩
 
 theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty} {rs : RState}
     (inv : Inv f a m) (h : f.rvalue a rv = some (a', ty, rs)) :
-    (m.rvalue rv).Good (ReadOk f a' ty rs) := by
+    (m.rvalue rv).Good fun r =>
+      ReadOk f a' ty rs r ∧
+      (∀ x, f.inRange x = true → Func.storable rv ty (f.ty x) = true →
+        VRangeVal f x r.2 (f.rvalueVRange a' x rv) ∧ GuardVal f r.1 r.2 (Func.rvalueGuard a' x rv)) := by
   cases rv with
-  | use o => exact operand_sound inv h
+  | use o =>
+    cases o with
+    | const c =>
+      simp only [Func.rvalue, Func.operand, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      simp only [Mem.rvalue, Mem.operand, Res.pure_eq, Res.Good]
+      refine ⟨⟨inv, trivial, fun _ _ h => by cases h⟩, fun x _ hst => ?_⟩
+      refine ⟨?_, by simp [Func.rvalueGuard, GuardVal]⟩
+      simp only [Func.rvalueVRange]
+      cases htx : f.ty x with
+      | ref _ => simp [Func.storable, htx] at hst
+      | int tx =>
+        simp only [Func.storable, htx] at hst
+        simp only [htx]
+        split
+        · rename_i h1
+          have hns : tx.signed = false := by simp_all
+          simp only [IntTy.holds, hns, Bool.false_eq_true, ite_false, Bool.and_eq_true, decide_eq_true_eq] at hst
+          exact ⟨c, rfl, hst.1, hst.2⟩
+        · split
+          · rename_i h2
+            exact ⟨tx, c, htx, rfl, by simpa using h2⟩
+          · trivial
+    | copy p =>
+      cases p with
+      | var y =>
+        simp only [Func.rvalue] at h
+        have hok := operand_sound inv h
+        simp only [Mem.rvalue]
+        cases hres : m.operand (.copy (.var y)) with
+        | ub => rw [hres] at hok; exact hok.elim
+        | trap => trivial
+        | ok r =>
+          obtain ⟨m1, v⟩ := r
+          rw [hres] at hok
+          refine ⟨hok, fun x _ hst => ?_⟩
+          have hry : f.inRange y = true := by
+            simp only [Func.operand, Func.readPlace] at h
+            split at h
+            · rename_i hc; exact (by simpa using hc : f.inRange y = true ∧ _).1
+            · cases h
+          have hcell : (m1.allocs y).cell = some v := by
+            simp only [Mem.operand, Mem.readPlace, Mem.readVar] at hres
+            cases hacc : (m.allocs y).access 0 .read with
+            | none => simp [hacc, Res.ofOption] at hres
+            | some al =>
+              simp only [hacc, Res.ofOption, Res.ok_bind] at hres
+              cases hc : al.cell with
+              | none => simp [hc, Res.ofOption] at hres
+              | some vv =>
+                simp only [hc, Res.ofOption, Res.ok_bind, Res.pure_eq, Res.ok.injEq, Prod.mk.injEq] at hres
+                obtain ⟨rfl, rfl⟩ := hres
+                simp [hc]
+          refine ⟨?_, ?_⟩
+          · simp only [Func.rvalueVRange]
+            split
+            · trivial
+            · cases htx : f.ty x with
+              | ref _ => simp only [htx]; trivial
+              | int tx =>
+                cases hty : f.ty y with
+                | ref _ => simp only [htx, hty]; trivial
+                | int tyy =>
+                  simp only [htx, hty]
+                  split
+                  · rename_i heq
+                    have heq' : tx = tyy := by simpa using heq
+                    subst heq'
+                    have hvry := hok.1.vrange y hry
+                    cases hvr : a'.vrange y with
+                    | any => trivial
+                    | notNegOne =>
+                      rw [hvr] at hvry
+                      obtain ⟨ty0, n0, hty0, hc0, hne0⟩ := hvry
+                      rw [hcell] at hc0; cases hc0
+                      rw [hty] at hty0; cases hty0
+                      exact ⟨tx, n0, htx, rfl, hne0⟩
+                    | bounded b =>
+                      rw [hvr] at hvry
+                      obtain ⟨n0, hc0, h0, h1⟩ := hvry
+                      rw [hcell] at hc0; cases hc0
+                      exact ⟨n0, rfl, h0, h1⟩
+                  · trivial
+          · simp only [Func.rvalueGuard]
+            have hgdy := hok.1.guards y hry
+            cases hgd : a'.guards y with
+            | none => simp only [hgd]; trivial
+            | notNegOne t s =>
+              simp only [hgd]
+              split
+              · trivial
+              · rw [hgd] at hgdy
+                intro nc hv hs
+                subst hv
+                exact hgdy nc hcell hs
+      | deref r =>
+        simp only [Func.rvalue] at h
+        refine (operand_sound inv h).mono ?_
+        intro res hok
+        exact ⟨hok, fun _ _ _ => ⟨by simp [Func.rvalueVRange, VRangeVal], by simp [Func.rvalueGuard, GuardVal]⟩⟩
   | binop op ity x y =>
     simp only [Func.rvalue] at h
     cases h1 : f.operandOf a x ity with
@@ -817,31 +1155,157 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
           obtain ⟨rfl, rfl, rfl⟩ := h
           unfold Mem.rvalue
           apply Res.Good.bind
-          refine (int_sound inv (Func.operandOf_int h1)).mono ?_
-          rintro ⟨m1, n1⟩ inv1
+          refine (int_sound_val inv (Func.operandOf_int h1)).mono ?_
+          rintro ⟨m1, n1⟩ ⟨inv1, hx_const, hx_var⟩
           dsimp only
-          cases y with
-          | const c =>
-            have : a2 = a1 := by
-              simp only [Func.operandOf] at h2
-              split at h2
-              · cases h2; rfl
-              · cases h2
-            subst this
-            simp only [Mem.int, Mem.operand, Res.pure_eq, Res.ok_bind]
-            apply Res.Good.bind
-            refine (BinOp.eval_good (divisorOk_const hdiv)).mono ?_
-            intro _ _
-            exact ⟨inv1, trivial, fun _ _ h => by cases h⟩
-          | copy p =>
-            apply Res.Good.bind
-            refine (int_sound inv1 (Func.operandOf_int h2)).mono ?_
-            rintro ⟨m2, n2⟩ inv2
-            dsimp only
-            apply Res.Good.bind
-            refine (BinOp.eval_good (fun hop hs => absurd (divisorOk_copy hdiv hop) (by simp [hs]))).mono ?_
-            intro _ _
-            exact ⟨inv2, trivial, fun _ _ h => by cases h⟩
+          apply Res.Good.bind
+          refine (int_sound_val inv1 (Func.operandOf_int h2)).mono ?_
+          rintro ⟨m2, n2⟩ ⟨inv2, hy_const, hy_var⟩
+          dsimp only
+          have hgood : (op.eval ity n1 n2).Good fun _ => True := by
+            refine BinOp.eval_good fun hop hs hmin => ?_
+            simp only [Func.divOk] at hdiv
+            rcases hop with rfl | rfl <;> simp only [hs, Bool.not_true, Bool.false_or, Bool.or_eq_true] at hdiv
+            all_goals
+              rcases hdiv with hdiv | hdiv
+              · cases x with
+                | const cx =>
+                  obtain ⟨rfl, _⟩ := hx_const cx rfl
+                  simp at hdiv; exact absurd hmin hdiv
+                | copy _ => simp at hdiv
+              · cases y with
+                | const cy =>
+                  obtain ⟨rfl, _⟩ := hy_const cy rfl
+                  simpa using hdiv
+                | copy py =>
+                  cases py with
+                  | deref _ => simp at hdiv
+                  | var vy =>
+                    obtain ⟨hrvy, hcy, _⟩ := hy_var vy rfl
+                    obtain ⟨_, htyvy⟩ := operandOf_var_ty h2
+                    have hvry := inv2.vrange vy hrvy
+                    have heq : a2.vrange vy = .notNegOne := by simpa using hdiv
+                    rw [heq] at hvry
+                    obtain ⟨ty0, n0, hty0, hc0, hne0⟩ := hvry
+                    rw [hcy] at hc0; cases hc0
+                    rw [htyvy] at hty0; cases hty0
+                    exact hne0
+          cases hev : op.eval ity n1 n2 with
+          | ub => rw [hev] at hgood; exact hgood.elim
+          | trap => simp [Res.Good]
+          | ok res =>
+            simp only [Res.pure_eq, Res.Good]
+            refine ⟨⟨inv2, trivial, fun _ _ h => by cases h⟩, fun dst _ _ => ?_⟩
+            refine ⟨?_, ?_⟩
+            · simp only [Func.rvalueVRange]
+              split
+              · rename_i hns
+                exact ⟨res, rfl, BinOp.eval_unsigned_bounds (by simpa using hns) hev⟩
+              · trivial
+            · unfold Func.rvalueGuard
+              split
+              · rename_i heq; cases heq
+              · rename_i vy cy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h1
+                  obtain ⟨_, hcx, _⟩ := hx_var vy rfl
+                  obtain ⟨hn2, hm2⟩ := hy_const cy rfl
+                  dsimp only at hcx hn2 hm2
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [Bool.false_eq_true, ite_false] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have hge : ity.wrap cy ≥ -1 := by simp_all
+                  have hnotle : ¬(ity.wrap n1 ≤ ity.wrap cy) := by
+                    intro hle; rw [hn2] at hev; simp [hle] at hev; omega
+                  exact ⟨ity, n1, htyvy, hm2 ▸ hcx, by omega⟩
+                · trivial
+              · rename_i vy cy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h1
+                  obtain ⟨_, hcx, _⟩ := hx_var vy rfl
+                  obtain ⟨hn2, hm2⟩ := hy_const cy rfl
+                  dsimp only at hcx hn2 hm2
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [Bool.false_eq_true, ite_false] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have hge : ity.wrap cy ≥ 0 := by simp_all
+                  have hnotlt : ¬(ity.wrap n1 < ity.wrap cy) := by
+                    intro hlt; rw [hn2] at hev; simp [hlt] at hev; omega
+                  exact ⟨ity, n1, htyvy, hm2 ▸ hcx, by omega⟩
+                · trivial
+              · rename_i cx vy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h2
+                  obtain ⟨_, hcy, _⟩ := hy_var vy rfl
+                  obtain ⟨hn1, _⟩ := hx_const cx rfl
+                  dsimp only at hcy hn1
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [ite_true] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have hge : ity.wrap cx ≥ -1 := by simp_all
+                  have hlt : ity.wrap cx < ity.wrap n2 := by
+                    by_cases hlt : ity.wrap cx < ity.wrap n2
+                    · exact hlt
+                    · rw [hn1] at hev; simp [hlt] at hev; exact absurd hev.symm hs
+                  exact ⟨ity, n2, htyvy, hcy, by omega⟩
+                · trivial
+              · rename_i cx vy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h2
+                  obtain ⟨_, hcy, _⟩ := hy_var vy rfl
+                  obtain ⟨hn1, _⟩ := hx_const cx rfl
+                  dsimp only at hcy hn1
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [ite_true] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have hge : ity.wrap cx ≥ 0 := by simp_all
+                  have hle : ity.wrap cx ≤ ity.wrap n2 := by
+                    by_cases hle : ity.wrap cx ≤ ity.wrap n2
+                    · exact hle
+                    · rw [hn1] at hev; simp [hle] at hev; exact absurd hev.symm hs
+                  exact ⟨ity, n2, htyvy, hcy, by omega⟩
+                · trivial
+              · rename_i vy cy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h1
+                  obtain ⟨_, hcx, _⟩ := hx_var vy rfl
+                  obtain ⟨hn2, hm2⟩ := hy_const cy rfl
+                  dsimp only at hcx hn2 hm2
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [Bool.false_eq_true, ite_false] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have heq1 : ity.wrap cy = -1 := by simp_all
+                  have hne : ity.wrap n1 ≠ ity.wrap cy := by
+                    intro heq; rw [hn2] at hev; simp [heq] at hev; omega
+                  exact ⟨ity, n1, htyvy, hm2 ▸ hcx, heq1 ▸ hne⟩
+                · trivial
+              · rename_i vy cy heq; cases heq
+                split
+                · rename_i hcnd
+                  obtain ⟨_, htyvy⟩ := operandOf_var_ty h1
+                  obtain ⟨_, hcx, _⟩ := hx_var vy rfl
+                  obtain ⟨hn2, hm2⟩ := hy_const cy rfl
+                  dsimp only at hcx hn2 hm2
+                  intro nc hnc hs
+                  cases hnc
+                  simp only [ite_true] at hs
+                  simp only [BinOp.eval, Res.ok.injEq] at hev
+                  have heq1 : ity.wrap cy = -1 := by simp_all
+                  have hne : ity.wrap n1 ≠ ity.wrap cy := by
+                    intro heq; rw [hn2] at hev; simp [heq] at hev; exact absurd hev.symm hs
+                  exact ⟨ity, n1, htyvy, hm2 ▸ hcx, heq1 ▸ hne⟩
+                · trivial
+              · trivial
         · cases h
   | cast ity o =>
     simp only [Func.rvalue] at h
@@ -853,9 +1317,47 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
       obtain ⟨rfl, rfl, rfl⟩ := h
       unfold Mem.rvalue
       apply Res.Good.bind
-      refine (int_sound inv h1).mono ?_
-      rintro ⟨m1, n1⟩ inv1
-      exact ⟨inv1, trivial, fun _ _ h => by cases h⟩
+      refine (int_sound_val inv h1).mono ?_
+      rintro ⟨m1, n1⟩ ⟨inv1, _, ho_var⟩
+      refine ⟨⟨inv1, trivial, fun _ _ h => by cases h⟩, fun dst _ hst => ?_⟩
+      refine ⟨?_, by simp [Func.rvalueGuard, GuardVal]⟩
+      cases o with
+      | const _ =>
+        simp only [Func.rvalueVRange]
+        split
+        · rename_i hns; exact ⟨ity.wrap n1, rfl, IntTy.wrap_unsigned_bounds ity (by simpa using hns) n1⟩
+        · trivial
+      | copy p =>
+        cases p with
+        | deref _ =>
+          simp only [Func.rvalueVRange]
+          split
+          · rename_i hns; exact ⟨ity.wrap n1, rfl, IntTy.wrap_unsigned_bounds ity (by simpa using hns) n1⟩
+          · trivial
+        | var vy =>
+          simp only [Func.rvalueVRange]
+          split
+          · rename_i hns; exact ⟨ity.wrap n1, rfl, IntTy.wrap_unsigned_bounds ity (by simpa using hns) n1⟩
+          · rename_i hs
+            have hst' : f.ty dst = .int ity := by
+              simp only [Func.storable, Func.assignable] at hst
+              cases htd : f.ty dst <;> simp_all
+            cases hvr : a1.vrange vy with
+            | any => simp only [hvr]; trivial
+            | notNegOne => simp only [hvr]; trivial
+            | bounded b =>
+              simp only [hvr]
+              split
+              · rename_i hlt
+                obtain ⟨hrvy, hcy, _⟩ := ho_var vy rfl
+                have hvry := inv1.vrange vy hrvy
+                rw [hvr] at hvry
+                obtain ⟨n0, hc0, h0, h1b⟩ := hvry
+                rw [hcy] at hc0; cases hc0
+                have hs' : ity.signed = true := by cases e : ity.signed <;> simp_all
+                have hne := IntTy.wrap_signed_of_bounded hs' (by simpa using hlt) h0 h1b
+                exact ⟨ity, ity.wrap n1, hst', rfl, by rw [IntTy.wrap_wrap]; exact hne⟩
+              · trivial
   | borrow k x =>
     simp only [Func.rvalue] at h
     split at h
@@ -865,7 +1367,7 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
       unfold Mem.rvalue
       refine (borrow_sound inv hr hx hl).mono ?_
       rintro ⟨m', v⟩ ⟨inv', hv⟩
-      refine ⟨inv', ?_, fun k' t' e _ => by cases e; exact hv⟩
+      refine ⟨⟨inv', ?_, fun k' t' e _ => by cases e; exact hv⟩, fun _ _ _ => ⟨by simp [Func.rvalueVRange, VRangeVal], by simp [Func.rvalueGuard, GuardVal]⟩⟩
       obtain ⟨tag, rfl, _⟩ := hv
       trivial
     · cases h
@@ -885,7 +1387,12 @@ theorem rvalue_sound {f : Func} {a a' : AState} {m : Mem} {rv : Rvalue} {ty : Ty
         dsimp only
         cases m1.calls.result m1.made g ns with
         | some n =>
-          exact ⟨⟨inv1.live, inv1.init, inv1.root, inv1.refs, inv1.fresh, inv1.next_pos⟩, trivial, fun _ _ h => by cases h⟩
+          refine ⟨⟨⟨inv1.live, inv1.init, inv1.root, inv1.refs, inv1.fresh, inv1.next_pos, inv1.vrange, inv1.guards⟩, trivial, fun _ _ h => by cases h⟩, fun _ _ _ => ?_⟩
+          refine ⟨?_, by simp [Func.rvalueGuard, GuardVal]⟩
+          simp only [Func.rvalueVRange]
+          split
+          · rename_i hns; exact ⟨ity.wrap n, rfl, IntTy.wrap_unsigned_bounds ity (by simpa using hns) n⟩
+          · trivial
         | none => trivial
     · cases h
 
@@ -910,7 +1417,7 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
           unfold Mem.exec
           apply Res.Good.bind
           refine (rvalue_sound inv h1).mono ?_
-          rintro ⟨m1, v⟩ ⟨inv1, hfit, hval⟩
+          rintro ⟨m1, v⟩ ⟨⟨inv1, hfit, hval⟩, hvg⟩
           dsimp only
           have alive := inv1.live x hr hl
           have root := inv1.root x alive
@@ -929,7 +1436,42 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
             have hv := hval k t hrt hty
             have hti : f.isInt t = true := by obtain ⟨_, _, _, _, h, _⟩ := hv; exact h
             exact hv.set _ (by intro e; subst e; simp [hint] at hti))
-          simpa [accessWhich] using inv3
+          obtain ⟨hvr_val, hgd_val⟩ := hvg x hr hasg
+          have inv3' : Inv f ((((a1.invalidate x AState.every none).setInit x true).setRef x r).clearVal x)
+              (m1.set x { (m1.allocs x).after 0 .write .active with cell := some v }) := by
+            simpa [accessWhich] using inv3
+          refine ⟨inv3'.live, inv3'.init, inv3'.root, inv3'.refs, inv3'.fresh, inv3'.next_pos, ?_, ?_⟩
+          · intro y hy
+            by_cases e : y = x
+            · subst e
+              simp only [AState.setGuard_vrange, AState.setVRange, update_same]
+              cases hvr : f.rvalueVRange a1 y rv with
+              | any => trivial
+              | notNegOne =>
+                rw [hvr] at hvr_val
+                obtain ⟨ty0, n0, hty0, rfl, hne0⟩ := hvr_val
+                exact ⟨ty0, n0, hty0, by simp, hne0⟩
+              | bounded b =>
+                rw [hvr] at hvr_val
+                obtain ⟨n0, rfl, h0, h1b⟩ := hvr_val
+                exact ⟨n0, by simp, h0, h1b⟩
+            · simp only [AState.setGuard_vrange, AState.setVRange, update_other _ _ e]
+              exact inv3'.vrange y hy
+          · intro c hc
+            by_cases e : c = x
+            · subst e
+              simp only [AState.setGuard, update_same]
+              cases hgd : Func.rvalueGuard a1 c rv with
+              | none => trivial
+              | notNegOne t s =>
+                rw [hgd] at hgd_val
+                have htne : t ≠ c := rvalueGuard_ne hgd
+                intro nc hnc hs
+                simp only [Mem.set_allocs, update_same, Option.some.injEq] at hnc
+                obtain ⟨ty0, n0, hty0, hct, hne0⟩ := hgd_val nc hnc hs
+                exact ⟨ty0, n0, hty0, by simpa [htne] using hct, hne0⟩
+            · simp only [AState.setGuard, update_other _ _ e]
+              exact inv3'.guards c hc
         · cases h
     | deref r =>
       simp only [Func.stmt] at h
@@ -955,7 +1497,7 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
                 unfold Mem.exec
                 apply Res.Good.bind
                 refine (rvalue_sound inv h1).mono ?_
-                rintro ⟨m1, v⟩ ⟨inv1, hfit, -⟩
+                rintro ⟨m1, v⟩ ⟨⟨inv1, hfit, -⟩, -⟩
                 dsimp only
                 cases ty with
                 | ref _ => simp [Ty.intTy] at hint
@@ -963,7 +1505,7 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
                   cases v with
                   | ptr _ _ => exact absurd hfit (by simp [fits])
                   | int n =>
-                    have hw : f.writeDeref a1 r = some ((a1.invalidate t AState.every (some r)).setInit t true) := by
+                    have hw : f.writeDeref a1 r = some (((a1.invalidate t AState.every (some r)).setInit t true).clearVal t) := by
                       simp [Func.writeDeref, hr, hl, hi, hty, hv, ht, htint, htl]
                     exact writeDeref_sound inv1 hw
               · cases h
@@ -989,24 +1531,36 @@ theorem exec_sound {f : Func} {a a' : AState} {m : Mem} {s : Stmt} (inv : Inv f 
 theorem Func.implies_spec {f : Func} {a b : AState} (h : f.implies a b = true) {x : Local}
     (hx : f.inRange x = true) :
     (b.live x = true → a.live x = true) ∧ (b.init x = true → a.init x = true) ∧
-      ∀ k t, b.refs x = .valid k t → a.refs x = .valid k t := by
+      (∀ k t, b.refs x = .valid k t → a.refs x = .valid k t) ∧
+      (b.vrange x ≠ .any → a.vrange x = b.vrange x) ∧
+      (b.guards x ≠ .none → a.guards x = b.guards x) := by
   unfold Func.implies at h
   have hx' : x ∈ List.range f.locals.length := List.mem_range.mpr (by simpa [Func.inRange] using hx)
   have := List.all_eq_true.mp h x hx'
   simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at this
-  obtain ⟨⟨h1, h2⟩, h3⟩ := this
-  refine ⟨fun hb => ?_, fun hb => ?_, fun k t hv => ?_⟩
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := this
+  refine ⟨fun hb => ?_, fun hb => ?_, fun k t hv => ?_, fun hvr => ?_, fun hgd => ?_⟩
   · rcases h1 with h1 | h1 <;> simp_all
   · rcases h2 with h2 | h2 <;> simp_all
   · simp only [hv] at h3; simpa using h3
+  · cases e : b.vrange x <;> simp_all
+  · cases e : b.guards x <;> simp_all
 
 theorem Inv.weaken {f : Func} {a b : AState} {m : Mem} (inv : Inv f a m) (h : f.implies a b = true) :
     Inv f b m :=
   ⟨fun x hx hl => inv.live x hx ((f.implies_spec h hx).1 hl),
    fun x hx hi => inv.init x hx ((f.implies_spec h hx).2.1 hi),
    inv.root,
-   fun r k t hr hi hint hv => inv.refs r k t hr ((f.implies_spec h hr).2.1 hi) hint ((f.implies_spec h hr).2.2 k t hv),
-   inv.fresh, inv.next_pos⟩
+   fun r k t hr hi hint hv => inv.refs r k t hr ((f.implies_spec h hr).2.1 hi) hint ((f.implies_spec h hr).2.2.1 k t hv),
+   inv.fresh, inv.next_pos,
+   fun x hx => by
+     by_cases e : b.vrange x = .any
+     · rw [e]; trivial
+     · rw [← (f.implies_spec h hx).2.2.2.1 e]; exact inv.vrange x hx,
+   fun c hc => by
+     by_cases e : b.guards c = .none
+     · rw [e]; trivial
+     · rw [← (f.implies_spec h hc).2.2.2.2 e]; exact inv.guards c hc⟩
 
 theorem Inv.entry (f : Func) (args : List Int) (calls : Calls) (hargs : args.length = f.params)
     (hp : f.params ≤ f.locals.length) (hint : ∀ x, x < f.params → f.isInt x = true) :
@@ -1033,6 +1587,23 @@ theorem Inv.entry (f : Func) (args : List Int) (calls : Calls) (hargs : args.len
     by_cases e : b < f.locals.length <;> by_cases e0 : tag = 0 <;> simp_all [Func.entry, Alloc.fresh]
   · show 0 < 1
     exact Nat.zero_lt_one
+  · intro x hx
+    simp only [Func.entryState]
+    by_cases hxp : x < f.params
+    · simp only [if_pos hxp]
+      cases htx : f.ty x with
+      | ref _ => trivial
+      | int ty =>
+        by_cases hns : ty.signed = false
+        · simp only [hns, Bool.not_false, ite_true]
+          have hx' : x < f.locals.length := by simpa [Func.inRange] using hx
+          have hxa : x < args.length := hargs ▸ hxp
+          refine ⟨ty.wrap args[x], ?_, IntTy.wrap_unsigned_bounds ty hns args[x]⟩
+          simp [Func.entry, hx', hxp, hxa, Func.argument, htx]
+        · have hs : ty.signed = true := by cases e : ty.signed <;> simp_all
+          simp only [hs, Bool.not_true, Bool.false_eq_true, ite_false]; trivial
+    · simp only [if_neg hxp]; trivial
+  · intro _ _; trivial
 
 /-- The successors a verified block may enter, each with a state its own verified state follows from. -/
 def SuccOk (f : Func) (cert : List (Option AState)) (succs : List (Label × AState)) : Prop :=
@@ -1142,19 +1713,78 @@ theorem Func.step_safe {f : Func} {cert : List (Option AState)} (hver : f.verify
         cases h1 : f.intOperand a c with
         | none => simp [h1] at hterm
         | some a1 =>
-          simp only [h1, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at hterm
-          subst hterm
-          have good := int_sound (m := mem) inv h1
+          simp only [h1, Option.bind_eq_bind, Option.bind_some] at hterm
+          have good := int_sound_val (m := mem) inv h1
           cases hc : mem.int c with
           | ok r =>
             obtain ⟨m', n⟩ := r
             simp only [hc, Res.Good] at good
+            obtain ⟨inv1, _, hvar⟩ := good
             simp only [ht, hc]
-            by_cases hn : n = 0
-            · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no a1 (by simp)
-              simpa [hn] using Safe.enter hver hl htgt himp good
-            · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes a1 (by simp)
-              simpa [hn] using Safe.enter hver hl htgt himp good
+            cases c with
+            | const _ =>
+              simp only [Option.pure_def, Option.some.injEq] at hterm
+              subst hterm
+              by_cases hn : n = 0
+              · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no a1 (by simp)
+                simpa [hn] using Safe.enter hver hl htgt himp inv1
+              · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes a1 (by simp)
+                simpa [hn] using Safe.enter hver hl htgt himp inv1
+            | copy p =>
+              cases p with
+              | deref _ =>
+                simp only [Option.pure_def, Option.some.injEq] at hterm
+                subst hterm
+                by_cases hn : n = 0
+                · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no a1 (by simp)
+                  simpa [hn] using Safe.enter hver hl htgt himp inv1
+                · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes a1 (by simp)
+                  simpa [hn] using Safe.enter hver hl htgt himp inv1
+              | var cv =>
+                obtain ⟨hrcv, hccv, _⟩ := hvar cv rfl
+                have hgd := inv1.guards cv hrcv
+                cases hgc : a1.guards cv with
+                | none =>
+                  simp only [hgc, Option.pure_def, Option.some.injEq] at hterm
+                  subst hterm
+                  by_cases hn : n = 0
+                  · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no a1 (by simp)
+                    simpa [hn] using Safe.enter hver hl htgt himp inv1
+                  · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes a1 (by simp)
+                    simpa [hn] using Safe.enter hver hl htgt himp inv1
+                | notNegOne y sense =>
+                  rw [hgc] at hgd
+                  cases sense with
+                  | true =>
+                    simp only [hgc, Option.pure_def, Option.some.injEq] at hterm
+                    subst hterm
+                    by_cases hn : n = 0
+                    · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no a1 (by simp)
+                      simpa [hn] using Safe.enter hver hl htgt himp inv1
+                    · have inv_yes : Inv f (a1.setVRange y .notNegOne) m' :=
+                        ⟨inv1.live, inv1.init, inv1.root, inv1.refs, inv1.fresh, inv1.next_pos,
+                         fun z hz => by
+                           by_cases e : z = y
+                           · subst e; simp only [AState.setVRange, update_same]; exact hgd n hccv hn
+                           · simp only [AState.setVRange, update_other _ _ e]; exact inv1.vrange z hz,
+                         inv1.guards⟩
+                      obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes (a1.setVRange y .notNegOne) (by simp)
+                      simpa [hn] using Safe.enter hver hl htgt himp inv_yes
+                  | false =>
+                    simp only [hgc, Option.pure_def, Option.some.injEq] at hterm
+                    subst hterm
+                    by_cases hn : n = 0
+                    · have inv_no : Inv f (a1.setVRange y .notNegOne) m' :=
+                        ⟨inv1.live, inv1.init, inv1.root, inv1.refs, inv1.fresh, inv1.next_pos,
+                         fun z hz => by
+                           by_cases e : z = y
+                           · subst e; simp only [AState.setVRange, update_same]; exact hgd n hccv hn
+                           · simp only [AState.setVRange, update_other _ _ e]; exact inv1.vrange z hz,
+                         inv1.guards⟩
+                      obtain ⟨hl, tgt, htgt, himp⟩ := hsucc no (a1.setVRange y .notNegOne) (by simp)
+                      simpa [hn] using Safe.enter hver hl htgt himp inv_no
+                    · obtain ⟨hl, tgt, htgt, himp⟩ := hsucc yes a1 (by simp)
+                      simpa [hn] using Safe.enter hver hl htgt himp inv1
           | trap => simp [ht, hc, Safe]
           | ub => rw [hc] at good; exact good.elim
       | ret o =>

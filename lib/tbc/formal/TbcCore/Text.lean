@@ -123,6 +123,11 @@ def binOp : Sexp → Except String BinOp
   | .atom "mul" => .ok .mul
   | .atom "div" => .ok .div
   | .atom "rem" => .ok .rem
+  | .atom "bitand" => .ok .bitand
+  | .atom "bitor" => .ok .bitor
+  | .atom "bitxor" => .ok .bitxor
+  | .atom "shl" => .ok .shl
+  | .atom "shr" => .ok .shr
   | .atom "lt" => .ok .lt
   | .atom "le" => .ok .le
   | .atom "eq" => .ok .eq

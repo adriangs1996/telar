@@ -10,7 +10,8 @@ import Std.Data.HashMap
 The verified checker and the interpreter of tbc-core.
 
 `tbc-verify check FILE...` checks every function of each file and prints `accepted ID NAME`,
-`rejected ID NAME` or `unsupported ID NAME: REASON`; it fails when one is rejected.
+`rejected ID NAME` or `unsupported ID NAME: REASON`; it fails when any function is rejected or
+unsupported.
 
 `tbc-verify frame FILE...` prints, as `tbc` wrote it, every function the checker accepts whose body
 makes no call and ends no parameter's storage, and whose ID is its mangled name alone and given no
@@ -48,7 +49,9 @@ def check (paths : List String) : IO UInt32 := do
         else
           IO.println s!"rejected {f.name} {f.display}"
           rejected := true
-      | .unsupported name display reason => IO.println s!"unsupported {name} {display}: {reason}"
+      | .unsupported name display reason =>
+        IO.println s!"unsupported {name} {display}: {reason}"
+        rejected := true
   pure (if rejected then 1 else 0)
 
 /-- The items of a file with the text `tbc` wrote of each: an item begins on a line that begins with
@@ -167,8 +170,45 @@ def matchLowered (args : List String) : IO UInt32 := do
   | none => IO.eprintln s!"mismatch: {path} has {read.length} items, {space} {expected.length}"
   pure 1
 
+def diagnose (f : Func) : String := Id.run do
+  let cert := f.analyze
+  if !(0 < f.blocks.length) then return "no blocks"
+  if !(f.params ≤ f.locals.length) then return "params > locals"
+  if !((List.range f.params).all (fun x => (f.ty x).intTy.isSome)) then return "non-int param"
+  for b in List.range f.blocks.length do
+    match cert[b]?, f.blocks[b]? with
+    | some (some a), some blk =>
+      let mut cur := a
+      let mut i := 0
+      for st in blk.stmts do
+        match f.stmt cur st with
+        | some a' => cur := a'; i := i + 1
+        | none => return s!"block {b} stmt {i}: {repr st}"
+      match f.terminator cur blk.term with
+      | none => return s!"block {b} term {repr blk.term}"
+      | some succs =>
+        for (l, s) in succs do
+          match cert[l]? with
+          | some (some target) =>
+            if !(decide (l < f.blocks.length) && f.implies s target) then
+              return s!"block {b} succ {l}"
+          | _ => return s!"block {b} succ {l} missing"
+    | _, _ => pure ()
+  return "implies/entry failed"
+
+def explain (paths : List String) : IO UInt32 := do
+  for path in paths do
+    for item in ← load path do
+      match item with
+      | .func f =>
+        if !f.check then
+          IO.println s!"rejected {f.name} {f.display} :: {diagnose f}"
+      | .unsupported .. => pure ()
+  pure 0
+
 def main : List String → IO UInt32
   | "check" :: paths => check paths
+  | "explain" :: paths => explain paths
   | "frame" :: paths => frame paths
   | "print-lean" :: args@(_ :: _) => printLean args
   | "match" :: args@(_ :: _) => matchLowered args

@@ -33,10 +33,28 @@ inductive RState where
   | invalid
   deriving DecidableEq, Repr, Inhabited
 
+/-- What the checker knows of an integer local's value range, for signed division/remainder. -/
+inductive VRange where
+  | any
+  /-- Holds an integer whose wrapped value in its type is not `-1`. -/
+  | notNegOne
+  /-- Holds an integer in `[0, 2 ^ bits)`. -/
+  | bounded (bits : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What a boolean local being nonzero (`sense = true`) or zero (`sense = false`) implies about an
+integer local `x`: that its wrapped value is not `-1`. -/
+inductive Guard where
+  | none
+  | notNegOne (x : Local) (sense : Bool)
+  deriving DecidableEq, Repr, Inhabited
+
 structure AState where
   live : Local → Bool
   init : Local → Bool
   refs : Local → RState
+  vrange : Local → VRange
+  guards : Local → Guard
 
 namespace AState
 
@@ -55,6 +73,21 @@ def setLive (a : AState) (x : Local) (v : Bool) : AState :=
 
 def setRef (a : AState) (x : Local) (r : RState) : AState :=
   { a with refs := update a.refs x r }
+
+def clearVal (a : AState) (x : Local) : AState :=
+  { a with
+    vrange := update a.vrange x .any
+    guards := fun s =>
+      if s = x then .none
+      else match a.guards s with
+        | .notNegOne t _ => if t = x then .none else a.guards s
+        | .none => .none }
+
+def setVRange (a : AState) (x : Local) (vr : VRange) : AState :=
+  { a with vrange := update a.vrange x vr }
+
+def setGuard (a : AState) (x : Local) (g : Guard) : AState :=
+  { a with guards := update a.guards x g }
 
 /-- The kinds a read invalidates: only `&mut`, which a foreign read freezes. -/
 def uniques (k : Kind) : Bool := k == .unique
@@ -111,7 +144,7 @@ def writeDeref (a : AState) (r : Local) : Option AState :=
     match a.refs r with
     | .valid .unique t =>
       if f.inRange t ∧ f.isInt t ∧ a.live t then
-        some ((a.invalidate t AState.every (some r)).setInit t true)
+        some (((a.invalidate t AState.every (some r)).setInit t true).clearVal t)
       else none
     | _ => none
   else none
@@ -154,11 +187,9 @@ def callArgs (a : AState) : List CallArg → Option AState
   | .shared r :: rest => do
     let a ← f.intOperand a (.copy (.deref r))
     callArgs a rest
-  | .unique r :: rest =>
-    if targetInit a r then do
-      let a ← f.writeDeref a r
-      callArgs a rest
-    else none
+  | .unique r :: rest => do
+    let a ← f.writeDeref a r
+    callArgs a rest
 
 /-- An operand of an operation on `ty`: a constant within its range, or a place of that type. -/
 def operandOf (a : AState) (o : Operand) (ty : IntTy) : Option AState :=
@@ -169,15 +200,19 @@ def operandOf (a : AState) (o : Operand) (ty : IntTy) : Option AState :=
     | some (a, .int t, _) => if t = ty then some a else none
     | _ => none
 
-/-- A signed division or remainder divides by a constant other than -1: dividing the minimum by -1
-is undefined, and the checker has no facts about values to rule it out otherwise. -/
-def divisorOk (op : BinOp) (ty : IntTy) (divisor : Operand) : Bool :=
+/-- A signed division or remainder cannot overflow when the dividend is a constant other than `min`,
+or the divisor is a constant other than `-1`, or a local proven not `-1`. -/
+def divOk (a : AState) (op : BinOp) (ty : IntTy) (dividend divisor : Operand) : Bool :=
   match op with
   | .div | .rem =>
     !ty.signed ||
-      match divisor with
-      | .const c => ty.wrap c != -1
-      | .copy _ => false
+      (match dividend with
+       | .const c => ty.wrap c != ty.min
+       | .copy _ => false) ||
+      (match divisor with
+       | .const c => ty.wrap c != -1
+       | .copy (.var y) => a.vrange y == .notNegOne
+       | .copy (.deref _) => false)
   | _ => true
 
 def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
@@ -185,12 +220,12 @@ def rvalue (a : AState) : Rvalue → Option (AState × Ty × RState)
   | .binop op ty x y => do
     let a ← f.operandOf a x ty
     let a ← f.operandOf a y ty
-    if divisorOk op ty y then some (a, .int (op.result ty), .invalid) else none
+    if divOk a op ty x y then some (a, .int (op.result ty), .invalid) else none
   | .cast ty o => do
     let a ← f.intOperand a o
     pure (a, .int ty, .invalid)
   | .borrow k x =>
-    if f.inRange x ∧ f.isInt x ∧ a.live x ∧ a.init x then
+    if f.inRange x ∧ f.isInt x ∧ a.live x ∧ (k = .unique ∨ a.init x) then
       some (a.invalidate x AState.uniques none, .ref k, .valid k x)
     else none
   | .call _ ty args =>
@@ -213,11 +248,57 @@ def storable : Rvalue → Ty → Ty → Bool
   | .use (.const _), _, .ref _ => false
   | _, src, dst => assignable src dst
 
+/-- Value range established for `x` by `rv` evaluated in state `a`. -/
+def rvalueVRange (a : AState) (x : Local) : Rvalue → VRange
+  | .call _ ty _ => if !ty.signed then .bounded ty.bits else .any
+  | .binop op ty _ _ => if !(op.result ty).signed then .bounded (op.result ty).bits else .any
+  | .cast dst (.copy (.var y)) =>
+    if !dst.signed then .bounded dst.bits
+    else match a.vrange y with
+      | .bounded b => if b < dst.bits then .notNegOne else .any
+      | _ => .any
+  | .cast dst _ => if !dst.signed then .bounded dst.bits else .any
+  | .use (.const c) =>
+    match f.ty x with
+    | .int ty =>
+      if !ty.signed && ty.holds c then .bounded ty.bits
+      else if ty.wrap c != -1 then .notNegOne
+      else .any
+    | _ => .any
+  | .use (.copy (.var y)) =>
+    if y == x then .any
+    else match f.ty x, f.ty y with
+      | .int tx, .int ty => if tx == ty then a.vrange y else .any
+      | _, _ => .any
+  | _ => .any
+
+/-- Branch guard established for `x` by `rv` evaluated in state `a`. -/
+def rvalueGuard (a : AState) (x : Local) : Rvalue → Guard
+  | .use (.copy (.var y)) =>
+    match a.guards y with
+    | .notNegOne t s => if t == x then .none else .notNegOne t s
+    | .none => .none
+  | .binop .le ty (.copy (.var y)) (.const c) =>
+    if y != x && ty.signed && ty.wrap c ≥ -1 then .notNegOne y false else .none
+  | .binop .lt ty (.copy (.var y)) (.const c) =>
+    if y != x && ty.signed && ty.wrap c ≥ 0 then .notNegOne y false else .none
+  | .binop .lt ty (.const c) (.copy (.var y)) =>
+    if y != x && ty.signed && ty.wrap c ≥ -1 then .notNegOne y true else .none
+  | .binop .le ty (.const c) (.copy (.var y)) =>
+    if y != x && ty.signed && ty.wrap c ≥ 0 then .notNegOne y true else .none
+  | .binop .eq ty (.copy (.var y)) (.const c) =>
+    if y != x && ty.wrap c == -1 then .notNegOne y false else .none
+  | .binop .ne ty (.copy (.var y)) (.const c) =>
+    if y != x && ty.wrap c == -1 then .notNegOne y true else .none
+  | _ => .none
+
 def stmt (a : AState) : Stmt → Option AState
   | .assign (.var x) rv => do
-    let (a, ty, r) ← f.rvalue a rv
-    if f.inRange x ∧ a.live x ∧ storable rv ty (f.ty x) then
-      some (((a.invalidate x AState.every none).setInit x true).setRef x r)
+    let (a1, ty, r) ← f.rvalue a rv
+    if f.inRange x ∧ a1.live x ∧ storable rv ty (f.ty x) then
+      let vr := f.rvalueVRange a1 x rv
+      let gd := rvalueGuard a1 x rv
+      some ((((((a1.invalidate x AState.every none).setInit x true).setRef x r).clearVal x).setVRange x vr).setGuard x gd)
     else none
   | .assign (.deref r) rv => do
     let (a, ty, _) ← f.rvalue a rv
@@ -225,17 +306,17 @@ def stmt (a : AState) : Stmt → Option AState
       match a.refs r with
       | .valid .unique t =>
         if f.inRange t ∧ f.isInt t ∧ a.live t ∧ storable rv ty (f.ty t) then
-          some ((a.invalidate t AState.every (some r)).setInit t true)
+          some (((a.invalidate t AState.every (some r)).setInit t true).clearVal t)
         else none
       | _ => none
     else none
   | .live x =>
     if f.inRange x then
-      some (((a.invalidate x AState.every none).setLive x true).setInit x false)
+      some ((((a.invalidate x AState.every none).setLive x true).setInit x false).clearVal x)
     else none
   | .dead x =>
     if f.inRange x then
-      some (((a.invalidate x AState.every none).setLive x false).setInit x false)
+      some ((((a.invalidate x AState.every none).setLive x false).setInit x false).clearVal x)
     else none
 
 def stmts (a : AState) : List Stmt → Option AState
@@ -250,7 +331,13 @@ def terminator (a : AState) : Terminator → Option (List (Label × AState))
   | .goto l => some [(l, a)]
   | .branch c yes no => do
     let a ← f.intOperand a c
-    pure [(yes, a), (no, a)]
+    match c with
+    | .copy (.var cv) =>
+      match a.guards cv with
+      | .notNegOne y true => pure [(yes, a.setVRange y .notNegOne), (no, a)]
+      | .notNegOne y false => pure [(yes, a), (no, a.setVRange y .notNegOne)]
+      | .none => pure [(yes, a), (no, a)]
+    | _ => pure [(yes, a), (no, a)]
   | .ret o => do
     let _ ← f.intOperand a o
     pure []
@@ -260,15 +347,28 @@ def terminator (a : AState) : Terminator → Option (List (Label × AState))
 def implies (a b : AState) : Bool :=
   (List.range f.locals.length).all fun x =>
     (!b.live x || a.live x) && (!b.init x || a.init x) &&
-      match b.refs x with
-      | .valid k t => a.refs x == .valid k t
-      | .invalid => true
+      (match b.refs x with
+       | .valid k t => a.refs x == .valid k t
+       | .invalid => true) &&
+      (match b.vrange x with
+       | .any => true
+       | vr => a.vrange x == vr) &&
+      (match b.guards x with
+       | .none => true
+       | gd => a.guards x == gd)
 
 /-- What the checker knows on entry: every local live, the parameters initialized. -/
 def entryState : AState :=
   { live := fun _ => true
     init := fun x => decide (x < f.params)
-    refs := fun _ => .invalid }
+    refs := fun _ => .invalid
+    vrange := fun x =>
+      if x < f.params then
+        match f.ty x with
+        | .int ty => if !ty.signed then .bounded ty.bits else .any
+        | _ => .any
+      else .any
+    guards := fun _ => .none }
 
 /-- Whether `cert`, a state for the entry of each reachable block, is a solution. -/
 def verify (cert : List (Option AState)) : Bool :=
@@ -302,15 +402,21 @@ def _root_.TbcCore.AState.table (n : Nat) (a : AState) : AState :=
   let live := Array.ofFn (n := n) fun i => a.live i
   let init := Array.ofFn (n := n) fun i => a.init i
   let refs := Array.ofFn (n := n) fun i => a.refs i
+  let vrange := Array.ofFn (n := n) fun i => a.vrange i
+  let guards := Array.ofFn (n := n) fun i => a.guards i
   { live := fun x => live.getD x false
     init := fun x => init.getD x false
-    refs := fun x => refs.getD x .invalid }
+    refs := fun x => refs.getD x .invalid
+    vrange := fun x => vrange.getD x .any
+    guards := fun x => guards.getD x .none }
 
 /-- The join of two states: what both claim. -/
 def _root_.TbcCore.AState.join (a b : AState) : AState :=
   { live := fun x => a.live x && b.live x
     init := fun x => a.init x && b.init x
-    refs := fun x => if a.refs x = b.refs x then a.refs x else .invalid }
+    refs := fun x => if a.refs x = b.refs x then a.refs x else .invalid
+    vrange := fun x => if a.vrange x = b.vrange x then a.vrange x else .any
+    guards := fun x => if a.guards x = b.guards x then a.guards x else .none }
 
 def _root_.TbcCore.AState.joinInto (a : Option AState) (b : AState) : Option AState :=
   match a with

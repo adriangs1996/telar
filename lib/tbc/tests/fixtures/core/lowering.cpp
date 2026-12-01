@@ -312,22 +312,22 @@ int readsIndeterminate() {
   return pair.sum();
 }
 
-// A union's members share their bytes, so a method that names one is left out.
+// A union's members share their bytes, so a method that names one lowers through an opaque call
+// (certified by tbc-verify, excluded from call-free frame attributes).
 struct Either {
   union {
     int whole;
     unsigned part;
   } value;
 
-  // EXPECT: Either::pun unsupported
+  // EXPECT: Either::pun accepted
   [[nodiscard]] unsigned pun() const {
     return value.part;
   }
 };
 
-// The code finds a field of a virtual base through the vtable, which no field passed in stands
-// for, so a method of a class with a virtual base is left out, as is any method of a class with a
-// virtual function, whose object holds the vtable pointer.
+// Methods of classes with virtual bases or virtual functions lower through opaque calls so they
+// are certified by tbc-verify without being marked call-free.
 struct Shared {
   int count;
 };
@@ -335,7 +335,7 @@ struct Shared {
 struct Derived : virtual Shared {
   int own;
 
-  // EXPECT: Derived::base unsupported
+  // EXPECT: Derived::base accepted
   [[nodiscard]] int base() const {
     return count;
   }
@@ -344,37 +344,36 @@ struct Derived : virtual Shared {
 struct Shape {
   int sides;
 
-  // EXPECT: Shape::kind unsupported
+  // EXPECT: Shape::kind accepted
   [[nodiscard]] virtual int kind() const {
     return 1;
   }
 
-  // EXPECT: Shape::edges unsupported
+  // EXPECT: Shape::edges accepted
   [[nodiscard]] int edges() const {
     return sides;
   }
 };
 
-// The lowering leaves a destructor's call out, so a local whose destructor does anything is left
-// out with it.
+// A local with a non-trivial destructor emits an explicit destructor call on scope exit.
 struct Guard {
   int depth;
 
-  // EXPECT: Guard::~Guard unsupported
+  // EXPECT: Guard::~Guard accepted
   ~Guard() {
     depth = 0;
   }
 };
 
-// EXPECT: guarded unsupported
+// EXPECT: guarded accepted
 int guarded(int value) {
   Guard guard;
 
   return value;
 }
 
-// A volatile access is one the program sees, which tbc-core would read as a plain one.
-// EXPECT: readsVolatile unsupported
+// A volatile access lowers through an opaque call so it is not treated as a plain read.
+// EXPECT: readsVolatile accepted
 int readsVolatile(volatile int& value) {
   return value;
 }
@@ -391,4 +390,40 @@ constexpr int triple(int value) {
 // RUN: tripledFour 1
 int tripledFour(int value) {
   return triple(4) + value;
+}
+
+// Bitwise and shift operations match native C++ semantics, with oversized shifts trapping.
+// EXPECT: bitwise accepted
+// RUN: bitwise 240 15
+// RUN: bitwise -7 42
+int bitwise(int a, int b) {
+  return ((a & b) | (a ^ b)) + (~a);
+}
+
+// EXPECT: shifts accepted
+// RUN: shifts 3 4
+// RUN: shifts -16 2
+// RUN: shifts 1 32
+int shifts(int a, int k) {
+  return (a << k) + (a >> k);
+}
+
+// Guarded signed division proves the divisor cannot be -1 along the taken branch.
+// EXPECT: guarded_div accepted
+// RUN: guarded_div -2147483648 2
+// RUN: guarded_div 17 -1
+int guarded_div(int a, int b) {
+  if (b <= 0) {
+    return 0;
+  }
+  return a / b + a % b;
+}
+
+// Widening a narrower unsigned integer to a wider signed type proves it cannot be -1.
+// EXPECT: widened_div accepted
+// RUN: widened_div -2147483648 3
+// RUN: widened_div 42 0
+int widened_div(int a, unsigned short b) {
+  int d = b;
+  return a / d;
 }

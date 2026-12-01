@@ -52,6 +52,11 @@ inductive BinOp where
   | mul
   | div
   | rem
+  | bitand
+  | bitor
+  | bitxor
+  | shl
+  | shr
   | lt
   | le
   | eq
