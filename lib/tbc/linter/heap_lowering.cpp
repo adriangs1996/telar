@@ -2584,15 +2584,12 @@ namespace tbc_lint {
         // Only the library's allocation failures ds throws, `::std::bad_alloc` and `::std::bad_array_new_length`
         // of a system header, named by that canonical name: a class of the same spelling elsewhere, or one
         // derived from them, is another exception. Their construction, and their destruction when a handler
-        // ends, are not lowered: their bodies, which the unit does not have, are taken to have no effect
-        // tbc-heap models.
+        // ends, are not lowered: the library's bodies, out of line in libc++ and inline in libstdc++'s <new>,
+        // are taken to have no effect tbc-heap models.
         const auto* record = made->getConstructor()->getParent()->getDefinition();
         const bool library = record != nullptr && context_.getSourceManager().isInSystemHeader(record->getLocation()) && record->isInStdNamespace() && record->getIdentifier() != nullptr && (record->getName() == "bad_alloc" || record->getName() == "bad_array_new_length");
-        const auto opaque = [](const clang::FunctionDecl* function) {
-          return function == nullptr || function->isTrivial() || !function->hasBody();
-        };
 
-        if (!library || !opaque(made->getConstructor()) || !opaque(record->getDestructor())) {
+        if (!library) {
           return fail("a throw of a class other than the library's std::bad_alloc and std::bad_array_new_length");
         }
 
