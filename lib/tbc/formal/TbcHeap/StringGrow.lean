@@ -1,3 +1,4 @@
+import TbcHeap.Flow
 import TbcHeap.StringSpec
 
 /-!
@@ -10,17 +11,15 @@ as hypotheses.
 
 namespace TbcHeap.Lowered.StringInt
 
+open TbcHeap.Flow
+
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free Fits)
 open TbcHeap.Lowered.OptionInt (Disjoint)
-open TbcHeap.Lowered.VecInt (le_eval lt_eval wrap64 add_eval)
+open TbcHeap.Lowered.VecInt (le_eval lt_eval add_eval)
 
 /-! ## Frames, runs and what a span of steps keeps -/
-
-/-- A frame of `f` at block `b`, statement `i`, its locals `L`. -/
-private abbrev F (f : Func) (L : List Nat) (b i : Nat) : Frame :=
-  { func := f, locals := L, block := b, index := i, exn := none }
 
 /-- Local `x` of a frame of `f` with locals `L`, wherever it is. -/
 private def LV (f : Func) (m : Mem) (L : List Nat) (x b : Nat) (ty : MemTy) (v : Value) : Prop :=
@@ -33,27 +32,6 @@ private theorem LV.val {f : Func} {m : Mem} {L : List Nat} {x b : Nat} {ty : Mem
 private theorem LV.of_val {f : Func} {m : Mem} {L : List Nat} {x b blk i : Nat} {ty : MemTy} {v : Value}
     (h : Val m (F f L blk i) x b ty v) : LV f m L x b ty v :=
   Val.retarget h rfl rfl
-
-/-- A run from `s` reaches `s'`. -/
-private def Reach (P : Program) (o : Oracle) (s s' : State) : Prop := ∃ n, P.run o n s = s'
-
-private theorem Reach.one {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') : Reach P o s s' := ⟨1, h⟩
-
-private theorem Reach.refl {P : Program} {o : Oracle} (s : State) : Reach P o s s := ⟨0, rfl⟩
-
-private theorem Reach.trans {P : Program} {o : Oracle} {s s' s'' : State} (h : Reach P o s s') (h' : Reach P o s' s'') :
-    Reach P o s s'' := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨b, hb⟩ := h'
-  exact ⟨a + b, by rw [run_add, ha, hb]⟩
-
-private theorem Reach.step {P : Program} {o : Oracle} {s s' s'' : State} (h : Reach P o s s') (h' : P.step o s' = s'') :
-    Reach P o s s'' := h.trans (Reach.one h')
-
-private theorem Reach.done {P : Program} {o : Oracle} {s s' : State} {r : Outcome} {post : Outcome → Mem → Prop}
-    (h : Reach P o s s') (e : s'.Ends r) (hp : post r s'.mem) : ∃ n r, (P.run o n s).Ends r ∧ post r (P.run o n s).mem := by
-  obtain ⟨n, hn⟩ := h
-  exact ⟨n, r, by rw [hn]; exact e, by rw [hn]; exact hp⟩
 
 /-- Below `m.next`, every block but those `e` holds reads, can be read, is rooted and owned as it was. -/
 private structure Kp (m m' : Mem) (e : Nat → Prop) : Prop where
@@ -135,9 +113,6 @@ private theorem _root_.TbcHeap.Slot.kpG {f : Func} {m m' : Mem} {L L' : List Nat
     (h : Slot m (F f L 0 0) x b ty) (k : Kp m m' e) (lt : b < m.next) (ne : ¬e b) (hL : L'[x]? = L[x]?) :
     Slot m' (F f L' 0 0) x b ty :=
   ⟨⟨by show L'[x]? = some b; rw [hL]; exact h.loc.1, h.loc.2⟩, k.own b lt ne h.own, (k.root b _ lt ne h.own.root).2.1.trans h.size⟩
-
-private theorem own_lt {m : Mem} {b : Nat} (o : m.Own b) (fresh : m.Fresh) : b < m.next :=
-  Nat.lt_of_not_le fun le => by have := fresh b le; rw [o.1] at this; cases this
 
 
 /-! ## The `String` -/
@@ -1113,7 +1088,7 @@ theorem reallocate_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.fi
       refine ⟨mZ, kZ, L25, Reach.refl _, fun _ _ _ _ _ => rfl, by rw [e0, Nat.add_zero]; exact v19Z, IZ', Kp.refl _ _, oNZ.1,
         oNZ.2, by rw [KZ.kind _ (by om) (by om), kN4], txZ, fun i hi => by omega, hnL25⟩
     · rw [if_neg e0]
-      rcases tx with ex | ⟨xb, xo, tg, rfl, cr, fit, rd, -, -⟩
+      rcases tx with ex | ⟨xb, xo, tg, rfl, cr, fit, rd⟩
       · rw [ex] at e0; exact absurd rfl e0
       have xblt : xb < m.next := fresh.lt_of_canRead cr
       have rdZ : ∀ i (hi : i < x.length), mZ.read (.ptr xb (xo + i) 0) i8 = some (.int (sbyte x[i])) := fun i hi => by
@@ -1394,11 +1369,6 @@ private theorem _root_.TbcHeap.Inv.addG {rs : List (Value × Nat)} {own : Nat �
     · exact lt
     · have := h.below b hl; omega
 
-private theorem opAt {m : Mem} {fr : Frame} {x b pb o k : Nat} {ty : MemTy} {v : Value}
-    (hv : Val m fr x b .ptr (.ptr pb o 0)) (own : m.Own pb) (hr : m.read (.ptr pb (o + k) 0) ty = some v) :
-    m.operand fr (.copy (.«at» x k ty)) = .ok (m, v) :=
-  operand_at hv.loc hv.own hv.read (offset_of_read (by rw [hr]; simp)) (load_own own hr)
-
 private theorem ops4 {m : Mem} {fr : Frame} {a b c d : Operand} {v w u z : Value} (h1 : m.operand fr a = .ok (m, v))
     (h2 : m.operand fr b = .ok (m, w)) (h3 : m.operand fr c = .ok (m, u)) (h4 : m.operand fr d = .ok (m, z)) :
     m.operands fr [a, b, c, d] = .ok (m, [v, w, u, z]) := by
@@ -1590,8 +1560,8 @@ theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find 
   have v5_9 : LV f m9 L7 5 mC.next u64 (.int r) := (LV.of_val v5_6).kp K69 (by om) (by om) (by lk)
   have ev9 : m9.operands (F f L7 1 6) [.copy (.var 0), .copy (.var 5), .copy (.«at» 7 0 .ptr), .copy (.«at» 7 8 u64)] =
       .ok (m9, [.ptr pb off 0, .int r, .null, .int ((0 : Nat) : Int)]) :=
-    ops4 (v0_9.val 1 6).operand (v5_9.val 1 6).operand (opAt ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r90)
-      (opAt ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r98)
+    ops4 (v0_9.val 1 6).operand (v5_9.val 1 6).operand (op_at ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r90)
+      (op_at ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r98)
   obtain ⟨n10, r10, m10, ⟨hp10, granted⟩, ha10⟩ := call_rule_oracle (o := orc)
     (s := { mem := m9, made := k9, stack := [F f L7 1 6], status := .running })
     (reallocate_oracle P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw found_rel spec_view spec_vs

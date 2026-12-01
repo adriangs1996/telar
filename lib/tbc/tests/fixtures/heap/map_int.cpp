@@ -13,3 +13,13 @@ struct KeyBits {
 };
 
 template class telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>;
+
+// Map::retain is a template over its predicate: this one keeps the entries whose value is positive.
+// `decltype(sizeof(int))` is std::size_t, which this unit does not import.
+struct KeepPositive {
+  bool operator()(const int& /*key*/, int& value) const noexcept {
+    return value > 0;
+  }
+};
+
+template decltype(sizeof(int)) telar::ds::Map<int, int, telar::SystemAllocator, KeyBits>::retain<KeepPositive>(KeepPositive);

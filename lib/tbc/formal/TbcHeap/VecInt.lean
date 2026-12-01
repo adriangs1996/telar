@@ -1,5 +1,6 @@
 import TbcHeap.Exec
 import TbcHeap.BoxInt
+import TbcHeap.Flow
 import TbcDs.Vec
 
 /-!
@@ -23,6 +24,8 @@ Each triple is composed through `call_rule` from its callees'. This file proves 
 -/
 
 namespace TbcHeap.Lowered.VecInt
+
+open TbcHeap.Flow (wrap64)
 
 open TbcCore (Res Tag)
 open TbcHeap.Lowered.DsInt
@@ -222,7 +225,7 @@ attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.ju
 
 /-! ## `operator[]` and `atMut` -/
 
-/-- What `operator[](index)` and `atMut(index)` need: a fresh memory, `this` designating a `Vec` modeled
+/-- What `operator[](index)`, `atMut(index)` and `remove(index)` need: a fresh memory, `this` designating a `Vec` modeled
 by `v`, holding `l`, and an index, a `std::size_t`. -/
 def IndexPre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (i : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr pb off 0, .int i] ∧ VecAt m pb off v l ∧ i < 2 ^ 64
@@ -443,10 +446,6 @@ theorem sub_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b ≤ a) :
   have e2 : (b : Int) % 2 ^ 64 = b := Int.emod_eq_of_lt (by omega) (by omega)
   have e3 : ((a : Int) - b) % 2 ^ 64 = ((a - b : Nat) : Int) := by rw [Int.emod_eq_of_lt (by omega) (by omega)]; omega
   simp only [TbcCore.BinOp.eval, TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1, e2, e3]
-
-theorem wrap64 {a : Nat} (ha : a < 2 ^ 64) : (⟨64, false⟩ : TbcCore.IntTy).wrap a = a := by
-  simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false]
-  exact Int.emod_eq_of_lt (by omega) (by omega)
 
 theorem backMut_correct (P : Program) (found : P.find rawFn.name = some rawFn) (pb off : Nat) (v : TbcDs.Vec Int)
     (l : List Int) : Triple P backMutFn (VecPre pb off v l) (BackPost pb off v l) := by
@@ -917,12 +916,13 @@ theorem VecAt.owns_ne {m : Mem} {pb off hb : Nat} {v : TbcDs.Vec Int} {l : List 
   · cases e
   · cases e; exact ⟨ne, ha⟩
 
-/-- It returns, the `Vec` empty with no storage, its allocator as it was, the model's `drop` defined;
-its storage, if any, freed; nothing else below the call changed but the `Vec`'s 32 bytes. It neither
-traps nor throws. -/
+/-- It returns, the `Vec` empty with no storage, its allocator as it was, the model's `drop` defined,
+`items_` null and `size_` and `capacity_` 0; its storage, if any, freed; nothing else below the call
+changed but the `Vec`'s 32 bytes. It neither traps nor throws. -/
 def ReleasePost (pb off : Nat) (v : TbcDs.Vec Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => (∃ r, v.drop = .ok r) ∧ VecAt m' pb off emptyVec [] ∧
-      m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧
+      m'.read (.ptr pb off 0) .ptr = m.read (.ptr pb off 0) .ptr ∧ m'.read (.ptr pb (off + 8) 0) .ptr = some .null ∧
+      m'.read (.ptr pb (off + 16) 0) u64 = some (.int 0) ∧ m'.read (.ptr pb (off + 24) 0) u64 = some (.int 0) ∧
       KeepsOut m.next m m' [(.ptr pb off 0, 32)] (Owns m pb off) ∧
       (∀ hb, Owns m pb off hb → (m'.blocks hb).alive = false) ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
@@ -1118,7 +1118,7 @@ theorem release_correct (P : Program) (nf : P.find "free" = none)
   obtain ⟨r, hr, -⟩ := TbcDs.Vec.drop_rep h.rep
   refine ⟨⟨r, hr⟩, ⟨⟨rfl, Nat.le_refl _, fun i => rfl⟩, ⟨n, Mem.Root.of_block_eq relF root8, fits⟩,
     ⟨q, by rw [rF0]; exact rq, adq⟩, ⟨.null, rF8, Or.inl ⟨rfl, rfl⟩⟩, rF16, rF24, by simp [emptyVec, TbcDs.Raw.fresh]⟩,
-    rF0, kF, fun hb o => ?_, freshF, deadF, nextF⟩
+    rF0, rF8, rF16, rF24, kF, fun hb o => ?_, freshF, deadF, nextF⟩
   have ⟨hlt, ne⟩ := hown hb o
   have g : Gone it hb := by
     rw [o] at ri; cases ri; exact ⟨0, 0, rfl⟩
@@ -1162,7 +1162,7 @@ theorem dtor_correct (P : Program) (nf : P.find "free" = none)
   | some _ => exact hp1.elim
   | none =>
   obtain ⟨k1, hs1⟩ := ha1.ret_ex
-  obtain ⟨drop, -, -, kr, freed, fresh1, dead1, next1⟩ := hp1
+  obtain ⟨drop, -, -, -, -, -, kr, freed, fresh1, dead1, next1⟩ := hp1
   have owns : ∀ b, Owns mE pb off b ↔ Owns m pb off b := fun b => by
     unfold Owns
     rw [read_of_block_eq (enter_low plt)]

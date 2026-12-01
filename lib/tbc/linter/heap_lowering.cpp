@@ -187,8 +187,12 @@ namespace tbc_lint {
           return;
         }
 
-        // A defaulted function's body is the compiler's, which the AST does not spell.
-        if (function.isDefaulted() || !function.doesThisDeclarationHaveABody()) {
+        // A defaulted function's body is the compiler's, which the AST does not spell; but a defaulted
+        // default constructor's, once used, is its fields' default initializers, which the AST spells as
+        // the constructor's initializers, as a written `T() {}`'s.
+        const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function);
+        const bool initializes = constructor != nullptr && constructor->isDefaultConstructor() && constructor->getBody() != nullptr;
+        if ((function.isDefaulted() && !initializes) || !function.doesThisDeclarationHaveABody()) {
           fail("a function whose body the compiler writes");
           return;
         }
@@ -299,7 +303,7 @@ namespace tbc_lint {
           }
         }
 
-        if (const auto* constructor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function); constructor != nullptr && !initializers(*constructor)) {
+        if (constructor != nullptr && !initializers(*constructor)) {
           return;
         }
 
@@ -313,6 +317,7 @@ namespace tbc_lint {
         }
 
         terminate({.text = result->isVoidType() ? "(ret)" : std::string(falls_off)});
+        cleanup();
       }
 
       // A constructor's member initializers, in the order Clang runs them, each a store of its value at
@@ -329,7 +334,7 @@ namespace tbc_lint {
         const auto self = *this_;
 
         for (const auto* field : record.fields()) {
-          if (!scalarField(*field) && !scalarUnion(*field) && !uninitialized(constructor, *field)) {
+          if (!scalarField(*field) && !scalarUnion(*field) && !uninitialized(constructor, *field) && trivialCopy(constructor, *field) == nullptr) {
             return fail("a constructor of a class with a field that is not a scalar");
           }
         }
@@ -349,6 +354,23 @@ namespace tbc_lint {
 
           if (!offset) {
             return false;
+          }
+
+          // A record field copied by its trivial constructor, as `representation_(other.representation_)`:
+          // the source's bytes over the field's, the llvm.memcpy Clang emits.
+          const auto* field = llvm::dyn_cast<clang::FieldDecl>(member);
+          if (const auto* copied = field == nullptr ? nullptr : trivialCopy(constructor, *field)) {
+            const auto source = address(copied->getArg(0));
+            if (!source) {
+              return false;
+            }
+
+            const auto target = temporary("(ptr)");
+
+            emit("(assign " + var(target) + " (offset " + copyOf(self) + " (const " + std::to_string(*offset) + ") 1))");
+            emit("(call _ memcpy " + copyOf(target) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(member->getType()).getQuantity()) + "))");
+            endFullExpression();
+            continue;
           }
 
           if (!type || member->getType()->isReferenceType()) {
@@ -388,6 +410,29 @@ namespace tbc_lint {
         return nested != nullptr && !nested->isAnonymousStructOrUnion() && nested->hasTrivialDefaultConstructor() && !field.hasInClassInitializer() && llvm::all_of(constructor.inits(), [&](const clang::CXXCtorInitializer* initializer) {
           return initializer->getAnyMember() != &field || trivialDefault(*initializer);
         });
+      }
+
+      // The written initializer of a named record field that copies or moves another object of its type by
+      // a trivial constructor, which Clang emits as llvm.memcpy of its bytes; none for another field, or one
+      // whose tail padding may hold another object's bytes, which Clang does not copy.
+      [[nodiscard]] const clang::CXXConstructExpr* trivialCopy(const clang::CXXConstructorDecl& constructor, const clang::FieldDecl& field) const {
+        const auto* nested = field.getType()->getAsCXXRecordDecl();
+        if (nested == nullptr || nested->isAnonymousStructOrUnion() || field.getType().isVolatileQualified() || field.isBitField() || context_.getTypeInfoDataSizeInChars(field.getType()).Width != context_.getTypeSizeInChars(field.getType())) {
+          return nullptr;
+        }
+
+        for (const auto* initializer : constructor.inits()) {
+          if (initializer->getAnyMember() != &field || !initializer->isWritten()) {
+            continue;
+          }
+
+          const auto* made = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(initializer->getInit()->IgnoreParens());
+          if (made != nullptr && made->getNumArgs() == 1 && made->getConstructor()->isTrivial() && made->getConstructor()->isCopyOrMoveConstructor() && !made->getArg(0)->getType().isVolatileQualified()) {
+            return made;
+          }
+        }
+
+        return nullptr;
       }
 
       // The initializer Clang adds for a field no written one names: a trivial default construction.
@@ -923,14 +968,14 @@ namespace tbc_lint {
         return designation{.local = *pointer, .offset = 0, .field = false};
       }
 
-      // A local holding `pointer + index` elements of `type`, the GEP Clang emits: tbc-heap's offset of
-      // `index` times the element's size, the pointer evaluated first. Clang's GEP is inbounds, -fwrapv
+      // A local holding `pointer + index` elements of `type`, or `pointer - index` when `negated`, the GEP
+      // Clang emits: tbc-heap's offset of `index` times the element's size, the pointer evaluated first. Clang's GEP is inbounds, -fwrapv
       // or not (only -fwrapv-pointer drops it), so a result outside its object is poison; tbc-heap's
       // offset is undefined outside [0, size] of a live block, and no block is larger than PTRDIFF_MAX,
       // so every offset it defines is one the GEP computes without overflow. A variable-length array's
       // size is no constant of the layout, which getTypeSizeInChars gives as 0.
-      std::optional<std::size_t> elementAt(const clang::Expr* pointer, const clang::Expr* index, clang::QualType type) {
-        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType()) {
+      std::optional<std::size_t> elementAt(const clang::Expr* pointer, const clang::Expr* index, clang::QualType type, bool negated = false) {
+        if (type->isIncompleteType() || type->isFunctionType() || type->isVoidType() || type->isVariablyModifiedType() || !index->getType()->isIntegerType() || index->getType()->isEnumeralType() || (negated && context_.getTypeSize(index->getType()) > 64)) {
           return missing("pointer arithmetic on what is not a complete object type of constant size by an integer");
         }
 
@@ -943,9 +988,17 @@ namespace tbc_lint {
           hold(*base);
         }
 
-        const auto offset = operand(index);
+        auto offset = operand(index);
         if (!offset) {
           return std::nullopt;
+        }
+
+        // The index extended to the pointer's 64 bits keeps its value, which its negation wraps in them.
+        if (negated) {
+          const auto negation = temporary("(int 64 signed)");
+
+          emit("(assign " + var(negation) + " (binop sub (int 64 signed) (const 0) " + *offset + "))");
+          offset = copyOf(negation);
         }
 
         const auto size = context_.getTypeSizeInChars(type).getQuantity();
@@ -1108,7 +1161,7 @@ namespace tbc_lint {
       // holding the value, whose storage ends with the full-expression (`endFullExpression`).
       std::optional<std::string> materialized(const clang::MaterializeTemporaryExpr& made) {
         // Its storage ends on the unwind edge as well, before the handler, which `dead` does not spell.
-        if (!handlers_.empty()) {
+        if (tried()) {
           return missing("a temporary bound to a reference in a try block");
         }
 
@@ -1528,6 +1581,16 @@ namespace tbc_lint {
           return copyOf(*local);
         }
 
+        // `p - n`: `p` plus the index negated in the pointer's width, as Clang's `sub i64 0, n` feeds the GEP.
+        if (opcode == clang::BO_Sub && left->getType()->isPointerType() && right->getType()->isIntegerType()) {
+          const auto local = elementAt(left, right, left->getType()->getPointeeType(), true);
+          if (!local) {
+            return std::nullopt;
+          }
+
+          return copyOf(*local);
+        }
+
         const auto computed = binary.getType().getCanonicalType().getUnqualifiedType();
         const auto type = memType(computed);
         if (!type || !computed->isIntegerType() || computed->isBooleanType() || left->getType().getCanonicalType().getUnqualifiedType() != computed || right->getType().getCanonicalType().getUnqualifiedType() != computed) {
@@ -1735,6 +1798,28 @@ namespace tbc_lint {
 
         if (const auto* list = llvm::dyn_cast_or_null<clang::CXXParenListInitExpr>(initializer); list != nullptr && made.getAllocatedType()->isRecordType()) {
           return aggregatePlacement(made, *list);
+        }
+
+        // A copy or a move by a trivial constructor, as std::construct_at(p, entry): the pointer read first,
+        // then the source's bytes over the object's, the llvm.memcpy Clang emits; and `p`.
+        if (const auto* copied = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(initializer); copied != nullptr && made.getAllocatedType()->isRecordType() && copied->getNumArgs() == 1 && copied->getConstructor()->isTrivial() && copied->getConstructor()->isCopyOrMoveConstructor() && !made.getAllocatedType().isVolatileQualified() && !copied->getArg(0)->getType().isVolatileQualified()) {
+          if (effects(*copied->getArg(0))) {
+            return missing("a placement new whose initializer has side effects");
+          }
+
+          const auto pointer = operand(made.getPlacementArg(0));
+          if (!pointer) {
+            return std::nullopt;
+          }
+
+          const auto local = pointerOf(*pointer);
+          const auto source = address(copied->getArg(0));
+          if (!source) {
+            return std::nullopt;
+          }
+
+          emit("(call _ memcpy " + copyOf(local) + " " + *source + " (const " + std::to_string(context_.getTypeSizeInChars(made.getAllocatedType()).getQuantity()) + "))");
+          return copyOf(local);
         }
 
         if (!type || made.getAllocatedType()->isReferenceType()) {
@@ -2032,7 +2117,7 @@ namespace tbc_lint {
       // temporary does; a trivial copy of an object reads the object's scalars, which Clang copies first.
       bool recordArgument(const clang::Expr* argument, clang::QualType parameter, llvm::SmallVectorImpl<std::string>& arguments) {
         const auto split = leaves(parameter);
-        if (!split || !handlers_.empty()) {
+        if (!split || tried()) {
           return fail("a record argument that is not a record of scalars, or one in a try block");
         }
 
@@ -2391,10 +2476,27 @@ namespace tbc_lint {
         return true;
       }
 
-      // `++x`, `x++`, `--x` or `x--` of an integer whose value is discarded: the place read and written
-      // back plus or minus 1, wrapping as `arithmetic` does.
+      // `++x`, `x++`, `--x` or `x--` whose value is discarded: of an integer, the place read and written
+      // back plus or minus 1, wrapping as `arithmetic` does; of a pointer, moved one element.
       bool step(const clang::UnaryOperator& unary) {
         const auto type = unary.getSubExpr()->getType().getCanonicalType();
+
+        // A pointer moves one element, as `p += 1` does (`advance`), the GEP Clang emits.
+        if (type->isPointerType()) {
+          const auto element = type->getPointeeType();
+          if (element->isIncompleteType() || element->isFunctionType() || element->isVoidType() || element->isVariablyModifiedType()) {
+            return fail("an increment or decrement of a pointer to what is not a complete object type of constant size");
+          }
+
+          const auto target = place(unary.getSubExpr());
+          if (!target) {
+            return false;
+          }
+
+          emit("(assign " + *target + " (offset (copy " + *target + ") (const " + (unary.isIncrementOp() ? "1" : "-1") + ") " + std::to_string(context_.getTypeSizeInChars(element).getQuantity()) + "))");
+          return true;
+        }
+
         if (!type->isIntegerType() || type->isBooleanType() || type->isEnumeralType()) {
           return fail("an increment or decrement of what is not an integer");
         }
@@ -2574,6 +2676,8 @@ namespace tbc_lint {
         }
 
         if (const auto* compound = llvm::dyn_cast<clang::CompoundStmt>(statement)) {
+          const auto first = scoped_.size();
+
           ++scope_;
 
           const bool lowered = llvm::all_of(compound->body(), [&](const clang::Stmt* child) {
@@ -2581,6 +2685,7 @@ namespace tbc_lint {
           });
 
           --scope_;
+          endScope(first);
           return lowered;
         }
 
@@ -2639,51 +2744,17 @@ namespace tbc_lint {
           return true;
         }
 
+        // An if is a scope of its own, which the variables of its init statement end with.
         if (const auto* choice = llvm::dyn_cast<clang::IfStmt>(statement)) {
-          if (choice->getConditionVariable() != nullptr || choice->isConsteval()) {
-            return fail("an if with a condition variable or consteval");
-          }
+          const auto first = scoped_.size();
 
-          // `if (init; condition)`: the init statement runs first, its variables in the if's own scope.
-          if (choice->getInit() != nullptr && !substatement(choice->getInit())) {
-            return false;
-          }
+          ++scope_;
 
-          // `if constexpr` keeps only the branch its constant selects, which is all its instantiation has.
-          if (choice->isConstexpr()) {
-            const auto known = choice->getCond()->getIntegerConstantExpr(context_);
-            if (!known) {
-              return fail("an if constexpr whose condition is not a constant");
-            }
+          const bool lowered = choose(*choice);
 
-            return substatement(known->getBoolValue() ? choice->getThen() : choice->getElse());
-          }
-
-          const auto then_block = newBlock();
-          const auto else_block = choice->getElse() == nullptr ? std::optional<std::size_t>() : newBlock();
-          const auto join = newBlock();
-
-          if (!branch(choice->getCond(), then_block, else_block.value_or(join), true)) {
-            return false;
-          }
-
-          startBlock(then_block);
-          if (!substatement(choice->getThen())) {
-            return false;
-          }
-
-          jump(join);
-          if (else_block) {
-            startBlock(*else_block);
-            if (!substatement(choice->getElse())) {
-              return false;
-            }
-
-            jump(join);
-          }
-
-          startBlock(join);
-          return true;
+          --scope_;
+          endScope(first);
+          return lowered;
         }
 
         if (llvm::isa<clang::WhileStmt>(statement) || llvm::isa<clang::ForStmt>(statement)) {
@@ -2713,13 +2784,63 @@ namespace tbc_lint {
         return fail(std::string("the statement ") + statement->getStmtClassName());
       }
 
+      // `if (init; condition) then else`: the init statement runs first, its variables in the if's scope.
+      bool choose(const clang::IfStmt& choice) {
+        if (choice.getConditionVariable() != nullptr || choice.isConsteval()) {
+          return fail("an if with a condition variable or consteval");
+        }
+
+        if (choice.getInit() != nullptr && !statement(choice.getInit())) {
+          return false;
+        }
+
+        // `if constexpr` keeps only the branch its constant selects, which is all its instantiation has.
+        if (choice.isConstexpr()) {
+          const auto known = choice.getCond()->getIntegerConstantExpr(context_);
+          if (!known) {
+            return fail("an if constexpr whose condition is not a constant");
+          }
+
+          return substatement(known->getBoolValue() ? choice.getThen() : choice.getElse());
+        }
+
+        const auto then_block = newBlock();
+        const auto else_block = choice.getElse() == nullptr ? std::optional<std::size_t>() : newBlock();
+        const auto join = newBlock();
+
+        if (!branch(choice.getCond(), then_block, else_block.value_or(join), true)) {
+          return false;
+        }
+
+        startBlock(then_block);
+        if (!substatement(choice.getThen())) {
+          return false;
+        }
+
+        jump(join);
+        if (else_block) {
+          startBlock(*else_block);
+          if (!substatement(choice.getElse())) {
+            return false;
+          }
+
+          jump(join);
+        }
+
+        startBlock(join);
+        return true;
+      }
+
       // A substatement is a block of its own, braced or not: `if (c) int x = 5;` ends `x` with it.
       bool substatement(const clang::Stmt* nested) {
+        const auto first = scoped_.size();
+
         ++scope_;
 
         const bool lowered = statement(nested);
 
         --scope_;
+        endScope(first);
         return lowered;
       }
 
@@ -2742,6 +2863,8 @@ namespace tbc_lint {
         if ((whileLoop != nullptr && whileLoop->getConditionVariable() != nullptr) || (forLoop != nullptr && forLoop->getConditionVariable() != nullptr)) {
           return fail("a loop with a condition variable");
         }
+
+        const auto first = scoped_.size();
 
         ++scope_;
         if (forLoop != nullptr && !this->statement(forLoop->getInit())) {
@@ -2786,6 +2909,7 @@ namespace tbc_lint {
 
         --scope_;
         startBlock(exit);
+        endScope(first);
         return true;
       }
 
@@ -2840,7 +2964,7 @@ namespace tbc_lint {
 
         // A variable of a function-try-block's block ends before its handler runs, as Clang's does.
         locals_[declared] = local;
-        if (scope_ == 1 && handlers_.empty() && catching_ == 0) {
+        if (scope_ == 1 && !tried() && catching_ == 0) {
           framed_.insert(local);
         }
 
@@ -2881,48 +3005,102 @@ namespace tbc_lint {
         return true;
       }
 
-      // A record variable of the function's outer block, as `const auto current = view();`: storage of its
-      // own, which lasts as long as the frame, constructed by its initializer. Its destructor must be
-      // trivial, as none is lowered.
+      // A record variable, as `const auto current = view();`: storage of its own, constructed by its
+      // initializer, or left uninitialized by a trivial default construction, as Clang's alloca is. In the
+      // function's outer block it lasts as long as the frame; in an inner one it ends with its block
+      // (`endScope`), which only the block's end or a return leaves, as no loop is around it. Its destructor
+      // must be trivial, as none is lowered.
       bool recordVariable(const clang::VarDecl& declared) {
         const auto* record = declared.getType()->getAsCXXRecordDecl();
-        if (record == nullptr || !record->hasDefinition() || !record->hasTrivialDestructor() || declared.getType().isVolatileQualified() || declared.getInit() == nullptr || scope_ != 1 || !handlers_.empty() || catching_ != 0) {
-          return fail("a record variable outside the function's outer block, without an initializer, or whose destructor is not trivial");
+        const auto* made = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(declared.getInit());
+        const bool uninitialized = declared.getInit() == nullptr || (made != nullptr && made->getNumArgs() == 0 && made->getConstructor()->isTrivial() && !made->requiresZeroInitialization());
+        if (record == nullptr || !record->hasDefinition() || !record->hasTrivialDestructor() || declared.getType().isVolatileQualified() || (uninitialized && !record->hasTrivialDefaultConstructor()) || (scope_ != 1 && !loops_.empty()) || tried() || catching_ != 0) {
+          return fail("a record variable in a loop or a try, or whose destructor or default construction is not trivial");
         }
 
-        const auto made = recordStorage(declared.getType());
-        if (!construct(declared.getInit(), made.pointer)) {
+        const auto storage = recordStorage(declared.getType());
+        if (!uninitialized && !construct(declared.getInit(), storage.pointer)) {
           return false;
         }
 
-        records_[&declared] = made.pointer;
+        records_[&declared] = storage.pointer;
+        if (scope_ != 1) {
+          scoped_.push_back(storage.object);
+        }
+
         endFullExpression();
         return true;
       }
 
+      // The end of a block whose record variables `scoped_` holds from `first` on: their storage ends.
+      void endScope(std::size_t first) {
+        for (auto index = first; index < scoped_.size(); ++index) {
+          emit("(dead " + std::to_string(scoped_[index]) + ")");
+        }
+
+        scoped_.resize(first);
+      }
+
       // The variable a function returns by the named return value optimization, as Clang's code generation
       // applies it: the variable is the result itself, constructed at the caller's pointer, and every
-      // return of it does nothing more. Its destructor must be trivial, as Clang keeps a flag for one that
-      // is not, which runs it on a path that does not return the variable.
+      // return of it does nothing more. A destructor that is not trivial runs where an exception leaves the
+      // function once the variable is constructed: Clang's cleanup, whose flag skips it on every return,
+      // which returns the variable. It is lowered as a handler of the rest of the function (`cleanup`), for
+      // a variable of the function's outer block, outside any try, of a function that may throw, whose
+      // destructor does not.
       bool namedResult(const clang::VarDecl& declared) {
         const auto* record = declared.getType()->getAsCXXRecordDecl();
-        if (!result_slot_ || nrvo_ != nullptr || !context_.getLangOpts().ElideConstructors || record == nullptr || !record->hasTrivialDestructor()) {
-          return fail("a named return value without elision, or whose destructor is not trivial");
+        const auto* destructor = record == nullptr ? nullptr : record->getDestructor();
+        const auto* destroys = destructor == nullptr ? nullptr : destructor->getType()->getAs<clang::FunctionProtoType>();
+        const bool cleans = record != nullptr && !record->hasTrivialDestructor();
+        if (!result_slot_ || nrvo_ != nullptr || !context_.getLangOpts().ElideConstructors || record == nullptr || (cleans && (scope_ != 1 || !handlers_.empty() || catching_ != 0 || terminates_ || destroys == nullptr || !destroys->isNothrow() || destructor->isDeleted() || !destructor->hasBody()))) {
+          return fail("a named return value without elision, or whose destructor is not trivial outside the function's outer block, in a try, in a noexcept function, or may throw");
         }
 
         nrvo_ = &declared;
 
         const auto* initializer = declared.getInit();
-        if (initializer == nullptr) {
-          return true;
-        }
-
-        if (!construct(initializer, *result_slot_)) {
+        if (initializer != nullptr && !construct(initializer, *result_slot_)) {
           return false;
         }
 
         endFullExpression();
+        if (cleans) {
+          // A block of its own, as a block unwinds to one handler: the construction's calls do not reach the
+          // cleanup, which runs only once the variable is constructed.
+          const auto constructed = newBlock();
+
+          jump(constructed);
+          startBlock(constructed);
+          cleanup_ = newBlock();
+          handlers_.push_back(*cleanup_);
+        }
+
         return true;
+      }
+
+      // The cleanup of a named return value whose destructor is not trivial, if any: on an unwind, its
+      // destructor at the result's pointer, then the exception goes on out of the function.
+      void cleanup() {
+        if (!cleanup_ || !result_slot_) {
+          return;
+        }
+
+        const auto block = *cleanup_;
+        const auto result = *result_slot_;
+        const auto* destructor = nrvo_->getType()->getAsCXXRecordDecl()->getDestructor();
+
+        handlers_.pop_back();
+        startBlock(block);
+        emitCall(*destructor, "_", {copyOf(result)});
+        callees_.push_back(destructor);
+        terminate({.text = "(resume)"});
+      }
+
+      // Whether a try block is around the statement: a handler other than the named return value's
+      // cleanup, which only destroys the result and reads none of the frame's locals.
+      [[nodiscard]] bool tried() const {
+        return handlers_.size() > (cleanup_ ? 1U : 0U);
       }
 
       // `try { ... } catch (...) { ... }`: a call or a throw of the try block that unwinds goes to the
@@ -2980,7 +3158,9 @@ namespace tbc_lint {
           value = bound->getSubExpr()->IgnoreParens();
         }
 
-        if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(value); cast != nullptr && cast->getCastKind() == clang::CK_NoOp) {
+        // `T{...}`, or `T(x)` of a converting constructor, as span's `iterator(data() + size())`: the
+        // construction itself.
+        if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(value); cast != nullptr && (cast->getCastKind() == clang::CK_NoOp || cast->getCastKind() == clang::CK_ConstructorConversion)) {
           value = cast->getSubExpr()->IgnoreParens();
         }
 
@@ -3177,13 +3357,17 @@ namespace tbc_lint {
       // The variable constructed at the result's pointer by the named return value optimization.
       const clang::VarDecl* nrvo_ = nullptr;
       // The handlers of the try blocks the lowering is in, innermost last, and how many handlers it is in.
+      // The first may be the named return value's cleanup, which no try is around (`tried`).
       std::vector<std::size_t> handlers_;
+      std::optional<std::size_t> cleanup_;
       std::size_t catching_ = 0;
       // How deep in blocks the statement is, 1 in the function's own; the variables declared at 1.
       std::size_t scope_ = 0;
       llvm::DenseSet<std::size_t> framed_;
       // The temporaries the current full-expression binds references to.
       std::vector<std::size_t> ending_;
+      // The storage of the record variables of the inner blocks the lowering is in, innermost last.
+      std::vector<std::size_t> scoped_;
       std::vector<const clang::FunctionDecl*> callees_;
       std::vector<const clang::VarDecl*> globals_;
       // The block a `continue` and a `break` of each loop the lowering is in go to, innermost last.

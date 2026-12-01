@@ -1,3 +1,4 @@
+import TbcHeap.Flow
 import TbcHeap.MapLeaf
 
 /-!
@@ -12,6 +13,8 @@ Then the lowered `Group` functions, `readWord` and `load` against them.
 -/
 
 namespace TbcHeap.Lowered.MapInt
+
+open TbcHeap.Flow
 
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.BoxInt (u64 Fits)
@@ -335,91 +338,13 @@ As `StringRead.lean`'s: a frame entered from `M` that changes nothing below `M.n
 
 attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.jump entry List.range'
 
-/-- A run from `s` reaches `s'`. -/
-def BitsReach (P : Program) (o : Oracle) (s s' : State) : Prop := ∃ n, P.run o n s = s'
-
-theorem BitsReach.one {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') : BitsReach P o s s' := ⟨1, h⟩
-
-theorem BitsReach.trans {P : Program} {o : Oracle} {s s' s'' : State} (h : BitsReach P o s s')
-    (h' : BitsReach P o s' s'') : BitsReach P o s s'' := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨b, hb⟩ := h'
-  exact ⟨a + b, by rw [run_add, ha, hb]⟩
-
-theorem BitsReach.done {P : Program} {o : Oracle} {s s' : State} {r : Outcome} {post : Outcome → Mem → Prop}
-    (h : BitsReach P o s s') (e : s'.Ends r) (hp : post r s'.mem) :
-    ∃ n r, (P.run o n s).Ends r ∧ post r (P.run o n s).mem := by
-  obtain ⟨n, hn⟩ := h
-  exact ⟨n, r, by rw [hn]; exact e, by rw [hn]; exact hp⟩
-
-/-- A frame entered from `M`, at `m`, its locals `l`: `Inv`, and every block below `M.next` as it was. -/
-structure BitsFr (M m : Mem) (l : List Nat) : Prop where
-  inv : Inv [] (fun _ => False) M m l
-  low : ∀ b, b < M.next → m.blocks b = M.blocks b
-
-theorem BitsFr.enter {f : Func} {vs : List Value} {M : Mem} (fresh : M.Fresh) :
-    BitsFr M (M.allocLocals f.locals vs).1 (entry f M).locals :=
-  ⟨Inv.enter fresh, fun _ lt => enter_low lt⟩
-
-/-- `live x`: a fresh block for `x`; the other locals as they were. -/
-theorem bits_live_step {P : Program} {o : Oracle} {k : Nat} {M m : Mem} {fr : Frame} {x b0 : Nat} {ty : MemTy}
-    (F : BitsFr M m fr.locals) (hs : fr.stmt? = some (.live x)) (h0 : fr.locals[x]? = some b0)
-    (ht : fr.func.locals[x]? = some (.val ty)) :
-    ∃ m', P.step o { mem := m, made := k, stack := [fr], status := .running } =
-        { mem := m', made := k, stack := [{ fr with locals := fr.locals.set x m.next }.next], status := .running } ∧
-      BitsFr M m' ({ fr with locals := fr.locals.set x m.next }.next).locals ∧
-      Slot m' { fr with locals := fr.locals.set x m.next }.next x m.next ty ∧ m'.next = m.next + 1 ∧
-      (∀ x' b' ty' v', x' ≠ x → b' ≠ b0 → b' ≠ m.next → Val m fr x' b' ty' v' →
-        Val m' { fr with locals := fr.locals.set x m.next }.next x' b' ty' v') ∧
-      (∀ x' b' ty', x' ≠ x → b' ≠ b0 → b' ≠ m.next → Slot m fr x' b' ty' →
-        Slot m' { fr with locals := fr.locals.set x m.next }.next x' b' ty') := by
-  have hb0 : M.next ≤ b0 := F.inv.above b0 (List.mem_of_getElem? h0)
-  have hn : M.next ≤ m.next := F.inv.next
-  refine ⟨_, step_live hs h0 ht, ⟨F.inv.live h0 _, fun b lt => ?_⟩, live_slot h0 ht, by simp,
-    fun _ _ _ _ ne nb nn v => v.live ne nb nn, fun _ _ _ ne nb nn v => v.live ne nb nn⟩
-  rw [Mem.alloc_other _ _ (by simp; omega), Mem.endBlock_other _ (by omega)]
-  exact F.low b lt
-
-/-- `x := rv`, an rvalue that changes nothing. -/
-theorem bits_assign_step {P : Program} {o : Oracle} {k : Nat} {M m : Mem} {l : List Nat} {fr : Frame} {x b : Nat}
-    {ty : MemTy} {rv : Rvalue} {v : Value} (F : BitsFr M m l) (S : Slot m fr x b ty) (hb : M.next ≤ b)
-    (hs : fr.stmt? = some (.assign (.var x) rv)) (hr : m.rvalue fr rv = .ok (m, v)) (adm : ty.admits v = true) :
-    ∃ m', P.step o { mem := m, made := k, stack := [fr], status := .running } =
-        { mem := m', made := k, stack := [fr.next], status := .running } ∧
-      BitsFr M m' l ∧ Val m' fr.next x b ty v ∧ m'.next = m.next ∧
-      (∀ x' b' ty' v', b' ≠ b → Val m fr x' b' ty' v' → Val m' fr.next x' b' ty' v') ∧
-      (∀ x' b' ty', b' ≠ b → Slot m fr x' b' ty' → Slot m' fr.next x' b' ty') := by
-  obtain ⟨m', hw, v', o', n', f', a'⟩ := S.store adm
-  exact ⟨m', step_stmt hs (fun _ _ _ h => by cases h) (exec_assign hr hw),
-    ⟨F.inv.local_ (fun b' lt => o' b' (by omega)) (f' F.inv.fresh) a' (by omega),
-      fun b' lt => by rw [o' b' (by omega)]; exact F.low b' lt⟩,
-    v'.next, n', fun _ _ _ _ ne w => (w.of_block_eq (o' _ ne)).next, fun _ _ _ ne w => (w.of_block_eq (o' _ ne)).next⟩
-
-/-- Back from a call that changed nothing below it, its value into `x`. -/
-theorem bits_resume_step {P : Program} {o : Oracle} {k : Nat} {M m m' : Mem} {l : List Nat} {fr : Frame}
-    {x b : Nat} {ty : MemTy} {g : String} {args : List Operand} {v : Value} (F : BitsFr M m l) (u : Untouched m m')
-    (S : Slot m fr x b ty) (blt : b < m.next) (hb : M.next ≤ b)
-    (hs : fr.stmt? = some (.call (some (.var x)) g args)) (adm : ty.admits v = true) :
-    ∃ m'', P.step o { mem := m', made := k, stack := [fr], status := .ret (some v) } =
-        { mem := m'', made := k, stack := [fr.next], status := .running } ∧
-      BitsFr M m'' l ∧ Val m'' fr.next x b ty v ∧ m.next ≤ m''.next ∧
-      (∀ x' b' ty' v', b' < m.next → b' ≠ b → Val m fr x' b' ty' v' → Val m'' fr.next x' b' ty' v') ∧
-      (∀ x' b' ty', b' < m.next → b' ≠ b → Slot m fr x' b' ty' → Slot m'' fr.next x' b' ty') := by
-  have hn : M.next ≤ m.next := F.inv.next
-  have un := u.next
-  obtain ⟨m'', hw, v', o', n', f', a'⟩ := (S.of_block_eq (u.low b blt)).store adm
-  refine ⟨m'', step_resume_some hs hw, ⟨(F.inv.call (KeepsOut.of_eq u.low) u.gone u.fresh u.next).local_
-    (fun b' lt => o' b' (by omega)) (f' u.fresh) a' (by omega), fun b' lt => ?_⟩, v'.next, by omega,
-    fun _ _ _ _ lt ne w => ((w.of_block_eq (u.low _ lt)).of_block_eq (o' _ ne)).next,
-    fun _ _ _ lt ne w => ((w.of_block_eq (u.low _ lt)).of_block_eq (o' _ ne)).next⟩
-  rw [o' b' (by omega), u.low b' (by omega)]; exact F.low b' lt
-
+-- Kept beside `Flow.call_u`: it takes the callee's `RetPost`, where `call_u` takes a `UPost`.
 /-- A call of a function that returns `v` and changes nothing below it. -/
 theorem bits_call_ret {P : Program} {o : Oracle} {k : Nat} {m : Mem} {fr : Frame} {dest : Option Place} {g : String}
     {args : List Operand} {f : Func} {vs : List Value} {pre : Mem → List Value → Prop} {v : Value}
     (spec : Triple P f pre (RetPost v)) (hs : fr.stmt? = some (.call dest g args)) (ev : m.operands fr args = .ok (m, vs))
     (found : P.find g = some f) (hp : pre m vs) :
-    ∃ m' k', Untouched m m' ∧ BitsReach P o { mem := m, made := k, stack := [fr], status := .running }
+    ∃ m' k', Untouched m m' ∧ Reach P o { mem := m, made := k, stack := [fr], status := .running }
       { mem := m', made := k', stack := [fr], status := .ret (some v) } := by
   obtain ⟨n, r, m', hq, ha⟩ := call_rule (o := o) (s := { mem := m, made := k, stack := [fr], status := .running })
     spec rfl rfl hs ev found hp
@@ -434,42 +359,22 @@ theorem bits_call_ret {P : Program} {o : Oracle} {k : Nat} {m : Mem} {fr : Frame
   | trap => exact hq.elim
   | unwind _ => exact hq.elim
 
-theorem bits_ret_step {P : Program} {o : Oracle} {k : Nat} {M m : Mem} {fr : Frame} {x b : Nat} {ty : MemTy}
-    {v : Value} (F : BitsFr M m fr.locals) (hv : Val m fr x b ty v) (ht : fr.term? = some (.ret (some (.copy (.var x))))) :
-    P.step o { mem := m, made := k, stack := [fr], status := .running } =
-        { mem := m.release fr, made := k, stack := [], status := .ret (some v) } ∧ Untouched M (m.release fr) :=
-  ⟨step_ret' ht hv.operand, Untouched.release F.low F.inv.fresh F.inv.next F.inv.conf F.inv.above⟩
-
-theorem bits_operands_nil {m : Mem} {fr : Frame} : m.operands fr [] = .ok (m, []) := rfl
-
-theorem bits_operands_cons {m : Mem} {fr : Frame} {a : Operand} {as : List Operand} {v : Value} {vs : List Value}
-    (ha : m.operand fr a = .ok (m, v)) (hs : m.operands fr as = .ok (m, vs)) :
-    m.operands fr (a :: as) = .ok (m, v :: vs) := by
-  simp only [Mem.operands, ha, hs, Res.ok_bind, Res.pure_eq]
-
 /-! ## `uint64_t` arithmetic -/
-
-theorem bits_wrap64 {a : Nat} (ha : a < 2 ^ 64) : (⟨64, false⟩ : IntTy).wrap a = a := by
-  simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false]
-  exact Int.emod_eq_of_lt (by omega) (by omega)
 
 theorem bits_bitsOf64 {a : Nat} (ha : a < 2 ^ 64) : (⟨64, false⟩ : IntTy).bitsOf a = a := by
   simp only [IntTy.bitsOf]
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   simp
 
-theorem bits_holds64 {a : Nat} (ha : a < 2 ^ 64) : (u64 : MemTy).admits (.int a) = true := by
-  simp [MemTy.admits, TbcCore.IntTy.holds]; omega
-
 theorem bits_mul64 {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     TbcCore.BinOp.eval .mul ⟨64, false⟩ a b = .ok ((a * b % 2 ^ 64 : Nat) : Int) := by
-  simp only [TbcCore.BinOp.eval, bits_wrap64 ha, bits_wrap64 hb]
+  simp only [TbcCore.BinOp.eval, wrap64 ha, wrap64 hb]
   simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false]
   congr 1 <;> omega
 
 theorem bits_sub64 {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     TbcCore.BinOp.eval .sub ⟨64, false⟩ a b = .ok (((a + 2 ^ 64 - b) % 2 ^ 64 : Nat) : Int) := by
-  simp only [TbcCore.BinOp.eval, bits_wrap64 ha, bits_wrap64 hb]
+  simp only [TbcCore.BinOp.eval, wrap64 ha, wrap64 hb]
   simp only [TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false]
   congr 1 <;> omega
 
@@ -480,7 +385,7 @@ theorem bits_bitop64 (op : BitOp) {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64
     · exact Nat.and_lt_two_pow _ hb
     · exact Nat.or_lt_two_pow ha hb
     · exact Nat.xor_lt_two_pow ha hb
-  rw [← bits_wrap64 lt]
+  rw [← wrap64 lt]
   simp only [BitOp.eval, bits_bitsOf64 ha, bits_bitsOf64 hb]
   cases op <;> rfl
 
@@ -489,7 +394,7 @@ theorem bits_minus_one : (⟨64, false⟩ : IntTy).bitsOf (-1) = ones := by
 
 theorem bits_xor_ones {a : Nat} (ha : a < 2 ^ 64) : BitOp.eval .xor ⟨64, false⟩ a (-1) = ((ones ^^^ a : Nat) : Int) := by
   have lt : ones ^^^ a < 2 ^ 64 := Nat.xor_lt_two_pow (by decide) ha
-  rw [← bits_wrap64 lt]
+  rw [← wrap64 lt]
   simp only [BitOp.eval, bits_bitsOf64 ha, bits_minus_one]
   exact congrArg (fun n : Nat => (⟨64, false⟩ : IntTy).wrap (n : Int)) (Nat.xor_comm a ones)
 
@@ -505,7 +410,7 @@ theorem bits_shr64 {a n : Nat} (ha : a < 2 ^ 64) (hn : n < 64) :
   simp only [ShiftOp.eval, show (0 : Int) ≤ n by omega, show (n : Int) < (64 : Nat) by omega, and_self, ite_true,
     bits_bitsOf64 ha, Int.toNat_natCast]
   rw [show ((a : Int) / 2 ^ n) = ((a / 2 ^ n : Nat) : Int) by rw [Int.natCast_ediv, Int.natCast_pow]; rfl,
-    bits_wrap64 (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)]
+    wrap64 (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)]
 
 
 /-! ## `Group::match` -/
@@ -522,40 +427,40 @@ theorem match_correct (w t : Nat) : Triple program matchFn (MatchPre w t) (RetPo
   have nE : mE.next = N + 10 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int w) := enter_param rfl rfl
   have v1 : Val mE fr 1 (N + 1) (.int ⟨8, false⟩) (.int t) := enter_param rfl rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
   have hL : lowBits < 2 ^ 64 := by decide
   -- `live 2`, `live 3`; `t` as `uint64_t` into 3.
-  obtain ⟨m1, st1, F1, s2, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 2)
+  obtain ⟨m1, st1, F1, s2, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 2)
     (b0 := N + 2) F0 rfl rfl rfl
   let fr1 : Frame := { fr with locals := fr.locals.set 2 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
   have v1a := T1 1 _ _ _ (by decide) (by omega) (by omega) v1
-  obtain ⟨m2, st2, F2, s3, e2, T2, U2⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr1) (x := 3)
+  obtain ⟨m2, st2, F2, s3, e2, T2, U2⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr1) (x := 3)
     (b0 := N + 3) F1 rfl rfl rfl
   let fr2 : Frame := { fr1 with locals := fr1.locals.set 3 m1.next }.next
   have v0b := T2 0 _ _ _ (by decide) (by omega) (by omega) v0a
   have v1b := T2 1 _ _ _ (by decide) (by omega) (by omega) v1a
   have s2b := U2 2 _ _ (by decide) (by omega) (by omega) s2
-  obtain ⟨m3, st3, F3, v3, e3, T3, U3⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr2)
-    (v := .int (t : Nat)) F2 s3 (by omega) rfl (rvalue_cast_eq v1b.int (bits_wrap64 (by omega))) (bits_holds64 (by omega))
+  obtain ⟨m3, st3, F3, v3, e3, T3, U3⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr2)
+    (v := .int (t : Nat)) F2 s3 (by omega) rfl (rvalue_cast_eq v1b.int (wrap64 (by omega))) (holds64 (by omega))
   have v0c := T3 0 _ _ _ (by omega) v0b
   have s2c := U3 2 _ _ (by omega) s2b
   -- `live 4`; `low_bits * t` into it.
   let fr3 := fr2.next
-  obtain ⟨m4, st4, F4, s4, e4, T4, U4⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr3) (x := 4)
+  obtain ⟨m4, st4, F4, s4, e4, T4, U4⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr3) (x := 4)
     (b0 := N + 4) F3 rfl rfl rfl
   let fr4 : Frame := { fr3 with locals := fr3.locals.set 4 m3.next }.next
   have v0d := T4 0 _ _ _ (by decide) (by omega) (by omega) v0c
   have v3d := T4 3 _ _ _ (by decide) (by omega) (by omega) v3
   have s2d := U4 2 _ _ (by decide) (by omega) (by omega) s2c
-  obtain ⟨m5, st5, F5, v4, e5, T5, U5⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr4)
+  obtain ⟨m5, st5, F5, v4, e5, T5, U5⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr4)
     (v := .int ((lowBits * t % 2 ^ 64 : Nat) : Int)) F4 s4 (by omega) rfl
-    (rvalue_binop' (int_const _) v3d.int (bits_mul64 hL (by omega))) (bits_holds64 (Nat.mod_lt _ (by decide)))
+    (rvalue_binop' (int_const _) v3d.int (bits_mul64 hL (by omega))) (holds64 (Nat.mod_lt _ (by decide)))
   have v0e := T5 0 _ _ _ (by omega) v0d
   have s2e := U5 2 _ _ (by omega) s2d
   -- `live 5`; `word ^ (low_bits * t)` into it, then into 2.
   let fr5 := fr4.next
-  obtain ⟨m6, st6, F6, s5, e6, T6, U6⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr5) (x := 5)
+  obtain ⟨m6, st6, F6, s5, e6, T6, U6⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr5) (x := 5)
     (b0 := N + 5) F5 rfl rfl rfl
   let fr6 : Frame := { fr5 with locals := fr5.locals.set 5 m5.next }.next
   have v0f := T6 0 _ _ _ (by decide) (by omega) (by omega) v0e
@@ -563,67 +468,67 @@ theorem match_correct (w t : Nat) : Triple program matchFn (MatchPre w t) (RetPo
   have s2f := U6 2 _ _ (by decide) (by omega) (by omega) s2e
   let d := w ^^^ (lowBits * t % 2 ^ 64)
   have hd : d < 2 ^ 64 := Nat.xor_lt_two_pow hw (Nat.mod_lt _ (by decide))
-  obtain ⟨m7, st7, F7, v5, e7, -, U7⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr6)
+  obtain ⟨m7, st7, F7, v5, e7, -, U7⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr6)
     (v := .int (d : Int)) F6 s5 (by omega) rfl
-    (by rw [rvalue_bitop' v0f.int v4f.int, bits_bitop64 .xor hw (Nat.mod_lt _ (by decide))]) (bits_holds64 hd)
+    (by rw [rvalue_bitop' v0f.int v4f.int, bits_bitop64 .xor hw (Nat.mod_lt _ (by decide))]) (holds64 hd)
   have s2g := U7 2 _ _ (by omega) s2f
-  obtain ⟨m8, st8, F8, v2, e8, T8, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr6.next)
-    (v := .int (d : Int)) F7 s2g (by omega) rfl (rvalue_use v5.operand) (bits_holds64 hd)
+  obtain ⟨m8, st8, F8, v2, e8, T8, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr6.next)
+    (v := .int (d : Int)) F7 s2g (by omega) rfl (rvalue_use v5.operand) (holds64 hd)
   -- `live 6`; `d - low_bits` into it.
   let fr8 := fr6.next.next
-  obtain ⟨m9, st9, F9, s6, e9, T9, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr8) (x := 6)
+  obtain ⟨m9, st9, F9, s6, e9, T9, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr8) (x := 6)
     (b0 := N + 6) F8 rfl rfl rfl
   let fr9 : Frame := { fr8 with locals := fr8.locals.set 6 m8.next }.next
   have v2a := T9 2 _ _ _ (by decide) (by omega) (by omega) v2
   let s := (d + 2 ^ 64 - lowBits) % 2 ^ 64
   have hs : s < 2 ^ 64 := Nat.mod_lt _ (by decide)
-  obtain ⟨m10, st10, F10, v6, e10, T10, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr9)
+  obtain ⟨m10, st10, F10, v6, e10, T10, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr9)
     (v := .int (s : Int)) F9 s6 (by omega) rfl (rvalue_binop' v2a.int (int_const _) (bits_sub64 hd hL))
-    (bits_holds64 hs)
+    (holds64 hs)
   have v2b := T10 2 _ _ _ (by omega) v2a
   -- `live 7`; `~d` into it.
   let fr10 := fr9.next
-  obtain ⟨m11, st11, F11, s7, e11, T11, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr10) (x := 7)
+  obtain ⟨m11, st11, F11, s7, e11, T11, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr10) (x := 7)
     (b0 := N + 7) F10 rfl rfl rfl
   let fr11 : Frame := { fr10 with locals := fr10.locals.set 7 m10.next }.next
   have v2c := T11 2 _ _ _ (by decide) (by omega) (by omega) v2b
   have v6c := T11 6 _ _ _ (by decide) (by omega) (by omega) v6
   have hn : ones ^^^ d < 2 ^ 64 := Nat.xor_lt_two_pow (by decide) hd
-  obtain ⟨m12, st12, F12, v7, e12, T12, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr11)
+  obtain ⟨m12, st12, F12, v7, e12, T12, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr11)
     (v := .int ((ones ^^^ d : Nat) : Int)) F11 s7 (by omega) rfl
-    (by rw [rvalue_bitop' v2c.int (int_const _), bits_xor_ones hd]) (bits_holds64 hn)
+    (by rw [rvalue_bitop' v2c.int (int_const _), bits_xor_ones hd]) (holds64 hn)
   have v6d := T12 6 _ _ _ (by omega) v6c
   -- `live 8`; `(d - low_bits) & ~d` into it.
   let fr12 := fr11.next
-  obtain ⟨m13, st13, F13, s8, e13, T13, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr12) (x := 8)
+  obtain ⟨m13, st13, F13, s8, e13, T13, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr12) (x := 8)
     (b0 := N + 8) F12 rfl rfl rfl
   let fr13 : Frame := { fr12 with locals := fr12.locals.set 8 m12.next }.next
   have v6e := T13 6 _ _ _ (by decide) (by omega) (by omega) v6d
   have v7e := T13 7 _ _ _ (by decide) (by omega) (by omega) v7
   have ha : s &&& (ones ^^^ d) < 2 ^ 64 := Nat.and_lt_two_pow _ hn
-  obtain ⟨m14, st14, F14, v8, e14, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr13)
+  obtain ⟨m14, st14, F14, v8, e14, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr13)
     (v := .int ((s &&& (ones ^^^ d) : Nat) : Int)) F13 s8 (by omega) rfl
-    (by rw [rvalue_bitop' v6e.int v7e.int, bits_bitop64 .and hs hn]) (bits_holds64 ha)
+    (by rw [rvalue_bitop' v6e.int v7e.int, bits_bitop64 .and hs hn]) (holds64 ha)
   -- `live 9`; `& high_bits` into it; returned.
   let fr14 := fr13.next
-  obtain ⟨m15, st15, F15, s9, e15, T15, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr14) (x := 9)
+  obtain ⟨m15, st15, F15, s9, e15, T15, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr14) (x := 9)
     (b0 := N + 9) F14 rfl rfl rfl
   let fr15 : Frame := { fr14 with locals := fr14.locals.set 9 m14.next }.next
   have v8f := T15 8 _ _ _ (by decide) (by omega) (by omega) v8
   have hr : matchW w t < 2 ^ 64 := Nat.and_lt_two_pow _ (by decide)
-  obtain ⟨m16, st16, F16, v9, e16, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr15)
+  obtain ⟨m16, st16, F16, v9, e16, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr15)
     (v := .int (matchW w t : Int)) F15 s9 (by omega) rfl
     (by rw [rvalue_bitop' v8f.int (int_const _)]
         exact congrArg (fun n => Res.ok (m15, Value.int n)) (bits_bitop64 .and (b := highBits) ha (by decide)))
-    (bits_holds64 hr)
-  obtain ⟨st17, U⟩ := bits_ret_step (P := program) (o := orc) (k := k) (fr := fr15.next) F16 v9 rfl
-  have R : BitsReach program orc (matchFn.call m [.int w, .int t] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
-      |>.trans (BitsReach.one st7) |>.trans (BitsReach.one st8) |>.trans (BitsReach.one st9)
-      |>.trans (BitsReach.one st10) |>.trans (BitsReach.one st11) |>.trans (BitsReach.one st12)
-      |>.trans (BitsReach.one st13) |>.trans (BitsReach.one st14) |>.trans (BitsReach.one st15)
-      |>.trans (BitsReach.one st16) |>.trans (BitsReach.one st17)
+    (holds64 hr)
+  obtain ⟨st17, U⟩ := ret_step (P := program) (o := orc) (k := k) (fr := fr15.next) F16 v9 rfl
+  have R : Reach program orc (matchFn.call m [.int w, .int t] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
+      |>.trans (Reach.one st7) |>.trans (Reach.one st8) |>.trans (Reach.one st9)
+      |>.trans (Reach.one st10) |>.trans (Reach.one st11) |>.trans (Reach.one st12)
+      |>.trans (Reach.one st13) |>.trans (Reach.one st14) |>.trans (Reach.one st15)
+      |>.trans (Reach.one st16) |>.trans (Reach.one st17)
   exact R.done (r := .ret (some (.int (matchW w t)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 
@@ -651,80 +556,80 @@ theorem matchEmpty_correct (w : Nat) :
   let fr := entry matchEmptyFn m
   have nE : mE.next = N + 7 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int w) := enter_param rfl rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
   -- `live 1`; 1 into it.
-  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
+  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
     (b0 := N + 1) F0 rfl rfl rfl
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
-  obtain ⟨m2, st2, F2, v1, e2, T2, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr1)
-    (v := .int ((1 : Nat) : Int)) F1 s1 (by omega) rfl (rvalue_cast_eq (int_const 1) rfl) (bits_holds64 (by decide))
+  obtain ⟨m2, st2, F2, v1, e2, T2, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr1)
+    (v := .int ((1 : Nat) : Int)) F1 s1 (by omega) rfl (rvalue_cast_eq (int_const 1) rfl) (holds64 (by decide))
   have v0b := T2 0 _ _ _ (by omega) v0a
   -- `live 2`; `7 - 1` into it.
   let fr2 := fr1.next
-  obtain ⟨m3, st3, F3, s2, e3, T3, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr2) (x := 2)
+  obtain ⟨m3, st3, F3, s2, e3, T3, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr2) (x := 2)
     (b0 := N + 2) F2 rfl rfl rfl
   let fr3 : Frame := { fr2 with locals := fr2.locals.set 2 m2.next }.next
   have v0c := T3 0 _ _ _ (by decide) (by omega) (by omega) v0b
   have v1c := T3 1 _ _ _ (by decide) (by omega) (by omega) v1
-  obtain ⟨m4, st4, F4, v2, e4, T4, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr3)
+  obtain ⟨m4, st4, F4, v2, e4, T4, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr3)
     (v := .int ((6 : Nat) : Int)) F3 s2 (by omega) rfl
-    (rvalue_binop' (int_const _) v1c.int (bits_sub64 (a := 7) (b := 1) (by decide) (by decide))) (bits_holds64 (by decide))
+    (rvalue_binop' (int_const _) v1c.int (bits_sub64 (a := 7) (b := 1) (by decide) (by decide))) (holds64 (by decide))
   have v0d := T4 0 _ _ _ (by omega) v0c
   -- `live 3`; `word << 6` into it.
   let fr4 := fr3.next
-  obtain ⟨m5, st5, F5, s3, e5, T5, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr4) (x := 3)
+  obtain ⟨m5, st5, F5, s3, e5, T5, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr4) (x := 3)
     (b0 := N + 3) F4 rfl rfl rfl
   let fr5 : Frame := { fr4 with locals := fr4.locals.set 3 m4.next }.next
   have v0e := T5 0 _ _ _ (by decide) (by omega) (by omega) v0d
   have v2e := T5 2 _ _ _ (by decide) (by omega) (by omega) v2
   have h3 : w * 2 ^ 6 % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
-  obtain ⟨m6, st6, F6, v3, e6, T6, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr5)
+  obtain ⟨m6, st6, F6, v3, e6, T6, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr5)
     (v := .int ((w * 2 ^ 6 % 2 ^ 64 : Nat) : Int)) F5 s3 (by omega) rfl
-    (bits_rvalue_shift v0e.int v2e.int (bits_shl64 hw (by decide))) (bits_holds64 h3)
+    (bits_rvalue_shift v0e.int v2e.int (bits_shl64 hw (by decide))) (holds64 h3)
   have v0f := T6 0 _ _ _ (by omega) v0e
   -- `live 4`; `~(word << 6)` into it.
   let fr6 := fr5.next
-  obtain ⟨m7, st7, F7, s4, e7, T7, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr6) (x := 4)
+  obtain ⟨m7, st7, F7, s4, e7, T7, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr6) (x := 4)
     (b0 := N + 4) F6 rfl rfl rfl
   let fr7 : Frame := { fr6 with locals := fr6.locals.set 4 m6.next }.next
   have v0g := T7 0 _ _ _ (by decide) (by omega) (by omega) v0f
   have v3g := T7 3 _ _ _ (by decide) (by omega) (by omega) v3
   have h4 : ones ^^^ (w * 2 ^ 6 % 2 ^ 64) < 2 ^ 64 := Nat.xor_lt_two_pow (by decide) h3
-  obtain ⟨m8, st8, F8, v4, e8, T8, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr7)
+  obtain ⟨m8, st8, F8, v4, e8, T8, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr7)
     (v := .int ((ones ^^^ (w * 2 ^ 6 % 2 ^ 64) : Nat) : Int)) F7 s4 (by omega) rfl
-    (by rw [rvalue_bitop' v3g.int (int_const _), bits_xor_ones h3]) (bits_holds64 h4)
+    (by rw [rvalue_bitop' v3g.int (int_const _), bits_xor_ones h3]) (holds64 h4)
   have v0h := T8 0 _ _ _ (by omega) v0g
   -- `live 5`; `word & ~(word << 6)` into it.
   let fr8 := fr7.next
-  obtain ⟨m9, st9, F9, s5, e9, T9, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr8) (x := 5)
+  obtain ⟨m9, st9, F9, s5, e9, T9, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr8) (x := 5)
     (b0 := N + 5) F8 rfl rfl rfl
   let fr9 : Frame := { fr8 with locals := fr8.locals.set 5 m8.next }.next
   have v0i := T9 0 _ _ _ (by decide) (by omega) (by omega) v0h
   have v4i := T9 4 _ _ _ (by decide) (by omega) (by omega) v4
   have h5 : w &&& (ones ^^^ (w * 2 ^ 6 % 2 ^ 64)) < 2 ^ 64 := Nat.and_lt_two_pow _ h4
-  obtain ⟨m10, st10, F10, v5, e10, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr9)
+  obtain ⟨m10, st10, F10, v5, e10, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr9)
     (v := .int ((w &&& (ones ^^^ (w * 2 ^ 6 % 2 ^ 64)) : Nat) : Int)) F9 s5 (by omega) rfl
-    (by rw [rvalue_bitop' v0i.int v4i.int, bits_bitop64 .and hw h4]) (bits_holds64 h5)
+    (by rw [rvalue_bitop' v0i.int v4i.int, bits_bitop64 .and hw h4]) (holds64 h5)
   -- `live 6`; `& high_bits` into it; returned.
   let fr10 := fr9.next
-  obtain ⟨m11, st11, F11, s6, e11, T11, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr10) (x := 6)
+  obtain ⟨m11, st11, F11, s6, e11, T11, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr10) (x := 6)
     (b0 := N + 6) F10 rfl rfl rfl
   let fr11 : Frame := { fr10 with locals := fr10.locals.set 6 m10.next }.next
   have v5j := T11 5 _ _ _ (by decide) (by omega) (by omega) v5
   have hr : matchEmptyW w < 2 ^ 64 := Nat.and_lt_two_pow _ (by decide)
-  obtain ⟨m12, st12, F12, v6, e12, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr11)
+  obtain ⟨m12, st12, F12, v6, e12, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr11)
     (v := .int (matchEmptyW w : Int)) F11 s6 (by omega) rfl
     (by rw [rvalue_bitop' v5j.int (int_const _)]
         exact congrArg (fun n => Res.ok (m11, Value.int n)) (bits_bitop64 .and (b := highBits) h5 (by decide)))
-    (bits_holds64 hr)
-  obtain ⟨st13, U⟩ := bits_ret_step (P := program) (o := orc) (k := k) (fr := fr11.next) F12 v6 rfl
-  have R : BitsReach program orc (matchEmptyFn.call m [.int w] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
-      |>.trans (BitsReach.one st7) |>.trans (BitsReach.one st8) |>.trans (BitsReach.one st9)
-      |>.trans (BitsReach.one st10) |>.trans (BitsReach.one st11) |>.trans (BitsReach.one st12)
-      |>.trans (BitsReach.one st13)
+    (holds64 hr)
+  obtain ⟨st13, U⟩ := ret_step (P := program) (o := orc) (k := k) (fr := fr11.next) F12 v6 rfl
+  have R : Reach program orc (matchEmptyFn.call m [.int w] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
+      |>.trans (Reach.one st7) |>.trans (Reach.one st8) |>.trans (Reach.one st9)
+      |>.trans (Reach.one st10) |>.trans (Reach.one st11) |>.trans (Reach.one st12)
+      |>.trans (Reach.one st13)
   exact R.done (r := .ret (some (.int (matchEmptyW w)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 set_option maxHeartbeats 1600000 in
@@ -739,57 +644,57 @@ theorem matchFree_correct (w : Nat) :
   let fr := entry matchEmptyOrRemovedFn m
   have nE : mE.next = N + 5 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int w) := enter_param rfl rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
   -- `live 1`; `word << 7` into it.
-  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
+  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
     (b0 := N + 1) F0 rfl rfl rfl
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
   have h1 : w * 2 ^ 7 % 2 ^ 64 < 2 ^ 64 := Nat.mod_lt _ (by decide)
-  obtain ⟨m2, st2, F2, v1, e2, T2, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr1)
+  obtain ⟨m2, st2, F2, v1, e2, T2, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr1)
     (v := .int ((w * 2 ^ 7 % 2 ^ 64 : Nat) : Int)) F1 s1 (by omega) rfl
-    (bits_rvalue_shift v0a.int (int_const 7) (bits_shl64 (n := 7) hw (by decide))) (bits_holds64 h1)
+    (bits_rvalue_shift v0a.int (int_const 7) (bits_shl64 (n := 7) hw (by decide))) (holds64 h1)
   have v0b := T2 0 _ _ _ (by omega) v0a
   -- `live 2`; `~(word << 7)` into it.
   let fr2 := fr1.next
-  obtain ⟨m3, st3, F3, s2, e3, T3, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr2) (x := 2)
+  obtain ⟨m3, st3, F3, s2, e3, T3, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr2) (x := 2)
     (b0 := N + 2) F2 rfl rfl rfl
   let fr3 : Frame := { fr2 with locals := fr2.locals.set 2 m2.next }.next
   have v0c := T3 0 _ _ _ (by decide) (by omega) (by omega) v0b
   have v1c := T3 1 _ _ _ (by decide) (by omega) (by omega) v1
   have h2 : ones ^^^ (w * 2 ^ 7 % 2 ^ 64) < 2 ^ 64 := Nat.xor_lt_two_pow (by decide) h1
-  obtain ⟨m4, st4, F4, v2, e4, T4, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr3)
+  obtain ⟨m4, st4, F4, v2, e4, T4, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr3)
     (v := .int ((ones ^^^ (w * 2 ^ 7 % 2 ^ 64) : Nat) : Int)) F3 s2 (by omega) rfl
-    (by rw [rvalue_bitop' v1c.int (int_const _), bits_xor_ones h1]) (bits_holds64 h2)
+    (by rw [rvalue_bitop' v1c.int (int_const _), bits_xor_ones h1]) (holds64 h2)
   have v0d := T4 0 _ _ _ (by omega) v0c
   -- `live 3`; `word & ~(word << 7)` into it.
   let fr4 := fr3.next
-  obtain ⟨m5, st5, F5, s3, e5, T5, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr4) (x := 3)
+  obtain ⟨m5, st5, F5, s3, e5, T5, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr4) (x := 3)
     (b0 := N + 3) F4 rfl rfl rfl
   let fr5 : Frame := { fr4 with locals := fr4.locals.set 3 m4.next }.next
   have v0e := T5 0 _ _ _ (by decide) (by omega) (by omega) v0d
   have v2e := T5 2 _ _ _ (by decide) (by omega) (by omega) v2
   have h3 : w &&& (ones ^^^ (w * 2 ^ 7 % 2 ^ 64)) < 2 ^ 64 := Nat.and_lt_two_pow _ h2
-  obtain ⟨m6, st6, F6, v3, e6, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr5)
+  obtain ⟨m6, st6, F6, v3, e6, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr5)
     (v := .int ((w &&& (ones ^^^ (w * 2 ^ 7 % 2 ^ 64)) : Nat) : Int)) F5 s3 (by omega) rfl
-    (by rw [rvalue_bitop' v0e.int v2e.int, bits_bitop64 .and hw h2]) (bits_holds64 h3)
+    (by rw [rvalue_bitop' v0e.int v2e.int, bits_bitop64 .and hw h2]) (holds64 h3)
   -- `live 4`; `& high_bits` into it; returned.
   let fr6 := fr5.next
-  obtain ⟨m7, st7, F7, s4, e7, T7, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr6) (x := 4)
+  obtain ⟨m7, st7, F7, s4, e7, T7, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr6) (x := 4)
     (b0 := N + 4) F6 rfl rfl rfl
   let fr7 : Frame := { fr6 with locals := fr6.locals.set 4 m6.next }.next
   have v3g := T7 3 _ _ _ (by decide) (by omega) (by omega) v3
   have hr : matchFreeW w < 2 ^ 64 := Nat.and_lt_two_pow _ (by decide)
-  obtain ⟨m8, st8, F8, v4, e8, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr7)
+  obtain ⟨m8, st8, F8, v4, e8, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr7)
     (v := .int (matchFreeW w : Int)) F7 s4 (by omega) rfl
     (by rw [rvalue_bitop' v3g.int (int_const _)]
         exact congrArg (fun n => Res.ok (m7, Value.int n)) (bits_bitop64 .and (b := highBits) h3 (by decide)))
-    (bits_holds64 hr)
-  obtain ⟨st9, U⟩ := bits_ret_step (P := program) (o := orc) (k := k) (fr := fr7.next) F8 v4 rfl
-  have R : BitsReach program orc (matchEmptyOrRemovedFn.call m [.int w] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
-      |>.trans (BitsReach.one st7) |>.trans (BitsReach.one st8) |>.trans (BitsReach.one st9)
+    (holds64 hr)
+  obtain ⟨st9, U⟩ := ret_step (P := program) (o := orc) (k := k) (fr := fr7.next) F8 v4 rfl
+  have R : Reach program orc (matchEmptyOrRemovedFn.call m [.int w] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
+      |>.trans (Reach.one st7) |>.trans (Reach.one st8) |>.trans (Reach.one st9)
   exact R.done (r := .ret (some (.int (matchFreeW w)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 
@@ -847,17 +752,17 @@ private theorem count_core (f : Func) (op : CountOp) (val : Nat → Nat) (hle : 
   let fr := entry f m
   have nE : mE.next = N + 2 := by rw [enter_next, hl]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int x) := enter_param (by rw [hl]; rfl) rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
-  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
+  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
     (b0 := N + 1) (ty := i32) F0 (by simp [fr, hb]) (by simp [fr, hl, N]) (by simp [fr, hl])
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
-  obtain ⟨m2, st2, F2, v1, e2, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k) (fr := fr1)
+  obtain ⟨m2, st2, F2, v1, e2, -, -⟩ := assign_step (P := program) (o := orc) (k := k) (fr := fr1)
     (rv := .count op ⟨64, false⟩ (.copy (.var 0)) (.const 64)) (v := .int ((val x : Nat) : Int)) F1 s1 (by omega)
     (by simp [fr1, fr, hb]) (by rw [bits_rvalue_count v0a.int (int_const 64), hev x hx]) (bits_holds32 (hle x))
-  obtain ⟨st3, U⟩ := bits_ret_step (P := program) (o := orc) (k := k) (fr := fr1.next) F2 v1 (by simp [fr1, fr, hb])
-  have R : BitsReach program orc (f.call m [.int x] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
+  obtain ⟨st3, U⟩ := ret_step (P := program) (o := orc) (k := k) (fr := fr1.next) F2 v1 (by simp [fr1, fr, hb])
+  have R : Reach program orc (f.call m [.int x] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
   exact R.done (r := .ret (some (.int (val x)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 theorem countrZeroBuiltin_correct (x : Nat) :
@@ -890,20 +795,20 @@ private theorem countWrap_core (f g : Func) (val : Nat → Nat) (hle : ∀ x, va
   let fr := entry f m
   have nE : mE.next = N + 2 := by rw [enter_next, hl]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int x) := enter_param (by rw [hl]; rfl) rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
-  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
+  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
     (b0 := N + 1) (ty := i32) F0 (by simp [fr, hb]) (by simp [fr, hl, N]) (by simp [fr, hl])
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
   obtain ⟨m2, k2, u2, R2⟩ := bits_call_ret (o := orc) (k := k) (fr := fr1) (dest := some (.var 1)) (spec x) (by simp [fr1, fr, hb])
-    (bits_operands_cons v0a.operand bits_operands_nil) found ⟨F1.inv.fresh, rfl, hx⟩
-  obtain ⟨m3, st3, F3, v1, -, -, -⟩ := bits_resume_step (P := program) (o := orc) (k := k2) (fr := fr1)
+    (operands_cons v0a.operand operands_nil) found ⟨F1.inv.fresh, rfl, hx⟩
+  obtain ⟨m3, st3, F3, v1, -, -, -⟩ := resume_step (P := program) (o := orc) (k := k2) (fr := fr1)
     (g := g.name) (args := [.copy (.var 0)]) (v := .int ((val x : Nat) : Int)) F1 u2 s1 (by omega) (by omega)
     (by simp [fr1, fr, hb]) (bits_holds32 (hle x))
-  obtain ⟨st4, U⟩ := bits_ret_step (P := program) (o := orc) (k := k2) (fr := fr1.next) F3 v1 (by simp [fr1, fr, hb])
-  have R : BitsReach program orc (f.call m [.int x] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans R2 |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4)
+  obtain ⟨st4, U⟩ := ret_step (P := program) (o := orc) (k := k2) (fr := fr1.next) F3 v1 (by simp [fr1, fr, hb])
+  have R : Reach program orc (f.call m [.int x] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans R2 |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4)
   exact R.done (r := .ret (some (.int (val x)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 theorem countrZero_correct (x : Nat) : Triple program countr_zeroFn (WordPre x) (RetPost (.int (ctzW x))) :=
@@ -931,44 +836,44 @@ private theorem group_core (f g : Func) (val : Nat → Nat) (hle : ∀ x, val x 
   let fr := entry f m
   have nE : mE.next = N + 4 := by rw [enter_next, hl]; rfl
   have v0 : Val mE fr 0 (N + 0) u64 (.int x) := enter_param (by rw [hl]; rfl) rfl
-  have F0 : BitsFr m mE fr.locals := BitsFr.enter fresh
+  have F0 : Fr m mE fr.locals := Fr.enter fresh
   have hv := hle x
   -- `live 1`; the count into it.
-  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := bits_live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
+  obtain ⟨m1, st1, F1, s1, e1, T1, -⟩ := live_step (P := program) (o := orc) (k := k) (fr := fr) (x := 1)
     (b0 := N + 1) (ty := i32) F0 (by simp [fr, hb]) (by simp [fr, hl, N]) (by simp [fr, hl])
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
   have v0a := T1 0 _ _ _ (by decide) (by omega) (by omega) v0
   obtain ⟨m2, k2, u2, R2⟩ := bits_call_ret (o := orc) (k := k) (fr := fr1) (dest := some (.var 1)) (spec x) (by simp [fr1, fr, hb])
-    (bits_operands_cons v0a.operand bits_operands_nil) found ⟨F1.inv.fresh, rfl, hx⟩
-  obtain ⟨m3, st3, F3, v1, e3, -, -⟩ := bits_resume_step (P := program) (o := orc) (k := k2) (fr := fr1)
+    (operands_cons v0a.operand operands_nil) found ⟨F1.inv.fresh, rfl, hx⟩
+  obtain ⟨m3, st3, F3, v1, e3, -, -⟩ := resume_step (P := program) (o := orc) (k := k2) (fr := fr1)
     (g := g.name) (args := [.copy (.var 0)]) (v := .int ((val x : Nat) : Int)) F1 u2 s1 (by omega) (by omega)
     (by simp [fr1, fr, hb]) (bits_holds32 hv)
   -- `live 2`; as `uint64_t` into it.
   let fr3 := fr1.next
-  obtain ⟨m4, st4, F4, s2, e4, T4, -⟩ := bits_live_step (P := program) (o := orc) (k := k2) (fr := fr3) (x := 2)
+  obtain ⟨m4, st4, F4, s2, e4, T4, -⟩ := live_step (P := program) (o := orc) (k := k2) (fr := fr3) (x := 2)
     (b0 := N + 2) (ty := u64) F3 (by simp [fr3, fr1, fr, hb]) (by simp [fr3, fr1, fr, hl, N])
     (by simp [fr3, fr1, fr, hl])
   let fr4 : Frame := { fr3 with locals := fr3.locals.set 2 m3.next }.next
   have v1d := T4 1 _ _ _ (by decide) (by omega) (by omega) v1
-  obtain ⟨m5, st5, F5, v2, e5, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k2) (fr := fr4)
+  obtain ⟨m5, st5, F5, v2, e5, -, -⟩ := assign_step (P := program) (o := orc) (k := k2) (fr := fr4)
     (rv := .cast ⟨64, false⟩ (.copy (.var 1))) (v := .int ((val x : Nat) : Int)) F4 s2 (by omega) (by simp [fr4, fr3, fr1, fr, hb])
-    (rvalue_cast_eq v1d.int (bits_wrap64 (by omega))) (bits_holds64 (by omega))
+    (rvalue_cast_eq v1d.int (wrap64 (by omega))) (holds64 (by omega))
   -- `live 3`; `>> 3` into it; returned.
   let fr5 := fr4.next
-  obtain ⟨m6, st6, F6, s3, e6, T6, -⟩ := bits_live_step (P := program) (o := orc) (k := k2) (fr := fr5) (x := 3)
+  obtain ⟨m6, st6, F6, s3, e6, T6, -⟩ := live_step (P := program) (o := orc) (k := k2) (fr := fr5) (x := 3)
     (b0 := N + 3) (ty := u64) F5 (by simp [fr5, fr4, fr3, fr1, fr, hb]) (by simp [fr5, fr4, fr3, fr1, fr, hl, N])
     (by simp [fr5, fr4, fr3, fr1, fr, hl])
   let fr6 : Frame := { fr5 with locals := fr5.locals.set 3 m5.next }.next
   have v2f := T6 2 _ _ _ (by decide) (by omega) (by omega) v2
-  obtain ⟨m7, st7, F7, v3, e7, -, -⟩ := bits_assign_step (P := program) (o := orc) (k := k2) (fr := fr6)
+  obtain ⟨m7, st7, F7, v3, e7, -, -⟩ := assign_step (P := program) (o := orc) (k := k2) (fr := fr6)
     (rv := .shift .shr ⟨64, false⟩ (.copy (.var 2)) (.const 3)) (v := .int ((val x / 2 ^ 3 : Nat) : Int)) F6 s3 (by omega) (by simp [fr6, fr5, fr4, fr3, fr1, fr, hb])
-    (bits_rvalue_shift v2f.int (int_const 3) (bits_shr64 (n := 3) (by omega) (by decide))) (bits_holds64 (by omega))
-  obtain ⟨st8, U⟩ := bits_ret_step (P := program) (o := orc) (k := k2) (fr := fr6.next) F7 v3
+    (bits_rvalue_shift v2f.int (int_const 3) (bits_shr64 (n := 3) (by omega) (by decide))) (holds64 (by omega))
+  obtain ⟨st8, U⟩ := ret_step (P := program) (o := orc) (k := k2) (fr := fr6.next) F7 v3
     (by simp [fr6, fr5, fr4, fr3, fr1, fr, hb])
-  have R : BitsReach program orc (f.call m [.int x] k) _ :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans R2 |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
-      |>.trans (BitsReach.one st7) |>.trans (BitsReach.one st8)
+  have R : Reach program orc (f.call m [.int x] k) _ :=
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans R2 |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
+      |>.trans (Reach.one st7) |>.trans (Reach.one st8)
   exact R.done (r := .ret (some (.int (val x / 8)))) ⟨rfl, rfl⟩ ⟨rfl, U⟩
 
 theorem first_correct (x : Nat) : Triple program firstFn (WordPre x) (RetPost (.int (firstW x))) :=
@@ -1362,7 +1267,7 @@ theorem bits_read_word8 {m : Mem} {b o : Nat} {t : Tag} {x : Nat → Int}
 
 theorem bits_finds_read :
     program.find "memcpy" = none ∧ program.find firstFn_2.name = some firstFn_2 ∧
-      program.find dataFn_3.name = some dataFn_3 ∧ program.find readWordFn.name = some readWordFn := by
+      program.find dataFn_4.name = some dataFn_4 ∧ program.find readWordFn.name = some readWordFn := by
   decide +kernel
 
 /-- A call that keeps all but the `n` bytes at `p`, in a block from `N` on, keeps every object below `N`. -/
@@ -1469,7 +1374,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
   have v34 : Val m4 fr4 3 m1.next .ptr (.ptr ob2 0 0) := (v33.of_block_eq (o4 _ (by omega))).next.next
   have v14 : Val m4 fr4 1 (N + 1) u64 (.int n) := (v13.of_block_eq (o4 _ (by omega))).next
   obtain ⟨m5, hw5, hs5, own5, rd5, sz5, n5, o5⟩ := bits_field_store (k := 8) (ty := u64) (v := .int n) v34 own4
-    (by rw [sz4, o3 _ (by omega), sz2]; decide) (bits_holds64 nlt)
+    (by rw [sz4, o3 _ (by omega), sz2]; decide) (holds64 nlt)
   have st5 : program.step orc { mem := m4, made := k, stack := [fr4], status := .running } =
       { mem := m5, made := k, stack := [fr4.next], status := .running } :=
     step_stmt (by simp [fr4, fr3, fr2, fr1, fr, readWordFn]) (by simp) (exec_assign (rvalue_use v14.operand) hw5)
@@ -1504,7 +1409,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
     rw [Mem.alloc_other _ _ (by simpa using n2), Mem.endBlock_other _ n1]
   have s57 : Slot m7 fr7 5 m6.next u64 := live_slot h5 (by simp [fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn])
   have s47 : Slot m7 fr7 4 m5.next u64 := s46.live (by decide) (by omega) (by omega)
-  obtain ⟨m8, hw8, v58, o8, n8, f8, a8⟩ := s57.store (v := .int ((0 : Nat) : Int)) (bits_holds64 (by decide))
+  obtain ⟨m8, hw8, v58, o8, n8, f8, a8⟩ := s57.store (v := .int ((0 : Nat) : Int)) (holds64 (by decide))
   have st8 : program.step orc { mem := m7, made := k, stack := [fr7], status := .running } =
       { mem := m8, made := k, stack := [fr7.next], status := .running } :=
     step_stmt (by simp [fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn]) (by simp)
@@ -1513,7 +1418,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
     I7.local_ (fun b' lt => o8 b' (by omega)) (f8 I7.fresh) a8 (by omega)
   let fr8 := fr7.next
   obtain ⟨m9, hw9, v49, o9, n9, f9, a9⟩ := ((s47.of_block_eq (o8 _ (by omega))).next : Slot m8 fr8 4 m5.next u64).store
-    (v := .int ((0 : Nat) : Int)) (bits_holds64 (by decide))
+    (v := .int ((0 : Nat) : Int)) (holds64 (by decide))
   have st9 : program.step orc { mem := m8, made := k, stack := [fr8], status := .running } =
       { mem := m9, made := k, stack := [fr8.next], status := .running } :=
     step_stmt (by simp [fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn]) (by simp)
@@ -1593,12 +1498,12 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
       by rw [read_of_block_eq q12]; exact rd5', by rw [Mem.read_shift, read_of_block_eq q12]; exact rd5, nlt,
       by rw [b12 b blt]; exact alb, by rw [b12 b blt]; exact szb,
       fun _ _ _ _ _ _ e1 e2 => by cases e1; cases e2; omega⟩
-  have R12 : BitsReach program orc (readWordFn.call m [.ptr b o 0, .int n] k)
+  have R12 : Reach program orc (readWordFn.call m [.ptr b o 0, .int n] k)
       { mem := m12, made := k, stack := [fr12], status := .running } :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
-      |>.trans (BitsReach.one st7) |>.trans (BitsReach.one st8) |>.trans (BitsReach.one st9)
-      |>.trans (BitsReach.one st10) |>.trans (BitsReach.one st11) |>.trans (BitsReach.one st12)
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
+      |>.trans (Reach.one st7) |>.trans (Reach.one st8) |>.trans (Reach.one st9)
+      |>.trans (Reach.one st10) |>.trans (Reach.one st11) |>.trans (Reach.one st12)
   obtain ⟨n13, r13, m13, hp13, ha13⟩ := call_rule (o := orc)
     (s := { mem := m12, made := k, stack := [fr12], status := .running })
     (dest := none) (spanFirst_correct (.ptr ob6 0 0) (.ptr ob2 0 0) b o n 8) rfl rfl
@@ -1609,7 +1514,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
   | trap =>
     -- Fewer than 8 bytes: libc++'s check traps.
     obtain ⟨lt8, ka⟩ := hp13
-    have R : BitsReach program orc (readWordFn.call m [.ptr b o 0, .int n] k) _ := R12.trans ⟨n13, rfl⟩
+    have R : Reach program orc (readWordFn.call m [.ptr b o 0, .int n] k) _ := R12.trans ⟨n13, rfl⟩
     exact R.done (r := .trap) ⟨ha13.2.1, ha13.2.2⟩
       ⟨lt8, by rw [ha13.1]; exact I12.keeps.all.trans (ka.mono I12.next)⟩
   | ret rv =>
@@ -1654,7 +1559,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
   obtain ⟨n15, r15, m15, hp15, ha15⟩ := call_rule (o := orc)
     (s := { mem := m14, made := k13, stack := [fr14], status := .running })
     (dest := some (.var 8)) (spanDataConstByte_correct (.ptr ob6 0 0) (.ptr b o 0) 8) rfl rfl
-    (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn, dataFn_3])
+    (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn, dataFn_4])
     ev14 nf.2.2.1
     ⟨I14.fresh, rfl, own14.root.canRead 0, by rw [read_of_block_eq q14]; exact rd13,
       by rw [Mem.read_shift, read_of_block_eq q14]; exact rd13'⟩
@@ -1674,8 +1579,8 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
     (v := .ptr b o 0) rfl
   have st16 : program.step orc { mem := m15, made := k15, stack := [fr14], status := .ret (some (.ptr b o 0)) } =
       { mem := m16, made := k15, stack := [fr14.next], status := .running } :=
-    step_resume_some (g := dataFn_3.name) (args := [.copy (.var 7)])
-      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn, dataFn_3]) hw16
+    step_resume_some (g := dataFn_4.name) (args := [.copy (.var 7)])
+      (by simp [fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr, readWordFn, dataFn_4]) hw16
   have I16 : Inv [] (fun _ => False) m m16 fr14.locals :=
     I15.local_ (fun b' lt => o16 b' (by omega)) (f16 I15.fresh) a16 (by omega)
   -- `memcpy(&word, first.data(), 8)`.
@@ -1689,7 +1594,7 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
       show (Res.ofOption fr15.locals[4]? >>= fun b => pure (m16, Value.ptr b 0 0)) = _
       rw [locs15]; rfl
     have v8 : Val m16 fr15 8 m13.next .ptr (.ptr b o 0) := v816.next
-    exact bits_operands_cons opa (bits_operands_cons v8.operand (bits_operands_cons (operand_const 8) bits_operands_nil))
+    exact operands_cons opa (operands_cons v8.operand (operands_cons (operand_const 8) operands_nil))
   have rd16 : ∀ off ty, m16.read (.ptr b off 0) ty = m.read (.ptr b off 0) ty := fun off ty =>
     I16.keeps.read b off 0 ty blt (fun h => h) fun _ h => by cases h
   have fs : o + 8 ≤ (m16.blocks b).size := by
@@ -1736,10 +1641,10 @@ theorem readWord_correct (b o n : Nat) (x : Nat → Int) :
       { mem := (m17.endBlock ob6).release fr16.next, made := k15, stack := [], status := .ret (some (.int (word8 x))) } :=
     step_ret' (by simp [fr16, fr15, fr14, fr13, fr12, fr11, fr10, fr9, fr8, fr7, fr6, fr5, fr4, fr3, fr2, fr1, fr,
       readWordFn]) v418.operand
-  have R : BitsReach program orc (readWordFn.call m [.ptr b o 0, .int n] k) _ :=
-    R12.trans ⟨n13, hs13⟩ |>.trans (BitsReach.one st13) |>.trans (BitsReach.one st14) |>.trans ⟨n15, hs15⟩
-      |>.trans (BitsReach.one st16) |>.trans (BitsReach.one st17) |>.trans (BitsReach.one st18)
-      |>.trans (BitsReach.one st19) |>.trans (BitsReach.one st20)
+  have R : Reach program orc (readWordFn.call m [.ptr b o 0, .int n] k) _ :=
+    R12.trans ⟨n13, hs13⟩ |>.trans (Reach.one st13) |>.trans (Reach.one st14) |>.trans ⟨n15, hs15⟩
+      |>.trans (Reach.one st16) |>.trans (Reach.one st17) |>.trans (Reach.one st18)
+      |>.trans (Reach.one st19) |>.trans (Reach.one st20)
   obtain ⟨kF, freshF, deadF, nextF⟩ := I18.release (fr := fr16.next) rfl
   exact R.done (r := .ret (some (.int (word8 x)))) ⟨rfl, rfl⟩ ⟨le8, rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
@@ -1814,7 +1719,7 @@ theorem load_correct (b o n : Nat) (x : Nat → Int) :
   have v34 : Val m4 fr4 3 m1.next .ptr (.ptr ob2 0 0) := (v33.of_block_eq (o4 _ (by omega))).next.next
   have v14 : Val m4 fr4 1 (N + 1) u64 (.int n) := (v13.of_block_eq (o4 _ (by omega))).next
   obtain ⟨m5, hw5, hs5, own5, rd5, sz5, n5, o5⟩ := bits_field_store (k := 8) (ty := u64) (v := .int n) v34 own4
-    (by rw [sz4, o3 _ (by omega), sz2]; decide) (bits_holds64 nlt)
+    (by rw [sz4, o3 _ (by omega), sz2]; decide) (holds64 nlt)
   have st5 : program.step orc { mem := m4, made := k, stack := [fr4], status := .running } =
       { mem := m5, made := k, stack := [fr4.next], status := .running } :=
     step_stmt (by simp [fr4, fr3, fr2, fr1, fr, loadFn]) (by simp) (exec_assign (rvalue_use v14.operand) hw5)
@@ -1846,17 +1751,17 @@ theorem load_correct (b o n : Nat) (x : Nat → Int) :
   have ev6 : m6.operands fr6 [.copy (.«at» 3 0 .ptr), .copy (.«at» 3 8 u64)] = .ok (m6, [.ptr b o 0, .int n]) := by
     have r0 : m6.read (.ptr ob2 (0 + 0) 0) .ptr = some (.ptr b o 0) := by rw [read_of_block_eq q6]; exact rd5'
     have r8 : m6.read (.ptr ob2 (0 + 8) 0) u64 = some (.int n) := by rw [read_of_block_eq q6]; exact rd5
-    exact bits_operands_cons (operand_at v36.loc v36.own v36.read (offset_in 0 own6.1 (by rw [q6, sz5, sz4, o3 _ (by omega), sz2]; decide))
+    exact operands_cons (operand_at v36.loc v36.own v36.read (offset_in 0 own6.1 (by rw [q6, sz5, sz4, o3 _ (by omega), sz2]; decide))
       (load_own own6 r0))
-      (bits_operands_cons (operand_at v36.loc v36.own v36.read (offset_in 8 own6.1 (by rw [q6, sz5, sz4, o3 _ (by omega), sz2]; decide))
-        (load_own own6 r8)) bits_operands_nil)
+      (operands_cons (operand_at v36.loc v36.own v36.read (offset_in 8 own6.1 (by rw [q6, sz5, sz4, o3 _ (by omega), sz2]; decide))
+        (load_own own6 r8)) operands_nil)
   have pre6 : LoadPre b o n x m6 [.ptr b o 0, .int n] :=
     ⟨I6.fresh, rfl, nlt, by rw [low6 b blt]; exact alb, by rw [low6 b blt]; exact szb, canRead_of_block_eq (low6 b blt) crb,
       fun h r hr => by rw [read_of_block_eq (low6 b blt)]; exact hx h r hr⟩
-  have R6 : BitsReach program orc (loadFn.call m [.ptr b o 0, .int n] k)
+  have R6 : Reach program orc (loadFn.call m [.ptr b o 0, .int n] k)
       { mem := m6, made := k, stack := [fr6], status := .running } :=
-    (BitsReach.one (by rw [enter_call k acc]; exact st1)).trans (BitsReach.one st2) |>.trans (BitsReach.one st3)
-      |>.trans (BitsReach.one st4) |>.trans (BitsReach.one st5) |>.trans (BitsReach.one st6)
+    (Reach.one (by rw [enter_call k acc]; exact st1)).trans (Reach.one st2) |>.trans (Reach.one st3)
+      |>.trans (Reach.one st4) |>.trans (Reach.one st5) |>.trans (Reach.one st6)
   obtain ⟨n7, r7, m7, hp7, ha7⟩ := call_rule (o := orc)
     (s := { mem := m6, made := k, stack := [fr6], status := .running })
     (dest := some (.var 4)) (readWord_correct b o n x) rfl rfl
@@ -1865,7 +1770,7 @@ theorem load_correct (b o n : Nat) (x : Nat → Int) :
   | unwind _ => exact hp7.elim
   | trap =>
     obtain ⟨lt8, ka⟩ := hp7
-    have R : BitsReach program orc (loadFn.call m [.ptr b o 0, .int n] k) _ := R6.trans ⟨n7, rfl⟩
+    have R : Reach program orc (loadFn.call m [.ptr b o 0, .int n] k) _ := R6.trans ⟨n7, rfl⟩
     exact R.done (r := .trap) ⟨ha7.2.1, ha7.2.2⟩ ⟨lt8, by rw [ha7.1]; exact I6.keeps.all.trans (ka.mono I6.next)⟩
   | ret rv =>
   cases rv with
@@ -1876,7 +1781,7 @@ theorem load_correct (b o n : Nat) (x : Nat → Int) :
   have I7 : Inv [] (fun _ => False) m m7 fr6.locals :=
     I6.call' (KeepsOut.of_loads l7 (by omega)) l7.dead l7.gone l7.fresh l7.next
   obtain ⟨m8, hw8, v48, o8, n8, f8, a8⟩ := (s46.of_keeps (l7.keeps .null 0) (by omega)).store
-    (v := .int (word8 x)) (bits_holds64 (word8_lt x))
+    (v := .int (word8 x)) (holds64 (word8_lt x))
   have st8 : program.step orc { mem := m7, made := k7, stack := [fr6], status := .ret (some (.int (word8 x))) } =
       { mem := m8, made := k7, stack := [fr6.next], status := .running } :=
     step_resume_some (g := readWordFn.name) (args := [.copy (.«at» 3 0 .ptr), .copy (.«at» 3 8 u64)])
@@ -1886,8 +1791,8 @@ theorem load_correct (b o n : Nat) (x : Nat → Int) :
   have st9 : program.step orc { mem := m8, made := k7, stack := [fr6.next], status := .running } =
       { mem := m8.release fr6.next, made := k7, stack := [], status := .ret (some (.int (word8 x))) } :=
     step_ret' (by simp [fr6, fr5, fr4, fr3, fr2, fr1, fr, loadFn]) v48.next.operand
-  have R : BitsReach program orc (loadFn.call m [.ptr b o 0, .int n] k) _ :=
-    R6.trans ⟨n7, hs7⟩ |>.trans (BitsReach.one st8) |>.trans (BitsReach.one st9)
+  have R : Reach program orc (loadFn.call m [.ptr b o 0, .int n] k) _ :=
+    R6.trans ⟨n7, hs7⟩ |>.trans (Reach.one st8) |>.trans (Reach.one st9)
   obtain ⟨kF, freshF, deadF, nextF⟩ := I8.release (fr := fr6.next) rfl
   exact R.done (r := .ret (some (.int (word8 x)))) ⟨rfl, rfl⟩ ⟨le8, rfl, Loads.of_all kF.all freshF nextF deadF⟩
 

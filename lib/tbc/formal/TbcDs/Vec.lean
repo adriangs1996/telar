@@ -23,6 +23,9 @@ by inspection, not mechanically. Not modeled: allocation and its failure, deallo
 `size_t` (sizes are natural numbers), an argument that aliases an element (a value is a pure Lean
 value), and relocation by bytes, which the model takes as a move into a new object. `truncate`
 destroys in the model what the C++ leaves in place for a trivially destructible type.
+
+`VecRest.lean` adds the empty `Vec`, `front`, `back`, `clear` and the move constructor, and
+`VecMove.lean` the move assignment, each with its `Rep` theorem.
 -/
 
 namespace TbcDs

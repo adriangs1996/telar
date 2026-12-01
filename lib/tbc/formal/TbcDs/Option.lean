@@ -15,6 +15,9 @@ holds `x`. `Box.Rep b x` says the same of a box and its allocation.
 Trusted, as for `Vec`: that the C++ performs these steps. A value is a pure Lean value, so the
 model cannot see an argument that lives inside the object it is given to; allocation, deallocation,
 exceptions and machine integers are not modeled.
+
+`OptionRest.lean` adds `Opt.ofValue`, `hasValue` and `valueOr`, and `Box`'s `hasValue`, move constructor,
+`intoRaw` and `fromRaw`, each with its `Rep` theorem.
 -/
 
 namespace TbcDs

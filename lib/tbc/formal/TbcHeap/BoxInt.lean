@@ -9,7 +9,7 @@ The theorems are about the functions `tbc-lint --emit-heap` lowers `ds::Box<int,
 `makeBox<int>` and what they call to, as `TbcHeap/Lowered/DsInt.lean` holds them, which the test
 `tbc.heap` keeps equal to the lowering of the current code: `SystemAllocator::allocate` and
 `deallocate`, lowered from `allocators.cpp`, over `malloc` and `free` as `Extern.run` gives them;
-`allocateBytes<SystemAllocator>`; Box's constructor `Box(Value*, Memory&)` (`BoxFn_2`), `makeBox`,
+`allocateBytes<SystemAllocator>`; Box's constructor `Box(Value*, Memory&)` (`BoxFn_3`), `makeBox`,
 `get`, `drop`, the destructor and `reset`. Each is a `Triple`, composed through `call_rule` from its
 callees' triples:
 
@@ -556,25 +556,25 @@ def CtorPost (p v q : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Pr
 
 theorem ptr_width : MemTy.ptr.width = 8 := rfl
 
-theorem ctor_correct (P : Program) (p v q : Value) : Triple P BoxFn_2 (CtorPre p v q) (CtorPost p v q) := by
+theorem ctor_correct (P : Program) (p v q : Value) : Triple P BoxFn_3 (CtorPre p v q) (CtorPost p v q) := by
   intro orc m vs k ⟨fresh, hvs, w, fits, av, aq⟩
   subst hvs
   obtain ⟨b, off, t, rfl⟩ := w.canRead.ptr
   have hlt : b < m.next := fresh.lt_of_canRead w.canRead
-  have acc : BoxFn_2.accepts [.ptr b off t, v, q] = true := by
-    simp only [Func.accepts, BoxFn_2]
+  have acc : BoxFn_3.accepts [.ptr b off t, v, q] = true := by
+    simp only [Func.accepts, BoxFn_3]
     simp [av, aq]
     rfl
   let N := m.next
-  let mE := (m.allocLocals BoxFn_2.locals [.ptr b off t, v, q]).1
-  let fr : Frame := { func := BoxFn_2, locals := List.range' N 3 }
-  have hcall : BoxFn_2.call m [.ptr b off t, v, q] k = { mem := mE, made := k, stack := [fr], status := .running } :=
+  let mE := (m.allocLocals BoxFn_3.locals [.ptr b off t, v, q]).1
+  let fr : Frame := { func := BoxFn_3, locals := List.range' N 3 }
+  have hcall : BoxFn_3.call m [.ptr b off t, v, q] k = { mem := mE, made := k, stack := [fr], status := .running } :=
     call_of_accepts k acc
   have nextE : mE.next = N + 3 := allocLocals_next _ _ _
   have lowE : ∀ b, (b < N ∨ N + 3 ≤ b) → mE.blocks b = m.blocks b := fun b h => allocLocals_other _ _ _ b h
-  have e0 := allocLocals_at m BoxFn_2.locals [.ptr b off t, v, q] 0 _ rfl
-  have e1 := allocLocals_at m BoxFn_2.locals [.ptr b off t, v, q] 1 _ rfl
-  have e2 := allocLocals_at m BoxFn_2.locals [.ptr b off t, v, q] 2 _ rfl
+  have e0 := allocLocals_at m BoxFn_3.locals [.ptr b off t, v, q] 0 _ rfl
+  have e1 := allocLocals_at m BoxFn_3.locals [.ptr b off t, v, q] 1 _ rfl
+  have e2 := allocLocals_at m BoxFn_3.locals [.ptr b off t, v, q] 2 _ rfl
   simp only [Nat.add_zero] at e0
   obtain ⟨own0, -, rd0⟩ := param_block mE .ptr _ N e0
   obtain ⟨own1, -, rd1⟩ := param_block mE .ptr _ (N + 1) e1 (Func.accepts_admits (i := 1) acc rfl rfl)
@@ -605,7 +605,7 @@ theorem ctor_correct (P : Program) (p v q : Value) : Triple P BoxFn_2 (CtorPre p
   have step3 : P.step orc { mem := m2, made := k, stack := [fr.next.next], status := .running } =
       { mem := m2.release fr.next.next, made := k, stack := [], status := .ret none } :=
     step_ret_none rfl rfl rfl
-  have hrun : P.run orc 3 (BoxFn_2.call m [.ptr b off t, v, q] k) =
+  have hrun : P.run orc 3 (BoxFn_3.call m [.ptr b off t, v, q] k) =
       { mem := m2.release fr.next.next, made := k, stack := [], status := .ret none } := by
     rw [hcall, run_three, step1, step2, step3]
   refine ⟨3, .ret none, by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
@@ -698,7 +698,7 @@ theorem makeBox_correct (P : Program) (nf : P.find "malloc" = none)
     (found_a : P.find allocateFn_2.name = some allocateFn_2)
     (found_b : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_c : P.find construct_atFn.name = some construct_atFn)
-    (found_k : P.find BoxFn_2.name = some BoxFn_2) (r q z : Value) (y : Int) :
+    (found_k : P.find BoxFn_3.name = some BoxFn_3) (r q z : Value) (y : Int) :
     Triple P makeBoxFn (MakePre r q z y) (MakePost r q y) := by
   intro orc m vs k ⟨fresh, hvs, ⟨rb, roff, rn, hr, root, rfits⟩, aq, hz, ay, cz, _⟩
   subst hvs hr
@@ -2448,7 +2448,7 @@ theorem moveAssign_correct (P : Program) (nf : P.find "free" = none)
 theorem program_finds :
     program.find "malloc" = none ∧ program.find "free" = none ∧
       program.find allocateFn_2.name = some allocateFn_2 ∧ program.find allocateBytesFn.name = some allocateBytesFn ∧
-      program.find construct_atFn.name = some construct_atFn ∧ program.find BoxFn_2.name = some BoxFn_2 ∧
+      program.find construct_atFn.name = some construct_atFn ∧ program.find BoxFn_3.name = some BoxFn_3 ∧
       program.find destroy_atFn.name = some destroy_atFn ∧ program.find __destroy_atFn.name = some __destroy_atFn ∧
       program.find deallocateFn_2.name = some deallocateFn_2 ∧ program.find dropFn.name = some dropFn := by
   decide +kernel

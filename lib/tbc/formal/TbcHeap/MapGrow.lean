@@ -1,4 +1,5 @@
 import TbcHeap.MapLife
+import TbcHeap.Flow
 
 /-!
 # A `ds::Map`'s growth
@@ -9,7 +10,7 @@ entry into the first free slot of its key's probe in the new block, as `TbcDs.Ma
 frees the old block. When the allocation fails, `std::bad_alloc` unwinds with the `Map` as it was and
 nothing allocated. With it, `insert` in general.
 
-The proofs step a frame alone on the stack (`GF`, `GS`, `GReach`) and keep what its steps leave in
+The proofs step a frame alone on the stack (`F`, `St`, `Reach`) and keep what its steps leave in
 `Env`: its `Inv`, its locals distinct, the blocks it watches as they were, and the cells of the locals
 it tracks. At the head of `rehash`'s loop (`LoopAt`), the new block holds a table that `RInv` relates
 to the old slots done; `rh_iter` moves one slot, and `rh_loop` runs the loop to the last one.
@@ -79,6 +80,8 @@ end TbcHeap
 
 namespace TbcHeap.Lowered.MapInt
 
+open TbcHeap.Flow
+
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.BoxInt (u64 Fits)
 open TbcHeap.Lowered.StringInt (i8 u8 IdPre IdPost SpanCtorPost SpanSizePre ViewSizePost ViewPre ViewDataPost)
@@ -86,50 +89,20 @@ open TbcDs (Ctrl)
 
 /-! ## Frames, runs and a frame's locals
 
-A frame `GF f L b i` of `f` at block `b`, statement `i`, its locals `L`, alone on the stack. `Env`
+A frame `F f L b i` of `f` at block `b`, statement `i`, its locals `L`, alone on the stack. `Env`
 gathers what its steps keep: the frame's `Inv`, with the blocks `H` it allocated, its locals distinct,
 the blocks `Z` that are none of its locals as they were in `mz`, and each local `σ` tracks alive, reached only through its root, of its size, with
 cells reading their values. Every pointer here goes through the root of a block reached only through
 it, so a load changes nothing, and a step changes only what it writes. -/
 
-/-- A frame of `f` at block `b`, statement `i`, its locals `L`. -/
-private abbrev GF (f : Func) (L : List Nat) (b i : Nat) : Frame :=
-  { func := f, locals := L, block := b, index := i, exn := none }
-
-/-- The frame alone on the stack, running. -/
-private abbrev GS (m : Mem) (k : Nat) (fr : Frame) : State :=
-  { mem := m, made := k, stack := [fr], status := .running }
-
-/-- A run from `s` reaches `s'`. -/
-private def GReach (P : Program) (o : Oracle) (s s' : State) : Prop := ∃ n, P.run o n s = s'
-
-private theorem GReach.refl {P : Program} {o : Oracle} (s : State) : GReach P o s s := ⟨0, rfl⟩
-
-private theorem GReach.one {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') : GReach P o s s' := ⟨1, h⟩
-
-private theorem GReach.trans {P : Program} {o : Oracle} {s s' s'' : State} (h : GReach P o s s')
-    (h' : GReach P o s' s'') : GReach P o s s'' := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨b, hb⟩ := h'
-  exact ⟨a + b, by rw [run_add, ha, hb]⟩
-
-private theorem GReach.step {P : Program} {o : Oracle} {s s' s'' : State} (h : GReach P o s s')
-    (h' : P.step o s' = s'') : GReach P o s s'' := h.trans (GReach.one h')
-
-private theorem GReach.done {P : Program} {o : Oracle} {s s' : State} {r : Outcome} {post : Outcome → Mem → Prop}
-    (h : GReach P o s s') (e : s'.Ends r) (hp : post r s'.mem) :
-    ∃ n r, (P.run o n s).Ends r ∧ post r (P.run o n s).mem := by
-  obtain ⟨n, hn⟩ := h
-  exact ⟨n, r, by rw [hn]; exact e, by rw [hn]; exact hp⟩
-
 /-- The values a local's block holds: cells at offsets, of types. -/
-private abbrev Cells := List (Nat × MemTy × Value)
+abbrev Cells := List (Nat × MemTy × Value)
 
 /-- `σ` with local `x`'s cells `c`. -/
-private def upd (σ : Nat → Option Cells) (x : Nat) (c : Option Cells) : Nat → Option Cells :=
+def upd (σ : Nat → Option Cells) (x : Nat) (c : Option Cells) : Nat → Option Cells :=
   fun y => if y = x then c else σ y
 
-private structure Env (f : Func) (m0 : Mem) (rs : List (Value × Nat)) (own : Nat → Prop) (H Z : List Nat) (mz : Mem)
+structure Env (f : Func) (m0 : Mem) (rs : List (Value × Nat)) (own : Nat → Prop) (H Z : List Nat) (mz : Mem)
     (m : Mem) (L : List Nat) (σ : Nat → Option Cells) : Prop where
   inv : Inv rs own m0 m (H ++ L)
   nodup : L.Nodup
@@ -141,7 +114,7 @@ private structure Env (f : Func) (m0 : Mem) (rs : List (Value × Nat)) (own : Na
   loc : ∀ x cs, σ x = some cs → ∃ b t, L[x]? = some b ∧ f.locals[x]? = some t ∧ m.Own b ∧
     (m.blocks b).size = t.size ∧ ∀ c ∈ cs, m.read (.ptr b c.1 0) c.2.1 = some c.2.2
 
-private theorem nodup_set {L : List Nat} {x a : Nat} (h : L.Nodup) (ha : a ∉ L) : (L.set x a).Nodup := by
+theorem nodup_set {L : List Nat} {x a : Nat} (h : L.Nodup) (ha : a ∉ L) : (L.set x a).Nodup := by
   rw [List.nodup_iff_eq_of_getElem_eq] at h ⊢
   intro i j hi hj e
   simp only [List.length_set] at hi hj
@@ -153,14 +126,14 @@ private theorem nodup_set {L : List Nat} {x a : Nat} (h : L.Nodup) (ha : a ∉ L
   · exact h i j hi hj e
 
 /-- Two locals of a frame are two blocks. -/
-private theorem nd_ne {L : List Nat} (h : L.Nodup) {x y a b : Nat} (hx : L[x]? = some a) (hy : L[y]? = some b)
+theorem nd_ne {L : List Nat} (h : L.Nodup) {x y a b : Nat} (hx : L[x]? = some a) (hy : L[y]? = some b)
     (ne : x ≠ y) : a ≠ b := by
   intro e
   subst e
   have hxl : x < L.length := (List.getElem?_eq_some_iff.1 hx).1
   exact ne ((h.getElem?_inj hxl).1 (hx.trans hy.symm))
 
-private theorem get_of_lt {L : List Nat} {x : Nat} (h : x < L.length) : ∃ b, L[x]? = some b :=
+theorem get_of_lt {L : List Nat} {x : Nat} (h : x < L.length) : ∃ b, L[x]? = some b :=
   ⟨L[x], List.getElem?_eq_getElem h⟩
 
 section Env
@@ -168,68 +141,68 @@ section Env
 variable {P : Program} {o : Oracle} {k : Nat} {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop}
   {H Z L : List Nat} {σ : Nat → Option Cells} {b i : Nat}
 
-private theorem Env.below (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} (h : L[x]? = some bx) :
+theorem Env.below (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} (h : L[x]? = some bx) :
     m0.next ≤ bx ∧ bx < m.next := by
   have mem : bx ∈ H ++ L := List.mem_append_right _ (List.mem_of_getElem? h)
   exact ⟨E.inv.above bx mem, E.inv.below bx mem⟩
 
-private theorem Env.hlt (E : Env f m0 rs own H Z mz m L σ) {z : Nat} (h : z ∈ H) : m0.next ≤ z ∧ z < m.next :=
+theorem Env.hlt (E : Env f m0 rs own H Z mz m L σ) {z : Nat} (h : z ∈ H) : m0.next ≤ z ∧ z < m.next :=
   ⟨E.inv.above z (List.mem_append_left _ h), E.inv.below z (List.mem_append_left _ h)⟩
 
 /-- A cell of a tracked local. -/
-private theorem Env.cell (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {cs : Cells} (hx : σ x = some cs)
+theorem Env.cell (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {cs : Cells} (hx : σ x = some cs)
     (hb : L[x]? = some bx) {c : Nat × MemTy × Value} (hc : c ∈ cs) :
     m.Own bx ∧ m.read (.ptr bx c.1 0) c.2.1 = some c.2.2 := by
   obtain ⟨b', t, hl, -, ow, -, rd⟩ := E.loc x cs hx
   rw [hb] at hl; cases hl
   exact ⟨ow, rd c hc⟩
 
-private theorem Env.slot (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} (hx : σ x = some cs)
-    (ht : f.locals[x]? = some (.val ty)) : ∃ bx, L[x]? = some bx ∧ Slot m (GF f L b i) x bx ty := by
+theorem Env.slot (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} (hx : σ x = some cs)
+    (ht : f.locals[x]? = some (.val ty)) : ∃ bx, L[x]? = some bx ∧ Slot m (F f L b i) x bx ty := by
   obtain ⟨bx, t, hl, ht', ow, sz, -⟩ := E.loc x cs hx
   rw [ht] at ht'; cases ht'
   exact ⟨bx, hl, ⟨⟨hl, ht⟩, ow, sz⟩⟩
 
-private theorem Env.var (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} {v : Value}
+theorem Env.var (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} {v : Value}
     (hx : σ x = some cs) (hc : (0, ty, v) ∈ cs) (ht : f.locals[x]? = some (.val ty)) :
-    m.operand (GF f L b i) (.copy (.var x)) = .ok (m, v) := by
+    m.operand (F f L b i) (.copy (.var x)) = .ok (m, v) := by
   obtain ⟨bx, t, hl, ht', ow, -, rd⟩ := E.loc x cs hx
   rw [ht] at ht'; cases ht'
   exact operand_var ⟨hl, ht⟩ ow (rd _ hc)
 
-private theorem Env.int (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} {n : Int}
+theorem Env.int (E : Env f m0 rs own H Z mz m L σ) {x : Nat} {cs : Cells} {ty : MemTy} {n : Int}
     (hx : σ x = some cs) (hc : (0, ty, .int n) ∈ cs) (ht : f.locals[x]? = some (.val ty)) :
-    m.int (GF f L b i) (.copy (.var x)) = .ok (m, n) :=
+    m.int (F f L b i) (.copy (.var x)) = .ok (m, n) :=
   int_of_operand (E.var hx hc ht)
 
 /-- `*(r + off)`, through a pointer local into a block reached only through its root. -/
-private theorem Env.at (E : Env f m0 rs own H Z mz m L σ) {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy} {v : Value}
+theorem Env.at (E : Env f m0 rs own H Z mz m L σ) {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy} {v : Value}
     (hx : σ r = some cs) (hc : (0, .ptr, .ptr pb po 0) ∈ cs) (ht : f.locals[r]? = some (.val .ptr))
     (ow : m.Own pb) (rd : m.read (.ptr pb (po + off) 0) ty = some v) :
-    m.operand (GF f L b i) (.copy (.«at» r off ty)) = .ok (m, v) := by
+    m.operand (F f L b i) (.copy (.«at» r off ty)) = .ok (m, v) := by
   obtain ⟨bx, t, hl, ht', owx, -, rdx⟩ := E.loc r cs hx
   rw [ht] at ht'; cases ht'
   exact operand_at ⟨hl, ht⟩ owx (rdx _ hc) (offset_of_read (by rw [rd]; simp)) (load_own ow rd)
 
-private theorem Env.atInt (E : Env f m0 rs own H Z mz m L σ) {r : Nat} {cs : Cells} {pb po off : Nat} {ty : TbcCore.IntTy} {n : Int}
+theorem Env.atInt (E : Env f m0 rs own H Z mz m L σ) {r : Nat} {cs : Cells} {pb po off : Nat} {ty : TbcCore.IntTy} {n : Int}
     (hx : σ r = some cs) (hc : (0, .ptr, .ptr pb po 0) ∈ cs) (ht : f.locals[r]? = some (.val .ptr))
     (ow : m.Own pb) (rd : m.read (.ptr pb (po + off) 0) (.int ty) = some (.int n)) :
-    m.int (GF f L b i) (.copy (.«at» r off (.int ty))) = .ok (m, n) :=
+    m.int (F f L b i) (.copy (.«at» r off (.int ty))) = .ok (m, n) :=
   int_of_operand (E.at hx hc ht ow rd)
 
-private theorem g_addr {m : Mem} {fr : Frame} {x bx : Nat} (h : fr.locals[x]? = some bx) :
+theorem g_addr {m : Mem} {fr : Frame} {x bx : Nat} (h : fr.locals[x]? = some bx) :
     m.operand fr (.addr x) = .ok (m, .ptr bx 0 0) := by
   simp [Mem.operand, h, Res.ofOption]
 
 /-- Forget what `σ'` does not track. -/
-private theorem Env.weaken (E : Env f m0 rs own H Z mz m L σ) {σ' : Nat → Option Cells}
+theorem Env.weaken (E : Env f m0 rs own H Z mz m L σ) {σ' : Nat → Option Cells}
     (h : ∀ x cs, σ' x = some cs → ∃ cs', σ x = some cs' ∧ ∀ c ∈ cs, c ∈ cs') : Env f m0 rs own H Z mz m L σ' := by
   refine ⟨E.inv, E.nodup, E.apart, E.zap, E.zlt, E.frz, E.len, fun x cs hx => ?_⟩
   obtain ⟨cs', h1, h2⟩ := h x cs hx
   obtain ⟨bx, t, hl, ht, ow, sz, rd⟩ := E.loc x cs' h1
   exact ⟨bx, t, hl, ht, ow, sz, fun c hc => rd c (h2 c hc)⟩
 
-private theorem Env.drop (E : Env f m0 rs own H Z mz m L σ) (x : Nat) : Env f m0 rs own H Z mz m L (upd σ x none) :=
+theorem Env.drop (E : Env f m0 rs own H Z mz m L σ) (x : Nat) : Env f m0 rs own H Z mz m L (upd σ x none) :=
   E.weaken fun y cs h => by
     simp only [upd] at h
     split at h
@@ -237,7 +210,7 @@ private theorem Env.drop (E : Env f m0 rs own H Z mz m L σ) (x : Nat) : Env f m
     · exact ⟨cs, h, fun _ h => h⟩
 
 /-- Local `x`'s block holds the cells `cs`. -/
-private theorem Env.set (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {t : LocalTy} (hl : L[x]? = some bx)
+theorem Env.set (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {t : LocalTy} (hl : L[x]? = some bx)
     (ht : f.locals[x]? = some t) (ow : m.Own bx) (sz : (m.blocks bx).size = t.size) (cs : Cells)
     (rd : ∀ c ∈ cs, m.read (.ptr bx c.1 0) c.2.1 = some c.2.2) : Env f m0 rs own H Z mz m L (upd σ x (some cs)) := by
   refine ⟨E.inv, E.nodup, E.apart, E.zap, E.zlt, E.frz, E.len, fun y cs' hy => ?_⟩
@@ -248,7 +221,7 @@ private theorem Env.set (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {t : Lo
 
 /-- The same blocks but those of the frame's locals, which keep their size and are reached only
 through their root; the tracked locals but `x` read the same. -/
-private theorem Env.frame (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {x bx : Nat} (hl : L[x]? = some bx)
+theorem Env.frame (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {x bx : Nat} (hl : L[x]? = some bx)
     (eq : ∀ b', b' ≠ bx → m'.blocks b' = m.blocks b') (I : Inv rs own m0 m' (H ++ L)) (nx : m.next ≤ m'.next) :
     Env f m0 rs own H Z mz m' L (upd σ x none) := by
   refine ⟨I, E.nodup, E.apart, E.zap, fun z hz => by have := E.zlt z hz; omega,
@@ -266,9 +239,9 @@ private theorem Env.frame (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {x bx :
 /-! ### Steps -/
 
 /-- `live x`: a fresh block for the local, which `σ` tracks with no cell. -/
-private theorem g_live {x : Nat} {t : LocalTy} (E : Env f m0 rs own H Z mz m L σ)
-    (hs : (GF f L b i).stmt? = some (.live x)) (ht : f.locals[x]? = some t) :
-    ∃ m', P.step o (GS m k (GF f L b i)) = GS m' k (GF f (L.set x m.next) b (i + 1)) ∧
+theorem g_live {x : Nat} {t : LocalTy} (E : Env f m0 rs own H Z mz m L σ)
+    (hs : (F f L b i).stmt? = some (.live x)) (ht : f.locals[x]? = some t) :
+    ∃ m', P.step o (St m k (F f L b i)) = St m' k (F f (L.set x m.next) b (i + 1)) ∧
       Env f m0 rs own H Z mz m' (L.set x m.next) (upd σ x (some [])) ∧ m'.next = m.next + 1 := by
   have hxl : x < L.length := by
     rw [E.len]; exact (List.getElem?_eq_some_iff.1 ht).1
@@ -308,10 +281,10 @@ private theorem g_live {x : Nat} {t : LocalTy} (E : Env f m0 rs own H Z mz m L �
         by rw [e]; exact sz, fun c hc => by rw [read_of_block_eq e]; exact rd c hc⟩
 
 /-- `x = rv`, `rv` changing nothing, into a scalar local `σ` tracks. -/
-private theorem g_assign {x : Nat} {cs : Cells} {ty : MemTy} {rv : Rvalue} {v : Value} (E : Env f m0 rs own H Z mz m L σ)
-    (hs : (GF f L b i).stmt? = some (.assign (.var x) rv)) (hx : σ x = some cs) (ht : f.locals[x]? = some (.val ty))
-    (hr : m.rvalue (GF f L b i) rv = .ok (m, v)) (adm : ty.admits v = true) :
-    ∃ m', P.step o (GS m k (GF f L b i)) = GS m' k (GF f L b (i + 1)) ∧
+theorem g_assign {x : Nat} {cs : Cells} {ty : MemTy} {rv : Rvalue} {v : Value} (E : Env f m0 rs own H Z mz m L σ)
+    (hs : (F f L b i).stmt? = some (.assign (.var x) rv)) (hx : σ x = some cs) (ht : f.locals[x]? = some (.val ty))
+    (hr : m.rvalue (F f L b i) rv = .ok (m, v)) (adm : ty.admits v = true) :
+    ∃ m', P.step o (St m k (F f L b i)) = St m' k (F f L b (i + 1)) ∧
       Env f m0 rs own H Z mz m' L (upd σ x (some [(0, ty, v)])) ∧ m'.next = m.next := by
   obtain ⟨bx, hl, sl⟩ := E.slot (b := b) (i := i) hx ht
   obtain ⟨m2, hw, v2, o2, n2, f2, a2⟩ := sl.store adm
@@ -325,22 +298,22 @@ private theorem g_assign {x : Nat} {cs : Cells} {ty : MemTy} {rv : Rvalue} {v : 
   split at hy <;> simp_all
 
 /-- `live x` then `x = rv`. -/
-private theorem g_live_assign {x : Nat} {ty : MemTy} {rv : Rvalue} {v : Value} (E : Env f m0 rs own H Z mz m L σ)
-    (hs : (GF f L b i).stmt? = some (.live x)) (ht : f.locals[x]? = some (.val ty))
-    (hs2 : (GF f (L.set x m.next) b (i + 1)).stmt? = some (.assign (.var x) rv))
+theorem g_live_assign {x : Nat} {ty : MemTy} {rv : Rvalue} {v : Value} (E : Env f m0 rs own H Z mz m L σ)
+    (hs : (F f L b i).stmt? = some (.live x)) (ht : f.locals[x]? = some (.val ty))
+    (hs2 : (F f (L.set x m.next) b (i + 1)).stmt? = some (.assign (.var x) rv))
     (hr : ∀ m' : Mem, Env f m0 rs own H Z mz m' (L.set x m.next) (upd σ x (some [])) →
-      m'.rvalue (GF f (L.set x m.next) b (i + 1)) rv = .ok (m', v)) (adm : ty.admits v = true) :
-    ∃ m', GReach P o (GS m k (GF f L b i)) (GS m' k (GF f (L.set x m.next) b (i + 2))) ∧
+      m'.rvalue (F f (L.set x m.next) b (i + 1)) rv = .ok (m', v)) (adm : ty.admits v = true) :
+    ∃ m', Reach P o (St m k (F f L b i)) (St m' k (F f (L.set x m.next) b (i + 2))) ∧
       Env f m0 rs own H Z mz m' (L.set x m.next) (upd (upd σ x (some [])) x (some [(0, ty, v)])) ∧
       m'.next = m.next + 1 := by
   obtain ⟨m1, st1, E1, n1⟩ := g_live (P := P) (o := o) (k := k) E hs ht
   obtain ⟨m2, st2, E2, n2⟩ := g_assign (P := P) (o := o) (k := k) (cs := []) E1 hs2 (by simp [upd]) ht (hr m1 E1) adm
-  exact ⟨m2, (GReach.one st1).step st2, E2, by omega⟩
+  exact ⟨m2, (Reach.one st1).step st2, E2, by omega⟩
 
 /-- `dead x`: the local's block ends. -/
-private theorem g_dead {x : Nat} (E : Env f m0 rs own H Z mz m L σ) (hs : (GF f L b i).stmt? = some (.dead x))
+theorem g_dead {x : Nat} (E : Env f m0 rs own H Z mz m L σ) (hs : (F f L b i).stmt? = some (.dead x))
     (hxl : x < L.length) :
-    ∃ m', P.step o (GS m k (GF f L b i)) = GS m' k (GF f L b (i + 1)) ∧ Env f m0 rs own H Z mz m' L (upd σ x none) ∧
+    ∃ m', P.step o (St m k (F f L b i)) = St m' k (F f L b (i + 1)) ∧ Env f m0 rs own H Z mz m' L (upd σ x none) ∧
       m'.next = m.next := by
   obtain ⟨bx, hl⟩ := get_of_lt hxl
   refine ⟨m.endBlock bx, step_stmt hs (by simp) (by simp [Mem.exec, hl]; rfl), ?_, rfl⟩
@@ -352,7 +325,7 @@ private theorem g_dead {x : Nat} (E : Env f m0 rs own H Z mz m L σ) (hs : (GF f
 
 /-- A call that keeps every block below it but for the `n` bytes at `p`, in a block from `m0.next`
 on or within one of the objects `rs`, that no tracked local holds: what `σ` tracks reads the same. -/
-private theorem Env.keeps (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {p : Value} {n : Nat} (kp : Keeps m.next m m' p n)
+theorem Env.keeps (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {p : Value} {n : Nat} (kp : Keeps m.next m m' p n)
     (fresh : m'.Fresh) (dead : m'.DeadFrom m.next) (next : m.next ≤ m'.next)
     (hp : (∀ pb po pt, p = .ptr pb po pt → m0.next ≤ pb) ∨ ∃ n', (p, n') ∈ rs ∧ n ≤ n')
     (hl : ∀ pb po pt, p = .ptr pb po pt → ∀ x cs, σ x = some cs → L[x]? ≠ some pb) :
@@ -372,20 +345,20 @@ private theorem Env.keeps (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {p : Va
   exact rd c hc
 
 /-- A call that only loads. -/
-private theorem Env.loads (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} (ld : Loads m m') :
+theorem Env.loads (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} (ld : Loads m m') :
     Env f m0 rs own H Z m' m' L σ :=
   E.keeps (ld.keeps .null 0) ld.fresh ld.gone ld.next (Or.inl fun _ _ _ e => by cases e) fun _ _ _ e => by cases e
 
 /-- `*(r + off) = rv` into a block below the frame, reached only through its root, within one of
 the objects `rs` the frame may write. -/
-private theorem g_store_out {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy} {rv : Rvalue} {v : Value}
-    {q : Value} {n : Nat} (E : Env f m0 rs own H Z mz m L σ) (hs : (GF f L b i).stmt? = some (.assign (.«at» r off ty) rv))
+theorem g_store_out {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy} {rv : Rvalue} {v : Value}
+    {q : Value} {n : Nat} (E : Env f m0 rs own H Z mz m L σ) (hs : (F f L b i).stmt? = some (.assign (.«at» r off ty) rv))
     (hx : σ r = some cs) (hc : (0, .ptr, .ptr pb po 0) ∈ cs) (ht : f.locals[r]? = some (.val .ptr))
     (ow : m.Own pb) (lt : pb < m0.next) (fits : po + off + ty.width ≤ (m.blocks pb).size)
-    (hr : m.rvalue (GF f L b i) rv = .ok (m, v)) (adm : ty.admits v = true) (mem : (q, n) ∈ rs)
+    (hr : m.rvalue (F f L b i) rv = .ok (m, v)) (adm : ty.admits v = true) (mem : (q, n) ∈ rs)
     (inside : ∀ qb qo qt, q = .ptr qb qo qt → qb = pb ∧ qo ≤ po + off ∧ po + off + ty.width ≤ qo + n)
     (hq : ∃ qb qo qt, q = .ptr qb qo qt) :
-    ∃ m', P.step o (GS m k (GF f L b i)) = GS m' k (GF f L b (i + 1)) ∧ Env f m0 rs own H Z m' m' L σ ∧
+    ∃ m', P.step o (St m k (F f L b i)) = St m' k (F f L b (i + 1)) ∧ Env f m0 rs own H Z m' m' L σ ∧
       m'.Own pb ∧ (m'.blocks pb).size = (m.blocks pb).size ∧ (m'.blocks pb).kind = (m.blocks pb).kind ∧
       m'.read (.ptr pb (po + off) 0) ty = some v ∧
       (∀ off' ty' tg, off' + ty'.width ≤ po + off ∨ po + off + ty.width ≤ off' →
@@ -401,7 +374,7 @@ private theorem g_store_out {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy
     rfl
   have hoff : m.offset (.ptr pb po 0) off 1 = .ok (.ptr pb (po + off) 0) :=
     offset_in off ow.1 (by have := ty.width_pos; omega)
-  have hw : m.write (GF f L b i) (.«at» r off ty) v = .ok _ := write_at ⟨hl, ht⟩ owx (rdx _ hc) hoff hs'
+  have hw : m.write (F f L b i) (.«at» r off ty) v = .ok _ := write_at ⟨hl, ht⟩ owx (rdx _ hc) hoff hs'
   let m' := m.set pb ((m.blocks pb).put (po + off) ty v)
   have oth : ∀ b', b' ≠ pb → m'.blocks b' = m.blocks b' := fun b' ne => Mem.set_other _ _ ne
   have I : Inv rs own m0 m' (H ++ L) := E.inv.store hs' mem
@@ -419,60 +392,60 @@ private theorem g_store_out {r : Nat} {cs : Cells} {pb po off : Nat} {ty : MemTy
 
 /-- The call of a function of the program whose triple holds, from the frame: some outcome, after
 which the frame takes over. -/
-private theorem g_call {dest : Option Place} {g : String} {args : List Operand} {vs : List Value} {fn : Func}
+theorem g_call {dest : Option Place} {g : String} {args : List Operand} {vs : List Value} {fn : Func}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop}
-    (hs : (GF f L b i).stmt? = some (.call dest g args)) (ev : m.operands (GF f L b i) args = .ok (m, vs))
+    (hs : (F f L b i).stmt? = some (.call dest g args)) (ev : m.operands (F f L b i) args = .ok (m, vs))
     (found : P.find g = some fn) (spec : Triple P fn pre post) (hpre : pre m vs) :
-    ∃ n r m', post m vs r m' ∧ (P.run o n (GS m k (GF f L b i))).After (GF f L b i) [] r m' :=
+    ∃ n r m', post m vs r m' ∧ (P.run o n (St m k (F f L b i))).After (F f L b i) [] r m' :=
   call_rule spec rfl rfl hs ev found hpre
 
-private theorem g_call_oracle {dest : Option Place} {g : String} {args : List Operand} {vs : List Value} {fn : Func}
+theorem g_call_oracle {dest : Option Place} {g : String} {args : List Operand} {vs : List Value} {fn : Func}
     {pre : Mem → List Value → Prop} {post : Oracle → Mem → List Value → Outcome → Mem → Prop}
-    (hs : (GF f L b i).stmt? = some (.call dest g args)) (ev : m.operands (GF f L b i) args = .ok (m, vs))
+    (hs : (F f L b i).stmt? = some (.call dest g args)) (ev : m.operands (F f L b i) args = .ok (m, vs))
     (found : P.find g = some fn) (spec : TripleO P fn pre post) (hpre : pre m vs) :
-    ∃ n r m', post o m vs r m' ∧ (P.run o n (GS m k (GF f L b i))).After (GF f L b i) [] r m' :=
+    ∃ n r m', post o m vs r m' ∧ (P.run o n (St m k (F f L b i))).After (F f L b i) [] r m' :=
   call_rule_oracle spec rfl rfl hs ev found hpre
 
 /-- Back from a call without a destination. -/
-private theorem g_back {g : String} {args : List Operand} {n : Nat} {s : State} {m' : Mem}
-    (hs : (GF f L b i).stmt? = some (.call none g args)) (h : (P.run o n s).After (GF f L b i) [] (.ret none) m') :
-    ∃ k', GReach P o s (GS m' k' (GF f L b (i + 1))) := by
+theorem g_back {g : String} {args : List Operand} {n : Nat} {s : State} {m' : Mem}
+    (hs : (F f L b i).stmt? = some (.call none g args)) (h : (P.run o n s).After (F f L b i) [] (.ret none) m') :
+    ∃ k', Reach P o s (St m' k' (F f L b (i + 1))) := by
   obtain ⟨k', hk⟩ := h.ret_ex
-  exact ⟨k', GReach.step ⟨n, hk⟩ (step_resume hs)⟩
+  exact ⟨k', Reach.step ⟨n, hk⟩ (step_resume hs)⟩
 
 /-- Back from a call whose value goes to a scalar local `σ` tracks. -/
-private theorem g_backv {g : String} {args : List Operand} {n : Nat} {s : State} {m' : Mem} {x : Nat} {cs : Cells}
+theorem g_backv {g : String} {args : List Operand} {n : Nat} {s : State} {m' : Mem} {x : Nat} {cs : Cells}
     {ty : MemTy} {u : Value} (E : Env f m0 rs own H Z mz m' L σ)
-    (hs : (GF f L b i).stmt? = some (.call (some (.var x)) g args))
-    (h : (P.run o n s).After (GF f L b i) [] (.ret (some u)) m') (hx : σ x = some cs)
+    (hs : (F f L b i).stmt? = some (.call (some (.var x)) g args))
+    (h : (P.run o n s).After (F f L b i) [] (.ret (some u)) m') (hx : σ x = some cs)
     (ht : f.locals[x]? = some (.val ty)) (adm : ty.admits u = true) :
-    ∃ k' m'', GReach P o s (GS m'' k' (GF f L b (i + 1))) ∧
+    ∃ k' m'', Reach P o s (St m'' k' (F f L b (i + 1))) ∧
       Env f m0 rs own H Z mz m'' L (upd σ x (some [(0, ty, u)])) ∧ m''.next = m'.next := by
   obtain ⟨k', hk⟩ := h.ret_ex
   obtain ⟨bx, hl, sl⟩ := E.slot (b := b) (i := i) hx ht
   obtain ⟨m2, hw, v2, o2, n2, f2, a2⟩ := sl.store adm
   have hb := E.below hl
   have E2 := E.frame hl o2 (E.inv.local_ (fun b' lt => o2 b' (by omega)) (f2 E.inv.fresh) a2 (by omega)) (by omega)
-  refine ⟨k', m2, GReach.step ⟨n, hk⟩ (step_resume_some hs hw), ?_, n2⟩
+  refine ⟨k', m2, Reach.step ⟨n, hk⟩ (step_resume_some hs hw), ?_, n2⟩
   have E3 := E2.set hl ht v2.own v2.size [(0, ty, u)] (fun c hc => by
     simp only [List.mem_singleton] at hc; subst hc; exact v2.read)
   refine E3.weaken fun y cs' hy => ⟨cs', ?_, fun _ h => h⟩
   simp only [upd] at hy ⊢
   split at hy <;> simp_all
 
-private theorem g_ops1 {m : Mem} {fr : Frame} {a : Operand} {v : Value} (h1 : m.operand fr a = .ok (m, v)) :
+theorem g_ops1 {m : Mem} {fr : Frame} {a : Operand} {v : Value} (h1 : m.operand fr a = .ok (m, v)) :
     m.operands fr [a] = .ok (m, [v]) := by
   simp only [Mem.operands, h1, Res.ok_bind, Res.pure_eq]
 
-private theorem g_ops2 {m : Mem} {fr : Frame} {a b : Operand} {v w : Value} (h1 : m.operand fr a = .ok (m, v))
+theorem g_ops2 {m : Mem} {fr : Frame} {a b : Operand} {v w : Value} (h1 : m.operand fr a = .ok (m, v))
     (h2 : m.operand fr b = .ok (m, w)) : m.operands fr [a, b] = .ok (m, [v, w]) := by
   simp only [Mem.operands, h1, h2, Res.ok_bind, Res.pure_eq]
 
-private theorem g_ops3 {m : Mem} {fr : Frame} {a b c : Operand} {v w u : Value} (h1 : m.operand fr a = .ok (m, v))
+theorem g_ops3 {m : Mem} {fr : Frame} {a b c : Operand} {v w u : Value} (h1 : m.operand fr a = .ok (m, v))
     (h2 : m.operand fr b = .ok (m, w)) (h3 : m.operand fr c = .ok (m, u)) : m.operands fr [a, b, c] = .ok (m, [v, w, u]) := by
   simp only [Mem.operands, h1, h2, h3, Res.ok_bind, Res.pure_eq]
 
-private theorem g_ops4 {m : Mem} {fr : Frame} {a b c d : Operand} {v w u z : Value} (h1 : m.operand fr a = .ok (m, v))
+theorem g_ops4 {m : Mem} {fr : Frame} {a b c d : Operand} {v w u z : Value} (h1 : m.operand fr a = .ok (m, v))
     (h2 : m.operand fr b = .ok (m, w)) (h3 : m.operand fr c = .ok (m, u)) (h4 : m.operand fr d = .ok (m, z)) :
     m.operands fr [a, b, c, d] = .ok (m, [v, w, u, z]) := by
   simp only [Mem.operands, h1, h2, h3, h4, Res.ok_bind, Res.pure_eq]
@@ -480,7 +453,7 @@ private theorem g_ops4 {m : Mem} {fr : Frame} {a b c d : Operand} {v w u z : Val
 /-! ### Entry and return -/
 
 /-- The frame a call of `f` enters, its parameters' cells tracked. -/
-private theorem Env.enter {vs : List Value} (fresh : m.Fresh) (acc : f.accepts vs = true) :
+theorem Env.enter {vs : List Value} (fresh : m.Fresh) (acc : f.accepts vs = true) :
     Env f m [] (fun _ => False) [] [] (m.allocLocals f.locals vs).1 (m.allocLocals f.locals vs).1
       (List.range' m.next f.locals.length)
       (fun x => if x < f.params then (match f.locals[x]?, vs[x]? with
@@ -500,9 +473,9 @@ private theorem Env.enter {vs : List Value} (fresh : m.Fresh) (acc : f.accepts v
   · cases hx
 
 /-- The return, from what the frame keeps. -/
-private theorem Env.release (E : Env f m0 rs own [] Z mz m L σ) :
-    KeepsOut m0.next m0 (m.release (GF f L b i)) rs own ∧ (m.release (GF f L b i)).Fresh ∧
-      (m.release (GF f L b i)).DeadFrom m0.next ∧ m0.next ≤ (m.release (GF f L b i)).next :=
+theorem Env.release (E : Env f m0 rs own [] Z mz m L σ) :
+    KeepsOut m0.next m0 (m.release (F f L b i)) rs own ∧ (m.release (F f L b i)).Fresh ∧
+      (m.release (F f L b i)).DeadFrom m0.next ∧ m0.next ≤ (m.release (F f L b i)).next :=
   E.inv.release rfl
 
 end Env
@@ -511,14 +484,14 @@ end Env
 
 /-- A capacity `rehash` takes: one less than a power of two of at least 8, whose block's bytes fit a
 `std::size_t`. -/
-private def CapOk (c : Nat) : Prop := (∃ j, c + 1 = 2 ^ (j + 3)) ∧ c + 1 ≤ 2 ^ 60
+def CapOk (c : Nat) : Prop := (∃ j, c + 1 = 2 ^ (j + 3)) ∧ c + 1 ≤ 2 ^ 60
 
 /-- It returns `v` and only loads. -/
-private def ValPost (v : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def ValPost (v : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some w), m' => w = v ∧ Loads m m'
   | _, _ => False
 
-private theorem g_add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a + b < 2 ^ 64) :
+theorem g_add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab : a + b < 2 ^ 64) :
     TbcCore.BinOp.eval .add ⟨64, false⟩ a b = .ok ((a + b : Nat) : Int) := by
   have e1 : (a : Int) % 2 ^ 64 = a := Int.emod_eq_of_lt (by omega) (by omega)
   have e2 : (b : Int) % 2 ^ 64 = b := Int.emod_eq_of_lt (by omega) (by omega)
@@ -526,24 +499,24 @@ private theorem g_add_eval {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) (hab 
   simp only [TbcCore.BinOp.eval, TbcCore.IntTy.wrap, Bool.false_eq_true, ite_false, e1, e2, e3]
   congr 1
 
-private theorem g_u64 {n : Nat} (h : n < 2 ^ 64) : u64.admits (.int n) = true := by
+theorem g_u64 {n : Nat} (h : n < 2 ^ 64) : u64.admits (.int n) = true := by
   simp [MemTy.admits, IntTy.holds]; omega
 
 /-- A leaf's `RetPost` is a `ValPost`. -/
-private theorem retPost_val {v : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : RetPost v m vs r m') :
+theorem retPost_val {v : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : RetPost v m vs r m') :
     r = .ret (some v) ∧ Loads m m' := by
   rcases r with ((_ | w) | _ | _) <;> try exact hp.elim
   obtain ⟨rfl, u⟩ := hp
   exact ⟨rfl, Loads.of_all (KeepsAll.of_blocks u.low) u.fresh u.next u.gone⟩
 
-private theorem valPost_val {v : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : ValPost v m vs r m') :
+theorem valPost_val {v : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : ValPost v m vs r m') :
     r = .ret (some v) ∧ Loads m m' := by
   rcases r with ((_ | w) | _ | _) <;> try exact hp.elim
   obtain ⟨rfl, ld⟩ := hp
   exact ⟨rfl, ld⟩
 
 /-- `(4q + 2) & ~3`, on 64 bits: `4q`. -/
-private theorem and_not3 {q : Nat} (hq : q < 2 ^ 62) : Nat.land (4 * q + 2) (2 ^ 64 - 4) = 4 * q := by
+theorem and_not3 {q : Nat} (hq : q < 2 ^ 62) : Nat.land (4 * q + 2) (2 ^ 64 - 4) = 4 * q := by
   have e1 : 2 ^ 64 - 4 = 2 ^ 2 * (2 ^ 62 - 1) + 0 := by decide
   have e2 : 4 * q + 2 = 2 ^ 2 * q + 2 := rfl
   have e3 : 4 * q = 2 ^ 2 * q := rfl
@@ -600,19 +573,19 @@ theorem grow_entriesOffset_correct (c : Nat) (hc : CapOk c) :
       simp only [IntTy.bitsOf]; rw [Int.emod_eq_of_lt (by omega) (by omega), hq]; rfl
     have e2 : (⟨64, false⟩ : IntTy).bitsOf 18446744073709551612 = 2 ^ 64 - 4 := rfl
     simp only [BitOp.eval, e1, e2, and_not3 (show q < 2 ^ 62 by omega)]
-    rw [VecInt.wrap64 (by omega)]
+    rw [Flow.wrap64 (by omega)]
     omega
   obtain ⟨m7, R7, E7, n7⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 8) (x := 5) E6 rfl rfl rfl
     (fun m' E => by
       have := rvalue_bitop' (op := .and) (ty := ⟨64, false⟩)
         (E.int (x := 4) rfl (.head _) rfl)
-        (int_const (m := m') (fr := GF f _ 0 9) 18446744073709551612)
+        (int_const (m := m') (fr := F f _ 0 9) 18446744073709551612)
       rw [band] at this; exact this) (g_u64 (n := c + 9) (by omega))
-  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m7) (fr := GF f _ 0 10) rfl
+  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m7) (fr := F f _ 0 10) rfl
     (E7.var (x := 5) rfl (.head _) rfl)
-  have R : GReach program orc (GS (m.allocLocals f.locals [.int c]).1 k (GF f (List.range' m.next f.locals.length) 0 0))
-      { mem := m7.release (GF f _ 0 10), made := k2, stack := [], status := .ret (some (.int (c + 9 : Nat))) } :=
-    (((((GReach.one s1).trans R3).trans R4).trans R5).trans R6).trans R7 |>.step stE
+  have R : Reach program orc (St (m.allocLocals f.locals [.int c]).1 k (F f (List.range' m.next f.locals.length) 0 0))
+      { mem := m7.release (F f _ 0 10), made := k2, stack := [], status := .ret (some (.int (c + 9 : Nat))) } :=
+    (((((Reach.one s1).trans R3).trans R4).trans R5).trans R6).trans R7 |>.step stE
   refine R.done (r := .ret (some (.int (c + 9 : Nat)))) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E7.release (b := 0) (i := 10)
   exact ⟨by simp, Loads.of_all kF.all freshF nextF deadF⟩
@@ -639,38 +612,14 @@ theorem grow_blockBytes_correct (c : Nat) (hc : CapOk c) :
   obtain ⟨m5, R5, E5, n5⟩ := g_live_assign (P := program) (o := orc) (k := k2) (b := 0) (i := 4) (x := 3) E4 rfl rfl rfl
     (fun m' E => rvalue_binop' (E.int (x := 1) rfl (.head _) rfl) (E.int (x := 2) rfl (.head _) rfl)
       (g_add_eval (a := c + 9) (b := c * 8) (by omega) (by omega) (by omega))) (g_u64 (n := c + 9 + c * 8) (by omega))
-  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m5) (fr := GF f _ 0 6) rfl
+  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m5) (fr := F f _ 0 6) rfl
     (E5.var (x := 3) rfl (.head _) rfl)
-  have R : GReach program orc (GS (m.allocLocals f.locals [.int c]).1 k (GF f (List.range' m.next f.locals.length) 0 0))
-      { mem := m5.release (GF f _ 0 6), made := k2, stack := [], status := .ret (some (.int (c + 9 + c * 8 : Nat))) } :=
-    (((GReach.one s1).trans R3).trans R4).trans R5 |>.step stE
+  have R : Reach program orc (St (m.allocLocals f.locals [.int c]).1 k (F f (List.range' m.next f.locals.length) 0 0))
+      { mem := m5.release (F f _ 0 6), made := k2, stack := [], status := .ret (some (.int (c + 9 + c * 8 : Nat))) } :=
+    (((Reach.one s1).trans R3).trans R4).trans R5 |>.step stE
   refine R.done (r := .ret (some (.int (c + 9 + c * 8 : Nat)))) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E5.release (b := 0) (i := 6)
   exact ⟨congrArg Value.int (by omega), Loads.of_all kF.all freshF nextF deadF⟩
-
-/-- An integer that reads is a value of its type. -/
-private theorem g_read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.int ty) = some (.int n)) :
-    ty.holds n = true := by
-  cases p with
-  | ptr b off t =>
-    simp only [Mem.read] at h
-    split at h
-    · simp only [Blk.get] at h
-      obtain ⟨N, -, hN⟩ := Option.bind_eq_some_iff.1 h
-      simp only [TbcCore.IntTy.ofBytes] at hN
-      have key : ∀ v : Int, (if ty.holds v then some (Value.int v) else none) = some (.int n) → ty.holds n = true := by
-        intro v hv
-        by_cases hh : ty.holds v = true
-        · rw [ite_eq_left hh] at hv; cases hv; exact hh
-        · rw [ite_eq_right hh] at hv; cases hv
-      exact key _ hN
-    · cases h
-  | _ => cases h
-
-private theorem g_u64_lt {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int n)) : n < 2 ^ 64 := by
-  have := g_read_holds h
-  simp [TbcCore.IntTy.holds] at this
-  omega
 
 /-! ### Terminators -/
 
@@ -678,48 +627,48 @@ section Terms
 
 variable {P : Program} {o : Oracle} {k : Nat} {f : Func} {m : Mem} {L : List Nat} {b i : Nat}
 
-private theorem g_goto {l : Nat} (ht : (GF f L b i).term? = some (.goto l)) :
-    P.step o (GS m k (GF f L b i)) = GS m k (GF f L l 0) := step_goto' ht
+theorem g_goto {l : Nat} (ht : (F f L b i).term? = some (.goto l)) :
+    P.step o (St m k (F f L b i)) = St m k (F f L l 0) := step_goto' ht
 
-private theorem g_br {c : Operand} {yes no l : Nat} {n : Int} (ht : (GF f L b i).term? = some (.branch c yes no))
-    (h : m.int (GF f L b i) c = .ok (m, n)) (hl : (if n = 0 then no else yes) = l) :
-    P.step o (GS m k (GF f L b i)) = GS m k (GF f L l 0) := by
+theorem g_br {c : Operand} {yes no l : Nat} {n : Int} (ht : (F f L b i).term? = some (.branch c yes no))
+    (h : m.int (F f L b i) c = .ok (m, n)) (hl : (if n = 0 then no else yes) = l) :
+    P.step o (St m k (F f L b i)) = St m k (F f L l 0) := by
   rw [step_branch' ht h, hl]; rfl
 
-private theorem g_ret {op : Operand} {v : Value} (ht : (GF f L b i).term? = some (.ret (some op)))
-    (h : m.operand (GF f L b i) op = .ok (m, v)) :
-    P.step o (GS m k (GF f L b i)) = { mem := m.release (GF f L b i), made := k, stack := [], status := .ret (some v) } :=
+theorem g_ret {op : Operand} {v : Value} (ht : (F f L b i).term? = some (.ret (some op)))
+    (h : m.operand (F f L b i) op = .ok (m, v)) :
+    P.step o (St m k (F f L b i)) = { mem := m.release (F f L b i), made := k, stack := [], status := .ret (some v) } :=
   step_ret' ht h
 
-private theorem g_retn (ht : (GF f L b i).term? = some (.ret none)) :
-    P.step o (GS m k (GF f L b i)) = { mem := m.release (GF f L b i), made := k, stack := [], status := .ret none } :=
+theorem g_retn (ht : (F f L b i).term? = some (.ret none)) :
+    P.step o (St m k (F f L b i)) = { mem := m.release (F f L b i), made := k, stack := [], status := .ret none } :=
   step_ret_none' ht
 
 end Terms
 
 /-- A block the frame keeps as in `mz`, after its return. -/
-private theorem Env.relZ {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.relZ {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {z : Nat} (hz : z ∈ Z) (b i : Nat) :
-    (m.release (GF f L b i)).blocks z = mz.blocks z := by
+    (m.release (F f L b i)).blocks z = mz.blocks z := by
   rw [Mem.release_other _ _ (E.zap z hz), E.frz z hz]
 
 /-! ## `std::span<std::byte>`, which `allocateBlock` makes of the block -/
 
 /-- A function of one pointer that returns it: `std::__to_address<std::byte>`. -/
-private theorem toAddrRaw_grow (q : Value) : Triple program __to_addressFn_6 (IdPre q) (ValPost q) := by
+theorem toAddrRaw_grow (q : Value) : Triple program __to_addressFn_6 (IdPre q) (ValPost q) := by
   intro orc m vs k ⟨fresh, hvs, aq⟩
   subst hvs
   have acc : __to_addressFn_6.accepts [q] = true := by simp [Func.accepts, __to_addressFn_6, aq]
   let f := __to_addressFn_6
   have E0 := Env.enter (f := f) fresh acc
   rw [enter_call k acc]
-  have stE := step_ret' (P := program) (o := orc) (k := k) (more := []) (fr := GF f (List.range' m.next f.locals.length) 0 0)
+  have stE := step_ret' (P := program) (o := orc) (k := k) (more := []) (fr := F f (List.range' m.next f.locals.length) 0 0)
     rfl (E0.var (x := 0) rfl (.head _) rfl)
-  refine (GReach.one stE).done (r := .ret (some q)) ⟨rfl, rfl⟩ ?_
+  refine (Reach.one stE).done (r := .ret (some q)) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E0.release (b := 0) (i := 0)
   exact ⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
-private theorem toAddr_grow (q : Value) : Triple program to_addressFn_6 (IdPre q) (ValPost q) := by
+theorem toAddr_grow (q : Value) : Triple program to_addressFn_6 (IdPre q) (ValPost q) := by
   intro orc m vs k ⟨fresh, hvs, aq⟩
   subst hvs
   have acc : to_addressFn_6.accepts [q] = true := by simp [Func.accepts, to_addressFn_6, aq]
@@ -732,19 +681,19 @@ private theorem toAddr_grow (q : Value) : Triple program to_addressFn_6 (IdPre q
     (by decide +kernel) (toAddrRaw_grow q) ⟨E1.inv.fresh, rfl, aq⟩
   obtain ⟨rfl, ld2⟩ := valPost_val hp2
   obtain ⟨k2, m3, R3, E3, n3⟩ := g_backv (E1.loads ld2) rfl ha2 (x := 1) rfl rfl aq
-  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m3) (fr := GF f _ 0 2) rfl
+  have stE := step_ret' (P := program) (o := orc) (k := k2) (more := []) (m := m3) (fr := F f _ 0 2) rfl
     (E3.var (x := 1) rfl (.head _) rfl)
-  refine ((GReach.one s1).trans R3 |>.step stE).done (r := .ret (some q)) ⟨rfl, rfl⟩ ?_
+  refine ((Reach.one s1).trans R3 |>.step stE).done (r := .ret (some q)) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E3.release (b := 0) (i := 2)
   exact ⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
 /-- What `std::span<std::byte>(data, count)` needs here: the slot, 16 bytes of a block below reached
 only through its root, and a count, not 0, of bytes at a pointer into a live block. -/
-private def ByteSpanPre (rb ro : Nat) (pb po n : Nat) (m : Mem) (vs : List Value) : Prop :=
+def ByteSpanPre (rb ro : Nat) (pb po n : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr rb ro 0, .ptr pb po 0, .int n] ∧ m.Own rb ∧ ro + 16 ≤ (m.blocks rb).size ∧
     m.Own pb ∧ 0 < n ∧ n < 2 ^ 64
 
-private theorem spanCtorByte_grow (rb ro pb po n : Nat) :
+theorem spanCtorByte_grow (rb ro pb po n : Nat) :
     Triple program spanFn_5 (ByteSpanPre rb ro pb po n) (SpanCtorPost (.ptr rb ro 0) (.ptr pb po 0) n) := by
   intro orc m vs k ⟨fresh, hvs, owr, fits, owp0, n0, nlt⟩
   subst hvs
@@ -811,19 +760,19 @@ private theorem spanCtorByte_grow (rb ro pb po n : Nat) :
     (v := .int 1) E15 rfl rfl rfl (fun m' E => rvalue_cast_eq (E.int (x := 4) rfl (.head _) rfl) rfl) rfl
   have s18 := g_br (P := program) (o := orc) (k := k12) (m := m17) (f := f) (b := 5) (i := 2) (l := 2) rfl
     (E17.int (x := 9) rfl (.head _) rfl) rfl
-  have R := (((((((((((((GReach.one s1).trans R3).step s4).step s5).step s6).trans R7).trans R8).step s9).step s10).trans
+  have R := (((((((((((((Reach.one s1).trans R3).step s4).step s5).step s6).trans R7).trans R8).step s9).step s10).trans
     R12).trans R13).step s14).step s15).step (g_goto (l := 5) rfl) |>.trans R17 |>.step s18 |>.step (g_retn rfl)
   refine R.done (r := .ret none) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E17.release (b := 2) (i := 0)
   have bF := E17.relZ (z := rb) (by simp) 2 0
   have b10 := E10.frz rb (by simp)
-  have rdF : ∀ o' ty, (m17.release (GF f _ 2 0)).read (.ptr rb o' 0) ty = m5.read (.ptr rb o' 0) ty := fun o' ty => by
+  have rdF : ∀ o' ty, (m17.release (F f _ 2 0)).read (.ptr rb o' 0) ty = m5.read (.ptr rb o' 0) ty := fun o' ty => by
     rw [read_of_block_eq bF, ld11.read rb o' 0 ty (by have := E10.zlt rb (by simp); omega), read_of_block_eq b10]
   refine ⟨by rw [rdF]; exact rd5', by rw [Value.shift, rdF]; exact rd5, kF.single,
     TbcHeap.Lowered.BoxInt.Mem.Root.canWrite (kF.owned rb rlt id owr).root ro, freshF, nextF, deadF⟩
 
 
-private theorem spanOverByte_grow (rb ro pb po n : Nat) :
+theorem spanOverByte_grow (rb ro pb po n : Nat) :
     Triple program spanOverFn_5 (ByteSpanPre rb ro pb po n) (SpanCtorPost (.ptr rb ro 0) (.ptr pb po 0) n) := by
   intro orc m vs k ⟨fresh, hvs, owr, fits, owp0, n0, nlt⟩
   subst hvs
@@ -854,17 +803,17 @@ private theorem spanOverByte_grow (rb ro pb po n : Nat) :
       omega)
   refine (R1.step (g_retn rfl)).done (r := .ret none) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E1.release (b := 0) (i := 1)
-  have bF : (m1.release (GF f _ 0 1)).blocks rb = m1.blocks rb :=
+  have bF : (m1.release (F f _ 0 1)).blocks rb = m1.blocks rb :=
     Mem.release_other _ _ fun h => by have := (E1.inv.above rb (List.mem_append_right _ h)); omega
   exact ⟨(read_of_block_eq bF ro 0 .ptr).trans rp1, (read_of_block_eq bF (ro + 8) 0 u64).trans rn1, kF.single,
     TbcHeap.Lowered.BoxInt.Mem.Root.canWrite (kF.owned rb rlt id owr).root ro, freshF, nextF, deadF⟩
 
 /-- What a function of a span, by reference, needs here: `this` 16 bytes of a block below reached only
 through its root, its count `n` at `+8`. -/
-private def ByteSpanAt (rb ro : Nat) (n : Nat) (m : Mem) (vs : List Value) : Prop :=
+def ByteSpanAt (rb ro : Nat) (n : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr rb ro 0] ∧ m.Own rb ∧ m.read (.ptr rb (ro + 8) 0) u64 = some (.int n)
 
-private theorem spanSizeByte_grow (rb ro n : Nat) : Triple program sizeFn_6 (ByteSpanAt rb ro n) (ValPost (.int n)) := by
+theorem spanSizeByte_grow (rb ro n : Nat) : Triple program sizeFn_6 (ByteSpanAt rb ro n) (ValPost (.int n)) := by
   intro orc m vs k ⟨fresh, hvs, owr, rd⟩
   subst hvs
   have rlt : rb < m.next := Nat.lt_of_not_le fun h => by have := fresh rb h; rw [owr.1] at this; cases this
@@ -875,26 +824,26 @@ private theorem spanSizeByte_grow (rb ro n : Nat) : Triple program sizeFn_6 (Byt
   have lowE := fun b' (lt : b' < m.next) => enter_low (f := f) (vs := [.ptr rb ro 0]) lt
   have stE := g_ret (P := program) (o := orc) (k := k) (b := 0) (i := 0) rfl
     (E0.at (r := 0) rfl (.head _) rfl (Mem.Own.of_block_eq (lowE rb rlt) owr) (by rw [read_of_block_eq (lowE rb rlt)]; exact rd))
-  refine (GReach.one stE).done (r := .ret (some (.int n))) ⟨rfl, rfl⟩ ?_
+  refine (Reach.one stE).done (r := .ret (some (.int n))) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E0.release (b := 0) (i := 0)
   exact ⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
 /-- What `std::span<std::byte>::operator[](i)` needs here: `this` a span of `n` bytes at `pb`, `po`, of a
 block reached only through its root, and an index below `n`. -/
-private def ByteIndexPre (rb ro pb po n i : Nat) (m : Mem) (vs : List Value) : Prop :=
+def ByteIndexPre (rb ro pb po n i : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr rb ro 0, .int i] ∧ m.Own rb ∧ m.read (.ptr rb ro 0) .ptr = some (.ptr pb po 0) ∧
     m.read (.ptr rb (ro + 8) 0) u64 = some (.int n) ∧ m.Own pb ∧ po + n ≤ (m.blocks pb).size ∧ i < n
 
-private theorem indexByte_grow (rb ro pb po n i : Nat) :
-    Triple program operator__Fn_4 (ByteIndexPre rb ro pb po n i) (ValPost (.ptr pb (po + i) 0)) := by
+theorem indexByte_grow (rb ro pb po n i : Nat) :
+    Triple program operator__Fn_5 (ByteIndexPre rb ro pb po n i) (ValPost (.ptr pb (po + i) 0)) := by
   intro orc m vs k ⟨fresh, hvs, owr, rp, rn, owp, fitp, il⟩
   subst hvs
   have rlt : rb < m.next := Nat.lt_of_not_le fun h => by have := fresh rb h; rw [owr.1] at this; cases this
   have plt : pb < m.next := Nat.lt_of_not_le fun h => by have := fresh pb h; rw [owp.1] at this; cases this
-  have nlt : n < 2 ^ 64 := g_u64_lt rn
-  have acc : operator__Fn_4.accepts [.ptr rb ro 0, .int i] = true := by
-    simp [Func.accepts, operator__Fn_4, MemTy.admits, IntTy.holds] <;> omega
-  let f := operator__Fn_4
+  have nlt : n < 2 ^ 64 := u64_lt rn
+  have acc : operator__Fn_5.accepts [.ptr rb ro 0, .int i] = true := by
+    simp [Func.accepts, operator__Fn_5, MemTy.admits, IntTy.holds] <;> omega
+  let f := operator__Fn_5
   have E00 := Env.enter (f := f) fresh acc
   have E0 : Env f m [] (fun _ => False) [] [rb, pb] (m.allocLocals f.locals [.ptr rb ro 0, .int i]).1 _ _ _ :=
     ⟨E00.inv, E00.nodup, E00.apart, fun z hz hm => by simp at hz hm; omega,
@@ -936,7 +885,7 @@ private theorem indexByte_grow (rb ro pb po n i : Nat) :
 
 /-- A call that allocated `hb`, as `allocateBytes` does, and changed nothing below it: the frame keeps
 `hb` alive with its locals. -/
-private theorem Env.alloc {f : Func} {m0 m mz m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.alloc {f : Func} {m0 m mz m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} {n hb : Nat} (E : Env f m0 rs own H Z mz m L σ)
     (al : TbcHeap.Lowered.BoxInt.Alloc m m' n (.ptr hb 0 0)) :
     Env f m0 rs own (hb :: H) Z m' m' L σ ∧ m.next ≤ hb ∧ hb < m'.next ∧ m'.blocks hb = Blk.fresh .heap n := by
@@ -970,28 +919,28 @@ private theorem Env.alloc {f : Func} {m0 m mz m' : Mem} {rs : List (Value × Nat
 
 
 /-- More objects the frame may write. -/
-private theorem Env.widen {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.widen {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {rs' : List (Value × Nat)} {own' : Nat → Prop}
     (hr : ∀ r ∈ rs, ∃ n', (r.1, n') ∈ rs' ∧ r.2 ≤ n') (ho : ∀ b, own b → own' b) : Env f m0 rs' own' H Z mz m L σ :=
   ⟨E.inv.weaken hr ho, E.nodup, E.apart, E.zap, E.zlt, E.frz, E.len, E.loc⟩
 
 /-- One more block kept as it is now, none of the frame's locals. -/
-private theorem Env.track {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H L : List Nat}
+theorem Env.track {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H [] mz m L σ) {z : Nat} (hz : z ∉ L) (lt : z < m.next) :
     Env f m0 rs own H [z] m m L σ :=
   ⟨E.inv, E.nodup, E.apart, fun z' h => by rcases List.mem_singleton.1 h with rfl; exact hz,
     fun z' h => by rcases List.mem_singleton.1 h with rfl; exact lt, fun _ _ => rfl, E.len, E.loc⟩
 
 /-- The return of a frame that allocated `hb`, from what it keeps. -/
-private theorem Env.release1 {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {Z L : List Nat}
+theorem Env.release1 {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {Z L : List Nat}
     {σ : Nat → Option Cells} {hb : Nat} (E : Env f m0 rs own [hb] Z mz m L σ) (b i : Nat) :
-    KeepsOut m0.next m0 (m.release (GF f L b i)) rs own ∧ (m.release (GF f L b i)).Fresh ∧
-      (∀ b', m0.next ≤ b' → b' ≠ hb → ((m.release (GF f L b i)).blocks b').alive = false) ∧
-      m0.next ≤ (m.release (GF f L b i)).next ∧ (m.release (GF f L b i)).blocks hb = m.blocks hb :=
+    KeepsOut m0.next m0 (m.release (F f L b i)) rs own ∧ (m.release (F f L b i)).Fresh ∧
+      (∀ b', m0.next ≤ b' → b' ≠ hb → ((m.release (F f L b i)).blocks b').alive = false) ∧
+      m0.next ≤ (m.release (F f L b i)).next ∧ (m.release (F f L b i)).blocks hb = m.blocks hb :=
   E.inv.release_but rfl (E.apart hb (List.mem_singleton_self _))
 
 /-- A call that wrote only the object local `x`, whose cells are now `cs'`. -/
-private theorem Env.wrote {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.wrote {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {x bx n : Nat} {t : LocalTy} {cs : Cells}
     (hl : L[x]? = some bx) (ht : f.locals[x]? = some t) (hx : σ x = some cs) (W : Writes m m' (.ptr bx 0 0) n)
     (cs' : Cells) (rd : ∀ c ∈ cs', m'.read (.ptr bx c.1 0) c.2.1 = some c.2.2) :
@@ -1017,7 +966,7 @@ private theorem Env.wrote {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} 
 
 
 /-- A tracked local's block: reached only through its root, of the local's size. -/
-private theorem Env.ownsz {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.ownsz {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {x bx : Nat} {cs : Cells} {t : LocalTy}
     (hx : σ x = some cs) (hl : L[x]? = some bx) (ht : f.locals[x]? = some t) :
     m.Own bx ∧ (m.blocks bx).size = t.size := by
@@ -1027,12 +976,12 @@ private theorem Env.ownsz {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} 
   exact ⟨ow, sz⟩
 
 /-- A block below the frame, after its return. -/
-private theorem Env.relLow {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.relLow {f : Func} {m0 m mz : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {b : Nat} (lt : b < m0.next) (bk i : Nat) :
-    (m.release (GF f L bk i)).blocks b = m.blocks b :=
+    (m.release (F f L bk i)).blocks b = m.blocks b :=
   release_low (fun b' h => E.inv.above b' (List.mem_append_right _ h)) lt
 
-private theorem g_div_eval {a : Nat} (ha : a < 2 ^ 64) :
+theorem g_div_eval {a : Nat} (ha : a < 2 ^ 64) :
     TbcCore.BinOp.eval .div ⟨64, false⟩ a 8 = .ok ((a / 8 : Nat) : Int) := by
   have e1 : (a : Int) % 2 ^ 64 = a := Int.emod_eq_of_lt (by omega) (by omega)
   have e2 : (8 : Int) % 2 ^ 64 = 8 := by decide
@@ -1043,7 +992,7 @@ private theorem g_div_eval {a : Nat} (ha : a < 2 ^ 64) :
 
 /-- What `allocateBlock(memory, capacity)` needs: the result's slot, 16 bytes of a block below reached
 only through its root, the allocator, and a capacity `rehash` takes. -/
-private def ABlockPre (rb ro : Nat) (q : Value) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
+def ABlockPre (rb ro : Nat) (q : Value) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr rb ro 0, q, .int c] ∧ m.Own rb ∧ ro + 16 ≤ (m.blocks rb).size ∧ MemTy.ptr.admits q = true ∧
     CapOk c
 
@@ -1051,7 +1000,7 @@ private def ABlockPre (rb ro : Nat) (q : Value) (c : Nat) (m : Mem) (vs : List V
 the place of its entries, and changes nothing else below the call; the block is the only one alive from
 `m.next` on. When `malloc` gives null, `std::bad_alloc`, and it only loads; `CapOk` keeps the block within
 `PTRDIFF_MAX` bytes, so an oracle that `Grants` gives it. -/
-private def ABlockPost (rb ro c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def ABlockPost (rb ro c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => ∃ hb, m.next ≤ hb ∧ hb < m'.next ∧ m'.Own hb ∧ (m'.blocks hb).kind = .heap ∧
       (m'.blocks hb).size = 9 * (c + 1) ∧ 9 * (c + 1) ≤ ptrdiffMax ∧
       m'.read (.ptr rb ro 0) .ptr = some (.ptr hb 0 0) ∧ m'.read (.ptr rb (ro + 8) 0) .ptr = some (.ptr hb (c + 9) 0) ∧
@@ -1060,7 +1009,7 @@ private def ABlockPost (rb ro c : Nat) (m : Mem) (_ : List Value) : Outcome → 
   | .unwind e, m' => e = "std::bad_alloc" ∧ Loads m m'
   | _, _ => False
 
-private theorem allocateBlock_grow (rb ro : Nat) (q : Value) (c : Nat) :
+theorem allocateBlock_grow (rb ro : Nat) (q : Value) (c : Nat) :
     TripleO program allocateBlockFn (ABlockPre rb ro q c) (fun o m vs r m' => ABlockPost rb ro c m vs r m' ∧ (9 * (c + 1) ≤ ptrdiffMax → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, owr, fits, aq, hc⟩
   subst hvs
@@ -1130,7 +1079,7 @@ private theorem allocateBlock_grow (rb ro : Nat) (q : Value) (c : Nat) :
     have hU := ha14.unwind_eq
     rw [unwindInto_out (by rfl)] at hU
     have R := R1.step s2 |>.trans R4 |>.trans R5 |>.trans R6 |>.trans R7 |>.step s8 |>.step s9 |>.trans R10 |>.step s11
-      |>.trans R13 |>.trans (⟨n14, hU⟩ : GReach program orc _ _)
+      |>.trans R13 |>.trans (⟨n14, hU⟩ : Reach program orc _ _)
     refine R.done (post := fun r m' => ABlockPost rb ro c m _ r m' ∧ (9 * (c + 1) ≤ ptrdiffMax → Granted orc r)) (r := .unwind "std::bad_alloc") ⟨rfl, rfl⟩ ?_
     obtain ⟨kF, freshF, deadF, nextF⟩ := E14.release (b := 2) (i := 5)
     exact ⟨⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩,
@@ -1247,7 +1196,7 @@ private theorem allocateBlock_grow (rb ro : Nat) (q : Value) (c : Nat) :
     by rw [read_of_block_eq relrb]; simpa using rd33, kF.single, freshF, deadF, nextF⟩, fun _ _ _ e => by cases e⟩
 
 /-- A function of `this` that returns its field of type `ty` at `+j`: `size()` and `data()` of a span. -/
-private theorem field_grow (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat) (ty : MemTy)
+theorem field_grow (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat) (ty : MemTy)
     (hb : f.blocks = [{ stmts := [], term := .ret (some (.copy (.«at» 0 j ty))), unwind := none }])
     (rb ro : Nat) (v : Value) :
     Triple program f (fun m vs => m.Fresh ∧ vs = [.ptr rb ro 0] ∧ m.Own rb ∧ m.read (.ptr rb (ro + j) 0) ty = some v)
@@ -1264,21 +1213,21 @@ private theorem field_grow (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.para
     (E0.at (r := 0) (cs := [(0, .ptr, .ptr rb ro 0)]) (pb := rb) (po := ro) (off := j) (ty := ty) (v := v)
       (by simp [hl, hp]) (.head _) (by simp [hl]) (Mem.Own.of_block_eq (lowE rb rlt) owr)
       (by rw [read_of_block_eq (lowE rb rlt)]; exact rd))
-  refine (GReach.one stE).done (r := .ret (some v)) ⟨rfl, rfl⟩ ?_
+  refine (Reach.one stE).done (r := .ret (some v)) ⟨rfl, rfl⟩ ?_
   obtain ⟨kF, freshF, deadF, nextF⟩ := E0.release (b := 0) (i := 0)
   exact ⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
-private theorem spanSize8_grow (rb ro n : Nat) :
+theorem spanSize8_grow (rb ro n : Nat) :
     Triple program sizeFn_2 (fun m vs => m.Fresh ∧ vs = [.ptr rb ro 0] ∧ m.Own rb ∧
       m.read (.ptr rb (ro + 8) 0) u64 = some (.int n)) (ValPost (.int n)) :=
   field_grow sizeFn_2 rfl rfl 8 u64 rfl rb ro _
 
-private theorem spanData8_grow (rb ro : Nat) (p : Value) :
+theorem spanData8_grow (rb ro : Nat) (p : Value) :
     Triple program dataFn_2 (fun m vs => m.Fresh ∧ vs = [.ptr rb ro 0] ∧ m.Own rb ∧
       m.read (.ptr rb (ro + 0) 0) .ptr = some p) (ValPost p) :=
   field_grow dataFn_2 rfl rfl 0 .ptr rfl rb ro _
 
-private theorem upd_upd (σ : Nat → Option Cells) (x : Nat) (a b : Option Cells) : upd (upd σ x a) x b = upd σ x b :=
+theorem upd_upd (σ : Nat → Option Cells) (x : Nat) (a b : Option Cells) : upd (upd σ x a) x b = upd σ x b :=
   funext fun y => by simp only [upd]; split <;> rfl
 
 section Store
@@ -1288,13 +1237,13 @@ variable {P : Program} {o : Oracle} {k : Nat} {f : Func} {m0 m mz : Mem} {rs : L
 
 /-- `*(r + off) = rv` into the object local `y`, `r` holding its address: the cell written, the cells
 `cs'` of its others apart from it kept. -/
-private theorem g_store_loc {r y by_ off : Nat} {cs cy cs' : Cells} {ty : MemTy} {t : LocalTy} {rv : Rvalue} {v : Value}
-    (E : Env f m0 rs own H Z mz m L σ) (hs : (GF f L b i).stmt? = some (.assign (.«at» r off ty) rv))
+theorem g_store_loc {r y by_ off : Nat} {cs cy cs' : Cells} {ty : MemTy} {t : LocalTy} {rv : Rvalue} {v : Value}
+    (E : Env f m0 rs own H Z mz m L σ) (hs : (F f L b i).stmt? = some (.assign (.«at» r off ty) rv))
     (hx : σ r = some cs) (hc : (0, .ptr, .ptr by_ 0 0) ∈ cs) (ht : f.locals[r]? = some (.val .ptr))
     (hy : σ y = some cy) (hl : L[y]? = some by_) (hty : f.locals[y]? = some t) (fits : off + ty.width ≤ t.size)
-    (hr : m.rvalue (GF f L b i) rv = .ok (m, v)) (adm : ty.admits v = true)
+    (hr : m.rvalue (F f L b i) rv = .ok (m, v)) (adm : ty.admits v = true)
     (hcs : ∀ c ∈ cs', c ∈ cy ∧ (c.1 + c.2.1.width ≤ off ∨ off + ty.width ≤ c.1)) :
-    ∃ m', P.step o (GS m k (GF f L b i)) = GS m' k (GF f L b (i + 1)) ∧
+    ∃ m', P.step o (St m k (F f L b i)) = St m' k (F f L b (i + 1)) ∧
       Env f m0 rs own H Z mz m' L (upd σ y (some ((off, ty, v) :: cs'))) ∧ m'.next = m.next := by
   obtain ⟨bx, t', hl', ht', owx, -, rdx⟩ := E.loc r cs hx
   rw [ht] at ht'; cases ht'
@@ -1311,7 +1260,7 @@ private theorem g_store_loc {r y by_ off : Nat} {cs cy cs' : Cells} {ty : MemTy}
   have hoff : m.offset (.ptr by_ 0 0) off 1 = .ok (.ptr by_ (0 + off) 0) :=
     offset_in off ow.1 (by have := ty.width_pos; omega)
   rw [Nat.zero_add] at hoff
-  have hw : m.write (GF f L b i) (.«at» r off ty) v = .ok _ := write_at ⟨hl', ht⟩ owx (rdx _ hc) hoff hs'
+  have hw : m.write (F f L b i) (.«at» r off ty) v = .ok _ := write_at ⟨hl', ht⟩ owx (rdx _ hc) hoff hs'
   let m' := m.set by_ ((m.blocks by_).put off ty v)
   have oth : ∀ b', b' ≠ by_ → m'.blocks b' = m.blocks b' := fun b' ne => Mem.set_other _ _ ne
   have hb := E.below hl
@@ -1330,23 +1279,23 @@ private theorem g_store_loc {r y by_ off : Nat} {cs cy cs' : Cells} {ty : MemTy}
 
 /-- `memset(d, c, n)` from the frame, into a block reached only through its root that no tracked
 local holds. -/
-private theorem g_memset {a1 a2 a3 : Operand} {hb od n : Nat} {cc : Int} (E : Env f m0 rs own H Z mz m L σ)
-    (nm : P.find "memset" = none) (hs : (GF f L b i).stmt? = some (.call none "memset" [a1, a2, a3]))
-    (ev : m.operands (GF f L b i) [a1, a2, a3] = .ok (m, [.ptr hb od 0, .int cc, .int n]))
+theorem g_memset {a1 a2 a3 : Operand} {hb od n : Nat} {cc : Int} (E : Env f m0 rs own H Z mz m L σ)
+    (nm : P.find "memset" = none) (hs : (F f L b i).stmt? = some (.call none "memset" [a1, a2, a3]))
+    (ev : m.operands (F f L b i) [a1, a2, a3] = .ok (m, [.ptr hb od 0, .int cc, .int n]))
     (ow : m.Own hb) (fd : od + n ≤ (m.blocks hb).size)
     (hp : (m0.next ≤ hb) ∨ ∃ n', (.ptr hb od 0, n') ∈ rs ∧ n ≤ n')
     (hl : ∀ x cs, σ x = some cs → L[x]? ≠ some hb) :
-    ∃ m', GReach P o (GS m k (GF f L b i)) (GS m' k (GF f L b (i + 1))) ∧ Env f m0 rs own H Z m' m' L σ ∧
+    ∃ m', Reach P o (St m k (F f L b i)) (St m' k (F f L b (i + 1))) ∧ Env f m0 rs own H Z m' m' L σ ∧
       (∀ j s, j < n → m'.read (.ptr hb (od + j) 0) (.int ⟨8, s⟩) =
         some (.int ((⟨8, s⟩ : TbcCore.IntTy).wrap (cc % 256).toNat))) ∧
       Keeps m.next m m' (.ptr hb od 0) n ∧ m'.Own hb ∧ m'.next = m.next ∧
       (m'.blocks hb).size = (m.blocks hb).size ∧ (m'.blocks hb).kind = (m.blocks hb).kind := by
   obtain ⟨m', hrun, rd, out, oth, al, sz, kd, -, root, own', nx⟩ :=
     memset_ok (o := o) (k := k) (c := cc) (TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ow.root od) fd
-  have st1 : P.step o (GS m k (GF f L b i)) = { mem := m', made := k, stack := [GF f L b i], status := .ret (some (.ptr hb od 0)) } :=
+  have st1 : P.step o (St m k (F f L b i)) = { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr hb od 0)) } :=
     step_extern (dest := none) hs nm rfl ev hrun
-  have st2 : P.step o { mem := m', made := k, stack := [GF f L b i], status := .ret (some (.ptr hb od 0)) } =
-      GS m' k (GF f L b (i + 1)) := step_resume hs
+  have st2 : P.step o { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr hb od 0)) } =
+      St m' k (F f L b (i + 1)) := step_resume hs
   have kp : Keeps m.next m m' (.ptr hb od 0) n := by
     refine ⟨fun b' o' t' ty _ outs => ?_, fun b' o' t' _ ap c' => ?_, fun b' n' _ r => ?_, fun b' _ ow' => ?_,
       fun b' _ d => ?_, fun b' _ => ?_⟩
@@ -1372,28 +1321,28 @@ private theorem g_memset {a1 a2 a3 : Operand} {hb od n : Nat} {cc : Int} (E : En
       · rw [oth b' e]
   have fresh' : m'.Fresh := E.inv.fresh.extern hrun
   have dead' : m'.DeadFrom m.next := fun b' le => fresh' b' (by rw [nx]; exact le)
-  refine ⟨m', (GReach.one st1).step st2, E.keeps kp fresh' dead' (by omega)
+  refine ⟨m', (Reach.one st1).step st2, E.keeps kp fresh' dead' (by omega)
     (hp.imp (fun h pb po pt e => by cases e; exact h) id) (fun pb po pt e => by cases e; exact hl),
     fun j s hj => by rw [Mem.read_tag m' hb _ 0 0]; exact rd j 0 s hj, kp, own' ow, nx, sz, kd⟩
 
 
 /-- `memcpy(d, s, n)` from the frame, between two blocks reached only through their root, into one
 no tracked local holds. -/
-private theorem g_memcpy {a1 a2 a3 : Operand} {bd od bs os n : Nat} (E : Env f m0 rs own H Z mz m L σ)
-    (nm : P.find "memcpy" = none) (hs : (GF f L b i).stmt? = some (.call none "memcpy" [a1, a2, a3]))
-    (ev : m.operands (GF f L b i) [a1, a2, a3] = .ok (m, [.ptr bd od 0, .ptr bs os 0, .int n]))
+theorem g_memcpy {a1 a2 a3 : Operand} {bd od bs os n : Nat} (E : Env f m0 rs own H Z mz m L σ)
+    (nm : P.find "memcpy" = none) (hs : (F f L b i).stmt? = some (.call none "memcpy" [a1, a2, a3]))
+    (ev : m.operands (F f L b i) [a1, a2, a3] = .ok (m, [.ptr bd od 0, .ptr bs os 0, .int n]))
     (owd : m.Own bd) (ows : m.Own bs) (ne : bd ≠ bs) (fd : od + n ≤ (m.blocks bd).size) (fs : os + n ≤ (m.blocks bs).size)
     (hp : (m0.next ≤ bd) ∨ ∃ n', (.ptr bd od 0, n') ∈ rs ∧ n ≤ n')
     (hl : ∀ x cs, σ x = some cs → L[x]? ≠ some bd) :
-    ∃ m', GReach P o (GS m k (GF f L b i)) (GS m' k (GF f L b (i + 1))) ∧ Env f m0 rs own H Z m' m' L σ ∧
+    ∃ m', Reach P o (St m k (F f L b i)) (St m' k (F f L b (i + 1))) ∧ Env f m0 rs own H Z m' m' L σ ∧
       (∀ off ty, off + ty.width ≤ n → m'.read (.ptr bd (od + off) 0) ty = m.read (.ptr bs (os + off) 0) ty) ∧
       Keeps m.next m m' (.ptr bd od 0) n ∧ m'.Own bd ∧ m'.next = m.next := by
   obtain ⟨m', hrun, cp, outd, oth, eqo, same, -, can, root, ownk, nx⟩ :=
     memcpy_ok (o := o) (k := k) (TbcHeap.Lowered.BoxInt.Mem.Root.canWrite owd.root od) (ows.root.canRead os) ne fd fs
-  have st1 : P.step o (GS m k (GF f L b i)) = { mem := m', made := k, stack := [GF f L b i], status := .ret (some (.ptr bd od 0)) } :=
+  have st1 : P.step o (St m k (F f L b i)) = { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr bd od 0)) } :=
     step_extern (dest := none) hs nm rfl ev hrun
-  have st2 : P.step o { mem := m', made := k, stack := [GF f L b i], status := .ret (some (.ptr bd od 0)) } =
-      GS m' k (GF f L b (i + 1)) := step_resume hs
+  have st2 : P.step o { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr bd od 0)) } =
+      St m' k (F f L b (i + 1)) := step_resume hs
   have kp : Keeps m.next m m' (.ptr bd od 0) n := by
     refine ⟨fun b' o' t' ty _ out => ?_, fun b' o' t' _ ap c' => can b' o' t' (ap _ _ _ rfl) c',
       fun b' k' _ r => root b' k' r, fun b' _ ow => ownk b' ow, fun b' _ d' => by rw [(same b').1]; exact d',
@@ -1407,14 +1356,14 @@ private theorem g_memcpy {a1 a2 a3 : Operand} {bd od bs os n : Nat} (E : Env f m
     · exact oth b' o' t' ty e
   have fresh' : m'.Fresh := E.inv.fresh.extern hrun
   have dead' : m'.DeadFrom m.next := fun b' le => fresh' b' (by rw [nx]; exact le)
-  exact ⟨m', (GReach.one st1).step st2, E.keeps kp fresh' dead' (by omega)
+  exact ⟨m', (Reach.one st1).step st2, E.keeps kp fresh' dead' (by omega)
     (hp.imp (fun h pb po pt e => by cases e; exact h) id) (fun pb po pt e => by cases e; exact hl),
     fun off ty h => cp off ty 0 h, kp, ownk bd owd, nx⟩
 
 
 /-- A call that allocated `hb`, the only block alive from its frame on, and wrote only the `n` bytes at
 `p`, in a block from `m0.next` on that no tracked local holds. -/
-private theorem Env.allocK (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {p : Value} {n hb : Nat}
+theorem Env.allocK (E : Env f m0 rs own H Z mz m L σ) {m' : Mem} {p : Value} {n hb : Nat}
     (kp : Keeps m.next m m' p n) (fresh : m'.Fresh) (next : m.next ≤ m'.next)
     (le : m.next ≤ hb) (lt : hb < m'.next) (only : ∀ b, m.next ≤ b → b ≠ hb → (m'.blocks b).alive = false)
     (hp : ∀ pb po pt, p = .ptr pb po pt → m0.next ≤ pb)
@@ -1458,16 +1407,16 @@ end Store
 
 /-- What `resetControl(span)` needs: the span, by value, of the `c + 8` control bytes at the start of a
 block reached only through its root. -/
-private def ResetPre (hb c : Nat) (m : Mem) (vs : List Value) : Prop :=
+def ResetPre (hb c : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr hb 0 0, .int ((c + 8 : Nat) : Int)] ∧ m.Own hb ∧ c + 8 ≤ (m.blocks hb).size ∧ c + 8 < 2 ^ 64
 
 /-- Every control byte empty but the sentinel at `c`; nothing else written. -/
-private def ResetPost (hb c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def ResetPost (hb c : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => (∀ j < c + 8, m'.read (.ptr hb j 0) i8 = some (.int (if j = c then -1 else -128))) ∧
       Keeps m.next m m' (.ptr hb 0 0) (c + 8) ∧ m'.Own hb ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
-private theorem resetControl_grow (hb c : Nat) : Triple program resetControlFn (ResetPre hb c) (ResetPost hb c) := by
+theorem resetControl_grow (hb c : Nat) : Triple program resetControlFn (ResetPre hb c) (ResetPost hb c) := by
   intro orc m vs k ⟨fresh, hvs, owh, fits, clt⟩
   subst hvs
   have hlt : hb < m.next := Nat.lt_of_not_le fun h => by have := fresh hb h; rw [owh.1] at this; cases this
@@ -1558,7 +1507,7 @@ private theorem resetControl_grow (hb c : Nat) : Triple program resetControlFn (
       (i := 20) (q := .ptr hb 0 0) (n := c + 8) (pb := hb) (po := c) (off := 0) (ty := i8) E20 rfl rfl (.head _) rfl own20
       hlt (by rw [sz20]; simp [MemTy.width]; omega) rvalue_const (by decide) (.head _)
       (fun qb qo qt e => by cases e; exact ⟨rfl, by omega, by simp [MemTy.width]⟩) ⟨_, _, _, rfl⟩
-    have R := (GReach.one s1).trans R2 |>.step s3 |>.step s4 |>.step s5 |>.trans R7 |>.trans R8 |>.trans R9
+    have R := (Reach.one s1).trans R2 |>.step s3 |>.step s4 |>.step s5 |>.trans R7 |>.trans R8 |>.trans R9
       |>.step s10 |>.trans R12 |>.trans R13 |>.step s14 |>.trans R16 |>.trans R17 |>.step s18 |>.trans R20 |>.step s21
       |>.step (g_retn rfl)
     refine R.done (r := .ret none) ⟨rfl, rfl⟩ ?_
@@ -1583,19 +1532,19 @@ private theorem resetControl_grow (hb c : Nat) : Triple program resetControlFn (
 
 /-! ## `relocate`, a `memcpy` of the entry -/
 
-/-- What `relocate(target, source)` needs: two entries' 8 bytes, of two blocks reached only through
+/-- What `relocate(target, source)` and `clone`'s `copyEntry` need: two entries' 8 bytes, of two blocks reached only through
 their root. -/
-private def RelocPre (tb to sb so : Nat) (m : Mem) (vs : List Value) : Prop :=
+def RelocPre (tb to sb so : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr tb to 0, .ptr sb so 0] ∧ tb ≠ sb ∧ m.Own tb ∧ m.Own sb ∧ to + 8 ≤ (m.blocks tb).size ∧
     so + 8 ≤ (m.blocks sb).size
 
 /-- The target reads what the source did; nothing else is written. -/
-private def RelocPost (tb to sb so : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def RelocPost (tb to sb so : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret none, m' => (∀ off ty, off + ty.width ≤ 8 → m'.read (.ptr tb (to + off) 0) ty = m.read (.ptr sb (so + off) 0) ty) ∧
       Keeps m.next m m' (.ptr tb to 0) 8 ∧ m'.Own tb ∧ m'.Fresh ∧ m'.DeadFrom m.next ∧ m.next ≤ m'.next
   | _, _ => False
 
-private theorem relocate_grow (tb to sb so : Nat) : Triple program relocateFn (RelocPre tb to sb so) (RelocPost tb to sb so) := by
+theorem relocate_grow (tb to sb so : Nat) : Triple program relocateFn (RelocPre tb to sb so) (RelocPost tb to sb so) := by
   intro orc m vs k ⟨fresh, hvs, ne, owt, ows, ft, fs⟩
   subst hvs
   have tlt : tb < m.next := Nat.lt_of_not_le fun h => by have := fresh tb h; rw [owt.1] at this; cases this
@@ -1629,7 +1578,7 @@ open TbcDs.MapM
 
 /-- What `rehash` has built after the old slots below `j`: `cur`, of `c` slots, keeps the invariants, and
 holds the entries of the full slots of `s` below `j`, each once, in as many full slots, the others empty. -/
-private structure RInv (s : TbcDs.MapM Int Int) (c j : Nat) (cur : TbcDs.MapM Int Int) : Prop where
+structure RInv (s : TbcDs.MapM Int Int) (c j : Nat) (cur : TbcDs.MapM Int Int) : Prop where
   mask : cur.mask = c
   inv : cur.Inv
   probe : cur.ProbeInv (start c) tag
@@ -1637,20 +1586,21 @@ private structure RInv (s : TbcDs.MapM Int Int) (c j : Nat) (cur : TbcDs.MapM In
   bits : ∀ i < c + 8, ∀ b, cur.control i = .full b → b < 128
   keys : ∀ i < c, ∀ k v, cur.entries i = some (k, v) → IntOk k ∧ IntOk v
   noRemoved : ∀ i, cur.control i ≠ .removed
+  noSentinel : cur.NoSentinel
   holds : ∀ k w, cur.Holds k w ↔ ∃ i < j, i < s.mask ∧ (s.control i).isFull = true ∧ s.entries i = some (k, w)
   full : cur.fullCount = countBelow (fun i => (s.control i).isFull) j
   count : cur.emptyCount + cur.fullCount = c
 
-private theorem countBelow_true : ∀ n, countBelow (fun _ => true) n = n
+theorem countBelow_true : ∀ n, countBelow (fun _ => true) n = n
   | 0 => rfl
   | n + 1 => by simp [countBelow, countBelow_true n]
 
-private theorem countBelow_false : ∀ n, countBelow (fun _ => false) n = 0
+theorem countBelow_false : ∀ n, countBelow (fun _ => false) n = 0
   | 0 => rfl
   | n + 1 => by simp [countBelow, countBelow_false n]
 
 /-- Two kinds of slot that never meet count no more than the slots. -/
-private theorem countBelow_disj {p q : Nat → Bool} (h : ∀ i, ¬ (p i = true ∧ q i = true)) :
+theorem countBelow_disj {p q : Nat → Bool} (h : ∀ i, ¬ (p i = true ∧ q i = true)) :
     ∀ n, countBelow p n + countBelow q n ≤ n
   | 0 => by simp [countBelow]
   | n + 1 => by
@@ -1659,11 +1609,11 @@ private theorem countBelow_disj {p q : Nat → Bool} (h : ∀ i, ¬ (p i = true 
     simp only [countBelow]
     split <;> split <;> simp_all <;> omega
 
-private theorem full_empty_le (s : TbcDs.MapM Int Int) : s.fullCount + s.emptyCount ≤ s.mask :=
+theorem full_empty_le (s : TbcDs.MapM Int Int) : s.fullCount + s.emptyCount ≤ s.mask :=
   countBelow_disj (fun i ⟨a, b⟩ => by
     revert a b; cases s.control i <;> simp [Ctrl.isFull]) s.mask
 
-private theorem RInv.fresh (s : TbcDs.MapM Int Int) {j c : Nat} (hc : c + 1 = 2 ^ (j + 3)) :
+theorem RInv.fresh (s : TbcDs.MapM Int Int) {j c : Nat} (hc : c + 1 = 2 ^ (j + 3)) :
     RInv s c 0 (TbcDs.MapM.fresh c : TbcDs.MapM Int Int) := by
   have e : c = 2 ^ (j + 3) - 1 := by omega
   obtain ⟨fi, fp⟩ : (TbcDs.MapM.fresh (2 ^ (j + 3) - 1) : TbcDs.MapM Int Int).Inv ∧
@@ -1680,7 +1630,8 @@ private theorem RInv.fresh (s : TbcDs.MapM Int Int) {j c : Nat} (hc : c + 1 = 2 
       simp [TbcDs.MapM.fresh, show i ≠ c by omega]]
     exact countBelow_true _
   refine ⟨rfl, fi, fp, fun i _ j _ k v w _ _ h => by simp [TbcDs.MapM.fresh] at h, fun i _ b h => ?_,
-    fun i _ k v h => by simp [TbcDs.MapM.fresh] at h, fun i => ?_, fun k w => ?_, by rw [hfull]; rfl, by rw [hfull, hempty]; rfl⟩
+    fun i _ k v h => by simp [TbcDs.MapM.fresh] at h, fun i => ?_, TbcDs.MapM.fresh_noSentinel c, fun k w => ?_,
+    by rw [hfull]; rfl, by rw [hfull, hempty]; rfl⟩
   · simp only [TbcDs.MapM.fresh] at h; split at h <;> cases h
   · simp only [TbcDs.MapM.fresh]; split <;> simp
   · constructor
@@ -1688,9 +1639,9 @@ private theorem RInv.fresh (s : TbcDs.MapM Int Int) {j c : Nat} (hc : c + 1 = 2 
     · rintro ⟨i, hi, -⟩; omega
 
 /-- An old slot that is not full adds nothing. -/
-private theorem RInv.skip {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c j cur) (hf : (s.control j).isFull = false) :
+theorem RInv.skip {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c j cur) (hf : (s.control j).isFull = false) :
     RInv s c (j + 1) cur := by
-  refine ⟨h.mask, h.inv, h.probe, h.unique, h.bits, h.keys, h.noRemoved, fun k w => ?_, ?_, h.count⟩
+  refine ⟨h.mask, h.inv, h.probe, h.unique, h.bits, h.keys, h.noRemoved, h.noSentinel, fun k w => ?_, ?_, h.count⟩
   · rw [h.holds]
     constructor
     · rintro ⟨i, hi, r⟩; exact ⟨i, by omega, r⟩
@@ -1702,7 +1653,7 @@ private theorem RInv.skip {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c
   · rw [h.full]; simp [countBelow, hf]
 
 /-- A full old slot, its entry in the first free slot of its key's probe in `cur`. -/
-private theorem RInv.put {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c j cur) (su : s.Unique) (hj : j < s.mask)
+theorem RInv.put {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c j cur) (su : s.Unique) (hj : j < s.mask)
     {k v : Int} (hfj : (s.control j).isFull = true) (he : s.entries j = some (k, v)) (hk : IntOk k ∧ IntOk v)
     {fuel : Nat} {t : Nat} (ht : cur.firstFree fuel (start c k) 0 = some t) (h7 : 7 ≤ c) :
     t < c ∧ cur.control t = .empty ∧ RInv s c (j + 1) (cur.set t (.full (tag k)) (some (k, v))) := by
@@ -1728,7 +1679,8 @@ private theorem RInv.put {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c 
   rw [hempty] at fc ec
   simp [Ctrl.isFull] at fc ec
   refine ⟨hmt, hempty, ⟨by simp [set_mask, h.mask], ni, np, nu, fun i hi b hb => ?_,
-    fun i hi k' v' he' => ?_, fun i => ?_, fun k' w => ?_, ?_, ?_⟩⟩
+    fun i hi k' v' he' => ?_, fun i => ?_, TbcDs.MapM.add_noSentinel h.noSentinel hadd, fun k' w => ?_, ?_,
+    ?_⟩⟩
   · simp only [TbcDs.MapM.set] at hb
     split at hb
     · cases hb; exact tl
@@ -1754,7 +1706,7 @@ private theorem RInv.put {s cur : TbcDs.MapM Int Int} {c j : Nat} (h : RInv s c 
   · have := h.count; omega
 
 /-- After every old slot, `cur` holds what `s` held, in as many full slots. -/
-private theorem RInv.done {s cur : TbcDs.MapM Int Int} {c : Nat} (h : RInv s c s.mask cur) :
+theorem RInv.done {s cur : TbcDs.MapM Int Int} {c : Nat} (h : RInv s c s.mask cur) :
     (∀ k w, cur.Holds k w ↔ s.Holds k w) ∧ cur.fullCount = s.fullCount :=
   ⟨fun k w => by
     rw [h.holds]
@@ -1764,7 +1716,7 @@ private theorem RInv.done {s cur : TbcDs.MapM Int Int} {c : Nat} (h : RInv s c s
 /-! ## The capacity `grow` picks -/
 
 /-- A power of two times 9 within `PTRDIFF_MAX` is at most `2^59`. -/
-private theorem pow_le59 {j : Nat} (h : 9 * 2 ^ j ≤ ptrdiffMax) : 2 ^ j ≤ 2 ^ 59 := by
+theorem pow_le59 {j : Nat} (h : 9 * 2 ^ j ≤ ptrdiffMax) : 2 ^ j ≤ 2 ^ 59 := by
   rcases Nat.lt_or_ge j 60 with hj | hj
   · exact Nat.pow_le_pow_right (by decide) (by omega)
   · have : 2 ^ 60 ≤ 2 ^ j := Nat.pow_le_pow_right (by decide) hj
@@ -1772,7 +1724,7 @@ private theorem pow_le59 {j : Nat} (h : 9 * 2 ^ j ≤ ptrdiffMax) : 2 ^ j ≤ 2 
     omega
 
 /-- A mask of storage: one less than a power of two of at least 8, and `2^59` at most. -/
-private theorem mask_pow {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.mask) (hp : 9 * (s.mask + 1) ≤ ptrdiffMax) :
+theorem mask_pow {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.mask) (hp : 9 * (s.mask + 1) ≤ ptrdiffMax) :
     ∃ j, s.mask + 1 = 2 ^ (j + 3) ∧ s.mask + 1 ≤ 2 ^ 59 := by
   obtain ⟨k, hk⟩ := inv.1
   have k3 : 3 ≤ k := by
@@ -1784,7 +1736,7 @@ private theorem mask_pow {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.ma
   rw [hk] at hp ⊢
   exact pow_le59 hp
 
-private theorem growthW_eq {c : Nat} (hc : c < 2 ^ 63) : growthW c = c - (c + 1) / 8 := by
+theorem growthW_eq {c : Nat} (hc : c < 2 ^ 63) : growthW c = c - (c + 1) / 8 := by
   unfold growthW
   rw [Nat.mod_eq_of_lt (show c + 1 < 2 ^ 64 by omega)]
   omega
@@ -1795,14 +1747,14 @@ end Model
 
 /-- The locals `rehash`'s loop keeps: `this`, the capacity, the new block in local 2 through local 3,
 and the index. -/
-private def σL (pb off c b2 hbN j : Nat) : Nat → Option Cells := fun x =>
+def σL (pb off c b2 hbN j : Nat) : Nat → Option Cells := fun x =>
   if x = 0 then some [(0, .ptr, .ptr pb off 0)] else if x = 1 then some [(0, u64, .int c)] else
   if x = 2 then some [(0, .ptr, .ptr hbN 0 0), (8, .ptr, .ptr hbN (c + 9) 0)] else
   if x = 3 then some [(0, .ptr, .ptr b2 0 0)] else if x = 9 then some [(0, u64, .int j)] else none
 
 /-- What `rehash` runs over: the `Map` as it was on entry, in `m0`, with storage `hb`, and the
 capacity `c` it rehashes into. -/
-private structure RCtx (m0 : Mem) (pb off g : Nat) (st : MapState) (hb c : Nat) : Prop where
+structure RCtx (m0 : Mem) (pb off g : Nat) (st : MapState) (hb c : Nat) : Prop where
   map : MapAt m0 pb off g st
   fresh : m0.Fresh
   h7 : 7 ≤ st.map.mask
@@ -1816,74 +1768,71 @@ private structure RCtx (m0 : Mem) (pb off g : Nat) (st : MapState) (hb c : Nat) 
   room : st.size < growthW c
 
 /-- `rehash`'s frame at the head of its loop, after the old slots below `j`. -/
-private structure LoopAt (m0 : Mem) (pb off c b2 hbN j : Nat) (s cur : TbcDs.MapM Int Int) (mz m : Mem) (L : List Nat) : Prop where
+structure LoopAt (m0 : Mem) (pb off c b2 hbN j : Nat) (s cur : TbcDs.MapM Int Int) (mz m : Mem) (L : List Nat) : Prop where
   env : Env rehashFn m0 [] (fun _ => False) [hbN] [hbN] mz m L (σL pb off c b2 hbN j)
   l2 : L[2]? = some b2
   sto : StorageAt m hbN cur
   model : RInv s c j cur
   jle : j ≤ s.mask
 
-private theorem own_lt' {m : Mem} {b : Nat} (o : m.Own b) (fresh : m.Fresh) : b < m.next :=
-  Nat.lt_of_not_le fun le => by have := fresh b le; rw [o.1] at this; cases this
-
 
 /-- Storage whose block did not change. -/
-private theorem StorageAt.blk {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (e : m'.blocks hb = m.blocks hb) :
+theorem StorageAt.blk {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (e : m'.blocks hb = m.blocks hb) :
     StorageAt m' hb s :=
   ⟨Mem.Own.of_block_eq e h.own, by rw [e]; exact h.heap, by rw [e]; exact h.size,
     fun i hi => by rw [read_of_block_eq e]; exact h.ctrl i hi,
     fun i hi k v he => by rw [read_of_block_eq e, read_of_block_eq e]; exact h.entries i hi k v he⟩
 
 /-- Storage that a call kept, writing apart from it. -/
-private theorem StorageAt.keeps {N : Nat} {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} {p : Value} {n : Nat}
+theorem StorageAt.keeps {N : Nat} {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} {p : Value} {n : Nat}
     (h : StorageAt m hb s) (kp : Keeps N m m' p n) (lt : hb < N) (ap : Apart p hb) : StorageAt m' hb s := by
   have rd : ∀ o ty, m'.read (.ptr hb o 0) ty = m.read (.ptr hb o 0) ty :=
     fun o ty => kp.read hb o 0 ty lt fun pb po pt e => Or.inl (ap pb po pt e)
   exact ⟨kp.own hb lt h.own, by rw [kp.kind hb lt]; exact h.heap, by rw [(kp.root hb _ lt h.own.root).2.1]; exact h.size,
     fun i hi => by rw [rd]; exact h.ctrl i hi, fun i hi k v he => by rw [rd, rd]; exact h.entries i hi k v he⟩
 
-private theorem StorageAt.loads {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (ld : Loads m m')
+theorem StorageAt.loads {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (ld : Loads m m')
     (lt : hb < m.next) : StorageAt m' hb s :=
   h.keeps (ld.keeps .null 0) lt fun _ _ _ e => by cases e
 
-private theorem g_wrap32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) : (⟨32, true⟩ : IntTy).wrap x = x := by
+theorem g_wrap32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) : (⟨32, true⟩ : IntTy).wrap x = x := by
   simp only [IntTy.wrap]
   exact Int.bmod_eq_of_le (by omega) (by omega)
 
-private theorem g_wrap8 {x : Int} (h1 : -2 ^ 7 ≤ x) (h2 : x < 2 ^ 7) : (⟨8, true⟩ : IntTy).wrap x = x := by
+theorem g_wrap8 {x : Int} (h1 : -2 ^ 7 ≤ x) (h2 : x < 2 ^ 7) : (⟨8, true⟩ : IntTy).wrap x = x := by
   simp only [IntTy.wrap]
   exact Int.bmod_eq_of_le (by omega) (by omega)
 
 /-- `x < 0` of an `int`. -/
-private theorem g_lt32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) :
+theorem g_lt32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) :
     TbcCore.BinOp.eval .lt ⟨32, true⟩ x 0 = .ok (if x < 0 then 1 else 0) := by
   have e : (⟨32, true⟩ : IntTy).wrap x = x := g_wrap32 h1 h2
   have e0 : (⟨32, true⟩ : IntTy).wrap 0 = 0 := by decide
   simp only [TbcCore.BinOp.eval, e, e0]
 
-private theorem ctrlByte_bounds {c : Ctrl} (h : ∀ b, c = .full b → b < 128) : -128 ≤ ctrlByte c ∧ ctrlByte c < 128 := by
+theorem ctrlByte_bounds {c : Ctrl} (h : ∀ b, c = .full b → b < 128) : -128 ≤ ctrlByte c ∧ ctrlByte c < 128 := by
   cases c with
   | full b => have := h b rfl; simp [ctrlByte]; omega
   | _ => simp [ctrlByte]
 
-private theorem ctrlByte_neg {c : Ctrl} : ctrlByte c < 0 ↔ c.isFull = false := by
+theorem ctrlByte_neg {c : Ctrl} : ctrlByte c < 0 ↔ c.isFull = false := by
   cases c <;> simp [ctrlByte, Ctrl.isFull]
 
 
 
 /-- The new storage, as the frame keeps it. -/
-private theorem StorageAt.env {m0 mz mm : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H L : List Nat}
+theorem StorageAt.env {m0 mz mm : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H L : List Nat}
     {σ : Nat → Option Cells} {hbN : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt mz hbN s)
     (E : Env rehashFn m0 rs own H [hbN] mz mm L σ) : StorageAt mm hbN s :=
   h.blk (E.frz hbN (by simp))
 
 
-private theorem Env.zne {f : Func} {m0 mz m : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.zne {f : Func} {m0 mz m : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {z x bx : Nat} (hz : z ∈ Z) (hl : L[x]? = some bx) :
     z ≠ bx := fun h => E.zap z hz (h ▸ List.mem_of_getElem? hl)
 
 
-private theorem countBelow_mono (p : Nat → Bool) {j : Nat} : ∀ {n : Nat}, j ≤ n → TbcDs.MapM.countBelow p j ≤ TbcDs.MapM.countBelow p n
+theorem countBelow_mono (p : Nat → Bool) {j : Nat} : ∀ {n : Nat}, j ≤ n → TbcDs.MapM.countBelow p j ≤ TbcDs.MapM.countBelow p n
   | 0, h => by rw [show j = 0 by omega]; exact Nat.le_refl _
   | n + 1, h => by
     rcases Nat.lt_or_ge j (n + 1) with h' | h'
@@ -1893,7 +1842,7 @@ private theorem countBelow_mono (p : Nat → Bool) {j : Nat} : ∀ {n : Nat}, j 
 
 
 /-- What `setControl` leaves of the new storage: slot `t`'s byte, and its copy, full. -/
-private theorem sto_setc {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.MapM Int Int} (S : StorageAt m hbN cur)
+theorem sto_setc {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.MapM Int Int} (S : StorageAt m hbN cur)
     (hmc : cur.mask = c) (tlt : t < c) (lt : hbN < m.next)
     (rt : m'.read (.ptr hbN (0 + t) 0) i8 = some (.int (ctrlByte (.full b))))
     (rm : m'.read (.ptr hbN (0 + mirror c t) 0) i8 = some (.int (ctrlByte (.full b))))
@@ -1928,7 +1877,7 @@ private theorem sto_setc {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.MapM Int In
 
 
 /-- What `relocate` leaves of the new storage: slot `t`'s entry, the key and value it copied. -/
-private theorem sto_reloc {N : Nat} {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.MapM Int Int} {e : Option (Int × Int)} {k0 v0 : Int}
+theorem sto_reloc {N : Nat} {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.MapM Int Int} {e : Option (Int × Int)} {k0 v0 : Int}
     (S : StorageAt m hbN (cur.set t (.full b) e)) (hmc : cur.mask = c) (tlt : t < c) (lt : hbN < N)
     (kp : Keeps N m m' (.ptr hbN (c + 9 + 8 * t) 0) 8)
     (rk : m'.read (.ptr hbN (c + 9 + 8 * t) 0) i32 = some (.int k0))
@@ -1957,7 +1906,7 @@ private theorem sto_reloc {N : Nat} {m m' : Mem} {hbN c t b : Nat} {cur : TbcDs.
       · rw [out _ _ (by simp [MemTy.width]; omega)]; exact r2
 
 
-private theorem idPost_val {q : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : IdPost q m vs r m') :
+theorem idPost_val {q : Value} {m m' : Mem} {vs : List Value} {r : Outcome} (hp : IdPost q m vs r m') :
     r = .ret (some q) ∧ Loads m m' := by
   rcases r with ((_ | w) | _ | _) <;> try exact hp.elim
   obtain ⟨rfl, u⟩ := hp
@@ -1968,35 +1917,35 @@ section Loop
 variable {m0 : Mem} {pb off g : Nat} {st : MapState} {hb c : Nat}
 
 /-- Below the frame, what `m0` read. -/
-private theorem RCtx.rd (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
+theorem RCtx.rd (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
     (E : Env rehashFn m0 [] (fun _ => False) H Z mz mm L σ) {b : Nat} (lt : b < m0.next) (o : Nat) (ty : MemTy) :
     mm.read (.ptr b o 0) ty = m0.read (.ptr b o 0) ty :=
   E.inv.keeps.read b o 0 ty lt id (by simp)
 
-private theorem RCtx.own (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
+theorem RCtx.own (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
     (E : Env rehashFn m0 [] (fun _ => False) H Z mz mm L σ) {b : Nat} (lt : b < m0.next) (h : m0.Own b) : mm.Own b :=
   E.inv.keeps.owned b lt id h
 
-private theorem RCtx.size (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
+theorem RCtx.size (C : RCtx m0 pb off g st hb c) {mm mz : Mem} {H Z L : List Nat} {σ : Nat → Option Cells}
     (E : Env rehashFn m0 [] (fun _ => False) H Z mz mm L σ) {b : Nat} (lt : b < m0.next) (h : m0.Own b) :
     (mm.blocks b).size = (m0.blocks b).size :=
   (E.inv.keeps.root b _ lt id h.root).2.1
 
 
 /-- Block 3, `++index`, back to the loop's head. -/
-private theorem rh_inc (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : TbcDs.MapM Int Int} {mz m : Mem} {L : List Nat}
+theorem rh_inc (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : TbcDs.MapM Int Int} {mz m : Mem} {L : List Nat}
     {σ : Nat → Option Cells} (E : Env rehashFn m0 [] (fun _ => False) [hbN] [hbN] mz m L σ)
     (h0 : σ 0 = some [(0, .ptr, .ptr pb off 0)]) (h1 : σ 1 = some [(0, u64, .int c)])
     (h2 : σ 2 = some [(0, .ptr, .ptr hbN 0 0), (8, .ptr, .ptr hbN (c + 9) 0)]) (h3 : σ 3 = some [(0, .ptr, .ptr b2 0 0)])
     (h9 : σ 9 = some [(0, u64, .int j)]) (l2 : L[2]? = some b2) (sto : StorageAt m hbN cur)
     (model : RInv st.map c (j + 1) cur) (hj : j < st.map.mask) (orc : Oracle) (k : Nat) :
-    ∃ m', GReach program orc (GS m k (GF rehashFn L 3 0)) (GS m' k (GF rehashFn L 1 0)) ∧
+    ∃ m', Reach program orc (St m k (F rehashFn L 3 0)) (St m' k (F rehashFn L 1 0)) ∧
       LoopAt m0 pb off c b2 hbN (j + 1) st.map cur mz m' L := by
   have Mlt : st.map.mask < 2 ^ 60 := by have := C.small; unfold ptrdiffMax at this; omega
   obtain ⟨m1, s1, E1, -⟩ := g_assign (P := program) (o := orc) (k := k) (b := 3) (i := 0) (x := 9) (v := .int (j + 1 : Nat))
     E rfl h9 rfl (rvalue_binop' (E.int (x := 9) h9 (.head _) rfl) (int_const 1)
       (g_add_eval (a := j) (b := 1) (by omega) (by decide) (by omega))) (g_u64 (by omega))
-  refine ⟨m1, (GReach.one s1).step (g_goto rfl), ⟨E1.weaken fun x cs h => ?_, l2,
+  refine ⟨m1, (Reach.one s1).step (g_goto rfl), ⟨E1.weaken fun x cs h => ?_, l2,
     sto.blk ((E1.frz hbN (by simp)).trans (E.frz hbN (by simp)).symm), model, by omega⟩⟩
   simp only [σL] at h
   refine ⟨cs, ?_, fun _ h => h⟩
@@ -2013,13 +1962,13 @@ private theorem rh_inc (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : Tb
   · cases h
 
 set_option maxHeartbeats 8000000 in
-private theorem rh_iter (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : TbcDs.MapM Int Int} {mz m : Mem} {L : List Nat}
+theorem rh_iter (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : TbcDs.MapM Int Int} {mz m : Mem} {L : List Nat}
     (LA : LoopAt m0 pb off c b2 hbN j st.map cur mz m L) (hj : j < st.map.mask) (orc : Oracle) (k : Nat) :
-    ∃ m' L' mz' k' cur', GReach program orc (GS m k (GF rehashFn L 1 0)) (GS m' k' (GF rehashFn L' 1 0)) ∧
+    ∃ m' L' mz' k' cur', Reach program orc (St m k (F rehashFn L 1 0)) (St m' k' (F rehashFn L' 1 0)) ∧
       LoopAt m0 pb off c b2 hbN (j + 1) st.map cur' mz' m' L' := by
   have E := LA.env
-  have hpb : pb < m0.next := own_lt' C.map.own C.fresh
-  have hhb : hb < m0.next := own_lt' C.sto.own C.fresh
+  have hpb : pb < m0.next := own_lt C.map.own C.fresh
+  have hhb : hb < m0.next := own_lt C.sto.own C.fresh
   have Mlt : st.map.mask < 2 ^ 60 := by have := C.small; unfold ptrdiffMax at this; omega
   let f := rehashFn
   have hlen : L.length = 48 := by rw [E.len]; rfl
@@ -2431,19 +2380,19 @@ private theorem rh_iter (C : RCtx m0 pb off g st hb c) {b2 hbN j : Nat} {cur : T
     have sto11 : StorageAt m11 hbN cur := sto11'
     obtain ⟨m', R', LA'⟩ := rh_inc C E11 rfl rfl rfl rfl rfl (by simp [LA.l2]) sto11
       (LA.model.skip (by simpa using hf)) hj orc k7
-    exact ⟨m', _, _, k7, cur, (GReach.one s2).step s3 |>.trans R4 |>.trans R5 |>.step s6 |>.trans R8 |>.trans R9
-      |>.trans R10 |>.step s11 |>.step s12 |>.trans R' |> (GReach.trans R1 ·), LA'⟩
+    exact ⟨m', _, _, k7, cur, (Reach.one s2).step s3 |>.trans R4 |>.trans R5 |>.step s6 |>.trans R8 |>.trans R9
+      |>.trans R10 |>.step s11 |>.step s12 |>.trans R' |> (Reach.trans R1 ·), LA'⟩
 
 /-- The loop, to its last slot. -/
-private theorem rh_loop (C : RCtx m0 pb off g st hb c) {b2 hbN : Nat} (orc : Oracle) :
+theorem rh_loop (C : RCtx m0 pb off g st hb c) {b2 hbN : Nat} (orc : Oracle) :
     ∀ d j (cur : TbcDs.MapM Int Int) (mz m : Mem) (L : List Nat) (k : Nat), st.map.mask - j = d →
       LoopAt m0 pb off c b2 hbN j st.map cur mz m L →
-      ∃ m' L' mz' k' cur', GReach program orc (GS m k (GF rehashFn L 1 0)) (GS m' k' (GF rehashFn L' 1 0)) ∧
+      ∃ m' L' mz' k' cur', Reach program orc (St m k (F rehashFn L 1 0)) (St m' k' (F rehashFn L' 1 0)) ∧
         LoopAt m0 pb off c b2 hbN st.map.mask st.map cur' mz' m' L'
   | 0, j, cur, mz, m, L, k, hd, LA => by
     have : j = st.map.mask := by have := LA.jle; omega
     subst this
-    exact ⟨m, L, mz, k, cur, GReach.refl _, LA⟩
+    exact ⟨m, L, mz, k, cur, Reach.refl _, LA⟩
   | d + 1, j, cur, mz, m, L, k, hd, LA => by
     obtain ⟨m1, L1, mz1, k1, cur1, R1, LA1⟩ := rh_iter C LA (by omega) orc k
     obtain ⟨m', L', mz', k', cur', R', LA'⟩ := rh_loop C orc d (j + 1) cur1 mz1 m1 L1 k1 (by omega) LA1
@@ -2452,7 +2401,7 @@ private theorem rh_loop (C : RCtx m0 pb off g st hb c) {b2 hbN : Nat} (orc : Ora
 end Loop
 
 /-- A call that freed blocks the frame may own, below it, and wrote nothing else. -/
-private theorem Env.keepsOut {f : Func} {m0 m mz m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.keepsOut {f : Func} {m0 m mz m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z mz m L σ) {o' : Nat → Prop}
     (k : KeepsOut m.next m m' [] o') (ho : ∀ b, o' b → own b ∧ b < m0.next) (fresh : m'.Fresh)
     (dead : m'.DeadFrom m.next) (next : m.next ≤ m'.next) : Env f m0 rs own H Z m' m' L σ := by
@@ -2470,23 +2419,23 @@ private theorem Env.keepsOut {f : Func} {m0 m mz m' : Mem} {rs : List (Value × 
 /-! ## `rehash(capacity)` -/
 
 /-- What `rehash(capacity)` needs: the `Map`, and a capacity whose growth leaves room past its entries. -/
-private def RehashPre (pb off g : Nat) (st : MapState) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
+def RehashPre (pb off g : Nat) (st : MapState) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr pb off 0, .int c] ∧ MapAt m pb off g st ∧ CapOk c ∧ st.size < growthW c
 
 /-- `rehash`'s entry: the block, reset, and the loop's head; or `allocateBlock`'s exception. -/
-private theorem rh_entry {pb off g : Nat} {st : MapState} {c : Nat} {m : Mem} (fresh : m.Fresh) (h : MapAt m pb off g st)
+theorem rh_entry {pb off g : Nat} {st : MapState} {c : Nat} {m : Mem} (fresh : m.Fresh) (h : MapAt m pb off g st)
     (cap : CapOk c) (orc : Oracle) (k : Nat) (acc : rehashFn.accepts [.ptr pb off 0, .int c] = true) :
-    (∃ e s', GReach program orc (rehashFn.call m [.ptr pb off 0, .int c] k) s' ∧ s'.Ends (.unwind e) ∧
+    (∃ e s', Reach program orc (rehashFn.call m [.ptr pb off 0, .int c] k) s' ∧ s'.Ends (.unwind e) ∧
         e = "std::bad_alloc" ∧ ¬(Grants orc ∧ 9 * (c + 1) ≤ ptrdiffMax) ∧ Loads m s'.mem) ∨
-      ∃ m1 L1 mz1 k1 b2 hbN, GReach program orc (rehashFn.call m [.ptr pb off 0, .int c] k)
-          (GS m1 k1 (GF rehashFn L1 1 0)) ∧
+      ∃ m1 L1 mz1 k1 b2 hbN, Reach program orc (rehashFn.call m [.ptr pb off 0, .int c] k)
+          (St m1 k1 (F rehashFn L1 1 0)) ∧
         LoopAt m pb off c b2 hbN 0 st.map (TbcDs.MapM.fresh c) mz1 m1 L1 ∧ 9 * (c + 1) ≤ ptrdiffMax := by
   have hcl := cap.2
   have c7 : 7 ≤ c := by
     obtain ⟨j, hj⟩ := cap.1
     have e : 2 ^ (j + 3) = 2 ^ j * 8 := by rw [Nat.pow_add]
     have := Nat.two_pow_pos j; omega
-  have plt : pb < m.next := own_lt' h.own fresh
+  have plt : pb < m.next := own_lt h.own fresh
   let f := rehashFn
   have hlen : f.locals.length = 48 := rfl
   have E0 := Env.enter (f := f) fresh acc
@@ -2516,7 +2465,7 @@ private theorem rh_entry {pb off g : Nat} {st : MapState} {c : Nat} {m : Mem} (f
     have hU := ha4.unwind_eq
     rw [unwindInto_out (by rfl)] at hU
     have E4 := E3.loads ld4
-    refine Or.inl ⟨e, _, (GReach.one s1).trans R2 |>.trans R3 |>.trans (⟨n4, hU⟩ : GReach program orc _ _), ⟨rfl, rfl⟩, he,
+    refine Or.inl ⟨e, _, (Reach.one s1).trans R2 |>.trans R3 |>.trans (⟨n4, hU⟩ : Reach program orc _ _), ⟨rfl, rfl⟩, he,
       fun ⟨hg, hc⟩ => granted hc hg e rfl, ?_⟩
     obtain ⟨kF, freshF, deadF, nextF⟩ := E4.release (b := 0) (i := 5)
     exact Loads.of_all kF.all freshF nextF deadF
@@ -2610,7 +2559,7 @@ private theorem rh_entry {pb off g : Nat} {st : MapState} {c : Nat} {m : Mem} (f
     obtain ⟨jc, hjc⟩ := cap.1
     refine Or.inr ⟨m16, _, m12, k12, (m.allocLocals f.locals [.ptr pb off 0, .int c]).1.next, hbN, ?_,
       ⟨E16.weaken fun x cs h => ?_, by simp [hlen], S12.env E16, RInv.fresh st.map hjc, Nat.zero_le _⟩, by omega⟩
-    · exact (GReach.one s1).trans R2 |>.trans R3 |>.trans R4 |>.step s5 |>.trans R6 |>.trans R7 |>.step s8 |>.trans R10
+    · exact (Reach.one s1).trans R2 |>.trans R3 |>.trans R4 |>.step s5 |>.trans R6 |>.trans R7 |>.step s8 |>.trans R10
         |>.trans R11 |>.trans R12 |>.step s13 |>.step s14 |>.trans R15 |>.step s16 |>.step (g_goto rfl)
     · simp only [σL] at h
       refine ⟨cs, ?_, fun _ h => h⟩
@@ -2628,14 +2577,14 @@ private theorem rh_entry {pb off g : Nat} {st : MapState} {c : Nat} {m : Mem} (f
 
 
 /-- One more block kept as it is now. -/
-private theorem Env.track' {f : Func} {m0 m : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem Env.track' {f : Func} {m0 m : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} (E : Env f m0 rs own H Z m m L σ) {z : Nat} (hz : z ∉ L) (lt : z < m.next) :
     Env f m0 rs own H (z :: Z) m m L σ :=
   ⟨E.inv, E.nodup, E.apart, fun z' h => by rcases List.mem_cons.1 h with rfl | h; exact hz; exact E.zap z' h,
     fun z' h => by rcases List.mem_cons.1 h with rfl | h; exact lt; exact E.zlt z' h, fun _ _ => rfl, E.len, E.loc⟩
 
 /-- Storage a call kept, freeing only blocks other than it. -/
-private theorem StorageAt.ko {N : Nat} {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} {o' : Nat → Prop}
+theorem StorageAt.ko {N : Nat} {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} {o' : Nat → Prop}
     (h : StorageAt m hb s) (k : KeepsOut N m m' [] o') (lt : hb < N) (no : ¬ o' hb) : StorageAt m' hb s := by
   have rd : ∀ o ty, m'.read (.ptr hb o 0) ty = m.read (.ptr hb o 0) ty :=
     fun o ty => k.read hb o 0 ty lt no (by simp)
@@ -2643,27 +2592,29 @@ private theorem StorageAt.ko {N : Nat} {m m' : Mem} {hb : Nat} {s : TbcDs.MapM I
     fun i hi => by rw [rd]; exact h.ctrl i hi, fun i hi k v he => by rw [rd, rd]; exact h.entries i hi k v he⟩
 
 
-private theorem StorageAt.envZ {f : Func} {m0 mz mm : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
+theorem StorageAt.envZ {f : Func} {m0 mz mm : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {H Z L : List Nat}
     {σ : Nat → Option Cells} {hbN : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt mz hbN s)
     (E : Env f m0 rs own H Z mz mm L σ) (hz : hbN ∈ Z) : StorageAt mm hbN s :=
   h.blk (E.frz hbN hz)
 
 set_option maxHeartbeats 4000000 in
 /-- `rehash`'s exit: the old block freed, the new one stored with its mask and its growth. -/
-private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur : TbcDs.MapM Int Int} {m0 mz m : Mem}
+theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur : TbcDs.MapM Int Int} {m0 mz m : Mem}
     {L : List Nat} (fresh0 : m0.Fresh) (h0 : MapAt m0 pb off g st) (cap : CapOk c) (room : st.size < growthW c)
     (small : 9 * (c + 1) ≤ ptrdiffMax) (LA : LoopAt m0 pb off c b2 hbN st.map.mask st.map cur mz m L)
     (orc : Oracle) (k : Nat) :
-    ∃ s', GReach program orc (GS m k (GF rehashFn L 1 0)) s' ∧ s'.Ends (.ret none) ∧
+    ∃ s', Reach program orc (St m k (F rehashFn L 1 0)) s' ∧ s'.Ends (.ret none) ∧
       (s'.mem.globals = m0.globals → GrowPost pb off g st m0 [] (.ret none) s'.mem) ∧
-      (∀ hb', Storage s'.mem pb off hb' → m0.next ≤ hb') := by
+      (∀ hb', Storage s'.mem pb off hb' → m0.next ≤ hb') ∧
+      s'.mem.read (.ptr pb (off + 24) 0) u64 = some (.int c) ∧
+      s'.mem.read (.ptr pb (off + 40) 0) u64 = some (.int (growthW c - st.size : Nat)) := by
   have E := LA.env
   have hcl := cap.2
   have c7 : 7 ≤ c := by
     obtain ⟨j, hj⟩ := cap.1
     have e : 2 ^ (j + 3) = 2 ^ j * 8 := by rw [Nat.pow_add]
     have := Nat.two_pow_pos j; omega
-  have hpb : pb < m0.next := own_lt' h0.own fresh0
+  have hpb : pb < m0.next := own_lt h0.own fresh0
   have hlen : L.length = 48 := by rw [E.len]; rfl
   have hN := E.hlt (z := hbN) (by simp)
   have Mlt : st.map.mask < 2 ^ 60 := by
@@ -2675,7 +2626,7 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
       hbO ≠ pb ∧ hbO ≠ g ∧ StorageAt m0 hbO st.map ∧ 9 * (st.map.mask + 1) ≤ ptrdiffMax) := by
     rcases h0.storage with ⟨h, -⟩ | ⟨-, -, hp, hb, n1, n2, r8, -, sto⟩
     · exact ⟨pb, hpb, fun h' => absurd h h'⟩
-    · exact ⟨hb, own_lt' sto.own fresh0, fun _ => ⟨r8, n1, n2, sto, hp⟩⟩
+    · exact ⟨hb, own_lt sto.own fresh0, fun _ => ⟨r8, n1, n2, sto, hp⟩⟩
   have stoO : ∀ b, Storage m0 pb off b → st.map.mask ≠ 0 ∧ b = hbO := by
     intro b ⟨⟨M', rM, pM⟩, r8⟩
     rw [h0.mask] at rM; cases rM
@@ -2700,7 +2651,7 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
       by rw [rd1, ← Nat.add_zero off]; exact h0.memory, h0.memoryPtr, by rw [rd1]; exact h0.mask, by omega,
       fun hM => by
         obtain ⟨r8, n1', -, sto, hp⟩ := dpre hM
-        have hlt := own_lt' sto.own fresh0
+        have hlt := own_lt sto.own fresh0
         exact ⟨by rw [rd1]; exact r8, n1', by rw [E1.inv.keeps.kind hbO hlt]; exact sto.heap,
           TbcHeap.Lowered.BoxInt.Mem.Root.canWrite (E1.inv.keeps.owned hbO hlt id sto.own).root 0, hp⟩⟩
   rcases r3 with ((_ | _) | _ | _) <;> try exact hp3.elim
@@ -2709,10 +2660,10 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
   have E1w := E1.widen (rs' := [(.ptr pb off 0, 48)]) (own' := Storage m0 pb off) (by simp) (by simp)
   have E3 := E1w.keepsOut ko3 (fun b ⟨hM, e⟩ => by
       subst e
-      exact ⟨⟨⟨st.map.mask, h0.mask, by omega⟩, (dpre hM).1⟩, own_lt' (dpre hM).2.2.2.1.own fresh0⟩)
+      exact ⟨⟨⟨st.map.mask, h0.mask, by omega⟩, (dpre hM).1⟩, own_lt (dpre hM).2.2.2.1.own fresh0⟩)
     fr3 dd3 nx3
   have S3 : StorageAt m3 hbN cur := (((LA.sto.blk (E.frz hbN (by simp)).symm).env E1).ko ko3 (E1.zlt hbN (by simp))
-    (fun ⟨hM, e⟩ => by have := own_lt' (dpre hM).2.2.2.1.own fresh0; omega))
+    (fun ⟨hM, e⟩ => by have := own_lt (dpre hM).2.2.2.1.own fresh0; omega))
   have E3' := (E3.track' (z := hbO) (fun hm => by have := E3.inv.above hbO (List.mem_append_right _ hm); omega)
     (by have := E3.inv.next; omega)).track' (z := pb) (fun hm => by have := E3.inv.above pb (List.mem_append_right _ hm); omega)
     (by have := E3.inv.next; omega)
@@ -2810,7 +2761,7 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
   have pF := E17.relZ (z := pb) (by simp) 4 13
   have rd16 : ∀ o ty, m16.read (.ptr pb o 0) ty = m12.read (.ptr pb o 0) ty := fun o ty => by
     rw [read_of_block_eq (E16.frz pb (by simp)), ld14.read pb o 0 ty lt13, read_of_block_eq (E13.frz pb (by simp))]
-  have rF : ∀ o ty, (m17.release (GF rehashFn _ 4 13)).read (.ptr pb o 0) ty = m17.read (.ptr pb o 0) ty :=
+  have rF : ∀ o ty, (m17.release (F rehashFn _ 4 13)).read (.ptr pb o 0) ty = m17.read (.ptr pb o 0) ty :=
     fun o ty => read_of_block_eq pF o 0 ty
   have w8 : (MemTy.ptr).width = 8 := rfl
   have w64 : (u64 : MemTy).width = 8 := rfl
@@ -2829,7 +2780,7 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
       dis7 _ _ _ (by rw [w8]; omega), rd6]
     exact h0.memory
   -- The old block, freed.
-  have dO : st.map.mask ≠ 0 → ((m17.release (GF rehashFn _ 4 13)).blocks hbO).alive = false := fun hM => by
+  have dO : st.map.mask ≠ 0 → ((m17.release (F rehashFn _ 4 13)).blocks hbO).alive = false := fun hM => by
     have nP : hbO ≠ pb := (dpre hM).2.1
     have ltO4 := E4.zlt hbO (by simp)
     have ltO8 := E8.zlt hbO (by simp)
@@ -2844,13 +2795,13 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
     exact dead3 hM
   -- The global, untouched.
   have gO := h0.global
-  have glt : g < m0.next := own_lt' gO.2.1 fresh0
+  have glt : g < m0.next := own_lt gO.2.1 fresh0
   have ng : ¬ Storage m0 pb off g := fun h => (dpre (stoO g h).1).2.2.1 (stoO g h).2.symm
   have hgp : g ≠ pb := fun e => h0.apart e.symm
   have model := LA.model
   obtain ⟨hold, fullc⟩ := model.done
   have hmc := model.mask
-  refine ⟨fun gl => ?_, fun hb' hs => ?_⟩
+  refine ⟨fun gl => ?_, fun hb' hs => ?_, by rw [rF]; exact f24, by rw [rF]; exact f40⟩
   have gW : growthW c = c - (c + 1) / 8 := growthW_eq (by omega)
   refine ⟨⟨cur, st.size, growthW c - st.size, st.memory⟩, ?_, rfl, rfl, by show 0 < growthW c - st.size; omega, hold,
     ⟨kF, fun hb' h => ?_, fun b le al => ?_, fun hb' hs => ?_, freshF, nextF⟩⟩
@@ -2858,7 +2809,8 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
       ⟨by rw [gl]; exact gO.1, kF.owned g glt ng gO.2.1, by rw [(kF.root g _ glt ng gO.2.1.root).2.1]; exact gO.2.2.1,
         fun c' hc => ?_⟩, by rw [rF]; exact f0, h0.memoryPtr, by rw [rF, f24, hmc], by rw [rF]; exact f32,
       by rw [rF]; exact f40, model.inv, by rw [hmc]; exact model.probe, model.unique, by rw [hmc]; exact model.bits,
-      by rw [hmc]; exact model.keys, by show st.size = cur.fullCount; rw [fullc]; exact h0.count, Or.inr ?_⟩
+      by rw [hmc]; exact model.keys, by show st.size = cur.fullCount; rw [fullc]; exact h0.count,
+      model.noSentinel, Or.inr ?_⟩
     · rw [kF.read g c'.1 0 c'.2.1 glt ng (fun r hr pb' po pt e => by
         simp at hr; subst hr; cases e; exact Or.inl hgp)]
       exact gO.2.2.2 c' hc
@@ -2881,9 +2833,11 @@ private theorem rh_exit {pb off g : Nat} {st : MapState} {c b2 hbN : Nat} {cur :
     cases r8
     exact hN.1
 
-private theorem rehash_grow (pb off g : Nat) (st : MapState) (c : Nat) :
+theorem rehash_grow (pb off g : Nat) (st : MapState) (c : Nat) :
     TripleO program rehashFn (RehashPre pb off g st c)
       (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (r = .ret none → ∀ hb, Storage m' pb off hb → m.next ≤ hb) ∧
+        (r = .ret none → m'.read (.ptr pb (off + 24) 0) u64 = some (.int c) ∧
+          m'.read (.ptr pb (off + 40) 0) u64 = some (.int (growthW c - st.size : Nat))) ∧
         (9 * (c + 1) ≤ ptrdiffMax → Granted o r)) := by
   intro orc m vs k ⟨fresh, hvs, h, cap, room⟩
   subst hvs
@@ -2896,12 +2850,12 @@ private theorem rehash_grow (pb off g : Nat) (st : MapState) (c : Nat) :
   · refine ⟨n, .unwind e, by rw [hn]; exact hend, ?_⟩
     have gl := glob n
     rw [hn] at gl ⊢
-    exact ⟨⟨he, h.locKeep fresh ld gl, ld⟩, ⟨fun e => (by cases e), fun hc hg => absurd ⟨hg, hc⟩ ng⟩⟩
-  · obtain ⟨m2, L2, mz2, k2, cur2, R2, LA2⟩ : ∃ m' L' mz' k' cur', GReach program orc (GS m1 k1 (GF rehashFn L1 1 0))
-        (GS m' k' (GF rehashFn L' 1 0)) ∧ LoopAt m pb off c b2 hbN st.map.mask st.map cur' mz' m' L' := by
+    exact ⟨⟨he, h.locKeep fresh ld gl, ld⟩, ⟨fun e => (by cases e), fun e => (by cases e), fun hc hg => absurd ⟨hg, hc⟩ ng⟩⟩
+  · obtain ⟨m2, L2, mz2, k2, cur2, R2, LA2⟩ : ∃ m' L' mz' k' cur', Reach program orc (St m1 k1 (F rehashFn L1 1 0))
+        (St m' k' (F rehashFn L' 1 0)) ∧ LoopAt m pb off c b2 hbN st.map.mask st.map cur' mz' m' L' := by
       by_cases hM : st.map.mask = 0
       · rw [hM]
-        exact ⟨m1, L1, mz1, k1, _, GReach.refl _, LA⟩
+        exact ⟨m1, L1, mz1, k1, _, Reach.refl _, LA⟩
       · rcases h.storage with ⟨h0', -⟩ | ⟨h7, -, hp, hb, n1, n2, r8, r16, sto⟩
         · exact absurd h0' hM
         have c7 : 7 ≤ c := by
@@ -2909,17 +2863,17 @@ private theorem rehash_grow (pb off g : Nat) (st : MapState) (c : Nat) :
           have e : 2 ^ (j + 3) = 2 ^ j * 8 := by rw [Nat.pow_add]
           have := Nat.two_pow_pos j; omega
         exact rh_loop (hb := hb) ⟨h, fresh, h7, n1, r8, r16, sto, hp, cap, c7, room⟩ orc _ 0 _ mz1 m1 L1 k1 rfl LA
-    obtain ⟨s', R3, hend, post, hst⟩ := rh_exit fresh h cap room small LA2 orc k2
+    obtain ⟨s', R3, hend, post, hst, h24, h40⟩ := rh_exit fresh h cap room small LA2 orc k2
     obtain ⟨n, hn⟩ := R.trans R2 |>.trans R3
     refine ⟨n, .ret none, by rw [hn]; exact hend, ?_⟩
     have gl := glob n
     rw [hn] at gl ⊢
-    exact ⟨post gl, fun _ => hst, fun _ _ _ e => by cases e⟩
+    exact ⟨post gl, fun _ => hst, fun _ => ⟨h24, h40⟩, fun _ _ _ e => by cases e⟩
 
 /-! ## `grow()` -/
 
 /-- A `Map` whose blocks did not change. -/
-private theorem MapAt.blk {m m' : Mem} {pb off g : Nat} {st : MapState} (h : MapAt m pb off g st)
+theorem MapAt.blk {m m' : Mem} {pb off g : Nat} {st : MapState} (h : MapAt m pb off g st)
     (e : ∀ b, b = pb ∨ b = g ∨ Storage m pb off b → m'.blocks b = m.blocks b) (gl : m'.globals = m.globals) :
     MapAt m' pb off g st := by
   have ep := e pb (Or.inl rfl)
@@ -2930,7 +2884,7 @@ private theorem MapAt.blk {m m' : Mem} {pb off g : Nat} {st : MapState} (h : Map
     ⟨by rw [gl]; exact gn, Mem.Own.of_block_eq eg gown, by rw [eg]; exact gsz,
       fun c hc => by rw [read_of_block_eq eg]; exact gcells c hc⟩,
     by rw [rp]; exact h.memory, h.memoryPtr, by rw [rp]; exact h.mask, by rw [rp]; exact h.size, by rw [rp]; exact h.growth,
-    h.inv, h.probe, h.unique, h.bits, h.keys, h.count, ?_⟩
+    h.inv, h.probe, h.unique, h.bits, h.keys, h.count, h.noSentinel, ?_⟩
   rcases h.storage with ⟨h0, h1, r8, r16, ctrl, ent⟩ | ⟨h7, hg, hp, hb, n1, n2, r8, r16, sto⟩
   · exact Or.inl ⟨h0, h1, by rw [rp]; exact r8, by rw [rp]; exact r16,
       fun i hi => by rw [read_of_block_eq eg]; exact ctrl i hi, ent⟩
@@ -2941,11 +2895,11 @@ private theorem MapAt.blk {m m' : Mem} {pb off g : Nat} {st : MapState} (h : Map
 private theorem grow_tail {pb off g : Nat} {st : MapState} {m0 m1 mz : Mem} {L : List Nat} {σ : Nat → Option Cells}
     {c b i k1 : Nat} {args : List Operand} (fresh0 : m0.Fresh) (h0 : MapAt m0 pb off g st)
     (E : Env growFn m0 [] (fun _ => False) [] [] mz m1 L σ)
-    (hs : (GF growFn L b i).stmt? = some (.call none rehashFn.name args))
-    (ev : m1.operands (GF growFn L b i) args = .ok (m1, [.ptr pb off 0, .int c]))
-    (hu : (GF growFn L b i).unwind? = none) (ht : (GF growFn L b (i + 1)).term? = some (.goto 3))
+    (hs : (F growFn L b i).stmt? = some (.call none rehashFn.name args))
+    (ev : m1.operands (F growFn L b i) args = .ok (m1, [.ptr pb off 0, .int c]))
+    (hu : (F growFn L b i).unwind? = none) (ht : (F growFn L b (i + 1)).term? = some (.goto 3))
     (cap : CapOk c) (room : st.size < growthW c) (orc : Oracle) (k : Nat)
-    (R0 : GReach program orc (growFn.call m0 [.ptr pb off 0] k) (GS m1 k1 (GF growFn L b i)))
+    (R0 : Reach program orc (growFn.call m0 [.ptr pb off 0] k) (St m1 k1 (F growFn L b i)))
     (small : 18 * (st.map.mask + 1) ≤ ptrdiffMax → 9 * (c + 1) ≤ ptrdiffMax) :
     ∃ n r, (program.run orc n (growFn.call m0 [.ptr pb off 0] k)).Ends r ∧
       (GrowPost pb off g st m0 [.ptr pb off 0] r (program.run orc n (growFn.call m0 [.ptr pb off 0] k)).mem ∧
@@ -2954,7 +2908,7 @@ private theorem grow_tail {pb off g : Nat} {st : MapState} {m0 m1 mz : Mem} {L :
     (TbcHeap.LoadFrame.run_globals n _).trans (TbcHeap.LoadFrame.call_globals _ _)
   have ⟨n0, hn0⟩ := R0
   have gl1 : m1.globals = m0.globals := by have := glob n0; rw [hn0] at this; exact this
-  have hpb : pb < m0.next := own_lt' h0.own fresh0
+  have hpb : pb < m0.next := own_lt h0.own fresh0
   have K := E.inv.keeps
   have h1 : MapAt m1 pb off g st := h0.locKeep' fresh0 (fun b o ty lt => K.read b o 0 ty lt id (by simp))
     (fun b lt ow => ⟨K.owned b lt id ow, (K.root b _ lt id ow.root).2.1⟩) (fun b lt => K.kind b lt) gl1
@@ -2964,22 +2918,22 @@ private theorem grow_tail {pb off g : Nat} {st : MapState} {m0 m1 mz : Mem} {L :
   | .ret (some _), hp2, _ => exact hp2.1.elim
   | .trap, hp2, _ => exact hp2.1.elim
   | .unwind e, hp2, ha2 =>
-    obtain ⟨⟨he, hm2, ld2⟩, -, granted⟩ := hp2
+    obtain ⟨⟨he, hm2, ld2⟩, -, -, granted⟩ := hp2
     have hU := ha2.unwind_eq
     rw [unwindInto_out hu] at hU
     have E2 := E.loads ld2
     obtain ⟨kF, freshF, deadF, nextF⟩ := E2.release (b := b) (i := i)
-    have ldF : Loads m0 (m2.release (GF growFn L b i)) := Loads.of_all kF.all freshF nextF deadF
-    obtain ⟨n, hn⟩ := GReach.trans R0 (⟨n2, hU⟩ : GReach program orc _ _)
+    have ldF : Loads m0 (m2.release (F growFn L b i)) := Loads.of_all kF.all freshF nextF deadF
+    obtain ⟨n, hn⟩ := Reach.trans R0 (⟨n2, hU⟩ : Reach program orc _ _)
     refine ⟨n, .unwind e, by rw [hn]; exact ⟨rfl, rfl⟩, ?_⟩
     have gl := glob n
     rw [hn] at gl ⊢
     exact ⟨⟨he, h0.locKeep fresh0 ldF gl, ldF⟩, fun hs => granted (small hs)⟩
   | .ret none, hp2, ha2 =>
-    obtain ⟨⟨st', hm2, hmem, hsize, hgr, hhold, gf⟩, hst, -⟩ := hp2
+    obtain ⟨⟨st', hm2, hmem, hsize, hgr, hhold, gf⟩, hst, -, -⟩ := hp2
     have hst := hst rfl
     obtain ⟨k2, R2⟩ := g_back hs ha2
-    have R := (GReach.trans R0 R2).step (g_goto ht) |>.step (g_retn rfl)
+    have R := (Reach.trans R0 R2).step (g_goto ht) |>.step (g_retn rfl)
     obtain ⟨n, hn⟩ := R
     refine ⟨n, .ret none, by rw [hn]; exact ⟨rfl, rfl⟩, ?_⟩
     have gl := glob n
@@ -2987,11 +2941,11 @@ private theorem grow_tail {pb off g : Nat} {st : MapState} {m0 m1 mz : Mem} {L :
     dsimp only at gl ⊢
     have above : ∀ b ∈ L, m0.next ≤ b := fun b h => E.inv.above b (by simpa using h)
     have below : ∀ b ∈ L, b < m1.next := fun b h => E.inv.below b (by simpa using h)
-    have rel : ∀ b, b ∉ L → (m2.release (GF growFn L 3 0)).blocks b = m2.blocks b :=
+    have rel : ∀ b, b ∉ L → (m2.release (F growFn L 3 0)).blocks b = m2.blocks b :=
       fun b h => Mem.release_other _ _ h
     have nL : ∀ b, b < m0.next → b ∉ L := fun b lt h => by have := above b h; omega
-    have glt : g < m0.next := own_lt' h0.global.2.1 fresh0
-    have rp : ∀ o ty, (m2.release (GF growFn L 3 0)).read (.ptr pb o 0) ty = m2.read (.ptr pb o 0) ty :=
+    have glt : g < m0.next := own_lt h0.global.2.1 fresh0
+    have rp : ∀ o ty, (m2.release (F growFn L 3 0)).read (.ptr pb o 0) ty = m2.read (.ptr pb o 0) ty :=
       fun o ty => read_of_block_eq (rel pb (nL pb hpb)) o 0 ty
     have sto10 : ∀ b, Storage m1 pb off b → Storage m0 pb off b := fun b ⟨⟨M, rM, pM⟩, r8⟩ =>
       ⟨⟨M, by rw [← K.read pb _ 0 _ hpb id (by simp)]; exact rM, pM⟩, by rw [← K.read pb _ 0 _ hpb id (by simp)]; exact r8⟩
@@ -3031,11 +2985,11 @@ private theorem grow_main (pb off g : Nat) (st : MapState) :
   have acc : growFn.accepts [.ptr pb off 0] = true := by simp [Func.accepts, growFn, MemTy.admits]
   let f := growFn
   have hlen : f.locals.length = 15 := rfl
-  have hpb : pb < m.next := own_lt' h.own fresh
+  have hpb : pb < m.next := own_lt h.own fresh
   have E0 := Env.enter (f := f) fresh acc
-  have R0 : GReach program orc (growFn.call m [.ptr pb off 0] k)
-      (GS (m.allocLocals f.locals [.ptr pb off 0]).1 k (GF f (List.range' m.next f.locals.length) 0 0)) := by
-    rw [enter_call k acc]; exact GReach.refl _
+  have R0 : Reach program orc (growFn.call m [.ptr pb off 0] k)
+      (St (m.allocLocals f.locals [.ptr pb off 0]).1 k (F f (List.range' m.next f.locals.length) 0 0)) := by
+    rw [enter_call k acc]; exact Reach.refl _
   have Mlt : st.map.mask < 2 ^ 60 := by
     rcases h.storage with ⟨hz, -⟩ | ⟨-, -, hp, -⟩
     · omega
@@ -3058,7 +3012,7 @@ private theorem grow_main (pb off g : Nat) (st : MapState) :
   -- Block 2, `mask_ == 0`, into local 8, from the branch it takes.
   have blk2 : ∀ {mm mz : Mem} {L : List Nat} {σ : Nat → Option Cells} {kk : Nat},
       Env f m [] (fun _ => False) [] [] mz mm L σ → L.length = 15 → σ 0 = some [(0, .ptr, .ptr pb off 0)] →
-      ∃ mm' L' σ', GReach program orc (GS mm kk (GF f L 2 0)) (GS mm' kk (GF f L' 2 5)) ∧
+      ∃ mm' L' σ', Reach program orc (St mm kk (F f L 2 0)) (St mm' kk (F f L' 2 5)) ∧
         Env f m [] (fun _ => False) [] [] mz mm' L' σ' ∧ L'.length = 15 ∧ σ' 0 = some [(0, .ptr, .ptr pb off 0)] ∧
         σ' 6 = some [] ∧ σ' 8 = some [(0, bool, .int (if st.map.mask = 0 then 1 else 0))] := by
     intro mm mz L σ kk E hl hσ0
@@ -3069,7 +3023,7 @@ private theorem grow_main (pb off g : Nat) (st : MapState) :
       (v := .int (if st.map.mask = 0 then 1 else 0)) E2' rfl rfl rfl
       (fun m' E => rvalue_binop' (E.atInt (r := 0) (off := 24) (cs := [(0, .ptr, .ptr pb off 0)]) (by simp [upd, hσ0]) (.head _) rfl (rdM E).1 (rdM E).2.1)
         (E.int (x := 7) rfl (.head _) rfl) (VecInt.eq_eval (by omega) (by decide))) (by split <;> rfl)
-    exact ⟨n3, _, _, ((GReach.one s1).trans R2').trans R3', E3', by simp [hl], by simp [upd, hσ0], rfl, rfl⟩
+    exact ⟨n3, _, _, ((Reach.one s1).trans R2').trans R3', E3', by simp [hl], by simp [upd, hσ0], rfl, rfl⟩
   by_cases hM : st.map.mask = 0
   · -- The empty map: `rehash(7)`.
     have s3 := g_br (P := program) (o := orc) (k := k) (b := 0) (i := 4) (l := 2) rfl (E2.int (x := 2) rfl (.head _) rfl)

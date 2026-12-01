@@ -1,3 +1,4 @@
+import TbcHeap.Flow
 import TbcHeap.MapSpec
 
 /-!
@@ -12,15 +13,17 @@ of `TbcHeap/MapSpec.lean`.
 
 namespace TbcHeap.Lowered.MapInt
 
+open TbcHeap.Flow
+
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.BoxInt (u64 Fits)
 open TbcHeap.Lowered.StringInt (i8 u8 SpanCtorPre SpanCtorPost SpanSizePre ViewSizePost ViewPre ViewDataPost IdPre IdPost)
-open TbcHeap.Lowered.VecInt (lt_eval le_eval eq_eval sub_eval wrap64 add_eval)
+open TbcHeap.Lowered.VecInt (lt_eval le_eval eq_eval sub_eval add_eval)
 
 /-! ## Steps -/
 
 /-- The frame after `live x`, its local `x` the block `n`. -/
-private def fput (fr : Frame) (x n : Nat) : Frame := { fr with locals := fr.locals.set x n }.next
+def fput (fr : Frame) (x n : Nat) : Frame := { fr with locals := fr.locals.set x n }.next
 
 attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.jump entry List.range' fput
 
@@ -28,7 +31,7 @@ attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.ju
 local macro "nx" : tactic => `(tactic| first | omega | (simp only [Mem.alloc_next, Mem.endBlock_next] at *; omega))
 
 /-- A load changes no global. -/
-private theorem leaf_load_globals {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) :
+theorem leaf_load_globals {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) :
     m'.globals = m.globals := by
   unfold Mem.load at h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -38,7 +41,7 @@ private theorem leaf_load_globals {m m' : Mem} {p : Value} {ty : MemTy} {v : Val
   rfl
 
 /-- A write changes no global. -/
-private theorem leaf_write_globals {m m' : Mem} {fr : Frame} {p : Place} {v : Value} (h : m.write fr p v = .ok m') :
+theorem leaf_write_globals {m m' : Mem} {fr : Frame} {p : Place} {v : Value} (h : m.write fr p v = .ok m') :
     m'.globals = m.globals := by
   unfold Mem.write at h
   obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
@@ -59,7 +62,7 @@ private theorem leaf_write_globals {m m' : Mem} {fr : Frame} {p : Place} {v : Va
     exact leaf_load_globals h2
 
 /-- `live x` then `x = rv`, of a scalar local, `rv` changing nothing. -/
-private theorem leaf_live_assign {P : Program} {o : Oracle} {k : Nat} {fr : Frame} {m0 m : Mem} {x b : Nat}
+theorem leaf_live_assign {P : Program} {o : Oracle} {k : Nat} {fr : Frame} {m0 m : Mem} {x b : Nat}
     {ty : MemTy} {rv : Rvalue} {v : Value} {rs : List (Value × Nat)} {own : Nat → Prop}
     (I : Inv rs own m0 m fr.locals)
     (hs1 : fr.stmt? = some (.live x)) (h0 : fr.locals[x]? = some b) (ht : fr.func.locals[x]? = some (.val ty))
@@ -90,13 +93,13 @@ private theorem leaf_live_assign {P : Program} {o : Oracle} {k : Nat} {fr : Fram
     fun b' lt => eq b' (by omega) (by omega), by rw [n2]; rfl, (leaf_write_globals hw).trans rfl⟩
 
 /-- Another local across `leaf_live_assign`. -/
-private theorem _root_.TbcHeap.Val.leafOver {m m' : Mem} {fr : Frame} {y c x n : Nat} {ty : MemTy} {v : Value}
+theorem _root_.TbcHeap.Val.leafOver {m m' : Mem} {fr : Frame} {y c x n : Nat} {ty : MemTy} {v : Value}
     (h : Val m fr y c ty v) (ne : y ≠ x) (e : m'.blocks c = m.blocks c) : Val m' (fput fr x n).next y c ty v :=
   ⟨⟨⟨by show (fr.locals.set x n)[y]? = some c; rw [List.getElem?_set_ne (Ne.symm ne)]; exact h.loc.1, h.loc.2⟩,
     Mem.Own.of_block_eq e h.own, by rw [e]; exact h.size⟩, by rw [read_of_block_eq e]; exact h.read⟩
 
 /-- A block below the frame across `live`. -/
-private theorem leaf_live_low {m : Mem} {b0 w c : Nat} (h1 : c ≠ b0) (h2 : c ≠ m.next) :
+theorem leaf_live_low {m : Mem} {b0 w c : Nat} (h1 : c ≠ b0) (h2 : c ≠ m.next) :
     ((m.endBlock b0).alloc (Blk.fresh .«local» w)).blocks c = m.blocks c := by
   rw [Mem.alloc_other _ _ (by simpa using h2), Mem.endBlock_other _ h1]
 
@@ -140,7 +143,7 @@ theorem keyBits_correct (t : Value) (k : Int) (ht : MemTy.ptr.admits t = true) (
 
 /-- `live x` then `x = g(args)`, the arguments only reading locals: the callee's postcondition, which
 must give a value and keep what the frame needs, and the local holding the value. -/
-private theorem leaf_live_call {P : Program} {o : Oracle} {k : Nat} {fr : Frame} {m0 m M : Mem} {x b : Nat}
+theorem leaf_live_call {P : Program} {o : Oracle} {k : Nat} {fr : Frame} {m0 m M : Mem} {x b : Nat}
     {ty : MemTy} {g : String} {args : List Operand} {vs : List Value} {f : Func} {pre : Mem → List Value → Prop}
     {post : Mem → List Value → Outcome → Mem → Prop} {rs : List (Value × Nat)} {own : Nat → Prop}
     (I : Inv rs own m0 m fr.locals)
@@ -180,8 +183,6 @@ private theorem leaf_operands_cons {m : Mem} {fr : Frame} {o : Operand} {os : Li
     {vs : List Value} (h : m.operand fr o = .ok (m, v)) (t : m.operands fr os = .ok (m, vs)) :
     m.operands fr (o :: os) = .ok (m, v :: vs) := by
   simp only [Mem.operands, h, t, Res.ok_bind, Res.pure_eq]
-
-private theorem leaf_operands_nil {m : Mem} {fr : Frame} : m.operands fr [] = .ok (m, []) := rfl
 
 /-- What a callee's `RetPost` gives `leaf_live_call`. -/
 private theorem leaf_ret_keeps {w : Value} {ty : MemTy} {M : Mem} {vs : List Value} {rs : List (Value × Nat)}
@@ -225,7 +226,7 @@ theorem hashOf_correct (k : Int) (hk : IntOk k) :
   have eval3 : ((m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» u64.width)).operands (fput f2 3 m2.next)
       [.copy (.var 2), .copy (.var 0)] = .ok (_, [.ptr mE.next 0 0, .int k]) :=
     leaf_operands_cons (v22.live (by decide) (by nx) (by nx)).operand
-      (leaf_operands_cons (v02.live (by decide) (by nx) (by nx)).operand leaf_operands_nil)
+      (leaf_operands_cons (v02.live (by decide) (by nx) (by nx)).operand operands_nil)
   obtain ⟨n3, k3, w, m3, m3', run3, post3, v33, I3, e3, -⟩ := leaf_live_call (P := program) (o := orc) (k := kk)
     (fr := f2) (x := 3) (b := m.next + 3) (ty := u64) I2
     (by simp [f2, f1, fr, hashOfFn]) (by simp [f2, f1, fr, hashOfFn]) rfl (by simp [f2, f1, fr, hashOfFn]; rfl) rfl eval3
@@ -412,11 +413,11 @@ theorem growthOf_correct (c : Nat) (hc : c < 2 ^ 64) :
 
 /-- A function of one pointer that returns it, as `tbc::raw`, `std::__to_address` and `std::data` of an
 array are lowered: the shape the proofs below are about, its name and display left free. -/
-private def leafIdFn (nm ds : String) : Func :=
+def leafIdFn (nm ds : String) : Func :=
   { name := nm, display := ds, locals := [.val .ptr], params := 1,
     blocks := [ { stmts := [], term := .ret (some (.copy (.var 0))), unwind := none } ] }
 
-private theorem leaf_id_core (P : Program) (nm ds : String) (q : Value) :
+theorem leaf_id_core (P : Program) (nm ds : String) (q : Value) :
     Triple P (leafIdFn nm ds) (IdPre q) (IdPost q) := by
   intro orc m vs k ⟨fresh, hvs, aq⟩
   subst hvs
@@ -434,12 +435,12 @@ private theorem leaf_id_core (P : Program) (nm ds : String) (q : Value) :
     (enter_confined fresh) enter_above⟩
 
 /-- `std::to_address(p)`: `std::__to_address(p)`, the function `g`. -/
-private def leafToAddrFn (nm ds g : String) : Func :=
+def leafToAddrFn (nm ds g : String) : Func :=
   { name := nm, display := ds, locals := [.val .ptr, .val .ptr], params := 1,
     blocks :=
       [ { stmts := [.live 1, .call (some (.var 1)) g [(.copy (.var 0))]], term := .ret (some (.copy (.var 1))), unwind := none } ] }
 
-private theorem leaf_toAddr_core (P : Program) (nm ds g : String) (h : Func) (found : P.find g = some h)
+theorem leaf_toAddr_core (P : Program) (nm ds g : String) (h : Func) (found : P.find g = some h)
     (spec : ∀ q, Triple P h (IdPre q) (IdPost q)) : ∀ q, Triple P (leafToAddrFn nm ds g) (IdPre q) (IdPost q) := by
   intro q orc m vs k ⟨fresh, hvs, aq⟩
   subst hvs
@@ -496,7 +497,7 @@ private theorem leaf_toAddr_core (P : Program) (nm ds g : String) (h : Func) (fo
 /-! ## `std::span<T>`'s constructor and `ds::spanOver<T>` -/
 
 /-- `std::span<T>(T*, size_t)`, whose `std::to_address` is `g`. -/
-private def leafSpanFn (nm ds g : String) : Func :=
+def leafSpanFn (nm ds g : String) : Func :=
   { name := nm, display := ds
     locals := [.val .ptr, .val .ptr, .val (.int ⟨64, false⟩), .val .ptr, .val (.int ⟨1, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val .ptr, .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩)]
     params := 3
@@ -510,14 +511,14 @@ private def leafSpanFn (nm ds g : String) : Func :=
         { stmts := [.live 7, .call (some (.var 7)) g [(.copy (.var 1))], .live 8, .assign (.var 8) (.ptrcmp .ne (.copy (.var 7)) .null)], term := .branch (.copy (.var 8)) 3 4, unwind := none } ] }
 
 /-- `ds::spanOver<T>`, `noexcept`, whose span constructor is `g`. -/
-private def leafSpanOverFn (nm ds g : String) : Func :=
+def leafSpanOverFn (nm ds g : String) : Func :=
   { name := nm, display := ds, locals := [.val .ptr, .val .ptr, .val (.int ⟨64, false⟩)], params := 3
     blocks :=
       [ { stmts := [.call none g [(.copy (.var 0)), (.copy (.var 1)), (.copy (.var 2))]], term := .ret none, unwind := some 1 },
         { stmts := [], term := .trap "std::terminate", unwind := none } ] }
 
 /-- The stores into the 16 bytes at `this`: `+0` and `+8`, inside them. -/
-private theorem leaf_inside16 {rb ro : Nat} {rt : Tag} (j : Nat) (ty : MemTy) (h : j + ty.width ≤ 16) :
+theorem leaf_inside16 {rb ro : Nat} {rt : Tag} (j : Nat) (ty : MemTy) (h : j + ty.width ≤ 16) :
     ∀ pb poff pt qb qoff qt, Value.ptr rb ro rt = .ptr pb poff pt → Value.ptr rb (ro + j) rt = .ptr qb qoff qt →
       pb = qb ∧ poff ≤ qoff ∧ qoff + ty.width ≤ poff + 16 := by
   intro pb poff pt qb qoff qt hp hq
@@ -527,7 +528,7 @@ private theorem leaf_inside16 {rb ro : Nat} {rt : Tag} (j : Nat) (ty : MemTy) (h
 
 /-- The end of `span<char>(char*, size_t)`, from its block 3, where the hardened check passed: `true`
 into local 4, then its cast into local 9 and the branch to the return. Below `m.next`, nothing changes. -/
-private theorem leaf_span_tail {nm ds g : String} (P : Program) (orc : Oracle) (k : Nat) {rs : List (Value × Nat)} {own : Nat → Prop}
+theorem leaf_span_tail {nm ds g : String} (P : Program) (orc : Oracle) (k : Nat) {rs : List (Value × Nat)} {own : Nat → Prop}
     {m mX : Mem} (fr : Frame) (hf : fr.func = leafSpanFn nm ds g) (hb : fr.block = 3) (hi : fr.index = 0) {b4 b9 : Nat}
     (s4 : Slot mX fr 4 b4 bool) (h9 : fr.locals[9]? = some b9) (ne : b4 ≠ b9) (lt4 : b4 < mX.next)
     (I : Inv rs own m mX fr.locals) :
@@ -577,7 +578,7 @@ private theorem leaf_span_tail {nm ds g : String} (P : Program) (orc : Oracle) (
   rw [release_low (fr := fJ) I4.above lt, o4 b (by have := I.next; omega), leaf_live_low (by omega) (by omega),
     o1 b (by omega)]
 
-private theorem leaf_spanCtor_core (P : Program) (nm ds g : String) (h : Func) (found : P.find g = some h)
+theorem leaf_spanCtor_core (P : Program) (nm ds g : String) (h : Func) (found : P.find g = some h)
     (spec : ∀ q, Triple P h (IdPre q) (IdPost q)) :
     ∀ r p n, Triple P (leafSpanFn nm ds g) (SpanCtorPre r p n) (SpanCtorPost r p n) := by
   intro r p n orc m vs k ⟨fresh, hvs, w, fits, nlt, hp⟩
@@ -860,7 +861,7 @@ private theorem leaf_spanCtor_core (P : Program) (nm ds g : String) (h : Func) (
 
 /-- `telar::ds::spanOver<char>`, `noexcept`: the constructor's call, whose unwind would go to
 `std::terminate`, which the constructor's triple rules out. -/
-private theorem leaf_spanOver_core (P : Program) (nm ds g : String) (h : Func) (found_span : P.find g = some h)
+theorem leaf_spanOver_core (P : Program) (nm ds g : String) (h : Func) (found_span : P.find g = some h)
     (spec : ∀ r p n, Triple P h (SpanCtorPre r p n) (SpanCtorPost r p n)) :
     ∀ r p n, Triple P (leafSpanOverFn nm ds g) (SpanCtorPre r p n) (SpanCtorPost r p n) := by
   intro r p n orc m vs k ⟨fresh, hvs, w, fits, nlt, hp⟩
@@ -988,20 +989,20 @@ theorem spanOverEntry_correct (r p : Value) (n : Nat) :
   leaf_spanOver_core program spanOverFn_4.name spanOverFn_4.display spanFn_4.name spanFn_4 leaf_found_span4
     spanCtorEntry_correct r p n
 
-theorem rawEntry_correct (q : Value) : Triple program rawFn (IdPre q) (IdPost q) :=
-  leaf_id_core program rawFn.name rawFn.display q
-
-theorem rawByte_correct (q : Value) : Triple program rawFn_2 (IdPre q) (IdPost q) :=
+theorem rawEntry_correct (q : Value) : Triple program rawFn_2 (IdPre q) (IdPost q) :=
   leaf_id_core program rawFn_2.name rawFn_2.display q
+
+theorem rawByte_correct (q : Value) : Triple program rawFn (IdPre q) (IdPost q) :=
+  leaf_id_core program rawFn.name rawFn.display q
 
 
 /-! ## Fields read through `this` -/
 
-private def LeafShape (m m' : Mem) : Prop :=
+def LeafShape (m m' : Mem) : Prop :=
   ∀ b, b < m.next → (m'.blocks b).alive = (m.blocks b).alive ∧ (m'.blocks b).size = (m.blocks b).size
 
 /-- A load changes only permissions. -/
-private theorem leaf_load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m', v)) (b : Nat) :
+theorem leaf_load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m', v)) (b : Nat) :
     (m'.blocks b).alive = (m.blocks b).alive ∧ (m'.blocks b).size = (m.blocks b).size := by
   unfold Mem.load at h
   obtain ⟨⟨b1, off1, t1⟩, -, h⟩ := bind_ok h
@@ -1016,7 +1017,7 @@ private theorem leaf_load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value
 
 /-- A function of `this` that returns the field of type `ty` at `+j`: `size()` and `data()` of a
 `string_view`, `size()` of a `span<char>`. It returns what the field reads, and only loads. -/
-private theorem leaf_field_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat)
+theorem leaf_field_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat)
     (ty : MemTy) (hb : f.blocks = [{ stmts := [], term := .ret (some (.copy (.«at» 0 j ty))), unwind := none }])
     {r v : Value} {m : Mem} (fresh : m.Fresh) (can : m.CanRead r) (rd : m.read (r.shift j) ty = some v)
     (orc : Oracle) (k : Nat) :
@@ -1044,13 +1045,13 @@ private theorem leaf_field_core (P : Program) (f : Func) (hl : f.locals = [.val 
   · rw [release_low (fr := fr) I1.above lt, oth b' (ap b off t rfl), enter_low lt]
 
 /-- `size()` returns the size, only loads, keeps every block's shape and changes no block but `this`'s. -/
-private def LeafSizeShapePost (n : Nat) (r : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def LeafSizeShapePost (n : Nat) (r : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => v = .int n ∧ Loads m m' ∧ LeafShape m m' ∧
       ∀ b', b' < m.next → Apart r b' → m'.blocks b' = m.blocks b'
   | _, _ => False
 
 /-- `size()` of a `string_view` or a `span<char>`: the field at `+8`. -/
-private theorem leaf_size_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
+theorem leaf_size_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
     (hb : f.blocks = sizeFn_2.blocks) (r : Value) (n : Nat) :
     Triple P f (fun m vs => m.Fresh ∧ vs = [r] ∧ m.CanRead r ∧ m.read (r.shift 8) u64 = some (.int n))
       (LeafSizeShapePost n r) := by
@@ -1059,7 +1060,7 @@ private theorem leaf_size_core (P : Program) (f : Func) (hl : f.locals = [.val .
   obtain ⟨j, m', hrun, ld, sh, ot⟩ := leaf_field_core P f hl hp 8 u64 hb fresh can rd orc k
   exact ⟨j, .ret (some (.int n)), by rw [hrun]; exact ⟨rfl, rfl⟩, by rw [hrun]; exact ⟨rfl, ld, sh, ot⟩⟩
 
-private theorem leaf_size_view {P : Program} {f : Func} {pre : Mem → List Value → Prop} {n : Nat} {q : Value}
+theorem leaf_size_view {P : Program} {f : Func} {pre : Mem → List Value → Prop} {n : Nat} {q : Value}
     (h : Triple P f pre (LeafSizeShapePost n q)) : Triple P f pre (ViewSizePost n) := fun o m vs k hp => by
   obtain ⟨j, r, he, hq⟩ := h o m vs k hp
   refine ⟨j, r, he, ?_⟩
@@ -1085,22 +1086,17 @@ private theorem leaf_read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h 
     · cases h
   | _ => cases h
 
-private theorem leaf_u64_lt {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int n)) : n < 2 ^ 64 := by
-  have := leaf_read_holds h
-  simp [TbcCore.IntTy.holds] at this
-  omega
-
 /-! ## `std::span<T>::operator[]` -/
 
 /-- `IndexPost`, and no block but `this`'s changes. -/
-private def LeafIndexPost (s : Nat) (b o : Nat) (tg : Tag) (n i : Nat) (r : Value) (m : Mem) (_ : List Value) :
+def LeafIndexPost (s : Nat) (b o : Nat) (tg : Tag) (n i : Nat) (r : Value) (m : Mem) (_ : List Value) :
     Outcome → Mem → Prop
   | .ret (some p), m' => i < n ∧ p = .ptr b (o + s * i) tg ∧ Loads m m' ∧
       ∀ b', b' < m.next → Apart r b' → m'.blocks b' = m.blocks b'
   | .trap, m' => n ≤ i ∧ KeepsAll m.next m m'
   | _, _ => False
 
-private theorem leaf_index_weaken {P : Program} {f : Func} {pre : Mem → List Value → Prop} {s b o : Nat} {tg : Tag}
+theorem leaf_index_weaken {P : Program} {f : Func} {pre : Mem → List Value → Prop} {s b o : Nat} {tg : Tag}
     {n i : Nat} {r : Value} (h : Triple P f pre (LeafIndexPost s b o tg n i r)) :
     Triple P f pre (IndexPost s b o tg n i) := fun orc m vs k hp => by
   obtain ⟨j, out, he, hq⟩ := h orc m vs k hp
@@ -1110,7 +1106,7 @@ private theorem leaf_index_weaken {P : Program} {f : Func} {pre : Mem → List V
   | .trap, hq => exact hq
 
 /-- `std::span<T>::operator[]` of a `T` of `s` bytes, whose `size()` is `g`. -/
-private def leafIndexFn (nm ds g : String) (s : Nat) : Func :=
+def leafIndexFn (nm ds g : String) (s : Nat) : Func :=
   { name := nm, display := ds
     locals := [.val .ptr, .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨64, false⟩), .val (.int ⟨1, false⟩), .val (.int ⟨64, true⟩), .val .ptr]
     params := 2
@@ -1119,7 +1115,7 @@ private def leafIndexFn (nm ds g : String) (s : Nat) : Func :=
         { stmts := [], term := .trap "libc++: span: libc++ Hardening assertion __idx < size() failed: span<T>::operator[](index): index out of range ", unwind := none },
         { stmts := [.live 6, .assign (.var 6) (.offset (.copy (.«at» 0 0 .ptr)) (.copy (.var 1)) s)], term := .ret (some (.copy (.var 6))), unwind := none } ] }
 
-private theorem leaf_index_core (P : Program) (nm ds g : String) (s : Nat) (h : Func) (found : P.find g = some h)
+theorem leaf_index_core (P : Program) (nm ds g : String) (s : Nat) (h : Func) (found : P.find g = some h)
     (spec : ∀ r n, Triple P h (SpanSizePre r n) (LeafSizeShapePost n r)) :
     ∀ r b o tg n i, Triple P (leafIndexFn nm ds g s) (IndexPre s r b o tg n i) (LeafIndexPost s b o tg n i r) := by
   intro r b o tg n i orc m vs k ⟨fresh, hvs, ilt, can, rp, rn, alb, fitb⟩
@@ -1127,7 +1123,7 @@ private theorem leaf_index_core (P : Program) (nm ds g : String) (s : Nat) (h : 
   obtain ⟨rb, ro, rt, rfl⟩ := can.ptr
   have rlt : rb < m.next := fresh.lt_of_canRead can
   have blt : b < m.next := Nat.lt_of_not_le fun le => by rw [fresh b le] at alb; cases alb
-  have nlt : n < 2 ^ 64 := leaf_u64_lt rn
+  have nlt : n < 2 ^ 64 := u64_lt rn
   have acc : (leafIndexFn nm ds g s).accepts [.ptr rb ro rt, .int i] = true := by
     simp [Func.accepts, leafIndexFn, MemTy.admits, TbcCore.IntTy.holds]; omega
   let mE := (m.allocLocals (leafIndexFn nm ds g s).locals [.ptr rb ro rt, .int i]).1
@@ -1351,11 +1347,11 @@ theorem spanSizeConstEntry_correct (r : Value) (n : Nat) :
   leaf_size_view (leaf_sizeShape5 r n)
 
 theorem spanDataConstByte_correct (r p : Value) (n : Nat) :
-    Triple program dataFn_3 (ViewPre r p n) (ViewDataPost p) := by
+    Triple program dataFn_4 (ViewPre r p n) (ViewDataPost p) := by
   intro orc m vs k ⟨fresh, hvs, can, rd, _⟩
   subst hvs
   obtain ⟨b, off, t, rfl⟩ := can.ptr
-  obtain ⟨j, m', hrun, ld, -, -⟩ := leaf_field_core program dataFn_3 rfl rfl 0 .ptr rfl fresh can rd orc k
+  obtain ⟨j, m', hrun, ld, -, -⟩ := leaf_field_core program dataFn_4 rfl rfl 0 .ptr rfl fresh can rd orc k
   exact ⟨j, .ret (some p), by rw [hrun]; exact ⟨rfl, rfl⟩, by rw [hrun]; exact ⟨rfl, ld⟩⟩
 
 private theorem leaf_found_size2 : program.find sizeFn_2.name = some sizeFn_2 := by decide +kernel
@@ -1364,23 +1360,23 @@ private theorem leaf_found_size4 : program.find sizeFn_4.name = some sizeFn_4 :=
 private theorem leaf_found_size5 : program.find sizeFn_5.name = some sizeFn_5 := by decide +kernel
 
 theorem indexConstByte_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn.name operator__Fn.display sizeFn_3.name 1 sizeFn_3 leaf_found_size3
+    Triple program operator__Fn_2 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_2.name operator__Fn_2.display sizeFn_3.name 1 sizeFn_3 leaf_found_size3
     leaf_sizeShape3 r b o tg n i
 
 theorem indexByte_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_5 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_5.name operator__Fn_5.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
+    Triple program operator__Fn_6 (IndexPre 1 r b o tg n i) (IndexPost 1 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_6.name operator__Fn_6.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
     leaf_sizeShape2 r b o tg n i
 
 theorem indexEntry_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_2 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_2.name operator__Fn_2.display sizeFn_4.name 8 sizeFn_4 leaf_found_size4
+    Triple program operator__Fn_3 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_3.name operator__Fn_3.display sizeFn_4.name 8 sizeFn_4 leaf_found_size4
     leaf_sizeShape4 r b o tg n i
 
 theorem indexConstEntry_correct (r : Value) (b o : Nat) (tg : Tag) (n i : Nat) :
-    Triple program operator__Fn_3 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
-  leaf_index_weaken <| leaf_index_core program operator__Fn_3.name operator__Fn_3.display sizeFn_5.name 8 sizeFn_5 leaf_found_size5
+    Triple program operator__Fn_4 (IndexPre 8 r b o tg n i) (IndexPost 8 b o tg n i) :=
+  leaf_index_weaken <| leaf_index_core program operator__Fn_4.name operator__Fn_4.display sizeFn_5.name 8 sizeFn_5 leaf_found_size5
     leaf_sizeShape5 r b o tg n i
 
 
@@ -1403,7 +1399,7 @@ theorem leafMapAt_of_blocks {m m' : Mem} {pb off g : Nat} {st : MapState} (h : M
     ⟨by rw [gl]; exact gn, Mem.Own.of_block_eq (e g gown.1) gown, by rw [e g gown.1]; exact gsize,
       fun c hc => by rw [rd g gown.1]; exact gcells c hc⟩,
     by rw [rd pb pa]; exact h.memory, h.memoryPtr, by rw [rd pb pa]; exact h.mask, by rw [rd pb pa]; exact h.size,
-    by rw [rd pb pa]; exact h.growth, h.inv, h.probe, h.unique, h.bits, h.keys, h.count, ?_⟩
+    by rw [rd pb pa]; exact h.growth, h.inv, h.probe, h.unique, h.bits, h.keys, h.count, h.noSentinel, ?_⟩
   rcases h.storage with ⟨h1, h2, h3, h4, h5, h6⟩ | ⟨h1, h2, h3, hb, n1, n2, h4, h5, sa⟩
   · exact Or.inl ⟨h1, h2, by rw [rd pb pa]; exact h3, by rw [rd pb pa]; exact h4, ctrl g gown.1 0 _ h5, h6⟩
   · have ha := sa.own.1
@@ -1467,7 +1463,7 @@ theorem empty_correct (pb off g : Nat) (st : MapState) :
   intro orc m vs k ⟨fresh, hvs, h⟩
   subst hvs
   have plt : pb < m.next := Nat.lt_of_not_le fun le => by have := h.own.1; rw [fresh pb le] at this; cases this
-  have slt : st.size < 2 ^ 64 := leaf_u64_lt h.size
+  have slt : st.size < 2 ^ 64 := u64_lt h.size
   have acc : emptyFn.accepts [.ptr pb off 0] = true := by simp [Func.accepts, emptyFn, MemTy.admits]
   let mE := (m.allocLocals emptyFn.locals [.ptr pb off 0]).1
   let fr := entry emptyFn m
@@ -1514,7 +1510,7 @@ theorem empty_correct (pb off g : Nat) (st : MapState) :
 /-! ## `construct_at` and `destroy_at` of an entry -/
 
 theorem construct_correct (p kp vp : Value) (k v : Int) :
-    Triple program construct_atFn (ConstructPre p kp vp k v) (ConstructPost p k v) := by
+    Triple program construct_atFn_2 (ConstructPre p kp vp k v) (ConstructPost p k v) := by
   intro orc m vs kk ⟨fresh, hvs, hw, fits, hq, hq', cq, cq', disj, disj'⟩
   subst hvs
   obtain ⟨b, off, t, rfl⟩ := hw.canRead.ptr
@@ -1526,9 +1522,9 @@ theorem construct_correct (p kp vp : Value) (k v : Int) :
   have ne : b ≠ qb := disj _ _ _ _ _ _ rfl rfl
   have ne' : b ≠ rb := disj' _ _ _ _ _ _ rfl rfl
   have fit8 : off + 8 ≤ (m.blocks b).size := fits b off t rfl
-  have acc : construct_atFn.accepts [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt] = true := rfl
-  let mE := (m.allocLocals construct_atFn.locals [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt]).1
-  let fr := entry construct_atFn m
+  have acc : construct_atFn_2.accepts [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt] = true := rfl
+  let mE := (m.allocLocals construct_atFn_2.locals [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt]).1
+  let fr := entry construct_atFn_2 m
   have nextE : mE.next = m.next + 3 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr b off t) := enter_param rfl rfl
   have v1 : Val mE fr 1 (m.next + 1) .ptr (.ptr qb qoff qt) := enter_param rfl rfl
@@ -1593,7 +1589,7 @@ theorem construct_correct (p kp vp : Value) (k v : Int) :
   have step3 : program.step orc { mem := m4, made := kk, stack := [fr.next.next], status := .running } =
       { mem := m4.release fr.next.next, made := kk, stack := [], status := .ret (some (.ptr b off t)) } :=
     step_ret' rfl v04.next.next.operand
-  have hrun : program.run orc 3 (construct_atFn.call m [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt] kk) =
+  have hrun : program.run orc 3 (construct_atFn_2.call m [.ptr b off t, .ptr qb qoff qt, .ptr rb roff rt] kk) =
       { mem := m4.release fr.next.next, made := kk, stack := [], status := .ret (some (.ptr b off t)) } := by
     rw [enter_call kk acc, run_three, step1, step2, step3]
   refine ⟨3, .ret (some (.ptr b off t)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
@@ -1748,7 +1744,7 @@ private theorem leaf_id_keeps {w : Value} {M : Mem} {vs : List Value} {rs : List
 private def LeafArrPre (g : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr g 0 0] ∧ (m.blocks g).alive = true
 
-private theorem leaf_found_data4 : program.find dataFn_4.name = some dataFn_4 := by decide +kernel
+private theorem leaf_found_data4 : program.find dataFn_5.name = some dataFn_5 := by decide +kernel
 
 /-- `Array<int8_t, 8>::data()`: `std::data(values_)`, the array's first element. -/
 private theorem leaf_arrData (g : Nat) : Triple program dataFn (LeafArrPre g) (RetPost (.ptr g 0 0)) := by
@@ -1776,11 +1772,11 @@ private theorem leaf_arrData (g : Nat) : Triple program dataFn (LeafArrPre g) (R
   -- `live 2`, `std::data(values_)` into it.
   have eval2 : ((m1.endBlock (m.next + 2)).alloc (Blk.fresh .«local» MemTy.ptr.width)).operands (fput f1 2 m1.next)
       [.copy (.var 1)] = .ok (_, [.ptr g 0 0]) :=
-    leaf_operands_cons (v11.live (by decide) (by nx) (by nx)).operand leaf_operands_nil
+    leaf_operands_cons (v11.live (by decide) (by nx) (by nx)).operand operands_nil
   obtain ⟨n2, k2, w, m2, m2', run2, post2, v22, I2, e2, -⟩ := leaf_live_call (P := program) (o := orc) (k := k)
     (fr := f1) (x := 2) (b := m.next + 2) (ty := .ptr) I1
     (by simp [f1, fr, dataFn]) (by simp [f1, fr, dataFn]) rfl (by simp [f1, fr, dataFn]; rfl) rfl eval2
-    (leaf_id_core program dataFn_4.name dataFn_4.display (.ptr g 0 0)) leaf_found_data4
+    (leaf_id_core program dataFn_5.name dataFn_5.display (.ptr g 0 0)) leaf_found_data4
     ⟨(I1.fresh.endBlock _).alloc _, rfl, rfl⟩ id (leaf_id_keeps rfl)
   obtain ⟨rfl, un2⟩ := post2
   let f2 := (fput f1 2 m1.next).next
@@ -1796,7 +1792,7 @@ private theorem leaf_arrData (g : Nat) : Triple program dataFn (LeafArrPre g) (R
   rw [e2 b (by nx), un2.low b (by simp; nx), leaf_live_low (by nx) (by nx), l1 b lt, enter_low lt]
 
 private theorem leaf_found_data : program.find dataFn.name = some dataFn := by decide +kernel
-private theorem leaf_found_raw2 : program.find rawFn_2.name = some rawFn_2 := by decide +kernel
+private theorem leaf_found_raw2 : program.find rawFn.name = some rawFn := by decide +kernel
 
 theorem emptyControl_correct (g : Nat) :
     Triple program emptyControlFn (EmptyControlPre g) (RetPost (.ptr g 0 0)) := by
@@ -1813,7 +1809,7 @@ theorem emptyControl_correct (g : Nat) :
   let M0 := (mE.endBlock (m.next + 0)).alloc (Blk.fresh .«local» MemTy.ptr.width)
   have gM0 : M0.globals = m.globals := leaf_allocLocals_globals _ _ _
   have eval1 : M0.operands (fput fr 0 mE.next) [.global empty_groupGlobal.name] = .ok (M0, [.ptr g 0 0]) := by
-    refine leaf_operands_cons ?_ leaf_operands_nil
+    refine leaf_operands_cons ?_ operands_nil
     simp only [Mem.operand, gM0, gn, Res.ofOption]
     rfl
   obtain ⟨n1, k1, w1, m1, m1', run1, post1, v01, I1, e1, x1⟩ := leaf_live_call (P := program) (o := orc) (k := k)
@@ -1829,7 +1825,7 @@ theorem emptyControl_correct (g : Nat) :
   have eval2 : ((m1'.endBlock (m.next + 1)).alloc (Blk.fresh .«local» MemTy.ptr.width)).operands (fput f1 1 m1'.next)
       [.copy (.var 0)] = .ok (_, [.ptr g 0 0]) :=
     leaf_operands_cons (v01.live (by decide) (by omega) (by have := un1.next; simp at this; omega)).operand
-      leaf_operands_nil
+      operands_nil
   obtain ⟨n2, k2, w2, m2, m2', run2, post2, v12, I2, e2, x2⟩ := leaf_live_call (P := program) (o := orc) (k := k1)
     (fr := f1) (x := 1) (b := m.next + 1) (ty := .ptr) I1
     (by simp [f1, fr, emptyControlFn]) (by simp [f1, fr, emptyControlFn]) rfl (by simp [f1, fr, emptyControlFn]; rfl)
@@ -1874,7 +1870,7 @@ private theorem leaf_view_ptr {m M : Mem} {p : Value} {n : Nat} (fresh : m.Fresh
     exact ⟨rfl, Or.inr ⟨b, o, 0, rfl, by rw [low b blt]; exact al⟩⟩
 
 /-- The end of a view: the call of `spanOver`, which writes the result's 16 bytes, and the return. -/
-private theorem leaf_view_tail {P : Program} {orc : Oracle} {k : Nat} {m mX : Mem} {fr : Frame} {g : String}
+theorem leaf_view_tail {P : Program} {orc : Oracle} {k : Nat} {m mX : Mem} {fr : Frame} {g : String}
     {h : Func} {rb ro : Nat} {rt : Tag} {p : Value} {n : Nat} {args : List Operand}
     (I : Inv [(.ptr rb ro rt, 16)] (fun _ => False) m mX fr.locals) (rlt : rb < m.next)
     (hs : fr.stmt? = some (.call none g args)) (ht : fr.next.term? = some (.ret none))
@@ -1934,7 +1930,7 @@ private theorem leaf_entView_core (nm ds g : String) (h : Func) (found : program
       fun b o t e => by cases e; rw [enter_low rlt]; exact fits _ _ _ rfl, cM, hp'⟩
   obtain ⟨j, M', kk, hr, rd1, rd2, W⟩ := leaf_view_tail (orc := orc) (k := k) I0 rlt (by simp [fr, leafEntViewFn])
     (by simp [fr, leafEntViewFn])
-    (leaf_operands_cons v0.operand (leaf_operands_cons op16 (leaf_operands_cons op24 leaf_operands_nil)))
+    (leaf_operands_cons v0.operand (leaf_operands_cons op16 (leaf_operands_cons op24 operands_nil)))
     (spec _ p M) found pre
   have hrun : program.run orc j ((leafEntViewFn nm ds g).call m [.ptr rb ro rt, .ptr pb off 0] k) =
       { mem := M', made := kk, stack := [], status := .ret none } := by
@@ -2005,7 +2001,7 @@ private theorem leaf_ctrlView_core (nm ds g : String) (h : Func) (found : progra
   have eval3 : ((m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» u64.width)).operands (fput f2 3 m2.next)
       [.copy (.«at» 1 24 u64)] = .ok (_, [.int M]) :=
     leaf_operands_cons (leaf_field_own (v12.live (y := 3) (b0 := m.next + 3) (w := u64.width) (by decide) (by nx)
-      (by nx)) o3 l24 r24) leaf_operands_nil
+      (by nx)) o3 l24 r24) operands_nil
   obtain ⟨n3, k3, w3, m3, m3', run3, post3, v33, I3, e3, x3⟩ := leaf_live_call (P := program) (o := orc) (k := k)
     (fr := f2) (x := 3) (b := m.next + 3) (ty := u64) I2
     (by simp [f2, fr, leafCtrlViewFn]) (by simp [f2, fr, leafCtrlViewFn]) rfl (by simp [f2, fr, leafCtrlViewFn]) rfl
@@ -2033,7 +2029,7 @@ private theorem leaf_ctrlView_core (nm ds g : String) (h : Func) (found : progra
       fun b o t e => by cases e; rw [low3 rb rlt]; exact fits _ _ _ rfl, Mlt, hp'⟩
   obtain ⟨j, M', kk, hr, rd1, rd2, W⟩ := leaf_view_tail (orc := orc) (k := k3) I3 rlt
     (by simp [f3, f2, fr, leafCtrlViewFn]) (by simp [f3, f2, fr, leafCtrlViewFn])
-    (leaf_operands_cons v03.operand (leaf_operands_cons v23.operand (leaf_operands_cons v33.operand leaf_operands_nil)))
+    (leaf_operands_cons v03.operand (leaf_operands_cons v23.operand (leaf_operands_cons v33.operand operands_nil)))
     (spec _ p (M + 8)) found pre
   have hrun : program.run orc (2 + (n3 + j)) ((leafCtrlViewFn nm ds g).call m [.ptr rb ro rt, .ptr pb off 0] k) =
       { mem := M', made := kk, stack := [], status := .ret none } := by
@@ -2101,12 +2097,12 @@ private theorem leaf_mirror_and {M i k : Nat} (hk : M + 1 = 2 ^ k) (h7 : 7 ≤ M
 
 
 /-- A local below a call that only loads. -/
-private theorem _root_.TbcHeap.Val.leafLoads {m m' : Mem} {fr : Frame} {x c : Nat} {ty : MemTy} {v : Value}
+theorem _root_.TbcHeap.Val.leafLoads {m m' : Mem} {fr : Frame} {x c : Nat} {ty : MemTy} {v : Value}
     (h : Val m fr x c ty v) (ld : Loads m m') (lt : c < m.next) : Val m' fr x c ty v :=
   ⟨⟨h.loc, ld.own c lt h.own, (ld.root c _ lt h.own.root).2.1.trans h.size⟩, by rw [ld.read c 0 0 ty lt]; exact h.read⟩
 
 /-- Another local across `leaf_live_call` of a callee that only loads. -/
-private theorem _root_.TbcHeap.Val.leafCall {m M m' m'' : Mem} {fr : Frame} {y c x b0 w : Nat} {ty : MemTy}
+theorem _root_.TbcHeap.Val.leafCall {m M m' m'' : Mem} {fr : Frame} {y c x b0 w : Nat} {ty : MemTy}
     {v : Value} (h : Val m fr y c ty v) (ne : y ≠ x) (hM : M = (m.endBlock b0).alloc (Blk.fresh .«local» w))
     (c0 : c ≠ b0) (cn : c < m.next) (ld : Loads M m') (e : ∀ b', b' ≠ m.next → m''.blocks b' = m'.blocks b') :
     Val m'' (fput fr x m.next).next y c ty v := by
@@ -2115,13 +2111,13 @@ private theorem _root_.TbcHeap.Val.leafCall {m M m' m'' : Mem} {fr : Frame} {y c
   exact (h1.of_block_eq (e c (by omega))).next
 
 /-- A slot across `leaf_live_assign`. -/
-private theorem _root_.TbcHeap.Slot.leafOver {m m' : Mem} {fr : Frame} {y c x n : Nat} {ty : MemTy}
+theorem _root_.TbcHeap.Slot.leafOver {m m' : Mem} {fr : Frame} {y c x n : Nat} {ty : MemTy}
     (h : Slot m fr y c ty) (ne : y ≠ x) (e : m'.blocks c = m.blocks c) : Slot m' (fput fr x n).next y c ty :=
   ⟨⟨by show (fr.locals.set x n)[y]? = some c; rw [List.getElem?_set_ne (Ne.symm ne)]; exact h.loc.1, h.loc.2⟩,
     Mem.Own.of_block_eq e h.own, by rw [e]; exact h.size⟩
 
 /-- A slot across `leaf_live_call` of a callee that only loads. -/
-private theorem _root_.TbcHeap.Slot.leafCall {m M m' m'' : Mem} {fr : Frame} {y c x b0 w : Nat} {ty : MemTy}
+theorem _root_.TbcHeap.Slot.leafCall {m M m' m'' : Mem} {fr : Frame} {y c x b0 w : Nat} {ty : MemTy}
     (h : Slot m fr y c ty) (ne : y ≠ x) (hM : M = (m.endBlock b0).alloc (Blk.fresh .«local» w))
     (c0 : c ≠ b0) (cn : c < m.next) (ld : Loads M m') (e : ∀ b', b' ≠ m.next → m''.blocks b' = m'.blocks b') :
     Slot m'' (fput fr x m.next).next y c ty := by
@@ -2132,7 +2128,7 @@ private theorem _root_.TbcHeap.Slot.leafCall {m M m' m'' : Mem} {fr : Frame} {y 
   exact (h2.of_block_eq (e c (by omega))).next
 
 /-- What `LeafSizeShapePost` gives `leaf_live_call`. -/
-private theorem leaf_shape_keeps {n : Nat} {q : Value} {M : Mem} {vs : List Value} {rs : List (Value × Nat)}
+theorem leaf_shape_keeps {n : Nat} {q : Value} {M : Mem} {vs : List Value} {rs : List (Value × Nat)}
     {own : Nat → Prop} (hn : n < 2 ^ 64) :
     ∀ r m', LeafSizeShapePost n q M vs r m' → ∃ v, r = .ret (some v) ∧ u64.admits v = true ∧
       KeepsOut M.next M m' rs own ∧ m'.DeadFrom M.next ∧ m'.Fresh ∧ M.next ≤ m'.next := by
@@ -2143,7 +2139,7 @@ private theorem leaf_shape_keeps {n : Nat} {q : Value} {M : Mem} {vs : List Valu
       ld.gone, ld.fresh, ld.next⟩
 
 /-- What `LeafIndexPost` of an index in range gives `leaf_live_call`. -/
-private theorem leaf_index_keeps {s b o : Nat} {tg : Tag} {n i : Nat} {q : Value} {M : Mem} {vs : List Value}
+theorem leaf_index_keeps {s b o : Nat} {tg : Tag} {n i : Nat} {q : Value} {M : Mem} {vs : List Value}
     {rs : List (Value × Nat)} {own : Nat → Prop} (hi : i < n) :
     ∀ r m', LeafIndexPost s b o tg n i q M vs r m' → ∃ v, r = .ret (some v) ∧ MemTy.ptr.admits v = true ∧
       KeepsOut M.next M m' rs own ∧ m'.DeadFrom M.next ∧ m'.Fresh ∧ M.next ≤ m'.next := by
@@ -2154,11 +2150,11 @@ private theorem leaf_index_keeps {s b o : Nat} {tg : Tag} {n i : Nat} {q : Value
   | .trap, ⟨h, _⟩ => exact absurd hi (by omega)
 
 private theorem leaf_indexByteS : ∀ r b o tg n i,
-    Triple program operator__Fn_5 (IndexPre 1 r b o tg n i) (LeafIndexPost 1 b o tg n i r) :=
-  leaf_index_core program operator__Fn_5.name operator__Fn_5.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
+    Triple program operator__Fn_6 (IndexPre 1 r b o tg n i) (LeafIndexPost 1 b o tg n i r) :=
+  leaf_index_core program operator__Fn_6.name operator__Fn_6.display sizeFn_2.name 1 sizeFn_2 leaf_found_size2
     leaf_sizeShape2
 
-private theorem leaf_found_index5 : program.find operator__Fn_5.name = some operator__Fn_5 := by decide +kernel
+private theorem leaf_found_index5 : program.find operator__Fn_6.name = some operator__Fn_6 := by decide +kernel
 
 set_option maxHeartbeats 8000000 in
 theorem setControl_correct (cb co M i : Nat) (c : Int) :
@@ -2260,7 +2256,7 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
   obtain ⟨n7, k7, w7, m7, m7', run7, post7, v77, I7, e7, x7⟩ := leaf_live_call (P := program) (o := orc) (k := k)
     (fr := F5) (x := 7) (b := m.next + 7) (ty := u64) I5
     (by simp [F5, F4, F2, F1, fr, setControlFn]) (by simp [F5, F4, F2, F1, fr, setControlFn]) rfl
-    (by simp [F5, F4, F2, F1, fr, setControlFn, sizeFn_2]) rfl (leaf_operands_cons v57.operand leaf_operands_nil)
+    (by simp [F5, F4, F2, F1, fr, setControlFn, sizeFn_2]) rfl (leaf_operands_cons v57.operand operands_nil)
     (leaf_sizeShape2 (.ptr L 0 0) (M + 8)) leaf_found_size2
     ⟨(I5.fresh.endBlock _).alloc _, rfl, rootL7.canRead 0, by
       show M7.read (.ptr L 8 0) u64 = _; rw [read_of_block_eq eL7]; exact rdL8⟩ id (leaf_shape_keeps (by omega))
@@ -2350,8 +2346,8 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
     (k := k7) (fr := F9) (x := 10) (b := m.next + 10) (ty := .ptr) I9
     (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn])
     (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn]) rfl
-    (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_5]) rfl
-    (leaf_operands_cons v5e.operand (leaf_operands_cons v2e.operand leaf_operands_nil))
+    (by simp [F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_6]) rfl
+    (leaf_operands_cons v5e.operand (leaf_operands_cons v2e.operand operands_nil))
     (leaf_indexByteS (.ptr L 0 0) cb co 0 (M + 8) i) leaf_found_index5 pre10 id (leaf_index_keeps (by omega))
   obtain ⟨-, rfl, ld11, ot11⟩ := post11
   let F11 := (fput F9 10 m9.next).next
@@ -2518,9 +2514,9 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
     (k := k11) (fr := G8) (x := 19) (b := m.next + 19) (ty := .ptr) IH
     (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn])
     (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn]) rfl
-    (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_5])
+    (by simp [G8, G7, G6, G5, G4, G3, G2, G1, G0, F11, F9, F10, F8, F7, F5, F4, F2, F1, fr, setControlFn, operator__Fn_6])
     rfl (leaf_operands_cons (v5H.live (by decide) (by omega) (by omega)).operand
-      (leaf_operands_cons (vHH.live (by decide) (by omega) (by omega)).operand leaf_operands_nil))
+      (leaf_operands_cons (vHH.live (by decide) (by omega) (by omega)).operand operands_nil))
     (leaf_indexByteS (.ptr L 0 0) cb co 0 (M + 8) (mirror M i)) leaf_found_index5 pre13 id (leaf_index_keeps milt)
   obtain ⟨-, rfl, ld13, ot13⟩ := post13
   let G9 := (fput G8 19 mH.next).next
@@ -2579,21 +2575,22 @@ theorem setControl_correct (cb co M i : Nat) (c : Int) :
 /-! ## `first()` and `subspan()` -/
 
 /-- `data()` returns the data, only loads, keeps every block's shape and changes no block but `this`'s. -/
-private def LeafDataPost (p r : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def LeafDataPost (p r : Value) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => v = p ∧ Loads m m' ∧ LeafShape m m' ∧
       ∀ b', b' < m.next → Apart r b' → m'.blocks b' = m.blocks b'
   | _, _ => False
 
-private theorem leaf_dataShape (r p : Value) (n : Nat) :
-    Triple program dataFn_3 (ViewPre r p n) (LeafDataPost p r) := by
+theorem leaf_dataShape (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
+    (hb : f.blocks = [{ stmts := [], term := .ret (some (.copy (.«at» 0 0 .ptr))), unwind := none }]) (r p : Value) (n : Nat) :
+    Triple P f (ViewPre r p n) (LeafDataPost p r) := by
   intro orc m vs k ⟨fresh, hvs, can, rd, _⟩
   subst hvs
   obtain ⟨b, off, t, rfl⟩ := can.ptr
-  obtain ⟨j, m', hrun, ld, sh, ot⟩ := leaf_field_core program dataFn_3 rfl rfl 0 .ptr rfl fresh can rd orc k
+  obtain ⟨j, m', hrun, ld, sh, ot⟩ := leaf_field_core P f hl hp 0 .ptr hb fresh can rd orc k
   exact ⟨j, .ret (some p), by rw [hrun]; exact ⟨rfl, rfl⟩, by rw [hrun]; exact ⟨rfl, ld, sh, ot⟩⟩
 
 /-- What `LeafDataPost` gives `leaf_live_call`. -/
-private theorem leaf_data_keeps {p q : Value} {M : Mem} {vs : List Value} {rs : List (Value × Nat)}
+theorem leaf_data_keeps {p q : Value} {M : Mem} {vs : List Value} {rs : List (Value × Nat)}
     {own : Nat → Prop} (adm : MemTy.ptr.admits p = true) :
     ∀ r m', LeafDataPost p q M vs r m' → ∃ v, r = .ret (some v) ∧ MemTy.ptr.admits v = true ∧
       KeepsOut M.next M m' rs own ∧ m'.DeadFrom M.next ∧ m'.Fresh ∧ M.next ≤ m'.next := by
@@ -2602,7 +2599,7 @@ private theorem leaf_data_keeps {p q : Value} {M : Mem} {vs : List Value} {rs : 
   | .ret (some v), ⟨e, ld, _, _⟩ =>
     exact ⟨v, rfl, e ▸ adm, KeepsOut.of_loads ld (Nat.le_refl _), ld.gone, ld.fresh, ld.next⟩
 
-private theorem leaf_found_data3 : program.find dataFn_3.name = some dataFn_3 := by decide +kernel
+private theorem leaf_found_data3 : program.find dataFn_4.name = some dataFn_4 := by decide +kernel
 private theorem leaf_found_span1 : program.find spanFn.name = some spanFn := by decide +kernel
 
 theorem spanFirst_correct (r t : Value) (b o n c : Nat) :
@@ -2640,7 +2637,7 @@ theorem spanFirst_correct (r t : Value) (b o n c : Nat) :
   obtain ⟨n4, k4, w4, m4, m4', run4, post4, v44, I4, e4, x4⟩ := leaf_live_call (P := program) (o := orc) (k := k)
     (fr := F3) (x := 4) (b := m.next + 4) (ty := u64) I3
     (by simp [F3, fr, firstFn_2]) (by simp [F3, fr, firstFn_2]) rfl (by simp [F3, fr, firstFn_2, sizeFn_3]) rfl
-    (leaf_operands_cons (v13.live (by decide) (by omega) (by omega)).operand leaf_operands_nil)
+    (leaf_operands_cons (v13.live (by decide) (by omega) (by omega)).operand operands_nil)
     (leaf_sizeShape3 (.ptr tb toff tt) n) leaf_found_size3
     ⟨(I3.fresh.endBlock _).alloc _, rfl, canRead_of_block_eq (lowM4 tb tlt) can,
       by rw [Value.shift, read_of_block_eq (lowM4 tb tlt)]; exact rn⟩ id (leaf_shape_keeps nlt)
@@ -2704,9 +2701,9 @@ theorem spanFirst_correct (r t : Value) (b o n c : Nat) :
     obtain ⟨n8, k8, w8, m8, m8', run8, post8, v78, I8, e8, x8⟩ := leaf_live_call (P := program) (o := orc) (k := k4)
       (fr := F7) (x := 7) (b := m.next + 7) (ty := .ptr) I7
       (by simp [F7, F6, F5, F4, F3, fr, firstFn_2]) (by simp [F7, F6, F5, F4, F3, fr, firstFn_2]) rfl
-      (by simp [F7, F6, F5, F4, F3, fr, firstFn_2, dataFn_3]) rfl
-      (leaf_operands_cons (v17.live (by decide) (by omega) (by omega)).operand leaf_operands_nil)
-      (leaf_dataShape (.ptr tb toff tt) (.ptr b o 0) n) leaf_found_data3
+      (by simp [F7, F6, F5, F4, F3, fr, firstFn_2, dataFn_4]) rfl
+      (leaf_operands_cons (v17.live (by decide) (by omega) (by omega)).operand operands_nil)
+      (leaf_dataShape program dataFn_4 rfl rfl rfl (.ptr tb toff tt) (.ptr b o 0) n) leaf_found_data3
       ⟨(I6.fresh.endBlock _).alloc _, rfl, canRead_of_block_eq (lowM8 tb tlt) tc4,
         by rw [read_of_block_eq (lowM8 tb tlt), tr4]; exact rp,
         by rw [Value.shift, read_of_block_eq (lowM8 tb tlt), tr4]; exact rn⟩ id (leaf_data_keeps rfl)
@@ -2730,7 +2727,7 @@ theorem spanFirst_correct (r t : Value) (b o n c : Nat) :
       (by simp [F8, F7, F6, F5, F4, F3, fr, firstFn_2, spanFn]) (by simp [F8, F7, F6, F5, F4, F3, fr, firstFn_2])
       (leaf_operands_cons (call8 v07 (by decide) (by omega) (by omega)).operand
         (leaf_operands_cons v78.operand (leaf_operands_cons (call8 v27 (by decide) (by omega) (by omega)).operand
-          leaf_operands_nil)))
+          operands_nil)))
       (spanCtorConstByte_correct _ _ c) leaf_found_span1 pre
     have hrun : program.run orc (2 + (n4 + (2 + (2 + (1 + (n8 + j)))))) (firstFn_2.call m [.ptr rb ro rt, .ptr tb toff tt, .int c] k) =
         { mem := M', made := kk, stack := [], status := .ret none } := by
@@ -2790,7 +2787,7 @@ theorem subspan_correct (r t : Value) (b o n i : Nat) :
     (fr := F4) (x := 5) (b := m.next + 5) (ty := u64) I4
     (by simp [F4, fr, subspanFn]) (by simp [F4, fr, subspanFn]) rfl (by simp [F4, fr, subspanFn, sizeFn_3]) rfl
     (leaf_operands_cons ((ov4 v1 (by decide) (by omega) (by omega)).live (by decide) (by omega) (by omega)).operand
-      leaf_operands_nil)
+      operands_nil)
     (leaf_sizeShape3 (.ptr tb toff tt) n) leaf_found_size3
     ⟨(I4.fresh.endBlock _).alloc _, rfl, canRead_of_block_eq (lowM5 tb tlt) can,
       by rw [Value.shift, read_of_block_eq (lowM5 tb tlt)]; exact rn⟩ id (leaf_shape_keeps nlt)
@@ -2865,9 +2862,9 @@ theorem subspan_correct (r t : Value) (b o n i : Nat) :
     obtain ⟨n9, k9, w9, m9, m9', run9, post9, v99, I9, e9, x9⟩ := leaf_live_call (P := program) (o := orc) (k := k5)
       (fr := G2) (x := 9) (b := m.next + 9) (ty := .ptr) I8'
       (by simp [G2, G1, G, F7, F6, F5, F4, fr, subspanFn]) (by simp [G2, G1, G, F7, F6, F5, F4, fr, subspanFn]) rfl
-      (by simp [G2, G1, G, F7, F6, F5, F4, fr, subspanFn, dataFn_3]) rfl
-      (leaf_operands_cons ((at2 v1 (by decide) rfl).live (by decide) (by omega) (by omega)).operand leaf_operands_nil)
-      (leaf_dataShape (.ptr tb toff tt) (.ptr b o 0) n) leaf_found_data3
+      (by simp [G2, G1, G, F7, F6, F5, F4, fr, subspanFn, dataFn_4]) rfl
+      (leaf_operands_cons ((at2 v1 (by decide) rfl).live (by decide) (by omega) (by omega)).operand operands_nil)
+      (leaf_dataShape program dataFn_4 rfl rfl rfl (.ptr tb toff tt) (.ptr b o 0) n) leaf_found_data3
       ⟨(I8'.fresh.endBlock _).alloc _, rfl, canRead_of_block_eq (lowM9 tb tlt) tc5,
         by rw [read_of_block_eq (lowM9 tb tlt), tr5]; exact rp,
         by rw [Value.shift, read_of_block_eq (lowM9 tb tlt), tr5]; exact rn⟩ id (leaf_data_keeps rfl)
@@ -2910,7 +2907,7 @@ theorem subspan_correct (r t : Value) (b o n i : Nat) :
       (by simp [G4, G3, G2, G1, G, F7, F6, F5, F4, fr, subspanFn]) rfl
       (by simp [G4, G3, G2, G1, G, F7, F6, F5, F4, fr, subspanFn, sizeFn_3]) rfl
       (leaf_operands_cons (((at3 v1 (by decide) rfl).leafOver (by decide) (e10 _ (by omega) (by omega))).live
-        (by decide) (by omega) (by omega)).operand leaf_operands_nil)
+        (by decide) (by omega) (by omega)).operand operands_nil)
       (leaf_sizeShape3 (.ptr tb toff tt) n) leaf_found_size3
       ⟨(I10.fresh.endBlock _).alloc _, rfl, canRead_of_block_eq (eM11 tb tlt) tc9,
         by rw [Value.shift, read_of_block_eq (eM11 tb tlt), tr9]; exact rn⟩ id (leaf_shape_keeps nlt)
@@ -2949,7 +2946,7 @@ theorem subspan_correct (r t : Value) (b o n i : Nat) :
       (by simp [G6, G5, G4, G3, G2, G1, G, F7, F6, F5, F4, fr, subspanFn, spanFn])
       (by simp [G6, G5, G4, G3, G2, G1, G, F7, F6, F5, F4, fr, subspanFn])
       (leaf_operands_cons ((at5 v0 (by decide) rfl).leafOver (by decide) (e12 _ (by omega) (by omega))).operand
-        (leaf_operands_cons v10'.operand (leaf_operands_cons v1212.operand leaf_operands_nil)))
+        (leaf_operands_cons v10'.operand (leaf_operands_cons v1212.operand operands_nil)))
       (spanCtorConstByte_correct _ _ (n - i)) leaf_found_span1 pre
     have hrun : program.run orc (2 + (n5 + (2 + (2 + (1 + (2 + (1 + (n9 + (2 + (n11 + (2 + j)))))))))))
         (subspanFn.call m [.ptr rb ro rt, .ptr tb toff tt, .int i, .int (2 ^ 64 - 1)] k) =

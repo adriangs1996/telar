@@ -2,6 +2,16 @@ import TbcDs.Vec
 import TbcDs.Option
 import TbcDs.String
 import TbcDs.Map
+import TbcDs.OptionRest
+import TbcDs.VecRest
+import TbcDs.VecMove
+import TbcDs.StringRest
+import TbcDs.MapRest
+import TbcDs.MapIter
+import TbcDs.MapClone
+import TbcDs.StringText
+import TbcDs.StringShrink
+import TbcDs.MapMove
 
 /-!
 # What the proofs of `ds` rest on
@@ -185,3 +195,113 @@ up here as `sorryAx`.
 /-- info: 'TbcDs.MapM.empty_of_count' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms TbcDs.MapM.empty_of_count
+
+/-! The models of the rest of the public API (M7). -/
+
+/-- info: 'TbcDs.Opt.ofValue_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.Opt.ofValue_rep
+
+/-- info: 'TbcDs.Opt.hasValue_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.Opt.hasValue_rep
+
+/-- info: 'TbcDs.Opt.valueOr_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Opt.valueOr_rep
+
+/-- info: 'TbcDs.BoxM.hasValue_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.hasValue_rep
+
+/-- info: 'TbcDs.BoxM.moveNew_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.moveNew_rep
+
+/-- info: 'TbcDs.BoxM.intoRaw_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.intoRaw_rep
+
+/-- info: 'TbcDs.BoxM.fromRaw_rep' does not depend on any axioms -/
+#guard_msgs in
+#print axioms TbcDs.BoxM.fromRaw_rep
+
+/-- info: 'TbcDs.Vec.new_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.new_rep
+
+/-- info: 'TbcDs.Vec.front_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.front_rep
+
+/-- info: 'TbcDs.Vec.back_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.back_rep
+
+/-- info: 'TbcDs.Vec.clear_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.clear_rep
+
+/-- info: 'TbcDs.Vec.moveFrom_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.moveFrom_rep
+
+/-- info: 'TbcDs.Vec.empty_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.empty_rep
+
+/-- info: 'TbcDs.Vec.moveAssign_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Vec.moveAssign_rep
+
+/-- info: 'TbcDs.Str.clear_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.clear_rep
+
+/-- info: 'TbcDs.Str.truncate_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.truncate_rep
+
+/-- info: 'TbcDs.Str.resizeForOverwrite_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.resizeForOverwrite_rep
+
+/-- info: 'TbcDs.Str.resize_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.resize_rep
+
+/-- info: 'TbcDs.Str.pop_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.pop_rep
+
+/-- info: 'TbcDs.Str.ofText_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.ofText_rep
+
+/-- info: 'TbcDs.Str.shrinkToFit_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.shrinkToFit_rep
+
+/-- info: 'TbcDs.Str.moveAssign_rep' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.Str.moveAssign_rep
+
+/-- info: 'TbcDs.MapM.replace_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.replace_rep
+
+/-- info: 'TbcDs.MapM.clear_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.clear_rep
+
+/-- info: 'TbcDs.MapM.reserveCap_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.reserveCap_rep
+
+/-- info: 'TbcDs.MapM.clone_rep' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.clone_rep
+
+/-- info: 'TbcDs.MapM.moveAssign_rep' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms TbcDs.MapM.moveAssign_rep

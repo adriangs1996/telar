@@ -1,4 +1,5 @@
 import TbcHeap.StringSpec
+import TbcHeap.Flow
 
 /-!
 # libc++'s leaves under `ds::String`: pointer identities, `std::string_view` and `std::span<char>`
@@ -19,6 +20,7 @@ open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free Fits)
 open TbcHeap.Lowered.OptionInt (Disjoint)
+open TbcHeap.Flow (u64_lt)
 
 attribute [local simp] Frame.stmt? Frame.term? Frame.unwind? Frame.next Frame.jump entry List.range'
 
@@ -108,11 +110,11 @@ theorem toAddress_correct (P : Program) (found : P.find __to_addressFn_3.name = 
 /-! ## Fields read through `this` -/
 
 /-- Below `m.next`, every block as alive and as large as it was. -/
-private def Shape (m m' : Mem) : Prop :=
+def Shape (m m' : Mem) : Prop :=
   ∀ b, b < m.next → (m'.blocks b).alive = (m.blocks b).alive ∧ (m'.blocks b).size = (m.blocks b).size
 
 /-- A load changes only permissions. -/
-private theorem load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m', v)) (b : Nat) :
+theorem load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value} (h : m.load q ty = .ok (m', v)) (b : Nat) :
     (m'.blocks b).alive = (m.blocks b).alive ∧ (m'.blocks b).size = (m.blocks b).size := by
   unfold Mem.load at h
   obtain ⟨⟨b1, off1, t1⟩, -, h⟩ := bind_ok h
@@ -127,7 +129,7 @@ private theorem load_shape {m m' : Mem} {q : Value} {ty : MemTy} {v : Value} (h 
 
 /-- A function of `this` that returns the field of type `ty` at `+j`: `size()` and `data()` of a
 `string_view`, `size()` of a `span<char>`. It returns what the field reads, and only loads. -/
-private theorem field_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat)
+theorem field_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1) (j : Nat)
     (ty : MemTy) (hb : f.blocks = [{ stmts := [], term := .ret (some (.copy (.«at» 0 j ty))), unwind := none }])
     {r v : Value} {m : Mem} (fresh : m.Fresh) (can : m.CanRead r) (rd : m.read (r.shift j) ty = some v)
     (orc : Oracle) (k : Nat) :
@@ -154,12 +156,12 @@ private theorem field_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]
   exact load_shape hl1 b'
 
 /-- `size()` returns the size, only loads, and keeps every block's shape. -/
-private def SizeShapePost (n : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+def SizeShapePost (n : Nat) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
   | .ret (some v), m' => v = .int n ∧ Loads m m' ∧ Shape m m'
   | _, _ => False
 
 /-- `size()` of a `string_view` or a `span<char>`: the field at `+8`. -/
-private theorem size_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
+theorem size_core (P : Program) (f : Func) (hl : f.locals = [.val .ptr]) (hp : f.params = 1)
     (hb : f.blocks = sizeFn_4.blocks) (r : Value) (n : Nat) :
     Triple P f (fun m vs => m.Fresh ∧ vs = [r] ∧ m.CanRead r ∧ m.read (r.shift 8) u64 = some (.int n))
       (SizeShapePost n) := by
@@ -181,10 +183,10 @@ theorem viewSize_correct (P : Program) : ∀ r p n, Triple P sizeFn_4 (ViewPre r
 
 /-- `size()` of a `span<char>`, keeping every block's shape, for `operator[]`. -/
 private theorem spanSize_shape (P : Program) (r : Value) (n : Nat) :
-    Triple P sizeFn_6 (SpanSizePre r n) (SizeShapePost n) :=
-  size_core P sizeFn_6 rfl rfl rfl r n
+    Triple P sizeFn_7 (SpanSizePre r n) (SizeShapePost n) :=
+  size_core P sizeFn_7 rfl rfl rfl r n
 
-theorem spanSize_correct (P : Program) : ∀ r n, Triple P sizeFn_6 (SpanSizePre r n) (ViewSizePost n) :=
+theorem spanSize_correct (P : Program) : ∀ r n, Triple P sizeFn_7 (SpanSizePre r n) (ViewSizePost n) :=
   fun r n => size_view (spanSize_shape P r n)
 
 theorem viewData_correct (P : Program) : ∀ r p n, Triple P dataFn_5 (ViewPre r p n) (ViewDataPost p) := by
@@ -194,25 +196,26 @@ theorem viewData_correct (P : Program) : ∀ r p n, Triple P dataFn_5 (ViewPre r
   obtain ⟨j, m', hrun, ld, -⟩ := field_core P dataFn_5 rfl rfl 0 .ptr rfl fresh can rd orc k
   exact ⟨j, .ret (some p), by rw [hrun]; exact ⟨rfl, rfl⟩, by rw [hrun]; exact ⟨rfl, ld⟩⟩
 
-private theorem u64_lt {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int n)) : n < 2 ^ 64 := by
-  have := read_holds h
-  simp [TbcCore.IntTy.holds] at this
-  omega
+/-- A function lowered as `empty()` of a `string_view` and of a `span<const int>` are, its name and display left
+free. -/
+def emptyShapeFn (nm ds : String) : Func := { emptyFn_4 with name := nm, display := ds }
 
-theorem viewEmpty_correct (P : Program) : ∀ r p n, Triple P emptyFn_4 (ViewPre r p n) (ViewEmptyPost n) := by
+/-- `empty()`: whether the size at `+8` is 0; it only loads. -/
+theorem empty_core (P : Program) (nm ds : String) :
+    ∀ r p n, Triple P (emptyShapeFn nm ds) (ViewPre r p n) (ViewEmptyPost n) := by
   intro r p n orc m vs k ⟨fresh, hvs, can, _, rd⟩
   subst hvs
   obtain ⟨b, off, t, rfl⟩ := can.ptr
   have blt : b < m.next := fresh.lt_of_canRead can
   have nlt : n < 2 ^ 64 := u64_lt rd
-  have acc : emptyFn_4.accepts [.ptr b off t] = true := rfl
-  let mE := (m.allocLocals emptyFn_4.locals [.ptr b off t]).1
-  let fr := entry emptyFn_4 m
+  have acc : (emptyShapeFn nm ds).accepts [.ptr b off t] = true := rfl
+  let mE := (m.allocLocals (emptyShapeFn nm ds).locals [.ptr b off t]).1
+  let fr := entry (emptyShapeFn nm ds) m
   have nextE : mE.next = m.next + 3 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr b off t) := enter_param rfl rfl
   have I0 : Inv [] (fun _ => False) m mE fr.locals := Inv.enter fresh
   -- `live 1`, `0` into it.
-  have h1 : fr.locals[1]? = some (m.next + 1) := by simp [fr, emptyFn_4]
+  have h1 : fr.locals[1]? = some (m.next + 1) := by simp [fr, emptyShapeFn, emptyFn_4]
   have step1 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr) (m := mE) (ty := u64) rfl h1 rfl
   let m1 := (mE.endBlock (m.next + 1)).alloc (Blk.fresh .«local» u64.width)
   let fr1 : Frame := { fr with locals := fr.locals.set 1 mE.next }.next
@@ -228,7 +231,7 @@ theorem viewEmpty_correct (P : Program) : ∀ r p n, Triple P emptyFn_4 (ViewPre
     I1.local_ (fun b' lt => o2 b' (by omega)) (f2 I1.fresh) a2 (by omega)
   -- `live 2`, `size_ == 0` into it.
   let fr2 := fr1.next
-  have h2 : fr2.locals[2]? = some (m.next + 2) := by simp [fr2, fr1, fr, emptyFn_4]
+  have h2 : fr2.locals[2]? = some (m.next + 2) := by simp [fr2, fr1, fr, emptyShapeFn, emptyFn_4]
   have step3 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr2) (m := m2) (ty := bool) rfl h2 rfl
   let m3 := (m2.endBlock (m.next + 2)).alloc (Blk.fresh .«local» bool.width)
   let fr3 : Frame := { fr2 with locals := fr2.locals.set 2 m2.next }.next
@@ -253,7 +256,7 @@ theorem viewEmpty_correct (P : Program) : ∀ r p n, Triple P emptyFn_4 (ViewPre
   have step5 : P.step orc { mem := m4, made := k, stack := [fr3.next], status := .running } =
       { mem := m4.release fr3.next, made := k, stack := [], status := .ret (some (.int (if n = 0 then 1 else 0))) } :=
     step_ret' rfl v24.next.operand
-  have hrun : P.run orc (2 + 3) (emptyFn_4.call m [.ptr b off t] k) =
+  have hrun : P.run orc (2 + 3) ((emptyShapeFn nm ds).call m [.ptr b off t] k) =
       { mem := m4.release fr3.next, made := k, stack := [], status := .ret (some (.int (if n = 0 then 1 else 0))) } := by
     rw [enter_call k acc, run_add, run_two, step1, step2, run_three, step3, step4, step5]
   refine ⟨_, .ret (some (.int (if n = 0 then 1 else 0))), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
@@ -261,10 +264,13 @@ theorem viewEmpty_correct (P : Program) : ∀ r p n, Triple P emptyFn_4 (ViewPre
   obtain ⟨kF, freshF, deadF, nextF⟩ := I4.release (fr := fr3.next) rfl
   exact ⟨rfl, Loads.of_all kF.all freshF nextF deadF⟩
 
+theorem viewEmpty_correct (P : Program) : ∀ r p n, Triple P emptyFn_4 (ViewPre r p n) (ViewEmptyPost n) :=
+  empty_core P emptyFn_4.name emptyFn_4.display
+
 /-! ## `std::string_view`'s constructors -/
 
 /-- A block below the frame keeps through `live`. -/
-private theorem live_low {m : Mem} {b0 b : Nat} {a : Blk} (h1 : b ≠ b0) (h2 : b < m.next) :
+theorem live_low {m : Mem} {b0 b : Nat} {a : Blk} (h1 : b ≠ b0) (h2 : b < m.next) :
     ((m.endBlock b0).alloc a).blocks b = m.blocks b := by
   rw [Mem.alloc_other _ _ (by simp only [Mem.endBlock_next]; omega), Mem.endBlock_other _ h1]
 
@@ -493,7 +499,7 @@ theorem viewNull_correct (P : Program) : ∀ r, Triple P basic_string_viewFn_2 (
 /-- The end of `span<char>(char*, size_t)`, from its block 3, where the hardened check passed: `true`
 into local 4, then its cast into local 9 and the branch to the return. Below `m.next`, nothing changes. -/
 private theorem span_tail (P : Program) (orc : Oracle) (k : Nat) {rs : List (Value × Nat)} {own : Nat → Prop}
-    {m mX : Mem} (fr : Frame) (hf : fr.func = spanFn_6) (hb : fr.block = 3) (hi : fr.index = 0) {b4 b9 : Nat}
+    {m mX : Mem} (fr : Frame) (hf : fr.func = spanFn_7) (hb : fr.block = 3) (hi : fr.index = 0) {b4 b9 : Nat}
     (s4 : Slot mX fr 4 b4 bool) (h9 : fr.locals[9]? = some b9) (ne : b4 ≠ b9) (lt4 : b4 < mX.next)
     (I : Inv rs own m mX fr.locals) :
     ∃ j M, P.run orc j { mem := mX, made := k, stack := [fr], status := .running } =
@@ -506,34 +512,34 @@ private theorem span_tail (P : Program) (orc : Oracle) (k : Nat) {rs : List (Val
   obtain ⟨m1, hw1, v41, o1, n1, f1, a1⟩ := s4.store (v := .int 1) rfl
   have st1 : P.step orc { mem := mX, made := k, stack := [fr], status := .running } =
       { mem := m1, made := k, stack := [fr.next], status := .running } :=
-    step_stmt (by simp [hf, hb, hi, spanFn_6]) (by simp) (exec_assign rvalue_const hw1)
+    step_stmt (by simp [hf, hb, hi, spanFn_7]) (by simp) (exec_assign rvalue_const hw1)
   have I1 : Inv rs own m m1 fr.locals := I.local_ (fun b' lt => o1 b' (by omega)) (f1 I.fresh) a1 (Nat.le_of_eq n1.symm)
   have st2 : P.step orc { mem := m1, made := k, stack := [fr.next], status := .running } =
       { mem := m1, made := k, stack := [fr.next.jump 5], status := .running } :=
-    step_goto' (by simp [hf, hb, hi, spanFn_6])
+    step_goto' (by simp [hf, hb, hi, spanFn_7])
   -- `live 9`, the cast into it, and the branch to block 2.
   let f2 := fr.next.jump 5
   have st3 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := f2) (m := m1) (ty := .int ⟨64, true⟩)
-    (by simp [f2, hf, spanFn_6]) h9 (by simp [f2, hf, spanFn_6])
+    (by simp [f2, hf, spanFn_7]) h9 (by simp [f2, hf, spanFn_7])
   let m3 := (m1.endBlock b9).alloc (Blk.fresh .«local» (MemTy.int ⟨64, true⟩).width)
   let f3 : Frame := { f2 with locals := f2.locals.set 9 m1.next }.next
   have I3 : Inv rs own m m3 f3.locals := I1.live h9 _
   have v43 : Val m3 f3 4 b4 bool (.int 1) := (v41.next.jump 5).live (by decide) ne (by omega)
-  have sl9 : Slot m3 f3 9 m1.next (.int ⟨64, true⟩) := live_slot h9 (by simp [f2, hf, spanFn_6])
+  have sl9 : Slot m3 f3 9 m1.next (.int ⟨64, true⟩) := live_slot h9 (by simp [f2, hf, spanFn_7])
   obtain ⟨m4, hw4, v94, o4, n4, f4, a4⟩ := sl9.store (v := .int 1) rfl
   have st4 : P.step orc { mem := m3, made := k, stack := [f3], status := .running } =
       { mem := m4, made := k, stack := [f3.next], status := .running } :=
-    step_stmt (by simp [f3, f2, hf, spanFn_6]) (by simp) (exec_assign (rvalue_cast_eq (ty := ⟨64, true⟩) v43.int rfl) hw4)
+    step_stmt (by simp [f3, f2, hf, spanFn_7]) (by simp) (exec_assign (rvalue_cast_eq (ty := ⟨64, true⟩) v43.int rfl) hw4)
   have I4 : Inv rs own m m4 f3.locals :=
     I3.local_ (fun b' lt => o4 b' (by have := I.next; omega)) (f4 I3.fresh) a4
       (Nat.le_of_eq n4.symm)
   let fJ := f3.next.jump (if (1 : Int) = 0 then 1 else 2)
   have st5 : P.step orc { mem := m4, made := k, stack := [f3.next], status := .running } =
       { mem := m4, made := k, stack := [fJ], status := .running } :=
-    step_branch' (by simp [f3, f2, hf, spanFn_6]) v94.next.int
+    step_branch' (by simp [f3, f2, hf, spanFn_7]) v94.next.int
   have st6 : P.step orc { mem := m4, made := k, stack := [fJ], status := .running } =
       { mem := m4.release fJ, made := k, stack := [], status := .ret none } :=
-    step_ret_none' (by simp [fJ, f3, f2, hf, spanFn_6])
+    step_ret_none' (by simp [fJ, f3, f2, hf, spanFn_7])
   have hrun : P.run orc (3 + 3) { mem := mX, made := k, stack := [fr], status := .running } =
       { mem := m4.release fJ, made := k, stack := [], status := .ret none } := by
     rw [run_add, run_three, run_three, st1, st2, st3, st4, st5, st6]
@@ -544,26 +550,26 @@ private theorem span_tail (P : Program) (orc : Oracle) (k : Nat) {rs : List (Val
 
 theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = some to_addressFn_3)
     (found_raw : P.find __to_addressFn_3.name = some __to_addressFn_3) :
-    ∀ r p n, Triple P spanFn_6 (SpanCtorPre r p n) (SpanCtorPost r p n) := by
+    ∀ r p n, Triple P spanFn_7 (SpanCtorPre r p n) (SpanCtorPost r p n) := by
   intro r p n orc m vs k ⟨fresh, hvs, w, fits, nlt, hp⟩
   subst hvs
   obtain ⟨rb, ro, rt, rfl⟩ := w.canRead.ptr
   have rlt : rb < m.next := fresh.lt_of_canRead w.canRead
   have fit : ro + 16 ≤ (m.blocks rb).size := fits rb ro rt rfl
   have ap : MemTy.ptr.admits p = true := by rcases hp with ⟨rfl, -⟩ | ⟨b, o, tg, rfl, -⟩ <;> rfl
-  have acc : spanFn_6.accepts [.ptr rb ro rt, p, .int n] = true := by
-    simp [Func.accepts, spanFn_6, ap]
+  have acc : spanFn_7.accepts [.ptr rb ro rt, p, .int n] = true := by
+    simp [Func.accepts, spanFn_7, ap]
     simp [MemTy.admits, TbcCore.IntTy.holds]; omega
   let rs : List (Value × Nat) := [(.ptr rb ro rt, 16)]
-  let mE := (m.allocLocals spanFn_6.locals [.ptr rb ro rt, p, .int n]).1
-  let fr := entry spanFn_6 m
+  let mE := (m.allocLocals spanFn_7.locals [.ptr rb ro rt, p, .int n]).1
+  let fr := entry spanFn_7 m
   have nextE : mE.next = m.next + 10 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr rb ro rt) := enter_param rfl rfl
   have v1 : Val mE fr 1 (m.next + 1) .ptr p := enter_param rfl rfl
   have v2 : Val mE fr 2 (m.next + 2) u64 (.int n) := enter_param rfl rfl
   have I0 : Inv rs (fun _ => False) m mE fr.locals := Inv.enter fresh
   -- `live 3`, `std::to_address(__first)` into it.
-  have h3 : fr.locals[3]? = some (m.next + 3) := by simp [fr, spanFn_6]
+  have h3 : fr.locals[3]? = some (m.next + 3) := by simp [fr, spanFn_7]
   have st1 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr) (m := mE) (ty := .ptr) rfl h3 rfl
   let m1 := (mE.endBlock (m.next + 3)).alloc (Blk.fresh .«local» MemTy.ptr.width)
   let f1 : Frame := { fr with locals := fr.locals.set 3 mE.next }.next
@@ -578,7 +584,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
   have eval1 : m1.operands f1 [.copy (.var 1)] = .ok (m1, [p]) := by
     simp only [Mem.operands, v11.operand, Res.ok_bind, Res.pure_eq]
   obtain ⟨j2, r2, m2, hp2, ha2⟩ := call_rule (o := orc) (s := { mem := m1, made := k, stack := [f1], status := .running })
-    (dest := some (.var 3)) (toAddress_correct P found_raw p) rfl rfl (by simp [f1, fr, spanFn_6, to_addressFn_3])
+    (dest := some (.var 3)) (toAddress_correct P found_raw p) rfl rfl (by simp [f1, fr, spanFn_7, to_addressFn_3])
     eval1 found ⟨I1.fresh, rfl, ap⟩
   cases r2 with
   | trap => exact hp2.elim
@@ -596,7 +602,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
   have stR : P.step orc { mem := m2, made := k2, stack := [f1], status := .ret (some p) } =
       { mem := m3, made := k2, stack := [f1.next], status := .running } :=
     step_resume_some (g := to_addressFn_3.name) (args := [.copy (.var 1)])
-      (by simp [f1, fr, spanFn_6, to_addressFn_3]) hw3
+      (by simp [f1, fr, spanFn_7, to_addressFn_3]) hw3
   have I3 : Inv rs (fun _ => False) m m3 f1.locals :=
     I2.local_ (fun b' lt => o3 b' (by omega)) (f3' I2.fresh) a3 (Nat.le_of_eq n3.symm)
   have e3 : m.next + 11 ≤ m3.next := by have := un2.next; omega
@@ -643,7 +649,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
     exact ⟨blt, by rw [alive_store hs5, alive_store hs4, l3 b blt]; exact al⟩
   -- `live 4`, `live 5`, `0` into 5.
   let f4 := f2.next.next
-  have h4 : f4.locals[4]? = some (m.next + 4) := by simp [f4, f2, f1, fr, spanFn_6]
+  have h4 : f4.locals[4]? = some (m.next + 4) := by simp [f4, f2, f1, fr, spanFn_7]
   have st5 := step_live (P := P) (o := orc) (k := k2) (more := []) (fr := f4) (m := m5) (ty := bool) rfl h4 rfl
   let m6 := (m5.endBlock (m.next + 4)).alloc (Blk.fresh .«local» bool.width)
   let f6 : Frame := { f4 with locals := f4.locals.set 4 m5.next }.next
@@ -651,7 +657,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
   have I6 : Inv rs (fun _ => False) m m6 f6.locals := I5.live h4 _
   have sl4 : Slot m6 f6 4 m5.next bool := live_slot h4 rfl
   have l6 : ∀ b, b < m.next → m6.blocks b = m5.blocks b := fun b lt => live_low (by omega) (by omega)
-  have h5 : f6.locals[5]? = some (m.next + 5) := by simp [f6, f4, f2, f1, fr, spanFn_6]
+  have h5 : f6.locals[5]? = some (m.next + 5) := by simp [f6, f4, f2, f1, fr, spanFn_7]
   have st6 := step_live (P := P) (o := orc) (k := k2) (more := []) (fr := f6) (m := m6) (ty := u64) rfl h5 rfl
   let m7 := (m6.endBlock (m.next + 5)).alloc (Blk.fresh .«local» u64.width)
   let f7 : Frame := { f6 with locals := f6.locals.set 5 m6.next }.next
@@ -669,7 +675,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
   have l8 : ∀ b, b < m.next → m8.blocks b = m5.blocks b := fun b lt => by rw [o8 b (by omega), l7 b lt]
   -- `live 6`, `__count == 0` into it, and the branch.
   let f8 := f7.next
-  have h6 : f8.locals[6]? = some (m.next + 6) := by simp [f8, f7, f6, f4, f2, f1, fr, spanFn_6]
+  have h6 : f8.locals[6]? = some (m.next + 6) := by simp [f8, f7, f6, f4, f2, f1, fr, spanFn_7]
   have st8 := step_live (P := P) (o := orc) (k := k2) (more := []) (fr := f8) (m := m8) (ty := bool) rfl h6 rfl
   let m9 := (m8.endBlock (m.next + 6)).alloc (Blk.fresh .«local» bool.width)
   let f9 : Frame := { f8 with locals := f8.locals.set 6 m8.next }.next
@@ -697,25 +703,25 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
   have sl47 : Slot m7 f7 4 m5.next bool := sl4.live (by decide) (by omega) (by omega)
   have sl49 : Slot m9 f9 4 m5.next bool := (sl47.of_block_eq (o8 _ (by omega))).next.live (by decide) (by omega) (by omega)
   have sl4' : Slot m10 f10 4 m5.next bool := (sl49.of_block_eq (o10 _ (by omega))).next
-  have hrun0 : ∀ j, P.run orc (1 + (j2 + (1 + (2 + (2 + (2 + (1 + j))))))) (spanFn_6.call m [.ptr rb ro rt, p, .int n] k) =
+  have hrun0 : ∀ j, P.run orc (1 + (j2 + (1 + (2 + (2 + (2 + (1 + j))))))) (spanFn_7.call m [.ptr rb ro rt, p, .int n] k) =
       P.run orc j { mem := m10, made := k2, stack := [f10], status := .running } := by
     intro j
     rw [enter_call k acc, run_add, run_one, st1, run_add, hs2, run_add, run_one, stR, run_add, run_two, st3,
       st4, run_add, run_two, st5, st6, run_add, run_two, st7, st8, run_add, run_one, st9]
   -- Both ways end in `span_tail`; what it leaves is the postcondition.
-  have finish : ∀ j M kk, P.run orc j (spanFn_6.call m [.ptr rb ro rt, p, .int n] k) =
+  have finish : ∀ j M kk, P.run orc j (spanFn_7.call m [.ptr rb ro rt, p, .int n] k) =
       { mem := M, made := kk, stack := [], status := .ret none } → M.blocks rb = m5.blocks rb →
       KeepsOut m.next m M rs (fun _ => False) → M.Fresh → M.DeadFrom m.next → m.next ≤ M.next →
-      ∃ j r, (P.run orc j (spanFn_6.call m [.ptr rb ro rt, p, .int n] k)).Ends r ∧
+      ∃ j r, (P.run orc j (spanFn_7.call m [.ptr rb ro rt, p, .int n] k)).Ends r ∧
         SpanCtorPost (.ptr rb ro rt) p n m [.ptr rb ro rt, p, .int n] r
-          (P.run orc j (spanFn_6.call m [.ptr rb ro rt, p, .int n] k)).mem := by
+          (P.run orc j (spanFn_7.call m [.ptr rb ro rt, p, .int n] k)).mem := by
     intro j M kk hr bM kF freshF deadF nextF
     refine ⟨j, .ret none, by rw [hr]; exact ⟨rfl, rfl⟩, ?_⟩
     rw [hr]
     exact ⟨by rw [read_of_block_eq bM]; exact rp5, by rw [Value.shift, read_of_block_eq bM]; exact rd5,
       ⟨kF.single, canWrite_of_block_eq bM (w5.move ro), freshF, nextF, deadF⟩⟩
   have h9 : ∀ fr' : Frame, fr'.locals = f9.locals → fr'.locals[9]? = some (m.next + 9) := by
-    intro fr' e; rw [e]; simp [f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6]
+    intro fr' e; rw [e]; simp [f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7]
   by_cases hn : n = 0
   · -- `__count == 0`: the check passes at once.
     have v6' : Val m10 f10 6 m8.next bool (.int 1) := by have := v6a.next; rwa [ite_eq_left hn] at this
@@ -738,7 +744,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
       step_branch' rfl v6'.int
     -- `live 7`, `std::to_address(__first)` into it.
     let f11 := f10.jump 6
-    have h7 : f11.locals[7]? = some (m.next + 7) := by simp [f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6]
+    have h7 : f11.locals[7]? = some (m.next + 7) := by simp [f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7]
     have st11 := step_live (P := P) (o := orc) (k := k2) (more := []) (fr := f11) (m := m10) (ty := .ptr) rfl h7 rfl
     let m11 := (m10.endBlock (m.next + 7)).alloc (Blk.fresh .«local» MemTy.ptr.width)
     let f12 : Frame := { f11 with locals := f11.locals.set 7 m10.next }.next
@@ -759,7 +765,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
     obtain ⟨j12, r12, m12, hp12, ha12⟩ := call_rule (o := orc)
       (s := { mem := m11, made := k2, stack := [f12], status := .running })
       (dest := some (.var 7)) (toAddress_correct P found_raw (.ptr b o tg)) rfl rfl
-      (by simp [f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6, to_addressFn_3])
+      (by simp [f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7, to_addressFn_3])
       eval11 found ⟨I11.fresh, rfl, ap⟩
     cases r12 with
     | trap => exact hp12.elim
@@ -777,7 +783,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
     have stR2 : P.step orc { mem := m12, made := k12, stack := [f12], status := .ret (some (.ptr b o tg)) } =
         { mem := m13, made := k12, stack := [f12.next], status := .running } :=
       step_resume_some (g := to_addressFn_3.name) (args := [.copy (.var 1)])
-        (by simp [f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6, to_addressFn_3]) hw13
+        (by simp [f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7, to_addressFn_3]) hw13
     have I13 : Inv rs (fun _ => False) m m13 f12.locals :=
       I12.local_ (fun b' lt => o13 b' (by omega)) (f13' I12.fresh) a13 (Nat.le_of_eq n13.symm)
     have e13 : m5.next + 4 ≤ m13.next := by have := un12.next; omega
@@ -786,7 +792,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
     -- `live 8`, `to_address(__first) != nullptr` into it, and the branch.
     let f13 := f12.next
     have h8 : f13.locals[8]? = some (m.next + 8) := by
-      simp [f13, f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6]
+      simp [f13, f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7]
     have st13 := step_live (P := P) (o := orc) (k := k12) (more := []) (fr := f13) (m := m13) (ty := bool) rfl h8 rfl
     let m14 := (m13.endBlock (m.next + 8)).alloc (Blk.fresh .«local» bool.width)
     let f14 : Frame := { f13 with locals := f13.locals.set 8 m13.next }.next
@@ -815,7 +821,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
     have sl414 : Slot m14 f14 4 m5.next bool := sl413.next.live (by decide) (by omega) (by omega)
     have sl4b : Slot m15 (f14.next.jump 3) 4 m5.next bool := ((sl414.of_block_eq (o15 _ (by omega))).next).jump 3
     have h9b : (f14.next.jump 3).locals[9]? = some (m.next + 9) := by
-      simp [f14, f13, f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_6]
+      simp [f14, f13, f12, f11, f10, f9, f8, f7, f6, f4, f2, f1, fr, spanFn_7]
     obtain ⟨j, M, hrT, lowT, kF, freshF, deadF, nextF⟩ := span_tail P orc k12 (f14.next.jump 3) rfl rfl rfl
       sl4b h9b (by omega) (by omega) I15
     refine finish (1 + (j2 + (1 + (2 + (2 + (2 + (1 + (1 + (1 + (j12 + (1 + (1 + (2 + j))))))))))))) M k12 ?_
@@ -825,7 +831,7 @@ theorem spanCtor_correct (P : Program) (found : P.find to_addressFn_3.name = som
 
 /-- `telar::ds::spanOver<char>`, `noexcept`: the constructor's call, whose unwind would go to
 `std::terminate`, which the constructor's triple rules out. -/
-theorem spanOver_correct (P : Program) (found_span : P.find spanFn_6.name = some spanFn_6)
+theorem spanOver_correct (P : Program) (found_span : P.find spanFn_7.name = some spanFn_7)
     (found : P.find to_addressFn_3.name = some to_addressFn_3)
     (found_raw : P.find __to_addressFn_3.name = some __to_addressFn_3) :
     ∀ r p n, Triple P spanOverFn_3 (SpanCtorPre r p n) (SpanCtorPost r p n) := by
@@ -855,7 +861,7 @@ theorem spanOver_correct (P : Program) (found_span : P.find spanFn_6.name = some
       exact Or.inr ⟨b, o, tg, rfl, by rw [enter_low blt]; exact al⟩
   obtain ⟨j1, r1, m1, hp1, ha1⟩ := call_rule (o := orc) (s := { mem := mE, made := k, stack := [fr], status := .running })
     (dest := none) (spanCtor_correct P found found_raw (.ptr rb ro rt) p n) rfl rfl
-    (by simp [fr, spanOverFn_3, spanFn_6]) eval found_span pre
+    (by simp [fr, spanOverFn_3, spanFn_7]) eval found_span pre
   cases r1 with
   | trap => exact hp1.elim
   | unwind _ => exact hp1.elim
@@ -869,8 +875,8 @@ theorem spanOver_correct (P : Program) (found_span : P.find spanFn_6.name = some
     I0.call (KeepsOut.of_keeps W.keeps ⟨16, List.mem_singleton_self _, Nat.le_refl _⟩) W.dead W.fresh W.next
   have stR : P.step orc { mem := m1, made := k1, stack := [fr], status := .ret none } =
       { mem := m1, made := k1, stack := [fr.next], status := .running } :=
-    step_resume (g := spanFn_6.name) (args := [.copy (.var 0), .copy (.var 1), .copy (.var 2)])
-      (by simp [fr, spanOverFn_3, spanFn_6])
+    step_resume (g := spanFn_7.name) (args := [.copy (.var 0), .copy (.var 1), .copy (.var 2)])
+      (by simp [fr, spanOverFn_3, spanFn_7])
   have stE : P.step orc { mem := m1, made := k1, stack := [fr.next], status := .running } =
       { mem := m1.release fr.next, made := k1, stack := [], status := .ret none } :=
     step_ret_none' rfl
@@ -886,24 +892,24 @@ theorem spanOver_correct (P : Program) (found_span : P.find spanFn_6.name = some
 
 /-! ## `std::span<char>::operator[]` -/
 
-theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some sizeFn_6) :
-    ∀ r b o tg n i, Triple P operator__Fn_3 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i) := by
+theorem spanIndex_correct (P : Program) (found : P.find sizeFn_7.name = some sizeFn_7) :
+    ∀ r b o tg n i, Triple P operator__Fn_5 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i) := by
   intro r b o tg n i orc m vs k ⟨fresh, hvs, ilt, can, rp, rn, alb, fitb⟩
   subst hvs
   obtain ⟨rb, ro, rt, rfl⟩ := can.ptr
   have rlt : rb < m.next := fresh.lt_of_canRead can
   have blt : b < m.next := Nat.lt_of_not_le fun le => by rw [fresh b le] at alb; cases alb
   have nlt : n < 2 ^ 64 := u64_lt rn
-  have acc : operator__Fn_3.accepts [.ptr rb ro rt, .int i] = true := by
-    simp [Func.accepts, operator__Fn_3, MemTy.admits, TbcCore.IntTy.holds]; omega
-  let mE := (m.allocLocals operator__Fn_3.locals [.ptr rb ro rt, .int i]).1
-  let fr := entry operator__Fn_3 m
+  have acc : operator__Fn_5.accepts [.ptr rb ro rt, .int i] = true := by
+    simp [Func.accepts, operator__Fn_5, MemTy.admits, TbcCore.IntTy.holds]; omega
+  let mE := (m.allocLocals operator__Fn_5.locals [.ptr rb ro rt, .int i]).1
+  let fr := entry operator__Fn_5 m
   have nextE : mE.next = m.next + 7 := by rw [enter_next]; rfl
   have v0 : Val mE fr 0 (m.next + 0) .ptr (.ptr rb ro rt) := enter_param rfl rfl
   have v1 : Val mE fr 1 (m.next + 1) u64 (.int i) := enter_param rfl rfl
   have I0 : Inv [] (fun _ => False) m mE fr.locals := Inv.enter fresh
   -- `live 2`, `__idx` into it.
-  have h2 : fr.locals[2]? = some (m.next + 2) := by simp [fr, operator__Fn_3]
+  have h2 : fr.locals[2]? = some (m.next + 2) := by simp [fr, operator__Fn_5]
   have st1 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := fr) (m := mE) (ty := u64) rfl h2 rfl
   let m1 := (mE.endBlock (m.next + 2)).alloc (Blk.fresh .«local» u64.width)
   let f1 : Frame := { fr with locals := fr.locals.set 2 mE.next }.next
@@ -921,7 +927,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
     I1.local_ (fun b' lt => o2 b' (by omega)) (f2' I1.fresh) a2 (Nat.le_of_eq n2.symm)
   -- `live 3`, `size()` into it.
   let f2 := f1.next
-  have h3 : f2.locals[3]? = some (m.next + 3) := by simp [f2, f1, fr, operator__Fn_3]
+  have h3 : f2.locals[3]? = some (m.next + 3) := by simp [f2, f1, fr, operator__Fn_5]
   have st3 := step_live (P := P) (o := orc) (k := k) (more := []) (fr := f2) (m := m2) (ty := u64) rfl h3 rfl
   let m3 := (m2.endBlock (m.next + 3)).alloc (Blk.fresh .«local» u64.width)
   let f3 : Frame := { f2 with locals := f2.locals.set 3 m2.next }.next
@@ -941,7 +947,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
     ⟨I3.fresh, rfl, canRead_of_block_eq (l3 rb rlt) can, by rw [Value.shift, read_of_block_eq (l3 rb rlt)]; exact rn⟩
   obtain ⟨j4, r4, m4, hp4, ha4⟩ := call_rule (o := orc) (s := { mem := m3, made := k, stack := [f3], status := .running })
     (dest := some (.var 3)) (spanSize_shape P (.ptr rb ro rt) n) rfl rfl
-    (by simp [f3, f2, f1, fr, operator__Fn_3, sizeFn_6]) eval3 found pre3
+    (by simp [f3, f2, f1, fr, operator__Fn_5, sizeFn_7]) eval3 found pre3
   cases r4 with
   | trap => exact hp4.elim
   | unwind _ => exact hp4.elim
@@ -958,8 +964,8 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
     (by simp [MemTy.admits, TbcCore.IntTy.holds]; omega)
   have stR : P.step orc { mem := m4, made := k4, stack := [f3], status := .ret (some (.int n)) } =
       { mem := m5, made := k4, stack := [f3.next], status := .running } :=
-    step_resume_some (g := sizeFn_6.name) (args := [.copy (.var 0)])
-      (by simp [f3, f2, f1, fr, operator__Fn_3, sizeFn_6]) hw5
+    step_resume_some (g := sizeFn_7.name) (args := [.copy (.var 0)])
+      (by simp [f3, f2, f1, fr, operator__Fn_5, sizeFn_7]) hw5
   have I5 : Inv [] (fun _ => False) m m5 f3.locals :=
     I4.local_ (fun b' lt => o5 b' (by omega)) (f5' I4.fresh) a5 (Nat.le_of_eq n5.symm)
   have e5 : m.next + 9 ≤ m5.next := by have := ld4.next; omega
@@ -974,7 +980,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
     rw [o5 b (by omega), (sh4 b (by omega)).1, (sh4 b (by omega)).2, l3 b blt]; exact ⟨alb, fitb⟩
   -- `live 4`, `__idx < size()` into it.
   let f5 := f3.next
-  have h4 : f5.locals[4]? = some (m.next + 4) := by simp [f5, f3, f2, f1, fr, operator__Fn_3]
+  have h4 : f5.locals[4]? = some (m.next + 4) := by simp [f5, f3, f2, f1, fr, operator__Fn_5]
   have st5 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := f5) (m := m5) (ty := bool) rfl h4 rfl
   let m6 := (m5.endBlock (m.next + 4)).alloc (Blk.fresh .«local» bool.width)
   let f6 : Frame := { f5 with locals := f5.locals.set 4 m5.next }.next
@@ -991,7 +997,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
     I6.local_ (fun b' lt => o7 b' (by omega)) (f7' I6.fresh) a7 (Nat.le_of_eq n7.symm)
   -- `live 5`, its cast into it, and the branch.
   let f7 := f6.next
-  have h5 : f7.locals[5]? = some (m.next + 5) := by simp [f7, f6, f5, f3, f2, f1, fr, operator__Fn_3]
+  have h5 : f7.locals[5]? = some (m.next + 5) := by simp [f7, f6, f5, f3, f2, f1, fr, operator__Fn_5]
   have st7 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := f7) (m := m7) (ty := .int ⟨64, true⟩)
     rfl h5 rfl
   let m8 := (m7.endBlock (m.next + 5)).alloc (Blk.fresh .«local» (MemTy.int ⟨64, true⟩).width)
@@ -1009,7 +1015,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
   have l9 : ∀ b', b' < m.next → m9.blocks b' = m5.blocks b' := fun b' lt => by
     rw [o9 b' (by omega), live_low (by omega) (by omega), o7 b' (by omega), live_low (by omega) (by omega)]
   have hrun0 : ∀ j, P.run orc (1 + (1 + (1 + (j4 + (1 + (2 + (2 + j)))))))
-      (operator__Fn_3.call m [.ptr rb ro rt, .int i] k) =
+      (operator__Fn_5.call m [.ptr rb ro rt, .int i] k) =
       P.run orc j { mem := m9, made := k4, stack := [f8.next], status := .running } := by
     intro j
     rw [enter_call k acc, run_add, run_one, st1, run_add, run_one, st2, run_add, run_one, st3, run_add, hs4, run_add,
@@ -1022,7 +1028,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
         { mem := m9, made := k4, stack := [f8.next.jump 2], status := .running } :=
       step_branch' rfl v5'.int
     let f9 := f8.next.jump 2
-    have h6 : f9.locals[6]? = some (m.next + 6) := by simp [f9, f8, f7, f6, f5, f3, f2, f1, fr, operator__Fn_3]
+    have h6 : f9.locals[6]? = some (m.next + 6) := by simp [f9, f8, f7, f6, f5, f3, f2, f1, fr, operator__Fn_5]
     have st10 := step_live (P := P) (o := orc) (k := k4) (more := []) (fr := f9) (m := m9) (ty := .ptr) rfl h6 rfl
     let m10 := (m9.endBlock (m.next + 6)).alloc (Blk.fresh .«local» MemTy.ptr.width)
     let f10 : Frame := { f9 with locals := f9.locals.set 6 m9.next }.next
@@ -1058,7 +1064,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
         { mem := m11.release f10.next, made := k4, stack := [], status := .ret (some (.ptr b (o + i) tg)) } :=
       step_ret' rfl v611.next.operand
     have hrun : P.run orc (1 + (1 + (1 + (j4 + (1 + (2 + (2 + (2 + 2))))))))
-        (operator__Fn_3.call m [.ptr rb ro rt, .int i] k) =
+        (operator__Fn_5.call m [.ptr rb ro rt, .int i] k) =
         { mem := m11.release f10.next, made := k4, stack := [], status := .ret (some (.ptr b (o + i) tg)) } := by
       rw [hrun0, run_add, run_two, run_two, st9, st10, st11, st12]
     refine ⟨_, .ret (some (.ptr b (o + i) tg)), by rw [hrun]; exact ⟨rfl, rfl⟩, ?_⟩
@@ -1075,7 +1081,7 @@ theorem spanIndex_correct (P : Program) (found : P.find sizeFn_6.name = some siz
         { mem := m9, made := k4, stack := [f8.next.jump 1], status := .trap } :=
       step_trap' rfl
     have hrun : P.run orc (1 + (1 + (1 + (j4 + (1 + (2 + (2 + 2)))))))
-        (operator__Fn_3.call m [.ptr rb ro rt, .int i] k) =
+        (operator__Fn_5.call m [.ptr rb ro rt, .int i] k) =
         { mem := m9, made := k4, stack := [f8.next.jump 1], status := .trap } := by
       rw [hrun0, run_two, st9, st10]
     refine ⟨_, .trap, by rw [hrun]; exact ⟨List.cons_ne_nil _ _, rfl⟩, ?_⟩

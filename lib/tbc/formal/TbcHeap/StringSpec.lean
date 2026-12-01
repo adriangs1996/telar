@@ -102,6 +102,17 @@ def TextFrom (m : Mem) (pb off : Nat) (p : Value) (x : List Char) : Prop :=
       (∀ i (h : i < x.length), m.read (.ptr b (o + i) tg) i8 = some (.int (sbyte x[i]))) ∧
       b ≠ pb ∧ ∀ hb, Owns m pb off hb → b ≠ hb)
 
+/-- The `n` `char`s `x` read from `p`, a `string_view`'s data, in any block: `TextFrom` without its exclusion of
+the `String`'s own bytes and storage. Empty, `p` is any pointer, null included. -/
+def TextAny (m : Mem) (p : Value) (x : List Char) : Prop :=
+  MemTy.ptr.admits p = true ∧ Bytes8 x ∧
+    (x = [] ∨ ∃ b o tg, p = .ptr b o tg ∧ m.CanRead p ∧ o + x.length ≤ (m.blocks b).size ∧
+      ∀ i (h : i < x.length), m.read (.ptr b (o + i) tg) i8 = some (.int (sbyte x[i])))
+
+theorem TextFrom.any {m : Mem} {pb off : Nat} {p : Value} {x : List Char} (h : TextFrom m pb off p x) :
+    TextAny m p x :=
+  ⟨h.1, h.2.1, h.2.2.imp id fun ⟨b, o, tg, e, cr, fit, rd, _, _⟩ => ⟨b, o, tg, e, cr, fit, rd⟩⟩
+
 /-! ## Common preconditions and frames
 
 A trap stops the run with its frames on the stack, their locals alive: a trap's postcondition says what
@@ -373,12 +384,12 @@ def GrownPost (pb off : Nat) (s : TbcDs.Str) (t : List Char) (a : Nat) (m : Mem)
   | _, _ => False
 
 /-- What `reallocate(capacity, text)` needs: the `String`, a capacity that holds the bytes and the text,
-`rounded` gives no larger, and the text, a `string_view` passed as its data and size, outside the
-`String`. -/
+`rounded` gives no larger, and the text, a `string_view` passed as its data and size, in any block, the
+`String`'s own bytes included: it is copied before the old storage is released. -/
 def ReallocPre (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (p : Value) (x : List Char) (m : Mem)
     (vs : List Value) : Prop :=
   StrPre pb off s t [.int cap, p, .int x.length] m vs ∧ t.length + x.length ≤ cap ∧ cap < 2 ^ 62 ∧
-    TextFrom m pb off p x
+    TextAny m p x
 
 /-- On a return, the `String` holds the text followed by `x` in new storage of `cap` bytes, the only block
 from `m.next` on alive, the old storage freed, its allocator as it was. On `malloc`'s null, `std::bad_alloc`
@@ -394,7 +405,8 @@ def ReallocPost (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (x : 
 
 /-! ## `String`'s public members -/
 
-/-- What `reserve(count)` needs: the `String` and a count, a `std::size_t`. -/
+/-- What `reserve(count)`, `truncate(count)` and `resizeForOverwrite(count)` need: the `String` and a count, a
+`std::size_t`. -/
 def ReservePre (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
   StrPre pb off s t [.int c] m vs ∧ c < 2 ^ 64
 

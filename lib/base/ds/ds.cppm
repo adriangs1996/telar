@@ -306,9 +306,13 @@ export {
       return word;
     }
 
+    // Writes the word to the first bytes of `target`, in the machine's order; a constant-size copy, which
+    // compiles to one store. A memcpy, as readWord's, which tbc's proofs of String read.
     template <std::unsigned_integral Word>
-    [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
-      std::ranges::copy(std::as_bytes(std::span{&word, 1}), std::as_writable_bytes(target.first(sizeof(Word))).begin());
+    [[tbc::unsafe("target.first checks that the target holds a Word, which the copy writes from word")]] [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
+#pragma clang unsafe_buffer_usage begin
+      std::memcpy(target.first(sizeof(Word)).data(), &word, sizeof(Word));
+#pragma clang unsafe_buffer_usage end
     }
 
     [[tbc::hot_path]] inline std::uint64_t read64(std::span<const char> bytes) noexcept {
@@ -775,7 +779,14 @@ export {
 #pragma clang unsafe_buffer_usage begin
         Value removed = std::move(tbc::raw(items_)[index]);
 
-        std::move(items_ + index + 1, items_ + size_, items_ + index);
+        // The later values move down one slot each: as bytes when the type copies as its bytes, as
+        // std::move does then, through memmove, which tbc lowers (formal/TbcHeap).
+        if constexpr (std::is_trivially_copyable_v<Value>) {
+          std::memmove(static_cast<void*>(items_ + index), static_cast<const void*>(items_ + index + 1), ((size_ - index) * sizeof(Value)) - sizeof(Value));
+        } else {
+          std::move(items_ + index + 1, items_ + size_, items_ + index);
+        }
+
         --size_;
         std::destroy_at(items_ + size_);
 #pragma clang unsafe_buffer_usage end
@@ -1230,7 +1241,11 @@ export {
       // Removes `count` bytes from `index`, or up to the end when fewer follow, as std::string::erase.
       void remove(std::size_t index, std::size_t count = std::string_view::npos) noexcept {
         TELAR_CHECK(index <= size());
-        count = std::min(count, size() - index);
+        // One comparison, which tbc lowers (formal/TbcHeap): not std::min, which compares through its
+        // comparator's operator().
+        if (const auto rest = size() - index; rest < count) { // NOLINT(readability-use-std-min-max): see above
+          count = rest;
+        }
 
         const auto size = this->size();
 

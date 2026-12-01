@@ -22,6 +22,10 @@ Trusted, as for `Vec`: that the C++ performs these steps, and the layout that ma
 the high byte of the heap capacity. Not modeled: allocation failure, and text that begins before
 the string's storage and runs into it, which tbc's exclusivity rejects in safe code as it rejects a
 `&str` of a string passed with the string's `&mut`.
+
+`StringRest.lean` adds `clear`, `truncate`, `resize`, `resizeForOverwrite` (whose new bytes `Str.Sized`
+leaves unspecified, as the C++ does) and `pop`; `StringText.lean` the `String` built from a text; and
+`StringShrink.lean` `shrinkToFit` and the move assignment, each with its `Rep` theorem.
 -/
 
 namespace TbcDs

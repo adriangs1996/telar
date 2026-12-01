@@ -1,3 +1,4 @@
+import TbcHeap.Flow
 import TbcHeap.StringSpec
 
 /-!
@@ -11,6 +12,8 @@ character and the NUL written through two spans over the storage; inline with ro
 
 namespace TbcHeap.Lowered.StringInt
 
+open TbcHeap.Flow
+
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free Fits)
@@ -18,43 +21,10 @@ open TbcHeap.Lowered.OptionInt (Disjoint)
 
 /-! ## Frames and runs -/
 
+-- Kept beside `Flow.F`: its function fixed to `pushFn_2`, which the frames below leave implicit.
 /-- A frame of `push` at block `b`, statement `i`, its locals `L`. -/
 private abbrev F (L : List Nat) (b i : Nat) : Frame :=
   { func := pushFn_2, locals := L, block := b, index := i, exn := none }
-
-/-- That frame alone on the stack, running. -/
-private abbrev St (m : Mem) (k : Nat) (fr : Frame) : State := { mem := m, made := k, stack := [fr], status := .running }
-
-private def Reach (P : Program) (o : Oracle) (s s' : State) : Prop := ∃ n, P.run o n s = s'
-
-private theorem Reach.one {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') : Reach P o s s' := ⟨1, h⟩
-
-private theorem Reach.trans {P : Program} {o : Oracle} {s s' s'' : State} (h : Reach P o s s') (h' : Reach P o s' s'') :
-    Reach P o s s'' := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨b, hb⟩ := h'
-  exact ⟨a + b, by rw [run_add, ha, hb]⟩
-
-private theorem Reach.step {P : Program} {o : Oracle} {s s' s'' : State} (h : Reach P o s s') (h' : P.step o s' = s'') :
-    Reach P o s s'' := h.trans (Reach.one h')
-
-/-- Every run from `s` ends, as `post` says. -/
-private def Fin (P : Program) (o : Oracle) (s : State) (post : Outcome → Mem → Prop) : Prop :=
-  ∃ n r, (P.run o n s).Ends r ∧ post r (P.run o n s).mem
-
-private theorem Reach.fin {P : Program} {o : Oracle} {s s' : State} {post : Outcome → Mem → Prop} (h : Reach P o s s')
-    (f : Fin P o s' post) : Fin P o s post := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨n, r, e, p⟩ := f
-  exact ⟨a + n, r, by rw [run_add, ha]; exact e, by rw [run_add, ha]; exact p⟩
-
-private theorem Reach.done {P : Program} {o : Oracle} {s s' : State} {r : Outcome} {post : Outcome → Mem → Prop}
-    (h : Reach P o s s') (e : s'.Ends r) (hp : post r s'.mem) : Fin P o s post :=
-  h.fin ⟨0, r, e, hp⟩
-
-private theorem Fin.mono {P : Program} {o : Oracle} {s : State} {post post' : Outcome → Mem → Prop}
-    (f : Fin P o s post) (w : ∀ r m', post r m' → post' r m') : Fin P o s post' :=
-  let ⟨n, r, e, p⟩ := f; ⟨n, r, e, w r _ p⟩
 
 /-- With room, `push` throws only where `TbcDs`'s `push` traps. -/
 private theorem PushPost.granted {pb off : Nat} {s : TbcDs.Str} {t : List Char} {c : Char} {m m' : Mem}
@@ -84,22 +54,6 @@ private theorem smvK {N : Nat} {m m' : Mem} {L : List Nat} {b i b' i' y c : Nat}
     (h : Slot m (F L b i) y c ty) (k : KeepsAll N m m') (lt : c < N) : Slot m' (F L b' i') y c ty :=
   ⟨h.loc, (k .null 0).own c lt h.own, ((k .null 0).root c _ lt h.own.root).2.1.trans h.size⟩
 
-private theorem loads_all {m m' : Mem} (l : Loads m m') : KeepsAll m.next m m' := fun p n => l.keeps p n
-
-private theorem store_next {m m' : Mem} {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') :
-    m'.next = m.next := by
-  obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := store_ok h; rfl
-
-/-- A field of the object a pointer local points to, in a block reached only through its root. -/
-private theorem op_at' {m : Mem} {fr : Frame} {x b pb o k : Nat} {ty : MemTy} {v : Value}
-    (hv : Val m fr x b .ptr (.ptr pb o 0)) (own : m.Own pb) (hr : m.read (.ptr pb (o + k) 0) ty = some v) :
-    m.operand fr (.copy (.«at» x k ty)) = .ok (m, v) :=
-  operand_at hv.loc hv.own hv.read (offset_of_read (by rw [hr]; simp)) (load_own own hr)
-
-private theorem live_eq (m : Mem) (b0 w : Nat) :
-    ∀ c, c ≠ b0 → c ≠ m.next → ((m.endBlock b0).alloc (Blk.fresh .«local» w)).blocks c = m.blocks c :=
-  fun c n1 n2 => by rw [Mem.alloc_other _ _ (by simpa using n2), Mem.endBlock_other _ n1]
-
 /-- ... across a call's `KeepsOut` that leaves it. -/
 private theorem vmvO {N : Nat} {m m' : Mem} {L L' : List Nat} {b i b' i' y c : Nat} {ty : MemTy} {v : Value}
     {own : Nat → Prop} (h : Val m (F L b i) y c ty v) (hL : L'[y]? = L[y]?) (k : KeepsOut N m m' [] own) (lt : c < N)
@@ -117,52 +71,7 @@ private theorem smvO {N : Nat} {m m' : Mem} {L L' : List Nat} {b i b' i' y c : N
   ⟨⟨by show L'[y]? = some c; rw [hL]; exact h.loc.1, h.loc.2⟩, k.owned c lt no h.own,
     (k.root c _ lt no h.own.root).2.1.trans h.size⟩
 
-/-- A `KeepsOut` of no object whose owned blocks are all from `M` on keeps every object below `M`. -/
-private theorem kclean {N M : Nat} {m m' : Mem} {own : Nat → Prop} (k : KeepsOut N m m' [] own)
-    (no : ∀ b, b < M → ¬own b) (le : M ≤ N) : KeepsAll M m m' := fun _ _ =>
-  ⟨fun b off t ty lt _ => k.read b off t ty (by omega) (no b lt) (by simp),
-   fun b off t lt _ c => k.can b off t (by omega) (no b lt) (by simp) c, fun b k' lt r => k.root b k' (by omega) (no b lt) r,
-   fun b lt o => k.owned b (by omega) (no b lt) o, fun b lt d => k.dead b (by omega) d, fun b lt => k.kind b (by omega)⟩
-
-/-- `live` keeps every block below the next but the local's old one. -/
-private theorem live_keeps (m : Mem) (b0 w : Nat) {rs : List (Value × Nat)} :
-    KeepsOut m.next m ((m.endBlock b0).alloc (Blk.fresh .«local» w)) rs (· = b0) :=
-  KeepsOut.of_blocks (fun c lt ne => live_eq m b0 w c ne (by omega))
-    (fun c lt => by
-      rw [Mem.alloc_other _ _ (by simp; omega)]
-      by_cases e : c = b0
-      · subst e; simp [Mem.endBlock]
-      · rw [Mem.endBlock_other _ e])
-    (fun c lt d => by
-      rw [Mem.alloc_other _ _ (by simp; omega)]
-      by_cases e : c = b0
-      · subst e; simp [Mem.endBlock]
-      · rw [Mem.endBlock_other _ e]; exact d)
-
 /-! ### Cells -/
-
-private theorem outside_ptr {b o pb po n : Nat} (w : Nat) {t : Tag} {ty : MemTy} (hw : ty.width = w)
-    (h : b ≠ pb ∨ o + w ≤ po ∨ po + n ≤ o) : Outside (.ptr pb po t) n b o ty := by
-  intro _ _ _ e; cases e; rw [hw]; exact h
-
-private theorem outs_cons {b o : Nat} {ty : MemTy} {p : Value} {n : Nat} {rs : List (Value × Nat)}
-    (h : Outside p n b o ty) (t : ∀ r ∈ rs, Outside r.1 r.2 b o ty) : ∀ r ∈ (p, n) :: rs, Outside r.1 r.2 b o ty := by
-  intro r hr
-  rcases List.mem_cons.1 hr with rfl | hr
-  · exact h
-  · exact t r hr
-
-private theorem outs_nil {b o : Nat} {ty : MemTy} : ∀ r ∈ ([] : List (Value × Nat)), Outside r.1 r.2 b o ty := by
-  intro r hr; cases hr
-
-private theorem inside_ptr {pb po qb qo n : Nat} (w : Nat) {t t' : Tag} {ty : MemTy} (hw : ty.width = w) (e : pb = qb)
-    (h1 : po ≤ qo) (h2 : qo + w ≤ po + n) : ∀ a b c d e' f, Value.ptr pb po t = .ptr a b c → Value.ptr qb qo t' = .ptr d e' f →
-      a = d ∧ b ≤ e' ∧ e' + ty.width ≤ b + n := by
-  intro _ _ _ _ _ _ x y; cases x; cases y; rw [hw]; exact ⟨e, h1, h2⟩
-
-private theorem within_ptr {b qo po n n' : Nat} {t t' : Tag} (h1 : po ≤ qo) (h2 : qo + n ≤ po + n') :
-    Within (.ptr b qo t) n (.ptr b po t') n' := by
-  intro _ _ _ e; cases e; exact ⟨po, t', rfl, h1, h2⟩
 
 section Steps
 
@@ -260,16 +169,9 @@ private theorem assign_at {ty : MemTy} {rv : Rvalue} {v : Value} {r br bo ob off
 
 end Steps
 
-private theorem _root_.TbcHeap.Inv.loadsP {m0 m1 m2 : Mem} {l : List Nat} {rs : List (Value × Nat)} {own : Nat → Prop}
-    (I : Inv rs own m0 m1 l) (L : Loads m1 m2) : Inv rs own m0 m2 l :=
-  I.call (KeepsOut.of_loads L (Nat.le_refl _)) L.gone L.fresh L.next
-
 /-! ## What the `String` keeps -/
 
-private theorem own_lt {m : Mem} {b : Nat} (o : m.Own b) (fresh : m.Fresh) : b < m.next :=
-  Nat.lt_of_not_le fun le => by have := fresh b le; rw [o.1] at this; cases this
-
-private theorem strKeeps {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
+theorem strKeeps {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (fresh : m.Fresh) (k : KeepsAll m.next m m') : StrAt m' pb off s t := by
   have K := k .null 0
   have rd : ∀ b o tg ty, b < m.next → m'.read (.ptr b o tg) ty = m.read (.ptr b o tg) ty :=
@@ -288,7 +190,7 @@ private theorem strKeeps {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List C
       by rw [(K.root hb _ hlt ht.own.root).2.1]; exact ht.size, text _ _ _ hlt ht.text⟩⟩
 
 /-- A `String` whose block and storage did not change. -/
-private theorem strBlocks {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
+theorem strBlocks {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (ep : m'.blocks pb = m.blocks pb) (eh : ∀ hb, Owns m pb off hb → m'.blocks hb = m.blocks hb) :
     StrAt m' pb off s t := by
   have text : ∀ b o x, m'.blocks b = m.blocks b → TextAt m b o x → TextAt m' b o x :=
@@ -304,7 +206,7 @@ private theorem strBlocks {m m' : Mem} {pb off : Nat} {s : TbcDs.Str} {t : List 
       by rw [e]; exact ht.size, text _ _ _ e ht.text⟩⟩
 
 /-- An inline `String` owns no block; a heap one, only its storage. -/
-private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
+theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List Char} (h : StrAt m pb off s t)
     (fresh : m.Fresh) (ow : Owns m pb off hb) : s.heap = true ∧ hb ≠ pb ∧ hb < m.next ∧ HeapText m hb s.bytes.cap t := by
   rcases h.repr with ⟨-, ht, -⟩ | ⟨hs, -, -, hb', ne, r8, -, -, ht⟩
   · exfalso
@@ -320,7 +222,7 @@ private theorem StrAt.owns {m : Mem} {pb off hb : Nat} {s : TbcDs.Str} {t : List
     exact ⟨hs, ne, own_lt ht.own fresh, ht⟩
 
 /-- What a frame that only loaded leaves on unwinding: the `String` intact. -/
-private theorem intact_of {m0 m1 : Mem} {fr : Frame} {pb off : Nat} {s : TbcDs.Str} {t : List Char}
+theorem intact_of {m0 m1 : Mem} {fr : Frame} {pb off : Nat} {s : TbcDs.Str} {t : List Char}
     (I : Inv [] (fun _ => False) m0 m1 fr.locals) (h : StrAt m0 pb off s t) (fresh : m0.Fresh) :
     Intact pb off s t m0 (m1.release fr) := by
   obtain ⟨kF, freshF, deadF, nextF⟩ := I.release (fr := fr) rfl
@@ -355,7 +257,7 @@ private theorem i8_holds (c : Char) : (⟨8, true⟩ : IntTy).holds (sbyte c) = 
   constructor <;> omega
 
 /-- `capacity | heap_flag` masked by `~heap_flag`: the capacity. -/
-private theorem mask_eval {cap : Nat} (h : cap < 2 ^ 62) :
+theorem mask_eval {cap : Nat} (h : cap < 2 ^ 62) :
     BitOp.eval .and ⟨64, false⟩ ((cap : Int) + (heapFlag : Nat)) 9223372036854775807 = cap := by
   have e0 : ((cap : Int) + (heapFlag : Nat)) = ((cap + 2 ^ 63 : Nat) : Int) := by simp [heapFlag]
   have e1 : (((cap + 2 ^ 63 : Nat) : Int) % 2 ^ 64).toNat = cap + 2 ^ 63 := by
@@ -365,7 +267,7 @@ private theorem mask_eval {cap : Nat} (h : cap < 2 ^ 62) :
     show (cap + 2 ^ 63) &&& (2 ^ 63 - 1) = cap
     rw [Nat.and_two_pow_sub_one_eq_mod]; omega
   simp only [BitOp.eval, IntTy.bitsOf, e0, e1, e2, e3]
-  exact TbcHeap.Lowered.VecInt.wrap64 (by omega)
+  exact Flow.wrap64 (by omega)
 
 private theorem push_room {s : TbcDs.Str} {t : List Char} (h : s.Rep t) (c : Char) (room : s.size < s.bytes.cap) :
     ∃ s', s.push maximum c = .ok s' ∧ s'.Rep (t ++ [c]) ∧ s'.heap = s.heap ∧ s'.bytes.cap = s.bytes.cap := by
@@ -545,9 +447,9 @@ private theorem grow_path (P : Program)
     simp at hj; subst hj; exact v18.read
   obtain ⟨n9, r9, m9, ⟨hp9, granted⟩, ha9⟩ := call_rule_oracle (o := o) (s := St m8 k8 (F L7 3 10))
     (spec_re pb off s t g (.ptr (m0.next + 1) 0 0) [c]) rfl rfl rfl
-    (by simp only [Mem.operands, v08.operand, v248.operand, op_at' v268 own8 rq, op_at' v268 own8 rl, Res.ok_bind,
+    (by simp only [Mem.operands, v08.operand, v248.operand, op_at v268 own8 rq, op_at v268 own8 rl, Res.ok_bind,
       Res.pure_eq]; rfl) found_re
-    ⟨⟨I8.fresh, rfl, S8⟩, by simp; omega, glt, tf⟩
+    ⟨⟨I8.fresh, rfl, S8⟩, by simp; omega, glt, tf.any⟩
   have hn4 : m0.next ≤ m4.next := by have := L3.next; omega
   have hn8 : m4.next + 3 ≤ m8.next := by have := W.next; omega
   cases r9 with
@@ -616,9 +518,9 @@ private theorem grow_path (P : Program)
 set_option maxHeartbeats 8000000 in
 private theorem heap_room (P : Program)
     (found_st : P.find storageOfFn.name = some storageOfFn)
-    (found_si : P.find operator__Fn_3.name = some operator__Fn_3)
+    (found_si : P.find operator__Fn_5.name = some operator__Fn_5)
     (spec_st : ∀ r pb off hb cap, Triple P storageOfFn (StoragePre r pb off hb cap) (StoragePost r hb cap))
-    (spec_si : ∀ r b o tg n i, Triple P operator__Fn_3 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i))
+    (spec_si : ∀ r b o tg n i, Triple P operator__Fn_5 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i))
     {pb off : Nat} {s : TbcDs.Str} {t : List Char} {c : Char} {m0 m : Mem} {L : List Nat} {o : Oracle} {k : Nat}
     {vs0 : List Value} {b4 : Nat}
     (fresh0 : m0.Fresh) (h0 : StrAt m0 pb off s t) (cl : c.toNat < 256) (hs : s.heap = true)
@@ -718,7 +620,7 @@ private theorem heap_room (P : Program)
         (e _ (by omega) (by omega))
       have epb : m'.blocks pb = m4.blocks pb := e _ (by omega) (by omega)
       have ow' : m'.Own pb := Mem.Own.of_block_eq epb (ownI I4 pb plt h0.own).1
-      simp only [Mem.operands, ev9.operand, op_at' ev4 ow' (by rw [read_of_block_eq epb]; exact rd16_4), Res.ok_bind,
+      simp only [Mem.operands, ev9.operand, op_at ev4 ow' (by rw [read_of_block_eq epb]; exact rd16_4), Res.ok_bind,
         Res.pure_eq])
     found_si (spec_si (.ptr m1.next 0 0) hb 0 0 (s.bytes.cap + 1) t.length)
     (fun m' I' e => by
@@ -767,7 +669,7 @@ private theorem heap_room (P : Program)
     (r := 4) (off := 8) (ty := u64) (rv := .binop .add ⟨64, false⟩ (.copy (.«at» 4 8 u64)) (.const 1))
     (v := .int ((t.length + 1 : Nat) : Int)) rfl v47 opb7.1
     (by rw [opb7.2]; show off + 8 + 8 + 8 ≤ _; omega)
-    (rvalue_binop' (int_of_operand (op_at' v47 opb7.1 rd16_7)) (int_const 1)
+    (rvalue_binop' (int_of_operand (op_at v47 opb7.1 rd16_7)) (int_const 1)
       (TbcHeap.Lowered.VecInt.add_eval (b := 1) (by omega) (by decide) (by omega)))
     (by simp [MemTy.admits, IntTy.holds]; omega)
   have I8 : Inv rsA (fun _ => False) m0 m8 L5 :=
@@ -850,7 +752,7 @@ private theorem heap_room (P : Program)
         (e _ (by omega) (by omega))
       have epb : m'.blocks pb = m11.blocks pb := e _ (by omega) (by omega)
       have ow' : m'.Own pb := Mem.Own.of_block_eq epb (ownI I11 pb plt h0.own).1
-      simp only [Mem.operands, ev12.operand, op_at' ev4 ow' (by rw [read_of_block_eq epb]; exact rd16_11), Res.ok_bind,
+      simp only [Mem.operands, ev12.operand, op_at ev4 ow' (by rw [read_of_block_eq epb]; exact rd16_11), Res.ok_bind,
         Res.pure_eq])
     found_si (spec_si (.ptr m8.next 0 0) hb 0 0 (s.bytes.cap + 1) (t.length + 1))
     (fun m' I' e => by
@@ -1126,7 +1028,7 @@ set_option maxHeartbeats 8000000 in
 theorem push_oracle (P : Program)
     (found_oh : P.find onHeapFn.name = some onHeapFn) (found_tag : P.find tagFn.name = some tagFn)
     (found_st : P.find storageOfFn.name = some storageOfFn)
-    (found_si : P.find operator__Fn_3.name = some operator__Fn_3)
+    (found_si : P.find operator__Fn_5.name = some operator__Fn_5)
     (found_am : P.find atMutFn_3.name = some atMutFn_3)
     (found_set : P.find setInlineSizeFn.name = some setInlineSizeFn)
     (found_gr : P.find grownCapacityFn_2.name = some grownCapacityFn_2)
@@ -1135,7 +1037,7 @@ theorem push_oracle (P : Program)
     (spec_oh : ∀ pb off s t, Triple P onHeapFn (StrPre pb off s t []) (OnHeapPost pb off s t))
     (spec_tag : ∀ pb off s t, Triple P tagFn (StrPre pb off s t []) (TagPost pb off s t))
     (spec_st : ∀ r pb off hb cap, Triple P storageOfFn (StoragePre r pb off hb cap) (StoragePost r hb cap))
-    (spec_si : ∀ r b o tg n i, Triple P operator__Fn_3 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i))
+    (spec_si : ∀ r b o tg n i, Triple P operator__Fn_5 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i))
     (spec_am : ∀ b o tg i, Triple P atMutFn_3 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i))
     (spec_set : ∀ pb off n, Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlinePost pb off n))
     (spec_gr : ∀ pb off s t a, Triple P grownCapacityFn_2 (GrownPre pb off s t a) (GrownPost pb off s t a))
@@ -1326,7 +1228,7 @@ theorem push_oracle (P : Program)
         have ow : m'.Own pb := Mem.Own.of_block_eq epb (ownP I3).1
         have rd : m'.read (.ptr pb (off + 8 + 16) 0) u64 = some (.int ((s.bytes.cap : Int) + (heapFlag : Nat))) := by
           rw [read_of_block_eq epb, show off + 8 + 16 = off + 24 by omega, rdI I3 _ _ _ plt]; exact r24
-        rw [rvalue_bitop' (int_of_operand (op_at' ev ow rd)) (int_const _), mask_eval c1])
+        rw [rvalue_bitop' (int_of_operand (op_at ev ow rd)) (int_const _), mask_eval c1])
       (by simp [MemTy.admits, IntTy.holds]; omega)
     generalize hL4 : L3.set 5 m3.next = L4 at R4 v5 I4
     have g4 : ∀ y, y ≠ 5 → L4[y]? = L3[y]? := fun y ne => by rw [← hL4, List.getElem?_set_ne (Ne.symm ne)]
@@ -1345,7 +1247,7 @@ theorem push_oracle (P : Program)
         have ow : m'.Own pb := Mem.Own.of_block_eq epb (ownP I3).1
         have rd : m'.read (.ptr pb (off + 8 + 8) 0) u64 = some (.int t.length) := by
           rw [read_of_block_eq epb, show off + 8 + 8 = off + 16 by omega, rdI I3 _ _ _ plt]; exact r16
-        exact rvalue_binop' (int_of_operand (op_at' ev4 ow rd)) ev5.int
+        exact rvalue_binop' (int_of_operand (op_at ev4 ow rd)) ev5.int
           (TbcHeap.Lowered.VecInt.lt_eval (by omega) (by omega)))
       (by split <;> rfl)
     generalize hL5 : L4.set 6 m4.next = L5 at R5 v6 I5

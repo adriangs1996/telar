@@ -29,15 +29,15 @@ theorem nf_memcpy : program.find "memcpy" = none := by decide +kernel
 theorem found_allocateFn_2 : program.find allocateFn_2.name = some allocateFn_2 := by decide +kernel
 theorem found_allocateBytesFn : program.find allocateBytesFn.name = some allocateBytesFn := by decide +kernel
 theorem found_deallocateFn_2 : program.find deallocateFn_2.name = some deallocateFn_2 := by decide +kernel
-theorem found_spanFn_6 : program.find spanFn_8.name = some spanFn_8 := by decide +kernel
-theorem found_spanFn_4 : program.find spanFn_5.name = some spanFn_5 := by decide +kernel
-theorem found_sizeFn_7 : program.find sizeFn_8.name = some sizeFn_8 := by decide +kernel
-theorem found_sizeFn_6 : program.find sizeFn_7.name = some sizeFn_7 := by decide +kernel
-theorem found_operator__Fn_7 : program.find operator__Fn_8.name = some operator__Fn_8 := by decide +kernel
-theorem found_operator__Fn_6 : program.find operator__Fn_7.name = some operator__Fn_7 := by decide +kernel
+theorem found_spanFn_6 : program.find spanFn_9.name = some spanFn_9 := by decide +kernel
+theorem found_spanFn_4 : program.find spanFn_6.name = some spanFn_6 := by decide +kernel
+theorem found_sizeFn_7 : program.find sizeFn_9.name = some sizeFn_9 := by decide +kernel
+theorem found_sizeFn_6 : program.find sizeFn_8.name = some sizeFn_8 := by decide +kernel
+theorem found_operator__Fn_7 : program.find operator__Fn_10.name = some operator__Fn_10 := by decide +kernel
+theorem found_operator__Fn_6 : program.find operator__Fn_9.name = some operator__Fn_9 := by decide +kernel
 theorem found_viewFn_3 : program.find viewFn_3.name = some viewFn_3 := by decide +kernel
 theorem found_viewMutFn_3 : program.find viewMutFn_3.name = some viewMutFn_3 := by decide +kernel
-theorem found_operator__Fn_5 : program.find operator__Fn_5.name = some operator__Fn_5 := by decide +kernel
+theorem found_operator__Fn_5 : program.find operator__Fn_7.name = some operator__Fn_7 := by decide +kernel
 theorem found_atMutFn_3 : program.find atMutFn_3.name = some atMutFn_3 := by decide +kernel
 theorem found_dataFn_8 : program.find dataFn_8.name = some dataFn_8 := by decide +kernel
 theorem found_dataFn_4 : program.find dataFn_4.name = some dataFn_4 := by decide +kernel
@@ -51,10 +51,10 @@ theorem found_basic_string_viewFn_2 : program.find basic_string_viewFn_2.name = 
 theorem found_sizeFn_4 : program.find sizeFn_4.name = some sizeFn_4 := by decide +kernel
 theorem found_dataFn_6 : program.find dataFn_5.name = some dataFn_5 := by decide +kernel
 theorem found_emptyFn_4 : program.find emptyFn_4.name = some emptyFn_4 := by decide +kernel
-theorem found_spanFn_5 : program.find spanFn_6.name = some spanFn_6 := by decide +kernel
+theorem found_spanFn_5 : program.find spanFn_7.name = some spanFn_7 := by decide +kernel
 theorem found_spanOverFn_3 : program.find spanOverFn_3.name = some spanOverFn_3 := by decide +kernel
-theorem found_sizeFn_5 : program.find sizeFn_6.name = some sizeFn_6 := by decide +kernel
-theorem found_operator__Fn_3 : program.find operator__Fn_3.name = some operator__Fn_3 := by decide +kernel
+theorem found_sizeFn_5 : program.find sizeFn_7.name = some sizeFn_7 := by decide +kernel
+theorem found_operator__Fn_3 : program.find operator__Fn_5.name = some operator__Fn_5 := by decide +kernel
 theorem found_tagFn : program.find tagFn.name = some tagFn := by decide +kernel
 theorem found_onHeapFn : program.find onHeapFn.name = some onHeapFn := by decide +kernel
 theorem found_sizeFn_2 : program.find sizeFn_2.name = some sizeFn_2 := by decide +kernel
@@ -70,7 +70,7 @@ theorem found_grownCapacityFn_2 : program.find grownCapacityFn_2.name = some gro
 /-! ## The library's functions -/
 
 theorem arrIndex_program (b o : Nat) (tg : TbcCore.Tag) (i : Nat) :
-    Triple program operator__Fn_5 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i) :=
+    Triple program operator__Fn_7 (ArrIndexPre b o tg i) (ArrIndexPost b o tg i) :=
   arrIndex_correct program found_viewFn_3 found_spanFn_6 found_operator__Fn_7 found_sizeFn_7 b o tg i
 
 theorem arrAtMut_program (b o : Nat) (tg : TbcCore.Tag) (i : Nat) :
@@ -85,7 +85,7 @@ theorem spanOver_program (r p : Value) (n : Nat) :
   spanOver_correct program found_spanFn_5 found_to_addressFn_3 found_toAddressRawFn_3 r p n
 
 theorem spanIndex_program (r : Value) (b o : Nat) (tg : TbcCore.Tag) (n i : Nat) :
-    Triple program operator__Fn_3 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i) :=
+    Triple program operator__Fn_5 (SpanIndexPre r b o tg n i) (SpanIndexPost b o tg n i) :=
   spanIndex_correct program found_sizeFn_5 r b o tg n i
 
 /-! ## The `String`'s own -/

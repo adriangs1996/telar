@@ -1,3 +1,4 @@
+import TbcHeap.Flow
 import TbcHeap.StringSpec
 
 /-!
@@ -10,11 +11,13 @@ The triples of `setInlineSize`, the constructor `String(memory)`, `release`, the
 
 namespace TbcHeap.Lowered.StringInt
 
+open TbcHeap.Flow
+
 open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free Fits deallocate_correct Mem.Root.canWrite)
 open TbcHeap.Lowered.OptionInt (Disjoint)
-open TbcHeap.Lowered.VecInt (lt_eval le_eval sub_eval wrap64 mul_eval')
+open TbcHeap.Lowered.VecInt (lt_eval le_eval sub_eval mul_eval')
 
 /-- The frame after `live x`, its local `x` the block `n`. -/
 private def fput (fr : Frame) (x n : Nat) : Frame := { fr with locals := fr.locals.set x n }.next
@@ -96,8 +99,6 @@ private theorem live_call {P : Program} {o : Oracle} {k : Nat} {fr : Frame} {m0 
 private theorem operands_cons {m : Mem} {fr : Frame} {o : Operand} {os : List Operand} {v : Value} {vs : List Value}
     (h : m.operand fr o = .ok (m, v)) (t : m.operands fr os = .ok (m, vs)) : m.operands fr (o :: os) = .ok (m, v :: vs) := by
   simp only [Mem.operands, h, t, Res.ok_bind, Res.pure_eq]
-
-private theorem operands_nil {m : Mem} {fr : Frame} : m.operands fr [] = .ok (m, []) := rfl
 
 /-- Another local across `live_assign`. -/
 private theorem _root_.TbcHeap.Val.over {m m' : Mem} {fr : Frame} {y c x n : Nat} {ty : MemTy} {v : Value} (h : Val m fr y c ty v)

@@ -224,7 +224,9 @@ struct Slot {
     return values + count;
   }
 
-  // EXPECT: unsupported Slot<int>::before(int *, unsigned long)
+  // `p - n`: `p` plus the index negated in 64 bits, as Clang's `sub i64 0, n` feeds the GEP.
+  // EXPECT: heapfunc Slot<int>::before(int *, unsigned long)
+  // HOLDS: Slot<int>::before(int *, unsigned long) (assign (var 3) (binop sub (int 64 signed) (const 0) (copy (var 2)))) (live 4) (assign (var 4) (offset (copy (var 1)) (copy (var 3)) 4))
   Value* before(Value* values, unsigned long count) {
     return values - count;
   }
@@ -605,12 +607,41 @@ inline char firstOf(const char* data) {
   return textOf(data)[0];
 }
 
-// A record variable outside the outer block, whose storage would end with its block, is not translated.
-// EXPECT: unsupported nested(const char *, bool)
+// A record variable of an inner block, outside any loop, ends with its block, which only its end or a
+// return leaves.
+// EXPECT: heapfunc nested(const char *, bool)
+// HOLDS: nested(const char *, bool) (assign (var 2) (use (copy (var 6)))) (dead 4)) (goto 2))
 inline unsigned long nested(const char* data, bool deep) {
+  unsigned long size = 0;
+
   if (deep) {
     const auto text = textOf(data);
 
+    size = text.size();
+  }
+
+  return size;
+}
+
+// One in a loop is not translated: a break or a continue would leave its block without ending it.
+// EXPECT: unsupported looped(const char *, unsigned long)
+inline unsigned long looped(const char* data, unsigned long count) {
+  unsigned long total = 0;
+
+  for (unsigned long index = 0; index < count; ++index) {
+    const auto text = textOf(data);
+
+    total += text.size();
+  }
+
+  return total;
+}
+
+// The variables of an if's init statement end with the if, after both of its branches.
+// EXPECT: heapfunc initialized(const char *)
+// HOLDS: initialized(const char *) (block ((dead 1)
+inline unsigned long initialized(const char* data) {
+  if (const auto text = textOf(data); text.size() > 1) {
     return text.size();
   }
 
@@ -1154,4 +1185,129 @@ inline void endedHeld(Held* held) {
 // HOLDS: stored(int *, int) (assign (at 0 0 (int 32 signed)) (use (copy (var 1))))
 inline void stored(int* target, int value) {
   *target = std::move(value);
+}
+
+// A record variable left to its trivial default construction is storage of its own, uninitialized, as
+// Clang's alloca is.
+// EXPECT: heapfunc defaulted(int)
+// HOLDS: defaulted(int) (live 1) (live 2) (assign (var 2) (use (addr 1))) (assign (at 2 0 (int 32 signed)) (use (copy (var 0))))
+inline int defaulted(int value) {
+  Two two;
+
+  two.first = value;
+  return two.first;
+}
+
+// A placement new copying a record by its trivial constructor is the source's bytes over the object's,
+// the llvm.memcpy Clang emits.
+// EXPECT: heapfunc copiedTwo(void *, const Two &)
+// HOLDS: copiedTwo(void *, const Two &) (call _ memcpy (copy (var 0)) (copy (var 1)) (const 8))
+inline Two* copiedTwo(void* storage, const Two& two) {
+  return ::new (storage) Two(two);
+}
+
+// A field a constructor copies by its trivial constructor is the source's bytes over the field's.
+struct Carried {
+  // EXPECT: heapfunc Carried::Carried(const Carried &)
+  // HOLDS: Carried::Carried(const Carried &) (live 3) (assign (var 3) (offset (copy (var 0)) (const 4) 1)) (call _ memcpy (copy (var 3)) (copy (var 2)) (const 8))
+  Carried(const Carried& other) noexcept
+      : marker_(other.marker_),
+        two_(other.two_) {}
+
+  int marker_;
+  Two two_;
+};
+
+// `++p` and `--p` of a pointer whose value is discarded move it one element.
+struct Cursor {
+  // EXPECT: heapfunc Cursor::forward()
+  // HOLDS: Cursor::forward() (assign (at 0 0 (ptr)) (offset (copy (at 0 0 (ptr))) (const 1) 4))
+  void forward() noexcept {
+    ++at_;
+  }
+
+  // EXPECT: heapfunc Cursor::backward()
+  // HOLDS: Cursor::backward() (assign (at 0 0 (ptr)) (offset (copy (at 0 0 (ptr))) (const -1) 4))
+  void backward() noexcept {
+    at_--;
+  }
+
+  int* at_;
+};
+
+// `T(x)` of a converting constructor is the construction itself, at the result's pointer, as span's
+// `iterator(data() + size())` is.
+struct Wrapped {
+  // EXPECT: heapfunc Wrapped::Wrapped(int *)
+  explicit Wrapped(int* pointer) noexcept
+      : pointer_(pointer) {}
+
+  int* pointer_;
+};
+
+// EXPECT: heapfunc wrapped(int *)
+// HOLDS: wrapped(int *) (call _ _ZN7WrappedC1EPi (copy (var 0)) (copy (var 1)))
+inline Wrapped wrapped(int* pointer) {
+  return Wrapped(pointer);
+}
+
+// EXPECT: unsupported mayThrow()
+void mayThrow();
+
+// A named return value whose destructor is not trivial is destroyed where an exception leaves the function
+// once it is constructed, as Clang's cleanup does: a handler of the rest of the function, in a block of its
+// own after the construction's.
+// EXPECT: heapfunc guarded(int *)
+// HOLDS: guarded(int *) (block ((call _ _ZN4HeldC1EPi (copy (var 0)) (copy (var 1)))) (goto 1))
+// HOLDS: guarded(int *) (block ((call _ _Z8mayThrowv)) (ret) (unwind 2))
+// HOLDS: guarded(int *) (block ((call _ _ZN4HeldD1Ev (copy (var 0)))) (resume))
+inline Held guarded(int* pointer) {
+  Held held{pointer};
+
+  mayThrow();
+  return held;
+}
+
+// Not in a noexcept function, whose unwinding ends in std::terminate.
+// EXPECT: unsupported guardedQuietly(int *)
+inline Held guardedQuietly(int* pointer) noexcept {
+  Held held{pointer};
+
+  mayThrow();
+  return held;
+}
+
+// Nor inside a try, whose handler runs before the cleanup.
+// EXPECT: unsupported guardedTried(int *)
+inline Held guardedTried(int* pointer) {
+  try {
+    Held held{pointer};
+
+    mayThrow();
+    return held;
+  } catch (...) {
+    throw;
+  }
+}
+
+// A defaulted default constructor, once used, is its fields' default initializers, as a written `T() {}`;
+// another defaulted function's body, as a copy's, is not spelled.
+struct Initialized {
+  // EXPECT: heapfunc Initialized::Initialized()
+  // HOLDS: Initialized::Initialized() (assign (at 0 0 (ptr)) (use (null))) (assign (at 0 8 (int 32 signed)) (use (const 3)))
+  Initialized() noexcept = default;
+
+  // EXPECT: unsupported Initialized::Initialized(const Initialized &)
+  Initialized(const Initialized&) noexcept = default;
+
+  int* pointer_ = nullptr;
+  int count_ = 3;
+};
+
+// EXPECT: heapfunc initializedCount()
+inline int initializedCount() {
+  Initialized made;
+  Initialized copied{made};
+
+  return copied.count_;
 }

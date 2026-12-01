@@ -163,6 +163,8 @@ structure MapAt (m : Mem) (pb off g : Nat) (st : MapState) : Prop where
   bits : ∀ i < st.map.mask + 8, ∀ b, st.map.control i = .full b → b < 128
   keys : ∀ i < st.map.mask, ∀ k v, st.map.entries i = some (k, v) → IntOk k ∧ IntOk v
   count : st.size = st.map.fullCount
+  /-- No slot below `mask` holds the sentinel's byte: the C++ writes it only at `mask`. -/
+  noSentinel : st.map.NoSentinel
   storage :
     (st.map.mask = 0 ∧ st.growth = 0 ∧ m.read (.ptr pb (off + 8) 0) .ptr = some (.ptr g 0 0) ∧
       m.read (.ptr pb (off + 16) 0) .ptr = some .null ∧ CtrlAt m g 0 st.map ∧ ∀ i, st.map.entries i = none) ∨

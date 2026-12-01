@@ -3,4 +3,14 @@ import TbcDs.Option
 import TbcDs.String
 import TbcDs.Triangular
 import TbcDs.Map
+import TbcDs.OptionRest
+import TbcDs.VecRest
+import TbcDs.VecMove
+import TbcDs.StringRest
+import TbcDs.MapRest
+import TbcDs.MapIter
+import TbcDs.MapClone
+import TbcDs.StringText
+import TbcDs.StringShrink
+import TbcDs.MapMove
 import TbcDs.Audit

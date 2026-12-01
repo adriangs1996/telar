@@ -1,4 +1,5 @@
 import TbcHeap.MapLocate
+import TbcHeap.Flow
 
 /-!
 # `ds::Map`'s insertion and removal
@@ -24,6 +25,7 @@ open TbcCore (Res Tag IntTy)
 open TbcHeap.Lowered.BoxInt (u64 Fits Mem.Root.canWrite)
 open TbcHeap.Lowered.StringInt (i8 u8)
 open TbcDs (Ctrl)
+open TbcHeap.Flow
 
 /-! ## Frames, runs and locals
 
@@ -32,41 +34,10 @@ stack; a run reaching another (`Reach`) or ending as a postcondition says (`Fin`
 by what it holds (`Has`), the block hidden: a step states what it leaves of every other local (`Keep`),
 which the locals' distinct blocks (`Dist`) give. -/
 
-private abbrev F (fn : Func) (L : List Nat) (b i : Nat) : Frame :=
-  { func := fn, locals := L, block := b, index := i, exn := none }
-
-private abbrev St (m : Mem) (k : Nat) (fr : Frame) : State := { mem := m, made := k, stack := [fr], status := .running }
-
-private def Reach (P : Program) (o : Oracle) (s s' : State) : Prop := ∃ n, P.run o n s = s'
-
-private theorem Reach.one {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') : Reach P o s s' := ⟨1, h⟩
-
-private theorem Reach.trans {P : Program} {o : Oracle} {s s' s'' : State} (h : Reach P o s s') (h' : Reach P o s' s'') :
-    Reach P o s s'' := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨b, hb⟩ := h'
-  exact ⟨a + b, by rw [run_add, ha, hb]⟩
-
-/-- Every run from `s` ends, as `post` says. -/
-private def Fin (P : Program) (o : Oracle) (s : State) (post : Outcome → Mem → Prop) : Prop :=
-  ∃ n r, (P.run o n s).Ends r ∧ post r (P.run o n s).mem
-
-private theorem Reach.fin {P : Program} {o : Oracle} {s s' : State} {post : Outcome → Mem → Prop} (h : Reach P o s s')
-    (f : Fin P o s' post) : Fin P o s post := by
-  obtain ⟨a, ha⟩ := h
-  obtain ⟨n, r, e, p⟩ := f
-  exact ⟨a + n, r, by rw [run_add, ha]; exact e, by rw [run_add, ha]; exact p⟩
-
-private theorem Fin.step {P : Program} {o : Oracle} {s s' : State} {post : Outcome → Mem → Prop} (h : P.step o s = s')
-    (f : Fin P o s' post) : Fin P o s post := (Reach.one h).fin f
-
-private theorem Fin.done {P : Program} {o : Oracle} {s : State} {r : Outcome} {post : Outcome → Mem → Prop}
-    (e : s.Ends r) (hp : post r s.mem) : Fin P o s post := ⟨0, r, e, hp⟩
-
 /-- The blocks of distinct locals are distinct. -/
-private def Dist (L : List Nat) : Prop := ∀ x y c : Nat, L[x]? = some c → L[y]? = some c → x = y
+def Dist (L : List Nat) : Prop := ∀ x y c : Nat, L[x]? = some c → L[y]? = some c → x = y
 
-private theorem dist_range (N n : Nat) : Dist (List.range' N n) := by
+theorem dist_range (N n : Nat) : Dist (List.range' N n) := by
   intro x y c hx hy
   have lx : x < n := by
     rcases Nat.lt_or_ge x n with h | h
@@ -82,7 +53,7 @@ private theorem dist_range (N n : Nat) : Dist (List.range' N n) := by
   have := Option.some.inj hy
   omega
 
-private theorem dist_set {L : List Nat} {x n : Nat} (d : Dist L) (h : ∀ c ∈ L, c < n) : Dist (L.set x n) := by
+theorem dist_set {L : List Nat} {x n : Nat} (d : Dist L) (h : ∀ c ∈ L, c < n) : Dist (L.set x n) := by
   intro a b c ha hb
   rw [List.getElem?_set] at ha hb
   split at ha <;> split at hb
@@ -96,151 +67,151 @@ private theorem dist_set {L : List Nat} {x n : Nat} (d : Dist L) (h : ∀ c ∈ 
   · exact d a b c ha hb
 
 /-- A frame entered from `m0`, at `m`, its locals `L`. -/
-private structure FS (fn : Func) (rs : List (Value × Nat)) (own : Nat → Prop) (m0 m : Mem) (L : List Nat) : Prop where
+structure FS (fn : Func) (rs : List (Value × Nat)) (own : Nat → Prop) (m0 m : Mem) (L : List Nat) : Prop where
   inv : Inv rs own m0 m L
   dist : Dist L
   len : L.length = fn.locals.length
 
-private theorem FS.lt {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem} {L : List Nat} {x c : Nat}
+theorem FS.lt {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem} {L : List Nat} {x c : Nat}
     (S : FS fn rs own m0 m L) (h : L[x]? = some c) : m0.next ≤ c ∧ c < m.next :=
   ⟨S.inv.above c (List.mem_of_getElem? h), S.inv.below c (List.mem_of_getElem? h)⟩
 
-private theorem FS.ne {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem} {L : List Nat} {x y c d : Nat}
+theorem FS.ne {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem} {L : List Nat} {x y c d : Nat}
     (S : FS fn rs own m0 m L) (hx : L[x]? = some c) (hy : L[y]? = some d) (ne : x ≠ y) : c ≠ d :=
   fun e => ne (S.dist x y c hx (e ▸ hy))
 
 /-- Scalar local `x` of `fn`, in block `L[x]`, alive, reached only through its root, holds `v`. -/
-private def Has (fn : Func) (m : Mem) (L : List Nat) (x : Nat) (v : Value) : Prop :=
+def Has (fn : Func) (m : Mem) (L : List Nat) (x : Nat) (v : Value) : Prop :=
   ∃ c ty, L[x]? = some c ∧ fn.locals[x]? = some (.val ty) ∧ m.Own c ∧ (m.blocks c).size = ty.width ∧
     m.read (.ptr c 0 0) ty = some v
 
 /-- ... alive, of type `ty`, whatever it holds. -/
-private def Sl (fn : Func) (m : Mem) (L : List Nat) (x : Nat) (ty : MemTy) : Prop :=
+def Sl (fn : Func) (m : Mem) (L : List Nat) (x : Nat) (ty : MemTy) : Prop :=
   ∃ c, L[x]? = some c ∧ fn.locals[x]? = some (.val ty) ∧ m.Own c ∧ (m.blocks c).size = ty.width
 
 /-- Object local `x` of `fn`, of 16 bytes, is block `c`, alive and reached only through its root. -/
-private def Ob (fn : Func) (m : Mem) (L : List Nat) (x c : Nat) : Prop :=
+def Ob (fn : Func) (m : Mem) (L : List Nat) (x c : Nat) : Prop :=
   L[x]? = some c ∧ fn.locals[x]? = some (.obj 16) ∧ m.Own c ∧ (m.blocks c).size = 16
 
 /-- Block `c` holds a span: its data and its count. -/
-private def Sp (m : Mem) (c : Nat) (p : Value) (n : Nat) : Prop :=
+def Sp (m : Mem) (c : Nat) (p : Value) (n : Nat) : Prop :=
   m.read (.ptr c 0 0) .ptr = some p ∧ m.read (.ptr c 8 0) u64 = some (.int n)
 
 section Locals
 
 variable {fn : Func} {m m' : Mem} {L L' : List Nat} {x y c : Nat} {v : Value} {ty : MemTy}
 
-private theorem Has.val (h : Has fn m L x v) (b i : Nat) : ∃ c ty, Val m (F fn L b i) x c ty v := by
+theorem Has.val (h : Has fn m L x v) (b i : Nat) : ∃ c ty, Val m (F fn L b i) x c ty v := by
   obtain ⟨c, ty, h1, h2, h3, h4, h5⟩ := h
   exact ⟨c, ty, ⟨⟨⟨h1, h2⟩, h3, h4⟩, h5⟩⟩
 
-private theorem Has.val' (h : Has fn m L x v) (ht : fn.locals[x]? = some (.val ty)) (b i : Nat) :
+theorem Has.val' (h : Has fn m L x v) (ht : fn.locals[x]? = some (.val ty)) (b i : Nat) :
     ∃ c, Val m (F fn L b i) x c ty v := by
   obtain ⟨c, ty', h1, h2, h3, h4, h5⟩ := h
   rw [ht] at h2; cases h2
   exact ⟨c, ⟨⟨⟨h1, ht⟩, h3, h4⟩, h5⟩⟩
 
-private theorem Has.op {b i : Nat} (h : Has fn m L x v) : m.operand (F fn L b i) (.copy (.var x)) = .ok (m, v) := by
+theorem Has.op {b i : Nat} (h : Has fn m L x v) : m.operand (F fn L b i) (.copy (.var x)) = .ok (m, v) := by
   obtain ⟨c, ty, hv⟩ := h.val b i; exact hv.operand
 
-private theorem Has.int {b i : Nat} {n : Int} (h : Has fn m L x (.int n)) :
+theorem Has.int {b i : Nat} {n : Int} (h : Has fn m L x (.int n)) :
     m.int (F fn L b i) (.copy (.var x)) = .ok (m, n) := by
   obtain ⟨c, ty, hv⟩ := h.val b i; exact hv.int
 
-private theorem Has.sl (h : Has fn m L x v) (ht : fn.locals[x]? = some (.val ty)) : Sl fn m L x ty := by
+theorem Has.sl (h : Has fn m L x v) (ht : fn.locals[x]? = some (.val ty)) : Sl fn m L x ty := by
   obtain ⟨c, ty', h1, h2, h3, h4, -⟩ := h
   rw [ht] at h2; cases h2
   exact ⟨c, h1, ht, h3, h4⟩
 
-private theorem ne_of_nm {y x : Nat} (h : y ∉ [x]) : y ≠ x := fun e => h (e ▸ List.mem_singleton_self _)
+theorem ne_of_nm {y x : Nat} (h : y ∉ [x]) : y ≠ x := fun e => h (e ▸ List.mem_singleton_self _)
 
 /-- Block `c` reads in `m'` as in `m`, keeps its kind and what may read it, and stays reached only
 through its root, of its size. -/
-private def Same (m m' : Mem) (c : Nat) : Prop :=
+def Same (m m' : Mem) (c : Nat) : Prop :=
   (m.Own c → m'.Own c ∧ (m'.blocks c).size = (m.blocks c).size) ∧
     (∀ off t ty, m'.read (.ptr c off t) ty = m.read (.ptr c off t) ty) ∧ (m'.blocks c).kind = (m.blocks c).kind ∧
     ∀ off t, m.CanRead (.ptr c off t) → m'.CanRead (.ptr c off t)
 
-private theorem Same.of_eq (e : m'.blocks c = m.blocks c) : Same m m' c :=
+theorem Same.of_eq (e : m'.blocks c = m.blocks c) : Same m m' c :=
   ⟨fun o => ⟨Mem.Own.of_block_eq e o, by rw [e]⟩, fun off t ty => read_of_block_eq e off t ty, by rw [e],
    fun _ _ h => canRead_of_block_eq e h⟩
 
-private theorem Same.of_keeps {N : Nat} {p : Value} {n : Nat} (k : Keeps N m m' p n) (lt : c < N) (ap : Apart p c) :
+theorem Same.of_keeps {N : Nat} {p : Value} {n : Nat} (k : Keeps N m m' p n) (lt : c < N) (ap : Apart p c) :
     Same m m' c :=
   ⟨fun o => ⟨k.own c lt o, (k.root c _ lt o.root).2.1⟩,
    fun off t ty => k.read c off t ty lt fun pb poff pt e => Or.inl (ap pb poff pt e), k.kind c lt,
    fun off t h => k.can c off t lt ap h⟩
 
-private theorem Same.trans {m'' : Mem} (h : Same m m' c) (h' : Same m' m'' c) : Same m m'' c :=
+theorem Same.trans {m'' : Mem} (h : Same m m' c) (h' : Same m' m'' c) : Same m m'' c :=
   ⟨fun o => let ⟨o1, s1⟩ := h.1 o; let ⟨o2, s2⟩ := h'.1 o1; ⟨o2, s2.trans s1⟩,
    fun off t ty => (h'.2.1 off t ty).trans (h.2.1 off t ty), h'.2.2.1.trans h.2.2.1,
    fun off t c => h'.2.2.2 off t (h.2.2.2 off t c)⟩
 
 /-- What steps from `m`, `L` to `m'`, `L'` leave of every local but those of `xs`: its block, as it was. -/
-private def Keep (m m' : Mem) (L L' : List Nat) (xs : List Nat) : Prop :=
+def Keep (m m' : Mem) (L L' : List Nat) (xs : List Nat) : Prop :=
   ∀ y, y ∉ xs → L'[y]? = L[y]? ∧ ∀ c, L[y]? = some c → Same m m' c
 
-private theorem Keep.trans {m'' : Mem} {L'' : List Nat} {xs ys : List Nat} (K : Keep m m' L L' xs)
+theorem Keep.trans {m'' : Mem} {L'' : List Nat} {xs ys : List Nat} (K : Keep m m' L L' xs)
     (K' : Keep m' m'' L' L'' ys) : Keep m m'' L L'' (xs ++ ys) := fun y ne => by
   have n1 : y ∉ xs := fun h => ne (List.mem_append_left _ h)
   have n2 : y ∉ ys := fun h => ne (List.mem_append_right _ h)
   exact ⟨((K' y n2).1).trans (K y n1).1, fun c hc => ((K y n1).2 c hc).trans ((K' y n2).2 c (by rw [(K y n1).1]; exact hc))⟩
 
-private theorem Keep.refl : Keep m m L L [] := fun _ _ => ⟨rfl, fun _ _ => Same.of_eq rfl⟩
+theorem Keep.refl : Keep m m L L [] := fun _ _ => ⟨rfl, fun _ _ => Same.of_eq rfl⟩
 
-private theorem Has.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Has fn m L y v) : Has fn m' L' y v := by
+theorem Has.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Has fn m L y v) : Has fn m' L' y v := by
   obtain ⟨c, ty, h1, h2, h3, h4, h5⟩ := h
   obtain ⟨e1, e2⟩ := K y ne
   obtain ⟨o, sz⟩ := (e2 c h1).1 h3
   exact ⟨c, ty, by rw [e1]; exact h1, h2, o, by rw [sz]; exact h4, by rw [(e2 c h1).2.1]; exact h5⟩
 
-private theorem Sl.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Sl fn m L y ty) : Sl fn m' L' y ty := by
+theorem Sl.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Sl fn m L y ty) : Sl fn m' L' y ty := by
   obtain ⟨c, h1, h2, h3, h4⟩ := h
   obtain ⟨e1, e2⟩ := K y ne
   obtain ⟨o, sz⟩ := (e2 c h1).1 h3
   exact ⟨c, by rw [e1]; exact h1, h2, o, by rw [sz]; exact h4⟩
 
-private theorem Ob.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Ob fn m L y c) : Ob fn m' L' y c := by
+theorem Ob.tr {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (h : Ob fn m L y c) : Ob fn m' L' y c := by
   obtain ⟨h1, h2, h3, h4⟩ := h
   obtain ⟨e1, e2⟩ := K y ne
   obtain ⟨o, sz⟩ := (e2 c h1).1 h3
   exact ⟨by rw [e1]; exact h1, h2, o, by rw [sz]; exact h4⟩
 
-private theorem Sp.tr {p : Value} {n : Nat} {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (hy : L[y]? = some c) (h : Sp m c p n) :
+theorem Sp.tr {p : Value} {n : Nat} {xs : List Nat} (K : Keep m m' L L' xs) (ne : y ∉ xs) (hy : L[y]? = some c) (h : Sp m c p n) :
     Sp m' c p n := by
   have e := (K y ne).2 c hy
   exact ⟨by rw [e.2.1]; exact h.1, by rw [e.2.1]; exact h.2⟩
 
 /-- The blocks below `N` but those `X` holds are the `Same` in `m'` as in `m`. -/
-private def Lw (N : Nat) (X : Nat → Prop) (m m' : Mem) : Prop := ∀ c, c < N → ¬X c → Same m m' c
+def Lw (N : Nat) (X : Nat → Prop) (m m' : Mem) : Prop := ∀ c, c < N → ¬X c → Same m m' c
 
-private theorem Lw.trans {N : Nat} {X : Nat → Prop} {m'' : Mem} (h : Lw N X m m') (h' : Lw N X m' m'') : Lw N X m m'' :=
+theorem Lw.trans {N : Nat} {X : Nat → Prop} {m'' : Mem} (h : Lw N X m m') (h' : Lw N X m' m'') : Lw N X m m'' :=
   fun c lt nx => (h c lt nx).trans (h' c lt nx)
 
-private theorem Lw.mono {N : Nat} {X Y : Nat → Prop} (h : Lw N X m m') (hy : ∀ c, X c → Y c) : Lw N Y m m' :=
+theorem Lw.mono {N : Nat} {X Y : Nat → Prop} (h : Lw N X m m') (hy : ∀ c, X c → Y c) : Lw N Y m m' :=
   fun c lt ny => h c lt fun hx => ny (hy c hx)
 
-private theorem Lw.of_low {N : Nat} {X : Nat → Prop} (e : ∀ c, c < N → m'.blocks c = m.blocks c) : Lw N X m m' :=
+theorem Lw.of_low {N : Nat} {X : Nat → Prop} (e : ∀ c, c < N → m'.blocks c = m.blocks c) : Lw N X m m' :=
   fun c lt _ => Same.of_eq (e c lt)
 
-private theorem Lw.of_ne {N : Nat} {X : Nat → Prop} (e : ∀ c, c < N → ¬X c → m'.blocks c = m.blocks c) : Lw N X m m' :=
+theorem Lw.of_ne {N : Nat} {X : Nat → Prop} (e : ∀ c, c < N → ¬X c → m'.blocks c = m.blocks c) : Lw N X m m' :=
   fun c lt nx => Same.of_eq (e c lt nx)
 
-private theorem Lw.of_keeps {N N' : Nat} {X : Nat → Prop} {p : Value} {n : Nat} (k : Keeps N' m m' p n) (le : N ≤ N')
+theorem Lw.of_keeps {N N' : Nat} {X : Nat → Prop} {p : Value} {n : Nat} (k : Keeps N' m m' p n) (le : N ≤ N')
     (hx : ∀ qb qo qt, p = .ptr qb qo qt → qb < N → X qb) : Lw N X m m' :=
   fun c lt nx => Same.of_keeps k (by omega) fun qb qo qt e ec => nx (ec ▸ hx qb qo qt e (ec ▸ lt))
 
-private theorem Lw.of_loads {N : Nat} {X : Nat → Prop} (h : Loads m m') (le : N ≤ m.next) : Lw N X m m' :=
+theorem Lw.of_loads {N : Nat} {X : Nat → Prop} (h : Loads m m') (le : N ≤ m.next) : Lw N X m m' :=
   Lw.of_keeps (h.keeps .null 0) le fun _ _ _ e => by cases e
 
 /-- The blocks below `N` are the `Same` in `m'` as in `m`. -/
-private abbrev Rd (N : Nat) (m m' : Mem) : Prop := Lw N (fun _ => False) m m'
+abbrev Rd (N : Nat) (m m' : Mem) : Prop := Lw N (fun _ => False) m m'
 
-private theorem Rd.trans {N : Nat} {m'' : Mem} (h : Rd N m m') (h' : Rd N m' m'') : Rd N m m'' := Lw.trans h h'
+theorem Rd.trans {N : Nat} {m'' : Mem} (h : Rd N m m') (h' : Rd N m' m'') : Rd N m m'' := Lw.trans h h'
 
-private theorem Rd.of_low {N : Nat} (e : ∀ c, c < N → m'.blocks c = m.blocks c) : Rd N m m' := Lw.of_low e
+theorem Rd.of_low {N : Nat} (e : ∀ c, c < N → m'.blocks c = m.blocks c) : Rd N m m' := Lw.of_low e
 
-private theorem Rd.of_loads {N : Nat} (h : Loads m m') (le : N ≤ m.next) : Rd N m m' := Lw.of_loads h le
+theorem Rd.of_loads {N : Nat} (h : Loads m m') (le : N ≤ m.next) : Rd N m m' := Lw.of_loads h le
 
 end Locals
 
@@ -251,7 +222,7 @@ section Steps
 variable {P : Program} {o : Oracle} {k : Nat} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m : Mem}
   {L : List Nat} {fn : Func} {b i x : Nat}
 
-private theorem FS.get {t : LocalTy} (S : FS fn rs own m0 m L) (ht : fn.locals[x]? = some t) :
+theorem FS.get {t : LocalTy} (S : FS fn rs own m0 m L) (ht : fn.locals[x]? = some t) :
     ∃ b0, L[x]? = some b0 := by
   have lt : x < fn.locals.length := by
     rcases Nat.lt_or_ge x fn.locals.length with h | h
@@ -260,7 +231,7 @@ private theorem FS.get {t : LocalTy} (S : FS fn rs own m0 m L) (ht : fn.locals[x
   exact ⟨L[x]'(by rw [S.len]; exact lt), List.getElem?_eq_getElem _⟩
 
 /-- `live x`: a fresh block at `m.next` for `x`; every other local as it was. -/
-private theorem s_live {t : LocalTy} (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem s_live {t : LocalTy} (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some t) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FS fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ (L.set x m.next)[x]? = some m.next ∧
@@ -282,7 +253,7 @@ private theorem s_live {t : LocalTy} (S : FS fn rs own m0 m L) (hs : (F fn L b i
   · rw [Mem.alloc_other _ _ (by simp only [Mem.endBlock_next]; omega), Mem.endBlock_other _ (by omega)]
 
 /-- `live x` of a scalar local. -/
-private theorem s_live_val (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem s_live_val (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some (.val ty)) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FS fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ Sl fn m' (L.set x m.next) x ty ∧
@@ -291,7 +262,7 @@ private theorem s_live_val (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = 
   exact ⟨m', st, S', nx, ⟨m.next, hx, ht, ow, sz⟩, K, lo⟩
 
 /-- `live x` of an object local of 16 bytes. -/
-private theorem s_live_obj (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem s_live_obj (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some (.obj 16)) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FS fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ Ob fn m' (L.set x m.next) x m.next ∧
@@ -300,7 +271,7 @@ private theorem s_live_obj (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = 
   exact ⟨m', st, S', nx, ⟨hx, ht, ow, sz⟩, K, lo⟩
 
 /-- `x = rv`, of a scalar local, `rv` changing nothing. -/
-private theorem s_assign {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
+theorem s_assign {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.assign (.var x) rv)) (hx : Sl fn m L x ty)
     (hr : m.rvalue (F fn L b i) rv = .ok (m, v)) (adm : ty.admits v = true) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn L b (i + 1)) ∧ FS fn rs own m0 m' L ∧ m'.next = m.next ∧
@@ -313,7 +284,7 @@ private theorem s_assign {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
     fun y ne => ⟨rfl, fun c' hc' => Same.of_eq (oth c' (S.ne hc' h1 (ne_of_nm ne)))⟩, fun c' lt => oth c' (by omega)⟩
 
 /-- Back from a call, its value into `x`. -/
-private theorem s_resume {g : String} {args : List Operand} {v : Value} (S : FS fn rs own m0 m L)
+theorem s_resume {g : String} {args : List Operand} {v : Value} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (hx : Sl fn m L x ty) (adm : ty.admits v = true) :
     ∃ m', P.step o { mem := m, made := k, stack := [F fn L b i], status := .ret (some v) } = St m' k (F fn L b (i + 1)) ∧
       FS fn rs own m0 m' L ∧ m'.next = m.next ∧ Has fn m' L x v ∧ Keep m m' L L [x] ∧
@@ -326,13 +297,13 @@ private theorem s_resume {g : String} {args : List Operand} {v : Value} (S : FS 
     fun y ne => ⟨rfl, fun c' hc' => Same.of_eq (oth c' (S.ne hc' h1 (ne_of_nm ne)))⟩, fun c' lt => oth c' (by omega)⟩
 
 /-- Back from a call without a destination. -/
-private theorem s_resume_none {g : String} {args : List Operand} {v : Option Value}
+theorem s_resume_none {g : String} {args : List Operand} {v : Option Value}
     (hs : (F fn L b i).stmt? = some (.call none g args)) :
     P.step o { mem := m, made := k, stack := [F fn L b i], status := .ret v } = St m k (F fn L b (i + 1)) :=
   step_resume hs
 
 /-- `dead x` of a local. -/
-private theorem s_dead (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
+theorem s_dead (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
     (h0 : L[x]? = some b0) :
     P.step o (St m k (F fn L b i)) = St (m.endBlock b0) k (F fn L b (i + 1)) ∧ FS fn rs own m0 (m.endBlock b0) L ∧
       Keep m (m.endBlock b0) L L [x] ∧ ∀ c, c < m0.next → (m.endBlock b0).blocks c = m.blocks c := by
@@ -346,27 +317,27 @@ private theorem s_dead (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some
     fun c lt => Mem.endBlock_other _ (by omega)⟩
 
 /-- `dead x`, its memory named. -/
-private theorem s_dead' (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
+theorem s_dead' (S : FS fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
     (h0 : L[x]? = some b0) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn L b (i + 1)) ∧ FS fn rs own m0 m' L ∧
       Keep m m' L L [x] ∧ (∀ c, c < m0.next → m'.blocks c = m.blocks c) ∧ ∀ c, c ≠ b0 → m'.blocks c = m.blocks c :=
   let ⟨a, b', c, d⟩ := s_dead (P := P) (o := o) (k := k) S hs h0
   ⟨_, a, b', c, d, fun _ ne => Mem.endBlock_other _ ne⟩
 
-private theorem s_goto {l : Label} (ht : (F fn L b i).term? = some (.goto l)) :
+theorem s_goto {l : Label} (ht : (F fn L b i).term? = some (.goto l)) :
     P.step o (St m k (F fn L b i)) = St m k (F fn L l 0) := step_goto' ht
 
-private theorem s_branch {c : Nat} {yes no : Label} {n : Int} (ht : (F fn L b i).term? = some (.branch (.copy (.var c)) yes no))
+theorem s_branch {c : Nat} {yes no : Label} {n : Int} (ht : (F fn L b i).term? = some (.branch (.copy (.var c)) yes no))
     (hv : Has fn m L c (.int n)) :
     P.step o (St m k (F fn L b i)) = St m k (F fn L (if n = 0 then no else yes) 0) := step_branch' ht hv.int
 
-private theorem s_ret {c : Nat} {v : Value} (ht : (F fn L b i).term? = some (.ret (some (.copy (.var c)))))
+theorem s_ret {c : Nat} {v : Value} (ht : (F fn L b i).term? = some (.ret (some (.copy (.var c)))))
     (hv : Has fn m L c v) :
     P.step o (St m k (F fn L b i)) = { mem := m.release (F fn L b i), made := k, stack := [], status := .ret (some v) } :=
   step_ret' ht hv.op
 
 /-- `*(r + off) = rv` into an object local `z` that `r` points to. -/
-private theorem s_store_obj {r z c off : Nat} {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
+theorem s_store_obj {r z c off : Nat} {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.assign (.«at» r off ty) rv)) (hr : Has fn m L r (.ptr c 0 0))
     (htr : fn.locals[r]? = some (.val .ptr)) (hz : Ob fn m L z c) (fits : off + ty.width ≤ 16) (hv : m.rvalue (F fn L b i) rv = .ok (m, v))
     (adm : ty.admits v = true) :
@@ -389,7 +360,7 @@ private theorem s_store_obj {r z c off : Nat} {rv : Rvalue} {v : Value} (S : FS 
   exact kp.read c off' 0 ty' hc.2 fun _ _ _ e => by cases e; omega
 
 /-- A call returning into `x` a value `Q` describes, the callee only loading. -/
-private theorem s_callq {g : String} {args : List Operand} {f : Func} {vs : List Value} {Q : Value → Prop}
+theorem s_callq {g : String} {args : List Operand} {f : Func} {vs : List Value} {Q : Value → Prop}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs)
@@ -414,7 +385,7 @@ private theorem s_callq {g : String} {args : List Operand} {f : Func} {vs : List
     (Rd.of_loads ld hn).trans (Rd.of_low lo), by omega, (Lw.of_loads ld hn).trans (Lw.of_low lo)⟩
 
 /-- A call returning into `x` a value `U`, the callee only loading. -/
-private theorem s_callv {g : String} {args : List Operand} {f : Func} {vs : List Value} {U : Value}
+theorem s_callv {g : String} {args : List Operand} {f : Func} {vs : List Value} {U : Value}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs)
@@ -439,7 +410,7 @@ private theorem s_callv {g : String} {args : List Operand} {f : Func} {vs : List
     (Rd.of_loads ld hn).trans (Rd.of_low lo), by omega⟩
 
 /-- `KeepsOut` below `M` of what keeps every object but one at or above `M`. -/
-private theorem keepsOut_above {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k : Keeps N m m' p n)
+theorem keepsOut_above {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k : Keeps N m m' p n)
     (hp : ∀ pb poff pt, p = .ptr pb poff pt → M ≤ pb) (le : M ≤ N) : KeepsOut M m m' rs own :=
   ⟨fun b off t ty lt _ _ => k.read b off t ty (by omega) fun pb poff pt e => Or.inl (by have := hp pb poff pt e; omega),
    fun b off t lt _ _ c => k.can b off t (by omega) (fun pb poff pt e => by have := hp pb poff pt e; omega) c,
@@ -447,7 +418,7 @@ private theorem keepsOut_above {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k
    fun b lt d => k.dead b (by omega) d, fun b lt => k.kind b (by omega)⟩
 
 /-- `KeepsOut` below `M` of what keeps every object but one in a block the frame owns or at or above `M`. -/
-private theorem keepsOut_of {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k : Keeps N m m' p n) (le : M ≤ N)
+theorem keepsOut_of {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k : Keeps N m m' p n) (le : M ≤ N)
     (hp : ∀ pb poff pt, p = .ptr pb poff pt → pb < M → own pb) : KeepsOut M m m' rs own :=
   ⟨fun b off t ty lt nb _ => k.read b off t ty (by omega) fun pb poff pt e => Or.inl fun eb =>
       nb (eb ▸ hp pb poff pt e (eb ▸ lt)),
@@ -457,7 +428,7 @@ private theorem keepsOut_of {N M : Nat} {m m' : Mem} {p : Value} {n : Nat} (k : 
 
 /-- A call without a destination that writes the `n` bytes at `p`, in a block the frame owns or one of its
 locals but those of `xs`. -/
-private theorem s_call_w {g : String} {args : List Operand} {f : Func} {vs : List Value} {p : Value} {n : Nat}
+theorem s_call_w {g : String} {args : List Operand} {f : Func} {vs : List Value} {p : Value} {n : Nat}
     {xs : List Nat} {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop}
     (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call none g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
@@ -476,7 +447,7 @@ private theorem s_call_w {g : String} {args : List Operand} {f : Func} {vs : Lis
     fun y ny => ⟨rfl, fun c hc => Same.of_keeps w.keeps (S.lt hc).2 (hap y c ny hc)⟩⟩
 
 /-- `*(r + off) = rv` into one of the objects `rs` below the frame, in a block reached only through its root. -/
-private theorem s_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
+theorem s_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.assign (.«at» r off ty) rv)) (hr : Has fn m L r (.ptr pb po 0))
     (htr : fn.locals[r]? = some (.val .ptr)) (ow : m.Own pb) (hlt : pb < m0.next)
     (fits : po + off + ty.width ≤ (m.blocks pb).size) (mem : (.ptr pb po 0, n) ∈ rs) (inside : off + ty.width ≤ n)
@@ -500,7 +471,7 @@ private theorem s_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S : 
     fun y _ => ⟨rfl, fun c hc => Same.of_eq (oth c (by have := S.lt hc; omega))⟩, oth⟩
 
 /-- A call without a destination that writes the 16 bytes of an object local `z`, block `c`. -/
-private theorem s_call_obj {g : String} {args : List Operand} {f : Func} {vs : List Value} {z c : Nat}
+theorem s_call_obj {g : String} {args : List Operand} {f : Func} {vs : List Value} {z c : Nat}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FS fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call none g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs) (hz : Ob fn m L z c)
@@ -533,7 +504,7 @@ frame's start: `FSX X` is `FS` with the blocks `X` alive beside the locals. A st
 below the frame and those of `X` but the ones it writes the `Same` (`Lv`). -/
 
 /-- A frame entered from `m0`, at `m`, its locals `L`, and the blocks `X` alive beside them. -/
-private structure FSX (X : List Nat) (fn : Func) (rs : List (Value × Nat)) (own : Nat → Prop) (m0 m : Mem)
+structure FSX (X : List Nat) (fn : Func) (rs : List (Value × Nat)) (own : Nat → Prop) (m0 m : Mem)
     (L : List Nat) : Prop where
   inv : Inv rs own m0 m (X ++ L)
   dist : Dist L
@@ -541,7 +512,7 @@ private structure FSX (X : List Nat) (fn : Func) (rs : List (Value × Nat)) (own
   apart : ∀ c ∈ X, c ∉ L
 
 /-- The blocks below `N` or of `X` but those `Z` holds are the `Same` in `m'` as in `m`. -/
-private def Lv (N : Nat) (X : List Nat) (Z : Nat → Prop) (m m' : Mem) : Prop :=
+def Lv (N : Nat) (X : List Nat) (Z : Nat → Prop) (m m' : Mem) : Prop :=
   ∀ c, c < N ∨ c ∈ X → ¬Z c → Same m m' c
 
 section StepsX
@@ -549,29 +520,29 @@ section StepsX
 variable {P : Program} {o : Oracle} {k : Nat} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m m' m'' : Mem}
   {L X : List Nat} {fn : Func} {b i x : Nat} {N : Nat} {Z Z' : Nat → Prop} {ty : MemTy}
 
-private theorem Lv.refl : Lv N X Z m m := fun _ _ _ => Same.of_eq rfl
+theorem Lv.refl : Lv N X Z m m := fun _ _ _ => Same.of_eq rfl
 
-private theorem Lv.trans (h : Lv N X Z m m') (h' : Lv N X Z m' m'') : Lv N X Z m m'' :=
+theorem Lv.trans (h : Lv N X Z m m') (h' : Lv N X Z m' m'') : Lv N X Z m m'' :=
   fun c d z => (h c d z).trans (h' c d z)
 
-private theorem Lv.mono (h : Lv N X Z m m') (hz : ∀ c, Z c → Z' c) : Lv N X Z' m m' :=
+theorem Lv.mono (h : Lv N X Z m m') (hz : ∀ c, Z c → Z' c) : Lv N X Z' m m' :=
   fun c d z => h c d fun e => z (hz c e)
 
-private theorem Lv.of_eq (e : ∀ c, c < N ∨ c ∈ X → ¬Z c → m'.blocks c = m.blocks c) : Lv N X Z m m' :=
+theorem Lv.of_eq (e : ∀ c, c < N ∨ c ∈ X → ¬Z c → m'.blocks c = m.blocks c) : Lv N X Z m m' :=
   fun c d z => Same.of_eq (e c d z)
 
-private theorem Lv.of_keeps {n : Nat} {p : Value} {w : Nat} (kp : Keeps n m m' p w)
+theorem Lv.of_keeps {n : Nat} {p : Value} {w : Nat} (kp : Keeps n m m' p w)
     (hd : ∀ c, c < N ∨ c ∈ X → c < n) (hz : ∀ qb qo qt, p = .ptr qb qo qt → qb < N ∨ qb ∈ X → Z qb) :
     Lv N X Z m m' :=
   fun c d z => Same.of_keeps kp (hd c d) fun qb qo qt e ec => z (by rw [ec]; exact hz qb qo qt e (by rw [← ec]; exact d))
 
-private theorem Lv.of_loads (h : Loads m m') (hd : ∀ c, c < N ∨ c ∈ X → c < m.next) : Lv N X Z m m' :=
+theorem Lv.of_loads (h : Loads m m') (hd : ∀ c, c < N ∨ c ∈ X → c < m.next) : Lv N X Z m m' :=
   Lv.of_keeps (h.keeps .null 0) hd fun _ _ _ e => by cases e
 
-private theorem FS.toX (S : FS fn rs own m0 m L) : FSX [] fn rs own m0 m L :=
+theorem FS.toX (S : FS fn rs own m0 m L) : FSX [] fn rs own m0 m L :=
   ⟨S.inv, S.dist, S.len, fun _ h => by simp at h⟩
 
-private theorem FSX.get {t : LocalTy} (S : FSX X fn rs own m0 m L) (ht : fn.locals[x]? = some t) :
+theorem FSX.get {t : LocalTy} (S : FSX X fn rs own m0 m L) (ht : fn.locals[x]? = some t) :
     ∃ b0, L[x]? = some b0 := by
   have lt : x < fn.locals.length := by
     rcases Nat.lt_or_ge x fn.locals.length with h | h
@@ -579,32 +550,32 @@ private theorem FSX.get {t : LocalTy} (S : FSX X fn rs own m0 m L) (ht : fn.loca
     · rw [List.getElem?_eq_none h] at ht; cases ht
   exact ⟨L[x]'(by rw [S.len]; exact lt), List.getElem?_eq_getElem _⟩
 
-private theorem FSX.lt (S : FSX X fn rs own m0 m L) {c : Nat} (h : L[x]? = some c) : m0.next ≤ c ∧ c < m.next :=
+theorem FSX.lt (S : FSX X fn rs own m0 m L) {c : Nat} (h : L[x]? = some c) : m0.next ≤ c ∧ c < m.next :=
   ⟨S.inv.above c (List.mem_append_right _ (List.mem_of_getElem? h)),
    S.inv.below c (List.mem_append_right _ (List.mem_of_getElem? h))⟩
 
-private theorem FSX.ne (S : FSX X fn rs own m0 m L) {y c d : Nat} (hx : L[x]? = some c) (hy : L[y]? = some d)
+theorem FSX.ne (S : FSX X fn rs own m0 m L) {y c d : Nat} (hx : L[x]? = some c) (hy : L[y]? = some d)
     (ne : x ≠ y) : c ≠ d :=
   fun e => ne (S.dist x y c hx (e ▸ hy))
 
 /-- A block below the frame or of `X` is below `m.next`. -/
-private theorem FSX.dlt (S : FSX X fn rs own m0 m L) {c : Nat} (hc : c < m0.next ∨ c ∈ X) : c < m.next := by
+theorem FSX.dlt (S : FSX X fn rs own m0 m L) {c : Nat} (hc : c < m0.next ∨ c ∈ X) : c < m.next := by
   rcases hc with h | h
   · have := S.inv.next; omega
   · exact S.inv.below c (List.mem_append_left _ h)
 
 /-- ... and none of the locals'. -/
-private theorem FSX.nl (S : FSX X fn rs own m0 m L) {c : Nat} (hc : c < m0.next ∨ c ∈ X) : c ∉ L := by
+theorem FSX.nl (S : FSX X fn rs own m0 m L) {c : Nat} (hc : c < m0.next ∨ c ∈ X) : c ∉ L := by
   rcases hc with h | h
   · intro hm; have := S.inv.above c (List.mem_append_right _ hm); omega
   · exact S.apart c h
 
-private theorem FSX.out (S : FSX X fn rs own m0 m L) {y c d : Nat} (hc : c < m0.next ∨ c ∈ X) (hd : L[y]? = some d) :
+theorem FSX.out (S : FSX X fn rs own m0 m L) {y c d : Nat} (hc : c < m0.next ∨ c ∈ X) (hd : L[y]? = some d) :
     c ≠ d :=
   fun e => S.nl hc (by rw [e]; exact List.mem_of_getElem? hd)
 
 /-- `live x`: a fresh block at `m.next` for `x`; every other local and the blocks of `X` as they were. -/
-private theorem sx_live {t : LocalTy} (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem sx_live {t : LocalTy} (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some t) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FSX X fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ (L.set x m.next)[x]? = some m.next ∧
@@ -631,7 +602,7 @@ private theorem sx_live {t : LocalTy} (S : FSX X fn rs own m0 m L) (hs : (F fn L
   · have := S.dlt d
     rw [Mem.alloc_other _ _ (by simp only [Mem.endBlock_next]; omega), Mem.endBlock_other _ (S.out d h0)]
 
-private theorem sx_live_val (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem sx_live_val (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some (.val ty)) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FSX X fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ Sl fn m' (L.set x m.next) x ty ∧
@@ -639,7 +610,7 @@ private theorem sx_live_val (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt
   obtain ⟨m', st, S', nx, hx, ow, sz, K, lo⟩ := sx_live (P := P) (o := o) (k := k) S hs ht
   exact ⟨m', st, S', nx, ⟨m.next, hx, ht, ow, sz⟩, K, lo⟩
 
-private theorem sx_live_obj (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
+theorem sx_live_obj (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.live x))
     (ht : fn.locals[x]? = some (.obj 16)) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn (L.set x m.next) b (i + 1)) ∧
       FSX X fn rs own m0 m' (L.set x m.next) ∧ m'.next = m.next + 1 ∧ Ob fn m' (L.set x m.next) x m.next ∧
@@ -647,7 +618,7 @@ private theorem sx_live_obj (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt
   obtain ⟨m', st, S', nx, hx, ow, sz, K, lo⟩ := sx_live (P := P) (o := o) (k := k) S hs ht
   exact ⟨m', st, S', nx, ⟨hx, ht, ow, sz⟩, K, lo⟩
 
-private theorem sx_assign {rv : Rvalue} {v : Value} (S : FSX X fn rs own m0 m L)
+theorem sx_assign {rv : Rvalue} {v : Value} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.assign (.var x) rv)) (hx : Sl fn m L x ty)
     (hr : m.rvalue (F fn L b i) rv = .ok (m, v)) (adm : ty.admits v = true) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn L b (i + 1)) ∧ FSX X fn rs own m0 m' L ∧ m'.next = m.next ∧
@@ -660,7 +631,7 @@ private theorem sx_assign {rv : Rvalue} {v : Value} (S : FSX X fn rs own m0 m L)
     fun y ne => ⟨rfl, fun c' hc' => Same.of_eq (oth c' (S.ne hc' h1 (ne_of_nm ne)))⟩,
     Lv.of_eq fun c' d _ => oth c' (S.out d h1)⟩
 
-private theorem sx_resume {g : String} {args : List Operand} {v : Value} (S : FSX X fn rs own m0 m L)
+theorem sx_resume {g : String} {args : List Operand} {v : Value} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (hx : Sl fn m L x ty) (adm : ty.admits v = true) :
     ∃ m', P.step o { mem := m, made := k, stack := [F fn L b i], status := .ret (some v) } = St m' k (F fn L b (i + 1)) ∧
       FSX X fn rs own m0 m' L ∧ m'.next = m.next ∧ Has fn m' L x v ∧ Keep m m' L L [x] ∧
@@ -674,7 +645,7 @@ private theorem sx_resume {g : String} {args : List Operand} {v : Value} (S : FS
     Lv.of_eq fun c' d _ => oth c' (S.out d h1)⟩
 
 /-- `dead x`: its block ends, and no other. -/
-private theorem sx_dead (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
+theorem sx_dead (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat}
     (h0 : L[x]? = some b0) :
     P.step o (St m k (F fn L b i)) = St (m.endBlock b0) k (F fn L b (i + 1)) ∧ FSX X fn rs own m0 (m.endBlock b0) L ∧
       Keep m (m.endBlock b0) L L [x] ∧ Lv m0.next X (fun _ => False) m (m.endBlock b0) ∧
@@ -689,7 +660,7 @@ private theorem sx_dead (S : FSX X fn rs own m0 m L) (hs : (F fn L b i).stmt? = 
     Lv.of_eq fun c d _ => Mem.endBlock_other _ (S.out d h0), fun _ ne => Mem.endBlock_other _ ne⟩
 
 /-- A call returning into `x` a value `Q` describes, the callee only loading. -/
-private theorem sx_callq {g : String} {args : List Operand} {f : Func} {vs : List Value} {Q : Value → Prop}
+theorem sx_callq {g : String} {args : List Operand} {f : Func} {vs : List Value} {Q : Value → Prop}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs)
@@ -713,7 +684,7 @@ private theorem sx_callq {g : String} {args : List Operand} {f : Func} {vs : Lis
     (Lv.of_loads ld fun c d => S.dlt d).trans lo⟩
 
 /-- A call returning into `x` a value `U`, the callee only loading. -/
-private theorem sx_callv {g : String} {args : List Operand} {f : Func} {vs : List Value} {U : Value}
+theorem sx_callv {g : String} {args : List Operand} {f : Func} {vs : List Value} {U : Value}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call (some (.var x)) g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs)
@@ -727,7 +698,7 @@ private theorem sx_callv {g : String} {args : List Operand} {f : Func} {vs : Lis
 
 /-- A call without a destination that writes the `n` bytes at `p`, in a block the frame owns or one of its
 locals but those of `xs`. -/
-private theorem sx_call_w {g : String} {args : List Operand} {f : Func} {vs : List Value} {p : Value} {n : Nat}
+theorem sx_call_w {g : String} {args : List Operand} {f : Func} {vs : List Value} {p : Value} {n : Nat}
     {xs : List Nat} {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop}
     (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call none g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
@@ -746,7 +717,7 @@ private theorem sx_call_w {g : String} {args : List Operand} {f : Func} {vs : Li
     fun y ny => ⟨rfl, fun c hc => Same.of_keeps w.keeps (S.lt hc).2 (hap y c ny hc)⟩⟩
 
 /-- `*(r + off) = rv` into one of the objects `rs` below the frame, in a block reached only through its root. -/
-private theorem sx_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S : FSX X fn rs own m0 m L)
+theorem sx_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.assign (.«at» r off ty) rv)) (hr : Has fn m L r (.ptr pb po 0))
     (htr : fn.locals[r]? = some (.val .ptr)) (ow : m.Own pb) (hlt : pb < m0.next)
     (fits : po + off + ty.width ≤ (m.blocks pb).size) (mem : (.ptr pb po 0, n) ∈ rs) (inside : off + ty.width ≤ n)
@@ -770,7 +741,7 @@ private theorem sx_store_rs {r pb po off n : Nat} {rv : Rvalue} {v : Value} (S :
     fun y _ => ⟨rfl, fun c hc => Same.of_eq (oth c (by have := S.lt hc; omega))⟩, oth⟩
 
 /-- A call without a destination that writes the 16 bytes of an object local `z`, block `c`. -/
-private theorem sx_call_obj {g : String} {args : List Operand} {f : Func} {vs : List Value} {z c : Nat}
+theorem sx_call_obj {g : String} {args : List Operand} {f : Func} {vs : List Value} {z c : Nat}
     {pre : Mem → List Value → Prop} {post : Mem → List Value → Outcome → Mem → Prop} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.call none g args)) (ev : m.operands (F fn L b i) args = .ok (m, vs))
     (found : P.find g = some f) (spec : Triple P f pre post) (hp : pre m vs) (hz : Ob fn m L z c)
@@ -795,7 +766,7 @@ private theorem sx_call_obj {g : String} {args : List Operand} {f : Func} {vs : 
 
 /-- The return of a frame with the blocks `X` alive beside its locals: they stay, every other block from
 the frame's start on ends. -/
-private theorem FSX.release (S : FSX X fn rs own m0 m L) {fr : Frame} (e : fr.locals = L) :
+theorem FSX.release (S : FSX X fn rs own m0 m L) {fr : Frame} (e : fr.locals = L) :
     KeepsOut m0.next m0 (m.release fr) rs own ∧ (m.release fr).Fresh ∧
       (∀ c, m0.next ≤ c → c ∉ X → ((m.release fr).blocks c).alive = false) ∧ m0.next ≤ (m.release fr).next ∧
       ∀ c, c ∉ L → (m.release fr).blocks c = m.blocks c := by
@@ -817,43 +788,31 @@ end StepsX
 
 /-! ## Operands -/
 
-private theorem ops_cons {m : Mem} {fr : Frame} {op : Operand} {os : List Operand} {v : Value} {vs : List Value}
-    (h : m.operand fr op = .ok (m, v)) (t : m.operands fr os = .ok (m, vs)) : m.operands fr (op :: os) = .ok (m, v :: vs) := by
-  simp only [Mem.operands, h, t, Res.ok_bind, Res.pure_eq]
-
-private theorem ops_nil {m : Mem} {fr : Frame} : m.operands fr [] = .ok (m, []) := rfl
-
-private theorem rv_addr {m : Mem} {fn : Func} {L : List Nat} {b i x c : Nat} (h : L[x]? = some c) :
+theorem rv_addr {m : Mem} {fn : Func} {L : List Nat} {b i x c : Nat} (h : L[x]? = some c) :
     m.rvalue (F fn L b i) (.use (.addr x)) = .ok (m, .ptr c 0 0) := by
   simp [Mem.rvalue, Mem.operand, h, Res.ofOption]
 
 /-- A field of the object a pointer local points to, in a block reached only through its root. -/
-private theorem op_at {m : Mem} {fn : Func} {L : List Nat} {b i x c o off : Nat} {ty : MemTy} {v : Value}
+theorem op_at_has {m : Mem} {fn : Func} {L : List Nat} {b i x c o off : Nat} {ty : MemTy} {v : Value}
     (hr : Has fn m L x (.ptr c o 0)) (htr : fn.locals[x]? = some (.val .ptr)) (own : m.Own c)
     (hv : m.read (.ptr c (o + off) 0) ty = some v) :
     m.operand (F fn L b i) (.copy (.«at» x off ty)) = .ok (m, v) := by
   obtain ⟨cr, vr⟩ := hr.val' htr b i
   exact operand_at vr.loc vr.own vr.read (offset_of_read (by rw [hv]; simp)) (load_own own hv)
 
-private theorem rv_shift {m : Mem} {fr : Frame} {op : ShiftOp} {ty : IntTy} {a c : Operand} {x n r : Int}
+theorem rv_shift {m : Mem} {fr : Frame} {op : ShiftOp} {ty : IntTy} {a c : Operand} {x n r : Int}
     (ha : m.int fr a = .ok (m, x)) (hc : m.int fr c = .ok (m, n)) (he : op.eval ty x n = .ok r) :
     m.rvalue fr (.shift op ty a c) = .ok (m, .int r) := by
   simp only [Mem.rvalue, ha, hc, he, Res.ok_bind, Res.pure_eq]
 
-private theorem untouched_loads {m m' : Mem} (h : Untouched m m') : Loads m m' :=
-  Loads.of_all (KeepsAll.of_blocks h.low) h.fresh h.next h.gone
-
-private theorem own_lt {m : Mem} {b : Nat} (o : m.Own b) (fresh : m.Fresh) : b < m.next :=
-  Nat.lt_of_not_le fun le => by have := fresh b le; rw [o.1] at this; cases this
-
 /-- A frame entered from `m`, its parameters `Has` what `enter_param` gives. -/
-private theorem has_param {f : Func} {m : Mem} {vs : List Value} {i : Nat} {ty : MemTy} {v : Value}
+theorem has_param {f : Func} {m : Mem} {vs : List Value} {i : Nat} {ty : MemTy} {v : Value}
     (hl : f.locals[i]? = some (.val ty)) (hv : vs[i]? = some v) (adm : ty.admits v = true) :
     Has f (m.allocLocals f.locals vs).1 (List.range' m.next f.locals.length) i v := by
   have h := enter_param (m := m) hl hv adm
   exact ⟨_, ty, h.loc.1, hl, h.own, h.size, h.read⟩
 
-private theorem fs_enter {f : Func} {m : Mem} {vs : List Value} {rs : List (Value × Nat)} {own : Nat → Prop}
+theorem fs_enter {f : Func} {m : Mem} {vs : List Value} {rs : List (Value × Nat)} {own : Nat → Prop}
     (fresh : m.Fresh) : FS f rs own m (m.allocLocals f.locals vs).1 (List.range' m.next f.locals.length) :=
   ⟨Inv.enter fresh, dist_range _ _, by simp⟩
 
@@ -867,7 +826,7 @@ section Globals
 
 variable {P : Program} {o : Oracle} {fr : Frame} {m m' : Mem}
 
-private theorem g_load {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) : m'.globals = m.globals := by
+theorem g_load {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .ok (m', v)) : m'.globals = m.globals := by
   unfold Mem.load at h
   obtain ⟨⟨b, off, t⟩, -, h⟩ := bind_ok h
   obtain ⟨a, -, h⟩ := bind_ok h
@@ -875,10 +834,10 @@ private theorem g_load {p : Value} {ty : MemTy} {v : Value} (h : m.load p ty = .
   cases (Prod.mk.inj (pure_ok h)).1
   rfl
 
-private theorem g_store {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') : m'.globals = m.globals := by
+theorem g_store {p : Value} {ty : MemTy} {v : Value} (h : m.store p ty v = .ok m') : m'.globals = m.globals := by
   obtain ⟨_, _, _, _, -, -, -, -, rfl⟩ := store_ok h; rfl
 
-private theorem g_kill {p : Value} {ty : MemTy} (h : m.kill p ty = .ok m') : m'.globals = m.globals := by
+theorem g_kill {p : Value} {ty : MemTy} (h : m.kill p ty = .ok m') : m'.globals = m.globals := by
   unfold Mem.kill at h
   obtain ⟨⟨b, off, t⟩, -, h⟩ := bind_ok h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -886,7 +845,7 @@ private theorem g_kill {p : Value} {ty : MemTy} (h : m.kill p ty = .ok m') : m'.
   cases pure_ok h
   rfl
 
-private theorem g_place {p : Place} {ptr : Value} {ty : MemTy} (h : m.place fr p = .ok (m', ptr, ty)) :
+theorem g_place {p : Place} {ptr : Value} {ty : MemTy} (h : m.place fr p = .ok (m', ptr, ty)) :
     m'.globals = m.globals := by
   cases p with
   | var x =>
@@ -902,7 +861,7 @@ private theorem g_place {p : Place} {ptr : Value} {ty : MemTy} (h : m.place fr p
     cases (Prod.mk.inj (pure_ok h)).1
     exact g_load h1
 
-private theorem g_operand {op : Operand} {v : Value} (h : m.operand fr op = .ok (m', v)) : m'.globals = m.globals := by
+theorem g_operand {op : Operand} {v : Value} (h : m.operand fr op = .ok (m', v)) : m'.globals = m.globals := by
   cases op with
   | const n => cases (Prod.mk.inj (pure_ok h)).1; rfl
   | copy p =>
@@ -921,14 +880,14 @@ private theorem g_operand {op : Operand} {v : Value} (h : m.operand fr op = .ok 
     cases (Prod.mk.inj (pure_ok h)).1
     rfl
 
-private theorem g_int {op : Operand} {n : Int} (h : m.int fr op = .ok (m', n)) : m'.globals = m.globals := by
+theorem g_int {op : Operand} {n : Int} (h : m.int fr op = .ok (m', n)) : m'.globals = m.globals := by
   unfold Mem.int at h
   obtain ⟨⟨m1, v⟩, h1, h⟩ := bind_ok h
   cases v with
   | int _ => cases (Prod.mk.inj (pure_ok h)).1; exact g_operand h1
   | _ => cases h
 
-private theorem g_operands {ops : List Operand} {vs : List Value} (h : m.operands fr ops = .ok (m', vs)) :
+theorem g_operands {ops : List Operand} {vs : List Value} (h : m.operands fr ops = .ok (m', vs)) :
     m'.globals = m.globals := by
   induction ops generalizing m vs with
   | nil => cases (Prod.mk.inj (pure_ok h)).1; rfl
@@ -939,7 +898,7 @@ private theorem g_operands {ops : List Operand} {vs : List Value} (h : m.operand
     cases (Prod.mk.inj (pure_ok h)).1
     exact (ih h2).trans (g_operand h1)
 
-private theorem g_rvalue {rv : Rvalue} {v : Value} (h : m.rvalue fr rv = .ok (m', v)) : m'.globals = m.globals := by
+theorem g_rvalue {rv : Rvalue} {v : Value} (h : m.rvalue fr rv = .ok (m', v)) : m'.globals = m.globals := by
   cases rv with
   | use op => exact g_operand h
   | cast ty a =>
@@ -988,12 +947,12 @@ private theorem g_rvalue {rv : Rvalue} {v : Value} (h : m.rvalue fr rv = .ok (m'
     cases (Prod.mk.inj (pure_ok h)).1
     exact (g_int h2).trans (g_int h1)
 
-private theorem g_write {p : Place} {v : Value} (h : m.write fr p v = .ok m') : m'.globals = m.globals := by
+theorem g_write {p : Place} {v : Value} (h : m.write fr p v = .ok m') : m'.globals = m.globals := by
   unfold Mem.write at h
   obtain ⟨⟨m1, ptr, ty⟩, h1, h⟩ := bind_ok h
   exact (g_store h).trans (g_place h1)
 
-private theorem g_exec {st : Stmt} {fr' : Frame} (h : m.exec fr st = .ok (m', fr')) : m'.globals = m.globals := by
+theorem g_exec {st : Stmt} {fr' : Frame} (h : m.exec fr st = .ok (m', fr')) : m'.globals = m.globals := by
   cases st with
   | assign p rv =>
     unfold Mem.exec at h
@@ -1019,13 +978,13 @@ private theorem g_exec {st : Stmt} {fr' : Frame} (h : m.exec fr st = .ok (m', fr
     · cases h
   | call => cases h
 
-private theorem g_allocLocals (m : Mem) (ts : List LocalTy) (vs : List Value) :
+theorem g_allocLocals (m : Mem) (ts : List LocalTy) (vs : List Value) :
     (m.allocLocals ts vs).1.globals = m.globals := by
   induction ts generalizing m vs with
   | nil => rfl
   | cons t ts ih => exact ih _ vs.tail
 
-private theorem g_extern {k : Nat} {e : Extern} {vs : List Value} {k' : Nat} {v : Option Value}
+theorem g_extern {k : Nat} {e : Extern} {vs : List Value} {k' : Nat} {v : Option Value}
     (h : e.run o k m vs = .ok (m', k', v)) : m'.globals = m.globals := by
   unfold Extern.run at h
   split at h
@@ -1078,7 +1037,7 @@ private theorem g_extern {k : Nat} {e : Extern} {vs : List Value} {k' : Nat} {v 
     · cases h
   · cases h
 
-private theorem g_instr {k k' : Nat} {top : List Frame} {st : Status} (h : P.instr o m k fr = .ok (m', k', top, st)) :
+theorem g_instr {k k' : Nat} {top : List Frame} {st : Status} (h : P.instr o m k fr = .ok (m', k', top, st)) :
     m'.globals = m.globals := by
   unfold Program.instr at h
   split at h
@@ -1118,7 +1077,7 @@ private theorem g_instr {k k' : Nat} {top : List Frame} {st : Status} (h : P.ins
         · cases (Prod.mk.inj (pure_ok h)).1; rfl
         · cases h
 
-private theorem g_step (s : State) : (P.step o s).mem.globals = s.mem.globals := by
+theorem g_step (s : State) : (P.step o s).mem.globals = s.mem.globals := by
   obtain ⟨mem, made, stack, status⟩ := s
   unfold Program.step
   cases status with
@@ -1164,14 +1123,14 @@ theorem globals_run_update : ∀ (n : Nat) (s : State), (P.run o n s).mem.global
 end Globals
 
 /-- To end as `post` says, it suffices to end as it says of a memory with the globals of `s`'s. -/
-private theorem Fin.glob {P : Program} {o : Oracle} {s : State} {post : Outcome → Mem → Prop}
+theorem Fin.glob {P : Program} {o : Oracle} {s : State} {post : Outcome → Mem → Prop}
     (h : Fin P o s fun r m' => m'.globals = s.mem.globals → post r m') : Fin P o s post := by
   obtain ⟨n, r, e, p⟩ := h
   exact ⟨n, r, e, p (globals_run_update n s)⟩
 
 /-! ## Words and offsets -/
 
-private theorem find_range8 (p : Nat → Bool) {r : Nat} (hr : r < 8) (hp : p r = true) (hb : ∀ r' < r, p r' = false) :
+theorem find_range8 (p : Nat → Bool) {r : Nat} (hr : r < 8) (hp : p r = true) (hb : ∀ r' < r, p r' = false) :
     (List.range 8).find? p = some r := by
   have e : List.range 8 = [0, 1, 2, 3, 4, 5, 6, 7] := rfl
   rw [e]
@@ -1179,23 +1138,23 @@ private theorem find_range8 (p : Nat → Bool) {r : Nat} (hr : r < 8) (hp : p r 
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp (disch := omega) [List.find?, hp, hb]
 
-private theorem adm64 {n : Nat} (h : n < 2 ^ 64) : (u64 : MemTy).admits (.int (n : Int)) = true := by
+theorem adm64 {n : Nat} (h : n < 2 ^ 64) : (u64 : MemTy).admits (.int (n : Int)) = true := by
   simp [MemTy.admits, IntTy.holds]; omega
 
-private theorem wrapN {n : Nat} (h : n < 2 ^ 64) : (⟨64, false⟩ : IntTy).wrap (n : Int) = n :=
-  TbcHeap.Lowered.VecInt.wrap64 h
+theorem wrapN {n : Nat} (h : n < 2 ^ 64) : (⟨64, false⟩ : IntTy).wrap (n : Int) = n :=
+  Flow.wrap64 h
 
-private theorem bitsN {n : Nat} (h : n < 2 ^ 64) : (⟨64, false⟩ : IntTy).bitsOf (n : Int) = n := by
+theorem bitsN {n : Nat} (h : n < 2 ^ 64) : (⟨64, false⟩ : IntTy).bitsOf (n : Int) = n := by
   simp only [IntTy.bitsOf]
   rw [Int.emod_eq_of_lt (by omega) (by omega)]
   simp
 
-private theorem and64 {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
+theorem and64 {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
     BitOp.eval .and ⟨64, false⟩ x y = ((x &&& y : Nat) : Int) := by
   simp only [BitOp.eval, bitsN hx, bitsN hy]
   exact wrapN (Nat.lt_of_le_of_lt Nat.and_le_left hx)
 
-private theorem shr7 {x : Nat} (hx : x < 2 ^ 64) : ShiftOp.eval .shr ⟨64, false⟩ x 7 = .ok ((x / 128 : Nat) : Int) := by
+theorem shr7 {x : Nat} (hx : x < 2 ^ 64) : ShiftOp.eval .shr ⟨64, false⟩ x 7 = .ok ((x / 128 : Nat) : Int) := by
   have e : (2 : Int) ^ (7 : Int).toNat = ((128 : Nat) : Int) := by decide
   simp only [ShiftOp.eval, bitsN hx, show (0 : Int) ≤ 7 ∧ (7 : Int) < ((⟨64, false⟩ : IntTy).bits : Int) from by decide,
     and_self, ite_true]
@@ -1203,16 +1162,16 @@ private theorem shr7 {x : Nat} (hx : x < 2 ^ 64) : ShiftOp.eval .shr ⟨64, fals
   exact congrArg Res.ok (wrapN (by omega))
 
 /-- `x & mask` of a mask one less than a power of two. -/
-private theorem and_mask {x M k : Nat} (hM : M + 1 = 2 ^ k) : x &&& M = x % (M + 1) := by
+theorem and_mask {x M k : Nat} (hM : M + 1 = 2 ^ k) : x &&& M = x % (M + 1) := by
   have e : M = 2 ^ k - 1 := by omega
   rw [e, Nat.and_two_pow_sub_one_eq_mod, Nat.sub_add_cancel (Nat.two_pow_pos k)]
 
-private theorem ctrl_rd {N : Nat} {m m' : Mem} {cb co : Nat} {s : TbcDs.MapM Int Int} (h : CtrlAt m cb co s)
+theorem ctrl_rd {N : Nat} {m m' : Mem} {cb co : Nat} {s : TbcDs.MapM Int Int} (h : CtrlAt m cb co s)
     (R : Rd N m m') (lt : cb < N) : CtrlAt m' cb co s :=
   fun i hi => by rw [(R cb lt id).2.1]; exact h i hi
 
 /-- The group at `o` of the word `matchEmptyOrRemoved` reports: its first free slot, or none. -/
-private theorem groupFree_of_mask {s : TbcDs.MapM Int Int} {o : Nat} :
+theorem groupFree_of_mask {s : TbcDs.MapM Int Int} {o : Nat} :
     (maskOf (fun r => (s.control (o + r)).isFree) ≠ 0 →
       s.groupFree o = some (firstW (maskOf fun r => (s.control (o + r)).isFree))) ∧
     (maskOf (fun r => (s.control (o + r)).isFree) = 0 → s.groupFree o = none) := by
@@ -1236,16 +1195,16 @@ private theorem groupFree_of_mask {s : TbcDs.MapM Int Int} {o : Nat} :
 
 /-! ## `firstFree` -/
 
-private theorem ffind_subspan : program.find subspanFn.name = some subspanFn :=LocateProof.find_of_index 61 rfl (by decide +kernel)
-private theorem ffind_load : program.find loadFn.name = some loadFn :=LocateProof.find_of_index 62 rfl (by decide +kernel)
-private theorem ffind_matchFree : program.find matchEmptyOrRemovedFn.name = some matchEmptyOrRemovedFn :=LocateProof.find_of_index 76 rfl (by decide +kernel)
-private theorem ffind_first : program.find firstFn.name = some firstFn :=LocateProof.find_of_index 65 rfl (by decide +kernel)
-private theorem ffind_size3 : program.find sizeFn_3.name = some sizeFn_3 :=LocateProof.find_of_index 75 rfl (by decide +kernel)
+theorem ffind_subspan : program.find subspanFn.name = some subspanFn :=LocateProof.find_of_index 67 rfl (by decide +kernel)
+theorem ffind_load : program.find loadFn.name = some loadFn :=LocateProof.find_of_index 68 rfl (by decide +kernel)
+theorem ffind_matchFree : program.find matchEmptyOrRemovedFn.name = some matchEmptyOrRemovedFn :=LocateProof.find_of_index 81 rfl (by decide +kernel)
+theorem ffind_first : program.find firstFn.name = some firstFn :=LocateProof.find_of_index 71 rfl (by decide +kernel)
+theorem ffind_size3 : program.find sizeFn_3.name = some sizeFn_3 :=LocateProof.find_of_index 80 rfl (by decide +kernel)
 
 /-- What a function of a word returns: its value, and it only loads. -/
-private theorem ret_loads {w : Value} {m : Mem} {vs : List Value} :
+theorem ret_loads {w : Value} {m : Mem} {vs : List Value} :
     ∀ r m', RetPost w m vs r m' → r = .ret (some w) ∧ Loads m m'
-  | .ret (some _), _, ⟨e, u⟩ => ⟨by rw [e], untouched_loads u⟩
+  | .ret (some _), _, ⟨e, u⟩ => ⟨by rw [e], Untouched.loads u⟩
   | .ret none, _, h => h.elim
   | .trap, _, h => h.elim
   | .unwind _, _, h => h.elim
@@ -1305,7 +1264,7 @@ private theorem ff_loop {orc : Oracle} {m0 : Mem} {cb co c3 h : Nat} {s : TbcDs.
   have fits : co + (s.mask + 8) ≤ (m6.blocks cb).size := by have := (Mem.read_bounds rdM).2; simp [MemTy.width] at this; omega
   have c15 := S6.ne ob3'.1 ob15.1 (by decide)
   obtain ⟨m7, kk7, R7, S7, post7, ob15, K7, Rd7, -⟩ := s_call_obj (P := program) (o := orc) (k := kk) (b := 1) (i := 6) S6 rfl
-    (ops_cons h16.op (ops_cons (h4.tr KA (by decide)).op (ops_cons h17.op (ops_cons rfl ops_nil)))) ffind_subspan
+    (operands_cons h16.op (operands_cons (h4.tr KA (by decide)).op (operands_cons h17.op (operands_cons rfl operands_nil)))) ffind_subspan
     (subspan_correct (.ptr m1.next 0 0) (.ptr c3 0 0) cb co (s.mask + 8) o)
     ⟨S6.inv.fresh, rfl, by omega, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob15.2.2.1.root 0, fun _ _ _ e => by cases e; have := ob15.2.2.2; omega,
       ob3'.2.2.1.root.canRead 0, sp3'.1, sp3'.2, M8, al, fits, fun _ _ _ _ _ _ e1 e2 => by cases e1; cases e2; exact c15⟩
@@ -1338,7 +1297,7 @@ private theorem ff_loop {orc : Oracle} {m0 : Mem} {cb co c3 h : Nat} {s : TbcDs.
   let x : Nat → Int := fun r => ctrlByte (s.control (o + r))
   obtain ⟨m9, kk9, R9, S9, h18, K9, Rd9, -⟩ := s_callv (P := program) (o := orc) (k := kk7) (b := 1) (i := 8) (x := 18)
     (ty := u64) (U := .int (word8 x)) S8 rfl
-    (ops_cons (op_at (off := 0) h16 rfl ob15.2.2.1 sp15.1) (ops_cons (op_at (off := 8) h16 rfl ob15.2.2.1 sp15.2) ops_nil))
+    (operands_cons (op_at_has (off := 0) h16 rfl ob15.2.2.1 sp15.1) (operands_cons (op_at_has (off := 8) h16 rfl ob15.2.2.1 sp15.2) operands_nil))
     ffind_load (load_correct cb (co + o) (s.mask + 8 - o) x)
     ⟨S8.inv.fresh, rfl, by omega, al8, by omega, ((RA cb hcb id).2.2.2 _ _ cr).move (co + o), fun _ r hr => by
       have := ctrl8 (o + r) (by omega); rw [← Nat.add_assoc] at this; exact this⟩
@@ -1355,7 +1314,7 @@ private theorem ff_loop {orc : Oracle} {m0 : Mem} {cb co c3 h : Nat} {s : TbcDs.
   have RA := RA.trans Rd9
   have sl14 := sl14.tr ((((((((K2.trans K3).trans K4).trans K5).trans K6).trans K7).trans K8).trans K9)) (by decide)
   obtain ⟨m10, kk10, R10, S10, h14, K10, Rd10, -⟩ := s_callv (P := program) (o := orc) (k := kk9) (b := 1) (i := 9)
-    (x := 14) (ty := u64) (U := .int (matchFreeW (word8 x))) S9 rfl (ops_cons h18.op ops_nil) ffind_matchFree
+    (x := 14) (ty := u64) (U := .int (matchFreeW (word8 x))) S9 rfl (operands_cons h18.op operands_nil) ffind_matchFree
     (matchFree_correct (word8 x)) ⟨S9.inv.fresh, rfl, word8_lt x⟩ ret_loads sl14 (adm64 (by
       have := matchFreeW_wordOf (fun r => s.control (o + r)) (fun r hr b hb => bits _ (by omega) b hb)
       unfold wordOf at this
@@ -1475,7 +1434,7 @@ private theorem ff_loop {orc : Oracle} {m0 : Mem} {cb co c3 h : Nat} {s : TbcDs.
     refine Fin.step st18 ?_
     have h14 := h14.tr ((K11.trans K12).trans ((K13.trans K14).trans (K15.trans ((K16.trans K17).trans K18)))) (by decide)
     obtain ⟨m19, kk19, R19, S19, h22, K19, Rd19, -⟩ := s_callv (P := program) (o := orc) (k := kk10) (b := 2) (i := 3)
-      (x := 22) (ty := u64) (U := .int (firstW (matchFreeW (word8 x)))) S18 rfl (ops_cons h14.op ops_nil) ffind_first
+      (x := 22) (ty := u64) (U := .int (firstW (matchFreeW (word8 x)))) S18 rfl (operands_cons h14.op operands_nil) ffind_first
       (first_correct (matchFreeW (word8 x))) ⟨S18.inv.fresh, rfl, mlt⟩ ret_loads sl22 (adm64 (by rw [hmask]; omega))
     refine R19.fin ?_
     rw [hmask] at h22
@@ -1585,7 +1544,7 @@ theorem firstFree_correct (cb co : Nat) (s : TbcDs.MapM Int Int) (h : Nat) :
   have sp3' := sp3.tr (K6.trans K7) (by decide) ob3.1
   have ob3' := ob3.tr (K6.trans K7) (by decide)
   obtain ⟨m8, k8, R8, S8, h6, K8, Rd8, -⟩ := s_callv (P := program) (o := orc) (k := k) (b := 0) (i := 7) (x := 6)
-    (ty := u64) (U := .int ((s.mask + 8 : Nat) : Int)) S7 rfl (ops_cons (h4.tr (K6.trans K7) (by decide)).op ops_nil)
+    (ty := u64) (U := .int ((s.mask + 8 : Nat) : Int)) S7 rfl (operands_cons (h4.tr (K6.trans K7) (by decide)).op operands_nil)
     ffind_size3 (TbcHeap.Lowered.MapInt.spanSizeConstByte_correct _ (s.mask + 8))
     ⟨S7.inv.fresh, rfl, ob3'.2.2.1.root.canRead 0, sp3'.2⟩
     (fun r m' hp => by
@@ -1668,80 +1627,61 @@ theorem firstFree_correct (cb co : Nat) (s : TbcDs.MapM Int Int) (h : Nat) :
 
 /-! ## The `Map` across a frame's steps -/
 
-/-- An integer that reads is a value of its type. -/
-private theorem read_holds {m : Mem} {p : Value} {ty : IntTy} {n : Int} (h : m.read p (.int ty) = some (.int n)) :
-    ty.holds n = true := by
-  cases p with
-  | ptr b off t =>
-    simp only [Mem.read] at h
-    split at h
-    · simp only [Blk.get] at h
-      obtain ⟨N, -, hN⟩ := Option.bind_eq_some_iff.1 h
-      simp only [TbcCore.IntTy.ofBytes] at hN
-      have key : ∀ v : Int, (if ty.holds v then some (Value.int v) else none) = some (.int n) → ty.holds n = true := by
-        intro v hv
-        by_cases hh : ty.holds v = true
-        · rw [ite_eq_left hh] at hv; cases hv; exact hh
-        · rw [ite_eq_right hh] at hv; cases hv
-      exact key _ hN
-    · cases h
-  | _ => cases h
-
-private theorem read_u64 {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int (n : Int))) : n < 2 ^ 64 := by
+theorem read_u64 {m : Mem} {p : Value} {n : Nat} (h : m.read p u64 = some (.int (n : Int))) : n < 2 ^ 64 := by
   have := read_holds h
   simp [IntTy.holds] at this
   omega
 
-private theorem hashOf_lt (k : Int) : hashOf k < 2 ^ 64 := by unfold hashOf; omega
+theorem hashOf_lt (k : Int) : hashOf k < 2 ^ 64 := by unfold hashOf; omega
 
-private theorem ctrlByte_range {c : Ctrl} (h : ∀ b, c = .full b → b < 128) : -128 ≤ ctrlByte c ∧ ctrlByte c < 128 := by
+theorem ctrlByte_range {c : Ctrl} (h : ∀ b, c = .full b → b < 128) : -128 ≤ ctrlByte c ∧ ctrlByte c < 128 := by
   cases c with
   | full b => have := h b rfl; simp [ctrlByte]; omega
   | _ => simp [ctrlByte]
 
-private theorem ctrlByte_empty (c : Ctrl) : ctrlByte c = -128 ↔ c = .empty := by
+theorem ctrlByte_empty (c : Ctrl) : ctrlByte c = -128 ↔ c = .empty := by
   cases c <;> simp [ctrlByte] <;> omega
 
-private theorem wrap32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) : (⟨32, true⟩ : IntTy).wrap x = x := by
+theorem wrap32 {x : Int} (h1 : -2 ^ 31 ≤ x) (h2 : x < 2 ^ 31) : (⟨32, true⟩ : IntTy).wrap x = x := by
   simp only [IntTy.wrap, ite_true]
   exact Int.bmod_eq_of_le (by omega) (by omega)
 
-private theorem wrap8 {x : Int} (h1 : -2 ^ 7 ≤ x) (h2 : x < 2 ^ 7) : (⟨8, true⟩ : IntTy).wrap x = x := by
+theorem wrap8 {x : Int} (h1 : -2 ^ 7 ≤ x) (h2 : x < 2 ^ 7) : (⟨8, true⟩ : IntTy).wrap x = x := by
   simp only [IntTy.wrap, ite_true]
   exact Int.bmod_eq_of_le (by omega) (by omega)
 
-private theorem eq32 {a b : Int} (h1 : -2 ^ 31 ≤ a) (h2 : a < 2 ^ 31) (h3 : -2 ^ 31 ≤ b) (h4 : b < 2 ^ 31) :
+theorem eq32 {a b : Int} (h1 : -2 ^ 31 ≤ a) (h2 : a < 2 ^ 31) (h3 : -2 ^ 31 ≤ b) (h4 : b < 2 ^ 31) :
     TbcCore.BinOp.eval .eq ⟨32, true⟩ a b = .ok (if a = b then 1 else 0) := by
   simp only [TbcCore.BinOp.eval, wrap32 h1 h2, wrap32 h3 h4]
 
-private theorem CtrlAt.same {m m' : Mem} {b o : Nat} {s : TbcDs.MapM Int Int} (h : CtrlAt m b o s) (sm : Same m m' b) :
+theorem CtrlAt.same {m m' : Mem} {b o : Nat} {s : TbcDs.MapM Int Int} (h : CtrlAt m b o s) (sm : Same m m' b) :
     CtrlAt m' b o s := fun i hi => by rw [sm.2.1]; exact h i hi
 
-private theorem EntriesAt.same {m m' : Mem} {b o : Nat} {s : TbcDs.MapM Int Int} (h : EntriesAt m b o s)
+theorem EntriesAt.same {m m' : Mem} {b o : Nat} {s : TbcDs.MapM Int Int} (h : EntriesAt m b o s)
     (sm : Same m m' b) : EntriesAt m' b o s := fun i hi k v e => by rw [sm.2.1, sm.2.1]; exact h i hi k v e
 
-private theorem StorageAt.same {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (sm : Same m m' hb) :
+theorem StorageAt.same {m m' : Mem} {hb : Nat} {s : TbcDs.MapM Int Int} (h : StorageAt m hb s) (sm : Same m m' hb) :
     StorageAt m' hb s :=
   ⟨(sm.1 h.own).1, by rw [sm.2.2.1]; exact h.heap, by rw [(sm.1 h.own).2]; exact h.size, h.ctrl.same sm, h.entries.same sm⟩
 
-private theorem GlobalAt.same {m m' : Mem} {g : Nat} {gl : Global} (h : GlobalAt gl m g) (sm : Same m m' g)
+theorem GlobalAt.same {m m' : Mem} {g : Nat} {gl : Global} (h : GlobalAt gl m g) (sm : Same m m' g)
     (e : m'.globals = m.globals) : GlobalAt gl m' g :=
   ⟨by rw [e]; exact h.1, (sm.1 h.2.1).1, by rw [(sm.1 h.2.1).2]; exact h.2.2.1, fun c hc => by rw [sm.2.1]; exact h.2.2.2 c hc⟩
 
 /-- The `Map` in a memory where its block, the global's and its storage are the `Same`. -/
-private theorem MapAt.same {m m' : Mem} {pb off g : Nat} {st : MapState} (h : MapAt m pb off g st)
+theorem MapAt.same {m m' : Mem} {pb off g : Nat} {st : MapState} (h : MapAt m pb off g st)
     (sp : Same m m' pb) (sg : Same m m' g) (sh : ∀ hb, Storage m pb off hb → Same m m' hb)
     (e : m'.globals = m.globals) : MapAt m' pb off g st := by
   refine ⟨(sp.1 h.own).1, by rw [(sp.1 h.own).2]; exact h.fits, h.apart, h.global.same sg e,
     by rw [sp.2.1]; exact h.memory, h.memoryPtr, by rw [sp.2.1]; exact h.mask, by rw [sp.2.1]; exact h.size,
-    by rw [sp.2.1]; exact h.growth, h.inv, h.probe, h.unique, h.bits, h.keys, h.count, ?_⟩
+    by rw [sp.2.1]; exact h.growth, h.inv, h.probe, h.unique, h.bits, h.keys, h.count, h.noSentinel, ?_⟩
   rcases h.storage with ⟨h0, hg0, r8, r16, ct, en⟩ | ⟨h7, hr, hp, hb, n1, n2, r8, r16, sto⟩
   · exact Or.inl ⟨h0, hg0, by rw [sp.2.1]; exact r8, by rw [sp.2.1]; exact r16, ct.same sg, en⟩
   · have shb := sh hb ⟨⟨_, h.mask, by omega⟩, r8⟩
     exact Or.inr ⟨h7, hr, hp, hb, n1, n2, by rw [sp.2.1]; exact r8, by rw [sp.2.1]; exact r16, sto.same shb⟩
 
 /-- What the model's `firstFree` returns from a masked offset is a free slot. -/
-private theorem firstFree_lt {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.mask) {p0 fuel n : Nat}
+theorem firstFree_lt {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ s.mask) {p0 fuel n : Nat}
     (hp : p0 ≤ s.mask) (h : s.firstFree fuel p0 0 = some n) : n < s.mask ∧ (s.control n).isFree = true := by
   have h0 : s.probeAt p0 0 = p0 := by
     simp only [TbcDs.MapM.probeAt, TbcDs.tri, Nat.mul_zero, Nat.add_zero]; exact Nat.mod_eq_of_lt (by omega)
@@ -1750,7 +1690,7 @@ private theorem firstFree_lt {s : TbcDs.MapM Int Int} (inv : s.Inv) (h7 : 7 ≤ 
 
 /-- The `Map` after `add` wrote slot `slot`, the first free one of the key's probe: its fields, control
 bytes and entries as `TbcDs.MapM.set` says, the rest as it was. -/
-private theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapState} {k v : Int}
+theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapState} {k v : Int}
     (hm : MapAt m pb off g st) (h7 : 7 ≤ st.map.mask) (hroom : st.growth + 1 ≤ st.map.emptyCount) (hg0 : 0 < st.growth)
     (hpd : 9 * (st.map.mask + 1) ≤ ptrdiffMax) (hbpb : hb ≠ pb) (hbg : hb ≠ g)
     (rctl : m.read (.ptr pb (off + 8) 0) .ptr = some (.ptr hb 0 0))
@@ -1793,7 +1733,8 @@ private theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapSt
   refine ⟨MapState.mk (st.map.set slot (.full (tag k)) (some (k, v))) (st.size + 1)
     (st.growth - (if st.map.control slot = .empty then 1 else 0)) st.memory,
     ⟨opb, by rw [spb]; exact hm.fits, hm.apart, hm.global.same sg gl, by rw [r0]; exact hm.memory, hm.memoryPtr,
-      by rw [r24]; exact hm.mask, r32, r40, inv', probe', uniq', ?_, ?_, ?_, ?_⟩, rfl, rfl, rfl, hold'⟩
+      by rw [r24]; exact hm.mask, r32, r40, inv', probe', uniq', ?_, ?_, ?_,
+      TbcDs.MapM.add_noSentinel hm.noSentinel hadd, ?_⟩, rfl, rfl, rfl, hold'⟩
   · intro i hi b hb'
     simp only [TbcDs.MapM.set] at hb'
     split at hb'
@@ -1830,43 +1771,43 @@ private theorem add_mapAt {m mF : Mem} {pb off g hb slot fuel : Nat} {st : MapSt
         show mF.read (.ptr hb (st.map.mask + 9 + 8 * i) 0) i32 = _ ∧ mF.read (.ptr hb (st.map.mask + 9 + 8 * i + 4) 0) i32 = _
         rw [(ent i hi e).1, (ent i hi e).2]; exact sto.entries i hi k' v' he
 
-private theorem ffind_controlView : program.find controlViewFn.name = some controlViewFn :=LocateProof.find_of_index 22 rfl (by decide +kernel)
-private theorem ffind_controlMut : program.find controlMutFn.name = some controlMutFn :=LocateProof.find_of_index 23 rfl (by decide +kernel)
-private theorem ffind_entriesMut : program.find entriesMutFn.name = some entriesMutFn :=LocateProof.find_of_index 25 rfl (by decide +kernel)
-private theorem ffind_firstFree : program.find firstFreeFn.name = some firstFreeFn :=LocateProof.find_of_index 37 rfl (by decide +kernel)
-private theorem ffind_indexByte : program.find operator__Fn.name = some operator__Fn :=LocateProof.find_of_index 49 rfl (by decide +kernel)
-private theorem ffind_indexEntry : program.find operator__Fn_2.name = some operator__Fn_2 :=LocateProof.find_of_index 50 rfl (by decide +kernel)
-private theorem ffind_tagOf : program.find tagOfFn.name = some tagOfFn :=LocateProof.find_of_index 27 rfl (by decide +kernel)
-private theorem ffind_setControl : program.find setControlFn.name = some setControlFn :=LocateProof.find_of_index 34 rfl (by decide +kernel)
-private theorem ffind_construct : program.find construct_atFn.name = some construct_atFn :=LocateProof.find_of_index 77 rfl (by decide +kernel)
+theorem ffind_controlView : program.find controlViewFn.name = some controlViewFn :=LocateProof.find_of_index 24 rfl (by decide +kernel)
+theorem ffind_controlMut : program.find controlMutFn.name = some controlMutFn :=LocateProof.find_of_index 25 rfl (by decide +kernel)
+theorem ffind_entriesMut : program.find entriesMutFn.name = some entriesMutFn :=LocateProof.find_of_index 27 rfl (by decide +kernel)
+theorem ffind_firstFree : program.find firstFreeFn.name = some firstFreeFn :=LocateProof.find_of_index 39 rfl (by decide +kernel)
+theorem ffind_indexByte : program.find operator__Fn_2.name = some operator__Fn_2 :=LocateProof.find_of_index 52 rfl (by decide +kernel)
+theorem ffind_indexEntry : program.find operator__Fn_3.name = some operator__Fn_3 :=LocateProof.find_of_index 53 rfl (by decide +kernel)
+theorem ffind_tagOf : program.find tagOfFn.name = some tagOfFn :=LocateProof.find_of_index 29 rfl (by decide +kernel)
+theorem ffind_setControl : program.find setControlFn.name = some setControlFn :=LocateProof.find_of_index 36 rfl (by decide +kernel)
+theorem ffind_construct : program.find construct_atFn_2.name = some construct_atFn_2 :=LocateProof.find_of_index 82 rfl (by decide +kernel)
 
 /-- What a view of the storage leaves: the span, written into the object. -/
-private theorem view_post {count : Nat → Nat} {r p : Value} {M : Nat} {m : Mem} {vs : List Value} :
+theorem view_post {count : Nat → Nat} {r p : Value} {M : Nat} {m : Mem} {vs : List Value} :
     ∀ o m', FieldViewPost count r p M m vs o m' → o = .ret none ∧ Writes m m' r 16
   | .ret none, _, h => ⟨rfl, h.2.2⟩
   | .ret (some _), _, h => h.elim
   | .trap, _, h => h.elim
   | .unwind _, _, h => h.elim
 
-private theorem countBelow_le (p : Nat → Bool) : ∀ n, TbcDs.MapM.countBelow p n ≤ n
+theorem countBelow_le (p : Nat → Bool) : ∀ n, TbcDs.MapM.countBelow p n ≤ n
   | 0 => Nat.le_refl _
   | n + 1 => by simp only [TbcDs.MapM.countBelow]; have := countBelow_le p n; split <;> omega
 
-private theorem u64_w : (u64 : MemTy).width = 8 := rfl
-private theorem ptr_w : MemTy.ptr.width = 8 := rfl
-private theorem i32_w : i32.width = 4 := rfl
-private theorem i8_w : i8.width = 1 := rfl
+theorem u64_w : (u64 : MemTy).width = 8 := rfl
+theorem ptr_w : MemTy.ptr.width = 8 := rfl
+theorem i32_w : i32.width = 4 := rfl
+theorem i8_w : i8.width = 1 := rfl
 
-private theorem Reach.glob {P : Program} {o : Oracle} {s s' : State} (h : Reach P o s s') :
+theorem Reach.glob {P : Program} {o : Oracle} {s s' : State} (h : Reach P o s s') :
     s'.mem.globals = s.mem.globals := by
   obtain ⟨n, e⟩ := h; rw [← e]; exact globals_run_update n s
 
-private theorem step_glob {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') :
+theorem step_glob {P : Program} {o : Oracle} {s s' : State} (h : P.step o s = s') :
     s'.mem.globals = s.mem.globals := by
   rw [← h]; exact globals_run_update 1 s
 
 /-- The storage a `Map` holds is a block below `m.next`. -/
-private theorem MapAt.storage_lt {m : Mem} {pb off g hb : Nat} {st : MapState} (h : MapAt m pb off g st) (fresh : m.Fresh)
+theorem MapAt.storage_lt {m : Mem} {pb off g hb : Nat} {st : MapState} (h : MapAt m pb off g st) (fresh : m.Fresh)
     (hs : Storage m pb off hb) : hb < m.next := by
   obtain ⟨⟨M, hM, pos⟩, r8⟩ := hs
   rcases h.storage with ⟨h0, -, -, -, -, -⟩ | ⟨-, -, -, hb', -, -, r8', -, sto⟩
@@ -1874,13 +1815,13 @@ private theorem MapAt.storage_lt {m : Mem} {pb off g hb : Nat} {st : MapState} (
   · rw [r8'] at r8; cases r8; exact own_lt sto.own fresh
 
 /-- The `Map` across what keeps every block below `m.next` but those of `X`, none of its own. -/
-private theorem MapAt.lw {m m' : Mem} {pb off g : Nat} {st : MapState} {X : Nat → Prop} (h : MapAt m pb off g st)
+theorem MapAt.lw {m m' : Mem} {pb off g : Nat} {st : MapState} {X : Nat → Prop} (h : MapAt m pb off g st)
     (fresh : m.Fresh) (L : Lw m.next X m m') (xp : ¬X pb) (xg : ¬X g) (xh : ∀ hb, Storage m pb off hb → ¬X hb)
     (e : m'.globals = m.globals) : MapAt m' pb off g st :=
   h.same (L pb (own_lt h.own fresh) xp) (L g (own_lt h.global.2.1 fresh) xg)
     (fun hb hs => L hb (h.storage_lt fresh hs) (xh hb hs)) e
 
-private theorem Storage.same {m m' : Mem} {pb off hb : Nat} (hs : Storage m' pb off hb) (sp : Same m m' pb) :
+theorem Storage.same {m m' : Mem} {pb off hb : Nat} (hs : Storage m' pb off hb) (sp : Same m m' pb) :
     Storage m pb off hb := by
   obtain ⟨⟨M, rM, pM⟩, r8⟩ := hs
   exact ⟨⟨M, by rw [← sp.2.1]; exact rM, pM⟩, by rw [← sp.2.1]; exact r8⟩
@@ -1889,20 +1830,16 @@ private theorem Storage.same {m m' : Mem} {pb off hb : Nat} (hs : Storage m' pb 
 locals: the `Map` holding the key with the value besides what it held, one more entry, in its storage
 `hb`; below the frame only the `Map`'s 48 bytes and the blocks `own` changed; from the frame's start on
 only the blocks of `X` alive. -/
-private def AddTail (M : Mem) (X : List Nat) (pb off g hb : Nat) (own : Nat → Prop) (st : MapState) (k v : Int)
+def AddTail (M : Mem) (X : List Nat) (pb off g hb : Nat) (own : Nat → Prop) (st : MapState) (k v : Int)
     (r : Outcome) (mF : Mem) : Prop :=
   r = .ret none ∧ (∃ st', MapAt mF pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
-      ∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
+      (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧ st.growth ≤ st'.growth + 1) ∧
     KeepsOut M.next M mF [(.ptr pb off 0, 48)] own ∧ mF.Fresh ∧
     (∀ c, M.next ≤ c → c ∉ X → (mF.blocks c).alive = false) ∧ M.next ≤ mF.next ∧
     ∀ hb', Storage mF pb off hb' ↔ hb' = hb
 
-private theorem Fin.mono {P : Program} {o : Oracle} {s : State} {post post' : Outcome → Mem → Prop}
-    (f : Fin P o s post) (h : ∀ r m, post r m → post' r m) : Fin P o s post' :=
-  let ⟨n, r, e, p⟩ := f; ⟨n, r, e, h _ _ p⟩
-
 /-- `dead x`, its memory named. -/
-private theorem sx_dead' {P : Program} {o : Oracle} {k : Nat} {rs : List (Value × Nat)} {own : Nat → Prop}
+theorem sx_dead' {P : Program} {o : Oracle} {k : Nat} {rs : List (Value × Nat)} {own : Nat → Prop}
     {m0 m : Mem} {L X : List Nat} {fn : Func} {b i x : Nat} (S : FSX X fn rs own m0 m L)
     (hs : (F fn L b i).stmt? = some (.dead x)) {b0 : Nat} (h0 : L[x]? = some b0) :
     ∃ m', P.step o (St m k (F fn L b i)) = St m' k (F fn L b (i + 1)) ∧ FSX X fn rs own m0 m' L ∧
@@ -1913,7 +1850,7 @@ private theorem sx_dead' {P : Program} {o : Oracle} {k : Nat} {rs : List (Value 
 set_option maxHeartbeats 4000000 in
 /-- Block 4 of `add`, the slot found and `growth_left_` decremented when it was empty: the control byte,
 the entry, `++size_`. -/
-private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat} {own : Nat → Prop}
+theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat} {own : Nat → Prop}
     {pb off g hb slot fuel gr : Nat} {st : MapState} {kb ko kt vb vo vt : Nat} {k v : Int} {G : String → Option Nat}
     (S : FSX X addFn [(.ptr pb off 0, 48)] own M m' L)
     (h0 : Has addFn m' L 0 (.ptr pb off 0)) (h1 : Has addFn m' L 1 (.int (hashOf k : Int)))
@@ -1956,7 +1893,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   have KA := (K1.trans K2).trans K3
   have c15 := (S3.lt ob15.1).1
   obtain ⟨n4, kk4, R4, S4, post4, ob15, K4, -, L4⟩ := sx_call_obj (P := program) (o := orc) (k := kk) (b := 4) (i := 3)
-    S3 rfl (ops_cons h16.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_controlMut
+    S3 rfl (operands_cons h16.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_controlMut
     (controlMut_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
     ⟨S3.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob15.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob15.2.2.2; omega, ((T1 pb pD id).1 opb).1,
@@ -1974,7 +1911,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
     (ty := .ptr) S4 rfl rfl
   refine Fin.step st5 ?_
   obtain ⟨n6, st6, S6, -, h17, K6, L6⟩ := sx_assign (P := program) (o := orc) (k := kk4) (b := 4) (i := 5) S5 rfl sl17
-    (op_at (off := 0) (h16.tr (K4.trans K5) (by decide)) rfl (ob15.tr K5 (by decide)).2.2.1 (sp15.tr K5 (by decide) ob15.1).1)
+    (op_at_has (off := 0) (h16.tr (K4.trans K5) (by decide)) rfl (ob15.tr K5 (by decide)).2.2.1 (sp15.tr K5 (by decide) ob15.1).1)
     rfl
   refine Fin.step st6 ?_
   obtain ⟨n7, st7, S7, -, sl18, K7, L7⟩ := sx_live_val (P := program) (o := orc) (k := kk4) (b := 4) (i := 6) (x := 18)
@@ -1982,7 +1919,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   refine Fin.step st7 ?_
   have K57 := (K5.trans K6).trans K7
   obtain ⟨n8, st8, S8, -, h18, K8, L8⟩ := sx_assign (P := program) (o := orc) (k := kk4) (b := 4) (i := 7) S7 rfl sl18
-    (op_at (off := 8) (h16.tr (K4.trans K57) (by decide)) rfl (ob15.tr K57 (by decide)).2.2.1 (sp15.tr K57 (by decide) ob15.1).2)
+    (op_at_has (off := 8) (h16.tr (K4.trans K57) (by decide)) rfl (ob15.tr K57 (by decide)).2.2.1 (sp15.tr K57 (by decide) ob15.1).2)
     (adm64 (by omega))
   refine Fin.step st8 ?_
   obtain ⟨n9, st9, S9, -, sl19, K9, L9⟩ := sx_live_val (P := program) (o := orc) (k := kk4) (b := 4) (i := 8) (x := 19)
@@ -1997,7 +1934,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   refine Fin.step st11 ?_
   have KB := (KB.trans K10).trans K11
   obtain ⟨n12, kk12, R12, S12, h20, K12, L12, -⟩ := sx_callv (P := program) (o := orc) (k := kk4) (b := 4) (i := 11)
-    (x := 20) S11 rfl (ops_cons (h1.tr KB (by decide)).op ops_nil) ffind_tagOf (tagOf_correct (hashOf k) hh)
+    (x := 20) S11 rfl (operands_cons (h1.tr KB (by decide)).op operands_nil) ffind_tagOf (tagOf_correct (hashOf k) hh)
     ⟨S11.inv.fresh, rfl⟩ ret_loads sl20 (by simp [MemTy.admits, IntTy.holds]; omega)
   refine R12.fin ?_
   obtain ⟨n13, st13, S13, -, sl21, K13, L13⟩ := sx_live_val (P := program) (o := orc) (k := kk12) (b := 4) (i := 12)
@@ -2014,9 +1951,9 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   have ohb14 := (shb14.1 sto.own).1
   obtain ⟨n15, kk15, R15, S15, pc, wc, K15⟩ := sx_call_w (P := program) (o := orc) (k := kk12) (b := 4) (i := 14)
     (p := .ptr hb 0 0) (n := st.map.mask + 8) (xs := []) S14 rfl
-    (ops_cons (h17.tr K7_14 (by decide)).op (ops_cons (h18.tr (((((K9.trans K10).trans K11).trans K12).trans K13).trans K14)
-      (by decide)).op (ops_cons (h19.tr (((K11.trans K12).trans K13).trans K14) (by decide)).op
-      (ops_cons h21.op ops_nil)))) ffind_setControl
+    (operands_cons (h17.tr K7_14 (by decide)).op (operands_cons (h18.tr (((((K9.trans K10).trans K11).trans K12).trans K13).trans K14)
+      (by decide)).op (operands_cons (h19.tr (((K11.trans K12).trans K13).trans K14) (by decide)).op
+      (operands_cons h21.op operands_nil)))) ffind_setControl
     (setControl_correct hb 0 st.map.mask slot ((hashOf k : Int) % 128))
     ⟨S14.inv.fresh, by rw [show ((st.map.mask + 8 : Nat) : Int) = (st.map.mask : Int) + 8 by omega], hm.inv.1, h7, hM60, slt, by omega, by omega,
       TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ohb14.root 0, by rw [(shb14.1 sto.own).2, sto.size]; omega⟩
@@ -2031,7 +1968,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
     (fun y c _ hc qb qo qt e => by cases e; exact (S14.out hbD hc).symm)
   refine R15.fin ?_
   obtain ⟨pc1, pc2, pc3, -⟩ := pc
-  have LS : Lv M.next X (· = hb) n14 n15 := Lv.of_keeps wc.keeps (fun _ d => S14.dlt d) fun qb qo qt e _ => by cases e; rfl
+  have St : Lv M.next X (· = hb) n14 n15 := Lv.of_keeps wc.keeps (fun _ d => S14.dlt d) fun qb qo qt e _ => by cases e; rfl
   have ohb15 := wc.keeps.own hb (S14.dlt hbD) ohb14
   have zhb15 := (wc.keeps.root hb _ (S14.dlt hbD) ohb14.root).2.1
   have khb15 := wc.keeps.kind hb (S14.dlt hbD)
@@ -2053,11 +1990,11 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   have ob22 := ob22.tr K19 (by decide)
   have T2 : Lv M.next X (fun _ => False) n15 _ := ((L16.trans L17).trans L18).trans L19
   have KC := (((K15'.trans K16).trans K17).trans K18).trans K19
-  have spb19 : Same m' _ pb := ((T1 pb pD id).trans (LS pb pD fun e => hbpb e.symm)).trans (T2 pb pD id)
+  have spb19 : Same m' _ pb := ((T1 pb pD id).trans (St pb pD fun e => hbpb e.symm)).trans (T2 pb pD id)
   have c22 := (S19.lt ob22.1).1
   have shb19 : (_ : Mem).Own hb := ((T2 hb hbD id).1 ohb15).1
   obtain ⟨n20, kk20, R20, S20, post20, ob22, K20, -, L20⟩ := sx_call_obj (P := program) (o := orc) (k := kk15) (b := 4)
-    (i := 19) S19 rfl (ops_cons h23.op (ops_cons (h0.tr (((KA.trans K4).trans K5).trans KC) (by decide)).op ops_nil)) ffind_entriesMut
+    (i := 19) S19 rfl (operands_cons h23.op (operands_cons (h0.tr (((KA.trans K4).trans K5).trans KC) (by decide)).op operands_nil)) ffind_entriesMut
     (entriesMut_correct (.ptr _ 0 0) pb off (.ptr hb (st.map.mask + 9) 0) st.map.mask)
     ⟨S19.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob22.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob22.2.2.2; omega, (spb19.1 opb).1,
@@ -2079,8 +2016,8 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   obtain ⟨U, n22, kk22, rfl, R22, S22, h24, K22, -, L22⟩ :=
     sx_callq (P := program) (o := orc) (k := kk20) (b := 4) (i := 21) (x := 24) (ty := .ptr)
     (Q := fun U => U = .ptr hb (st.map.mask + 9 + 8 * slot) 0) S21 rfl
-    (ops_cons (h23.tr (K20.trans K21) (by decide)).op (ops_cons (h6.tr ((((KA.trans K4).trans K5).trans KC).trans (K20.trans K21))
-      (by decide)).op ops_nil)) ffind_indexEntry
+    (operands_cons (h23.tr (K20.trans K21) (by decide)).op (operands_cons (h6.tr ((((KA.trans K4).trans K5).trans KC).trans (K20.trans K21))
+      (by decide)).op operands_nil)) ffind_indexEntry
     (indexEntry_correct (.ptr _ 0 0) hb (st.map.mask + 9) 0 st.map.mask slot)
     ⟨S21.inv.fresh, rfl, by omega, (ob22.tr K21 (by decide)).2.2.1.root.canRead 0, (sp22.tr K21 (by decide) ob22.1).1,
       (sp22.tr K21 (by decide) ob22.1).2, ohb21.1, fits21⟩
@@ -2100,14 +2037,14 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   have kD : kb < M.next ∨ kb ∈ X := Or.inl akb.2.2
   have vD : vb < M.next ∨ vb ∈ X := Or.inl avb.2.2
   have skb : Same mB n22 kb :=
-    (((LP kb kD akb.1).trans (T1 kb kD id)).trans (LS kb kD akb.2.1)).trans (T2 kb kD id)
+    (((LP kb kD akb.1).trans (T1 kb kD id)).trans (St kb kD akb.2.1)).trans (T2 kb kD id)
   have svb : Same mB n22 vb :=
-    (((LP vb vD avb.1).trans (T1 vb vD id)).trans (LS vb vD avb.2.1)).trans (T2 vb vD id)
+    (((LP vb vD avb.1).trans (T1 vb vD id)).trans (St vb vD avb.2.1)).trans (T2 vb vD id)
   have KD := (KC.trans K20).trans (K21.trans K22)
   obtain ⟨n23, kk23, R23, S23, pk, wk, K23⟩ := sx_call_w (P := program) (o := orc) (k := kk22) (b := 4) (i := 22)
     (p := .ptr hb (st.map.mask + 9 + 8 * slot) 0) (n := 8) (xs := []) S22 rfl
-    (ops_cons h24.op (ops_cons (h2.tr (((KA.trans K4).trans K5).trans KD) (by decide)).op
-      (ops_cons (h3.tr (((KA.trans K4).trans K5).trans KD) (by decide)).op ops_nil))) ffind_construct
+    (operands_cons h24.op (operands_cons (h2.tr (((KA.trans K4).trans K5).trans KD) (by decide)).op
+      (operands_cons (h3.tr (((KA.trans K4).trans K5).trans KD) (by decide)).op operands_nil))) ffind_construct
     (construct_correct (.ptr hb (st.map.mask + 9 + 8 * slot) 0) (.ptr kb ko kt) (.ptr vb vo vt) k v)
     ⟨S22.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ohb22.1.root _,
       fun _ _ _ e => by cases e; rw [zhb22]; omega, by rw [skb.2.1]; exact rk, by rw [svb.2.1]; exact rv,
@@ -2130,7 +2067,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
   obtain ⟨n24, st24, S24, K24, L24, -⟩ := sx_dead' (P := program) (o := orc) (k := kk23) (b := 4) (i := 23) (x := 22) S23 rfl
     (ob22.tr ((K21.trans K22).trans K23) (by decide)).1
   refine Fin.step st24 ?_
-  have spb24 : Same m' n24 pb := ((((T1 pb pD id).trans (LS pb pD fun e => hbpb e.symm)).trans (T2 pb pD id)).trans
+  have spb24 : Same m' n24 pb := ((((T1 pb pD id).trans (St pb pD fun e => hbpb e.symm)).trans (T2 pb pD id)).trans
     (LC pb pD fun e => hbpb e.symm)).trans (L24 pb pD id)
   have rsz : n24.read (.ptr pb (off + 32) 0) u64 = some (.int (st.size : Int)) := by
     rw [spb24.2.1, rpb (off + 32) u64 (Or.inl (by rw [u64_w]; omega))]; exact hm.size
@@ -2139,7 +2076,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
     (b := 4) (i := 24) (off := 32) (n := 48) S24 rfl (h0.tr (((((KA.trans K4).trans K5).trans KD).trans K23).trans K24) (by decide)) rfl
     (spb24.1 opb).1 plt (by rw [(spb24.1 opb).2, spb]; have := hm.fits; rw [u64_w]; omega) (List.mem_singleton_self _)
     (by rw [u64_w]; omega)
-    (rvalue_binop' (int_of_operand (op_at (h0.tr (((((KA.trans K4).trans K5).trans KD).trans K23).trans K24) (by decide)) rfl
+    (rvalue_binop' (int_of_operand (op_at_has (h0.tr (((((KA.trans K4).trans K5).trans KD).trans K23).trans K24) (by decide)) rfl
       (spb24.1 opb).1 rsz)) (int_const 1) (TbcHeap.Lowered.VecInt.add_eval (b := 1) ssz (by decide) (by omega)))
     (adm64 (by omega))
   refine Fin.step st25 ?_
@@ -2158,7 +2095,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
     rw [ehb, wk.keeps.read hb j 0 ty (S22.dlt hbD) fun _ _ _ e => by cases e; exact Or.inr d, (T2 hb hbD id).2.1]
   have ng : g ≠ pb := fun e => hm.apart e.symm
   have sg : Same mB (n25.release (F addFn _ 4 25)) g :=
-    (((((((LP g gD ng).trans (T1 g gD id)).trans (LS g gD hbg.symm)).trans (T2 g gD id)).trans
+    (((((((LP g gD ng).trans (T1 g gD id)).trans (St g gD hbg.symm)).trans (T2 g gD id)).trans
       (LC g gD hbg.symm)).trans (L24 g gD id)).trans (Same.of_eq (oth25 g ng))).trans (Same.of_eq (RL g gD))
   obtain ⟨st', hmF, hmem, hszF, _hgF, hhold⟩ := add_mapAt (mF := n25.release (F addFn _ 4 25)) hm h7 hroom hgr0 hpd hbpb hbg rctl
     rent sto hk hv absent hff (Mem.Own.of_block_eq (RL pb pD) opb25) (by rw [RL pb pD, spb25, (spb24.1 opb).2, spb])
@@ -2193,7 +2130,8 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
     ⟨by rw [ehb]; exact pk1, by rw [ehb]; exact pk2⟩
   have r8F := rdF (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)) (Or.inl (by rw [ptr_w]; omega))
   have r24F := rdF (off + 24) u64 (Or.inl (by rw [u64_w]; omega)) (Or.inl (by rw [u64_w]; omega))
-  refine ⟨rfl, ⟨st', hmF, hmem, hszF, hhold⟩, kF, freshF, deadF, nextF, fun hb' => ⟨fun hs => ?_, ?_⟩⟩
+  refine ⟨rfl, ⟨st', hmF, hmem, hszF, hhold, by rw [_hgF]; split <;> omega⟩, kF, freshF, deadF, nextF,
+    fun hb' => ⟨fun hs => ?_, ?_⟩⟩
   · have r8' := hs.2
     rw [r8F, rctl] at r8'; cases r8'; rfl
   · rintro rfl
@@ -2202,7 +2140,7 @@ private theorem add_b4 {orc : Oracle} {M mB m' : Mem} {kk : Nat} {L X : List Nat
 set_option maxHeartbeats 2000000 in
 /-- `add` from block 2 on, with room: in a frame entered from `M`, the `Map` at `mB`, its storage `hb`
 below the frame or one of the blocks `X` alive beside the locals. -/
-private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {own : Nat → Prop} {pb off g hb : Nat}
+theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {own : Nat → Prop} {pb off g hb : Nat}
     {st : MapState} {kb ko kt vb vo vt : Nat} {k v : Int} {G : String → Option Nat}
     (S : FSX X addFn [(.ptr pb off 0, 48)] own M mB L)
     (h0 : Has addFn mB L 0 (.ptr pb off 0)) (h1 : Has addFn mB L 1 (.int (hashOf k : Int)))
@@ -2242,7 +2180,7 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
   have KA := ((K5.trans K6).trans K7).trans K8
   have c7 := (S8.lt ob7.1).1
   obtain ⟨m9, kk9, R9, S9, post9, ob7, K9, -, L9⟩ := sx_call_obj (P := program) (o := orc) (k := kk) (b := 2) (i := 4)
-    S8 rfl (ops_cons h8.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_controlView
+    S8 rfl (operands_cons h8.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_controlView
     (controlView_correct (.ptr m5.next 0 0) pb off (.ptr hb 0 0) st.map.mask)
     ⟨S8.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob7.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob7.2.2.2; omega, ((LA pb pD id).1 hm.own).1,
@@ -2260,9 +2198,9 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
     sx_callq (P := program) (o := orc) (k := kk9) (b := 2) (i := 5) (x := 6) (ty := u64)
     (Q := fun U => ∃ n : Nat, U = .int n ∧ (n < st.map.mask ∧ (st.map.control n).isFree = true) ∧
       ∃ fuel, st.map.firstFree fuel (hashOf k / 128 % (st.map.mask + 1)) 0 = some n) S9 rfl
-    (ops_cons (op_at (off := 0) (h8.tr K9 (by decide)) rfl ob7.2.2.1 sp7.1)
-      (ops_cons (op_at (off := 8) (h8.tr K9 (by decide)) rfl ob7.2.2.1 sp7.2)
-      (ops_cons (h1.tr (KA.trans K9) (by decide)).op ops_nil))) ffind_firstFree
+    (operands_cons (op_at_has (off := 0) (h8.tr K9 (by decide)) rfl ob7.2.2.1 sp7.1)
+      (operands_cons (op_at_has (off := 8) (h8.tr K9 (by decide)) rfl ob7.2.2.1 sp7.2)
+      (operands_cons (h1.tr (KA.trans K9) (by decide)).op operands_nil))) ffind_firstFree
     (firstFree_correct hb 0 st.map (hashOf k))
     ⟨S9.inv.fresh, by rw [show ((st.map.mask + 8 : Nat) : Int) = (st.map.mask : Int) + 8 by omega], hh, hm.inv, h7, hM60, hemp, hm.bits, sto.ctrl.same (LA hb hbD id),
       ((LA hb hbD id).1 sto.own).1.1, ((LA hb hbD id).1 sto.own).1.root.canRead 0,
@@ -2302,7 +2240,7 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
   have KA := (((KA.trans K11).trans K12).trans K13).trans K14
   have c9 := (S14.lt ob9.1).1
   obtain ⟨m15, kk15, R15, S15, post15, ob9, K15, -, L15⟩ := sx_call_obj (P := program) (o := orc) (k := kk10) (b := 2)
-    (i := 10) S14 rfl (ops_cons h10.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_controlView
+    (i := 10) S14 rfl (operands_cons h10.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_controlView
     (controlView_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
     ⟨S14.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob9.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob9.2.2.2; omega, ((LA pb pD id).1 hm.own).1,
@@ -2323,8 +2261,8 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
   obtain ⟨U, m17, kk17, rfl, R17, S17, h11, K17, -, L17⟩ :=
     sx_callq (P := program) (o := orc) (k := kk15) (b := 2) (i := 12) (x := 11) (ty := .ptr)
     (Q := fun U => U = .ptr hb (0 + 1 * slot) 0) S16 rfl
-    (ops_cons (h10.tr (K15.trans K16) (by decide)).op (ops_cons (h6.tr (((((K11.trans K12).trans K13).trans K14).trans
-      K15).trans K16) (by decide)).op ops_nil)) ffind_indexByte
+    (operands_cons (h10.tr (K15.trans K16) (by decide)).op (operands_cons (h6.tr (((((K11.trans K12).trans K13).trans K14).trans
+      K15).trans K16) (by decide)).op operands_nil)) ffind_indexByte
     (indexConstByte_correct (.ptr _ 0 0) hb 0 0 (st.map.mask + 8) slot)
     ⟨S16.inv.fresh, rfl, by omega, ob9.2.2.1.root.canRead 0, sp9.1, sp9.2, ((LA hb hbD id).1 sto.own).1.1,
       by rw [((LA hb hbD id).1 sto.own).2, sto.size]; omega⟩
@@ -2344,7 +2282,7 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
     (x := 12) (ty := i32) S17 rfl rfl
   refine Fin.step st18 ?_
   obtain ⟨m19, st19, S19, -, h12, K19, L19⟩ := sx_assign (P := program) (o := orc) (k := kk17) (b := 2) (i := 14) S18 rfl
-    sl12 (rvalue_cast_eq (int_of_operand (op_at (h11.tr K18 (by decide)) rfl ((LA.trans L18) hb hbD id |>.1
+    sl12 (rvalue_cast_eq (int_of_operand (op_at_has (h11.tr K18 (by decide)) rfl ((LA.trans L18) hb hbD id |>.1
       sto.own).1 (by rw [(L18 hb hbD id).2.1]; exact rc)))
       (wrap32 (by omega) (by omega))) (by simp [MemTy.admits, IntTy.holds]; omega)
   refine Fin.step st19 ?_
@@ -2379,7 +2317,7 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
     obtain ⟨mS, stS, SS, -, rS, oS, ownS, szS, KS, othS⟩ := sx_store_rs (P := program) (o := orc) (k := kk17) (b := 3)
       (i := 0) (off := 40) (n := 48) S24 rfl h0B rfl opbB.1 plt (by rw [opbB.2, u64_w]; have := hm.fits; omega)
       (List.mem_singleton_self _) (by rw [u64_w]; omega)
-      (rvalue_binop' (int_of_operand (op_at h0B rfl opbB.1 (by rw [(LA pb pD id).2.1]; exact hm.growth))) (int_const 1)
+      (rvalue_binop' (int_of_operand (op_at_has h0B rfl opbB.1 (by rw [(LA pb pD id).2.1]; exact hm.growth))) (int_const 1)
         (TbcHeap.Lowered.VecInt.sub_eval (b := 1) glt64 (by omega))) (adm64 (by omega))
     refine Fin.step stS ?_
     refine Fin.step (s_goto (b := 3) (i := 1) rfl) ?_
@@ -2396,11 +2334,19 @@ private theorem add_b2 {orc : Oracle} {M mB : Mem} {kk : Nat} {L X : List Nat} {
       (Lv.mono LA fun _ h => h.elim) opbB.1 opbB.2
       (by rw [(LA pb pD id).2.1]; exact hm.growth) (fun off' ty' _ => (LA pb pD id).2.1 _ _ _) (by simp [he]) hG
 
+/-- `add` with room: the map holds the key with the value besides what it held, one more entry, at most one
+slot less to spare, in the storage it had; only the `Map` and its storage change. -/
+def AddRoomPost (pb off g : Nat) (st : MapState) (k v : Int) (m : Mem) (_ : List Value) : Outcome → Mem → Prop
+  | .ret none, m' => ∃ st', MapAt m' pb off g st' ∧ st'.memory = st.memory ∧ st'.size = st.size + 1 ∧
+      st.growth ≤ st'.growth + 1 ∧ (∀ k' w, st'.map.Holds k' w ↔ (k' = k ∧ w = v) ∨ st.map.Holds k' w) ∧
+      MapFrame m m' pb off
+  | _, _ => False
+
 set_option maxHeartbeats 2000000 in
 /-- `add` with room, and the storage it leaves is the one it had. -/
-private theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
+theorem add_room_grow (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
     Triple program addFn (fun m vs => AddPre pb off g st kp vp k v m vs ∧ 0 < st.growth)
-      (fun m vs r m' => AddPost pb off g st k v m vs r m' ∧ ∀ hb, Storage m' pb off hb → Storage m pb off hb) := by
+      (AddRoomPost pb off g st k v) := by
   intro orc m vs kk ⟨⟨fresh, hvs, hm, hk, hv, absent, rk, rv, ck, cv, ap⟩, hgr⟩
   subst hvs
   obtain ⟨kb, ko, kt, rfl⟩ := ck.ptr
@@ -2418,7 +2364,7 @@ private theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value)
   have acc : addFn.accepts [.ptr pb off 0, .int (hashOf k : Int), .ptr kb ko kt, .ptr vb vo vt] = true := by
     simp [Func.accepts, addFn, MemTy.admits, IntTy.holds]; omega
   rw [enter_call kk acc]
-  change Fin program orc _ (fun r m' => AddPost pb off g st k v m _ r m' ∧ ∀ hb, Storage m' pb off hb → Storage m pb off hb)
+  change Fin program orc _ (fun r m' => AddRoomPost pb off g st k v m _ r m')
   refine Fin.glob ?_
   show Fin program orc (St _ kk (F addFn _ 0 0)) _
   generalize hvs : [Value.ptr pb off 0, .int (hashOf k : Int), .ptr kb ko kt, .ptr vb vo vt] = vs at *
@@ -2446,7 +2392,7 @@ private theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value)
   have LA := ((LE.trans (Lw.of_low lo1)).trans (Lw.of_low lo2)).trans (Lw.of_low lo3)
   have KA := (K1.trans K2).trans K3
   obtain ⟨m4, st4, S4, -, h5, K4, lo4⟩ := s_assign (P := program) (o := orc) (k := kk) (b := 0) (i := 3) S3 rfl sl5
-    (rvalue_binop' (int_of_operand (op_at (h0.tr KA (by decide)) rfl ((LA pb plt id).1 hm.own).1
+    (rvalue_binop' (int_of_operand (op_at_has (h0.tr KA (by decide)) rfl ((LA pb plt id).1 hm.own).1
       (by rw [(LA pb plt id).2.1]; exact hm.growth))) (h4.tr K3 (by decide)).int (TbcHeap.Lowered.VecInt.eq_eval glt64
       (b := 0) (by decide))) (by split <;> rfl)
   refine Fin.step st4 ?_
@@ -2464,10 +2410,23 @@ private theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value)
     (skb.2.2.2 _ _ ck) (svb.2.2.2 _ _ cv) ⟨akp, akh hb hst, aklt⟩ ⟨avp, avh hb hst, avlt⟩ plt glt (Or.inl hblt)
     (fun _ => hst) (gl4.trans gE.symm).symm).mono ?_
   rintro r mF post gl
-  obtain ⟨rfl, ⟨st', hmF, hmem, hsz, hhold⟩, kF, freshF, deadF, nextF, stoF⟩ := post gl
-  refine ⟨⟨st', hmF, hmem, hsz, hhold, fun _ => ⟨kF, freshF, fun c le => deadF c le (by simp), nextF, fun hb' hs => ?_⟩,
-    fun h => absurd h (by omega)⟩, fun hb' hs => ?_⟩
-  all_goals rw [(stoF hb').1 hs]; exact hst
+  obtain ⟨rfl, ⟨st', hmF, hmem, hsz, hhold, hgro⟩, kF, freshF, deadF, nextF, stoF⟩ := post gl
+  refine ⟨st', hmF, hmem, hsz, hgro, hhold, kF, freshF, fun c le => deadF c le (by simp), nextF, fun hb' hs => ?_⟩
+  rw [(stoF hb').1 hs]; exact hst
+
+/-- `add` with room, and the storage it leaves is the one it had. -/
+theorem add_room_strong (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
+    Triple program addFn (fun m vs => AddPre pb off g st kp vp k v m vs ∧ 0 < st.growth)
+      (fun m vs r m' => AddPost pb off g st k v m vs r m' ∧ ∀ hb, Storage m' pb off hb → Storage m pb off hb) :=
+  fun o m vs kk h => by
+    obtain ⟨n, r, e, p⟩ := add_room_grow pb off g st kp vp k v o m vs kk h
+    refine ⟨n, r, e, ?_⟩
+    match r, p with
+    | .ret none, ⟨st', hm', hmem, hsz, _, hold, F⟩ =>
+      exact ⟨⟨st', hm', hmem, hsz, hold, fun _ => F, fun h0 => absurd h0 (by have := h.2; omega)⟩, F.same⟩
+    | .ret (some _), p => exact p.elim
+    | .trap, p => exact p.elim
+    | .unwind _, p => exact p.elim
 
 /-! ## `erase` -/
 
@@ -2536,11 +2495,11 @@ private theorem countBelow_pos_of {p : Nat → Bool} {i : Nat} (hp : p i = true)
     · have := countBelow_pos_of hp n (by omega); omega
 
 private theorem ffind_destroy : program.find destroy_atFn.name = some destroy_atFn :=
-  LocateProof.find_of_index 60 rfl (by decide +kernel)
+  LocateProof.find_of_index 66 rfl (by decide +kernel)
 private theorem ffind_matchEmpty : program.find matchEmptyFn.name = some matchEmptyFn :=
-  LocateProof.find_of_index 63 rfl (by decide +kernel)
+  LocateProof.find_of_index 69 rfl (by decide +kernel)
 private theorem ffind_lastFromEnd : program.find lastFromEndFn.name = some lastFromEndFn :=
-  LocateProof.find_of_index 64 rfl (by decide +kernel)
+  LocateProof.find_of_index 70 rfl (by decide +kernel)
 
 /-- The `Map` after `erase` of slot `i`: its fields, control bytes and entries as `TbcDs.MapM.erase` says, the
 rest as it was. -/
@@ -2576,7 +2535,8 @@ private theorem erase_mapAt {m mF : Mem} {pb off g hb i : Nat} {st : MapState} {
   have hcount := hm.count
   refine ⟨MapState.mk (st.map.erase i empties) (st.size - 1) (st.growth + (if empties then 1 else 0)) st.memory,
     ⟨opb, by rw [spb]; exact hm.fits, hm.apart, hm.global.same sg gl, by rw [r0]; exact hm.memory, hm.memoryPtr,
-      by rw [r24]; exact hm.mask, r32, r40, inv', probe', uniq', ?_, ?_, ?_, ?_⟩, rfl, rfl, ?_⟩
+      by rw [r24]; exact hm.mask, r32, r40, inv', probe', uniq', ?_, ?_, ?_,
+      TbcDs.MapM.erase_noSentinel hm.noSentinel i empties, ?_⟩, rfl, rfl, ?_⟩
   · intro j hj b hb'
     simp only [TbcDs.MapM.erase, TbcDs.MapM.set] at hb'
     split at hb'
@@ -2671,7 +2631,7 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     have KA := (K1.trans K2).trans K3
     have cx := (S3.lt obx.1).1
     obtain ⟨n4, kk4, R4, S4, post4, obx, K4, -, -, L4⟩ := s_call_obj (P := program) (o := orc) (k := kk) (b := 2)
-      (i := 3) S3 rfl (ops_cons hy.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_controlMut
+      (i := 3) S3 rfl (operands_cons hy.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_controlMut
       (controlMut_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
       ⟨S3.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite obx.2.2.1.root 0,
         fun _ _ _ e => by cases e; have := obx.2.2.2; omega, ((T pb plt id).1 opb).1,
@@ -2687,9 +2647,9 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     have ohb4 := (T hb hblt id).1 ohb
     obtain ⟨n5, kk5, R5, S5, pc, wc, K5⟩ := s_call_w (P := program) (o := orc) (k := kk4) (b := 2) (i := 4)
       (p := .ptr hb 0 0) (n := st.map.mask + 8) (xs := []) S4 rfl
-      (ops_cons (op_at (off := 0) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.1)
-        (ops_cons (op_at (off := 8) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.2)
-        (ops_cons (h1.tr (KA.trans K4) (by decide)).op (ops_cons rfl ops_nil)))) ffind_setControl
+      (operands_cons (op_at_has (off := 0) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.1)
+        (operands_cons (op_at_has (off := 8) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.2)
+        (operands_cons (h1.tr (KA.trans K4) (by decide)).op (operands_cons rfl operands_nil)))) ffind_setControl
       (setControl_correct hb 0 st.map.mask i (-128))
       ⟨S4.inv.fresh, by rw [show ((st.map.mask + 8 : Nat) : Int) = (st.map.mask : Int) + 8 by omega], hm.inv.1, h7, hM60, hi, by decide, by decide,
         TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ohb4.1.root 0, by rw [ohb4.2, zhb]; omega⟩
@@ -2705,19 +2665,19 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     refine R5.fin ?_
     obtain ⟨pc1, pc2, pc3, -⟩ := pc
     have hn4 := S4.inv.next
-    have LS : Lw m.next (· = hb) n4 n5 := Lw.of_keeps wc.keeps hn4 fun qb qo qt e _ => by cases e; rfl
+    have St : Lw m.next (· = hb) n4 n5 := Lw.of_keeps wc.keeps hn4 fun qb qo qt e _ => by cases e; rfl
     have ohb5 := wc.keeps.own hb (by omega) ohb4.1
     obtain ⟨n6, st6, S6, K6, lo6, -⟩ := s_dead' (P := program) (o := orc) (k := kk5) (b := 2) (i := 5) (x := 30) S5 rfl
       (obx.tr K5 (by decide)).1
     refine Fin.step st6 ?_
-    have spb6 : Same mX _ pb := ((T pb plt id).trans (LS pb plt fun e => hbpb e.symm)).trans (Same.of_eq (lo6 pb plt))
+    have spb6 : Same mX _ pb := ((T pb plt id).trans (St pb plt fun e => hbpb e.symm)).trans (Same.of_eq (lo6 pb plt))
     have hbR : ∀ j ty, n6.read (.ptr hb j 0) ty = n5.read (.ptr hb j 0) ty := fun j ty =>
       read_of_block_eq (lo6 hb hblt) j 0 ty
     obtain ⟨n7, st7, S7, -, r40, rother, opb7, spb7, K7, oth7⟩ := s_store_rs (P := program) (o := orc) (k := kk5)
       (b := 2) (i := 6) (off := 40) (n := 48) S6 rfl (h0.tr (((KA.trans K4).trans K5).trans K6) (by decide)) rfl
       (spb6.1 opb).1 plt (by rw [(spb6.1 opb).2, spb]; have := hm.fits; rw [u64_w]; omega) (List.mem_singleton_self _)
       (by rw [u64_w]; omega)
-      (rvalue_binop' (int_of_operand (op_at (h0.tr (((KA.trans K4).trans K5).trans K6) (by decide)) rfl (spb6.1 opb).1
+      (rvalue_binop' (int_of_operand (op_at_has (h0.tr (((KA.trans K4).trans K5).trans K6) (by decide)) rfl (spb6.1 opb).1
         (by rw [spb6.2.1, rpb (off + 40) u64 (Or.inr (by omega))]; exact hm.growth))) (int_const 1)
         (TbcHeap.Lowered.VecInt.add_eval (b := 1) hgl (by decide) (by omega))) (adm64 (by omega))
     refine Fin.step st7 ?_
@@ -2738,7 +2698,7 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
         some (.int ((st.growth + (if true then 1 else 0) : Nat) : Int)) := by
       rw [read_of_block_eq (RL pb plt)]; exact r40
     have sgF : Same mX (n7.release (F eraseFn ((L.set 30 mX.next).set 31 n1.next) 4 0)) g :=
-      ((((T g glt id).trans (LS g glt hbg.symm)).trans (Same.of_eq (lo6 g glt))).trans
+      ((((T g glt id).trans (St g glt hbg.symm)).trans (Same.of_eq (lo6 g glt))).trans
         (Same.of_eq (oth7 g fun e => hm.apart e.symm))).trans (Same.of_eq (RL g glt))
     have ohbF : (n7.release (F eraseFn ((L.set 30 mX.next).set 31 n1.next) 4 0)).Own hb :=
       Mem.Own.of_block_eq (RL hb hblt) (Mem.Own.of_block_eq (oth7 hb hbpb) (Mem.Own.of_block_eq (lo6 hb hblt) ohb5))
@@ -2794,7 +2754,7 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     have KA := (K1.trans K2).trans K3
     have cx := (S3.lt obx.1).1
     obtain ⟨n4, kk4, R4, S4, post4, obx, K4, -, -, L4⟩ := s_call_obj (P := program) (o := orc) (k := kk) (b := 3)
-      (i := 3) S3 rfl (ops_cons hy.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_controlMut
+      (i := 3) S3 rfl (operands_cons hy.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_controlMut
       (controlMut_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
       ⟨S3.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite obx.2.2.1.root 0,
         fun _ _ _ e => by cases e; have := obx.2.2.2; omega, ((T pb plt id).1 opb).1,
@@ -2810,9 +2770,9 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     have ohb4 := (T hb hblt id).1 ohb
     obtain ⟨n5, kk5, R5, S5, pc, wc, K5⟩ := s_call_w (P := program) (o := orc) (k := kk4) (b := 3) (i := 4)
       (p := .ptr hb 0 0) (n := st.map.mask + 8) (xs := []) S4 rfl
-      (ops_cons (op_at (off := 0) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.1)
-        (ops_cons (op_at (off := 8) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.2)
-        (ops_cons (h1.tr (KA.trans K4) (by decide)).op (ops_cons rfl ops_nil)))) ffind_setControl
+      (operands_cons (op_at_has (off := 0) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.1)
+        (operands_cons (op_at_has (off := 8) (hy.tr K4 (by decide)) rfl obx.2.2.1 spx.2)
+        (operands_cons (h1.tr (KA.trans K4) (by decide)).op (operands_cons rfl operands_nil)))) ffind_setControl
       (setControl_correct hb 0 st.map.mask i (-2))
       ⟨S4.inv.fresh, by rw [show ((st.map.mask + 8 : Nat) : Int) = (st.map.mask : Int) + 8 by omega], hm.inv.1, h7, hM60, hi, by decide, by decide,
         TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ohb4.1.root 0, by rw [ohb4.2, zhb]; omega⟩
@@ -2828,12 +2788,12 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     refine R5.fin ?_
     obtain ⟨pc1, pc2, pc3, -⟩ := pc
     have hn4 := S4.inv.next
-    have LS : Lw m.next (· = hb) n4 n5 := Lw.of_keeps wc.keeps hn4 fun qb qo qt e _ => by cases e; rfl
+    have St : Lw m.next (· = hb) n4 n5 := Lw.of_keeps wc.keeps hn4 fun qb qo qt e _ => by cases e; rfl
     have ohb5 := wc.keeps.own hb (by omega) ohb4.1
     obtain ⟨n6, st6, S6, K6, lo6, -⟩ := s_dead' (P := program) (o := orc) (k := kk5) (b := 3) (i := 5) (x := 32) S5 rfl
       (obx.tr K5 (by decide)).1
     refine Fin.step st6 ?_
-    have spb6 : Same mX _ pb := ((T pb plt id).trans (LS pb plt fun e => hbpb e.symm)).trans (Same.of_eq (lo6 pb plt))
+    have spb6 : Same mX _ pb := ((T pb plt id).trans (St pb plt fun e => hbpb e.symm)).trans (Same.of_eq (lo6 pb plt))
     have hbR : ∀ j ty, n6.read (.ptr hb j 0) ty = n5.read (.ptr hb j 0) ty := fun j ty =>
       read_of_block_eq (lo6 hb hblt) j 0 ty
     refine Fin.step (s_goto (b := 3) (i := 6) rfl) ?_
@@ -2846,7 +2806,7 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
     have ehb : ∀ j ty, (n6.release (F eraseFn ((L.set 32 mX.next).set 33 n1.next) 4 0)).read (.ptr hb j 0) ty = n5.read (.ptr hb j 0) ty := fun j ty => by
       rw [read_of_block_eq (RL hb hblt), hbR]
     have sgF : Same mX (n6.release (F eraseFn ((L.set 32 mX.next).set 33 n1.next) 4 0)) g :=
-      (((T g glt id).trans (LS g glt hbg.symm)).trans (Same.of_eq (lo6 g glt))).trans (Same.of_eq (RL g glt))
+      (((T g glt id).trans (St g glt hbg.symm)).trans (Same.of_eq (lo6 g glt))).trans (Same.of_eq (RL g glt))
     obtain ⟨st', hmF, hmem, hmap, hsz⟩ := erase_mapAt (mF := n6.release (F eraseFn ((L.set 32 mX.next).set 33 n1.next) 4 0)) (empties := false) hm h7 hroom
       hpd hbpb hbg rctl rent sto hi hfull hcond (Mem.Own.of_block_eq (RL pb plt) (spb6.1 opb).1)
       (by rw [RL pb plt, (spb6.1 opb).2, spb])
@@ -2883,47 +2843,47 @@ private theorem erase_tail {orc : Oracle} {m mX : Mem} {kk : Nat} {L : List Nat}
       | rw [← rpb (off + 24) u64 (Or.inl (by rw [u64_w]; omega)), ← pbF]; exact rM
       | rw [← rpb (off + 8) .ptr (Or.inl (by rw [ptr_w]; omega)), ← pbF]; exact r8'
 
-private theorem ffind_grow : program.find growFn.name = some growFn := LocateProof.find_of_index 39 rfl (by decide +kernel)
+theorem ffind_grow : program.find growFn.name = some growFn := LocateProof.find_of_index 41 rfl (by decide +kernel)
 
 /-- `grow`'s triple, with the storage it returns allocated by the call: from `m.next` on. -/
-private def GrowFresh (pb off g : Nat) (st : MapState) (m : Mem) (vs : List Value) (r : Outcome) (m' : Mem) : Prop :=
+def GrowFresh (pb off g : Nat) (st : MapState) (m : Mem) (vs : List Value) (r : Outcome) (m' : Mem) : Prop :=
   GrowPost pb off g st m vs r m' ∧ ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb
 
 /-- What a `KeepsOut` leaves of a block apart from its objects and not owned. -/
-private theorem Same.of_keepsOut {N : Nat} {m m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {c : Nat}
+theorem Same.of_keepsOut {N : Nat} {m m' : Mem} {rs : List (Value × Nat)} {own : Nat → Prop} {c : Nat}
     (k : KeepsOut N m m' rs own) (lt : c < N) (no : ¬own c) (ap : ∀ r ∈ rs, Apart r.1 c) : Same m m' c :=
   ⟨fun o => ⟨k.owned c lt no o, (k.root c _ lt no o.root).2.1⟩,
    fun off t ty => k.read c off t ty lt no fun r hr pb poff pt e => Or.inl (ap r hr pb poff pt e), k.kind c lt,
    fun off t h => k.can c off t lt no ap h⟩
 
-private theorem Storage.fwd {m m' : Mem} {pb off hb : Nat} (hs : Storage m pb off hb) (sp : Same m m' pb) :
+theorem Storage.fwd {m m' : Mem} {pb off hb : Nat} (hs : Storage m pb off hb) (sp : Same m m' pb) :
     Storage m' pb off hb := by
   obtain ⟨⟨M, rM, pM⟩, r8⟩ := hs
   exact ⟨⟨M, by rw [sp.2.1]; exact rM, pM⟩, by rw [sp.2.1]; exact r8⟩
 
 /-- What keeps every block a frame's locals may be in keeps the locals. -/
-private theorem FS.keep {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m m' : Mem} {L : List Nat}
+theorem FS.keep {fn : Func} {rs : List (Value × Nat)} {own : Nat → Prop} {m0 m m' : Mem} {L : List Nat}
     (S : FS fn rs own m0 m L) (h : ∀ c, m0.next ≤ c → c < m.next → Same m m' c) : Keep m m' L L [] :=
   fun _ _ => ⟨rfl, fun c hc => h c (S.lt hc).1 (S.lt hc).2⟩
 
 /-- A frame that only loaded, after a call that grew the `Map` into storage `hb` it allocated: from the
 memory after the call, a frame entered at the caller's `m.next`, with `hb` alive beside its locals. -/
-private theorem FSX.of_grow {fn : Func} {own : Nat → Prop} {m m4 m5 : Mem} {L : List Nat} {pb off hb : Nat}
-    (S : FS fn [] (fun _ => False) m m4 L) (GF : GrowFrame m4 m5 pb off)
+theorem FSX.of_grow {fn : Func} {own : Nat → Prop} {m m4 m5 : Mem} {L : List Nat} {pb off hb : Nat}
+    (S : FS fn [] (fun _ => False) m m4 L) (F : GrowFrame m4 m5 pb off)
     (r8 : m5.read (.ptr pb (off + 8) 0) .ptr = some (.ptr hb 0 0)) (le : m4.next ≤ hb) (lt : hb < m5.next) :
     FSX [hb] fn [(.ptr pb off 0, 48)] own { m5 with next := m.next } m5 L := by
   have hn := S.inv.next
-  have gn := GF.next
-  refine ⟨⟨GF.fresh, fun c lec al => ?_, KeepsOut.of_eq fun _ _ => rfl, by show m.next ≤ m5.next; omega,
+  have gn := F.next
+  refine ⟨⟨F.fresh, fun c lec al => ?_, KeepsOut.of_eq fun _ _ => rfl, by show m.next ≤ m5.next; omega,
     fun c hc => ?_, fun c hc => ?_⟩, S.dist, S.len, fun c hc hl => ?_⟩
   · change m.next ≤ c at lec
     by_cases lt4 : c < m4.next
     · have al4 : (m4.blocks c).alive = true := by
         cases h : (m4.blocks c).alive
-        · rw [GF.keeps.dead c lt4 h] at al; cases al
+        · rw [F.keeps.dead c lt4 h] at al; cases al
         · rfl
       exact List.mem_append_right _ (S.inv.conf c lec al4)
-    · have r8' := (GF.only c (by omega) al).2
+    · have r8' := (F.only c (by omega) al).2
       rw [r8] at r8'; cases r8'; simp
   · change m.next ≤ c
     rcases List.mem_append.1 hc with h | h
@@ -2937,7 +2897,7 @@ private theorem FSX.of_grow {fn : Func} {own : Nat → Prop} {m m4 m5 : Mem} {L 
 set_option maxHeartbeats 2000000 in
 /-- `add` without room: `grow`, then `add` with room in the storage `grow` allocated; or `grow`'s
 exception, the `Map` as it was. -/
-private theorem add_grow_strong
+theorem add_grow_strong
     (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
       (fun o m vs r m' => GrowFresh pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
@@ -2987,7 +2947,7 @@ private theorem add_grow_strong
   have LA := ((LE.trans (Lw.of_low lo1)).trans (Lw.of_low lo2)).trans (Lw.of_low lo3)
   have KA := (K1.trans K2).trans K3
   obtain ⟨m4, st4, S4, -, h5, K4, lo4⟩ := s_assign (P := program) (o := orc) (k := kk) (b := 0) (i := 3) S3 rfl sl5
-    (rvalue_binop' (int_of_operand (op_at (h0.tr KA (by decide)) rfl ((LA pb plt id).1 hm.own).1
+    (rvalue_binop' (int_of_operand (op_at_has (h0.tr KA (by decide)) rfl ((LA pb plt id).1 hm.own).1
       (by rw [(LA pb plt id).2.1]; exact hm.growth))) (h4.tr K3 (by decide)).int (TbcHeap.Lowered.VecInt.eq_eval glt64
       (b := 0) (by decide))) (by split <;> rfl)
   refine Fin.step st4 ?_
@@ -3003,7 +2963,7 @@ private theorem add_grow_strong
   have h0A := h0.tr KA (by decide)
   -- `grow()`.
   obtain ⟨n, out, m5, ⟨⟨hpost, hnew⟩, granted⟩, ha⟩ := call_rule_oracle (o := orc) (s := St m4 kk (F addFn _ 1 0)) (grow pb off g st)
-    rfl rfl rfl (ops_cons h0A.op ops_nil) ffind_grow ⟨⟨S4.inv.fresh, rfl, hm4⟩, hgr⟩
+    rfl rfl rfl (operands_cons h0A.op operands_nil) ffind_grow ⟨⟨S4.inv.fresh, rfl, hm4⟩, hgr⟩
   cases out with
   | trap => exact hpost.elim
   | unwind e =>
@@ -3023,7 +2983,7 @@ private theorem add_grow_strong
   cases rv with
   | some _ => exact hpost.elim
   | none =>
-  obtain ⟨st', hm5, hmem', hsz', hgr', hhold', GF⟩ := hpost
+  obtain ⟨st', hm5, hmem', hsz', hgr', hhold', F⟩ := hpost
   obtain ⟨k5, e5⟩ := ha.ret_ex
   have gl5 : m5.globals = m4.globals := Reach.glob ⟨n, e5⟩
   rcases hm5.storage with ⟨-, h0', -⟩ | ⟨h7', -, -, hb', -, -, rctl', -, sto'⟩
@@ -3032,11 +2992,11 @@ private theorem add_grow_strong
   have hbn : m4.next ≤ hb' := hnew hb' rfl hst'
   -- What `grow` keeps: every block below its frame but the `Map`'s and its old storage.
   have SG : ∀ c, c < m4.next → c ≠ pb → ¬ Storage m pb off c → Same m4 m5 c := fun c lt ne ns =>
-    Same.of_keepsOut GF.keeps lt (fun hs => ns (hs.same spb4)) fun r hr => by
+    Same.of_keepsOut F.keeps lt (fun hs => ns (hs.same spb4)) fun r hr => by
       rw [List.mem_singleton] at hr; subst hr; intro _ _ _ e; cases e; exact ne
   have KG := S4.keep fun c le lt => SG c lt (by omega) fun hs => by have := hm.storage_lt fresh hs; omega
   -- From block 2 on, a frame entered at `m.next` with the new storage alive beside its locals.
-  have S5 := FSX.of_grow (own := Storage m pb off) S4 GF rctl' hbn (own_lt sto'.own GF.fresh)
+  have S5 := FSX.of_grow (own := Storage m pb off) S4 F rctl' hbn (own_lt sto'.own F.fresh)
   refine (Reach.trans ⟨n, e5⟩ (Reach.one (s_resume_none (b := 1) (i := 0) rfl))).fin ?_
   refine Fin.step (s_goto (b := 1) (i := 1) rfl) ?_
   have skb : Same m m5 kb := (LA kb aklt id).trans (SG kb (by omega) akp fun hs => akh kb hs rfl)
@@ -3048,17 +3008,17 @@ private theorem add_grow_strong
     plt glt (Or.inr (List.mem_singleton_self _))
     (fun lt => absurd lt (by show ¬ hb' < m.next; omega)) (gE.trans (gl5.trans gl4).symm)).mono ?_
   rintro r mF post gl
-  obtain ⟨rfl, ⟨st'', hmF, hmem'', hsz'', hhold''⟩, kT, freshT, deadT, nextT, stoT⟩ := post gl
+  obtain ⟨rfl, ⟨st'', hmF, hmem'', hsz'', hhold'', -⟩, kT, freshT, deadT, nextT, stoT⟩ := post gl
   have kM : KeepsOut m.next m5 { m5 with next := m.next } [(.ptr pb off 0, 48)] (Storage m pb off) :=
     KeepsOut.of_eq fun _ _ => rfl
   have kT' : KeepsOut m.next m5 mF [(.ptr pb off 0, 48)] (Storage m pb off) := kM.trans kT
   have kA : KeepsOut m.next m m4 [(.ptr pb off 0, 48)] (Storage m pb off) :=
     S4.inv.keeps.weaken (fun r hr => by cases hr) fun _ h => h.elim
   have kG : KeepsOut m.next m4 m5 [(.ptr pb off 0, 48)] (Storage m pb off) :=
-    (GF.keeps.mono hn4).weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hs => hs.same spb4
+    (F.keeps.mono hn4).weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hs => hs.same spb4
   refine ⟨⟨⟨st'', hmF, hmem''.trans hmem', by rw [hsz'', hsz'],
     fun k' w => (hhold'' k' w).trans (or_congr Iff.rfl (hhold' k' w)), fun h => absurd h (by omega),
-    fun _ => ⟨(kA.trans kG).trans kT', fun hb hs => kT'.dead hb (hm.storage_lt fresh hs) (GF.freed hb (hs.fwd spb4)),
+    fun _ => ⟨(kA.trans kG).trans kT', fun hb hs => kT'.dead hb (hm.storage_lt fresh hs) (F.freed hb (hs.fwd spb4)),
       fun b le al => ?_, fun hb hs => by rw [(stoT hb).1 hs]; omega, freshT, nextT⟩⟩,
     fun hb _ hs => by rw [(stoT hb).1 hs]; omega⟩, fun _ _ _ e => by cases e⟩
   by_cases e : b = hb'
@@ -3066,7 +3026,7 @@ private theorem add_grow_strong
   · rw [deadT b le (by simp [e])] at al; cases al
 
 /-- `add`, given that `grow` returns storage it allocated. -/
-private theorem add_core_fresh
+theorem add_core_fresh
     (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
       (fun o m vs r m' => GrowFresh pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
     (pb off g : Nat) (st : MapState) (kp vp : Value) (k v : Int) :
@@ -3078,7 +3038,7 @@ private theorem add_core_fresh
 /-- `GrowPost` does not say that the storage `grow` returns is a block it allocated, from the call's
 `m.next` on: an old block of the caller's that reads as the new table would satisfy it. Without that,
 `add`'s writes into the storage could change a block of its caller's, which `GrowFrame.keeps` forbids. -/
-private theorem grow_fresh
+theorem grow_fresh
     (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
       (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r))) :
     ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
@@ -3087,8 +3047,8 @@ private theorem grow_fresh
   obtain ⟨n, r, e, p, gr⟩ := grow pb off g st o m vs k h
   refine ⟨n, r, e, ⟨p, fun hb hr hs => ?_⟩, gr⟩
   subst hr
-  obtain ⟨st', -, -, -, -, -, GF⟩ := p
-  exact GF.new hb hs
+  obtain ⟨st', -, -, -, -, -, F⟩ := p
+  exact F.new hb hs
 
 theorem add_core (grow : ∀ pb off g st, TripleO program growFn (GrowPre pb off g st)
       (fun o m vs r m' => GrowPost pb off g st m vs r m' ∧ (18 * (st.map.mask + 1) ≤ ptrdiffMax → Granted o r)))
@@ -3102,7 +3062,7 @@ theorem add_room_correct (pb off g : Nat) (st : MapState) (kp vp : Value) (k v :
 
 /-! ## `insert` -/
 
-private theorem ne64 {a b : Int} (ha : 0 ≤ a ∧ a < 2 ^ 64) (hb : 0 ≤ b ∧ b < 2 ^ 64) :
+theorem ne64 {a b : Int} (ha : 0 ≤ a ∧ a < 2 ^ 64) (hb : 0 ≤ b ∧ b < 2 ^ 64) :
     TbcCore.BinOp.eval .ne ⟨64, false⟩ a b = .ok (if a = b then 0 else 1) := by
   have e1 : (⟨64, false⟩ : IntTy).wrap a = a := by
     simp only [IntTy.wrap, Bool.false_eq_true, ite_false]; exact Int.emod_eq_of_lt ha.1 (by omega)
@@ -3110,46 +3070,46 @@ private theorem ne64 {a b : Int} (ha : 0 ≤ a ∧ a < 2 ^ 64) (hb : 0 ≤ b ∧
     simp only [IntTy.wrap, Bool.false_eq_true, ite_false]; exact Int.emod_eq_of_lt hb.1 (by omega)
   simp only [TbcCore.BinOp.eval, e1, e2]
 
-private theorem op_addr {m : Mem} {fn : Func} {L : List Nat} {b i x c : Nat} (h : L[x]? = some c) :
+theorem op_addr {m : Mem} {fn : Func} {L : List Nat} {b i x c : Nat} (h : L[x]? = some c) :
     m.operand (F fn L b i) (.addr x) = .ok (m, .ptr c 0 0) := by
   simp [Mem.operand, h, Res.ofOption]
 
-private theorem ffind_hashOf : program.find hashOfFn.name = some hashOfFn :=
-  LocateProof.find_of_index 21 rfl (by decide +kernel)
-private theorem ffind_locate : program.find locateFn.name = some locateFn :=
-  LocateProof.find_of_index 36 rfl (by decide +kernel)
-private theorem ffind_add : program.find addFn.name = some addFn := LocateProof.find_of_index 38 rfl (by decide +kernel)
+theorem ffind_hashOf : program.find hashOfFn.name = some hashOfFn :=
+  LocateProof.find_of_index 23 rfl (by decide +kernel)
+theorem ffind_locate : program.find locateFn.name = some locateFn :=
+  LocateProof.find_of_index 38 rfl (by decide +kernel)
+theorem ffind_add : program.find addFn.name = some addFn := LocateProof.find_of_index 40 rfl (by decide +kernel)
 
-private theorem i32_adm {k : Int} (h : IntOk k) : (i32 : MemTy).admits (.int k) = true := by
+theorem i32_adm {k : Int} (h : IntOk k) : (i32 : MemTy).admits (.int k) = true := by
   unfold IntOk at h; simp [MemTy.admits, IntTy.holds]; omega
 
 /-- The return of a frame that only loaded, after a call that may grow the `Map` below it: what
 `GrowFrame` says of the call, it says of the frame's whole run. -/
-private theorem FS.grow_release {fn : Func} {m0 m1 m2 : Mem} {L : List Nat} {pb off : Nat} {fr : Frame}
-    (S : FS fn [] (fun _ => False) m0 m1 L) (GF : GrowFrame m1 m2 pb off) (plt : pb < m0.next)
+theorem FS.grow_release {fn : Func} {m0 m1 m2 : Mem} {L : List Nat} {pb off : Nat} {fr : Frame}
+    (S : FS fn [] (fun _ => False) m0 m1 L) (F : GrowFrame m1 m2 pb off) (plt : pb < m0.next)
     (sto : ∀ hb, Storage m0 pb off hb → hb < m0.next) (spb : Same m0 m1 pb) (e : fr.locals = L) :
     GrowFrame m0 (m2.release fr) pb off := by
   subst e
   have RL := fun c (lt : c < m0.next) => release_low (m := m2) (fr := fr) S.inv.above lt
   refine ⟨((S.inv.keeps.weaken (fun r hr => by cases hr) (fun _ h => h.elim)).trans
-      ((GF.keeps.mono S.inv.next).weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hs => hs.same spb)).trans
-      (KeepsOut.of_eq fun b lt => RL b lt), fun hb hs => by rw [RL hb (sto hb hs)]; exact GF.freed hb (hs.fwd spb),
-    fun b le al => ?_, fun hb hs => by have := GF.new hb (hs.same (Same.of_eq (RL pb plt))); have := S.inv.next; omega,
-    GF.fresh.release _, by rw [Mem.release_next]; have := S.inv.next; have := GF.next; omega⟩
+      ((F.keeps.mono S.inv.next).weaken (fun r hr => ⟨r.2, hr, Nat.le_refl _⟩) fun b hs => hs.same spb)).trans
+      (KeepsOut.of_eq fun b lt => RL b lt), fun hb hs => by rw [RL hb (sto hb hs)]; exact F.freed hb (hs.fwd spb),
+    fun b le al => ?_, fun hb hs => by have := F.new hb (hs.same (Same.of_eq (RL pb plt))); have := S.inv.next; omega,
+    F.fresh.release _, by rw [Mem.release_next]; have := S.inv.next; have := F.next; omega⟩
   by_cases hl : b ∈ fr.locals
   · rw [Mem.release_local _ _ hl] at al; cases al
   · rw [Mem.release_other _ _ hl] at al
     by_cases lt : b < m1.next
     · have al1 : (m1.blocks b).alive = true := by
         cases h : (m1.blocks b).alive
-        · rw [GF.keeps.dead b lt h] at al; cases al
+        · rw [F.keeps.dead b lt h] at al; cases al
         · rfl
       exact absurd (S.inv.conf b le al1) hl
-    · exact (GF.only b (by omega) al).fwd (Same.of_eq (RL pb plt))
+    · exact (F.only b (by omega) al).fwd (Same.of_eq (RL pb plt))
 
 set_option maxHeartbeats 1000000 in
 /-- `insert`, given what `add` does without room. -/
-private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
+theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     (addG : st.growth = 0 → (∀ w, ¬ st.map.Holds k w) → ∀ kp vp, TripleO program addFn
       (fun m vs => AddPre pb off g st kp vp k v m vs ∧ st.growth = 0)
       (fun o m vs r m' => (AddPost pb off g st k v m vs r m' ∧ ∀ hb, r = .ret none → Storage m' pb off hb → m.next ≤ hb) ∧
@@ -3180,7 +3140,7 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     (ty := u64) S0 rfl rfl
   refine Fin.step st1 ?_
   obtain ⟨m2, kk2, R2, S2, h3, K2, L2, -⟩ := s_callv (P := program) (o := orc) (k := kk) (b := 0) (i := 1) (x := 3)
-    S1 rfl (ops_cons (h1.tr K1 (by decide)).op ops_nil) ffind_hashOf (hashOf_correct k hk) ⟨S1.inv.fresh, rfl⟩
+    S1 rfl (operands_cons (h1.tr K1 (by decide)).op operands_nil) ffind_hashOf (hashOf_correct k hk) ⟨S1.inv.fresh, rfl⟩
     ret_loads sl3 (adm64 (hashOf_lt k))
   refine R2.fin ?_
   obtain ⟨m3, st3, S3, -, sl4, K3, lo3⟩ := s_live_val (P := program) (o := orc) (k := kk2) (b := 0) (i := 2) (x := 4)
@@ -3194,7 +3154,7 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     s_callq (P := program) (o := orc) (k := kk2) (b := 0) (i := 3) (x := 4) (ty := u64)
     (Q := fun U => ∃ r : Int, U = .int r ∧ ((r = 2 ^ 64 - 1 ∧ ∀ w, ¬ st.map.Holds k w) ∨
       ∃ i : Nat, ∃ w, r = i ∧ i < st.map.mask ∧ (st.map.control i).isFull = true ∧ st.map.entries i = some (k, w))) S3 rfl
-    (ops_cons (h0.tr KA (by decide)).op (ops_cons (h1.tr KA (by decide)).op (ops_cons (h3.tr K3 (by decide)).op ops_nil)))
+    (operands_cons (h0.tr KA (by decide)).op (operands_cons (h1.tr KA (by decide)).op (operands_cons (h3.tr K3 (by decide)).op operands_nil)))
     ffind_locate (locate_correct pb off g st k hk) ⟨S3.inv.fresh, rfl, hm3⟩
     (fun r m' hp => by
       cases r with
@@ -3235,8 +3195,8 @@ private theorem insert_gen (pb off g : Nat) (st : MapState) (k v : Int)
     have glt := own_lt hm.global.2.1 fresh
     have hops : m6.operands (F insertFn _ 2 0) [.copy (.var 0), .copy (.var 3), .addr 1, .addr 2] =
         .ok (m6, [.ptr pb off 0, .int (hashOf k : Int), .ptr c1 0 0, .ptr c2 0 0]) :=
-      ops_cons (h0.tr KB (by decide)).op (ops_cons (h3.tr (((K3.trans K4).trans K5).trans K6) (by decide)).op
-        (ops_cons (op_addr v1.loc.1) (ops_cons (op_addr v2.loc.1) ops_nil)))
+      operands_cons (h0.tr KB (by decide)).op (operands_cons (h3.tr (((K3.trans K4).trans K5).trans K6) (by decide)).op
+        (operands_cons (op_addr v1.loc.1) (operands_cons (op_addr v2.loc.1) operands_nil)))
     have hpre : AddPre pb off g st (.ptr c1 0 0) (.ptr c2 0 0) k v m6 _ :=
       ⟨S6.inv.fresh, rfl, hm6, hk, hv, absent, v1.read, v2.read, v1.own.root.canRead 0, v2.own.root.canRead 0,
         fun q hq b o t e => by
@@ -3396,7 +3356,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have KA := (K1.trans K2).trans K3
   have c2 := (S3.lt ob2.1).1
   obtain ⟨m4, kk4, R4, S4, post4, ob2, K4, -, -, L4⟩ := s_call_obj (P := program) (o := orc) (k := kk) (b := 0) (i := 3)
-    S3 rfl (ops_cons h3.op (ops_cons (h0.tr KA (by decide)).op ops_nil)) ffind_entriesMut
+    S3 rfl (operands_cons h3.op (operands_cons (h0.tr KA (by decide)).op operands_nil)) ffind_entriesMut
     (entriesMut_correct (.ptr _ 0 0) pb off (.ptr hb (st.map.mask + 9) 0) st.map.mask)
     ⟨S3.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob2.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob2.2.2.2; omega, ((LA pb plt id).1 hm.own).1,
@@ -3414,7 +3374,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   obtain ⟨U, m6, kk6, rfl, R6, S6, h4, K6, -, -, L6⟩ :=
     s_callq (P := program) (o := orc) (k := kk4) (b := 0) (i := 5) (x := 4) (ty := .ptr)
     (Q := fun U => U = .ptr hb (st.map.mask + 9 + 8 * i) 0) S5 rfl
-    (ops_cons (h3.tr (K4.trans K5) (by decide)).op (ops_cons (h1.tr ((KA.trans K4).trans K5) (by decide)).op ops_nil))
+    (operands_cons (h3.tr (K4.trans K5) (by decide)).op (operands_cons (h1.tr ((KA.trans K4).trans K5) (by decide)).op operands_nil))
     ffind_indexEntry (indexEntry_correct (.ptr _ 0 0) hb (st.map.mask + 9) 0 st.map.mask i)
     ⟨S5.inv.fresh, rfl, by omega, (ob2.tr K5 (by decide)).2.2.1.root.canRead 0, (sp2.tr K5 (by decide) ob2.1).1,
       (sp2.tr K5 (by decide) ob2.1).2, ((LA hb hblt id).1 sto.own).1.1,
@@ -3430,7 +3390,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have LA := LA.trans L6
   have ohb6 := (LA hb hblt id).1 sto.own
   obtain ⟨m7, kk7, R7, S7, -, wd, K7⟩ := s_call_w (P := program) (o := orc) (k := kk6) (b := 0) (i := 6)
-    (p := .ptr hb (st.map.mask + 9 + 8 * i) 0) (n := 8) (xs := []) S6 rfl (ops_cons h4.op ops_nil) ffind_destroy
+    (p := .ptr hb (st.map.mask + 9 + 8 * i) 0) (n := 8) (xs := []) S6 rfl (operands_cons h4.op operands_nil) ffind_destroy
     (destroy_correct _)
     ⟨S6.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ohb6.1.root _,
       fun _ _ _ e => by cases e; rw [ohb6.2, sto.size]; omega, ⟨ek, by rw [(LA hb hblt id).2.1]; exact re.1⟩,
@@ -3456,7 +3416,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   obtain ⟨mS, stS, SS, -, r32S, rotherS, opbS, spbS, KS, othS⟩ := s_store_rs (P := program) (o := orc) (k := kk7)
     (b := 0) (i := 8) (off := 32) (n := 48) S8 rfl (h0.tr KB (by decide)) rfl (spb8.1 hm.own).1 plt
     (by rw [(spb8.1 hm.own).2]; have := hm.fits; rw [u64_w]; omega) (List.mem_singleton_self _) (by rw [u64_w]; omega)
-    (rvalue_binop' (int_of_operand (op_at (h0.tr KB (by decide)) rfl (spb8.1 hm.own).1
+    (rvalue_binop' (int_of_operand (op_at_has (h0.tr KB (by decide)) rfl (spb8.1 hm.own).1
       (by rw [spb8.2.1]; exact hm.size))) (int_const 1) (TbcHeap.Lowered.VecInt.sub_eval (b := 1) hsz hs1))
     (adm64 (by omega))
   refine Fin.step stS ?_
@@ -3531,7 +3491,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have c8 := (T6.lt ob8.1).1
   have c6 := (T6.lt (ob6.tr ((J4.trans J5).trans J6) (by decide)).1).1
   obtain ⟨q7, kq7, R7, T7, post7, ob8, J7, -, -, L7⟩ := s_call_obj (P := program) (o := orc) (k := kk7) (b := 0)
-    (i := 16) T6 rfl (ops_cons hp9.op (ops_cons (h0S.tr KR (by decide)).op ops_nil)) ffind_controlView
+    (i := 16) T6 rfl (operands_cons hp9.op (operands_cons (h0S.tr KR (by decide)).op operands_nil)) ffind_controlView
     (controlView_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
     ⟨T6.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob8.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob8.2.2.2; omega, ((LR pb plt id).1 opbS).1,
@@ -3569,7 +3529,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have rmX : q10.read (.ptr pb (off + 24) 0) u64 = some (.int st.map.mask) := by
     rw [(LR pb plt id).2.1, rpbS (off + 24) u64 (Or.inl (by rw [u64_w]; omega))]; exact hm.mask
   obtain ⟨q11, s11, T11, -, h11, J11, lo11⟩ := s_assign (P := program) (o := orc) (k := kq7) (b := 0) (i := 20) T10 rfl
-    sl11 (rvalue_bitop' (h10.tr J10 (by decide)).int (int_of_operand (op_at (h0S.tr KR (by decide)) rfl
+    sl11 (rvalue_bitop' (h10.tr J10 (by decide)).int (int_of_operand (op_at_has (h0S.tr KR (by decide)) rfl
       ((LR pb plt id).1 opbS).1 rmX)))
     (by rw [and64 (Nat.mod_lt _ (by decide)) (by omega), hob]; exact adm64 (by omega))
   refine Fin.step s11 ?_
@@ -3582,8 +3542,8 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have sp8' := sp8.tr ((((J8.trans J9).trans J10).trans J11)) (by decide) ob8.1
   obtain ⟨q12, kq12, R12, T12, post12, ob6, J12, -, -, L12⟩ := s_call_obj (P := program) (o := orc) (k := kq7) (b := 0)
     (i := 21) T11 rfl
-    (ops_cons (hp7.tr ((((J4.trans J5).trans J6).trans J7_11)) (by decide)).op
-      (ops_cons (hp9.tr J7_11 (by decide)).op (ops_cons h11.op (ops_cons rfl ops_nil)))) ffind_subspan
+    (operands_cons (hp7.tr ((((J4.trans J5).trans J6).trans J7_11)) (by decide)).op
+      (operands_cons (hp9.tr J7_11 (by decide)).op (operands_cons h11.op (operands_cons rfl operands_nil)))) ffind_subspan
     (subspan_correct (.ptr _ 0 0) (.ptr _ 0 0) hb 0 (st.map.mask + 8) ((i + (st.map.mask + 1) - 8) % (st.map.mask + 1)))
     ⟨T11.inv.fresh, rfl, by omega, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob6'.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob6'.2.2.2; omega, ob8'.2.2.1.root.canRead 0, sp8'.1, sp8'.2,
@@ -3608,10 +3568,10 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
     (x := 12) (ty := u64)
     (U := .int (word8 fun r => ctrlByte (st.map.control ((i + (st.map.mask + 1) - 8) % (st.map.mask + 1) + r))))
     T13 rfl
-    (ops_cons (op_at (off := 0) (hp7.tr ((((J4.trans J5).trans J6).trans J7_11).trans (J12.trans J13)) (by decide)) rfl
+    (operands_cons (op_at_has (off := 0) (hp7.tr ((((J4.trans J5).trans J6).trans J7_11).trans (J12.trans J13)) (by decide)) rfl
       (ob6.tr J13 (by decide)).2.2.1 (sp6.tr J13 (by decide) ob6.1).1)
-      (ops_cons (op_at (off := 8) (hp7.tr ((((J4.trans J5).trans J6).trans J7_11).trans (J12.trans J13)) (by decide)) rfl
-        (ob6.tr J13 (by decide)).2.2.1 (sp6.tr J13 (by decide) ob6.1).2) ops_nil)) ffind_load
+      (operands_cons (op_at_has (off := 8) (hp7.tr ((((J4.trans J5).trans J6).trans J7_11).trans (J12.trans J13)) (by decide)) rfl
+        (ob6.tr J13 (by decide)).2.2.1 (sp6.tr J13 (by decide) ob6.1).2) operands_nil)) ffind_load
     (load_correct hb _ _ _)
     ⟨T13.inv.fresh, rfl, by omega, ((LR hb hblt id).1 ohbS).1.1, by rw [((LR hb hblt id).1 ohbS).2, zhbS]; omega,
       ((LR hb hblt id).1 ohbS).1.root.canRead _, fun _ r hr => by
@@ -3627,7 +3587,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
     (bits' _ hob_le)
   unfold wordOf at hwb
   obtain ⟨q16, kq16, R16, T16, h13, J16, L16, -⟩ := s_callv (P := program) (o := orc) (k := kq14) (b := 0) (i := 25)
-    (x := 13) (ty := u64) T15 rfl (ops_cons (h12.tr J15 (by decide)).op ops_nil) ffind_matchEmpty
+    (x := 13) (ty := u64) T15 rfl (operands_cons (h12.tr J15 (by decide)).op operands_nil) ffind_matchEmpty
     (matchEmpty_correct _) ⟨T15.inv.fresh, rfl, word8_lt _⟩ ret_loads sl13 (adm64 (by rw [hwb]; exact maskOf_lt _))
   refine R16.fin ?_
   rw [hwb] at h13
@@ -3678,7 +3638,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have KR := ((((((KR.trans J1).trans J2).trans J3).trans J4).trans J5).trans J6).trans J7
   have c17 := (T7.lt ob17.1).1
   obtain ⟨q8, kq8, R8, T8, post8, ob17, J8, -, -, L8⟩ := s_call_obj (P := program) (o := orc) (k := kq16) (b := 0)
-    (i := 36) T7 rfl (ops_cons hp18.op (ops_cons (h0S.tr KR (by decide)).op ops_nil)) ffind_controlView
+    (i := 36) T7 rfl (operands_cons hp18.op (operands_cons (h0S.tr KR (by decide)).op operands_nil)) ffind_controlView
     (controlView_correct (.ptr _ 0 0) pb off (.ptr hb 0 0) st.map.mask)
     ⟨T7.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob17.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob17.2.2.2; omega, ((LR pb plt id).1 opbS).1,
@@ -3695,8 +3655,8 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have ob15' := ob15.tr (((J5.trans J6).trans J7).trans J8) (by decide)
   obtain ⟨q9, kq9, R9, T9, post9, ob15, J9, -, -, L9⟩ := s_call_obj (P := program) (o := orc) (k := kq8) (b := 0)
     (i := 37) T8 rfl
-    (ops_cons (hp16.tr (((J5.trans J6).trans J7).trans J8) (by decide)).op
-      (ops_cons (hp18.tr J8 (by decide)).op (ops_cons (h1S.tr KR (by decide)).op (ops_cons rfl ops_nil)))) ffind_subspan
+    (operands_cons (hp16.tr (((J5.trans J6).trans J7).trans J8) (by decide)).op
+      (operands_cons (hp18.tr J8 (by decide)).op (operands_cons (h1S.tr KR (by decide)).op (operands_cons rfl operands_nil)))) ffind_subspan
     (subspan_correct (.ptr _ 0 0) (.ptr _ 0 0) hb 0 (st.map.mask + 8) i)
     ⟨T8.inv.fresh, rfl, by omega, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob15'.2.2.1.root 0,
       fun _ _ _ e => by cases e; have := ob15'.2.2.2; omega, ob17.2.2.1.root.canRead 0, sp17.1, sp17.2,
@@ -3717,10 +3677,10 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have KR := KR.trans J10
   obtain ⟨q11, kq11, R11, T11, h19, J11, L11, -⟩ := s_callv (P := program) (o := orc) (k := kq9) (b := 0) (i := 39)
     (x := 19) (ty := u64) (U := .int (word8 fun r => ctrlByte (st.map.control (i + r)))) T10 rfl
-    (ops_cons (op_at (off := 0) (hp16.tr ((((J5.trans J6).trans J7).trans J8).trans (J9.trans J10)) (by decide)) rfl
+    (operands_cons (op_at_has (off := 0) (hp16.tr ((((J5.trans J6).trans J7).trans J8).trans (J9.trans J10)) (by decide)) rfl
       (ob15.tr J10 (by decide)).2.2.1 (sp15.tr J10 (by decide) ob15.1).1)
-      (ops_cons (op_at (off := 8) (hp16.tr ((((J5.trans J6).trans J7).trans J8).trans (J9.trans J10)) (by decide)) rfl
-        (ob15.tr J10 (by decide)).2.2.1 (sp15.tr J10 (by decide) ob15.1).2) ops_nil)) ffind_load
+      (operands_cons (op_at_has (off := 8) (hp16.tr ((((J5.trans J6).trans J7).trans J8).trans (J9.trans J10)) (by decide)) rfl
+        (ob15.tr J10 (by decide)).2.2.1 (sp15.tr J10 (by decide) ob15.1).2) operands_nil)) ffind_load
     (load_correct hb _ _ _)
     ⟨T10.inv.fresh, rfl, by omega, ((LR hb hblt id).1 ohbS).1.1, by rw [((LR hb hblt id).1 ohbS).2, zhbS]; omega,
       ((LR hb hblt id).1 ohbS).1.root.canRead _, fun _ r hr => by
@@ -3735,7 +3695,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have hwa := matchEmptyW_wordOf (fun r => st.map.control (i + r)) (bits' i (by omega))
   unfold wordOf at hwa
   obtain ⟨q13, kq13, R13, T13, h20, J13, L13, -⟩ := s_callv (P := program) (o := orc) (k := kq11) (b := 0) (i := 41)
-    (x := 20) (ty := u64) T12 rfl (ops_cons (h19.tr J12 (by decide)).op ops_nil) ffind_matchEmpty
+    (x := 20) (ty := u64) T12 rfl (operands_cons (h19.tr J12 (by decide)).op operands_nil) ffind_matchEmpty
     (matchEmpty_correct _) ⟨T12.inv.fresh, rfl, word8_lt _⟩ ret_loads sl20 (adm64 (by rw [hwa]; exact maskOf_lt _))
   refine R13.fin ?_
   rw [hwa] at h20
@@ -3763,7 +3723,7 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
   have LR := LR.trans (Lw.of_low lo17)
   have KR := KR.trans J17
   obtain ⟨q18, s18, T18, -, h21, J18, lo18⟩ := s_assign (P := program) (o := orc) (k := kq13) (b := 0) (i := 46) T17 rfl
-    sl21 (rvalue_binop' (int_of_operand (op_at (h0S.tr KR (by decide)) rfl ((LR pb plt id).1 opbS).1
+    sl21 (rvalue_binop' (int_of_operand (op_at_has (h0S.tr KR (by decide)) rfl ((LR pb plt id).1 opbS).1
       (by rw [(LR pb plt id).2.1, rpbS (off + 24) u64 (Or.inl (by rw [u64_w]; omega))]; exact hm.mask))) (int_const 8)
       (TbcHeap.Lowered.VecInt.lt_eval (b := 8) (by omega) (by decide))) (by split <;> rfl)
   refine Fin.step s18 ?_
@@ -3830,14 +3790,14 @@ private theorem erase_strong (pb off g : Nat) (st : MapState) (i : Nat) :
     (x := 26) (ty := u64) T26 rfl rfl
   refine Fin.step s27 ?_
   obtain ⟨q28, kq28, R28, T28, h26, J28, L28, -⟩ := s_callv (P := program) (o := orc) (k := kq13) (b := 6) (i := 1)
-    (x := 26) (ty := u64) T27 rfl (ops_cons (h5.tr J27 (by decide)).op ops_nil) ffind_lastFromEnd
+    (x := 26) (ty := u64) T27 rfl (operands_cons (h5.tr J27 (by decide)).op operands_nil) ffind_lastFromEnd
     (lastFromEnd_correct _) ⟨T27.inv.fresh, rfl, maskOf_lt _⟩ ret_loads sl26 (adm64 (by omega))
   refine R28.fin ?_
   obtain ⟨q29, s29, T29, -, sl27, J29, lo29⟩ := s_live_val (P := program) (o := orc) (k := kq28) (b := 6) (i := 2)
     (x := 27) (ty := u64) T28 rfl rfl
   refine Fin.step s29 ?_
   obtain ⟨q30, kq30, R30, T30, h27, J30, L30, -⟩ := s_callv (P := program) (o := orc) (k := kq28) (b := 6) (i := 3)
-    (x := 27) (ty := u64) T29 rfl (ops_cons (h14.tr ((J27.trans J28).trans J29) (by decide)).op ops_nil) ffind_first
+    (x := 27) (ty := u64) T29 rfl (operands_cons (h14.tr ((J27.trans J28).trans J29) (by decide)).op operands_nil) ffind_first
     (first_correct _) ⟨T29.inv.fresh, rfl, maskOf_lt _⟩ ret_loads sl27 (adm64 (by omega))
   refine R30.fin ?_
   obtain ⟨q31, s31, T31, -, sl28, J31, lo31⟩ := s_live_val (P := program) (o := orc) (k := kq30) (b := 6) (i := 4)
@@ -4004,11 +3964,11 @@ private theorem optCtor_map (r : Value) :
   TbcHeap.Lowered.VecInt.optCtor_correct program r
 
 private theorem ffind_option : program.find OptionFn.name = some OptionFn :=
-  LocateProof.find_of_index 52 rfl (by decide +kernel)
+  LocateProof.find_of_index 58 rfl (by decide +kernel)
 private theorem ffind_optionSome : program.find OptionFn_2.name = some OptionFn_2 :=
-  LocateProof.find_of_index 54 rfl (by decide +kernel)
-private theorem ffind_rawEntry : program.find rawFn.name = some rawFn := LocateProof.find_of_index 53 rfl (by decide +kernel)
-private theorem ffind_erase : program.find eraseFn.name = some eraseFn := LocateProof.find_of_index 26 rfl (by decide +kernel)
+  LocateProof.find_of_index 59 rfl (by decide +kernel)
+private theorem ffind_rawEntry : program.find rawFn_2.name = some rawFn_2 := LocateProof.find_of_index 55 rfl (by decide +kernel)
+private theorem ffind_erase : program.find eraseFn.name = some eraseFn := LocateProof.find_of_index 28 rfl (by decide +kernel)
 
 set_option maxHeartbeats 8000000 in
 theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
@@ -4049,7 +4009,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
   refine Fin.step st4 ?_
   have KA := ((K1.trans K2).trans K3).trans K4
   obtain ⟨m5, kk5, R5, S5, h5, K5, L5, -⟩ := s_callv (P := program) (o := orc) (k := kk) (b := 0) (i := 4) (x := 5)
-    S4 rfl (ops_cons (h2.tr KA (by decide)).op ops_nil) ffind_hashOf (hashOf_correct k hk) ⟨S4.inv.fresh, rfl⟩
+    S4 rfl (operands_cons (h2.tr KA (by decide)).op operands_nil) ffind_hashOf (hashOf_correct k hk) ⟨S4.inv.fresh, rfl⟩
     ret_loads sl5 (adm64 (hashOf_lt k))
   refine R5.fin ?_
   have LA := ((((LE.trans (Lw.of_low lo1)).trans (Lw.of_low lo2)).trans (Lw.of_low lo3)).trans (Lw.of_low lo4)).trans L5
@@ -4061,7 +4021,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     s_callq (P := program) (o := orc) (k := kk5) (b := 0) (i := 5) (x := 3) (ty := u64)
     (Q := fun U => ∃ r : Int, U = .int r ∧ ((r = 2 ^ 64 - 1 ∧ ∀ w, ¬ st.map.Holds k w) ∨
       ∃ i : Nat, ∃ w, r = i ∧ i < st.map.mask ∧ (st.map.control i).isFull = true ∧ st.map.entries i = some (k, w))) S5 rfl
-    (ops_cons (h1.tr KA (by decide)).op (ops_cons (h4.tr (K4.trans K5) (by decide)).op (ops_cons h5.op ops_nil)))
+    (operands_cons (h1.tr KA (by decide)).op (operands_cons (h4.tr (K4.trans K5) (by decide)).op (operands_cons h5.op operands_nil)))
     ffind_locate (locate_correct pb off g st k hk) ⟨S5.inv.fresh, rfl, hm5⟩
     (fun r m' hp => by
       cases r with
@@ -4096,7 +4056,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     simp only [show ((2 : Int) ^ 64 - 1 = 18446744073709551615) from by decide, ↓reduceIte]
     have root8 : m8.Root rb nr := S8.inv.keeps.root rb nr rlt nrb rroot
     obtain ⟨m9, kk9, R9, S9, post9, w9, K9⟩ := s_call_rs (P := program) (o := orc) (k := kk6) (b := 1) (i := 0)
-      (p := .ptr rb roff 0) (n := 8) S8 rfl (ops_cons (h0.tr KA (by decide)).op ops_nil) ffind_option (optCtor_map _)
+      (p := .ptr rb roff 0) (n := 8) S8 rfl (operands_cons (h0.tr KA (by decide)).op operands_nil) ffind_option (optCtor_map _)
       ⟨S8.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite root8 roff,
         fun _ _ _ e => by cases e; rw [root8.2.1]; omega⟩
       (fun r m' hp => by
@@ -4113,9 +4073,9 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     refine Fin.done (r := .ret none) ⟨rfl, rfl⟩ fun gl => ?_
     have RL := fun c (lt : c < m.next) => release_low (m := m9) (fr := F removeFn _ 1 1) S9.inv.above lt
     have L9 : Lw m.next (· = rb) m8 m9 := Lw.of_keeps w9.keeps S8.inv.next fun _ _ _ e _ => by cases e; rfl
-    have LF := ((Lw.mono LA fun _ h => h.elim).trans L9).trans (Lw.of_low RL)
-    refine ⟨st, _, none, hm.lw fresh LF rbp.symm rbg.symm (fun hb hs e => rbh hb hs e.symm) (gl.trans gE), rfl, ⟨rfl, rfl⟩,
-      TbcHeap.Lowered.VecInt.OptMut.of_block_eq post9.1 (RL rb rlt), kF, fun hb hs => hs.same (LF pb plt rbp.symm), freshF,
+    have F := ((Lw.mono LA fun _ h => h.elim).trans L9).trans (Lw.of_low RL)
+    refine ⟨st, _, none, hm.lw fresh F rbp.symm rbg.symm (fun hb hs e => rbh hb hs e.symm) (gl.trans gE), rfl, ⟨rfl, rfl⟩,
+      TbcHeap.Lowered.VecInt.OptMut.of_block_eq post9.1 (RL rb rlt), kF, fun hb hs => hs.same (F pb plt rbp.symm), freshF,
       deadF, nextF, Or.inl ⟨rfl, absent, rfl⟩⟩
   · -- There: the value into the result, then `erase(index)`.
     have hne : ((i : Nat) : Int) ≠ 18446744073709551615 := by have := hm.locMaskLt; omega
@@ -4142,7 +4102,7 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     have KA := ((KA.trans K9).trans K10).trans K11
     have c7 := (S11.lt ob7.1).1
     obtain ⟨m12, kk12, R12, S12, post12, ob7, K12, -, -, L12⟩ := s_call_obj (P := program) (o := orc) (k := kk6)
-      (b := 2) (i := 3) S11 rfl (ops_cons h8.op (ops_cons (h1.tr KA (by decide)).op ops_nil)) ffind_entriesMut
+      (b := 2) (i := 3) S11 rfl (operands_cons h8.op (operands_cons (h1.tr KA (by decide)).op operands_nil)) ffind_entriesMut
       (entriesMut_correct (.ptr _ 0 0) pb off (.ptr hb (st.map.mask + 9) 0) st.map.mask)
       ⟨S11.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ob7.2.2.1.root 0,
         fun _ _ _ e => by cases e; have := ob7.2.2.2; omega, ((LA pb plt id).1 hm.own).1,
@@ -4160,8 +4120,8 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     obtain ⟨U, m14, kk14, rfl, R14, S14, h9, K14, -, -, L14⟩ :=
       s_callq (P := program) (o := orc) (k := kk12) (b := 2) (i := 5) (x := 9) (ty := .ptr)
       (Q := fun U => U = .ptr hb (st.map.mask + 9 + 8 * i) 0) S13 rfl
-      (ops_cons (h8.tr (K12.trans K13) (by decide)).op
-        (ops_cons (h3.tr ((((K9.trans K10).trans K11).trans K12).trans K13) (by decide)).op ops_nil))
+      (operands_cons (h8.tr (K12.trans K13) (by decide)).op
+        (operands_cons (h3.tr ((((K9.trans K10).trans K11).trans K12).trans K13) (by decide)).op operands_nil))
       ffind_indexEntry (indexEntry_correct (.ptr _ 0 0) hb (st.map.mask + 9) 0 st.map.mask i)
       ⟨S13.inv.fresh, rfl, by omega, (ob7.tr K13 (by decide)).2.2.1.root.canRead 0, (sp7.tr K13 (by decide) ob7.1).1,
         (sp7.tr K13 (by decide) ob7.1).2, ((LA hb hblt id).1 sto.own).1.1,
@@ -4179,12 +4139,12 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
       (x := 10) (ty := .ptr) S14 rfl rfl
     refine Fin.step st15 ?_
     obtain ⟨m16, kk16, R16, S16, h10, K16, L16, -⟩ := s_callv (P := program) (o := orc) (k := kk14) (b := 2) (i := 7)
-      (x := 10) S15 rfl (ops_cons (h9.tr K15 (by decide)).op ops_nil) ffind_rawEntry (rawEntry_correct _)
+      (x := 10) S15 rfl (operands_cons (h9.tr K15 (by decide)).op operands_nil) ffind_rawEntry (rawEntry_correct _)
       ⟨S15.inv.fresh, rfl, rfl⟩
       (fun r m' hp => by
         cases r with
         | ret w => cases w with
-          | some w => obtain ⟨rfl, u⟩ := hp; exact ⟨rfl, untouched_loads u⟩
+          | some w => obtain ⟨rfl, u⟩ := hp; exact ⟨rfl, Untouched.loads u⟩
           | none => exact hp.elim
         | trap => exact hp.elim
         | unwind _ => exact hp.elim) sl10 rfl
@@ -4204,8 +4164,8 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     have root18 : m18.Root rb nr := S18.inv.keeps.root rb nr rlt nrb rroot
     obtain ⟨m19, kk19, R19, S19, post19, w19, K19⟩ := s_call_rs (P := program) (o := orc) (k := kk16) (b := 2) (i := 10)
       (p := .ptr rb roff 0) (n := 8) S18 rfl
-      (ops_cons (h0.tr (KA.trans ((((((K12.trans K13).trans K14).trans K15).trans K16).trans K17).trans K18)) (by decide)).op
-        (ops_cons h11.op ops_nil)) ffind_optionSome (optSome_correct _ _ w)
+      (operands_cons (h0.tr (KA.trans ((((((K12.trans K13).trans K14).trans K15).trans K16).trans K17).trans K18)) (by decide)).op
+        (operands_cons h11.op operands_nil)) ffind_optionSome (optSome_correct _ _ w)
       ⟨S18.inv.fresh, rfl, TbcHeap.Lowered.BoxInt.Mem.Root.canWrite root18 roff,
         fun _ _ _ e => by cases e; rw [root18.2.1]; omega, by rw [(LA hb hblt id).2.1]; exact rew.2,
         ((LA hb hblt id).1 sto.own).1.root.canRead _, fun _ _ _ _ _ _ e1 e2 => by cases e1; cases e2; exact rbhb⟩
@@ -4233,8 +4193,8 @@ theorem remove_correct (r : Value) (pb off g : Nat) (st : MapState) (k : Int) :
     have KB := (((((((K12.trans K13).trans K14).trans K15).trans K16).trans K17).trans K18).trans K19).trans K20
     obtain ⟨n, out, mE, hpost, ha⟩ := call_rule (o := orc) (s := St m20 kk19 (F removeFn _ 2 12))
       (erase_strong pb off g st i) rfl rfl rfl
-      (ops_cons (h1.tr (KA.trans KB) (by decide)).op (ops_cons (h3.tr ((((K9.trans K10).trans K11)).trans KB) (by decide)).op
-        ops_nil)) ffind_erase ⟨⟨S20.inv.fresh, rfl, hm20⟩, hi, hfull⟩
+      (operands_cons (h1.tr (KA.trans KB) (by decide)).op (operands_cons (h3.tr ((((K9.trans K10).trans K11)).trans KB) (by decide)).op
+        operands_nil)) ffind_erase ⟨⟨S20.inv.fresh, rfl, hm20⟩, hi, hfull⟩
     cases out with
     | trap => exact hpost.1.elim
     | unwind _ => exact hpost.1.elim

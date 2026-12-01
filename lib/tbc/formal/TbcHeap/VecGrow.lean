@@ -9,6 +9,8 @@ The growth step `reserve` and `push` share: fresh storage from `allocate`, the v
 
 namespace TbcHeap.Lowered.VecInt
 
+open TbcHeap.Flow (wrap64)
+
 open TbcCore (Res Tag)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free allocate_correct deallocate_correct Fits ptr_width Mem.Root.canWrite)
@@ -557,6 +559,8 @@ end TbcHeap.Lowered.VecInt
 
 namespace TbcHeap.Lowered.VecInt
 
+open TbcHeap.Flow (wrap64)
+
 open TbcCore (Res Tag)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free allocate_correct deallocate_correct Fits ptr_width Mem.Root.canWrite)
@@ -589,7 +593,8 @@ theorem reserve_grown {v : TbcDs.Vec Int} {l : List Int} (h : v.Rep l) {c : Nat}
   rw [this]
   rfl
 
-/-- What `reserve(count)` needs: a fresh memory, `this` designating a `Vec`, and a `std::size_t`. -/
+/-- What `reserve(count)` and `truncate(count)` need: a fresh memory, `this` designating a `Vec`, and a
+`std::size_t`. -/
 def ReservePre (pb off : Nat) (v : TbcDs.Vec Int) (l : List Int) (c : Nat) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [.ptr pb off 0, .int c] ∧ VecAt m pb off v l ∧ c < 2 ^ 64
 

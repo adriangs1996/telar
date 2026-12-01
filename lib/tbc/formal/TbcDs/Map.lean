@@ -54,7 +54,10 @@ removal test as `EraseEmpties`, `reports` an arbitrary `extra`.
 
 Not modeled: undefined behavior of the writes, as `set`, `add` and `erase` are total functions (an
 erase of a slot that is not full, or a construction over a live entry, is not seen; the C++ proofs see
-them); the iterator.
+them). `NoSentinel`, no slot below `mask` holding the sentinel's byte, which `fresh`, `set`, `add` and
+`erase` keep, is here for `MapAt` to carry; the iterator is modeled in `MapIter.lean`, `clear`, `replace`
+and `reserve`'s capacity in `MapRest.lean`, the copy in `MapClone.lean`, the move assignment in
+`MapMove.lean`.
 -/
 
 namespace TbcDs
@@ -87,6 +90,10 @@ def Inv (m : MapM κ ν) : Prop :=
     ((m.mask = 0 ∧ ∀ i < 8, 0 < i → m.control i = .empty) ∨
       (7 ≤ m.mask ∧ ∀ i < 7, m.control (m.mask + 1 + i) = m.control i)) ∧
     ∀ i < m.mask, (m.control i).isFull = true → (m.entries i).isSome
+
+/-- No slot below `mask` holds the sentinel's byte, the only byte at which iteration stops besides a
+full slot's. -/
+def NoSentinel (m : MapM κ ν) : Prop := ∀ i < m.mask, m.control i ≠ .sentinel
 
 /-- A control byte of the block, which has `mask + 8` of them. -/
 def controlAt (m : MapM κ ν) (i : Nat) : Res Ctrl :=
@@ -777,6 +784,33 @@ theorem fresh_inv (k : Nat) (start tag : κ → Nat) :
 /-- `erase`: the slot's entry destroyed and its byte empty, when `empties`, or removed. -/
 def erase (m : MapM κ ν) (i : Nat) (empties : Bool) : MapM κ ν :=
   m.set i (if empties then .empty else .removed) none
+
+/-! ## Every map the C++ builds has no sentinel below `mask` -/
+
+theorem fresh_noSentinel (mask : Nat) : (fresh (κ := κ) (ν := ν) mask).NoSentinel := by
+  intro i hi
+  have hi : i < mask := hi
+  simp only [fresh]
+  rw [ite_eq_right (by omega)]
+  decide
+
+theorem set_noSentinel {m : MapM κ ν} (ns : m.NoSentinel) {i : Nat} {c : Ctrl} (hc : c ≠ .sentinel)
+    (e : Option (κ × ν)) : (m.set i c e).NoSentinel := by
+  intro j hj
+  rw [set_ring (by simp only [set_mask] at hj; omega)]
+  split
+  · exact hc
+  · exact ns j hj
+
+theorem add_noSentinel {m m' : MapM κ ν} (ns : m.NoSentinel) {start tag : κ → Nat} {key : κ} {value : ν}
+    {fuel : Nat} (h : m.add start tag key value fuel = some m') : m'.NoSentinel := by
+  simp only [add, Option.map_eq_some_iff] at h
+  obtain ⟨i, -, rfl⟩ := h
+  exact set_noSentinel ns (fun h => Ctrl.noConfusion h) _
+
+theorem erase_noSentinel {m : MapM κ ν} (ns : m.NoSentinel) (i : Nat) (empties : Bool) :
+    (m.erase i empties).NoSentinel :=
+  set_noSentinel ns (by cases empties <;> decide) _
 
 theorem mod_sub_of_mod {M x i d : Nat} (hM : 0 < M) (hx : x % M = i) (hd : d ≤ x) (hdM : d ≤ M) :
     (x - d) % M = (i + M - d) % M := by

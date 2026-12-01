@@ -417,7 +417,7 @@ theorem OptMut.empty {m : Mem} {p : Value} {o : TbcDs.Opt Int} (rep : o.Rep none
     (full : m.read (p.shift 4) bool = some (.int 0)) : OptMut m p o none :=
   ⟨⟨rep, w.canRead, by rw [rep.1]; exact full, fun y hy => by rw [rep.2] at hy; cases hy⟩, w⟩
 
-/-- What `reset` needs: a fresh memory, and `this`, its one argument, designating a `ds::Option<int>`
+/-- What `reset` and `getMut` need: a fresh memory, and `this`, its one argument, designating a `ds::Option<int>`
 whose model is `o`, through a tag that may write it. -/
 def ResetPre (p : Value) (o : TbcDs.Opt Int) (x : Option Int) (m : Mem) (vs : List Value) : Prop :=
   m.Fresh ∧ vs = [p] ∧ OptMut m p o x

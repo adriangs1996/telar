@@ -97,7 +97,8 @@ Gaps make it more permissive than C++, and the lowering must not rely on any:
 The proofs about `ds` (`TbcHeap/Option.lean`, `TbcHeap/OptionInt.lean`, `TbcHeap/BoxInt.lean`, which
 also reads the kind, size and permissions of a block `malloc` gives, `fresh_heap`, and `TbcHeap/VecInt.lean`,
 `VecGrow.lean`, `VecPush.lean`, `StringSpec.lean` to `StringInt.lean`, and `MapSpec.lean` to
-`MapProgram.lean`, whose `memset_ok` of `MapGrow.lean` and the word `Group::load` reads, `bits_read_word8`
+`MapProgram.lean`, and the rest of the public API's, `OptionRest.lean`, `BoxRest.lean`, `MoveClone.lean`, `Vec*.lean`,
+`String*.lean` and `Map*.lean`, through the shared steps of `Flow.lean`, whose `memset_ok` of `MapGrow.lean` and the word `Group::load` reads, `bits_read_word8`
 of `MapBits.lean`, are proven from the bytes) state and use memory only through the lemmas of this file, of
 `TbcHeap/Write.lean` and the memory lemmas of `TbcHeap/Semantics.lean` (`read_*`, `load_*`, `store_*`,
 `alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,

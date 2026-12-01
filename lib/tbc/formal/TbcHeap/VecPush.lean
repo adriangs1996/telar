@@ -10,6 +10,8 @@ cannot fail, does not state. The last section instantiates the triples over the 
 
 namespace TbcHeap.Lowered.VecInt
 
+open TbcHeap.Flow (wrap64)
+
 open TbcCore (Res Tag)
 open TbcHeap.Lowered.DsInt
 open TbcHeap.Lowered.BoxInt (u64 Alloc Free allocate_correct deallocate_correct Fits ptr_width Mem.Root.canWrite)
