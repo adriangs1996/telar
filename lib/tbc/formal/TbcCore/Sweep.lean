@@ -36,6 +36,9 @@ def sweep (pfx : Name) (allowed : List Name := []) : Elab.Command.CommandElabM U
       -- A private name, `_private.<module>.0.<name>`, is internal as a whole: its own name says whether it is.
       let user := (privateToUserName? c).getD c
       -- Lean gives each inductive a `ctorIdx`, which code computes by `ctorIdx._impl`.
+      -- shortcut: a name with a component Lean takes for its own (`_unsafe_rec`, `_impl`, or any `_x` a
+      -- source writes) is not checked for opaque, partial, unsafe or extern; its axioms still are. Upgrade
+      -- to Lean's list of generated suffixes if compiled code of these libraries is ever run as trusted.
       let generated := user.isInternal || (c matches .str _ "ctorIdx" && (env.find? c.getPrefix).any (·.isInductive))
       if !generated && !allowed.contains user && (isOpaque || info.isUnsafe ||
           (Compiler.implementedByAttr.getParam? env c).isSome || isExtern env c) then

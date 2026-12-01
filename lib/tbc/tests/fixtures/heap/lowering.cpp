@@ -1204,6 +1204,18 @@ struct Mark {
   int at;
 };
 
+// A compound assignment that is not a method is rejected: its right operand is evaluated first.
+// EXPECT: heapfunc operator+=(Mark &, int)
+inline Mark& operator+=(Mark& mark, int step) noexcept {
+  mark.at = step;
+  return mark;
+}
+
+// EXPECT: unsupported advanced(Mark &, int)
+inline void advanced(Mark& mark, int step) {
+  mark += step;
+}
+
 // EXPECT: heapfunc sameMark(const Mark &, const Mark &)
 // HOLDS: sameMark(const Mark &, const Mark &) (call (var 2) _ZeqRK4MarkS1_ (copy (var 0)) (copy (var 1)))
 inline bool sameMark(const Mark& left, const Mark& right) {

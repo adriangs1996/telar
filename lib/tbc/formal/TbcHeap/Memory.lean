@@ -104,7 +104,8 @@ of `MapBits.lean`, are proven from the bytes) state and use memory only through 
 `alloc_*`, `Root`, `Own`, `Fresh` and the frame lemmas), never through the definitions of `Mem.read`,
 `Mem.alloc` or a block's bytes; `memcpy_ok` and `memmove_ok` in `TbcHeap/Exec.lean`, which state what
 the copy reads, and `param_block` in `TbcHeap/Run.lean`, what a parameter's block reads on entry, are proven
-from the bytes. A read depends only on the bytes it covers (`Blk.get_congr`),
+from the bytes, as are two steps that unfold a definition: `StringGrow.lean` unfolds `Mem.alloc` and
+`StringCopy.lean` a block's `Blk.put`. A read depends only on the bytes it covers (`Blk.get_congr`),
 reads back what a store wrote (`Blk.get_put_same`), and a byte of an unsigned integer reads as its
 little-endian byte (`read_byte_of_read`).
 

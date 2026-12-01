@@ -1987,10 +1987,16 @@ namespace tbc_lint {
         }
 
         // An operator that is not a method, as a hidden friend's `a == b`, is a call of its operands in order,
-        // as Clang evaluates them for the Itanium C++ ABI.
+        // as Clang evaluates them for the Itanium C++ ABI; but an assignment's, below.
         const auto* overloaded = llvm::isa<clang::CXXMethodDecl>(callee) ? llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call) : nullptr;
         if (overloaded != nullptr && overloaded->getOperator() != clang::OO_Subscript && overloaded->getOperator() != clang::OO_Call) {
           return fail("an operator call other than a method's [] or ()");
+        }
+
+        // C++17 sequences an assignment's right operand first, so Clang evaluates `a += b`'s `b` before `a`.
+        const auto* assigned = llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call);
+        if (assigned != nullptr && assigned->isAssignmentOp()) {
+          return fail("an assignment operator that is not a method, whose right operand is evaluated first");
         }
 
         if (callee->isVariadic()) {
