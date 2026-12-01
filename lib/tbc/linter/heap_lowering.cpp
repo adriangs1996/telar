@@ -835,7 +835,7 @@ namespace tbc_lint {
             return missing("this outside an instance method");
           }
 
-          return *this_;
+          return this_;
         }
 
         if (const auto* load = llvm::dyn_cast<clang::ImplicitCastExpr>(expression); load != nullptr && load->getCastKind() == clang::CK_LValueToRValue) {
