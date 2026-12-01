@@ -52,7 +52,7 @@ namespace {
     }
 
     const auto gui = (std::filesystem::path{path.data()}.parent_path() / "telar-gui").lexically_normal();
-    const std::string_view program{gui.native()};
+    const std::string_view program{gui.c_str()};
     const auto login = telar::runtime::loginShell();
     const auto shell = login.view();
 

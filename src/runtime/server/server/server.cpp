@@ -77,7 +77,7 @@ namespace telar::runtime::cli {
   void runPluginWorker(Memory& memory, const PluginWorkerOptions& options) {
     constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
     [[tbc::unsafe("runPluginWorker's precondition: options.entry is NUL-terminated")]] const auto source = readFile(memory, options.entry, maximum_source_bytes);
-    const auto directory = std::filesystem::canonical(std::filesystem::absolute(options.entry).parent_path()).string();
+    const auto directory = std::filesystem::canonical(std::filesystem::absolute(options.entry).parent_path());
 
     lua::Vm machine{memory};
 
@@ -86,7 +86,7 @@ namespace telar::runtime::cli {
     lua_getglobal(machine.state(), "telar");
     lua::JsonDecoder<Memory>::install(machine.state(), memory);
     lua_pop(machine.state(), 1);
-    const config::LocalModules modules{machine.state(), directory};
+    const config::LocalModules modules{machine.state(), std::string_view{directory.c_str()}};
     const auto wrapped = pluginCallbackSource(memory, source, options.action);
     config::LimitNotices limits;
     config::LimitNotices binding_limits;

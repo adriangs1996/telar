@@ -149,9 +149,11 @@ namespace telar::gui::qt {
     auto source = sources.value(key).lock();
     if (!source) {
       FontConfiguration configuration;
+      const auto family_utf8 = key.first.toUtf8();
+      const auto style_utf8 = style.toUtf8();
 
-      configuration.family.assign(key.first.toStdString());
-      configuration.style.assign(style.toStdString());
+      configuration.family.assign(std::string_view{family_utf8.constData(), static_cast<std::size_t>(family_utf8.size())});
+      configuration.style.assign(std::string_view{style_utf8.constData(), static_cast<std::size_t>(style_utf8.size())});
       source = std::make_shared<const FontAsset>(loadFontData(configuration));
       sources.insert(key, source);
     }

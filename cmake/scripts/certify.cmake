@@ -139,7 +139,7 @@ list(LENGTH framed_functions framed_count)
 message(STATUS "tbc-verify: ${framed_count} certified functions make no call; they are in ${frame}")
 
 execute_process(
-  COMMAND "${TBC_VERIFY}" calls ${cores}
+  COMMAND "${TBC_VERIFY}" calls --deny-std-containers ${cores}
   RESULT_VARIABLE audited
   OUTPUT_VARIABLE calls_summary
   ERROR_VARIABLE calls_errors)

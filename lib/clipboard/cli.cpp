@@ -51,7 +51,7 @@ namespace telar::clipboard {
       return 1;
     }
 
-    const auto& bytes = result->bytes;
+    const std::span<const byte> bytes{result->bytes};
     // The vector hands over its own data and size.
 #pragma clang unsafe_buffer_usage begin
     [[tbc::unsafe("fwrite reads bytes.size() bytes, the vector's own, to the open stream above")]] const bool written = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), output) == bytes.size();

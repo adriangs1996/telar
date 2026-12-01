@@ -284,7 +284,9 @@ namespace telar::runtime::cli::window {
         return file;
       }
 
-      absolute.append(std::filesystem::current_path().native());
+      const auto current = std::filesystem::current_path();
+
+      absolute.append(std::string_view{current.c_str()});
       absolute.push('/');
       absolute.append(file);
       return absolute;

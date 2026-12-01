@@ -637,7 +637,8 @@ fetch() {
 
       for (const auto& version : std::filesystem::directory_iterator{versions, failure}) {
         // A version is digits and dots: it is written into what the machine runs.
-        const auto name = version.path().filename().native();
+        const auto filename = version.path().filename();
+        const std::string_view name{filename.c_str()};
         const bool plain = !name.empty() && std::ranges::all_of(name, [](char letter) {
           return (letter >= '0' && letter <= '9') || letter == '.';
         });
@@ -682,8 +683,10 @@ fetch() {
         return false;
       }
 
-      const Text parent{memory, packaged->parent_path().native()};
-      const Text version{memory, packaged->filename().native()};
+      const auto parent_path = packaged->parent_path();
+      const auto version_path = packaged->filename();
+      const Text parent{memory, std::string_view{parent_path.c_str()}};
+      const Text version{memory, std::string_view{version_path.c_str()}};
       const auto packed = launch::capture(
           memory,
           launch::words(memory, {"/bin/sh", "-c", R"(archive=$(mktemp "${TMPDIR:-/tmp}/telar-nvim.XXXXXX") && tar -czf "$archive" -C "$1" "$2" && printf %s "$archive")", "sh", parent.view(), version.view()}).view(),

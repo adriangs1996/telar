@@ -72,6 +72,7 @@ namespace telar::gui::qt {
 
   void HistoryFooterLayout::prepareLabels() {
     const auto state = input_.value(u"state"_s).toMap();
+    const auto match_utf8 = state.value(u"match"_s).toString().toUtf8();
     const application::history::HistoryFooterOptions options{
         .key_style = state.value(u"macStyle"_s).toBool() ? application::history::HistoryKeyStyle::mac : application::history::HistoryKeyStyle::pc,
         .offset = static_cast<std::uint32_t>(std::min(state.value(u"offset"_s).toULongLong(), qulonglong{std::numeric_limits<std::uint32_t>::max()})),
@@ -79,7 +80,7 @@ namespace telar::gui::qt {
         .inspecting = state.value(u"inspecting"_s).toBool(),
         .enter_runs = state.value(u"enterRuns"_s).toBool(),
         .has_more = state.value(u"hasMore"_s).toBool(),
-        .match = application::history::HistoryModes::named(state.value(u"match"_s).toString().toStdString()).valueOr(application::history::HistoryFooterOptions{}.match),
+        .match = application::history::HistoryModes::named(std::string_view{match_utf8.constData(), static_cast<std::size_t>(match_utf8.size())}).valueOr(application::history::HistoryFooterOptions{}.match),
     };
 
     footer_ = application::history::HistoryFooter::resolve(options);

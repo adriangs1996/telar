@@ -286,13 +286,13 @@ namespace telar::gui::qt {
     const auto owner_text = monitor::ownerText(owner, monitor::ownerName(session, row.pane_id, owner).view());
     // A folded branch reads as the sum of its processes.
     const auto cpu = row.folded > 0 ? row.branch_cpu_permille : row.cpu_permille;
-    const auto pid = std::to_string(row.instance.pid);
-    const auto threads = std::to_string(row.threads);
+    const auto pid = QString::number(row.instance.pid).toUtf8();
+    const auto threads = QString::number(row.threads).toUtf8();
     const QStringList cells{
-        cell(Column::pid, pid),
+        cell(Column::pid, utf8(pid)),
         cell(Column::program, utf8(name)),
         cell(Column::command, command.view()),
-        cell(Column::threads, row.measured ? std::string_view{threads} : "-"),
+        cell(Column::threads, row.measured ? utf8(threads) : "-"),
         cell(Column::user, row.user.view()),
         cell(Column::memory, row.measured ? monitor::bytes(row.resident_bytes).view() : "-"),
         cell(Column::cpu, row.measured ? monitor::percent(cpu).view() : "-"),
