@@ -1437,6 +1437,41 @@ namespace {
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::ArrowCursor, fixture_wait_ms);
     }
 
+    // A workspace that arrives ahead of the others shifts their rows; the track still measures
+    // every segment at its new place, so the last one is not cut off.
+    [[qt::slot]] static void aWorkspaceInsertedAheadKeepsEverySegmentInTheTrack() {
+      QQuickWindow window;
+      QQmlEngine engine;
+      ListModel workspaces;
+      constexpr int room = 1000;
+
+      workspaces.reconcile(workspaceRecords({.count = 3, .active = 0}));
+      const auto track = createChrome(engine, QStringLiteral("WorkspaceTrack"), workspaceTrackProperties(workspaces, room, 0));
+
+      track->setParentItem(window.contentItem());
+      window.resize(room, static_cast<int>(ChromeMetrics::logical_top_bar));
+      window.show();
+      QVERIFY(test::waitForSynchronizedFrame(window, fixture_wait_ms));
+      auto rows = workspaceRecords({.count = 4, .active = 3});
+
+      rows.move(3, 0);
+      workspaces.reconcile(std::move(rows));
+      QTRY_COMPARE_WITH_TIMEOUT(visualItems(*track, QStringLiteral("workspaceSegment")).size(), qsizetype{4}, fixture_wait_ms);
+      const auto lists = visualItems(*track, QStringLiteral("workspaceTrackList"));
+
+      QCOMPARE(lists.size(), 1);
+      const auto contained = [&] {
+        const auto bounds = lists.front()->boundingRect();
+
+        return std::ranges::all_of(visualItems(*track, QStringLiteral("workspaceSegment")), [&](const QQuickItem* segment) {
+          return bounds.contains(segment->mapRectToItem(lists.front(), segment->boundingRect()));
+        });
+      };
+
+      QVERIFY(track->property("named").toBool());
+      QTRY_VERIFY_WITH_TIMEOUT(contained(), fixture_wait_ms);
+    }
+
     [[qt::slot]] static void aWorkspaceClickEmitsOnlyItsWorkspaceIdentity() {
       QQuickWindow window;
       QQmlEngine engine;

@@ -75,7 +75,7 @@ Item {
     Accessible.name: "Workspaces"
 
     function report(index, natural) {
-        if (namedWidths[index] === natural) return;
+        if (index < 0 || namedWidths[index] === natural) return;
         const widths = namedWidths.slice();
 
         widths[index] = natural;
@@ -148,6 +148,8 @@ Item {
             padding: 0
             contentItem: null
             onNamedWidthChanged: root.report(index, namedWidth)
+            // The model inserts and moves rows in place, so a segment reports again at its new row.
+            onIndexChanged: root.report(index, namedWidth)
             Component.onCompleted: root.report(index, namedWidth)
             onClicked: root.selected(record.key)
             background: NativeRoundedRectangle {
