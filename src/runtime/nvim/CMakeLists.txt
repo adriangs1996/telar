@@ -10,4 +10,10 @@ telar_add_domain(runtime nvim
 
 if(BUILD_TESTING)
   telar_add_domain_tests(nvim LINK telar::base telar::msgpack telar::platform telar::wire)
+  # The editor's side of a review, in a Neovim of its own when the machine has one.
+  find_program(TELAR_NVIM nvim)
+  if(TELAR_NVIM)
+    add_test(NAME runtime.nvim.review.spec COMMAND "${TELAR_NVIM}" --headless --clean -l "${CMAKE_CURRENT_SOURCE_DIR}/tests/review/review_spec.lua")
+    set_tests_properties(runtime.nvim.review.spec PROPERTIES LABELS runtime.nvim TIMEOUT 60)
+  endif()
 endif()
