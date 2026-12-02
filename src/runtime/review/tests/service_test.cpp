@@ -657,6 +657,29 @@ namespace {
     check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
   }
 
+  // Across every story: what crosses to the editor, and to a remote machine's window, is the file
+  // on screen. Opening sends the file list without a hunk; a file sends its own hunks and nothing
+  // of another file.
+  void sendsOnlyTheFileOnScreen() {
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture)};
+    const auto opened = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())));
+
+    check(opened.size() == 1 && opened[0].contains("\"kind\":\"open\"") && !opened[0].contains("\"hunks\":["), "opening sends the list, not a hunk");
+
+    const auto key = field(opened[0], "key");
+    const auto placed = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)));
+    std::size_t bytes = 0;
+
+    for (const auto& text : placed) {
+      bytes += text.size();
+      check(!text.contains("scrollback.cpp") && !text.contains("scrollback_test.cpp"), "nothing of another file");
+    }
+
+    check(placed.size() == 1 && field(placed[0], "path") == "src/ring.hpp", "one file call, of the file asked for");
+    check(bytes < 4096, std::format("its bytes are its own hunks: {}", bytes));
+  }
+
   void parsesSources() {
     check(parseReviewSource("")->kind == ReviewSourceKind::uncommitted);
     check(parseReviewSource("uncommitted")->kind == ReviewSourceKind::uncommitted);
@@ -685,5 +708,6 @@ namespace {
   const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
+  const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
 
 }
