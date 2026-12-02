@@ -50,6 +50,8 @@ export namespace telar::gui::qt {
         {u"cwd"_s, toQString(agent.cwd_label)},
         {u"branch"_s, toQString(context.branch)},
         {u"dirty"_s, context.dirty && !context.branch.empty()},
+        // A finished turn in a repository with changes: the card offers their review.
+        {u"reviewable"_s, agent.status == AgentStatus::done && context.dirty && !context.branch.empty()},
         {u"status"_s, toQString(label.view())},
         {u"statusWord"_s, toQString(word)},
         {u"statusColor"_s, color},

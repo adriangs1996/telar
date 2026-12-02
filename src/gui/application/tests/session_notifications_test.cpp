@@ -184,9 +184,46 @@ namespace {
     check(!client.requestsPending() && client.activeTab()->location.workspace.id == destination.workspace.id, "canonical workspace arrival must complete before presenting the notification's target");
   }
 
+  // An agent whose turn is done in a workspace with changes: its card is a review of them, which
+  // opens in the editor of its tab and acknowledges the turn.
+  void aFinishedTurnWithChangesOffersItsReview() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openFirstPane(client, transport);
+    ds::Array projects{WorkspaceListEntry{.workspace = 1, .name = "project", .path = "/home/dev/project", .tab_count = 1, .branch = "main"}};
+    ds::Array entries{agentSnapshotEntry()};
+
+    deliver(client, WorkspaceList{.revision = 1, .entries = projects});
+    deliver(client, AgentSnapshot{.revision = 1, .entries = entries});
+    entries.atMut(0).status = AgentStatus::done;
+    deliver(client, AgentSnapshot{.revision = 2, .entries = entries});
+    check(application::notifications::center(client).items().front().target.kind == NotificationTarget::Kind::pane, "a turn that left no changes goes to its pane");
+
+    projects.atMut(0).dirty = true;
+    deliver(client, WorkspaceList{.revision = 2, .entries = projects});
+    entries.atMut(0).status = AgentStatus::working;
+    deliver(client, AgentSnapshot{.revision = 3, .entries = entries});
+    entries.atMut(0).status = AgentStatus::done;
+    deliver(client, AgentSnapshot{.revision = 4, .entries = entries});
+
+    const auto& card = application::notifications::center(client).items().front();
+
+    check(card.target.kind == NotificationTarget::Kind::review && card.target.id == 1, "a turn that left changes offers their review");
+
+    const auto acknowledgements = transport.count(ClientTag::acknowledge_agent);
+    const auto editors = transport.count(ClientTag::create_nvim_pane);
+
+    check(application::notifications::activate(client, card.id), "the review card is admitted");
+    check(transport.count(ClientTag::create_nvim_pane) == editors + 1, "a tab without an editor gets one, which opens the review");
+    check(transport.count(ClientTag::acknowledge_agent) == acknowledgements + 1 && transport.last<AcknowledgeAgent>().pane_id == 1, "and the turn is acknowledged");
+  }
+
   const telar::testing::Case case_wire_messages_own_text_and_retain_structured_actions{"session_notifications.wire_messages_own_text_and_retain_structured_actions", wireMessagesOwnTextAndRetainStructuredActions};
   const telar::testing::Case case_agent_transitions_publish_only_after_a_committed_revision{"session_notifications.agent_transitions_publish_only_after_a_committed_revision", agentTransitionsPublishOnlyAfterACommittedRevision};
   const telar::testing::Case case_routed_dismissal_completes_once_and_preserves_its_route{"session_notifications.routed_dismissal_completes_once_and_preserves_its_route", routedDismissalCompletesOnceAndPreservesItsRoute};
+  const telar::testing::Case case_review{"session_notifications.a_finished_turn_with_changes_offers_its_review", aFinishedTurnWithChangesOffersItsReview};
   const telar::testing::Case case_activation_navigates_by_semantic_target_once{"session_notifications.activation_navigates_by_semantic_target_once", activationNavigatesBySemanticTargetOnce};
 
 }

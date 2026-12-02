@@ -90,6 +90,9 @@ namespace telar::gui::application::notifications {
     case NotificationTarget::Kind::workspace:
       workbench::selectWorkspace(session, {.kind = WorkspaceLocation::Kind::workspace, .id = target->id});
       break;
+    case NotificationTarget::Kind::review:
+      static_cast<void>(activity::review(session, target->id, ds::none));
+      break;
     case NotificationTarget::Kind::none:
       break;
     }

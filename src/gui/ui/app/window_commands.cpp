@@ -683,6 +683,12 @@ namespace telar::gui::qt {
     });
   }
 
+  void WindowCommands::reviewActivity(const QString& identity) {
+    interact([&] {
+      activity_selection_.select(identity, false, true);
+    });
+  }
+
   bool WindowCommands::answerConfiguration(tbc::mut_a<WindowCommands> commands, const ClientCommand& message, tbc::mut_a<CompleteClientCommand> reply) {
     switch (message.action) {
     case ClientAction::config_show: {

@@ -127,6 +127,8 @@ export namespace telar::gui::qt {
     // A click on a mod element: runs its action, URL or Lua function.
     [[qt::invokable]] void activateElement(const QString& slot, const QString& key, const QString& revision, int element);
     [[qt::invokable]] void peekActivity(const QString& identity);
+    // Review on an agent's card: what changed in its worktree, in the editor of its tab.
+    [[qt::invokable]] void reviewActivity(const QString& identity);
     [[qt::invokable]] void editMachineResult(const QVariantMap& choice, telar::gui::qt::window_actions::MachineEditAction action);
 
     // The commands the palette lists, each with the key that runs it.

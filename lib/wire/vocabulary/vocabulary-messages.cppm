@@ -1250,6 +1250,9 @@ export {
         pane = 1,
         tab = 2,
         workspace = 3,
+        // The window's own: the review of what the agent of pane `id` changed. The wire carries
+        // kinds up to `workspace` only.
+        review = 4,
       };
 
       Kind kind = Kind::none;

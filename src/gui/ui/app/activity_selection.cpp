@@ -44,10 +44,10 @@ namespace telar::gui::qt {
     }
   }
 
-  void ActivitySelection::select(const QString& identity, bool peek) {
+  void ActivitySelection::select(const QString& identity, bool peek, bool review) {
     pending_.reset();
     const auto* listed = activity_.target(identity);
-    if (listed == nullptr || !activityAvailable(store_, *listed) || (peek && !std::holds_alternative<application::machines::MachineActivityTarget::Agent>(listed->owner))) {
+    if (listed == nullptr || !activityAvailable(store_, *listed) || ((peek || review) && !std::holds_alternative<application::machines::MachineActivityTarget::Agent>(listed->owner))) {
       return;
     }
 
@@ -55,7 +55,7 @@ namespace telar::gui::qt {
 
     machines_.select(target.source.machine);
     activity_.hover(identity);
-    pending_ = Pending{.target = target, .window = window_generation_, .peek = peek, .pointer_revision = activity_.pointerRevision()};
+    pending_ = Pending{.target = target, .window = window_generation_, .peek = peek, .review = review, .pointer_revision = activity_.pointerRevision()};
     settle();
   }
 
@@ -79,6 +79,8 @@ namespace telar::gui::qt {
     if (const auto* agent = std::get_if<application::machines::MachineActivityTarget::Agent>(&pending.target.owner)) {
       if (pending.peek) {
         openPeek(pending.target, ActivityController::identity(pending.target), pending.pointer_revision);
+      } else if (pending.review) {
+        static_cast<void>(application::activity::review(store_.sessionMut(), agent->key.pane_id, agent->key.pane_generation));
       } else {
         static_cast<void>(application::activity::chooseAgent(store_.sessionMut(), agent->key.pane_id, agent->key.pane_generation));
       }
