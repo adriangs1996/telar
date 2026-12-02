@@ -6,6 +6,7 @@ module;
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -318,5 +319,30 @@ export {
     std::string socket_;
     pid_t child_ = -1;
     int guard_ = -1;
+  };
+
+  // Serializes tests that open 64 pseudoterminals at once so parallel CTest workers do not exhaust
+  // macOS's system-wide PTY limit (kern.tty.ptmx_max can be 127 on CI runners).
+  class PtyCapacityLock {
+  public:
+    PtyCapacityLock() {
+      descriptor_ = ::open("/tmp/telar-test-pty-capacity.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+      if (descriptor_ >= 0) {
+        while (::flock(descriptor_, LOCK_EX) < 0 && errno == EINTR) {
+        }
+      }
+    }
+
+    ~PtyCapacityLock() {
+      if (descriptor_ >= 0) {
+        ::close(descriptor_);
+      }
+    }
+
+    PtyCapacityLock(const PtyCapacityLock&) = delete;
+    PtyCapacityLock& operator=(const PtyCapacityLock&) = delete;
+
+  private:
+    int descriptor_ = -1;
   };
 }

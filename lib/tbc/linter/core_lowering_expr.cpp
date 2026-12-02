@@ -571,7 +571,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto designated = trackedPlace(argument)) {
-      return prepared_ref{.target = *designated, .materialized_slot = {}};
+      return prepared_ref{.target = designated, .materialized_slot = {}};
     }
 
     if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(withoutNoOp(argument))) {
