@@ -150,6 +150,8 @@ says neither, since the heaviest of a part is not the heaviest.
   review in the editor of the tab on that file, at its first hunk not viewed. `gr` from the
   lens of changes reviews them. A runtime older than schema `cqp00018` reviews nothing.
 
+  ![The review lens: the changed files by group, each with its lines and the hunks viewed](images/telar-explorer-review.png)
+
 ## Who touched a file
 
 The runtime of a machine keeps the files its panes touched lately: the ones the tools of an

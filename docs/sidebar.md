@@ -315,7 +315,10 @@ agent takes the title its session reports, or its provider's name.
 The second row says what happens there, and has the row to itself, but for a
 **Review** button on its right once a turn is done in a repository with changes:
 a click opens the [review](editor.md#review-changes) of those changes in the
-editor of the agent's tab and marks the turn as seen. Otherwise: the question
+editor of the agent's tab and marks the turn as seen.
+
+![A finished agent's card with its Review button, and the notification of its turn](images/telar-review-agent.png)
+ Otherwise: the question
 or request in yellow while the agent is blocked, the error in red when it
 failed, the plan's step while it works on a plan with the plan's count on the
 right, its latest event while it works without one, and its final answer once

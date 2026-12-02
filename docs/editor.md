@@ -137,6 +137,8 @@ its changes and its undo, and nothing is written for it.
 
 ## Review changes
 
+![A review in the editor: the hunk's header above it, and an agent's draft as a card under it, with a button for each key](images/telar-review.png)
+
 ```sh
 telar review                    # what changed in the worktree you are in
 telar review worktree:fix-auth  # a worktree telar made, against where it branched
@@ -157,6 +159,8 @@ hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the ed
 the [explorer](explorer.md#six-lenses), **Review changes…** in the palette, `telar.action.review()`
 from a key, and **Review** on the card of an agent whose turn left changes, which also marks
 that turn as seen.
+
+![The palette's review sources: the worktree's uncommitted changes, worktrees ahead of their base, a typed range or pull request](images/telar-review-palette.png)
 
 Each changed file shows whole: added lines tinted, removed lines between them, the words that
 changed tinted stronger, and the unchanged lines folded (`zR` unfolds the file, `zM` folds it
