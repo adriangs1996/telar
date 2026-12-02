@@ -2864,19 +2864,16 @@ namespace telar::runtime {
       }
 
       // Read, search and `telar review` only: any other command, the web and MCP servers are
-      // denied, never asked. A pull request's reviewer loads no settings file, which could allow
-      // more, and reads no file outside its worktree.
+      // denied, never asked. It loads no settings file, whose allow rules could give it more, and
+      // reads no file outside its worktree.
       if (reviewer) {
         Text listing{memory_};
 
         listing.assign("Bash(telar review --json ");
         listing.append(session.source.view());
         listing.push(')');
-        if (restricted) {
-          delivery.arguments.emplace(memory_, "--restricted");
-        }
 
-        const ds::Array<std::string_view, 9> arguments{"--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+        const ds::Array<std::string_view, 10> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
 
         for (const auto argument : arguments.view()) {
           delivery.arguments.emplace(memory_, argument);

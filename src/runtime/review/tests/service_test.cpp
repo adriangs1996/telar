@@ -484,7 +484,7 @@ namespace {
     check(Reviewer::payload(ask(std::format(R"({{"op":"fix","key":"{}"}})", key)), "agents").contains(R"("reviewers":[])"), "a fix offers no reviewer");
 
     const auto started = ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
-    const std::vector<std::string> expected{"--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json worktree:fix-scrollback)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+    const std::vector<std::string> expected{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json worktree:fix-scrollback)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
 
     check(started.delivery.hasValue() && started.delivery->program.view() == "claude" && started.delivery->directory.view() == field(opened, "root"), "claude, in the review's worktree");
     check(arguments(*started.delivery) == expected, "restricted to reading and telar review");
