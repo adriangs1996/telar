@@ -13,8 +13,9 @@ namespace telar::runtime::cli::history {
 
     // A column read is undefined without a current row or past the row's columns, and
     // sqlite3_data_count is 0 without a row.
-    [[tbc::unchecked("statement is a live prepared statement")]] bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
-      [[tbc::unsafe("holdsColumn's precondition: statement is a live prepared statement")]] {
+    // Checked SQLite row access: validates column bounds once against sqlite3_data_count before any column read.
+    [[tbc::unchecked("statement is a live prepared statement")]] bool hasActiveColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("precondition: statement is a live prepared statement")]] {
         return column >= 0 && column < sqlite3_data_count(statement);
       }
     }
@@ -139,39 +140,30 @@ namespace telar::runtime::cli::history {
       }
 
       [[nodiscard]] std::int64_t integer(int column) const noexcept {
-        [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
-        if (!held) {
-          return 0;
-        }
-
-        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
-          return sqlite3_column_int64(statement_, column);
+        [[tbc::unsafe("statement_ is the live prepared statement owned by Rows; column is checked against sqlite3_data_count before reading")]] {
+          return hasActiveColumn(statement_, column) ? sqlite3_column_int64(statement_, column) : 0;
         }
       }
 
       [[nodiscard]] bool isNull(int column) const noexcept {
-        [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
-        if (!held) {
-          return true;
-        }
-
-        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
-          return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+        [[tbc::unsafe("statement_ is the live prepared statement owned by Rows; column is checked against sqlite3_data_count before reading")]] {
+          return !hasActiveColumn(statement_, column) || sqlite3_column_type(statement_, column) == SQLITE_NULL;
         }
       }
 
       [[nodiscard]] std::string_view text(int column) const noexcept {
-        if (isNull(column)) {
-          return {};
-        }
-
         // SQLite's text holds sqlite3_column_bytes's count of bytes, asked after the text as its
-        // documentation orders, until the statement steps or finalizes, which needs this object
-        // mutably; char may alias its unsigned char.
-        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(statement_, column)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite's text is unsigned char
-        [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto size = static_cast<std::size_t>(sqlite3_column_bytes(statement_, column));
+        // documentation orders, until the statement steps or finalizes (mutable operations).
+        [[tbc::unsafe("statement_ is the live prepared statement owned by Rows; column is checked against sqlite3_data_count, and char may alias SQLite's unsigned char")]] {
+          if (!hasActiveColumn(statement_, column) || sqlite3_column_type(statement_, column) == SQLITE_NULL) {
+            return {};
+          }
 
-        return bytes == nullptr ? std::string_view{} : std::string_view{bytes, size};
+          const auto* bytes = reinterpret_cast<const char*>(sqlite3_column_text(statement_, column)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite's text is unsigned char
+          const auto size = static_cast<std::size_t>(sqlite3_column_bytes(statement_, column));
+
+          return bytes == nullptr ? std::string_view{} : std::string_view{bytes, size};
+        }
       }
 
     private:

@@ -67,6 +67,38 @@ namespace {
     int value_;
   };
 
+  // Creates a non-empty ImageIO source from a live CFDataRef, or returns null when it holds no image.
+  [[tbc::unchecked("data is a live non-null CFDataRef")]] tbc::val_static<NativeSource> imageSourceFromCFData(CFDataRef data) {
+    [[tbc::unsafe("precondition: data is a live non-null CFDataRef retained by the source; CGImageSourceCreateWithData follows the Create rule and GetCount reads the checked non-null source")]] {
+      NativeSource source{CGImageSourceCreateWithData(data, nullptr)};
+      if (source.get() != nullptr && CGImageSourceGetCount(source.get()) == 0) {
+        source.reset();
+      }
+
+      return source;
+    }
+  }
+
+  // Reads a 64-bit integer property from a live CFDictionaryRef, returning false if absent or non-numeric.
+  [[tbc::unchecked("properties is a live non-null CFDictionaryRef")]] bool readCFNumberInt64(CFDictionaryRef properties, CFStringRef key, std::int64_t& out) noexcept {
+    [[tbc::unsafe("precondition: properties is a live non-null CFDictionaryRef; value is checked non-null before CFNumberGetValue writes 8 bytes into out")]] {
+      const auto* const number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties, key));
+
+      return number != nullptr && CFNumberGetValue(number, kCFNumberSInt64Type, &out) != 0;
+    }
+  }
+
+  // Invokes a caller-provided clipboard write callback with a live byte slice, verifying all bytes were accepted.
+  [[tbc::unchecked("context outlives the call when callback is non-null")]] bool writeAllBytes(TelarGuiClipboardWriteCallback callback, void* context, std::span<const std::byte> bytes) noexcept {
+    if (callback == nullptr) {
+      return false;
+    }
+
+    [[tbc::unsafe("precondition: context is live for the call, and bytes.data() holds bytes.size() readable bytes")]] {
+      return callback(context, bytes.data(), bytes.size()) == bytes.size();
+    }
+  }
+
   // An image source over a copy of `bytes`, null when they hold no image. ImageIO borrows lazily,
   // so the source keeps an immutable copy the caller's bytes do not outlive.
   tbc::val_static<NativeSource> sourceFromBytes(std::span<const UInt8> bytes, std::uint8_t& failure) {
@@ -76,14 +108,9 @@ namespace {
       return NativeSource{};
     }
 
-    [[tbc::unsafe("copy is a live CFData checked non-null, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] NativeSource source{CGImageSourceCreateWithData(copy.get(), nullptr)};
-    [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool empty = source.get() != nullptr && CGImageSourceGetCount(source.get()) == 0;
-
-    if (empty) {
-      source.reset();
+    [[tbc::unsafe("copy is checked non-null above")]] {
+      return imageSourceFromCFData(copy.get());
     }
-
-    return source;
   }
 
   // The source is a Core Foundation object it retains, depending on no argument.
@@ -161,10 +188,9 @@ namespace {
 
   // Whether `data` holds an image ImageIO reads, by its header alone.
   bool holdsImage(NSData* data) {
-    [[tbc::unsafe("data is a live NSData, toll-free bridged to CFData, which the source retains, and CGImageSourceCreateWithData follows the Create rule: source owns the reference it returns, or null")]] const NativeSource source{CGImageSourceCreateWithData((__bridge CFDataRef)data, nullptr)};
-    [[tbc::unsafe("CGImageSourceGetCount reads source, checked non-null first")]] const bool images = source.get() != nullptr && CGImageSourceGetCount(source.get()) != 0;
+    [[tbc::unsafe("data is a live non-null NSData toll-free bridged to CFDataRef")]] const NativeSource source = imageSourceFromCFData((__bridge CFDataRef)data);
 
-    return images;
+    return source.get() != nullptr;
   }
 
   std::uint8_t readDimensions(CGImageSourceRef source, std::uint64_t max_pixels, TelarGuiClipboardDimensions& out) {
@@ -173,13 +199,10 @@ namespace {
       return telar_gui_clipboard_read_failed;
     }
 
-    // ImageIO documents both values as CFNumbers, which follow the Get rule: properties keeps them.
-    [[tbc::unsafe("CFDictionaryGetValue reads properties, checked non-null, and the pixel width's value is a CFNumber or null")]] const auto* const width_value = static_cast<CFNumberRef>(CFDictionaryGetValue(properties.get(), kCGImagePropertyPixelWidth));
-    [[tbc::unsafe("CFDictionaryGetValue reads properties, checked non-null, and the pixel height's value is a CFNumber or null")]] const auto* const height_value = static_cast<CFNumberRef>(CFDictionaryGetValue(properties.get(), kCGImagePropertyPixelHeight));
     std::int64_t width = 0;
     std::int64_t height = 0;
 
-    [[tbc::unsafe("each CFNumber is checked non-null before CFNumberGetValue reads it, and kCFNumberSInt64Type writes 8 bytes into an std::int64_t of this frame")]] const bool numbers = width_value != nullptr && height_value != nullptr && CFNumberGetValue(width_value, kCFNumberSInt64Type, &width) != 0 && CFNumberGetValue(height_value, kCFNumberSInt64Type, &height) != 0;
+    [[tbc::unsafe("properties is checked non-null above")]] const bool numbers = readCFNumberInt64(properties.get(), kCGImagePropertyPixelWidth, width) && readCFNumberInt64(properties.get(), kCGImagePropertyPixelHeight, height);
     if (!numbers || width <= 0 || height <= 0) {
       return telar_gui_clipboard_invalid_image;
     }
@@ -244,7 +267,7 @@ uint8_t telarGuiClipboardSnapshot(
       }
 
       [[tbc::unsafe("fileSystemRepresentation returns a NUL-terminated string the URL keeps while this pool lives")]] const std::string_view text{path};
-      [[tbc::unsafe("path_callback, the caller's, reads text.size() bytes at text.data(), which live through the call")]] const bool copied = request->path_callback != nullptr && request->path_callback(request->path_context, text.data(), text.size()) == text.size();
+      [[tbc::unsafe("path_context outlives the call")]] const bool copied = writeAllBytes(request->path_callback, request->path_context, std::as_bytes(std::span{text}));
 
       if (!copied) {
         return telar_gui_clipboard_read_failed;
@@ -268,7 +291,7 @@ uint8_t telarGuiClipboardSnapshot(
         continue;
       }
 
-      [[tbc::unsafe("data is a live NSData of data.length bytes at data.bytes, and data_callback, the caller's, reads that many")]] const bool copied = request->data_callback != nullptr && request->data_callback(request->data_context, data.bytes, data.length) == data.length;
+      [[tbc::unsafe("data is a live NSData of data.length bytes at data.bytes, and data_context outlives the call")]] const bool copied = writeAllBytes(request->data_callback, request->data_context, std::as_bytes(cBytes(static_cast<const std::byte*>(data.bytes), data.length)));
 
       if (!copied) {
         return telar_gui_clipboard_read_failed;

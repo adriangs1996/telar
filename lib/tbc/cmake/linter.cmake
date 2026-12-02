@@ -28,6 +28,9 @@ add_library(tbc-core OBJECT
   linter/blank_lines.cpp
   linter/interface_bodies.cpp
   linter/core_lowering.cpp
+  linter/core_lowering_places.cpp
+  linter/core_lowering_expr.cpp
+  linter/core_lowering_stmt.cpp
   linter/heap_lowering.cpp
   linter/safety_checks.cpp)
 set_target_properties(tbc-core PROPERTIES POSITION_INDEPENDENT_CODE ON)

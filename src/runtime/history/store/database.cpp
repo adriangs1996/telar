@@ -18,8 +18,9 @@ namespace telar::runtime {
 
     // A column read is undefined without a current row or past the row's columns, and
     // sqlite3_data_count is 0 without a row.
-    [[tbc::unchecked("statement is a live prepared statement")]] bool holdsColumn(sqlite3_stmt* statement, int column) noexcept {
-      [[tbc::unsafe("holdsColumn's precondition: statement is a live prepared statement")]] {
+    // Checked SQLite row access: validates column bounds once against sqlite3_data_count before any column read.
+    [[tbc::unchecked("statement is a live prepared statement")]] bool hasActiveColumn(sqlite3_stmt* statement, int column) noexcept {
+      [[tbc::unsafe("precondition: statement is a live prepared statement")]] {
         return column >= 0 && column < sqlite3_data_count(statement);
       }
     }
@@ -419,49 +420,37 @@ namespace telar::runtime {
   }
 
   std::int64_t Statement::integer(int column) const noexcept {
-    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
-    if (!held) {
-      return 0;
-    }
-
-    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
-      return sqlite3_column_int64(statement_, column);
+    [[tbc::unsafe("statement_ is the live prepared statement owned by this Statement; column is checked against sqlite3_data_count before reading")]] {
+      return hasActiveColumn(statement_, column) ? sqlite3_column_int64(statement_, column) : 0;
     }
   }
 
   std::string_view Statement::text(int column) const {
-    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
-    if (!held) {
-      return {};
-    }
+    // The text is read before its length, as SQLite asks, so the length is the converted text's;
+    // the slice lives until the statement steps, resets or finalizes (all mutable operations).
+    [[tbc::unsafe("statement_ is the live prepared statement owned by this Statement; column is checked against sqlite3_data_count, and char may alias SQLite's unsigned char")]] {
+      if (!hasActiveColumn(statement_, column)) {
+        return {};
+      }
 
-    // The text is read before its length, as SQLite asks, so the length is the converted text's.
-    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto* bytes = sqlite3_column_text(statement_, column);
-    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] const auto length = sqlite3_column_bytes(statement_, column);
+      const auto* bytes = sqlite3_column_text(statement_, column);
+      const auto length = sqlite3_column_bytes(statement_, column);
 
-    if (bytes == nullptr) {
-      [[tbc::unsafe("statement_ belongs to an open connection, which sqlite3_db_handle returns")]] {
+      if (bytes == nullptr) {
         if (sqlite3_errcode(sqlite3_db_handle(statement_)) == SQLITE_NOMEM) {
           throw std::bad_alloc{};
         }
+
+        return {};
       }
 
-      return {};
-    }
-
-    [[tbc::unsafe("SQLite's text holds length bytes until the statement steps, resets or finalizes, which needs the Statement mutably; char may alias its unsigned char")]] {
       return {reinterpret_cast<const char*>(bytes), static_cast<std::size_t>(length)}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite hands text as unsigned char, which char may alias
     }
   }
 
   bool Statement::isNull(int column) const noexcept {
-    [[tbc::unsafe("statement_ is the prepared statement this object holds")]] const bool held = holdsColumn(statement_, column);
-    if (!held) {
-      return true;
-    }
-
-    [[tbc::unsafe("statement_ is the statement this object holds, on a row that has column")]] {
-      return sqlite3_column_type(statement_, column) == SQLITE_NULL;
+    [[tbc::unsafe("statement_ is the live prepared statement owned by this Statement; column is checked against sqlite3_data_count before reading")]] {
+      return !hasActiveColumn(statement_, column) || sqlite3_column_type(statement_, column) == SQLITE_NULL;
     }
   }
 

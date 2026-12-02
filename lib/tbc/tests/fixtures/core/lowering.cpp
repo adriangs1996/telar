@@ -683,3 +683,93 @@ int call_scale_double(int x) {
 Pair return_pair_struct(int a, int b) {
   return Pair{a, b};
 }
+
+// C++23 sequences compound-assignment RHS before reading the LHS destination.
+// EXPECT: compound_assign_rhs_mutates_lhs accepted
+// RUN: compound_assign_rhs_mutates_lhs 1
+// RUN: compound_assign_rhs_mutates_lhs 7
+int compound_assign_rhs_mutates_lhs(int x) {
+  x += (x = 5);
+  return x;
+}
+
+// EXPECT: compound_shl_rhs_mutates_lhs accepted
+// RUN: compound_shl_rhs_mutates_lhs 1
+int compound_shl_rhs_mutates_lhs(int x) {
+  x <<= (x = 3);
+  return x;
+}
+
+// Wide shift counts must be range-checked at their original width before narrowing to the LHS width.
+// EXPECT: shift_left_wide_count accepted
+// RUN: shift_left_wide_count 1 3
+// RUN: shift_left_wide_count 1 4294967296
+// RUN: shift_left_wide_count 1 -1
+int shift_left_wide_count(int x, long long n) {
+  return x << n;
+}
+
+// EXPECT: shift_right_wide_count accepted
+// RUN: shift_right_wide_count 16 2
+// RUN: shift_right_wide_count 16 4294967296
+// RUN: shift_right_wide_count 16 -1
+int shift_right_wide_count(int x, long long n) {
+  return x >> n;
+}
+
+// EXPECT: compound_shift_wide_count accepted
+// RUN: compound_shift_wide_count 1 4
+// RUN: compound_shift_wide_count 1 4294967296
+// RUN: compound_shift_wide_count 1 -1
+int compound_shift_wide_count(int x, long long n) {
+  x <<= n;
+  return x;
+}
+
+// Binding a reference to a non-tracked lvalue (conditional operator) cannot silently copy into a
+// fresh slot while claiming accepted precision.
+// EXPECT: conditional_ref_assign approximate
+int conditional_ref_assign(int flag, int a, int b) {
+  int& r = flag ? a : b;
+  r = 9;
+  return a;
+}
+
+// Binding a const reference to a materialized prvalue temporary legitimately creates a fresh slot.
+// EXPECT: const_ref_materialized_temp accepted
+// RUN: const_ref_materialized_temp 3 4
+int const_ref_materialized_temp(int a, int b) {
+  const int& r = a + b;
+  return r;
+}
+
+// Stateful function-local static and thread_local initializers run once per process/thread, not per call.
+// EXPECT: static_local_init_side_effect approximate
+int static_local_init_side_effect(int x) {
+  static int a = ++x;
+  (void)a;
+  return x;
+}
+
+// EXPECT: thread_local_init_side_effect approximate
+int thread_local_init_side_effect(int x) {
+  thread_local int a = ++x;
+  (void)a;
+  return x;
+}
+
+// Lossy value substitutions (32-bit float literal, nullptr, non-flattened array) must be
+// approximate by construction rather than silently returning 0 as accepted.
+// EXPECT: float32_literal_approximate approximate
+int float32_literal_approximate(int x) {
+  float f = 1.5f;
+  (void)f;
+  return x;
+}
+
+// EXPECT: null_ptr_approximate approximate
+int null_ptr_approximate(int x) {
+  const int* p = nullptr;
+  (void)p;
+  return x;
+}

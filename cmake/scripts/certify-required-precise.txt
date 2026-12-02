@@ -1,0 +1,15 @@
+# Reviewed list of cross-platform production functions that must remain `accepted` (precise)
+# under `tbc-verify check`. Changes to this list are reviewed per commit alongside `precise.txt`.
+telar::AllocationTotals::record
+telar::Timing::average
+telar::git::TreeReader::failed
+telar::git::fits
+telar::git::hexValue
+telar::handshake::speaks
+telar::msgpack::Reader::failed
+telar::msgpack::Reader::offset
+telar::msgpack::Writer::overflowed
+telar::remote::Server::port
+telar::render::detail::encodedSize
+telar::utf8::scalarSecond
+telar::utf8::sequenceLength

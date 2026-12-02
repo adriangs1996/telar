@@ -53,14 +53,35 @@ def isSyntheticCallee (callee : String) : Bool :=
   !callee.startsWith "__tbc_std_container_" &&
   (callee.startsWith "__tbc_" || callee.startsWith "__dtor_" || callee.startsWith "__cxa_")
 
+def syntheticCallees (f : Func) : List String :=
+  f.blocks.foldl (init := []) fun acc blk =>
+    blk.stmts.foldl (init := acc) fun acc st =>
+      match st with
+      | .assign _ (.call callee _ _) =>
+        if isSyntheticCallee callee && !acc.contains callee then acc ++ [callee] else acc
+      | _ => acc
+
 def hasSyntheticCall (f : Func) : Bool :=
-  f.blocks.any fun blk =>
-    blk.stmts.any fun
-      | .assign _ (.call callee _ _) => isSyntheticCallee callee
-      | _ => false
+  !(syntheticCallees f).isEmpty
+
+inductive Verdict where
+  | accepted
+  | approximate (reasons : List String)
+  | rejected
+  deriving DecidableEq, Repr
+
+/-- Single verdict implementation shared by `check`, `calls`, and `frame`. -/
+def verdict (f : Func) (approx : List String) : Verdict :=
+  if !f.check then
+    .rejected
+  else
+    let reasons := approx ++ syntheticCallees f
+    if reasons.isEmpty then .accepted else .approximate reasons
 
 def isApproximate (f : Func) (approx : List String) : Bool :=
-  !approx.isEmpty || hasSyntheticCall f
+  match verdict f approx with
+  | .approximate _ => true
+  | _ => false
 
 def check (paths : List String) : IO UInt32 := do
   let mut rejected := false
@@ -68,12 +89,12 @@ def check (paths : List String) : IO UInt32 := do
     for item in ← load path do
       match item with
       | .func f approx =>
-        if f.check then
-          if isApproximate f approx then
-            IO.println s!"approximate {f.name} {f.display}"
-          else
-            IO.println s!"accepted {f.name} {f.display}"
-        else
+        match verdict f approx with
+        | .accepted =>
+          IO.println s!"accepted {f.name} {f.display}"
+        | .approximate _ =>
+          IO.println s!"approximate {f.name} {f.display}"
+        | .rejected =>
           IO.println s!"rejected {f.name} {f.display}"
           rejected := true
       | .unsupported name display reason =>
@@ -104,7 +125,7 @@ def frame (paths : List String) : IO UInt32 := do
     for text in chunks (← IO.FS.readFile path) do
       let (name, framed) ← match parseItems text with
         | .ok [.func f approx] =>
-          pure (f.name, !isApproximate f approx && f.check && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
+          pure (f.name, verdict f approx == .accepted && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
         | .ok [.unsupported name ..] => pure (name, false)
         | .ok _ => throw (IO.userError s!"{path}: an item that is not one function: {text.take 80}")
         | .error e => throw (IO.userError s!"{path}: {e}")
@@ -132,6 +153,26 @@ def callsOf (fs : List Func) : Nat → Calls
       | none => none,
      fun _ _ _ => 0⟩
 
+def hasUniqueCallArg (f : Func) : Bool :=
+  f.blocks.any fun blk =>
+    blk.stmts.any fun
+      | .assign _ (.call _ _ args) => args.any fun
+        | .unique _ => true
+        | _ => false
+      | _ => false
+
+def reachesUniqueCall (fs : List Func) : Nat → Func → Bool
+  | 0, _ => false
+  | depth + 1, f =>
+    hasUniqueCallArg f ||
+    f.blocks.any fun blk =>
+      blk.stmts.any fun
+        | .assign _ (.call callee _ _) =>
+          match fs.find? (·.name == callee) with
+          | some g => reachesUniqueCall fs depth g
+          | none => false
+        | _ => false
+
 def run (path name : String) (args : List String) : IO UInt32 := do
   let fs := (← load path).filterMap fun
     | .func f _ => some f
@@ -145,7 +186,11 @@ def run (path name : String) (args : List String) : IO UInt32 := do
     throw (IO.userError s!"{f.display} takes {f.params} arguments, not {args.length}")
   let final := f.run 1000000 (f.start args (callsOf fs 16))
   match final.status with
-  | .done n => IO.println s!"done {n}"
+  | .done n =>
+    if reachesUniqueCall fs 16 f then
+      IO.println "non-comparable"
+    else
+      IO.println s!"done {n}"
   | .trap => IO.println "trap"
   | .ub => IO.println "ub"
   | .running .. => IO.println "fuel"
@@ -252,26 +297,32 @@ def auditCalls (args : List String) : IO UInt32 := do
     | "--deny-std-containers" :: rest => (true, rest)
     | rest => (false, rest)
   let mut verified : Std.HashMap String Unit := {}
-  let mut failedNames : Std.HashMap String Unit := {}
+  let mut nonPreciseNames : Std.HashMap String Unit := {}
   let mut funcs : Array Func := #[]
-  let mut seen : Std.HashMap String (Array (Func × String)) := {}
+  let mut preciseFuncs : Array Func := #[]
+  let mut seen : Std.HashMap String (Array (Func × List String × String)) := {}
   let mut conflicts : Array String := #[]
   for path in paths do
     for item in ← load path do
       match item with
-      | .func f _ =>
+      | .func f approx =>
         let existing := seen.getD f.name #[]
-        if !existing.any (fun (g, _) => g == f) then
-          if let some (_, firstPath) := existing[0]? then
+        if !existing.any (fun (g, a, _) => g == f && a == approx) then
+          if let some (_, _, firstPath) := existing[0]? then
             conflicts := conflicts.push s!"  conflict {f.name} ({f.display}): {firstPath} vs {path}"
-          seen := seen.insert f.name (existing.push (f, path))
-          if f.check then
+          seen := seen.insert f.name (existing.push (f, approx, path))
+          match verdict f approx with
+          | .accepted =>
             funcs := funcs.push f
-          else
-            failedNames := failedNames.insert f.name ()
+            preciseFuncs := preciseFuncs.push f
+          | .approximate _ =>
+            funcs := funcs.push f
+            nonPreciseNames := nonPreciseNames.insert f.name ()
+          | .rejected =>
+            nonPreciseNames := nonPreciseNames.insert f.name ()
       | .unsupported .. => pure ()
-  for f in funcs do
-    if !failedNames.contains f.name then
+  for f in preciseFuncs do
+    if !nonPreciseNames.contains f.name then
       verified := verified.insert f.name ()
   let mut inHeapFixture : Std.HashMap String Unit := {}
   for item in TbcHeap.Lowered.DsInt.items ++ TbcHeap.Lowered.MapInt.items do

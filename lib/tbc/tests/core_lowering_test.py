@@ -10,13 +10,18 @@ Arguments: tbc-lint, the C++ compiler, the SDK root (may be empty), tbc-verify.
 
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
 
+# Signals raised by UBSan/libc++ trap instructions (__builtin_trap / brk / ud2 / abort).
+# Distinct from unrelated crashes such as SIGSEGV or SIGBUS.
+EXPECTED_TRAP_SIGNALS = frozenset({-signal.SIGTRAP, -signal.SIGILL, -signal.SIGABRT})
+
 LINTER = Path(sys.argv[1]).resolve()
-COMPILER = Path(sys.argv[2]).resolve()
+COMPILER = Path(sys.argv[2])
 SYSROOT = sys.argv[3]
 CORE = Path(sys.argv[4]).resolve()
 FIXTURE = Path(__file__).parent / "fixtures" / "core" / "lowering.cpp"
@@ -35,7 +40,9 @@ def sysroot():
 
 def libcxx_flags():
     flags = ["-stdlib=libc++"]
-    if sys.platform.startswith("linux"):
+    if sys.platform == "darwin":
+        flags.append("-lc++")
+    elif sys.platform.startswith("linux"):
         llvm_lib = COMPILER.resolve().parent.parent / "lib"
         triple = subprocess.check_output([str(COMPILER), "-print-target-triple"], text=True).strip()
         archives = []
@@ -83,7 +90,7 @@ class CoreLoweringTest(unittest.TestCase):
             "  const auto value = [&](int index) { return std::strtoll(argv[index + 2], nullptr, 10); };\n"
             f"{calls}\n  return 2;\n}}\n")
         cls.native = scratch / "driver"
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *sysroot(), str(driver), "-o", str(cls.native)], check=True, capture_output=True, text=True, timeout=120)
+        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(driver), "-o", str(cls.native)], check=True, capture_output=True, text=True, timeout=120)
 
     @classmethod
     def tearDownClass(cls):
@@ -97,8 +104,11 @@ class CoreLoweringTest(unittest.TestCase):
         for name, *args in self.runs:
             self.assertEqual(self.verdicts.get(name), "accepted", f"{name} is listed in RUN but verdict is {self.verdicts.get(name)}")
             native = subprocess.run([str(self.native), name, *args], capture_output=True, text=True, timeout=30)
-            # A trap kills the program with a signal; any other failure is the driver's.
-            self.assertTrue(native.returncode == 0 or native.returncode < 0, f"{name} {args}: {native.stderr}")
+            # A trap kills the program with an expected trap signal; any other signal (e.g. SIGSEGV) is a bug.
+            self.assertTrue(
+                native.returncode == 0 or native.returncode in EXPECTED_TRAP_SIGNALS,
+                f"{name} {args}: unexpected exit code {native.returncode} (stderr: {native.stderr})",
+            )
             expected = f"done {native.stdout.strip()}" if native.returncode == 0 else "trap"
             interpreted = subprocess.run([str(CORE), "run", str(self.core), self.ids[name], *args], capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), expected, f"{name} {args}")
@@ -137,7 +147,7 @@ class CoreLoweringTest(unittest.TestCase):
         subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(oob_src), "-o", str(oob_bin)], check=True, capture_output=True, text=True, timeout=120)
         for mode in ("s", "v"):
             result = subprocess.run([str(oob_bin), mode], capture_output=True, text=True, timeout=30)
-            self.assertLess(result.returncode, 0, f"expected trap signal for OOB mode {mode}, got {result.returncode}")
+            self.assertIn(result.returncode, EXPECTED_TRAP_SIGNALS, f"expected trap signal for OOB mode {mode}, got {result.returncode}")
 
     def test_calls_oracle_audit_and_std_container_gate(self):
         audit = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(self.core)], capture_output=True, text=True, timeout=60)
@@ -185,6 +195,65 @@ class CoreLoweringTest(unittest.TestCase):
         self.assertNotIn("accepted ", checked.stdout)
         framed = subprocess.run([str(CORE), "frame", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
         self.assertEqual(framed.stdout.strip(), "")
+
+    def test_static_local_and_conditional_ref_are_approximate_and_excluded_from_frame(self):
+        # Verify static-local and thread-local functions are excluded from frame attributes and that
+        # repeated native calls in one process exhibit stateful initialization (2 then 1).
+        framed = subprocess.run([str(CORE), "frame", str(self.core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertNotIn("static_local_init_side_effect", framed.stdout)
+        self.assertNotIn("thread_local_init_side_effect", framed.stdout)
+        self.assertNotIn("conditional_ref_assign", framed.stdout)
+        scratch = Path(self.scratch.name)
+        multi_driver = scratch / "multi_call_driver.cpp"
+        multi_bin = scratch / "multi_call_driver"
+        multi_driver.write_text(
+            f'#include "{FIXTURE}"\n#include <cstdio>\n'
+            "int main() {\n"
+            "  const int first = static_local_init_side_effect(1);\n"
+            "  const int second = static_local_init_side_effect(1);\n"
+            "  const int ref_true = conditional_ref_assign(1, 1, 2);\n"
+            "  const int ref_false = conditional_ref_assign(0, 1, 2);\n"
+            '  std::printf("%d %d %d %d\\n", first, second, ref_true, ref_false);\n'
+            "  return 0;\n"
+            "}\n"
+        )
+        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(multi_driver), "-o", str(multi_bin)], check=True, capture_output=True, text=True, timeout=120)
+        out = subprocess.run([str(multi_bin)], check=True, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.stdout.strip(), "2 1 9 1")
+
+    def test_calls_audit_excludes_approximate_callees_from_verified(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "approx_callee.cpp"
+        out_dir = scratch / "approx_callee_core"
+        out_dir.mkdir(exist_ok=True)
+        src.write_text(
+            "int approx_callee(int x) { static int s = ++x; (void)s; return x; }\n"
+            "int calls_approx_callee(int x) { return approx_callee(x); }\n"
+        )
+        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(src), "--", "-std=c++23", *sysroot()], capture_output=True, text=True, timeout=60)
+        cores = list(out_dir.glob("*.core"))
+        self.assertEqual(len(cores), 1, cores)
+        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("approximate ", checked.stdout)
+        audit = subprocess.run([str(CORE), "calls", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("verified=0", audit.stdout, audit.stdout)
+
+    def test_run_reports_non_comparable_for_mutable_ref_calls(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "mut_ref_call.cpp"
+        out_dir = scratch / "mut_ref_call_core"
+        out_dir.mkdir(exist_ok=True)
+        src.write_text(
+            "void set_five(int& out) { out = 5; }\n"
+            "int call_set_five(int x) { set_five(x); return x; }\n"
+        )
+        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
+        cores = list(out_dir.glob("*.core"))
+        self.assertEqual(len(cores), 1, cores)
+        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        ids = {line.split()[2].rstrip(":"): line.split()[1] for line in checked.stdout.splitlines()}
+        interpreted = subprocess.run([str(CORE), "run", str(cores[0]), ids["call_set_five"], "0"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(interpreted.stdout.strip(), "non-comparable")
 
     def test_real_telar_utf8_functions_agree_with_native(self):
         repo_root = Path(__file__).resolve().parents[3]
