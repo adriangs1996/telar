@@ -12,7 +12,7 @@ SOURCE is `uncommitted` (what changed in the worktree, the default), `worktree:N
 (a worktree telar made, by its branch or title, against where it branched), `A..B`
 (a range of commits, read only), or `pr:N` (origin's refs/pull/N/head, fetched into
 the worktree <repository>-worktrees/pr-N, read only, and untrusted: its editor starts
-no language server until `:Telar trust`). The review is of the worktree the command
+no language server and reads no project file until `:Telar trust`). The review is of the worktree the command
 runs in.
 
 Effects: without --json the runtime forwards the request to a window: the one

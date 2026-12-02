@@ -1,6 +1,7 @@
 -- nvim --headless --clean -l src/runtime/nvim/tests/review/trust_spec.lua
 -- A pull request's worktree, marked untrusted as the review makes it: the editor's bootstrap
--- starts no language server for its files, whatever the configuration asks, until `:Telar trust`.
+-- starts no language server for its files and reads no exrc of it, whatever the configuration
+-- asks, until `:Telar trust`.
 local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local bootstrap = vim.fs.normalize(here .. "/../../editor/bootstrap.lua")
 local checks, failures = 0, 0
@@ -60,7 +61,33 @@ vim.api.nvim_create_autocmd("FileType", {
   end,
 })
 
-vim.cmd.edit(root .. "/repo-worktrees/pr-7/main.c")
+-- The pull request carries an exrc the user once allowed: Neovim started in the worktree with
+-- 'exrc' on runs it only once the worktree is trusted.
+local worktree = root .. "/repo-worktrees/pr-7"
+local marker = root .. "/exrc-ran"
+local environment = { XDG_STATE_HOME = root .. "/state", XDG_CONFIG_HOME = root .. "/config" }
+vim.fn.writefile({ ("vim.fn.writefile({}, %q)"):format(marker) }, worktree .. "/.nvim.lua")
+-- Neovim reads exrc only after an init.lua of the configuration directory, not one `-u` names.
+vim.fn.mkdir(root .. "/config/nvim", "p")
+vim.fn.writefile({ "vim.o.exrc = true" }, root .. "/config/nvim/init.lua")
+local function editor(...)
+  return vim.system({ vim.v.progpath, "--headless", "-i", "NONE", ... }, { cwd = worktree, env = environment }):wait()
+end
+
+-- Allowed from an editor that reads no exrc, so it is not asked about the file first.
+vim.fn.mkdir(root .. "/state/nvim", "p")
+editor("-u", "NONE", "+lua vim.secure.trust({ action = 'allow', path = '.nvim.lua' })", "+qa")
+assert(vim.uv.fs_stat(root .. "/state/nvim/trust"), "the exrc is allowed")
+local started_in = function()
+  vim.fn.delete(marker)
+  local result = editor("--cmd", ("lua assert(loadfile(%q))(0, {})"):format(bootstrap), "+qa")
+  assert(result.code == 0, result.stderr)
+  return vim.uv.fs_stat(marker) ~= nil
+end
+
+check(not started_in(), "an untrusted worktree's exrc is not read")
+
+vim.cmd.edit(worktree .. "/main.c")
 check(vim.bo.filetype == "c", "the file has its type")
 check(started == 0 and #vim.lsp.get_clients() == 0, "no language server starts in an untrusted worktree")
 
@@ -71,6 +98,7 @@ vim.cmd.edit(root .. "/repo-worktrees/pr-7/main.c")
 vim.cmd("Telar trust")
 check(vim.uv.fs_stat(directory .. "/telar-trusted") ~= nil and vim.uv.fs_stat(directory .. "/telar-untrusted") == nil, "trusting renames the marker")
 check(started == 2, "after trust, what the configuration starts starts")
+check(started_in(), "after trust, its exrc is read as the configuration asks")
 
 vim.fn.delete(root, "rf")
 if failures > 0 then

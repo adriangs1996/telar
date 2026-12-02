@@ -580,11 +580,25 @@ local function git_directory(path)
 end
 
 -- A pull request's worktree is untrusted until `:Telar trust`: no language server starts for a
--- file in it, whatever the user's configuration asks. Set before that configuration is read.
-local function untrusted(buffer)
-  local name = vim.api.nvim_buf_get_name(buffer or 0)
-  local directory = name ~= "" and git_directory(name)
+-- file in it and none of its project files is read, whatever the user's configuration asks. Set
+-- before that configuration is read.
+local function untrusted_path(path)
+  local directory = path ~= "" and git_directory(path)
   return directory and vim.uv.fs_stat(directory .. "/telar-untrusted") ~= nil
+end
+
+local function untrusted(buffer)
+  return untrusted_path(vim.api.nvim_buf_get_name(buffer or 0))
+end
+
+-- 'exrc' (.nvim.lua, .nvimrc, .exrc) and plugins that read project settings go through it.
+local secure_read = vim.secure.read
+vim.secure.read = function(path)
+  if type(path) == "string" and untrusted_path(vim.fn.fnamemodify(path, ":p")) then
+    return nil
+  end
+
+  return secure_read(path)
 end
 
 for _, name in ipairs({ "start", "start_client" }) do

@@ -150,9 +150,12 @@ telar review pr:7               # a pull request, fetched into a worktree of its
 repository, and reviews it read-only against its merge-base with the default branch. Asked
 again from the repository, it fetches again; from that worktree, it does not. The worktree is
 untrusted when telar makes it: git runs none of the repository's hooks, fsmonitor or filter
-drivers there, as for every review, and the editor starts no language server for its files,
-whatever your configuration asks, until you run `:Telar trust` on one of them. Telar loads no
-project configuration in any worktree.
+drivers there, as for every review, and the editor starts no language server for its files and
+reads none of its project files (`.nvim.lua`, `.nvimrc`, `.exrc`, or a plugin's that asks
+`vim.secure.read`), whatever your configuration asks, until you run `:Telar trust` on one of
+them. Telar loads no project configuration of its own in any worktree, and runs its
+`.telar/setup.json` only when `--setup` asks. Telar starts no agent there and marks the worktree
+trusted for none: an agent you start reads its project configuration as its own trust rules say.
 
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
 hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
