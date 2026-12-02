@@ -137,7 +137,7 @@ its changes and its undo, and nothing is written for it.
 
 ## Review changes
 
-![A review in the editor: the hunk's header above it, and an agent's draft as a card under it, with a button for each key](images/telar-review.png)
+![A review in the editor: the hunk's header names its symbol, and an agent's blocker draft as a card under it, with coloured code, a suggestion drawn as a diff, and a button for each key](images/telar-review.png)
 
 ```sh
 telar review                    # what changed in the worktree you are in

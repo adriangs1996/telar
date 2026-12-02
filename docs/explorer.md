@@ -158,7 +158,7 @@ says neither, since the heaviest of a part is not the heaviest.
   [Review changes](editor.md#review-changes) for what counts). A runtime older than schema
   `cqp00018` reviews nothing.
 
-  ![The review lens: the changed files by group, each with its lines and the hunks viewed](images/telar-explorer-review.png)
+  ![The review lens: the evidence line, flagged files first with their chips, then the changed files by group, each with its lines, blockers and the hunks viewed](images/telar-explorer-review.png)
 
 ## Who touched a file
 
