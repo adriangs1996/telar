@@ -746,13 +746,7 @@ return {api_version = 2, client = {
         }
       });
 
-      if (qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
-        const auto path = preset_directory.filePath(QStringLiteral("config.lua"));
-
-        writeTestFile(path, qPrintable(QStringLiteral("return {api_version=2,theme='%1'}").arg(preset)));
-        client_->loadConfiguration(path, {}, {});
-        QCOMPARE(client_->status()->error(), QString{});
-      }
+      loadEditorPreset(preset_directory);
 
       const auto shoot = [&](const QString& name) {
         if (shots.isEmpty() && references.isEmpty()) {
@@ -775,38 +769,7 @@ return {api_version = 2, client = {
         }
 
         // The editor's own area: what is around it has names and times that change.
-        const auto seen = image.copy(views.front()->mapRectToScene(views.front()->boundingRect()).toAlignedRect()).convertToFormat(QImage::Format_RGB32);
-        const QDir directory{QDir{references}.filePath(preset)};
-        const auto path = directory.filePath(name + QStringLiteral(".png"));
-
-        if (qEnvironmentVariableIsSet("TELAR_EDITOR_REFERENCES_UPDATE")) {
-          QVERIFY(directory.mkpath(QStringLiteral(".")));
-          QVERIFY(seen.save(path));
-          return;
-        }
-
-        const auto reference = QImage{path}.convertToFormat(QImage::Format_RGB32);
-
-        QVERIFY2(!reference.isNull(), qPrintable(QStringLiteral("no reference picture at %1").arg(path)));
-        QVERIFY2(reference.size() == seen.size(), qPrintable(QStringLiteral("%1 is not the size of its reference").arg(name)));
-        // A pixel is apart when a channel differs by more than antialiasing does; a surface
-        // is its reference while few are.
-        constexpr int channel_tolerance = 24;
-        constexpr double share_tolerance = 0.02;
-        qsizetype apart = 0;
-
-        for (int y = 0; y < seen.height(); ++y) {
-          for (int x = 0; x < seen.width(); ++x) {
-            const QColor one{seen.pixel(x, y)};
-            const QColor other{reference.pixel(x, y)};
-
-            apart += std::max({std::abs(one.red() - other.red()), std::abs(one.green() - other.green()), std::abs(one.blue() - other.blue())}) > channel_tolerance ? 1 : 0;
-          }
-        }
-
-        const auto share = static_cast<double>(apart) / static_cast<double>(std::max<qsizetype>(qsizetype{seen.width()} * seen.height(), 1));
-
-        QVERIFY2(share <= share_tolerance, qPrintable(QStringLiteral("%1 with %2 is apart from its reference in %3 % of its pixels").arg(name, preset).arg(share * 100, 0, 'f', 2)));
+        matchEditorReference(image.copy(views.front()->mapRectToScene(views.front()->boundingRect()).toAlignedRect()), name);
       };
       const auto editorView = [&] {
         const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
@@ -1928,6 +1891,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto shots = qEnvironmentVariable("TELAR_REVIEW_SHOTS");
       const auto fixture = QFileInfo{directory_.path()}.canonicalFilePath() + QStringLiteral("/review");
       const auto worktree = fixture + QStringLiteral("/fix-scrollback");
+      const QTemporaryDir preset_directory;
       bool opened = false;
       const auto restore = qScopeGuard([&] {
         if (explorer->showing()) {
@@ -1938,8 +1902,15 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
           closeTemporaryTab({.count = tab_count, .pane_id = original_id});
         }
 
+        if (qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
+          client_->loadConfiguration({}, {}, {});
+        }
+
         static_cast<void>(QDir{fixture}.removeRecursively());
       });
+
+      // As the editor's case: its pictures are of a preset, kept with the editor's.
+      loadEditorPreset(preset_directory);
       const auto shoot = [&](const QString& name) {
         if (shots.isEmpty()) {
           return;
@@ -1998,7 +1969,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY2_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
       opened = true;
       QTRY_VERIFY2_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
-      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR><Cmd>cd ") + worktree + QStringLiteral("<CR><Cmd>Telar review<CR>"));
+      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR><Cmd>silent cd ") + worktree + QStringLiteral("<CR><Cmd>Telar review<CR>"));
 
       // A header above each hunk the file shows, and the agent's draft under its hunk.
       // Every row the editor shows, for a failure to say what it shows.
@@ -2026,6 +1997,11 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_accept")).empty(), runtime_wait_ms);
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
       shoot(QStringLiteral("review-editor"));
+
+      if (!qEnvironmentVariable("TELAR_EDITOR_REFERENCES").isEmpty()) {
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+        matchEditorReference(window_->grabWindow().copy(editorView()->mapRectToScene(editorView()->boundingRect()).toAlignedRect()), QStringLiteral("review-card"));
+      }
 
       // The palette's sources of a review.
       client_->commands()->execute(window_actions::Action::review_changes);
@@ -12711,6 +12687,59 @@ return {api_version=2, client={keybindings={
 
         QVERIFY2(closed, "Temporary tabs must close during test cleanup");
       }
+    }
+
+    // With TELAR_EDITOR_PRESET, the window takes that preset's theme from a configuration in
+    // `directory`; the case loads the default configuration again when it ends.
+    void loadEditorPreset(const QTemporaryDir& directory) {
+      if (!qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
+        return;
+      }
+
+      const auto path = directory.filePath(QStringLiteral("config.lua"));
+
+      writeTestFile(path, qPrintable(QStringLiteral("return {api_version=2,theme='%1'}").arg(qEnvironmentVariable("TELAR_EDITOR_PRESET"))));
+      client_->loadConfiguration(path, {}, {});
+      QCOMPARE(client_->status()->error(), QString{});
+    }
+
+    // An editor surface, `area`, compared with the picture TELAR_EDITOR_REFERENCES keeps of it
+    // for TELAR_EDITOR_PRESET, or taken again with TELAR_EDITOR_REFERENCES_UPDATE.
+    void matchEditorReference(const QImage& area, const QString& name) {
+      const auto seen = area.convertToFormat(QImage::Format_RGB32);
+      const auto references = qEnvironmentVariable("TELAR_EDITOR_REFERENCES");
+      const auto preset = qEnvironmentVariable("TELAR_EDITOR_PRESET", QStringLiteral("zenburn"));
+      const QDir directory{QDir{references}.filePath(preset)};
+      const auto path = directory.filePath(name + QStringLiteral(".png"));
+
+      if (qEnvironmentVariableIsSet("TELAR_EDITOR_REFERENCES_UPDATE")) {
+        QVERIFY(directory.mkpath(QStringLiteral(".")));
+        QVERIFY(seen.save(path));
+        return;
+      }
+
+      const auto reference = QImage{path}.convertToFormat(QImage::Format_RGB32);
+
+      QVERIFY2(!reference.isNull(), qPrintable(QStringLiteral("no reference picture at %1").arg(path)));
+      QVERIFY2(reference.size() == seen.size(), qPrintable(QStringLiteral("%1 is not the size of its reference").arg(name)));
+      // A pixel is apart when a channel differs by more than antialiasing does; a surface
+      // is its reference while few are.
+      constexpr int channel_tolerance = 24;
+      constexpr double share_tolerance = 0.02;
+      qsizetype apart = 0;
+
+      for (int y = 0; y < seen.height(); ++y) {
+        for (int x = 0; x < seen.width(); ++x) {
+          const QColor one{seen.pixel(x, y)};
+          const QColor other{reference.pixel(x, y)};
+
+          apart += std::max({std::abs(one.red() - other.red()), std::abs(one.green() - other.green()), std::abs(one.blue() - other.blue())}) > channel_tolerance ? 1 : 0;
+        }
+      }
+
+      const auto share = static_cast<double>(apart) / static_cast<double>(std::max<qsizetype>(qsizetype{seen.width()} * seen.height(), 1));
+
+      QVERIFY2(share <= share_tolerance, qPrintable(QStringLiteral("%1 with %2 is apart from its reference in %3 % of its pixels").arg(name, preset).arg(share * 100, 0, 'f', 2)));
     }
 
     void closeTemporaryTab(TabRestorePoint destination) {

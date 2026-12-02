@@ -356,7 +356,7 @@ is meant to pass there.
 ## Its reference pictures
 
 `src/gui/tests/references/editor` keeps a picture of each surface of the editor pane, with
-the Zenburn preset and with Vesper. `just gui-references` runs the same case with each preset
+the Zenburn preset and with Vesper, a review with an agent's card among them. `just gui-references` runs the same case with each preset
 and fails when a surface is apart from its picture in more than 2 % of its pixels;
 `just gui-references update` takes them again, and the change shows in the diff of the
 pictures. They are of macOS's fonts, drawn offscreen, so the comparison is run when asked

@@ -98,7 +98,7 @@ gui-case *args: dev-bin
 # in the diff. They are pictures of this platform's fonts.
 gui-references mode="compare": dev-bin
     "{{ cpp }}" build dev -- --target gui-quick-test
-    cd "{{ build_dir }}/dev/src/gui" && for preset in zenburn vesper; do rm -rf /tmp/telar-picker; {{ if mode == "update" { "TELAR_EDITOR_REFERENCES_UPDATE=1" } else { "" } }} TELAR_EDITOR_REFERENCES="{{ justfile_directory() }}/src/gui/tests/references/editor" TELAR_EDITOR_PRESET=$preset TELAR_GUI_TEST_RUNTIME="{{ dev_telar }}" PATH="{{ build_dir }}/dev/src/runtime:$PATH" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen ./gui-quick-test editorPaneDrawsNeovim || exit 1; done
+    cd "{{ build_dir }}/dev/src/gui" && for preset in zenburn vesper; do rm -rf /tmp/telar-picker; {{ if mode == "update" { "TELAR_EDITOR_REFERENCES_UPDATE=1" } else { "" } }} TELAR_EDITOR_REFERENCES="{{ justfile_directory() }}/src/gui/tests/references/editor" TELAR_EDITOR_PRESET=$preset TELAR_GUI_TEST_RUNTIME="{{ dev_telar }}" PATH="{{ build_dir }}/dev/src/runtime:$PATH" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen ./gui-quick-test editorPaneDrawsNeovim reviewCardMarkdown || exit 1; done
 
 # Refresh the compilation database and generated headers that clangd reads in out/dev.
 editor: (configure "dev")
