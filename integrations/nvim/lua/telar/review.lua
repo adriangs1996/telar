@@ -621,6 +621,46 @@ local function next_hunk(forward)
   notify(forward and "Last hunk of this file. ]f goes to the next file." or "First hunk of this file. [f goes to the previous file.")
 end
 
+-- The first hunk of the next or previous turn of an agent that wrote this file's hunks.
+local function next_turn(forward)
+  local state, _, buf = current()
+  local line = api.nvim_win_get_cursor(0)[1]
+  local here, turns = nil, {}
+  for _, hunk in ipairs(state.hunks) do
+    local top, bottom = span(buf, hunk)
+    if line >= top and line <= bottom then
+      here = hunk.turn
+    end
+
+    if hunk.turn then
+      turns[hunk.turn] = (turns[hunk.turn] or 0) + 1
+    end
+  end
+
+  local target
+  for turn in pairs(turns) do
+    local ahead = forward and turn > (here or 0) and (not target or turn < target)
+    local behind = not forward and turn < (here or math.huge) and (not target or turn > target)
+    if ahead or behind then
+      target = turn
+    end
+  end
+
+  if not target then
+    notify(next(turns) == nil and "No agent turn wrote this file's hunks." or forward and "Last turn of this file." or "First turn of this file.")
+    return
+  end
+
+  for _, hunk in ipairs(state.hunks) do
+    if hunk.turn == target then
+      jump((span(buf, hunk)))
+      break
+    end
+  end
+
+  notify(("turn %d · %d %s"):format(target, turns[target], turns[target] == 1 and "hunk" or "hunks"))
+end
+
 local function next_file(forward)
   local state, review = current()
   local files, at = review.files or {}, nil
@@ -1027,6 +1067,8 @@ function map_keys(buf)
 
   map("n", "]c", function() next_hunk(true) end, "Review: next hunk")
   map("n", "[c", function() next_hunk(false) end, "Review: previous hunk")
+  map("n", "]T", function() next_turn(true) end, "Review: first hunk of the next agent turn")
+  map("n", "[T", function() next_turn(false) end, "Review: first hunk of the previous agent turn")
   map("n", "]f", function() next_file(true) end, "Review: next file")
   map("n", "[f", function() next_file(false) end, "Review: previous file")
   map("n", "]t", function() next_thread(true) end, "Review: open the next thread")

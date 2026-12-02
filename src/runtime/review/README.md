@@ -56,9 +56,10 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
   request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its `file`.
 - `file`: `{ key, path, hunks = [Hunk], comments = [Comment], summary = Summary }`. One call places
   everything for that file: Lua clears its namespace in that buffer first.
-  - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, lines = [[mark, text]], words = [[line, from, to]] }`:
+  - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, turn?, lines = [[mark, text]], words = [[line, from, to]] }`:
     `index` counts from 1 across the review; `mark` is `" "`, `"-"` or `"+"`; `words` index `lines`
-    from 0, bytes `from` to `to` of that line's text.
+    from 0, bytes `from` to `to` of that line's text. `turn` is the turn of the agent that wrote
+    the hunk, from 1 (see "Turns"); `]T` `[T` step through the file's hunks by it.
   - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows }`: `author` is
     `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`, `dismissed` or
     `outdated`; `rows` is the estimate the runtime reserves for its card, before the window
@@ -98,3 +99,14 @@ before its slot cell, as removed lines draw their own gutter with `virt_lines_le
 Each group is defined with the editor's background (`bg` of `Normal`) and nothing else. The runtime
 finds those cells in the grid and tells the window where each slot is; its column is the window's
 text offset.
+
+## Turns
+
+Each hunk can name the turn of the agent that wrote it. The runtime hands the worker every tool
+line of an agent whose tool writes files (`» Edit src/main.cpp`, not a shell's `» Bash …`), and
+the worker writes that file's blob with `git hash-object -w` into its repository's object
+database, where `git gc` prunes it: one snapshot for each turn and file, which the turn's last
+write replaces and its end (`finished`) takes again. A hunk is the turn's whose snapshot, the
+oldest first, first holds its new lines with the line on each side of them. The hunk header's
+author is `t1`, `t2`… or `unknown` (a shell, a person, or anything else wrote it); a worktree with
+no snapshot names none. The snapshots live in memory: a runtime restart forgets them.

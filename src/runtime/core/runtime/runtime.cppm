@@ -934,6 +934,8 @@ export {
       void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
       // Asks the review's worker what each agent whose turn just ended changed of a review sent to it.
       void reviewFinishedTurns();
+      // Hands the review's worker the file an agent's tool line says it wrote, to give its hunks a turn.
+      void reviewWrite(std::uint64_t pane_id, std::string_view event);
       // Hands the review module of an editor pane a JSON object.
       void tellReview(std::uint64_t pane_id, std::string_view json);
 

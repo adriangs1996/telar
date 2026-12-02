@@ -498,6 +498,96 @@ namespace {
     return flags;
   }
 
+  // The authors of the hunk cards a result sends, in order.
+  std::vector<std::string> hunkAuthors(const ReviewResult& result) {
+    std::vector<std::string> authors;
+    std::vector<Byte> arena(256 * 1024);
+    std::size_t start = 0;
+
+    for (const auto end : result.card_ends.view()) {
+      DecodeStorage storage{arena};
+      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
+
+      if (card.kind == ReviewSlotKind::hunk) {
+        authors.emplace_back(card.author);
+      }
+
+      start = end;
+    }
+
+    return authors;
+  }
+
+  // E2E-9: an agent writes a hunk in each of two turns and a shell writes two more: each hunk's
+  // header names the turn that wrote it, or `unknown`.
+  void namesTheTurnOfEachHunk() {
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture), ""};
+    const auto wrote = [&](std::string_view path) {
+      ReviewRequest request{reviewer.memory};
+
+      request.kind = ReviewRequestKind::wrote;
+      request.text.assign(R"({"pane":7,"generation":2})");
+      request.path.assign(fixture.main());
+      request.file.assign(path);
+      reviewer.service.observe(request);
+    };
+
+    const auto insert = [&](std::string_view path, int after, std::string_view line) {
+      output(std::format("cd '{}' && perl -pi -e 'print \"{}\\n\" if $. == {} + 1' {}", fixture.main(), line, after, path));
+    };
+
+    // Turn 1 reports its tool before it writes, as some agents do: its end keeps what it wrote.
+    wrote("src/scrollback.cpp");
+    insert("src/scrollback.cpp", 2, "// turn one");
+    reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+
+    // Turn 2 reports it after; a shell tool's line names a file it does not count as written.
+    insert("src/scrollback.cpp", 41, "// turn two");
+    wrote("src/scrollback.cpp");
+    wrote("../outside.cpp");
+    reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+
+    // A shell writes after both turns, in the agent's file and in another.
+    insert("src/scrollback.cpp", 21, "// by a shell");
+    insert("docs/configuration.md", 1, "By a shell.");
+
+    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("uncommitted", fixture.main())), "open"), "key");
+    const auto placed = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    const auto file = Reviewer::payload(placed, "file");
+    std::vector<std::string> turns;
+
+    JsonValue::parse(file).field("hunks")->eachElement([&](const JsonValue& hunk) {
+      const auto turn = hunk.field("turn");
+
+      turns.push_back(std::format("{}:{}", hunk.field("new_start")->encoded(), turn ? turn->encoded() : "none"));
+    });
+
+    check(turns == std::vector<std::string>{"3:1", "22:none", "43:2"}, std::format("each hunk's turn: {}", turns));
+    check(hunkAuthors(placed) == std::vector<std::string>{"t1", "unknown", "t2"}, std::format("its header names it: {}", hunkAuthors(placed)));
+
+    const auto docs = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key));
+
+    check(hunkAuthors(docs) == std::vector<std::string>{"unknown"}, "a file only a shell wrote is unknown");
+
+    // A worktree no agent wrote in names no turn.
+    const auto other = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto other_key = field(Reviewer::payload(other, "open"), "key");
+
+    check(hunkAuthors(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", other_key))) == std::vector<std::string>{""}, "no turn is named where none is kept");
+  }
+
+  void namesWrittenPaths() {
+    check(writtenPath("» Edit src/a.cpp") == "src/a.cpp");
+    check(writtenPath("» MultiEdit /w/a b.cpp") == "/w/a b.cpp", "a path with a blank");
+    check(writtenPath("» write_to_file a.md") == "a.md");
+    check(writtenPath("» replace_file_content a.md") == "a.md");
+    check(writtenPath("» Bash sed -i s/a/b/ a.cpp").empty(), "a shell's line names, it does not write");
+    check(writtenPath("» Read a.cpp").empty());
+    check(writtenPath("» TodoWrite").empty(), "a tool that names no file");
+    check(writtenPath("Edit a.cpp").empty(), "only a tool's line");
+  }
+
   // ]t opens a thread, <leader>ro collapses it to its header row, <leader>rO shows it whole.
   void threadsOpenAndCollapse() {
     const Fixture fixture;
@@ -552,6 +642,8 @@ namespace {
   const telar::testing::Case case_fix{"e2e.fixesWithAnAgent", fixesWithAnAgent};
   const telar::testing::Case case_drafts{"e2e.agentsFileDrafts", agentsFileDrafts};
   const telar::testing::Case case_again{"e2e.reviewsAgainAfterAFix", reviewsAgainAfterAFix};
+  const telar::testing::Case case_turns{"e2e.namesTheTurnOfEachHunk", namesTheTurnOfEachHunk};
+  const telar::testing::Case case_written{"service.namesWrittenPaths", namesWrittenPaths};
   const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
 

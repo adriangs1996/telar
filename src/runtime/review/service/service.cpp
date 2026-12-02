@@ -403,6 +403,84 @@ namespace telar::runtime {
       Clock::time_point deadline_;
     };
 
+    // Writes the file at `path` to the repository's object database; false when git could not.
+    bool storeBlob(Git& git, std::string_view path, Text& blob) {
+      const auto id = git.line({"hash-object", "-w", "--no-filters", "--", path});
+      const bool hex = id && (id->size() == 40 || id->size() == 64) && std::ranges::all_of(*id, [](char byte) {
+        return (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'f');
+      });
+
+      if (!hex) {
+        return false;
+      }
+
+      blob.assign(*id);
+      return true;
+    }
+
+    // A hunk's new lines in the file, with the line on each side of them; `start` and `end` say
+    // they reach the file's start or end.
+    struct Block {
+      std::string_view text;
+      bool start = false;
+      bool end = false;
+    };
+
+    // The block of the hunk at `new_start`, `new_count`; none when the file has fewer lines.
+    ds::Option<Block> blockOf(std::string_view content, std::uint32_t new_start, std::uint32_t new_count) noexcept {
+      const std::uint32_t before = new_count == 0 ? new_start : new_start - 1;
+      const std::uint32_t after = before + new_count + 1;
+      std::size_t from = 0;
+      std::size_t to = content.size();
+      bool started = before <= 1;
+      bool ended = false;
+      std::uint32_t line = 1;
+
+      for (std::size_t at = 0; at < content.size() && !ended; ++at) {
+        if (content[at] != '\n') {
+          continue;
+        }
+
+        ++line;
+        if (line == before) {
+          from = at + 1;
+          started = true;
+        }
+
+        if (line == after + 1) {
+          to = at + 1;
+          ended = true;
+        }
+      }
+
+      if (!started) {
+        return ds::none;
+      }
+
+      return Block{.text = content.substr(from, to - from), .start = before == 0, .end = !ended};
+    }
+
+    // Whether `snapshot` holds the block as whole lines.
+    bool holds(std::string_view snapshot, const Block& block) noexcept {
+      if (block.start) {
+        return block.end ? snapshot == block.text : snapshot.starts_with(block.text);
+      }
+
+      if (block.end) {
+        const auto at = snapshot.size() - block.text.size();
+
+        return snapshot.ends_with(block.text) && (at == 0 || snapshot[at - 1] == '\n');
+      }
+
+      for (auto at = snapshot.find(block.text); at != std::string_view::npos; at = snapshot.find(block.text, at + 1)) {
+        if (at == 0 || snapshot[at - 1] == '\n') {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
   }
 
   // --- Sources.
@@ -437,6 +515,40 @@ namespace telar::runtime {
     }
 
     return ReviewSource{.kind = ReviewSourceKind::range, .from = from, .to = to};
+  }
+
+  std::string_view writtenPath(std::string_view event) noexcept {
+    constexpr std::string_view mark = "» ";
+    // Every agent names its tools that write files with one of these: Edit, Write, MultiEdit,
+    // write_to_file, replace_file_content, apply_patch.
+    constexpr ds::Array<std::string_view, 4> writes{"edit", "write", "patch", "replace"};
+
+    if (!event.starts_with(mark)) {
+      return {};
+    }
+
+    event.remove_prefix(mark.size());
+
+    const auto space = event.find(' ');
+    if (space == std::string_view::npos) {
+      return {};
+    }
+
+    const auto tool = event.substr(0, space);
+    const bool writer = std::ranges::any_of(writes.view(), [&](std::string_view word) {
+      return !std::ranges::search(tool, word, [](char left, char right) {
+        return asciiLower(left) == right;
+      }).empty();
+    });
+
+    if (!writer) {
+      return {};
+    }
+
+    auto path = event.substr(space + 1);
+
+    path.remove_prefix(std::min(path.size(), path.find_first_not_of(' ')));
+    return path;
   }
 
   ReviewWorktree::ReviewWorktree(ConcurrentMemory& memory)
@@ -653,7 +765,9 @@ namespace telar::runtime {
         store_(memory, database),
         sessions_(memory),
         panes_(memory),
-        sent_(memory) {
+        sent_(memory),
+        snapshots_(memory),
+        turns_(memory) {
     program_.assign(program);
   }
 
@@ -671,6 +785,11 @@ namespace telar::runtime {
       : key(memory),
         to(memory),
         hunks(memory) {}
+
+  ReviewService::Snapshot::Snapshot(ConcurrentMemory& memory)
+      : root(memory),
+        path(memory),
+        blob(memory) {}
 
   std::uint64_t ReviewService::rendered() const noexcept {
     return rendered_;
@@ -723,6 +842,9 @@ namespace telar::runtime {
       return;
     case ReviewRequestKind::finished:
       finished(request, result);
+      return;
+    case ReviewRequestKind::wrote:
+      wrote(request);
       return;
     }
   }
@@ -1061,16 +1183,28 @@ namespace telar::runtime {
     ds::Vec<ReviewRun, ConcurrentMemory> runs{memory_};
     ds::Vec<ReviewWord, ConcurrentMemory> words{memory_};
 
+    ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
+    const bool tracked = turnsOf(session, *file, content.view(), turns);
+    Text author{memory_};
+
     json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
     json.key("hunks").openArray();
-    for (const auto& hunk : session.set.hunks(*file)) {
+    const auto hunks = session.set.hunks(*file);
+
+    for (std::size_t place = 0; place < hunks.size(); ++place) {
+      const auto& hunk = hunks[place];
       const auto lines = session.set.lines(hunk);
       const auto index = session.indexOf(hunk.id);
+      const auto turn = tracked ? turns[place] : 0;
       Text id{memory_};
 
       appendId(id, hunk.id);
       json.open().field("id", id.view()).field("index", index).field("old_start", hunk.old_start).field("old_count", hunk.old_count);
       json.field("new_start", hunk.new_start).field("new_count", hunk.new_count).flag("viewed", session.isViewed(hunk.id)).flag("staged", session.isStaged(hunk.id));
+      if (turn != 0) {
+        json.field("turn", turn);
+      }
+
       json.key("lines").openArray();
       for (const auto& line : lines) {
         constexpr ds::Array<std::string_view, 3> marks{" ", "-", "+"};
@@ -1091,7 +1225,15 @@ namespace telar::runtime {
       }
 
       json.closeArray().close();
-      hunkCard(session, pane, hunk, index, result);
+      author.clear();
+      if (tracked) {
+        author.assign(turn == 0 ? std::string_view{"unknown"} : std::string_view{"t"});
+        if (turn != 0) {
+          appendNumber(author, turn);
+        }
+      }
+
+      hunkCard(session, pane, hunk, index, author.view(), result);
     }
 
     json.closeArray();
@@ -1214,7 +1356,7 @@ namespace telar::runtime {
     result.card_panes.push(pane);
   }
 
-  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, ReviewResult& result) const {
+  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, std::string_view author, ReviewResult& result) const {
     if (pane == 0 || index == 0) {
       return;
     }
@@ -1247,6 +1389,7 @@ namespace telar::runtime {
             .kind = ReviewSlotKind::hunk,
             .id = index,
             .author_kind = ReviewAuthor::you,
+            .author = author,
             .state = viewed ? std::string_view{"✓ viewed"} : std::string_view{"not viewed"},
             .anchor = anchor.view(),
             .detail = detail.view(),
@@ -2050,6 +2193,22 @@ namespace telar::runtime {
     const auto parsed = JsonValue::parse(request.text.view());
     const auto pane = readNumber(parsed, "pane").valueOr(0);
     const auto generation = readNumber(parsed, "generation").valueOr(0);
+    const auto ended = turnOf(pane, generation).number++;
+
+    // The files the turn wrote, as it left them: a tool reported before it wrote is caught here.
+    for (auto& snapshot : snapshots_.viewMut()) {
+      if (snapshot.pane != pane || snapshot.generation != generation || snapshot.turn != ended) {
+        continue;
+      }
+
+      Git git{memory_, snapshot.root.view()};
+      Text blob{memory_};
+
+      if (storeBlob(git, snapshot.path.view(), blob)) {
+        snapshot.blob.assign(blob.view());
+      }
+    }
+
     std::size_t index = 0;
 
     while (index < sent_.size() && (sent_[index].pane != pane || sent_[index].generation != generation)) {
@@ -2081,6 +2240,150 @@ namespace telar::runtime {
     appendNumber(message, changed);
     message.append(changed == 1 ? " hunk changed since" : " hunks changed since");
     encode(result.notification, Notification{NotificationBody{.level = NotificationLevel::success, .target = {.kind = NotificationTarget::Kind::review, .id = pane}, .title = sent.to.view(), .message = message.view()}});
+  }
+
+  // --- Turns.
+
+  // An agent's tool wrote a file: its blob as the agent's turn leaves it, if the file is a
+  // regular one inside a git worktree.
+  void ReviewService::wrote(const ReviewRequest& request) {
+    const auto parsed = JsonValue::parse(request.text.view());
+    const auto named = request.file.view();
+    Text full{memory_};
+
+    if (named.empty() || named.size() > PATH_MAX) {
+      return;
+    }
+
+    if (!named.starts_with('/')) {
+      full.assign(request.path.view());
+      full.push('/');
+    }
+
+    full.append(named);
+
+    // The file its links lead to, and only a regular one: never a pipe git would wait on.
+    Text real{memory_};
+    struct stat status{};
+
+    realDirectory(full.view(), real);
+    if (::lstat(real.data(), &status) != 0 || !S_ISREG(status.st_mode)) {
+      return;
+    }
+
+    Git git{memory_, real.view().substr(0, real.view().find_last_of('/'))};
+    const auto top = git.line({"rev-parse", "--show-toplevel"});
+    if (!top || top->empty()) {
+      return;
+    }
+
+    Text root{memory_};
+
+    realDirectory(*top, root);
+    if (!inside(real.view(), root.view()) || real.view() == root.view()) {
+      return;
+    }
+
+    const auto path = real.view().substr(root.size() + (root.view().ends_with('/') ? 0 : 1));
+    Text blob{memory_};
+
+    if (storeBlob(git, real.view(), blob)) {
+      keep(turnOf(readNumber(parsed, "pane").valueOr(0), readNumber(parsed, "generation").valueOr(0)), root.view(), path, blob.view());
+    }
+  }
+
+  ReviewService::AgentTurn& ReviewService::turnOf(std::uint64_t pane, std::uint64_t generation) {
+    for (auto& turn : turns_.viewMut()) {
+      if (turn.pane == pane && turn.generation == generation) {
+        return turn;
+      }
+    }
+
+    if (turns_.size() == kept_turns) {
+      static_cast<void>(turns_.remove(0));
+    }
+
+    return turns_.push({.pane = pane, .generation = generation});
+  }
+
+  // One snapshot of a file for each turn that wrote it: the last write of the turn replaces it.
+  void ReviewService::keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob) {
+    for (auto& snapshot : snapshots_.viewMut()) {
+      if (snapshot.pane == turn.pane && snapshot.generation == turn.generation && snapshot.turn == turn.number && snapshot.root.view() == root && snapshot.path.view() == path) {
+        snapshot.blob.assign(blob);
+        return;
+      }
+    }
+
+    if (snapshots_.size() == kept_snapshots) {
+      static_cast<void>(snapshots_.remove(0));
+    }
+
+    auto& snapshot = snapshots_.push(Snapshot{memory_});
+
+    snapshot.pane = turn.pane;
+    snapshot.generation = turn.generation;
+    snapshot.turn = turn.number;
+    snapshot.root.assign(root);
+    snapshot.path.assign(path);
+    snapshot.blob.assign(blob);
+  }
+
+  // A hunk is the turn's whose snapshot, the oldest first, first holds its new lines with the
+  // line on each side of them.
+  bool ReviewService::turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns) {
+    // A range compares commits: what the worktree's file holds now is not its side.
+    if (snapshots_.empty() || !session.head.empty()) {
+      return false;
+    }
+
+    Text root{memory_};
+    const auto path = session.set.text(file.path);
+    bool tracked = false;
+    bool written = false;
+
+    realDirectory(session.root.view(), root);
+    for (const auto& snapshot : snapshots_.view()) {
+      tracked = tracked || snapshot.root.view() == root.view();
+      written = written || (snapshot.root.view() == root.view() && snapshot.path.view() == path);
+    }
+
+    if (!tracked) {
+      return false;
+    }
+
+    const auto hunks = session.set.hunks(file);
+    ds::Vec<ds::Option<Block>, ConcurrentMemory> blocks{memory_};
+
+    for (const auto& hunk : hunks) {
+      turns.push(0);
+      blocks.push(blockOf(content, hunk.new_start, hunk.new_count));
+    }
+
+    if (!written) {
+      return true;
+    }
+
+    Git git{memory_, root.view()};
+
+    for (const auto& snapshot : snapshots_.view()) {
+      if (snapshot.root.view() != root.view() || snapshot.path.view() != path) {
+        continue;
+      }
+
+      const auto blob = git.run({"cat-file", "blob", snapshot.blob.view()});
+      if (!blob) {
+        continue;
+      }
+
+      for (std::size_t index = 0; index < hunks.size(); ++index) {
+        if (turns[index] == 0 && blocks[index] && holds(*blob, *blocks[index])) {
+          turns.atMut(index) = snapshot.turn;
+        }
+      }
+    }
+
+    return true;
   }
 
   // --- Prompts.

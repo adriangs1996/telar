@@ -2450,6 +2450,8 @@ namespace telar::runtime {
         background_.noteTouch({.pane = message.pane_id, .actor = TouchActor::agent, .provider = provider, .text = message.event, .directory = std::string_view{pane->core.cwd}, .seconds = secondsNow()});
       }
     }
+
+    reviewWrite(message.pane_id, message.event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -3153,6 +3155,30 @@ namespace telar::runtime {
       request.text.push('}');
       askReview(std::move(request));
     }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewWrite(std::uint64_t pane_id, std::string_view event) {
+    const auto written = writtenPath(event);
+    const auto* pane = written.empty() ? nullptr : model_.panes.find(pane_id);
+
+    if (pane == nullptr) {
+      return;
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::wrote;
+    request.text.assign(R"({"pane":)");
+    appendNumber(request.text, pane->id);
+    request.text.append(R"(,"generation":)");
+    appendNumber(request.text, pane->generation);
+    request.text.push('}');
+    request.path.assign(pane->cwd.view());
+    request.file.assign(written);
+    // A write the worker has no room for is a hunk it cannot give a turn: no one is told.
+    static_cast<void>(reviews_.request(std::move(request)));
   }
 
   template <EventLoop Poller, typename Background>

@@ -32,6 +32,10 @@ export namespace telar::runtime {
   // None for a source of no known form, or one that names a rev git would take for an option.
   [[nodiscard]] ds::Option<ReviewSource> parseReviewSource(std::string_view text) noexcept;
 
+  // The path an agent's tool line (`» Edit src/main.cpp`) names when its tool writes files;
+  // empty for any other tool, a shell's included.
+  [[nodiscard]] std::string_view writtenPath(std::string_view event) noexcept;
+
   // What the runtime's thread knows that a request needs: the worktrees telar made, and the agents.
   struct ReviewWorktree {
     explicit ReviewWorktree(ConcurrentMemory& memory);
@@ -66,6 +70,9 @@ export namespace telar::runtime {
     delivered,
     // An agent's turn ended: `text` is `{"pane":…,"generation":…}`.
     finished,
+    // An agent's tool wrote a file: `text` is `{"pane":…,"generation":…}`, `path` the pane's
+    // directory and `file` the path the tool named.
+    wrote,
   };
 
   struct ReviewRequest {
@@ -187,12 +194,43 @@ export namespace telar::runtime {
       ds::Vec<std::uint64_t, ConcurrentMemory> hunks;
     };
 
+    // The blob of a file as an agent's turn last wrote it, kept in its repository's object
+    // database, where `git gc` prunes it.
+    struct Snapshot {
+      explicit Snapshot(ConcurrentMemory& memory);
+
+      std::uint64_t pane = 0;
+      std::uint64_t generation = 0;
+      std::uint32_t turn = 0;
+      // The repository's root, resolved, and the file's path in it.
+      Text root;
+      Text path;
+      Text blob;
+    };
+
+    // An agent's turn, counted from one as its turns end.
+    struct AgentTurn {
+      std::uint64_t pane = 0;
+      std::uint64_t generation = 0;
+      std::uint32_t number = 1;
+    };
+
+    static constexpr std::size_t kept_snapshots = 256;
+    static constexpr std::size_t kept_turns = 64;
+
     void answer(const ReviewRequest& request, ReviewResult& result);
     void fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message);
     void editor(const ReviewRequest& request, ReviewResult& result);
     void query(const ReviewRequest& request, ReviewResult& result);
     void comment(const ReviewRequest& request, ReviewResult& result);
     void finished(const ReviewRequest& request, ReviewResult& result);
+    void wrote(const ReviewRequest& request);
+
+    [[nodiscard]] AgentTurn& turnOf(std::uint64_t pane, std::uint64_t generation);
+    void keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob);
+    // The turn whose snapshot first holds each of the file's hunks, by its place in the file, zero
+    // for none; false when no agent's write in the session's worktree is kept.
+    [[nodiscard]] bool turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns);
 
     void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
     void load(Session& session);
@@ -217,7 +255,8 @@ export namespace telar::runtime {
     static std::string_view statusName(ReviewStatus status) noexcept;
 
     void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const;
-    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, ReviewResult& result) const;
+    // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
+    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, std::string_view author, ReviewResult& result) const;
     void commentCard(std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const;
     void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const;
     void render(std::string_view source, Text& document);
@@ -240,6 +279,9 @@ export namespace telar::runtime {
     ds::Vec<ShownReview, ConcurrentMemory> panes_;
     // shortcut: kept in memory, so a runtime restart forgets what was sent, keep it in review.db if that matters.
     ds::Vec<SentReview, ConcurrentMemory> sent_;
+    // shortcut: kept in memory, so a runtime restart forgets which turn wrote what, keep it in review.db if that matters.
+    ds::Vec<Snapshot, ConcurrentMemory> snapshots_;
+    ds::Vec<AgentTurn, ConcurrentMemory> turns_;
     std::uint64_t rendered_ = 0;
     std::atomic<bool> stopping_{false};
   };

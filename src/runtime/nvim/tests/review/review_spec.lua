@@ -275,7 +275,7 @@ for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
   keys[map.lhs] = map
 end
 
-for _, key in ipairs({ "]c", "[c", "]f", "[f", "]t", "[t", "gs", " rv", " rs", " rx", " rc", " rf", " re", " rd", " ro", " rO", " ry", " rn", " rr", " ra" }) do
+for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rs", " rx", " rc", " rf", " re", " rd", " ro", " rO", " ry", " rn", " rr", " ra" }) do
   check(keys[key] and keys[key].desc and keys[key].desc ~= "", "buffer-local " .. key .. " with a desc")
 end
 
@@ -304,6 +304,26 @@ press("]c")
 check(api.nvim_win_get_cursor(0)[1] == 45 and last_notice() == "Last hunk of this file. ]f goes to the next file.", "]c past the last says so")
 press("[c")
 check(api.nvim_win_get_cursor(0)[1] == 22, "[c goes back to 22")
+
+-- Turns: the hunk at 45 was written in turn 1, the one at 22 in turn 2.
+local turned = vim.deepcopy(scrollback_hunks)
+turned[1].turn, turned[2].turn = 2, 1
+_G.__telar_review(file_call("k1", turned, comments))
+api.nvim_win_set_cursor(0, { 1, 0 })
+press("]T")
+check(api.nvim_win_get_cursor(0)[1] == 45 and last_notice() == "turn 1 · 1 hunk", "]T from line 1 reaches turn 1's first hunk: " .. tostring(last_notice()))
+press("]T")
+check(api.nvim_win_get_cursor(0)[1] == 22 and last_notice() == "turn 2 · 1 hunk", "]T then reaches turn 2's")
+press("]T")
+check(api.nvim_win_get_cursor(0)[1] == 22 and last_notice() == "Last turn of this file.", "]T past the last says so")
+press("[T")
+check(api.nvim_win_get_cursor(0)[1] == 45 and last_notice() == "turn 1 · 1 hunk", "[T goes back to turn 1")
+press("[T")
+check(last_notice() == "First turn of this file.", "[T before the first says so")
+_G.__telar_review(file_call("k1", scrollback_hunks, comments))
+press("]T")
+check(last_notice() == "No agent turn wrote this file's hunks.", "]T where no turn is known says so")
+
 api.nvim_win_set_cursor(0, { 21, 0 })
 vim.cmd("normal! j")
 check(api.nvim_win_get_cursor(0)[1] == 22, "j steps over the removed lines")

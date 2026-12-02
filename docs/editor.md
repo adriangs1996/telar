@@ -159,6 +159,7 @@ viewed by the content of each hunk: a hunk that changes again is unseen again.
 |---|---|
 | `]c` `[c` | Next and previous hunk |
 | `]f` `[f` | Next and previous file, past the folded ones |
+| `]T` `[T` | First hunk of the next and previous turn of the agent that wrote the file |
 | `<leader>rv` | Mark the hunk viewed, or not |
 | `<leader>rs` | Stage the hunk, or unstage it |
 | `<leader>rx` | Revert the hunk in the buffer |
