@@ -8,7 +8,7 @@ through `HardenedGit`), the review database (`review.db`, beside `history.db`), 
 | Module | What it hides |
 |---|---|
 | `diff` | `git diff -z --raw --numstat -p -U0` read into files, hunks with stable ids, runs, word ranges, and the patch of one hunk |
-| `source` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`), checked revs |
+| `source` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`, `pr:N`), checked revs |
 | `store` | `review.db`: viewed hunk ids and comments, by review key |
 | `service` | The worker that owns the three above: answers the editor's and the clients' requests |
 

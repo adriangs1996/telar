@@ -19,9 +19,10 @@ export namespace telar::runtime {
     uncommitted,
     worktree,
     range,
+    pull,
   };
 
-  // A source as written: `uncommitted` (or nothing), `worktree:NAME`, or `A..B`.
+  // A source as written: `uncommitted` (or nothing), `worktree:NAME`, `A..B`, or `pr:N`.
   struct ReviewSource {
     ReviewSourceKind kind = ReviewSourceKind::uncommitted;
     std::string_view name;

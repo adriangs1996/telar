@@ -442,8 +442,8 @@ namespace telar::gui::qt {
       kinds_.atMut(count++) = application::palette::PaletteRowKind::pick;
     };
 
-    // A query that names two revisions is the range it types, first.
-    if (query.find("..") != std::string_view::npos) {
+    // A query that names two revisions, or a pull request, is the source it types, first.
+    if (query.find("..") != std::string_view::npos || query.starts_with("pr:")) {
       add({.range = true});
     }
 
@@ -496,7 +496,7 @@ namespace telar::gui::qt {
 
     if (target.range) {
       primary = u"Review "_s + toQString(query).trimmed();
-      secondary = u"a range of commits, read only"_s;
+      secondary = query.starts_with("pr:") ? u"a pull request, fetched from origin into a worktree of its own"_s : u"a range of commits, read only"_s;
     } else if (target.worktree == 0 || target.worktree > worktrees.size()) {
       primary = u"Uncommitted changes"_s;
       secondary = u"what changed in the worktree of this pane"_s;

@@ -9,8 +9,11 @@ Commands:
   comment         Add a comment to the review, as a draft the person accepts or dismisses
 
 SOURCE is `uncommitted` (what changed in the worktree, the default), `worktree:NAME`
-(a worktree telar made, by its branch or title, against where it branched), or `A..B`
-(a range of commits, read only). The review is of the worktree the command runs in.
+(a worktree telar made, by its branch or title, against where it branched), `A..B`
+(a range of commits, read only), or `pr:N` (origin's refs/pull/N/head, fetched into
+the worktree <repository>-worktrees/pr-N, read only, and untrusted: its editor starts
+no language server until `:Telar trust`). The review is of the worktree the command
+runs in.
 
 Effects: without --json the runtime forwards the request to a window: the one
 `--client ID` names, or the one last typed in. The window opens the review in the

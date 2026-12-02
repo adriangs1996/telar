@@ -141,7 +141,16 @@ its changes and its undo, and nothing is written for it.
 telar review                    # what changed in the worktree you are in
 telar review worktree:fix-auth  # a worktree telar made, against where it branched
 telar review main..HEAD         # a range of commits, read only
+telar review pr:7               # a pull request, fetched into a worktree of its own
 ```
+
+`pr:N` fetches `refs/pull/N/head` from `origin` into `<repository>-worktrees/pr-N`, beside the
+repository, and reviews it read-only against its merge-base with the default branch. Asked
+again from the repository, it fetches again; from that worktree, it does not. The worktree is
+untrusted when telar makes it: git runs none of the repository's hooks, fsmonitor or filter
+drivers there, as for every review, and the editor starts no language server for its files,
+whatever your configuration asks, until you run `:Telar trust` on one of them. Telar loads no
+project configuration in any worktree.
 
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
 hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in

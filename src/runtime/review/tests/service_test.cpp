@@ -623,6 +623,40 @@ namespace {
     check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"expand","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
   }
 
+  // E2E-10: `pr:7` from a bare remote holding refs/pull/7/head, fetched into a worktree of its
+  // own and marked untrusted, with no hook, fsmonitor or filter driver of the repository run.
+  void reviewsAPullRequest() {
+    const Fixture fixture;
+    const auto remote = std::format("{}/remote.git", fixture.directory.path());
+
+    static_cast<void>(fixture.git(fixture.worktree(), "-c user.name=telar -c user.email=telar@localhost commit -q -am 'Fix the scrollback trim'"));
+    static_cast<void>(fixture.git(fixture.main(), std::format("clone -q --bare . '{}'", remote)));
+    static_cast<void>(fixture.git(fixture.worktree(), std::format("push -q '{}' HEAD:refs/pull/7/head", remote)));
+    static_cast<void>(fixture.git(fixture.main(), std::format("remote add origin '{}'", remote)));
+    fixture.hostile();
+
+    Reviewer reviewer{database(fixture)};
+    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open");
+    const auto worktree = std::format("{}/repo-worktrees/pr-7", std::filesystem::canonical(fixture.directory.path()).string());
+
+    check(field(opened, "root") == worktree, std::format("in a worktree of its own: {}", opened));
+    check(opened.contains("\"readonly\":true") && field(opened, "hunks") == "5", "read-only, 5 hunks");
+    check(fixture.git(worktree, "rev-parse HEAD") == fixture.git(fixture.worktree(), "rev-parse HEAD"), "at the pull request's head");
+
+    const auto directory = fixture.git(worktree, "rev-parse --absolute-git-dir");
+    const auto marker = std::format("{}/telar-untrusted", directory.substr(0, directory.size() - 1));
+
+    check(std::filesystem::exists(marker), "marked untrusted");
+
+    // Asked again from the repository it is fetched and checked out again; from the worktree, not.
+    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open").empty(), "opened again");
+    std::filesystem::rename(marker, std::format("{}/telar-trusted", directory.substr(0, directory.size() - 1)));
+    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
+    check(!std::filesystem::exists(marker), "a trusted worktree stays trusted");
+    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:8", fixture.main())), "notify").contains("Could not fetch"), "a pull request origin does not have is refused");
+    check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
+  }
+
   void parsesSources() {
     check(parseReviewSource("")->kind == ReviewSourceKind::uncommitted);
     check(parseReviewSource("uncommitted")->kind == ReviewSourceKind::uncommitted);
@@ -631,7 +665,11 @@ namespace {
     check(!parseReviewSource("--output=x..HEAD"), "a rev that reads as an option is refused");
     check(!parseReviewSource("main..-x"), "on either side");
     check(!parseReviewSource("worktree:-x"));
-    check(!parseReviewSource("pr:7"), "pull requests are not a source yet");
+    check(parseReviewSource("pr:7")->kind == ReviewSourceKind::pull && parseReviewSource("pr:7")->name == "7");
+    for (const std::string_view refused : {"pr:", "pr:07", "pr:-1", "pr:7a", "pr:1234567890"}) {
+      check(!parseReviewSource(refused), std::format("{} is refused", refused));
+    }
+
     check(!parseReviewSource("a...b"), "nor a symmetric range");
   }
 
@@ -646,5 +684,6 @@ namespace {
   const telar::testing::Case case_written{"service.namesWrittenPaths", namesWrittenPaths};
   const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
+  const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
 
 }

@@ -268,7 +268,7 @@ end
 
 -- Reviews changes in the editor pane of the focused tab: `telar review SOURCE`, which the window
 -- runs itself. Without a source, the palette lists them: the worktree's changes, each worktree
--- ahead of its base, or a range typed as `A..B`.
+-- ahead of its base, or a range typed as `A..B` or a pull request as `pr:N`.
 function telar.action.review(options)
 	if type(options) == "string" then
 		options = { source = options }

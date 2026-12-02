@@ -28,6 +28,12 @@ namespace telar::runtime {
     using Clock = std::chrono::steady_clock;
 
     constexpr auto git_time = std::chrono::seconds{10};
+    // shortcut: a fetch holds the review's one worker this long at most; a queue of its own when PRs are large.
+    constexpr auto fetch_time = std::chrono::seconds{60};
+    // In a pull request's git directory: its editor starts no language server while it is
+    // untrusted, and `:Telar trust` renames it `telar-trusted`.
+    constexpr std::string_view untrusted_marker = "/telar-untrusted";
+    constexpr std::string_view trusted_marker = "/telar-trusted";
     constexpr auto render_time = std::chrono::seconds{2};
     // Lines of context a prompt shows around a hunk, as git does.
     constexpr std::uint32_t prompt_context = 3;
@@ -349,10 +355,10 @@ namespace telar::runtime {
     // repository runs, and whatever runs past its deadline is stopped.
     class Git {
     public:
-      Git(ConcurrentMemory& memory, std::string_view root)
+      Git(ConcurrentMemory& memory, std::string_view root, std::chrono::seconds time = git_time)
           : output_(memory, ReviewLimits::diff_bytes),
             git_(memory, root),
-            deadline_(Clock::now() + git_time) {
+            deadline_(Clock::now() + time) {
         git_.inspect([&](Command<ConcurrentMemory>& command) {
           return std::pair{output_.run(command, deadline_), output_.text()};
         },
@@ -494,6 +500,15 @@ namespace telar::runtime {
 
     if (text.empty() || text == "uncommitted") {
       return ReviewSource{};
+    }
+
+    if (text.starts_with("pr:")) {
+      const auto number = text.substr(3);
+      const bool valid = !number.empty() && number.size() <= 9 && !number.starts_with('0') && std::ranges::all_of(number, [](char byte) {
+        return byte >= '0' && byte <= '9';
+      });
+
+      return valid ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::pull, .name = number}} : ds::none;
     }
 
     if (text.starts_with("worktree:")) {
@@ -711,6 +726,73 @@ namespace telar::runtime {
       return false;
     }
 
+    // `pr:N`: origin's refs/pull/N/head, fetched to refs/telar/pr/N and checked out detached in
+    // `<repository>-worktrees/pr-N`, which is untrusted when it is made. `root` is the worktree the
+    // review was asked in, and becomes the pull request's; in that worktree nothing is fetched again.
+    void pullWorktree(ConcurrentMemory& memory, std::string_view number, Text& root) {
+      Git git{memory, root.view(), fetch_time};
+      const auto common = git.line({"rev-parse", "--path-format=absolute", "--git-common-dir"});
+
+      if (!common || common->empty()) {
+        throw Refusal{"Not in a git repository."};
+      }
+
+      Text path{memory, *common};
+
+      if (baseName(path.view()) == ".git") {
+        path.assign(path.view().substr(0, path.size() - 5));
+      }
+
+      path.append("-worktrees/pr-");
+      path.append(number);
+      if (path.view() == root.view()) {
+        return;
+      }
+
+      Text ref{memory, "refs/telar/pr/"};
+      Text spec{memory, "+refs/pull/"};
+
+      ref.append(number);
+      spec.append(number);
+      spec.append("/head:");
+      spec.append(ref.view());
+      if (!git.run({"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--end-of-options", "origin", spec.view()})) {
+        throw Refusal{"Could not fetch that pull request from origin."};
+      }
+
+      if (::access(path.data(), F_OK) == 0) {
+        Git checkout{memory, path.view()};
+
+        if (!checkout.run({"checkout", "--quiet", "--detach", ref.view()})) {
+          throw Refusal{"The pull request's worktree has changes of its own; nothing was checked out."};
+        }
+      } else if (!git.run({"worktree", "add", "--quiet", "--detach", "--", path.view(), ref.view()})) {
+        throw Refusal{"Could not make a worktree for that pull request."};
+      }
+
+      // Untrusted unless trusted: a worktree with neither marker, made now or before, gets one.
+      Git made{memory, path.view()};
+      const auto directory = made.line({"rev-parse", "--absolute-git-dir"});
+
+      if (!directory || directory->empty()) {
+        throw Refusal{"Could not read the pull request's worktree."};
+      }
+
+      Text trusted{memory, *directory};
+      Text untrusted{memory, *directory};
+
+      trusted.append(trusted_marker);
+      untrusted.append(untrusted_marker);
+      if (::access(trusted.data(), F_OK) != 0) {
+        const FileDescriptor descriptor{::open(untrusted.data(), O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        if (!descriptor) {
+          throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
+        }
+      }
+
+      root.assign(path.view());
+    }
+
     // The worktree of the repository at `directory` whose branch or title is `name`: from what
     // telar made first, then from git's list.
     bool findWorktree(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view name, Text& path, Text& base) {
@@ -869,11 +951,31 @@ namespace telar::runtime {
 
     const auto source = parseReviewSource(source_text);
     if (!source) {
-      throw Refusal{"Not a review source: uncommitted, worktree:NAME or A..B."};
+      throw Refusal{"Not a review source: uncommitted, worktree:NAME, A..B or pr:N."};
     }
 
-    session.readonly = source->kind == ReviewSourceKind::range;
-    if (source->kind == ReviewSourceKind::worktree) {
+    session.readonly = source->kind == ReviewSourceKind::range || source->kind == ReviewSourceKind::pull;
+    if (source->kind == ReviewSourceKind::pull) {
+      pullWorktree(memory_, source->name, root);
+
+      Git git{memory_, root.view()};
+      Text base_branch{memory_};
+      Text base_commit{memory_};
+
+      if (!defaultBase(git, base_branch, memory_) || !commitOf(git, base_branch.view(), base_commit, memory_)) {
+        throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
+      }
+
+      const auto merge_base = git.line({"merge-base", "--end-of-options", base_commit.view(), "HEAD"});
+      if (!merge_base || merge_base->empty()) {
+        throw Refusal{"The pull request shares no commit with the base branch."};
+      }
+
+      session.base.assign(*merge_base);
+      session.label.assign(source_text);
+      session.head_label.assign("pr-");
+      session.head_label.append(source->name);
+    } else if (source->kind == ReviewSourceKind::worktree) {
       Text base_branch{memory_};
 
       if (!findWorktree(memory_, request, source->name, root, base_branch)) {

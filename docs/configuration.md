@@ -1516,7 +1516,8 @@ window. It has no default binding, and plugins cannot run it.
 opens that [review](editor.md#review-changes) in the editor pane of the focused tab: the
 window runs `telar review SOURCE` itself. Without a source it opens the palette's list of
 them, as **Review changes…** does: the worktree's uncommitted changes, each worktree telar
-made that is ahead of its base, with its count, and a range typed as `A..B`. In the palette,
+made that is ahead of its base, with its count, and a range typed as `A..B` or a pull request
+as `pr:N`. In the palette,
 `%` starts that list. It has no default binding.
 
 `telar.action.path_picker()` opens a fuzzy finder over the files and

@@ -557,6 +557,67 @@ vim.api.nvim_create_autocmd("UIEnter", {
   end,
 })
 
+-- The git directory of the worktree `path` is in, or nil.
+local function git_directory(path)
+  local dot = vim.fs.find(".git", { upward = true, path = vim.fs.dirname(path) })[1]
+  local stat = dot and vim.uv.fs_stat(dot)
+  if not stat or stat.type == "directory" then
+    return dot
+  end
+
+  local file = io.open(dot, "r")
+  local named = file and file:read("*l")
+  if file then
+    file:close()
+  end
+
+  local directory = named and named:match("^gitdir: (.+)$")
+  if directory and not directory:match("^/") then
+    directory = vim.fs.joinpath(vim.fs.dirname(dot), directory)
+  end
+
+  return directory and vim.fs.normalize(directory)
+end
+
+-- A pull request's worktree is untrusted until `:Telar trust`: no language server starts for a
+-- file in it, whatever the user's configuration asks. Set before that configuration is read.
+local function untrusted(buffer)
+  local name = vim.api.nvim_buf_get_name(buffer or 0)
+  local directory = name ~= "" and git_directory(name)
+  return directory and vim.uv.fs_stat(directory .. "/telar-untrusted") ~= nil
+end
+
+for _, name in ipairs({ "start", "start_client" }) do
+  local start = vim.lsp[name]
+  vim.lsp[name] = function(config, options)
+    local buffer = type(options) == "table" and options.bufnr or nil
+    if untrusted(buffer) then
+      return nil
+    end
+
+    return start(config, options)
+  end
+end
+
+local function trust()
+  local name = vim.api.nvim_buf_get_name(0)
+  local directory = name ~= "" and git_directory(name)
+  if not directory or not vim.uv.fs_stat(directory .. "/telar-untrusted") then
+    vim.notify("Telar: this file is not in an untrusted worktree")
+    return
+  end
+
+  assert(vim.uv.fs_rename(directory .. "/telar-untrusted", directory .. "/telar-trusted"))
+  -- What the configuration starts for a file's type starts now, in every buffer of the worktree.
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].filetype ~= "" and git_directory(vim.api.nvim_buf_get_name(buffer)) == directory then
+      vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
+    end
+  end
+
+  vim.notify("Telar: this worktree is trusted")
+end
+
 -- `:Telar files`, `:Telar grep` and `:Telar buffers` ask the window for its picker, and
 -- `:Telar explore` for its explorer, on the directory of the file being edited with that file
 -- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default.
@@ -569,15 +630,17 @@ vim.api.nvim_create_user_command("Telar", function(command)
     vim.notify("Telar: only review takes a source", vim.log.levels.ERROR)
   elseif vim.tbl_contains(sources, name) then
     vim.rpcnotify(channel, "telar_pick", name)
+  elseif name == "trust" then
+    trust()
   elseif name == "explore" then
     vim.rpcnotify(channel, "telar_explore", vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or "")
   else
-    vim.notify("Telar: files, grep, buffers, explore or review", vim.log.levels.ERROR)
+    vim.notify("Telar: files, grep, buffers, explore, review or trust", vim.log.levels.ERROR)
   end
 end, {
   nargs = "+",
   complete = function(_, line)
-    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review" } or {}
+    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review", "trust" } or {}
   end,
 })
 

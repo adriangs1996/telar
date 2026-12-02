@@ -27,6 +27,7 @@ export namespace telar::gui::qt {
   // `worktree - 1` of the session's list, or the range the query types (`range`).
   struct ReviewSourceTarget {
     std::uint32_t worktree = 0;
+    // The source the query types: a range `A..B` or a pull request `pr:N`.
     bool range = false;
 
     friend bool operator==(ReviewSourceTarget, ReviewSourceTarget) = default;
