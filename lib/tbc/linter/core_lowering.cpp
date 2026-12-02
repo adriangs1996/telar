@@ -2,6 +2,7 @@
 
 #include "view_type.hpp"
 
+#include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclObjC.h>
 #include <clang/AST/Expr.h>
@@ -36,6 +37,11 @@ namespace tbc_lint::core_lowering_detail {
     lowerFunction(function);
     if (!error_.empty()) {
       return "(unsupported " + name + " " + display + " " + quoted(error_) + ")";
+    }
+
+    // Opt-in precision: a function is exact only when lowerFunction explicitly commits exactness.
+    if (precision_ == precision_state::unreviewed) {
+      markApproximate("__tbc_unreviewed");
     }
 
     std::string text;
@@ -147,6 +153,14 @@ namespace tbc_lint::core_lowering_detail {
     is_consteval_ = function.isConsteval();
     const bool void_return = result->isVoidType();
 
+    // Function-attribute preflight mirroring heap_lowering: attributes that impose UB or
+    // optimization contracts not proven by tbc-core mark the function approximate.
+    if (function.isNoReturn() || function.hasAttr<clang::ConstAttr>() || function.hasAttr<clang::PureAttr>() || function.hasAttr<clang::NonNullAttr>() || function.hasAttr<clang::ReturnsNonNullAttr>() || function.hasAttr<clang::AssumeAlignedAttr>() || function.hasAttr<clang::AllocAlignAttr>() || function.hasAttr<clang::RestrictAttr>() || (self != nullptr && self->getMethodQualifiers().hasRestrict()) || llvm::any_of(function.parameters(), [](const clang::ParmVarDecl* parameter) {
+          return parameter->hasAttr<clang::NonNullAttr>() || parameter->hasAttr<clang::NoEscapeAttr>() || parameter->getType().getCanonicalType().isRestrictQualified() || parameter->getOriginalType().getCanonicalType().isRestrictQualified();
+        })) {
+      markApproximate("__tbc_func_attr");
+    }
+
     // Fast path: non-defaulted, non-polymorphic plain method with exploded `this` fields,
     // preserving exact call-free lowering for `tbc-verify frame` and differential tests.
     std::vector<field_path> fields;
@@ -167,24 +181,15 @@ namespace tbc_lint::core_lowering_detail {
 
     for (const auto* parameter : function.parameters()) {
       const auto parameter_type = parameter->getType();
-      if (!function.isDefaulted() && function.getBody() != nullptr && !parameter_type->isPointerType()) {
-        if (const auto pfields = paramFields(function.getBody(), parameter)) {
-          const auto inner = parameter_type.getNonReferenceType();
-          const bool is_mut = !inner.isConstQualified() && !(inner->getAsCXXRecordDecl() != nullptr && sharedRecord(*inner->getAsCXXRecordDecl()));
 
-          for (const auto& path : *pfields) {
-            const bool const_field = llvm::any_of(path, [](const clang::FieldDecl* f) {
-              return f->getType().isConstQualified();
-            });
+      if (const auto exploded = explodedParamFields(function, parameter)) {
+        for (const auto& [path, kind] : *exploded) {
+          const auto slot = addLocal(*plainValueType(path.back()->getType()));
 
-            const std::string kind = (is_mut && !const_field) ? "unique" : "shared";
-            const auto slot = addLocal(*plainValueType(path.back()->getType()));
-
-            param_field_referents.emplace_back(parameter, path, slot, kind);
-          }
-
-          continue;
+          param_field_referents.emplace_back(parameter, path, slot, kind);
         }
+
+        continue;
       }
 
       if (parameter_type->isReferenceType()) {
@@ -266,8 +271,13 @@ namespace tbc_lint::core_lowering_detail {
       return;
     }
 
-    // Constructors: lower member initializers before the body.
+    // Constructors: lower member initializers before the body. Because `this` is not exploded in
+    // constructors, member initializers do not store into destination fields, so mark approximate.
     if (const auto* ctor = llvm::dyn_cast<clang::CXXConstructorDecl>(&function)) {
+      if (ctor->getNumCtorInitializers() > 0) {
+        markApproximate("__tbc_ctor_init");
+      }
+
       for (const auto* initializer : ctor->inits()) {
         if (const auto* init_expr = initializer->getInit()) {
           if (!evalAny(init_expr)) {
@@ -298,6 +308,8 @@ namespace tbc_lint::core_lowering_detail {
 
       terminate(implicit_return ? "(ret (const 0))" : "(unreachable)");
     }
+
+    commitExactIfClean();
   }
 
   bool lowering::fail(std::string reason) {
@@ -342,8 +354,15 @@ namespace tbc_lint::core_lowering_detail {
   }
 
   void lowering::markApproximate(std::string_view reason) {
+    precision_ = precision_state::approximate;
     if (std::ranges::find(approx_reasons_, reason) == approx_reasons_.end()) {
       approx_reasons_.emplace_back(reason);
+    }
+  }
+
+  void lowering::commitExactIfClean() {
+    if (precision_ == precision_state::unreviewed && approx_reasons_.empty()) {
+      precision_ = precision_state::exact;
     }
   }
 
@@ -464,8 +483,21 @@ namespace tbc_lint::core_lowering_detail {
 
 namespace tbc_lint {
   std::string coreFileName(std::string source) {
-    std::ranges::replace(source, '/', '%');
-    return source + ".core";
+    std::string escaped;
+
+    escaped.reserve(source.size() + 5);
+    for (const char ch : source) {
+      if (ch == '%') {
+        escaped += "%%";
+      } else if (ch == '/') {
+        escaped += '%';
+      } else {
+        escaped += ch;
+      }
+    }
+
+    escaped += ".core";
+    return escaped;
   }
 
   std::string lowerToCore(const clang::FunctionDecl& function, clang::ASTContext& context) {
@@ -482,13 +514,24 @@ namespace tbc_lint {
   void core_emitter::registerMatchers(clang::ast_matchers::MatchFinder& finder) {
     using namespace clang::ast_matchers;
 
-    finder.addMatcher(functionDecl(isDefinition(), isExpansionInMainFile(), unless(isImplicit())).bind("core"), this);
+    finder.addMatcher(functionDecl(isDefinition(), isExpansionInMainFile()).bind("core"), this);
   }
 
   void core_emitter::run(const clang::ast_matchers::MatchFinder::MatchResult& result) {
     const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("core");
-    // A template is lowered where it is instantiated, which tbc-core does not do yet.
-    if (function == nullptr || function->isDependentContext() || function->isTemplateInstantiation() || function->isDeleted()) {
+    if (function == nullptr || function->isDependentContext() || function->isDeleted()) {
+      return;
+    }
+
+    // Record skipped template instantiations and implicit definitions explicitly so call audits
+    // distinguish skipped same-unit definitions from external callees.
+    if (function->isTemplateInstantiation() || function->isImplicit()) {
+      const auto id = coreIdentifier(*function, *result.Context);
+      const auto* reason = function->isTemplateInstantiation() ? "template-instantiation" : "implicit";
+      auto display = function->getQualifiedNameAsString();
+
+      std::ranges::replace(display, '"', '\'');
+      text_ += "(skipped " + id + " \"" + display + "\" \"" + reason + "\")\n";
       return;
     }
 

@@ -28,6 +28,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "core" / "lowering.cpp"
 # What cmake/TelarBuild.cmake gives every telar target, so the native run has tbc-core's semantics.
 DEFINED = [
     "-fwrapv", "-fno-strict-aliasing", "-fno-finite-loops", "-fno-strict-float-cast-overflow",
+    "-ffp-contract=off",
     "-fsanitize=integer-divide-by-zero,shift,return", "-fsanitize-trap=integer-divide-by-zero,shift,return",
     "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST",
 ]
@@ -38,11 +39,14 @@ def sysroot():
     return ["-isysroot", SYSROOT] if SYSROOT else []
 
 
-def libcxx_flags():
-    flags = ["-stdlib=libc++"]
+def libcxx_compile_flags():
+    return ["-stdlib=libc++"]
+
+
+def libcxx_link_flags():
     if sys.platform == "darwin":
-        flags.append("-lc++")
-    elif sys.platform.startswith("linux"):
+        return ["-lc++"]
+    if sys.platform.startswith("linux"):
         llvm_lib = COMPILER.resolve().parent.parent / "lib"
         triple = subprocess.check_output([str(COMPILER), "-print-target-triple"], text=True).strip()
         archives = []
@@ -53,8 +57,30 @@ def libcxx_flags():
             if len(candidates) == 1:
                 archives.append(str(candidates[0]))
         if len(archives) == 2:
-            flags.extend(["-nostdlib++", *archives, "-lm"])
-    return flags
+            return ["-nostdlib++", *archives, "-lm"]
+    return []
+
+
+def compile_native(source, output):
+    cmd = [
+        str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_compile_flags(), *sysroot(),
+        str(source), "-o", str(output), *libcxx_link_flags(),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        raise AssertionError(f"native compile failed ({result.returncode}): {' '.join(cmd)}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+    return output
+
+
+def emit_core(source, out_dir, extra_flags=()):
+    cmd = [
+        str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(source), "--",
+        "-std=c++23", *DEFINED, *libcxx_compile_flags(), *sysroot(), *extra_flags,
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    cores = list(Path(out_dir).glob("*.core"))
+    assert len(cores) == 1, f"expected 1 .core file from {' '.join(cmd)}, got {cores}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    return cores[0]
 
 
 class CoreLoweringTest(unittest.TestCase):
@@ -66,10 +92,8 @@ class CoreLoweringTest(unittest.TestCase):
         cls.expected = dict(re.findall(r"^\s*// EXPECT: (\S+) (\S+)$", text, re.MULTILINE))
         cls.runs = [line.split() for line in re.findall(r"^\s*// RUN: (.+)$", text, re.MULTILINE)]
         cls.undefined = [line.split() for line in re.findall(r"^\s*// UB: (.+)$", text, re.MULTILINE)]
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={scratch}", str(FIXTURE), "--", "-std=c++23", *sysroot()], capture_output=True, text=True, timeout=60)
-        cores = list(scratch.glob("*.core"))
-        assert len(cores) == 1, cores
-        cls.core = cores[0]
+        cls.frame_expectations = dict(re.findall(r"^\s*// FRAME: (\S+) (yes|no)$", text, re.MULTILINE))
+        cls.core = emit_core(FIXTURE, scratch)
         checked = subprocess.run([str(CORE), "check", str(cls.core)], capture_output=True, text=True, timeout=60)
         # Each line is `VERDICT ID NAME[: reason]`; the fixture names functions as C++ does.
         cls.verdicts = {}
@@ -79,6 +103,8 @@ class CoreLoweringTest(unittest.TestCase):
             name = name.rstrip(":")
             cls.verdicts[name] = verdict
             cls.ids[name] = identifier
+        framed = subprocess.run([str(CORE), "frame", str(cls.core)], check=True, capture_output=True, text=True, timeout=60)
+        cls.framed_ids = set(re.findall(r"^\(func (\S+) ", framed.stdout, re.MULTILINE))
         arity = {run[0]: len(run) - 1 for run in cls.runs}
         calls = "\n".join(
             f'  if (name == "{name}") {{ std::printf("%lld\\n", static_cast<long long>({name}({", ".join(f"value({i})" for i in range(count))}))); return 0; }}'
@@ -89,8 +115,7 @@ class CoreLoweringTest(unittest.TestCase):
             "int main(int argc, char** argv) {\n  const std::string_view name = argv[1];\n"
             "  const auto value = [&](int index) { return std::strtoll(argv[index + 2], nullptr, 10); };\n"
             f"{calls}\n  return 2;\n}}\n")
-        cls.native = scratch / "driver"
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(driver), "-o", str(cls.native)], check=True, capture_output=True, text=True, timeout=120)
+        cls.native = compile_native(driver, scratch / "driver")
 
     @classmethod
     def tearDownClass(cls):
@@ -98,6 +123,12 @@ class CoreLoweringTest(unittest.TestCase):
 
     def test_the_checker_decides_as_expected(self):
         self.assertEqual(self.verdicts, self.expected)
+
+    def test_frame_eligibility_matches_expectations(self):
+        for name, expected in self.frame_expectations.items():
+            self.assertIn(name, self.ids, f"FRAME target {name} missing from fixture")
+            in_frame = self.ids[name] in self.framed_ids
+            self.assertEqual(in_frame, expected == "yes", f"{name}: frame={in_frame}, expected {expected}")
 
     def test_native_and_tbc_core_agree(self):
         compared = 0
@@ -144,7 +175,7 @@ class CoreLoweringTest(unittest.TestCase):
             "  return static_cast<unsigned char>(sv[3]);\n"
             "}\n"
         )
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(oob_src), "-o", str(oob_bin)], check=True, capture_output=True, text=True, timeout=120)
+        compile_native(oob_src, oob_bin)
         for mode in ("s", "v"):
             result = subprocess.run([str(oob_bin), mode], capture_output=True, text=True, timeout=30)
             self.assertIn(result.returncode, EXPECTED_TRAP_SIGNALS, f"expected trap signal for OOB mode {mode}, got {result.returncode}")
@@ -160,10 +191,8 @@ class CoreLoweringTest(unittest.TestCase):
         bad_dir = Path(self.scratch.name) / "bad_vec_core"
         bad_dir.mkdir(exist_ok=True)
         bad_src.write_text("#include <vector>\nint vec_len(const std::vector<int>& v) { return static_cast<int>(v.size()); }\n")
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={bad_dir}", str(bad_src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
-        bad_cores = list(bad_dir.glob("*.core"))
-        self.assertEqual(len(bad_cores), 1, bad_cores)
-        denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_cores[0])], capture_output=True, text=True, timeout=60)
+        bad_core = emit_core(bad_src, bad_dir)
+        denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_core)], capture_output=True, text=True, timeout=60)
         self.assertEqual(denied.returncode, 1, denied.stdout + denied.stderr)
         self.assertIn("std_container=1", denied.stdout)
 
@@ -187,13 +216,11 @@ class CoreLoweringTest(unittest.TestCase):
         throw_dir = scratch / "throw_core"
         throw_dir.mkdir(exist_ok=True)
         throw_src.write_text("int throws_int() { throw 7; }\n")
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={throw_dir}", str(throw_src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
-        cores = list(throw_dir.glob("*.core"))
-        self.assertEqual(len(cores), 1, cores)
-        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        throw_core = emit_core(throw_src, throw_dir)
+        checked = subprocess.run([str(CORE), "check", str(throw_core)], check=True, capture_output=True, text=True, timeout=60)
         self.assertIn("approximate ", checked.stdout)
         self.assertNotIn("accepted ", checked.stdout)
-        framed = subprocess.run([str(CORE), "frame", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        framed = subprocess.run([str(CORE), "frame", str(throw_core)], check=True, capture_output=True, text=True, timeout=60)
         self.assertEqual(framed.stdout.strip(), "")
 
     def test_static_local_and_conditional_ref_are_approximate_and_excluded_from_frame(self):
@@ -217,7 +244,7 @@ class CoreLoweringTest(unittest.TestCase):
             "  return 0;\n"
             "}\n"
         )
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(multi_driver), "-o", str(multi_bin)], check=True, capture_output=True, text=True, timeout=120)
+        compile_native(multi_driver, multi_bin)
         out = subprocess.run([str(multi_bin)], check=True, capture_output=True, text=True, timeout=30)
         self.assertEqual(out.stdout.strip(), "2 1 9 1")
 
@@ -230,30 +257,119 @@ class CoreLoweringTest(unittest.TestCase):
             "int approx_callee(int x) { static int s = ++x; (void)s; return x; }\n"
             "int calls_approx_callee(int x) { return approx_callee(x); }\n"
         )
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(src), "--", "-std=c++23", *sysroot()], capture_output=True, text=True, timeout=60)
-        cores = list(out_dir.glob("*.core"))
-        self.assertEqual(len(cores), 1, cores)
-        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        core = emit_core(src, out_dir)
+        checked = subprocess.run([str(CORE), "check", str(core)], check=True, capture_output=True, text=True, timeout=60)
         self.assertIn("approximate ", checked.stdout)
-        audit = subprocess.run([str(CORE), "calls", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        audit = subprocess.run([str(CORE), "calls", str(core)], check=True, capture_output=True, text=True, timeout=60)
         self.assertIn("verified=0", audit.stdout, audit.stdout)
 
-    def test_run_reports_non_comparable_for_mutable_ref_calls(self):
+    def test_run_distinguishes_non_comparable_fuel_and_missing_callee(self):
         scratch = Path(self.scratch.name)
-        src = scratch / "mut_ref_call.cpp"
-        out_dir = scratch / "mut_ref_call_core"
+        src = scratch / "runner_outcomes.cpp"
+        out_dir = scratch / "runner_outcomes_core"
         out_dir.mkdir(exist_ok=True)
         src.write_text(
-            "void set_five(int& out) { out = 5; }\n"
-            "int call_set_five(int x) { set_five(x); return x; }\n"
+            "int external_fn(int x);\n"
+            "void set_two(int& out) { out = 2; }\n"
+            "int call_set_two_and_div(int x) { set_two(x); return 12 / x; }\n"
+            "int maybe_mut(int flag, int x) { if (flag) { set_two(x); } return x + 1; }\n"
+            "int deep_rec(int n) { return n <= 0 ? 9 : deep_rec(n - 1); }\n"
+            "int calls_external(int x) { return external_fn(x); }\n"
         )
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
-        cores = list(out_dir.glob("*.core"))
-        self.assertEqual(len(cores), 1, cores)
-        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        core = emit_core(src, out_dir)
+        checked = subprocess.run([str(CORE), "check", str(core)], check=True, capture_output=True, text=True, timeout=60)
         ids = {line.split()[2].rstrip(":"): line.split()[1] for line in checked.stdout.splitlines()}
-        interpreted = subprocess.run([str(CORE), "run", str(cores[0]), ids["call_set_five"], "0"], check=True, capture_output=True, text=True, timeout=60)
-        self.assertEqual(interpreted.stdout.strip(), "non-comparable")
+        div_out = subprocess.run([str(CORE), "run", str(core), ids["call_set_two_and_div"], "0"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(div_out.stdout.strip(), "non-comparable")
+        untaken = subprocess.run([str(CORE), "run", str(core), ids["maybe_mut"], "0", "4"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(untaken.stdout.strip(), "done 5")
+        taken = subprocess.run([str(CORE), "run", str(core), ids["maybe_mut"], "1", "4"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(taken.stdout.strip(), "non-comparable")
+        rec = subprocess.run([str(CORE), "run", str(core), ids["deep_rec"], "20"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(rec.stdout.strip(), "fuel")
+        ext = subprocess.run([str(CORE), "run", str(core), ids["calls_external"], "3"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(ext.stdout.strip(), "missing-callee")
+
+    def test_objc_exception_and_scope_constructs_are_approximate(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "objc_cases.mm"
+        out_dir = scratch / "objc_cases_core"
+        out_dir.mkdir(exist_ok=True)
+        src.write_text(
+            "int objc_try_catch(int x) {\n"
+            "  @try { x += 1; } @catch (id) { x += 10; } @finally { x += 100; }\n"
+            "  return x;\n"
+            "}\n"
+            "int objc_autorelease(int x) {\n"
+            "  @autoreleasepool { x += 1; }\n"
+            "  return x;\n"
+            "}\n"
+            "int objc_sync(id obj, int x) {\n"
+            "  @synchronized(obj) { x += 1; }\n"
+            "  return x;\n"
+            "}\n"
+        )
+        core = emit_core(src, out_dir, extra_flags=("-fobjc-exceptions",))
+        checked = subprocess.run([str(CORE), "check", str(core)], check=True, capture_output=True, text=True, timeout=60)
+        verdicts = {line.split()[2].rstrip(":"): line.split()[0] for line in checked.stdout.splitlines()}
+        for fn in ("objc_try_catch", "objc_autorelease", "objc_sync"):
+            self.assertEqual(verdicts.get(fn), "approximate", f"{fn}: {verdicts}")
+        framed = subprocess.run([str(CORE), "frame", str(core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(framed.stdout.strip(), "")
+
+    def test_range_for_break_and_continue_run_loop_var_destructor(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "range_for_raii.cpp"
+        out_dir = scratch / "range_for_raii_core"
+        out_dir.mkdir(exist_ok=True)
+        src.write_text(
+            "struct Item { int v; ~Item() {} };\n"
+            "int range_for_exits(int mode) {\n"
+            "  Item arr[2] = {{1}, {2}};\n"
+            "  int total = 0;\n"
+            "  for (Item it : arr) {\n"
+            "    if (mode == 1) continue;\n"
+            "    if (mode == 2) break;\n"
+            "    total += it.v;\n"
+            "  }\n"
+            "  return total;\n"
+            "}\n"
+        )
+        core = emit_core(src, out_dir)
+        text = core.read_text()
+        fn_block = text[text.index('"range_for_exits"'):]
+        # Normal iteration, continue, and break must each emit a destructor call for `it`.
+        self.assertGreaterEqual(fn_block.count("__dtor_Item"), 3, fn_block)
+
+    def test_core_filename_escaping_and_skipped_template_audit(self):
+        scratch = Path(self.scratch.name)
+        dir_a = scratch / "a"
+        dir_a.mkdir(exist_ok=True)
+        src_slash = dir_a / "b.cpp"
+        src_pct = scratch / "a%b.cpp"
+        src_slash.write_text("int f1(int x) { return x + 1; }\n")
+        src_pct.write_text("int f2(int x) { return x + 2; }\n")
+        out_dir = scratch / "collision_out"
+        out_dir.mkdir(exist_ok=True)
+        for src in (src_slash, src_pct):
+            subprocess.run(
+                [str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(src), "--", "-std=c++23", *DEFINED, *libcxx_compile_flags(), *sysroot()],
+                check=True, capture_output=True, text=True, timeout=60,
+            )
+        cores = sorted(p.name for p in out_dir.glob("*.core"))
+        self.assertEqual(len(cores), 2, cores)
+        # Same-file template instantiation must be reported as skipped, separate from external ffi.
+        tmpl_src = scratch / "tmpl_audit.cpp"
+        tmpl_dir = scratch / "tmpl_audit_core"
+        tmpl_dir.mkdir(exist_ok=True)
+        tmpl_src.write_text(
+            "template <typename T> T id_t(T x) { return x; }\n"
+            "int call_tmpl(int x) { return id_t(x); }\n"
+        )
+        tmpl_core = emit_core(tmpl_src, tmpl_dir)
+        audit = subprocess.run([str(CORE), "calls", str(tmpl_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("skipped=1", audit.stdout, audit.stdout)
+        self.assertIn("ffi=0", audit.stdout, audit.stdout)
 
     def test_real_telar_utf8_functions_agree_with_native(self):
         repo_root = Path(__file__).resolve().parents[3]
@@ -268,10 +384,8 @@ class CoreLoweringTest(unittest.TestCase):
         body_end = raw.rindex("}")
         src = scratch / "real_utf8.cpp"
         src.write_text("#include <cstddef>\n#include <cstdint>\n#include <string_view>\n" + raw[body_start:body_end] + "\n")
-        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={utf8_dir}", str(src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
-        cores = list(utf8_dir.glob("*.core"))
-        self.assertEqual(len(cores), 1, cores)
-        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        utf8_core = emit_core(src, utf8_dir)
+        checked = subprocess.run([str(CORE), "check", str(utf8_core)], check=True, capture_output=True, text=True, timeout=60)
         verdicts = {}
         ids = {}
         for line in checked.stdout.splitlines():
@@ -307,12 +421,11 @@ class CoreLoweringTest(unittest.TestCase):
             '  if (name == "telar::utf8::scalarSecond") { std::printf("%lld\\n", static_cast<long long>(telar::utf8::scalarSecond(u8(0), u8(1)))); return 0; }\n'
             "  return 2;\n}\n"
         )
-        native_bin = scratch / "utf8_driver"
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *sysroot(), str(driver), "-o", str(native_bin)], check=True, capture_output=True, text=True, timeout=120)
+        native_bin = compile_native(driver, scratch / "utf8_driver")
         for name, args in cases:
             self.assertEqual(verdicts.get(name), "accepted", f"{name}: {verdicts.get(name)}")
             native = subprocess.run([str(native_bin), name, *args], check=True, capture_output=True, text=True, timeout=30)
-            interpreted = subprocess.run([str(CORE), "run", str(cores[0]), ids[name], *args], check=True, capture_output=True, text=True, timeout=60)
+            interpreted = subprocess.run([str(CORE), "run", str(utf8_core), ids[name], *args], check=True, capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), f"done {native.stdout.strip()}", f"{name} {args}")
 
 

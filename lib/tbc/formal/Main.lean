@@ -1,5 +1,6 @@
 import TbcCore
 import TbcHeap.Print
+import TbcHeap.Semantics
 import TbcHeap.Lowered.DsInt
 import TbcHeap.Lowered.MapInt
 import Std.Data.HashMap
@@ -68,7 +69,7 @@ inductive Verdict where
   | accepted
   | approximate (reasons : List String)
   | rejected
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Repr, Inhabited
 
 /-- Single verdict implementation shared by `check`, `calls`, and `frame`. -/
 def verdict (f : Func) (approx : List String) : Verdict :=
@@ -97,6 +98,7 @@ def check (paths : List String) : IO UInt32 := do
         | .rejected =>
           IO.println s!"rejected {f.name} {f.display}"
           rejected := true
+      | .skipped .. => pure ()
       | .unsupported name display reason =>
         IO.println s!"unsupported {name} {display}: {reason}"
         rejected := true
@@ -126,6 +128,7 @@ def frame (paths : List String) : IO UInt32 := do
       let (name, framed) ← match parseItems text with
         | .ok [.func f approx] =>
           pure (f.name, verdict f approx == .accepted && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
+        | .ok [.skipped name ..] => pure (name, false)
         | .ok [.unsupported name ..] => pure (name, false)
         | .ok _ => throw (IO.userError s!"{path}: an item that is not one function: {text.take 80}")
         | .error e => throw (IO.userError s!"{path}: {e}")
@@ -139,43 +142,68 @@ def frame (paths : List String) : IO UInt32 := do
       if let some text := texts[name]? then IO.println text
   pure 0
 
-/-- Calls as the functions of the file run them, `depth` calls deep; a function the file does not
-have traps, and a `&mut` argument is left 0. -/
-def callsOf (fs : List Func) : Nat → Calls
-  | 0 => ⟨fun _ _ _ => none, fun _ _ _ => 0⟩
-  | depth + 1 =>
-    ⟨fun _ g ns =>
-      match fs.find? (·.name == g) with
-      | some callee =>
-        match (callee.run 1000000 (callee.start ns (callsOf fs depth))).status with
-        | .done n => some n
-        | _ => none
-      | none => none,
-     fun _ _ _ => 0⟩
+/-- Outcome of running a function in `tbc-verify run`, keeping missing callees, fuel/depth limits,
+and dynamically executed abstracted `&mut` calls distinct from native traps and UB. -/
+inductive RunOutcome where
+  | done (value : Int)
+  | trap
+  | ub
+  | fuel
+  | missingCallee (name : String)
+  | nonComparable
+  deriving DecidableEq, Repr, Inhabited
 
-def hasUniqueCallArg (f : Func) : Bool :=
-  f.blocks.any fun blk =>
-    blk.stmts.any fun
-      | .assign _ (.call _ _ args) => args.any fun
-        | .unique _ => true
-        | _ => false
-      | _ => false
+def hasUniqueArg (args : List CallArg) : Bool :=
+  args.any fun
+    | .unique _ => true
+    | _ => false
 
-def reachesUniqueCall (fs : List Func) : Nat → Func → Bool
-  | 0, _ => false
-  | depth + 1, f =>
-    hasUniqueCallArg f ||
-    f.blocks.any fun blk =>
-      blk.stmts.any fun
-        | .assign _ (.call callee _ _) =>
-          match fs.find? (·.name == callee) with
-          | some g => reachesUniqueCall fs depth g
-          | none => false
-        | _ => false
+/-- Step a function up to `steps` steps and `depth` nested calls. Call statements are intercepted so
+missing callees, call-depth exhaustion, callee UB, and dynamically executed `&mut` calls are never
+collapsed into a native `trap`. -/
+partial def evalFunc (fs : List Func) (depth : Nat) (f : Func) (args : List Int) : RunOutcome :=
+  let rec loop (fuel : Nat) (s : State) : RunOutcome :=
+    match fuel with
+    | 0 => .fuel
+    | fuel' + 1 =>
+      match s.status with
+      | .done n => .done n
+      | .trap => .trap
+      | .ub => .ub
+      | .running b i =>
+        match f.blocks[b]? with
+        | none => .ub
+        | some blk =>
+          match blk.stmts[i]? with
+          | some (.assign p (.call g ty callArgs)) =>
+            match s.mem.callArgs g 0 callArgs with
+            | .trap => .trap
+            | .ub => .ub
+            | .ok (m, ns) =>
+              if hasUniqueArg callArgs then
+                .nonComparable
+              else
+                match fs.find? (·.name == g) with
+                | none => .missingCallee g
+                | some callee =>
+                  match depth with
+                  | 0 => .fuel
+                  | depth' + 1 =>
+                    match evalFunc fs depth' callee ns with
+                    | .done n =>
+                      let m' := { m with made := m.made + 1 }
+                      match m'.writePlace p (.int (ty.wrap n)) with
+                      | .ok m'' => loop fuel' { mem := m'', status := .running b (i + 1) }
+                      | .trap => .trap
+                      | .ub => .ub
+                    | other => other
+          | _ => loop fuel' (f.step s)
+  loop 1000000 (f.start args)
 
 def run (path name : String) (args : List String) : IO UInt32 := do
   let fs := (← load path).filterMap fun
     | .func f _ => some f
+    | .skipped .. => none
     | .unsupported .. => none
   let some f := fs.find? (·.name == name)
     | throw (IO.userError s!"{path}: no function {name}")
@@ -184,16 +212,13 @@ def run (path name : String) (args : List String) : IO UInt32 := do
     | none => throw (IO.userError s!"not an integer: {a}")
   if args.length != f.params then
     throw (IO.userError s!"{f.display} takes {f.params} arguments, not {args.length}")
-  let final := f.run 1000000 (f.start args (callsOf fs 16))
-  match final.status with
-  | .done n =>
-    if reachesUniqueCall fs 16 f then
-      IO.println "non-comparable"
-    else
-      IO.println s!"done {n}"
+  match evalFunc fs 16 f args with
+  | .done n => IO.println s!"done {n}"
   | .trap => IO.println "trap"
   | .ub => IO.println "ub"
-  | .running .. => IO.println "fuel"
+  | .fuel => IO.println "fuel"
+  | .missingCallee _ => IO.println "missing-callee"
+  | .nonComparable => IO.println "non-comparable"
   pure 0
 
 def loadHeap (path : String) : IO (List TbcHeap.Item) := do
@@ -275,6 +300,7 @@ def explain (paths : List String) : IO UInt32 := do
       | .func f _ =>
         if !f.check then
           IO.println s!"rejected {f.name} {f.display} :: {diagnose f}"
+      | .skipped .. => pure ()
       | .unsupported .. => pure ()
   pure 0
 
@@ -298,6 +324,7 @@ def auditCalls (args : List String) : IO UInt32 := do
     | rest => (false, rest)
   let mut verified : Std.HashMap String Unit := {}
   let mut nonPreciseNames : Std.HashMap String Unit := {}
+  let mut skippedDefs : Std.HashMap String Unit := {}
   let mut funcs : Array Func := #[]
   let mut preciseFuncs : Array Func := #[]
   let mut seen : Std.HashMap String (Array (Func × List String × String)) := {}
@@ -320,6 +347,8 @@ def auditCalls (args : List String) : IO UInt32 := do
             nonPreciseNames := nonPreciseNames.insert f.name ()
           | .rejected =>
             nonPreciseNames := nonPreciseNames.insert f.name ()
+      | .skipped name _ _ =>
+        skippedDefs := skippedDefs.insert name ()
       | .unsupported .. => pure ()
   for f in preciseFuncs do
     if !nonPreciseNames.contains f.name then
@@ -330,6 +359,7 @@ def auditCalls (args : List String) : IO UInt32 := do
     | .func hf => inHeapFixture := inHeapFixture.insert hf.name ()
     | _ => pure ()
   let mut nVerified : Nat := 0
+  let mut nSkipped : Nat := 0
   let mut nInHeapFixture : Nat := 0
   let mut nDsOther : Nat := 0
   let mut nStdUtil : Nat := 0
@@ -349,6 +379,8 @@ def auditCalls (args : List String) : IO UInt32 := do
               stdViolations := stdViolations.push s!"  {f.display} -> {callee}"
           else if verified.contains callee then
             nVerified := nVerified + 1
+          else if skippedDefs.contains callee then
+            nSkipped := nSkipped + 1
           else if isSyntheticCallee callee then
             nSynthetic := nSynthetic + 1
           else if inHeapFixture.contains callee then
@@ -362,8 +394,8 @@ def auditCalls (args : List String) : IO UInt32 := do
           else
             nFfi := nFfi + 1
         | _ => pure ()
-  let total := nVerified + nInHeapFixture + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
-  IO.println s!"calls total={total} verified={nVerified} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic} conflicts={conflicts.size}"
+  let total := nVerified + nSkipped + nInHeapFixture + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
+  IO.println s!"calls total={total} verified={nVerified} skipped={nSkipped} skipped_defs={skippedDefs.size} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic} conflicts={conflicts.size}"
   if !conflicts.isEmpty then
     for c in conflicts do
       IO.eprintln c
@@ -371,6 +403,24 @@ def auditCalls (args : List String) : IO UInt32 := do
     for v in stdViolations do
       IO.eprintln v
     return 1
+  pure 0
+
+def runHeap (path name : String) (args : List String) : IO UInt32 := do
+  let items ← loadHeap path
+  let fns := TbcHeap.funcs items
+  let program : TbcHeap.Program := ⟨fns⟩
+  let some f := fns.find? (fun f => f.name == name || f.display == name)
+    | throw (IO.userError s!"{path}: no heap function {name}")
+  let vals ← args.mapM fun a => match a.toInt? with
+    | some n => pure (TbcHeap.Value.int n)
+    | none => throw (IO.userError s!"not an integer: {a}")
+  match (program.run (fun _ _ => true) 100000 (f.start TbcHeap.Mem.empty vals)).status with
+  | .ret (some (.int n)) => IO.println s!"done {n}"
+  | .ret _ => IO.println "done"
+  | .trap => IO.println "trap"
+  | .ub => IO.println "ub"
+  | .running => IO.println "fuel"
+  | .unwind _ => IO.println "unwind"
   pure 0
 
 def main : List String → IO UInt32
@@ -382,6 +432,8 @@ def main : List String → IO UInt32
   | "match" :: args@(_ :: _) => matchLowered args
   | ["run", path, name] => run path name []
   | "run" :: path :: name :: args => run path name args
+  | ["run-heap", path, name] => runHeap path name []
+  | "run-heap" :: path :: name :: args => runHeap path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify calls [--deny-std-containers] FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify calls [--deny-std-containers] FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG... | tbc-verify run-heap FILE NAME ARG..."
     pure 2

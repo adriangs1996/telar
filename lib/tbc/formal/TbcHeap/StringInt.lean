@@ -147,9 +147,11 @@ theorem grown_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (a : Nat) :
   grown_correct program found_sizeFn_2 found_capacityFn_2 found_roundedCapacityFn size_program capacity_program
     pb off s t a
 
+theorem nf_memmove : program.find "memmove" = none := by decide +kernel
+
 theorem reallocate_program (pb off : Nat) (s : TbcDs.Str) (t : List Char) (cap : Nat) (p : Value) (x : List Char) :
     Triple program reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x) :=
-  reallocate_correct program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
+  reallocate_correct program nf_malloc nf_memcpy nf_memmove found_allocateFn_2 found_allocateBytesFn found_viewFn_2
     found_sizeFn_4 found_emptyFn_4 found_dataFn_6 found_rawFn_2 found_releaseFn_2 view_program
     (viewSize_correct program) (viewEmpty_correct program) (viewData_correct program) (rawChar_correct program)
     release_program pb off s t cap p x
@@ -160,7 +162,7 @@ theorem reallocate_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char)
     (x : List Char) :
     TripleO program reallocateFn_2 (ReallocPre pb off s t cap p x)
       (fun o m vs r m' => ReallocPost pb off s t cap x m vs r m' ∧ Granted o r) :=
-  reallocate_oracle program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
+  reallocate_oracle program nf_malloc nf_memcpy nf_memmove found_allocateFn_2 found_allocateBytesFn found_viewFn_2
     found_sizeFn_4 found_emptyFn_4 found_dataFn_6 found_rawFn_2 found_releaseFn_2 view_program
     (viewSize_correct program) (viewEmpty_correct program) (viewData_correct program) (rawChar_correct program)
     release_program pb off s t cap p x
@@ -168,7 +170,7 @@ theorem reallocate_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char)
 theorem reserve_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char) (c : Nat) :
     TripleO program reserveFn_2 (ReservePre pb off s t c)
       (fun o m vs r m' => ReservePost pb off s t c m vs r m' ∧ (s.reserve maximum c ≠ .trap → Granted o r)) :=
-  reserve_oracle program nf_malloc nf_memcpy found_allocateFn_2 found_allocateBytesFn found_viewFn_2
+  reserve_oracle program nf_malloc nf_memcpy nf_memmove found_allocateFn_2 found_allocateBytesFn found_viewFn_2
     found_sizeFn_4 found_emptyFn_4 found_dataFn_6 found_rawFn_2 found_releaseFn_2 found_capacityFn_2
     found_roundedCapacityFn found_basic_string_viewFn_2 found_reallocateFn_2 view_program
     (viewSize_correct program) (viewEmpty_correct program) (viewData_correct program) (rawChar_correct program)

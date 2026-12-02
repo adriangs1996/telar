@@ -326,7 +326,7 @@ theorem inv_strO {m0 m m' : Mem} {L : List Nat} {pb off j w : Nat} {own : Nat �
 local notation "SF" => shrinkToFitFn_2
 
 set_option maxHeartbeats 16000000 in
-theorem sk_inline (P : Program) (nm : P.find "memcpy" = none)
+theorem sk_inline (P : Program) (nm : P.find "memmove" = none)
     (found_vm : P.find viewMutFn_3.name = some viewMutFn_3) (found_sp : P.find spanFn.name = some spanFn)
     (found_vw : P.find viewFn_2.name = some viewFn_2) (found_sv : P.find spanFn_3.name = some spanFn_3)
     (found_cs : P.find copyShortFn.name = some copyShortFn) (found_rl : P.find releaseFn_2.name = some releaseFn_2)
@@ -820,7 +820,7 @@ theorem sk_inline (P : Program) (nm : P.find "memcpy" = none)
     operands_cons v22.operand (operands_cons v10_20.operand (operands_cons rfl operands_nil))
   have stM : P.step o (St m20 k19 (F SF L20 4 33)) =
       { mem := mM, made := k19, stack := [F SF L20 4 33], status := .ret (some (.ptr pb (off + 8) 0)) } :=
-    step_extern rfl nm rfl ev ((TbcHeap.Lowered.MoveClone.memcpy_apart (n := 24) (Or.inl (by omega))).trans hmv)
+    step_extern rfl nm rfl ev hmv
   have IM : Inv (SRs pb off) (Owns m0 pb off) m0 mM L20 :=
     inv_strO (j := 8) (I20.weaken (by simp) (fun _ h => h)) kmv (fun b _ d => by rw [alM b]; exact d)
       (fun b le => freshM b (by rw [nM]; exact le)) freshM (Nat.le_of_eq nM.symm) (by omega)
@@ -904,7 +904,7 @@ theorem sk_inline (P : Program) (nm : P.find "memcpy" = none)
 set_option maxHeartbeats 16000000 in
 /-- `shrinkToFit()`'s triple, and under an oracle that `Grants` it throws only where `TbcDs`'s `shrinkToFit`
 traps. -/
-theorem shrinkToFit_correct (P : Program) (nm : P.find "memcpy" = none)
+theorem shrinkToFit_correct (P : Program) (nm : P.find "memmove" = none)
     (found_oh : P.find onHeapFn.name = some onHeapFn) (found_cp : P.find capacityFn_2.name = some capacityFn_2)
     (found_sz : P.find sizeFn_2.name = some sizeFn_2)
     (found_rc : P.find roundedCapacityFn.name = some roundedCapacityFn)
@@ -1153,7 +1153,7 @@ theorem shrinkToFit_program_oracle (pb off : Nat) (s : TbcDs.Str) (t : List Char
     TripleO program shrinkToFitFn_2 (ShrinkPre pb off s t)
       (fun o m vs r m' => ShrinkPost pb off s t m vs r m' ∧ (s.shrinkToFit maximum ≠ .trap → Granted o r)) :=
   have f := sfound_shrink
-  shrinkToFit_correct program nf_memcpy f.1 f.2.1 f.2.2.1 f.2.2.2.1 f.2.2.2.2.1 f.2.2.2.2.2.1 f.2.2.2.2.2.2.1
+  shrinkToFit_correct program nf_memmove f.1 f.2.1 f.2.2.1 f.2.2.2.1 f.2.2.2.2.1 f.2.2.2.2.2.1 f.2.2.2.2.2.2.1
     f.2.2.2.2.2.2.2.1 f.2.2.2.2.2.2.2.2.1 f.2.2.2.2.2.2.2.2.2.1 f.2.2.2.2.2.2.2.2.2.2.1 f.2.2.2.2.2.2.2.2.2.2.2.1
     f.2.2.2.2.2.2.2.2.2.2.2.2 onHeap_program capacity_program size_program rounded_program (viewNull_correct program)
     reallocate_program_oracle (arrViewMut_correct program found_spanFn_4) span24_program view_program spanMove_program

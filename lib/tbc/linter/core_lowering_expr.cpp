@@ -129,6 +129,10 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(expression)) {
+      if (cleanups->getNumObjects() > 0) {
+        markApproximate("__tbc_expr_cleanups");
+      }
+
       return evalAny(cleanups->getSubExpr());
     }
 
@@ -137,7 +141,16 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* bound = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(expression)) {
-      return evalAny(bound->getSubExpr());
+      const auto val = evalAny(bound->getSubExpr());
+      if (!val) {
+        return std::nullopt;
+      }
+
+      if (const auto* temp = bound->getTemporary(); temp != nullptr && temp->getDestructor() != nullptr && !temp->getDestructor()->isTrivial()) {
+        markApproximate("__tbc_temp_dtor");
+      }
+
+      return val;
     }
 
     if (const auto* subst = llvm::dyn_cast<clang::SubstNonTypeTemplateParmExpr>(expression)) {
@@ -176,7 +189,11 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return last.value_or(approximateZero("__tbc_pseudo_object"));
+      if (last) {
+        return last;
+      }
+
+      return approximateZero("__tbc_pseudo_object");
     }
 
     if (const auto* cast = llvm::dyn_cast<clang::CastExpr>(expression)) {
@@ -219,6 +236,7 @@ namespace tbc_lint::core_lowering_detail {
       emitAssign(var(common_local), common_type, *common_val);
       opaque_values_[bin_cond->getOpaqueValue()] = common_local;
       auto lowered = choice(bin_cond->getCond(), bin_cond->getTrueExpr(), bin_cond->getFalseExpr(), bin_cond->getType());
+
       opaque_values_.erase(bin_cond->getOpaqueValue());
       return lowered;
     }
@@ -504,7 +522,7 @@ namespace tbc_lint::core_lowering_detail {
     return "(copy " + var(emitOpaqueCall("__tbc_to_int", expected_type, "")) + ")";
   }
 
-  std::optional<lowering::prepared_ref> lowering::prepareReferenceArgument(const clang::Expr* argument) {
+  std::optional<lowering::prepared_ref> lowering::prepareReferenceArgument(const clang::Expr* argument, bool materialized_temp) {
     if (argument == nullptr) {
       const auto temp = emitOpaqueCall("__tbc_tmp", std::string(object_type), "");
 
@@ -512,16 +530,21 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* materialized = llvm::dyn_cast<clang::MaterializeTemporaryExpr>(withoutNoOp(argument))) {
-      return prepareReferenceArgument(materialized->getSubExpr());
+      return prepareReferenceArgument(materialized->getSubExpr(), true);
     }
 
     if (const auto* cleanups = llvm::dyn_cast<clang::ExprWithCleanups>(withoutNoOp(argument))) {
-      return prepareReferenceArgument(cleanups->getSubExpr());
+      if (cleanups->getNumObjects() > 0) {
+        markApproximate("__tbc_expr_cleanups");
+      }
+
+      return prepareReferenceArgument(cleanups->getSubExpr(), materialized_temp);
     }
 
     if (const auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(withoutNoOp(argument))) {
       if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
         readFlatLocal(variable);
+        markApproximate("__tbc_flat_local_ref_arg");
         const auto slot = addLocal(std::string(object_type));
 
         scopes_.back().push_back({.local = slot, .dtor_name = {}});
@@ -542,6 +565,10 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       return prepared_ref{.target = std::nullopt, .materialized_slot = {.index = *local}};
+    }
+
+    if (!materialized_temp) {
+      markApproximate("__tbc_ref_arg_copy");
     }
 
     const auto val = evalAny(argument);
@@ -577,71 +604,133 @@ namespace tbc_lint::core_lowering_detail {
     return "(" + kind + " " + std::to_string(reference) + ")";
   }
 
-  std::optional<std::string> lowering::callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed) {
-    const auto count = passed.size() + (receiver != nullptr ? 1 : 0);
-    std::vector<const clang::Expr*> expressions;
-    std::vector<std::optional<std::string>> kinds;
-    std::vector<std::string> values(count);
-    std::vector<std::optional<prepared_ref>> preps(count);
+  std::optional<std::string> lowering::callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch) {
+    struct arg_slot {
+      const clang::Expr* expr = nullptr;
+      std::optional<std::string> kind;
+      std::optional<prepared_ref> prep;
+      std::string value;
+    };
+
+    const clang::FunctionDecl* def = callee != nullptr ? callee->getDefinition() : nullptr;
+    std::vector<arg_slot> slots;
 
     if (receiver != nullptr) {
-      expressions.push_back(receiver);
-      kinds.emplace_back(receiver_kind);
+      slots.push_back({.expr = receiver, .kind = receiver_kind, .prep = std::nullopt, .value = {}});
     }
 
     for (std::size_t index = 0; index < passed.size(); ++index) {
-      expressions.push_back(passed[index]);
+      const auto* expr = passed[index];
+      const auto* def_param = (def != nullptr && index < def->getNumParams()) ? def->getParamDecl(static_cast<unsigned>(index)) : nullptr;
+
+      if (def != nullptr && def_param != nullptr) {
+        if (const auto exploded = explodedParamFields(*def, def_param)) {
+          const auto* unwrapped = withoutNoOp(expr);
+          if (const auto* mat = llvm::dyn_cast_or_null<clang::MaterializeTemporaryExpr>(unwrapped)) {
+            unwrapped = withoutNoOp(mat->getSubExpr());
+          }
+
+          const clang::VarDecl* flat_var = nullptr;
+
+          if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(unwrapped)) {
+            if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
+              flat_var = variable;
+            }
+          }
+
+          bool matched_all = flat_var != nullptr;
+          if (matched_all) {
+            const auto& flat_map = flat_locals_.at(flat_var);
+
+            for (const auto& [path, _] : *exploded) {
+              if (!flat_map.contains(path)) {
+                matched_all = false;
+                break;
+              }
+            }
+          }
+
+          if (matched_all) {
+            const auto& flat_map = flat_locals_.at(flat_var);
+
+            for (const auto& [path, fkind] : *exploded) {
+              const unsigned field_local = flat_map.at(path);
+
+              slots.push_back({
+                  .expr = nullptr,
+                  .kind = fkind,
+                  .prep = prepared_ref{.target = place::var(field_local), .materialized_slot = {}},
+                  .value = {},
+              });
+            }
+
+            continue;
+          }
+
+          // Callee explodes this parameter into per-field arguments, but the caller argument is
+          // not a matching flattened local: flag signature mismatch so callInto emits an opaque call.
+          if (signature_mismatch != nullptr) {
+            *signature_mismatch = true;
+          }
+
+          markApproximate("__tbc_record_arg_mismatch");
+        }
+      }
+
+      std::optional<std::string> param_kind;
+
       if (callee != nullptr && index < callee->getNumParams()) {
         const auto param_type = callee->getParamDecl(static_cast<unsigned>(index))->getType();
 
-        kinds.push_back(generalRefKind(param_type));
-      } else {
-        kinds.emplace_back(std::nullopt);
+        param_kind = generalRefKind(param_type);
       }
+
+      slots.push_back({.expr = expr, .kind = std::move(param_kind), .prep = std::nullopt, .value = {}});
     }
 
     // Pass 1: evaluate ALL value arguments and materialize ALL non-tracked reference arguments
     // before emitting any borrows, so RHS expressions like `bytes = bytes.subspan(...)` finish
     // reading `bytes` before `operator=` borrows `&mut bytes`.
-    for (std::size_t index = 0; index < count; ++index) {
-      if (kinds[index]) {
-        const auto prep = prepareReferenceArgument(expressions[index]);
+    for (auto& slot : slots) {
+      if (slot.prep) {
+        continue;
+      }
+
+      if (slot.kind) {
+        const auto prep = prepareReferenceArgument(slot.expr);
         if (!prep) {
           return std::nullopt;
         }
 
-        preps[index] = *prep;
+        slot.prep = *prep;
         continue;
       }
 
-      const auto* expr = expressions[index];
-      const auto value = evalAny(expr);
+      const auto value = evalAny(slot.expr);
       if (!value) {
         return std::nullopt;
       }
 
       if (value->starts_with("(copy ")) {
-        const auto tmp_type = operandCoreType(*value).value_or(generalValueType(expr->getType()));
+        const auto tmp_type = operandCoreType(*value).value_or(generalValueType(slot.expr->getType()));
         const auto tmp = addLocal(tmp_type);
 
         emitAssign(var(tmp), tmp_type, *value);
-        values[index] = "(copy " + var(tmp) + ")";
+        slot.value = "(copy " + var(tmp) + ")";
       } else {
-        values[index] = *value;
+        slot.value = *value;
       }
     }
 
     // Pass 2: emit borrows for all reference arguments.
     std::string arguments;
 
-    for (std::size_t index = 0; index < count; ++index) {
-      const auto& kind = kinds[index];
-      const auto& prep = preps[index];
-      if (kind && prep) {
-        values[index] = finishReferenceArgument(*prep, *kind);
+    for (auto& slot : slots) {
+      if (slot.kind && slot.prep) {
+        slot.value = finishReferenceArgument(*slot.prep, *slot.kind);
       }
 
-      arguments += " " + values[index];
+      arguments += " " + slot.value;
     }
 
     return arguments;
@@ -690,6 +779,13 @@ namespace tbc_lint::core_lowering_detail {
           receiver = nullptr;
         }
       }
+    } else if (method != nullptr && method->isStatic()) {
+      // C++ still evaluates the object expression of `expr.staticMethod()` for side effects.
+      if (const auto* mem_expr = llvm::dyn_cast<clang::MemberExpr>(call.getCallee()->IgnoreParenImpCasts())) {
+        if (!evalAny(mem_expr->getBase())) {
+          return std::nullopt;
+        }
+      }
     }
 
     const auto result = callee->getReturnType();
@@ -697,10 +793,13 @@ namespace tbc_lint::core_lowering_detail {
     const bool shared_receiver = method != nullptr && method->getParent() != nullptr && sharedRecord(*method->getParent());
     const std::string receiver_kind = (method != nullptr && (method->isConst() || shared_receiver)) ? "shared" : "unique";
     const llvm::ArrayRef<const clang::Expr*> passed(call.getArgs() + first, call.getNumArgs() - first);
+    const auto* chosen_member = member == nullptr ? nullptr : llvm::dyn_cast<clang::MemberExpr>(member->getCallee()->IgnoreParens());
+    const bool dynamic_virtual = method != nullptr && method->isInstance() && method->isVirtual() && !method->hasAttr<clang::FinalAttr>() && !method->getParent()->hasAttr<clang::FinalAttr>() && (chosen_member == nullptr || !chosen_member->hasQualifier());
 
     // If receiver is `this` under `self_ref_`, pass `self_ref_` directly as the receiver ref.
     const bool pass_self_ref = receiver != nullptr && llvm::isa<clang::CXXThisExpr>(receiver->IgnoreParenImpCasts()) && self_ref_.has_value();
-    auto arguments = callArguments(callee, pass_self_ref ? nullptr : receiver, receiver_kind, passed);
+    bool signature_mismatch = false;
+    auto arguments = callArguments(callee, pass_self_ref ? nullptr : receiver, receiver_kind, passed, &signature_mismatch);
     if (!arguments) {
       return std::nullopt;
     }
@@ -720,6 +819,14 @@ namespace tbc_lint::core_lowering_detail {
           }
         }
       }
+    }
+
+    if (dynamic_virtual) {
+      return emitOpaqueCall("__tbc_virtual_call", type, *arguments);
+    }
+
+    if (signature_mismatch) {
+      return emitOpaqueCall("__tbc_record_arg_mismatch", type, *arguments);
     }
 
     const auto local = addLocal(type);
@@ -1074,8 +1181,22 @@ namespace tbc_lint::core_lowering_detail {
 
     if (op && op_type && lhs_int && rhs_int && res_int) {
       auto left = evalAny(binary.getLHS());
-      auto right = left ? evalAny(binary.getRHS()) : std::nullopt;
-      if (!left || !right) {
+      if (!left) {
+        return std::nullopt;
+      }
+
+      // C++ sequences the left operand of `<<` / `>>` before the right operand: snapshot its value
+      // before lowering RHS so side effects on the right cannot alter the left value.
+      if ((*op == "shl" || *op == "shr") && left->starts_with("(copy ")) {
+        const auto snap_type = operandCoreType(*left).value_or(*lhs_int);
+        const auto snap = addLocal(snap_type);
+
+        emitAssign(var(snap), snap_type, *left);
+        left = "(copy " + var(snap) + ")";
+      }
+
+      auto right = evalAny(binary.getRHS());
+      if (!right) {
         return std::nullopt;
       }
 
@@ -1090,6 +1211,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       const std::string effective_rhs = right_core.value_or(*rhs_int);
+
       if (*op == "shl" || *op == "shr") {
         guardShiftCount(*right, effective_rhs, *op_type);
       }
@@ -1248,6 +1370,7 @@ namespace tbc_lint::core_lowering_detail {
 
       if (target && type && !source->getType()->isBooleanType()) {
         const auto target_str = target->format();
+
         if (unary.isPostfix()) {
           auto old_val = temporary(*type, "(use (copy " + target_str + "))");
 
@@ -1319,7 +1442,8 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     // Assignment to non-tracked place (member, array element, global, deref).
-    if (!evalAny(binary.getLHS()) || !evalAny(binary.getRHS())) {
+    // C++17+ sequences RHS before LHS for assignment.
+    if (!evalAny(binary.getRHS()) || !evalAny(binary.getLHS())) {
       return std::nullopt;
     }
 
@@ -1349,6 +1473,7 @@ namespace tbc_lint::core_lowering_detail {
       const auto target_str = target->format();
       const auto left = temporary(*computed, "(cast " + *computed + " (copy " + target_str + "))");
       const std::string effective_rhs = right_core.value_or(*rhs_int);
+
       if (*op == "shl" || *op == "shr") {
         guardShiftCount(*right, effective_rhs, *computed);
       }
@@ -1396,7 +1521,7 @@ namespace tbc_lint::core_lowering_detail {
       }
     }
 
-    if (!evalAny(compound.getLHS()) || !evalAny(compound.getRHS())) {
+    if (!evalAny(compound.getRHS()) || !evalAny(compound.getLHS())) {
       return std::nullopt;
     }
 

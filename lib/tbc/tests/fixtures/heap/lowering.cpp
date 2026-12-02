@@ -679,7 +679,7 @@ struct Triple {
 // EXPECT: heapfunc assignTriple(Triple *, char *, unsigned long)
 // HOLDS: assignTriple(Triple *, char *, unsigned long) (assign (at 4 0 (ptr)) (use (copy (var 1)))) (assign (at 4 8 (int 64 unsigned)) (use (copy (var 2))))
 // HOLDS: assignTriple(Triple *, char *, unsigned long) (bitop or (int 64 unsigned) (copy (var 2)) (const 9223372036854775808))
-// HOLDS: assignTriple(Triple *, char *, unsigned long) (call _ memcpy (copy (var 0)) (copy (var 4)) (const 24)) (dead 3)
+// HOLDS: assignTriple(Triple *, char *, unsigned long) (call _ memmove (copy (var 0)) (copy (var 4)) (const 24)) (dead 3)
 inline void assignTriple(Triple* target, char* data, unsigned long size) {
   *target = {.data = data, .size = size, .capacity = size | (1UL << 63U)};
 }
@@ -1392,4 +1392,26 @@ inline int tagged(const Empty& tag) {
   Tagged made(tag, 513);
 
   return made.value_;
+}
+
+// H1: Trivial record self-assignment must be well-defined (not UB under overlapping memcpy).
+struct SingleInt {
+  unsigned int x;
+};
+
+// EXPECT: heapfunc selfAssignRecord(unsigned int)
+// HOLDS: selfAssignRecord(unsigned int) (call _ memmove
+inline unsigned int selfAssignRecord(unsigned int value) {
+  SingleInt a{value};
+
+  a = a;
+  return a.x;
+}
+
+// H2: Unsigned shift lowers to `(shift ...)` (UB on out-of-range without sanitizer) or guards with
+// `(trap ...)` when `-fsanitize=shift` is active.
+// EXPECT: heapfunc shiftByCount(unsigned int)
+// HOLDS: shiftByCount(unsigned int) (shift shl (int 32 unsigned)
+inline unsigned int shiftByCount(unsigned int count) {
+  return 1u << count;
 }

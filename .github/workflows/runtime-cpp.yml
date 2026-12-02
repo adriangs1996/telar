@@ -163,6 +163,9 @@ jobs:
           path: |
             out/ci/CMakeCache.txt
             out/ci/Testing/Temporary/LastTest.log
+            out/ci/certify/precise.txt
+            out/ci/certify/verdicts.txt
+            out/ci/certify/frame.txt
 
   linux:
     strategy:

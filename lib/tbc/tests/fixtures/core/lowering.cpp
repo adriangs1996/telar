@@ -773,3 +773,266 @@ int null_ptr_approximate(int x) {
   (void)p;
   return x;
 }
+
+// C1: C++ sequences the left operand of `<<` / `>>` before the right operand.
+// EXPECT: shift_left_rhs_mutates_lhs accepted
+// RUN: shift_left_rhs_mutates_lhs 3
+int shift_left_rhs_mutates_lhs(int x) {
+  return x << (x = 1);
+}
+
+// EXPECT: shift_right_rhs_mutates_lhs accepted
+// RUN: shift_right_rhs_mutates_lhs 12
+int shift_right_rhs_mutates_lhs(int x) {
+  return x >> (x = 1);
+}
+
+// C2: A reference bound through `*p` must not silently follow later pointer reassignment.
+// EXPECT: ref_bound_through_reassigned_ptr approximate
+// FRAME: ref_bound_through_reassigned_ptr no
+int ref_bound_through_reassigned_ptr(int a, int b) {
+  int* p = &a;
+  int& r = *p;
+  p = &b;
+  return r;
+}
+
+// C3: Nested aggregate initialization must not silently substitute zero.
+struct FlatPair {
+  int a;
+  int b;
+};
+
+struct FlatOuter {
+  FlatPair p;
+};
+
+// EXPECT: make_flat_pair approximate
+FlatPair make_flat_pair(int x) {
+  return FlatPair{x, x + 1};
+}
+
+// EXPECT: nested_aggregate_functional_init accepted
+// RUN: nested_aggregate_functional_init 3
+int nested_aggregate_functional_init(int x) {
+  FlatOuter o{FlatPair{x, x + 2}};
+  return o.p.a + o.p.b;
+}
+
+// EXPECT: nested_aggregate_opaque_init approximate
+// FRAME: nested_aggregate_opaque_init no
+int nested_aggregate_opaque_init(int x) {
+  FlatOuter o{make_flat_pair(x)};
+  return o.p.a;
+}
+
+// C4: Constant-initialized locals usable in constant expressions must use Clang's evaluated value.
+// EXPECT: consteval_vs_runtime accepted
+constexpr int consteval_vs_runtime() {
+  if consteval {
+    return 7;
+  }
+  return 9;
+}
+
+// EXPECT: const_init_local_via_ref accepted
+// RUN: const_init_local_via_ref
+int const_init_local_via_ref() {
+  const int c = consteval_vs_runtime();
+  const int& r = c;
+  return r;
+}
+
+// C5: Calling a static member through an object expression still evaluates the object expression.
+struct StaticHelper {
+  // EXPECT: StaticHelper::noop accepted
+  static int noop() {
+    return 0;
+  }
+};
+
+// EXPECT: static_member_object_effect accepted
+// RUN: static_member_object_effect 3
+int static_member_object_effect(int x) {
+  StaticHelper h;
+  (void)(x++, h).noop();
+  return x;
+}
+
+// C6: Variably modified declarations (VLAs and VLA type aliases) must not drop bound side effects.
+// EXPECT: vla_decl_side_effect approximate
+// FRAME: vla_decl_side_effect no
+int vla_decl_side_effect(int x) {
+  int arr[++x];
+  (void)arr;
+  return x;
+}
+
+// EXPECT: vla_alias_side_effect approximate
+// FRAME: vla_alias_side_effect no
+int vla_alias_side_effect(int x) {
+  using Arr = int[++x];
+  (void)sizeof(Arr);
+  return x;
+}
+
+// C8: Clang cleanup attributes have observable scope-exit effects and must not be accepted/framed.
+inline int g_cleanup_seen = 0;
+
+// EXPECT: record_cleanup approximate
+void record_cleanup(int* p) {
+  g_cleanup_seen = *p;
+}
+
+// EXPECT: cleanup_attr_side_effect approximate
+// FRAME: cleanup_attr_side_effect no
+int cleanup_attr_side_effect(int x) {
+  int local __attribute__((cleanup(record_cleanup))) = x;
+  return local;
+}
+
+// C9: Temporary destructors at full-expression boundaries must not be silently dropped.
+inline int g_temp_dtor_count = 0;
+
+struct PingTemp {
+  int v;
+
+  // EXPECT: PingTemp::PingTemp approximate
+  // FRAME: PingTemp::PingTemp no
+  explicit PingTemp(int n)
+      : v(n) {}
+
+  // EXPECT: PingTemp::~PingTemp approximate
+  ~PingTemp() {
+    g_temp_dtor_count += v;
+  }
+};
+
+// EXPECT: temp_dtor_full_expr approximate
+// FRAME: temp_dtor_full_expr no
+int temp_dtor_full_expr(int x) {
+  PingTemp{x};
+  return x;
+}
+
+// C10: Constructors with member initializers must not claim accepted/frame without storing fields.
+struct CtorStore {
+  int x;
+
+  // EXPECT: CtorStore::CtorStore approximate
+  // FRAME: CtorStore::CtorStore no
+  explicit CtorStore(int v)
+      : x(v) {}
+};
+
+// C11: Caller and callee must agree on exploded record argument signatures.
+// EXPECT: sum_flat_pair accepted
+int sum_flat_pair(const FlatPair& p) {
+  return p.a + p.b;
+}
+
+// EXPECT: pass_flat_pair accepted
+// RUN: pass_flat_pair 3 7
+int pass_flat_pair(int a, int b) {
+  FlatPair p{a, b};
+  return sum_flat_pair(p);
+}
+
+// C12: Non-tracked lvalue reference call arguments must not silently copy into a fresh slot.
+// EXPECT: set_ref_pair accepted
+void set_ref_pair(int& dst, int& other) {
+  dst = 9;
+  (void)other;
+}
+
+// EXPECT: call_cond_ref_arg approximate
+// FRAME: call_cond_ref_arg no
+int call_cond_ref_arg(int which, int a, int b) {
+  set_ref_pair(which ? a : b, a);
+  return a;
+}
+
+// C13: Virtual dispatch through a base reference must not lower as a direct call to the base method.
+struct VirtBase {
+  // EXPECT: VirtBase::f accepted
+  virtual int f() const {
+    return 1;
+  }
+};
+
+struct VirtDerived : VirtBase {
+  // EXPECT: VirtDerived::f accepted
+  int f() const override {
+    return 2;
+  }
+};
+
+// EXPECT: call_virtual_through_base approximate
+// FRAME: call_virtual_through_base no
+int call_virtual_through_base(const VirtBase& b) {
+  return b.f();
+}
+
+// I1 + Composed: forward goto crossing a scope with an active RAII guard must be approximate.
+// EXPECT: goto_skips_raii_guard approximate
+// FRAME: goto_skips_raii_guard no
+int goto_skips_raii_guard(int x) {
+  {
+    Guard g{x};
+    if (x > 0) {
+      goto done;
+    }
+    x += g.depth;
+  }
+done:
+  return x;
+}
+
+// I2: while condition variable is scoped per iteration.
+// EXPECT: while_cond_var_per_iteration accepted
+// RUN: while_cond_var_per_iteration 4
+int while_cond_var_per_iteration(int n) {
+  int sum = 0;
+  while (int k = n) {
+    sum += k;
+    --n;
+  }
+  return sum;
+}
+
+// I4: [[assume(...)]] and UB-contract function attributes mark approximate; [[likely]] stays exact.
+// EXPECT: assume_attr_stmt approximate
+// FRAME: assume_attr_stmt no
+int assume_attr_stmt(int x) {
+  [[assume(x > 0)]];
+  return x;
+}
+
+// EXPECT: pure_attr_func approximate
+// FRAME: pure_attr_func no
+__attribute__((pure)) int pure_attr_func(int x) {
+  return x + 1;
+}
+
+// EXPECT: likely_attr_stmt accepted
+// RUN: likely_attr_stmt 5
+// RUN: likely_attr_stmt -2
+int likely_attr_stmt(int x) {
+  if (x > 0) [[likely]] {
+    return x + 1;
+  }
+  return 0;
+}
+
+// Composed: nested aggregate constructed with functional cast and passed to a callee.
+// EXPECT: sum_flat_outer accepted
+int sum_flat_outer(const FlatOuter& o) {
+  return o.p.a + o.p.b;
+}
+
+// EXPECT: pass_nested_flat_outer accepted
+// RUN: pass_nested_flat_outer 3 7
+int pass_nested_flat_outer(int a, int b) {
+  FlatOuter o{FlatPair{a, b}};
+  return sum_flat_outer(o);
+}

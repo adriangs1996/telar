@@ -107,6 +107,38 @@ class HeapLoweringTest(unittest.TestCase):
         self.assertEqual(printed.returncode, 0, printed.stderr)
         self.assertIn("def getFn : Func", printed.stdout)
 
+    def test_heap_execution_self_assign_and_shift_trap_vs_ub(self):
+        # H1: Trivial record self-assignment executes to `done 3`, never `ub`.
+        self_assign = subprocess.run(
+            [str(VERIFY), "run-heap", str(self.core), "selfAssignRecord(unsigned int)", "3"],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(self_assign.stdout.strip(), "done 3")
+
+        # H2: Without -fsanitize=shift, out-of-range shift (1u << 32) is `ub`.
+        shift_ub = subprocess.run(
+            [str(VERIFY), "run-heap", str(self.core), "shiftByCount(unsigned int)", "32"],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(shift_ub.stdout.strip(), "ub")
+
+        # H2: With -fsanitize=shift -fsanitize-trap=shift, out-of-range shift (1u << 32) is `trap`,
+        # while in-range shift (1u << 3) is `done 8`.
+        san_core, _ = lower(
+            Path(self.scratch.name) / "san_shift",
+            "-fno-strict-aliasing", "-fno-finite-loops", "-fsanitize=shift", "-fsanitize-trap=shift",
+        )
+        shift_trap = subprocess.run(
+            [str(VERIFY), "run-heap", str(san_core), "shiftByCount(unsigned int)", "32"],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(shift_trap.stdout.strip(), "trap")
+        shift_ok = subprocess.run(
+            [str(VERIFY), "run-heap", str(san_core), "shiftByCount(unsigned int)", "3"],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(shift_ok.stdout.strip(), "done 8")
+
 
 if __name__ == "__main__":
     unittest.main()

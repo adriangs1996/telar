@@ -156,7 +156,15 @@ namespace tbc_lint::core_lowering_detail {
 
     void startBlock(std::size_t index);
 
+    enum class precision_state : std::uint8_t {
+      unreviewed,
+      exact,
+      approximate,
+    };
+
     void markApproximate(std::string_view reason);
+
+    void commitExactIfClean();
 
     // Lossy placeholder: any lowering path that invents storage, discards state, or substitutes a
     // value must use this helper so the function becomes approximate by construction.
@@ -204,6 +212,10 @@ namespace tbc_lint::core_lowering_detail {
     // Collects all accessed plain fields of a non-pointer struct parameter `param` if every use of
     // `param` in `body` is a field access with no prefix overlap.
     std::optional<std::vector<field_path>> paramFields(const clang::Stmt* body, const clang::ParmVarDecl* param) const;
+
+    // Shared caller/callee signature decision for exploded record parameters: returns the ordered
+    // list of (field_path, borrow_kind) if `function` explodes `parameter`, or nullopt otherwise.
+    std::optional<std::vector<std::pair<field_path, std::string>>> explodedParamFields(const clang::FunctionDecl& function, const clang::ParmVarDecl* parameter) const;
 
     [[nodiscard]] std::optional<std::string> intType(clang::QualType type) const;
 
@@ -281,11 +293,11 @@ namespace tbc_lint::core_lowering_detail {
     // Evaluate an expression as an integer operand of `expected_type`.
     std::optional<std::string> evalInt(const clang::Expr* expression, const std::string& expected_type);
 
-    std::optional<prepared_ref> prepareReferenceArgument(const clang::Expr* argument);
+    std::optional<prepared_ref> prepareReferenceArgument(const clang::Expr* argument, bool materialized_temp = false);
 
     std::string finishReferenceArgument(const prepared_ref& prep, const std::string& kind);
 
-    std::optional<std::string> callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed);
+    std::optional<std::string> callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch = nullptr);
 
     std::optional<unsigned> callInto(const clang::CallExpr& call);
 
@@ -330,7 +342,9 @@ namespace tbc_lint::core_lowering_detail {
     clang::ASTContext& context_;
     clang::QualType return_type_;
     bool is_consteval_ = false;
+    precision_state precision_ = precision_state::unreviewed;
     std::vector<std::string> approx_reasons_;
+    llvm::DenseMap<const clang::LabelDecl*, std::size_t> label_depths_;
     llvm::DenseMap<const clang::OpaqueValueExpr*, unsigned> opaque_values_;
     std::vector<std::string> types_;
     std::size_t params_ = 0;

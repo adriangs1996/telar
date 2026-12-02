@@ -368,6 +368,60 @@ private theorem step_memcpy {a1 a2 a3 : Operand} {bd od bs os n : Nat} {td ts : 
     Kp.of_keeps (kp m.next) (Nat.le_refl _) (fun b' _ ne' _ _ _ e => by cases e; exact ne') (Nat.le_of_eq nxe.symm),
     kp, same, ownk, fun f => f.extern hr, nxe, eqo⟩
 
+/-- `memmove(d, s, n)` between two distinct blocks, from a frame. -/
+private theorem step_memmove {a1 a2 a3 : Operand} {bd od bs os n : Nat} {td ts : Tag} (nm : P.find "memmove" = none)
+    (hs : (F f L b i).stmt? = some (.call none "memmove" [a1, a2, a3]))
+    (ev : m.operands (F f L b i) [a1, a2, a3] = .ok (m, [.ptr bd od td, .ptr bs os ts, .int n]))
+    (wd : m.CanWrite (.ptr bd od td)) (rs : m.CanRead (.ptr bs os ts)) (ne : bd ≠ bs)
+    (fd : od + n ≤ (m.blocks bd).size) (fs : os + n ≤ (m.blocks bs).size) :
+    ∃ m', Reach P o { mem := m, made := k, stack := [F f L b i], status := .running }
+        { mem := m', made := k, stack := [F f L b (i + 1)], status := .running } ∧
+      (∀ off ty tg, off + ty.width ≤ n → m'.read (.ptr bd (od + off) tg) ty = m.read (.ptr bs (os + off) tg) ty) ∧
+      (∀ off ty tg, off + ty.width ≤ od ∨ od + n ≤ off → m'.read (.ptr bd off tg) ty = m.read (.ptr bd off tg) ty) ∧
+      Kp m m' (· = bd) ∧ (∀ N, Keeps N m m' (.ptr bd od td) n) ∧
+      (∀ b', (m'.blocks b').alive = (m.blocks b').alive ∧ (m'.blocks b').size = (m.blocks b').size ∧
+        (m'.blocks b').kind = (m.blocks b').kind) ∧
+      (∀ b', m.Own b' → m'.Own b') ∧ (m.Fresh → m'.Fresh) ∧ m'.next = m.next ∧
+      (∀ b', b' ≠ bd → b' ≠ bs → m'.blocks b' = m.blocks b') := by
+  obtain ⟨m', hr, cp, outd, oth, eqo, same, wr, can, root, ownk, nxe⟩ := memcpy_ok (o := o) (k := k) wd rs ne fd fs
+  have hr' : Extern.run o k m .memmove [.ptr bd od td, .ptr bs os ts, .int n] = .ok (m', k, some (.ptr bd od td)) := by
+    have heq : Extern.run o k m .memmove [.ptr bd od td, .ptr bs os ts, .int n] =
+        Extern.run o k m .memcpy [.ptr bd od td, .ptr bs os ts, .int n] := by
+      simp only [Extern.run, Int.natCast_nonneg, ↓reduceIte, Int.toNat_natCast]
+      cases h1 : m.range (.ptr bd od td) n with
+      | ok r1 =>
+        obtain ⟨bd1, od1, td1⟩ := r1
+        cases h2 : m.range (.ptr bs os ts) n with
+        | ok r2 =>
+          obtain ⟨bs1, os1, ts1⟩ := r2
+          have hbd : bd1 = bd := by simp [Mem.range] at h1; split at h1 <;> simp_all
+          have hbs : bs1 = bs := by simp [Mem.range] at h2; split at h2 <;> simp_all
+          simp [hbd, hbs, ne]
+        | ub => rfl
+        | trap => rfl
+      | ub => rfl
+      | trap => rfl
+    rw [heq]; exact hr
+  have step1 : P.step o { mem := m, made := k, stack := [F f L b i], status := .running } =
+      { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr bd od td)) } :=
+    step_extern (dest := none) hs nm rfl ev hr'
+  have step2 : P.step o { mem := m', made := k, stack := [F f L b i], status := .ret (some (.ptr bd od td)) } =
+      { mem := m', made := k, stack := [F f L b (i + 1)], status := .running } := step_resume hs
+  have kp : ∀ N, Keeps N m m' (.ptr bd od td) n := fun N => by
+    refine ⟨fun b' o' t' ty _ out => ?_, fun b' o' t' _ ap c' => can b' o' t' (ap _ _ _ rfl) c',
+      fun b' k' _ r => root b' k' r, fun b' _ ow => ownk b' ow, fun b' _ d' => by rw [(same b').1]; exact d',
+      fun b' _ => (same b').2.2⟩
+    by_cases e : b' = bd
+    · subst e
+      rcases out _ _ _ rfl with h | h | h
+      · exact absurd rfl h
+      · exact outd o' ty t' (Or.inl h)
+      · exact outd o' ty t' (Or.inr (by omega))
+    · exact oth b' o' t' ty e
+  refine ⟨m', (Reach.one step1).step step2, cp, outd,
+    Kp.of_keeps (kp m.next) (Nat.le_refl _) (fun b' _ ne' _ _ _ e => by cases e; exact ne') (Nat.le_of_eq nxe.symm),
+    kp, same, ownk, fun f => f.extern hr', nxe, eqo⟩
+
 /-- A frame's step that writes only a block from `m0.next` on, as `memcpy` into new storage. -/
 private theorem _root_.TbcHeap.Inv.awayG {m1 m2 : Mem} {p : Value} {n : Nat} (I : Inv [] (fun _ => False) m0 m1 l)
     (k : Keeps m0.next m1 m2 p n) (hp : ∀ pb poff pt, p = .ptr pb poff pt → m0.next ≤ pb)
@@ -680,7 +734,7 @@ private theorem ops3 {m : Mem} {fr : Frame} {a b c : Operand} {v w u : Value} (h
 
 set_option maxHeartbeats 8000000 in
 /-- `reallocate`'s triple, and under an oracle that `Grants` it does not throw: its capacity is below `2^62`. -/
-theorem reallocate_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+theorem reallocate_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none) (nmm : P.find "memmove" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
     (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
@@ -1240,8 +1294,8 @@ theorem reallocate_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.fi
   have v31_72 : LV f m72 L34 31 m62.next .ptr (.ptr mR.next 0 0) :=
     v31_66.kp (K67.tr K68 |>.tr K70 |>.tr K71 |>.tr K72) (by om) (by om)
       (by rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)])
-  obtain ⟨m73, R73, cp73, out73, K73, kp73, same73, own73, fresh73, nx73, eqo73⟩ := step_memcpy (P := P) (o := orc) (k := k66)
-    (f := f) (L := L34) (b := 6) (i := 14) (n := 24) nm rfl
+  obtain ⟨m73, R73, cp73, out73, K73, kp73, same73, own73, fresh73, nx73, eqo73⟩ := step_memmove (P := P) (o := orc) (k := k66)
+    (f := f) (L := L34) (b := 6) (i := 14) (n := 24) nmm rfl
     (ops3 (v34.val 6 14).operand (v31_72.val 6 14).operand (operand_const 24))
     (TbcHeap.Lowered.BoxInt.Mem.Root.canWrite ownpb72.1.root (off + 8)) (B30_72.1.root.canRead 0) (by om)
     (by rw [ownpb72.2]; have := h.fits; omega) (by have := B30_72.2; omega)
@@ -1404,7 +1458,7 @@ private theorem capPost {pb off : Nat} {s : TbcDs.Str} {t : List Char} {m1 m' : 
 
 set_option maxHeartbeats 8000000 in
 /-- `reserve`'s triple, and under an oracle that `Grants` it throws only where `TbcDs`'s `reserve` traps. -/
-theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none) (nmm : P.find "memmove" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
     (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
@@ -1564,7 +1618,7 @@ theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find 
       (op_at ((v7_8.kp K9 (by om) (by om) rfl).val 1 6) o9 r98)
   obtain ⟨n10, r10, m10, ⟨hp10, granted⟩, ha10⟩ := call_rule_oracle (o := orc)
     (s := { mem := m9, made := k9, stack := [F f L7 1 6], status := .running })
-    (reallocate_oracle P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw found_rel spec_view spec_vs
+    (reallocate_oracle P nf nm nmm found_a2 found_ab found_view found_vs found_ve found_vd found_raw found_rel spec_view spec_vs
       spec_ve spec_vd spec_raw spec_rel pb off s t r .null []) rfl rfl rfl ev9 found_re
     ⟨⟨I9.fresh, rfl, h9⟩, by simp; have := h.rep.1; have := h.rep.2.1; omega, rlt, ⟨rfl, (fun _ hc => by cases hc), Or.inl rfl⟩⟩
   have R09 : Reach P orc { mem := mE, made := k, stack := [F f (List.range' m.next 8) 0 0], status := .running }
@@ -1638,7 +1692,7 @@ theorem reserve_oracle (P : Program) (nf : P.find "malloc" = none) (nm : P.find 
     · rw [deadF b le e] at al; cases al
   · rw [lowF hb' (owns_lt hb' ow)]; exact freed10 hb' (by unfold Owns at ow ⊢; rw [KmC9.read _ _ _ _ plt id]; exact ow)
 
-theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none)
+theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.find "memcpy" = none) (nmm : P.find "memmove" = none)
     (found_a2 : P.find allocateFn_2.name = some allocateFn_2)
     (found_ab : P.find allocateBytesFn.name = some allocateBytesFn)
     (found_view : P.find viewFn_2.name = some viewFn_2) (found_vs : P.find sizeFn_4.name = some sizeFn_4)
@@ -1651,7 +1705,7 @@ theorem reallocate_correct (P : Program) (nf : P.find "malloc" = none) (nm : P.f
     (spec_raw : ∀ q, Triple P rawFn_2 (IdPre q) (IdPost q))
     (spec_rel : ∀ pb off s t, Triple P releaseFn_2 (StrPre pb off s t []) (ReleasePost pb off)) :
     ∀ pb off s t cap p x, Triple P reallocateFn_2 (ReallocPre pb off s t cap p x) (ReallocPost pb off s t cap x) :=
-  fun pb off s t cap p x => (reallocate_oracle P nf nm found_a2 found_ab found_view found_vs found_ve found_vd found_raw
+  fun pb off s t cap p x => (reallocate_oracle P nf nm nmm found_a2 found_ab found_view found_vs found_ve found_vd found_raw
     found_rel spec_view spec_vs spec_ve spec_vd spec_raw spec_rel pb off s t cap p x).triple fun _ _ _ _ _ h => h.1
 
 end TbcHeap.Lowered.StringInt

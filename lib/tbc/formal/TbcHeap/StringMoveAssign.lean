@@ -127,7 +127,7 @@ theorem moveAssign_move {M : Nat} {same : Bool} {s so : TbcDs.Str} (h : same = t
 /-! ## Block 3: `release()`, the representation copied, `other.setInlineSize(0)` -/
 
 set_option maxHeartbeats 16000000 in
-theorem ma_move {P : Program} (nm : P.find "memcpy" = none)
+theorem ma_move {P : Program} (nm : P.find "memmove" = none)
     (found_rl : P.find releaseFn_2.name = some releaseFn_2) (found_si : P.find setInlineSizeFn.name = some setInlineSizeFn)
     (spec_rl : ∀ pb off s t, Triple P releaseFn_2 (StrPre pb off s t []) (ReleasePost pb off))
     (spec_si : ∀ pb off n, Triple P setInlineSizeFn (SetInlinePre pb off n) (SetInlinePost pb off n))
@@ -214,7 +214,7 @@ theorem ma_move {P : Program} (nm : P.find "memcpy" = none)
     operands_cons v63.operand (operands_cons v53.operand (operands_cons rfl operands_nil))
   have st4 : P.step orc (St m3 k1 (F operator_Fn_7 L3 3 5)) =
       { mem := m4, made := k1, stack := [F operator_Fn_7 L3 3 5], status := .ret (some (.ptr pb (off + 8) 0)) } :=
-    step_extern rfl nm rfl ev4 ((MoveClone.memcpy_apart (n := 24) (by omega)).trans hmv)
+    step_extern rfl nm rfl ev4 hmv
   have st5 : P.step orc { mem := m4, made := k1, stack := [F operator_Fn_7 L3 3 5], status := .ret (some (.ptr pb (off + 8) 0)) } =
       St m4 k1 (F operator_Fn_7 L3 3 6) := step_resume rfl
   have I4 : Inv (RS2 pb off ob ooff) (Owns m0 pb off) m0 m4 L3 :=
@@ -895,7 +895,7 @@ theorem ma_copy {P : Program}
 /-! ## `operator=(String&&)` -/
 
 set_option maxHeartbeats 32000000 in
-theorem moveAssign_correct (P : Program) (nm : P.find "memcpy" = none)
+theorem moveAssign_correct (P : Program) (nm : P.find "memmove" = none)
     (found_oh : P.find onHeapFn.name = some onHeapFn)
     (found_cl : P.find clearFn_2.name = some clearFn_2) (found_vw : P.find viewFn_2.name = some viewFn_2)
     (found_ap : P.find appendFn.name = some appendFn) (found_rl : P.find releaseFn_2.name = some releaseFn_2)
@@ -1052,7 +1052,7 @@ theorem moveAssign_correct (P : Program) (nm : P.find "memcpy" = none)
 
 /-! ## Over the lowered program -/
 
-theorem mfound : program.find "memcpy" = none ∧ program.find onHeapFn.name = some onHeapFn ∧
+theorem mfound : program.find "memmove" = none ∧ program.find onHeapFn.name = some onHeapFn ∧
     program.find clearFn_2.name = some clearFn_2 ∧ program.find viewFn_2.name = some viewFn_2 ∧
     program.find appendFn.name = some appendFn ∧ program.find releaseFn_2.name = some releaseFn_2 ∧
     program.find setInlineSizeFn.name = some setInlineSizeFn := by

@@ -1442,6 +1442,36 @@ namespace tbc_lint {
           return std::nullopt;
         }
 
+        // Under `-fsanitize=shift` (which Telar pairs with `-fsanitize-trap=shift`), out-of-range
+        // shift counts trap natively rather than reaching UB. Skip the guard when the count is a
+        // compile-time constant already in `[0, bits)`.
+        const auto bits = context_.getIntWidth(computed);
+        const auto constant_count = right->getIntegerConstantExpr(context_);
+        const bool proved_in_range = constant_count && !constant_count->isNegative() && constant_count->ult(bits);
+        if (context_.getLangOpts().Sanitize.has(clang::SanitizerKind::ShiftExponent) && !proved_in_range) {
+          const auto amount_type = *memType(amount);
+          const auto trap_block = newBlock();
+
+          blocks_[trap_block].end = terminator{.text = "(trap \"shift exponent out of range\")"};
+          blocks_[trap_block].closed = true;
+
+          if (amount->isSignedIntegerType()) {
+            const auto neg = temporary("(int 1 unsigned)");
+            const auto non_neg = newBlock();
+
+            emit("(assign " + var(neg) + " (binop lt " + amount_type + " " + *second + " (const 0)))");
+            terminate({.kind = terminator::shape::branch, .text = copyOf(neg), .yes = trap_block, .no = non_neg});
+            startBlock(non_neg);
+          }
+
+          const auto too_large = temporary("(int 1 unsigned)");
+          const auto ok_block = newBlock();
+
+          emit("(assign " + var(too_large) + " (binop le " + amount_type + " (const " + std::to_string(bits) + ") " + *second + "))");
+          terminate({.kind = terminator::shape::branch, .text = copyOf(too_large), .yes = trap_block, .no = ok_block});
+          startBlock(ok_block);
+        }
+
         const auto local = temporary(*type);
 
         emit("(assign " + var(local) + " (shift " + (binary.getOpcode() == clang::BO_Shl ? "shl " : "shr ") + *type + " " + *first + " " + *second + "))");
@@ -2504,7 +2534,9 @@ namespace tbc_lint {
         }
 
         if (!emptyRecord(type)) {
-          emit("(call _ memcpy " + *target + " " + *source + " (const " + std::to_string(size) + "))");
+          // Compiler-generated trivial copy/move assignment is well-defined for exact self-assignment
+          // (`a = a`), unlike C `memcpy` which forbids overlapping ranges.
+          emit("(call _ memmove " + *target + " " + *source + " (const " + std::to_string(size) + "))");
         }
 
         return true;

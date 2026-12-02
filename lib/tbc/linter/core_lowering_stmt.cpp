@@ -2,6 +2,7 @@
 
 #include "view_type.hpp"
 
+#include <clang/AST/Attr.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclObjC.h>
 #include <clang/AST/Expr.h>
@@ -30,6 +31,14 @@
 
 namespace tbc_lint::core_lowering_detail {
   bool lowering::declaration(const clang::VarDecl& variable) {
+    if (variable.hasAttr<clang::CleanupAttr>()) {
+      markApproximate("__tbc_cleanup_attr");
+    }
+
+    if (variable.getType()->isVariablyModifiedType()) {
+      markApproximate("__tbc_vla");
+    }
+
     // Static or thread_local variables live outside the frame; stateful or dynamic ones are approximate.
     if (!variable.hasLocalStorage()) {
       const bool constant_immutable = variable.getTLSKind() == clang::VarDecl::TLS_None && variable.getType().isConstQualified() && (!variable.hasInit() || variable.hasConstantInitialization());
@@ -77,6 +86,12 @@ namespace tbc_lint::core_lowering_detail {
       if (variable.hasInit()) {
         const auto* init = variable.getInit();
         if (const auto designated = trackedPlace(init); designated && designated->isDeref()) {
+          // Aliasing an existing immutable reference local is exact; aliasing a dereference of a
+          // reassignable pointer local (`int& r = *p; p = &b;`) would follow later reassignments.
+          if (const auto* deref_op = llvm::dyn_cast_or_null<clang::UnaryOperator>(withoutNoOp(init)); deref_op != nullptr && deref_op->getOpcode() == clang::UO_Deref) {
+            markApproximate("__tbc_ptr_deref_ref_binding");
+          }
+
           locals_[&variable] = designated->local.index;
           ref_locals_.insert(&variable);
           return true;
@@ -106,6 +121,7 @@ namespace tbc_lint::core_lowering_detail {
       if (const auto* cleanups = llvm::dyn_cast_or_null<clang::ExprWithCleanups>(unwrapped_init)) {
         unwrapped_init = withoutNoOp(cleanups->getSubExpr());
       }
+
       if (unwrapped_init == nullptr || !llvm::isa<clang::MaterializeTemporaryExpr>(unwrapped_init)) {
         markApproximate("__tbc_ref_copy");
       }
@@ -256,6 +272,17 @@ namespace tbc_lint::core_lowering_detail {
       return true;
     }
 
+    // Constant-initialized locals usable in constant expressions hold Clang's constant-evaluated
+    // value (`if consteval` true), matching EmitAutoVarInit rather than runtime evaluation.
+    if (variable.mightBeUsableInConstantExpressions(context_)) {
+      if (const auto* constant = variable.evaluateValue()) {
+        if (constant->isInt() && intType(type)) {
+          emitAssign(var(local), core_type, "(const " + llvm::toString(constant->getInt(), 10) + ")");
+          return true;
+        }
+      }
+    }
+
     const auto value = evalAny(variable.getInit());
     if (!value) {
       return false;
@@ -404,6 +431,14 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* attr = llvm::dyn_cast<clang::AttributedStmt>(stmt)) {
+      for (const auto* attribute : attr->getAttrs()) {
+        const auto* annotation = llvm::dyn_cast<clang::AnnotateAttr>(attribute);
+        if (!llvm::isa<clang::LikelyAttr>(attribute) && !llvm::isa<clang::UnlikelyAttr>(attribute) && !llvm::isa<clang::FallThroughAttr>(attribute) && !llvm::isa<clang::SuppressAttr>(attribute) && (annotation == nullptr || !annotation->getAnnotation().starts_with("tbc::"))) {
+          markApproximate("__tbc_stmt_attr");
+          break;
+        }
+      }
+
       return statement(attr->getSubStmt());
     }
 
@@ -424,6 +459,10 @@ namespace tbc_lint::core_lowering_detail {
         if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(declared)) {
           if (!declaration(*variable)) {
             return false;
+          }
+        } else if (const auto* typedef_decl = llvm::dyn_cast<clang::TypedefNameDecl>(declared)) {
+          if (typedef_decl->getUnderlyingType()->isVariablyModifiedType()) {
+            markApproximate("__tbc_vla_typedef");
           }
         }
       }
@@ -581,26 +620,41 @@ namespace tbc_lint::core_lowering_detail {
     if (const auto* loop = llvm::dyn_cast<clang::WhileStmt>(stmt)) {
       const auto header = newBlock();
       const auto body = newBlock();
+      const auto cond_false = newBlock();
       const auto exit = newBlock();
 
       terminate("(goto " + std::to_string(header) + ")");
       startBlock(header);
+      const std::size_t cond_depth = scopes_.size();
+
       scopes_.emplace_back();
       if (const auto* cond_var = loop->getConditionVariable(); cond_var != nullptr && !declaration(*cond_var)) {
         return false;
       }
 
-      if (!branch(loop->getCond(), body, exit)) {
+      if (!branch(loop->getCond(), body, cond_false)) {
         return false;
       }
 
+      startBlock(cond_false);
+      leaveScopes(cond_depth);
+      terminate("(goto " + std::to_string(exit) + ")");
+
       startBlock(body);
-      if (!loopBody(loop->getBody(), header, exit)) {
+      loops_.push_back({.next = header, .exit = exit, .depth = cond_depth});
+      scopes_.emplace_back();
+      const bool lowered = statement(loop->getBody());
+
+      loops_.pop_back();
+      leaveScopes(cond_depth);
+      scopes_.pop_back();
+      terminate("(goto " + std::to_string(header) + ")");
+      if (!lowered) {
         return false;
       }
 
       startBlock(exit);
-      popScope();
+      scopes_.pop_back();
       return true;
     }
 
@@ -695,12 +749,14 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       startBlock(body);
+      const std::size_t loop_var_depth = scopes_.size();
+
       scopes_.emplace_back();
       if (range->getLoopVarStmt() != nullptr && !statement(range->getLoopVarStmt())) {
         return false;
       }
 
-      loops_.push_back({.next = step, .exit = exit, .depth = scopes_.size()});
+      loops_.push_back({.next = step, .exit = exit, .depth = loop_var_depth});
       const bool lowered = statement(range->getBody());
 
       loops_.pop_back();
@@ -801,6 +857,7 @@ namespace tbc_lint::core_lowering_detail {
     if (const auto* label = llvm::dyn_cast<clang::LabelStmt>(stmt)) {
       const auto target = labelBlock(label->getDecl());
 
+      label_depths_[label->getDecl()] = scopes_.size();
       terminate("(goto " + std::to_string(target) + ")");
       startBlock(target);
       return statement(label->getSubStmt());
@@ -808,6 +865,19 @@ namespace tbc_lint::core_lowering_detail {
 
     if (const auto* go = llvm::dyn_cast<clang::GotoStmt>(stmt)) {
       const auto target = labelBlock(go->getLabel());
+      const auto found_depth = label_depths_.find(go->getLabel());
+      if (found_depth != label_depths_.end() && found_depth->second <= scopes_.size()) {
+        leaveScopes(found_depth->second);
+      } else {
+        // Forward jump or cross-scope jump whose target scope depth is not yet known: if any
+        // active scope holds locals/destructors, mark approximate so cleanups are not silently skipped.
+        const bool has_active_locals = llvm::any_of(scopes_, [](const auto& scope) {
+          return !scope.empty();
+        });
+        if (has_active_locals) {
+          markApproximate("__tbc_goto_scope");
+        }
+      }
 
       terminate("(goto " + std::to_string(target) + ")");
       startBlock(newBlock());
@@ -815,10 +885,12 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* pool = llvm::dyn_cast<clang::ObjCAutoreleasePoolStmt>(stmt)) {
+      markApproximate("__tbc_objc_autoreleasepool");
       return statement(pool->getSubStmt());
     }
 
     if (const auto* sync = llvm::dyn_cast<clang::ObjCAtSynchronizedStmt>(stmt)) {
+      markApproximate("__tbc_objc_synchronized");
       if (!evalAny(sync->getSynchExpr())) {
         return false;
       }
@@ -827,6 +899,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* objc_try = llvm::dyn_cast<clang::ObjCAtTryStmt>(stmt)) {
+      markApproximate("__tbc_objc_try");
       if (!statement(objc_try->getTryBody())) {
         return false;
       }

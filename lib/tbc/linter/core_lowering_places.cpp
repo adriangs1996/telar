@@ -285,6 +285,37 @@ namespace tbc_lint::core_lowering_detail {
     return fields;
   }
 
+  std::optional<std::vector<std::pair<field_path, std::string>>> lowering::explodedParamFields(const clang::FunctionDecl& function, const clang::ParmVarDecl* parameter) const {
+    if (function.isDefaulted() || function.getBody() == nullptr || parameter == nullptr) {
+      return std::nullopt;
+    }
+
+    const auto parameter_type = parameter->getType();
+    if (parameter_type->isPointerType()) {
+      return std::nullopt;
+    }
+
+    const auto pfields = paramFields(function.getBody(), parameter);
+    if (!pfields) {
+      return std::nullopt;
+    }
+
+    const auto inner = parameter_type.getNonReferenceType();
+    const bool is_mut = !inner.isConstQualified() && !(inner->getAsCXXRecordDecl() != nullptr && sharedRecord(*inner->getAsCXXRecordDecl()));
+    std::vector<std::pair<field_path, std::string>> result;
+
+    result.reserve(pfields->size());
+    for (const auto& path : *pfields) {
+      const bool const_field = llvm::any_of(path, [](const clang::FieldDecl* f) {
+        return f->getType().isConstQualified();
+      });
+
+      result.emplace_back(path, (is_mut && !const_field) ? "unique" : "shared");
+    }
+
+    return result;
+  }
+
   std::optional<std::string> lowering::intType(clang::QualType type) const {
     if (type.isNull()) {
       return std::nullopt;
@@ -1114,7 +1145,21 @@ namespace tbc_lint::core_lowering_detail {
           emitAssign(var(local), types_[local], *val);
         }
       } else if (const auto* sub_record = field->getType()->getAsCXXRecordDecl()) {
-        const auto* sub_init = item == nullptr ? nullptr : llvm::dyn_cast_or_null<clang::InitListExpr>(withoutNoOp(item));
+        const auto* unwrapped = item == nullptr ? nullptr : withoutNoOp(item);
+        const auto* sub_init = llvm::dyn_cast_or_null<clang::InitListExpr>(unwrapped);
+        if (unwrapped != nullptr && sub_init == nullptr && !llvm::isa<clang::ImplicitValueInitExpr>(unwrapped)) {
+          if (const auto* cast = llvm::dyn_cast<clang::CXXFunctionalCastExpr>(unwrapped)) {
+            sub_init = llvm::dyn_cast_or_null<clang::InitListExpr>(withoutNoOp(cast->getSubExpr()));
+          }
+
+          if (sub_init == nullptr) {
+            markApproximate("__tbc_nested_aggregate_init");
+            if (!evalAny(unwrapped)) {
+              return false;
+            }
+          }
+        }
+
         if (!initFlatFields(map, *sub_record, prefix, sub_init)) {
           return false;
         }
