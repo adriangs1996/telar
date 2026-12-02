@@ -75,9 +75,9 @@ if(unparsed_count GREATER 0)
 endif()
 
 # Every unit leaves a core, even one with no function: a unit without one was not lowered, as when
-# tbc-lint dies before it.
+# tbc-lint dies before it. Fail closed on any non-zero lowerer exit status too.
 list(LENGTH cores core_count)
-if(NOT core_count EQUAL source_count)
+if(NOT lowered EQUAL 0 OR NOT core_count EQUAL source_count)
   message(FATAL_ERROR "tbc-lint lowered ${core_count} of ${source_count} units (exit ${lowered}):\n${lowering_errors}")
 endif()
 
@@ -95,21 +95,23 @@ file(WRITE "${output}/verdicts.txt" "${verdicts}")
 # Every identifier names one function (Text.lean); a repeated one would be an ODR violation, and is
 # counted once.
 string(REGEX MATCHALL "(^|\n)accepted [^ \n]+" accepted "${verdicts}")
+string(REGEX MATCHALL "(^|\n)approximate [^ \n]+" approximate "${verdicts}")
 string(REGEX MATCHALL "(^|\n)rejected [^\n]*" rejected "${verdicts}")
 string(REGEX MATCHALL "(^|\n)unsupported [^ \n]+" unsupported "${verdicts}")
-foreach(list IN ITEMS accepted rejected unsupported)
+foreach(list IN ITEMS accepted approximate rejected unsupported)
   list(TRANSFORM ${list} STRIP)
   list(REMOVE_DUPLICATES ${list})
 endforeach()
 list(LENGTH accepted accepted_count)
+list(LENGTH approximate approximate_count)
 list(LENGTH rejected rejected_count)
 list(LENGTH unsupported unsupported_count)
-math(EXPR functions "${accepted_count} + ${rejected_count} + ${unsupported_count}")
+math(EXPR functions "${accepted_count} + ${approximate_count} + ${rejected_count} + ${unsupported_count}")
 if(functions EQUAL 0)
   message(FATAL_ERROR "tbc-verify found no function in ${source_count} units")
 endif()
 
-message(STATUS "tbc-verify: ${accepted_count} functions certified, ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
+message(STATUS "tbc-verify: ${accepted_count} precise, ${approximate_count} approximate (synthetic calls), ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
 
 if(NOT verified EQUAL 0 OR rejected_count GREATER 0 OR unsupported_count GREATER 0)
   foreach(line IN LISTS rejected)
@@ -120,6 +122,18 @@ if(NOT verified EQUAL 0 OR rejected_count GREATER 0 OR unsupported_count GREATER
   endforeach()
   message(FATAL_ERROR "tbc-verify failed: ${rejected_count} rejected, ${unsupported_count} unsupported")
 endif()
+
+# Run every policy check before publishing frame.txt so a failed audit never leaves a new optimizer input.
+execute_process(
+  COMMAND "${TBC_VERIFY}" calls --deny-std-containers ${cores}
+  RESULT_VARIABLE audited
+  OUTPUT_VARIABLE calls_summary
+  ERROR_VARIABLE calls_errors)
+if(NOT audited EQUAL 0 OR calls_errors)
+  message(FATAL_ERROR "tbc-verify calls audit failed:\n${calls_errors}")
+endif()
+string(STRIP "${calls_summary}" calls_summary)
+message(STATUS "tbc-verify: ${calls_summary}")
 
 # A function's entry is its tbc-core text, which the plugin compares with the lowering of the
 # definition it compiles: a list older than the code attaches nothing to what changed.
@@ -137,14 +151,3 @@ file(REMOVE "${output}/frame.next")
 string(REGEX MATCHALL "(^|\n)[(]func " framed_functions "${frame_text}")
 list(LENGTH framed_functions framed_count)
 message(STATUS "tbc-verify: ${framed_count} certified functions make no call; they are in ${frame}")
-
-execute_process(
-  COMMAND "${TBC_VERIFY}" calls --deny-std-containers ${cores}
-  RESULT_VARIABLE audited
-  OUTPUT_VARIABLE calls_summary
-  ERROR_VARIABLE calls_errors)
-if(NOT audited EQUAL 0 OR calls_errors)
-  message(FATAL_ERROR "tbc-verify calls audit failed:\n${calls_errors}")
-endif()
-string(STRIP "${calls_summary}" calls_summary)
-message(STATUS "tbc-verify: ${calls_summary}")

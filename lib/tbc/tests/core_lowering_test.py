@@ -33,6 +33,23 @@ def sysroot():
     return ["-isysroot", SYSROOT] if SYSROOT else []
 
 
+def libcxx_flags():
+    flags = ["-stdlib=libc++"]
+    if sys.platform.startswith("linux"):
+        llvm_lib = COMPILER.resolve().parent.parent / "lib"
+        triple = subprocess.check_output([str(COMPILER), "-print-target-triple"], text=True).strip()
+        archives = []
+        for name in ("libc++.a", "libc++abi.a"):
+            candidates = list(llvm_lib.rglob(name))
+            preferred = [path for path in candidates if triple in str(path)]
+            candidates = preferred or candidates
+            if len(candidates) == 1:
+                archives.append(str(candidates[0]))
+        if len(archives) == 2:
+            flags.extend(["-nostdlib++", *archives, "-lm"])
+    return flags
+
+
 class CoreLoweringTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -98,13 +115,16 @@ class CoreLoweringTest(unittest.TestCase):
         self.assertGreater(len(self.undefined), 0)
 
     def test_libcpp_hardening_traps_oob_view_indexing(self):
-        # Telar builds with _LIBCPP_HARDENING_MODE_FAST so std::span and std::string_view OOB trap.
+        # Telar builds with libc++ and _LIBCPP_HARDENING_MODE_FAST so std::span and std::string_view OOB trap.
         scratch = Path(self.scratch.name)
         oob_src = scratch / "oob_views.cpp"
         oob_bin = scratch / "oob_views"
         oob_src.write_text(
             "#include <span>\n"
             "#include <string_view>\n"
+            "#if !defined(_LIBCPP_VERSION) || !defined(_LIBCPP_HARDENING_MODE) || _LIBCPP_HARDENING_MODE != _LIBCPP_HARDENING_MODE_FAST\n"
+            '#error "expected libc++ with _LIBCPP_HARDENING_MODE_FAST"\n'
+            "#endif\n"
             "int main(int argc, char** argv) {\n"
             "  if (argc > 1 && argv[1][0] == 's') {\n"
             "    int data[2] = {1, 2};\n"
@@ -115,7 +135,7 @@ class CoreLoweringTest(unittest.TestCase):
             "  return static_cast<unsigned char>(sv[3]);\n"
             "}\n"
         )
-        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *sysroot(), str(oob_src), "-o", str(oob_bin)], check=True, capture_output=True, text=True, timeout=120)
+        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *libcxx_flags(), *sysroot(), str(oob_src), "-o", str(oob_bin)], check=True, capture_output=True, text=True, timeout=120)
         for mode in ("s", "v"):
             result = subprocess.run([str(oob_bin), mode], capture_output=True, text=True, timeout=30)
             self.assertLess(result.returncode, 0, f"expected trap signal for OOB mode {mode}, got {result.returncode}")
@@ -124,14 +144,18 @@ class CoreLoweringTest(unittest.TestCase):
         audit = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(self.core)], capture_output=True, text=True, timeout=60)
         self.assertEqual(audit.returncode, 0, audit.stderr)
         self.assertIn("calls total=", audit.stdout)
+        self.assertIn("in_heap_fixture=", audit.stdout)
         self.assertIn("std_container=0", audit.stdout)
-        bad_core = Path(self.scratch.name) / "bad_std.core"
-        bad_core.write_text(
-            '(func bad_vec "bad_vec" (locals (int 64 unsigned)) (params 0)\n'
-            '  (block ((assign (var 0) (call _ZNKSt3__16vectorIiNS_9allocatorIiEEE4sizeEv (int 64 unsigned)))) (ret (copy (var 0)))))\n'
-        )
-        denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_core)], capture_output=True, text=True, timeout=60)
-        self.assertEqual(denied.returncode, 1)
+        # Verify Clang-side classification tags owning std:: containers regardless of stdlib ABI.
+        bad_src = Path(self.scratch.name) / "bad_vec.cpp"
+        bad_dir = Path(self.scratch.name) / "bad_vec_core"
+        bad_dir.mkdir(exist_ok=True)
+        bad_src.write_text("#include <vector>\nint vec_len(const std::vector<int>& v) { return static_cast<int>(v.size()); }\n")
+        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={bad_dir}", str(bad_src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
+        bad_cores = list(bad_dir.glob("*.core"))
+        self.assertEqual(len(bad_cores), 1, bad_cores)
+        denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_cores[0])], capture_output=True, text=True, timeout=60)
+        self.assertEqual(denied.returncode, 1, denied.stdout + denied.stderr)
         self.assertIn("std_container=1", denied.stdout)
 
 

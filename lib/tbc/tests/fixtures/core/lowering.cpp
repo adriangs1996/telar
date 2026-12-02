@@ -313,21 +313,21 @@ int readsIndeterminate() {
 }
 
 // A union's members share their bytes, so a method that names one lowers through an opaque call
-// (certified by tbc-verify, excluded from call-free frame attributes).
+// (approximate in tbc-verify, excluded from call-free frame attributes).
 struct Either {
   union {
     int whole;
     unsigned part;
   } value;
 
-  // EXPECT: Either::pun accepted
+  // EXPECT: Either::pun approximate
   [[nodiscard]] unsigned pun() const {
     return value.part;
   }
 };
 
 // Methods of classes with virtual bases or virtual functions lower through opaque calls so they
-// are certified by tbc-verify without being marked call-free.
+// are approximate in tbc-verify and never marked call-free.
 struct Shared {
   int count;
 };
@@ -335,7 +335,7 @@ struct Shared {
 struct Derived : virtual Shared {
   int own;
 
-  // EXPECT: Derived::base accepted
+  // EXPECT: Derived::base approximate
   [[nodiscard]] int base() const {
     return count;
   }
@@ -349,7 +349,7 @@ struct Shape {
     return 1;
   }
 
-  // EXPECT: Shape::edges accepted
+  // EXPECT: Shape::edges approximate
   [[nodiscard]] int edges() const {
     return sides;
   }
@@ -359,7 +359,7 @@ struct Shape {
 struct Guard {
   int depth;
 
-  // EXPECT: Guard::~Guard accepted
+  // EXPECT: Guard::~Guard approximate
   ~Guard() {
     depth = 0;
   }
@@ -373,7 +373,7 @@ int guarded(int value) {
 }
 
 // A volatile access lowers through an opaque call so it is not treated as a plain read.
-// EXPECT: readsVolatile accepted
+// EXPECT: readsVolatile approximate
 int readsVolatile(volatile int& value) {
   return value;
 }
@@ -514,4 +514,71 @@ int view_borrow_invalidated(int n) {
   auto v = text.view();
   text.append(n);
   return static_cast<int>(v.size());
+}
+
+// Binary32 float is not modeled as binary64: it lowers through opaque calls (approximate).
+// EXPECT: float32_round approximate
+int float32_round(int value) {
+  float f = static_cast<float>(value);
+  return static_cast<int>(f);
+}
+
+// Narrow float-to-int conversions saturate to the destination width, matching -fno-strict-float-cast-overflow.
+// EXPECT: double_to_u8 accepted
+// RUN: double_to_u8 256
+// RUN: double_to_u8 -5
+// RUN: double_to_u8 42
+unsigned char double_to_u8(int value) {
+  return static_cast<unsigned char>(static_cast<double>(value));
+}
+
+// EXPECT: double_to_i8 accepted
+// RUN: double_to_i8 200
+// RUN: double_to_i8 -200
+// RUN: double_to_i8 -17
+signed char double_to_i8(int value) {
+  return static_cast<signed char>(static_cast<double>(value));
+}
+
+// Exhaustive enum switch without default continues past the switch for unnamed enum values.
+enum class Color : int {
+  Red = 0,
+  Blue = 1,
+};
+
+// EXPECT: enum_switch_fallthrough accepted
+// RUN: enum_switch_fallthrough 0
+// RUN: enum_switch_fallthrough 1
+// RUN: enum_switch_fallthrough 99
+int enum_switch_fallthrough(int raw) {
+  Color c = static_cast<Color>(raw);
+
+  switch (c) {
+  case Color::Red:
+    return 10;
+  case Color::Blue:
+    return 20;
+  }
+
+  return 42;
+}
+
+// Because an unnamed enum value falls through, a variable initialized only in the named cases is
+// uninitialized after the switch and must be rejected.
+// EXPECT: enum_switch_uninit rejected
+// UB: enum_switch_uninit 99
+int enum_switch_uninit(int raw) {
+  Color c = static_cast<Color>(raw);
+  int out;
+
+  switch (c) {
+  case Color::Red:
+    out = 10;
+    break;
+  case Color::Blue:
+    out = 20;
+    break;
+  }
+
+  return out;
 }

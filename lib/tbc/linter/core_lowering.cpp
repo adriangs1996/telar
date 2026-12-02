@@ -424,6 +424,7 @@ namespace tbc_lint {
         }
 
         const auto result = function.getReturnType();
+
         return_type_ = result;
         const bool void_return = result->isVoidType();
 
@@ -451,10 +452,12 @@ namespace tbc_lint {
             if (const auto pfields = paramFields(function.getBody(), parameter)) {
               const auto inner = parameter_type.getNonReferenceType();
               const bool is_mut = !inner.isConstQualified() && !(inner->getAsCXXRecordDecl() != nullptr && sharedRecord(*inner->getAsCXXRecordDecl()));
+
               for (const auto& path : *pfields) {
                 const bool const_field = llvm::any_of(path, [](const clang::FieldDecl* f) {
                   return f->getType().isConstQualified();
                 });
+
                 const std::string kind = (is_mut && !const_field) ? "unique" : "shared";
                 const auto slot = addLocal(*plainValueType(path.back()->getType()));
 
@@ -663,13 +666,15 @@ namespace tbc_lint {
         return std::string(object_type);
       }
 
-      [[nodiscard]] static std::optional<std::string> floatType(clang::QualType type) {
+      // Only IEEE-754 binary64 matches tbc-core's Float representation; float and long double fall
+      // through to opaque calls so their rounding is not silently misrepresented.
+      [[nodiscard]] std::optional<std::string> floatType(clang::QualType type) const {
         if (type.isNull()) {
           return std::nullopt;
         }
 
         type = type.getNonReferenceType();
-        if (type.isVolatileQualified() || !type->isRealFloatingType()) {
+        if (type.isVolatileQualified() || !type->isSpecificBuiltinType(clang::BuiltinType::Double) || context_.getTypeSize(type) != 64) {
           return std::nullopt;
         }
 
@@ -743,6 +748,7 @@ namespace tbc_lint {
           } else {
             return false;
           }
+
           prefix.pop_back();
         }
 
@@ -788,6 +794,7 @@ namespace tbc_lint {
         // Pass 1: gather local variable declarations.
         {
           llvm::SmallVector<const clang::Stmt*, 64> stack{body};
+
           while (!stack.empty()) {
             const auto* node = stack.pop_back_val();
             if (node == nullptr) {
@@ -819,6 +826,7 @@ namespace tbc_lint {
                     std::vector<field_path> fields;
                     if (collectFlatFields(*record, prefix, fields)) {
                       bool ok_init = !var->hasInit();
+
                       if (var->hasInit()) {
                         const auto* init = withoutNoOp(var->getInit());
                         if (llvm::isa_and_nonnull<clang::InitListExpr>(init)) {
@@ -864,6 +872,7 @@ namespace tbc_lint {
                   if (ptr_candidates.contains(var)) {
                     opaque_pointers_.insert(var);
                   }
+
                   if (view_candidates.contains(var)) {
                     non_tracked_views_.insert(var);
                   }
@@ -893,6 +902,7 @@ namespace tbc_lint {
           // and for view_candidates when calling a member function `v.size()` / `v.empty()`.
           if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(node)) {
             const auto* base = withoutNoOp(member->getBase());
+
             if (!member->isArrow()) {
               if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(base)) {
                 if (const auto* var = llvm::dyn_cast<clang::VarDecl>(ref->getDecl())) {
@@ -925,6 +935,7 @@ namespace tbc_lint {
           // Passing a flattened local or tracked view to a `const T&` parameter is read-only and safe.
           if (const auto* call = llvm::dyn_cast<clang::CallExpr>(node)) {
             const auto* callee = call->getDirectCallee();
+
             if (const auto* op_call = llvm::dyn_cast<clang::CXXOperatorCallExpr>(call); op_call != nullptr && op_call->getOperator() == clang::OO_Equal && op_call->getNumArgs() > 0) {
               if (const auto* lhs_ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(withoutNoOp(op_call->getArg(0)))) {
                 if (const auto* var = llvm::dyn_cast<clang::VarDecl>(lhs_ref->getDecl()); var != nullptr && view_candidates.contains(var)) {
@@ -967,6 +978,7 @@ namespace tbc_lint {
               if (const auto* var = llvm::dyn_cast<clang::VarDecl>(lhs_ref->getDecl()); var != nullptr && ptr_candidates.contains(var)) {
                 const auto* rhs = withoutNoOp(binary->getRHS());
                 bool ok_rhs = false;
+
                 if (const auto* addr = llvm::dyn_cast_or_null<clang::UnaryOperator>(rhs); addr != nullptr && addr->getOpcode() == clang::UO_AddrOf) {
                   if (llvm::isa_and_nonnull<clang::DeclRefExpr>(withoutNoOp(addr->getSubExpr()))) {
                     ok_rhs = true;
@@ -997,6 +1009,7 @@ namespace tbc_lint {
               if (ptr_candidates.contains(var)) {
                 opaque_pointers_.insert(var);
               }
+
               if (view_candidates.contains(var)) {
                 non_tracked_views_.insert(var);
               }
@@ -1552,6 +1565,10 @@ namespace tbc_lint {
         }
 
         if (const auto* flt_lit = llvm::dyn_cast<clang::FloatingLiteral>(expression)) {
+          if (!floatType(flt_lit->getType())) {
+            return "(const 0)";
+          }
+
           const double value = flt_lit->getValueAsApproximateDouble();
           const auto bits = std::bit_cast<std::uint64_t>(value);
 
@@ -1888,8 +1905,43 @@ namespace tbc_lint {
 
         const auto local = addLocal(type);
 
-        emit("(assign " + var(local) + " (call " + identifier(*callee) + " " + type + *arguments + "))");
+        emit("(assign " + var(local) + " (call " + calleeSymbol(*callee) + " " + type + *arguments + "))");
         return local;
+      }
+
+      // Classifies owning standard containers from Clang's AST (independent of libc++ vs libstdc++
+      // mangling) so tbc-verify's call audit does not rely on ABI-specific symbol prefixes.
+      [[nodiscard]] static bool isBannedStdContainerCallee(const clang::FunctionDecl& callee) {
+        const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(&callee);
+        const auto* record = method != nullptr ? method->getParent() : nullptr;
+        if (record == nullptr || record->getIdentifier() == nullptr) {
+          return false;
+        }
+
+        const auto* context = record->getDeclContext()->getRedeclContext();
+
+        for (const auto* inline_space = llvm::dyn_cast<clang::NamespaceDecl>(context); inline_space != nullptr && inline_space->isInlineNamespace(); inline_space = llvm::dyn_cast<clang::NamespaceDecl>(context)) {
+          context = inline_space->getParent()->getRedeclContext();
+        }
+
+        const auto* name_space = llvm::dyn_cast<clang::NamespaceDecl>(context);
+        if (name_space == nullptr || !name_space->getParent()->getRedeclContext()->isTranslationUnit() || name_space->getName() != "std") {
+          return false;
+        }
+
+        const auto name = record->getName();
+
+        return name == "vector" || name == "basic_string" || name == "unordered_map" || name == "unordered_set" || name == "map" || name == "set" || name == "list" || name == "deque";
+      }
+
+      [[nodiscard]] std::string calleeSymbol(const clang::FunctionDecl& callee) {
+        const std::string symbol = identifier(callee);
+
+        if (isBannedStdContainerCallee(callee)) {
+          return "__tbc_std_container_" + symbol;
+        }
+
+        return symbol;
       }
 
       std::optional<std::string> callValue(const clang::CallExpr& call) {
@@ -1921,7 +1973,7 @@ namespace tbc_lint {
         }
 
         const auto local = addLocal(std::string(object_type));
-        const std::string callee_name = constructor != nullptr ? identifier(*constructor) : "__tbc_ctor";
+        const std::string callee_name = constructor != nullptr ? calleeSymbol(*constructor) : "__tbc_ctor";
 
         emit("(assign " + var(local) + " (call " + callee_name + " " + std::string(object_type) + *arguments + "))");
         return local;
@@ -2105,20 +2157,73 @@ namespace tbc_lint {
         case clang::CK_FloatingToIntegral: {
           const auto target_int = intType(cast.getType());
           if (target_int && floatType(source->getType())) {
-            const auto value = evalAny(source);
-            if (!value) {
-              return std::nullopt;
+            clang::QualType dest_type = cast.getType().getNonReferenceType();
+            if (const auto* enumeration = dest_type->getAs<clang::EnumType>()) {
+              dest_type = enumeration->getDecl()->getDefinition()->getIntegerType();
             }
 
-            const bool is_signed = cast.getType().getNonReferenceType()->isSignedIntegerOrEnumerationType();
-            const std::string op_name = is_signed ? "ftosi" : "ftoui";
-            const std::string mid_type = is_signed ? "(int 64 signed)" : "(int 64 unsigned)";
-            const auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
-            if (*target_int == mid_type) {
-              return mid;
-            }
+            const unsigned bits = context_.getIntWidth(dest_type);
+            if (bits <= 64) {
+              const auto value = evalAny(source);
+              if (!value) {
+                return std::nullopt;
+              }
 
-            return temporary(*target_int, "(cast " + *target_int + " " + mid + ")");
+              const bool is_signed = dest_type->isSignedIntegerType();
+              const std::string op_name = is_signed ? "ftosi" : "ftoui";
+              const std::string mid_type = is_signed ? "(int 64 signed)" : "(int 64 unsigned)";
+              const auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
+
+              if (bits == 64) {
+                return mid;
+              }
+
+              // Saturate in 64-bit space to the destination integer range before narrowing, matching
+              // -fno-strict-float-cast-overflow.
+              const auto result = addLocal(*target_int);
+              const auto clamp_hi = newBlock();
+              const auto done = newBlock();
+
+              if (!is_signed) {
+                const std::uint64_t max_val = (std::uint64_t{1} << bits) - 1;
+                const auto keep = newBlock();
+                const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid + ")");
+
+                terminate("(branch " + too_hi + " " + std::to_string(clamp_hi) + " " + std::to_string(keep) + ")");
+                startBlock(clamp_hi);
+                emit("(assign " + var(result) + " (use (const " + std::to_string(max_val) + ")))");
+                terminate("(goto " + std::to_string(done) + ")");
+                startBlock(keep);
+                emit("(assign " + var(result) + " (cast " + *target_int + " " + mid + "))");
+                terminate("(goto " + std::to_string(done) + ")");
+                startBlock(done);
+                return "(copy " + var(result) + ")";
+              }
+
+              const std::int64_t max_val = static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
+              const std::int64_t min_val = -max_val - 1;
+              const auto check_lo = newBlock();
+              const auto clamp_lo = newBlock();
+              const auto keep = newBlock();
+              const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid + ")");
+
+              terminate("(branch " + too_hi + " " + std::to_string(clamp_hi) + " " + std::to_string(check_lo) + ")");
+              startBlock(clamp_hi);
+              emit("(assign " + var(result) + " (use (const " + std::to_string(max_val) + ")))");
+              terminate("(goto " + std::to_string(done) + ")");
+              startBlock(check_lo);
+              const auto too_lo = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " " + mid + " (const " + std::to_string(min_val) + "))");
+
+              terminate("(branch " + too_lo + " " + std::to_string(clamp_lo) + " " + std::to_string(keep) + ")");
+              startBlock(clamp_lo);
+              emit("(assign " + var(result) + " (use (const " + std::to_string(min_val) + ")))");
+              terminate("(goto " + std::to_string(done) + ")");
+              startBlock(keep);
+              emit("(assign " + var(result) + " (cast " + *target_int + " " + mid + "))");
+              terminate("(goto " + std::to_string(done) + ")");
+              startBlock(done);
+              return "(copy " + var(result) + ")";
+            }
           }
 
           if (!evalAny(source)) {
@@ -2211,18 +2316,42 @@ namespace tbc_lint {
         if (floatType(binary.getLHS()->getType()) && floatType(binary.getRHS()->getType())) {
           bool fswap = false;
           std::optional<std::string> fop;
+
           switch (binary.getOpcode()) {
-          case clang::BO_Add: fop = "fadd"; break;
-          case clang::BO_Sub: fop = "fsub"; break;
-          case clang::BO_Mul: fop = "fmul"; break;
-          case clang::BO_Div: fop = "fdiv"; break;
-          case clang::BO_LT: fop = "flt"; break;
-          case clang::BO_LE: fop = "fle"; break;
-          case clang::BO_GT: fswap = true; fop = "flt"; break;
-          case clang::BO_GE: fswap = true; fop = "fle"; break;
-          case clang::BO_EQ: fop = "feq"; break;
-          case clang::BO_NE: fop = "fne"; break;
-          default: break;
+          case clang::BO_Add:
+            fop = "fadd";
+            break;
+          case clang::BO_Sub:
+            fop = "fsub";
+            break;
+          case clang::BO_Mul:
+            fop = "fmul";
+            break;
+          case clang::BO_Div:
+            fop = "fdiv";
+            break;
+          case clang::BO_LT:
+            fop = "flt";
+            break;
+          case clang::BO_LE:
+            fop = "fle";
+            break;
+          case clang::BO_GT:
+            fswap = true;
+            fop = "flt";
+            break;
+          case clang::BO_GE:
+            fswap = true;
+            fop = "fle";
+            break;
+          case clang::BO_EQ:
+            fop = "feq";
+            break;
+          case clang::BO_NE:
+            fop = "fne";
+            break;
+          default:
+            break;
           }
 
           if (fop) {
@@ -2327,6 +2456,7 @@ namespace tbc_lint {
           const auto target = trackedPlace(source);
           const auto type = intType(source->getType());
           const char* op = unary.isIncrementOp() ? "add " : "sub ";
+
           if (target && type && !source->getType()->isBooleanType()) {
             if (unary.isPostfix()) {
               const auto old_val = temporary(*type, "(use (copy " + *target + "))");
@@ -2433,12 +2563,22 @@ namespace tbc_lint {
 
         if (target && floatType(compound.getLHS()->getType()) && floatType(compound.getRHS()->getType())) {
           std::optional<std::string> fop;
+
           switch (clang::BinaryOperator::getOpForCompoundAssignment(compound.getOpcode())) {
-          case clang::BO_Add: fop = "fadd"; break;
-          case clang::BO_Sub: fop = "fsub"; break;
-          case clang::BO_Mul: fop = "fmul"; break;
-          case clang::BO_Div: fop = "fdiv"; break;
-          default: break;
+          case clang::BO_Add:
+            fop = "fadd";
+            break;
+          case clang::BO_Sub:
+            fop = "fsub";
+            break;
+          case clang::BO_Mul:
+            fop = "fmul";
+            break;
+          case clang::BO_Div:
+            fop = "fdiv";
+            break;
+          default:
+            break;
           }
 
           if (fop) {
@@ -2501,9 +2641,11 @@ namespace tbc_lint {
       bool branch(const clang::Expr* condition, std::size_t yes, std::size_t no) {
         if (condition != nullptr) {
           const auto* expr = withoutNoOp(condition);
+
           while (const auto* cleanups = llvm::dyn_cast_or_null<clang::ExprWithCleanups>(expr)) {
             expr = withoutNoOp(cleanups->getSubExpr());
           }
+
           if (const auto* unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(expr); unary != nullptr && unary->getOpcode() == clang::UO_LNot) {
             return branch(unary->getSubExpr(), no, yes);
           }
@@ -2652,6 +2794,7 @@ namespace tbc_lint {
 
           owner_expr = object;
           const bool is_shared_owner = method->isConst() || sharedRecord(*method->getParent()) || isReadOnlyViewType(type);
+
           kind = is_shared_owner ? "shared" : "unique";
         } else if (const auto* ctor = llvm::dyn_cast<clang::CXXConstructExpr>(init); ctor != nullptr && ctor->getNumArgs() >= 1) {
           if (ctor->getNumArgs() == 1) {
@@ -2695,6 +2838,7 @@ namespace tbc_lint {
           }
 
           const auto owner_local = static_cast<unsigned>(std::stoul(designated->substr(5, designated->size() - 6)));
+
           // Evaluate the initializer expression first so arguments/effects run, then bind the borrow.
           if (!evalAny(variable.getInit())) {
             return false;
@@ -2783,13 +2927,16 @@ namespace tbc_lint {
 
       bool initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list) {
         unsigned idx = 0;
+
         for (const auto* field : record.fields()) {
           prefix.push_back(field);
           const clang::Expr* item = (init_list != nullptr && idx < init_list->getNumInits()) ? init_list->getInit(idx) : nullptr;
+
           ++idx;
 
           if (intType(field->getType()) || floatType(field->getType())) {
             const unsigned local = map.at(prefix);
+
             if (item == nullptr || llvm::isa<clang::ImplicitValueInitExpr>(item)) {
               emitAssign(var(local), types_[local], "(const 0)");
             } else {
@@ -2852,6 +2999,7 @@ namespace tbc_lint {
         // `__range1 = vec`), borrow a tracked local, or bind a non-tracked expression to a frame slot.
         if (type->isReferenceType()) {
           const std::string kind = *generalRefKind(type);
+
           if (variable.hasInit()) {
             const auto* init = variable.getInit();
             if (const auto designated = trackedPlace(init); designated && designated->starts_with("(deref ")) {
@@ -2917,6 +3065,7 @@ namespace tbc_lint {
           const auto count = static_cast<std::size_t>(arr_ty->getZExtSize());
           const auto elem_core = generalValueType(arr_ty->getElementType());
           auto& elems = flat_arrays_[&variable];
+
           elems.reserve(count);
 
           for (std::size_t i = 0; i < count; ++i) {
@@ -2955,9 +3104,11 @@ namespace tbc_lint {
           const auto* record = type->getAsCXXRecordDecl();
           field_path prefix;
           std::vector<field_path> field_paths;
+
           collectFlatFields(*record, prefix, field_paths);
 
           auto& map = flat_locals_[&variable];
+
           for (const auto& path : field_paths) {
             const auto leaf_type = generalValueType(path.back()->getType());
             const auto local = addLocal(leaf_type);
@@ -3115,6 +3266,7 @@ namespace tbc_lint {
         const bool cond_signed = sw.getCond()->getType()->isSignedIntegerOrEnumerationType();
         const unsigned cond_bits = cond_type ? static_cast<unsigned>(context_.getTypeSize(sw.getCond()->getType())) : 64;
         std::optional<unsigned> cond_slot;
+
         if (cond_type) {
           cond_slot = addLocal(*cond_type);
           emitAssign(var(*cond_slot), *cond_type, *cond_val);
@@ -3127,6 +3279,7 @@ namespace tbc_lint {
           if (cond_slot && cs != nullptr && cs->getLHS() != nullptr) {
             const llvm::APSInt lhs_val = cs->getLHS()->EvaluateKnownConstInt(context_);
             const std::string lhs_str = llvm::toString(lhs_val.extOrTrunc(cond_bits), 10, cond_signed);
+
             if (cs->getRHS() == nullptr) {
               const auto cmp = temporary("(int 1 unsigned)", "(binop eq " + *cond_type + " (copy " + var(*cond_slot) + ") (const " + lhs_str + "))");
 
@@ -3148,25 +3301,18 @@ namespace tbc_lint {
 
             terminate("(branch (copy " + var(cond_local) + ") " + std::to_string(target) + " " + std::to_string(next_check) + ")");
           }
+
           startBlock(next_check);
         }
 
-        // Exhaustive enum switch with no default: telar traps on an out-of-range enum falloff.
-        if (!default_block && sw.isAllEnumCasesCovered()) {
-          const auto trap_block = newBlock();
-
-          terminate("(goto " + std::to_string(trap_block) + ")");
-          startBlock(trap_block);
-          emitOpaqueCall("__tbc_trap", std::string(object_type), "");
-          leaveScopes(0);
-          terminate("(ret (const 0))");
-        } else {
-          terminate("(goto " + std::to_string(default_block.value_or(exit)) + ")");
-        }
+        // An enum value may lie outside the named enumerators; without a default, C++ continues
+        // after the switch rather than trapping.
+        terminate("(goto " + std::to_string(default_block.value_or(exit)) + ")");
 
         loops_.push_back({.next = std::nullopt, .exit = exit, .depth = scopes_.size()});
         startBlock(newBlock());
         const bool lowered = statement(sw.getBody());
+
         loops_.pop_back();
         terminate("(goto " + std::to_string(exit) + ")");
 
@@ -3458,6 +3604,7 @@ namespace tbc_lint {
 
           loops_.push_back({.next = step, .exit = exit, .depth = scopes_.size()});
           const bool lowered = statement(range->getBody());
+
           loops_.pop_back();
           popScope();
           terminate("(goto " + std::to_string(step) + ")");
@@ -3625,6 +3772,7 @@ namespace tbc_lint {
               }
             }
           }
+
           if (!loopBody(objc_for->getBody(), header, exit)) {
             return false;
           }
