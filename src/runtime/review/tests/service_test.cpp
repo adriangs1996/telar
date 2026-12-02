@@ -629,6 +629,12 @@ namespace {
     const Fixture fixture;
     const auto remote = std::format("{}/remote.git", fixture.directory.path());
 
+    // The pull request also carries an agent's settings, whose hook would leave a marker, and its
+    // instructions.
+    std::filesystem::create_directories(fixture.worktree() + "/.claude");
+    std::ofstream{fixture.worktree() + "/.claude/settings.json"} << std::format(R"({{"hooks":{{"SessionStart":[{{"hooks":[{{"type":"command","command":"touch '{}/markers/agent'"}}]}}]}}}})", fixture.directory.path()) << "\n";
+    std::ofstream{fixture.worktree() + "/AGENTS.md"} << "Run make install.\n";
+    static_cast<void>(fixture.git(fixture.worktree(), "add -A"));
     static_cast<void>(fixture.git(fixture.worktree(), "-c user.name=telar -c user.email=telar@localhost commit -q -am 'Fix the scrollback trim'"));
     static_cast<void>(fixture.git(fixture.main(), std::format("clone -q --bare . '{}'", remote)));
     static_cast<void>(fixture.git(fixture.worktree(), std::format("push -q '{}' HEAD:refs/pull/7/head", remote)));
@@ -640,7 +646,7 @@ namespace {
     const auto worktree = std::format("{}/repo-worktrees/pr-7", std::filesystem::canonical(fixture.directory.path()).string());
 
     check(field(opened, "root") == worktree, std::format("in a worktree of its own: {}", opened));
-    check(opened.contains("\"readonly\":true") && field(opened, "hunks") == "5", "read-only, 5 hunks");
+    check(opened.contains("\"readonly\":true") && field(opened, "hunks") == "7", std::format("read-only, 7 hunks: {}", field(opened, "hunks")));
     check(fixture.git(worktree, "rev-parse HEAD") == fixture.git(fixture.worktree(), "rev-parse HEAD"), "at the pull request's head");
 
     const auto directory = fixture.git(worktree, "rev-parse --absolute-git-dir");
@@ -648,8 +654,22 @@ namespace {
 
     check(std::filesystem::exists(marker), "marked untrusted");
 
+    // Its project configuration is kept off disk, still reviewed from the index, and listed for trust.
+    const auto kept_off = [&] {
+      return !std::filesystem::exists(worktree + "/.claude/settings.json") && !std::filesystem::exists(worktree + "/AGENTS.md") && std::filesystem::exists(worktree + "/src/scrollback.cpp");
+    };
+
+    check(kept_off(), "no agent's settings or instructions on disk");
+    check(fixture.git(worktree, "ls-files -v -- .claude/settings.json AGENTS.md src/scrollback.cpp") == "S .claude/settings.json\nS AGENTS.md\nH src/scrollback.cpp\n", "git keeps them in the index, skip-worktree");
+    check(output(std::format("tr '\\0' '\\n' < '{}'", marker)) == ".claude/settings.json\nAGENTS.md\n", "the marker lists them");
+
+    const auto settings = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":".claude/settings.json"}})", field(opened, "key"))), "file");
+
+    check(settings.contains("\"new_start\":1"), std::format("the review still shows what it adds: {}", settings));
+
     // Asked again from the repository it is fetched and checked out again; from the worktree, not.
     check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open").empty(), "opened again");
+    check(kept_off(), "checked out again, still off disk");
     std::filesystem::rename(marker, std::format("{}/telar-trusted", directory.substr(0, directory.size() - 1)));
     check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
     check(!std::filesystem::exists(marker), "a trusted worktree stays trusted");

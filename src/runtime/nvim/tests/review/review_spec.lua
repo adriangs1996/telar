@@ -4,7 +4,7 @@
 local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local root = vim.fs.normalize(here .. "/../../../../..")
 local fixture = root .. "/src/runtime/review/tests/fixtures/scrollback"
-package.path = root .. "/integrations/nvim/lua/?.lua;" .. package.path
+package.path = root .. "/integrations/nvim/lua/?.lua;" .. root .. "/integrations/nvim/lua/?/init.lua;" .. package.path
 
 local api = vim.api
 local checks, failures = 0, 0
@@ -545,6 +545,48 @@ _G.__telar_review(vim.json.encode({ kind = "open", key = "k1", root = repo, file
 check(last_sent("file").path == "src/ring.hpp" and last_sent("file").key == "k1", "open asks for the file it opens")
 _G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "ring.hpp opens on new line 14, hunk 1")
+
+-- A pull request's file kept off disk until trust opens from git's index, read-only, and is placed.
+run({ "git", "update-index", "--skip-worktree", "--", "docs/configuration.md" })
+local indexed = run({ "git", "cat-file", "blob", ":docs/configuration.md" })
+os.remove(repo .. "/docs/configuration.md")
+_G.__telar_review(vim.json.encode({ kind = "open", key = "k3", label = "pr:7", root = repo, readonly = true, files = { { path = "docs/configuration.md", status = "modified" } }, hunks = 1, viewed = 0, pending = 0, path = "docs/configuration.md", line = 1 }))
+check(vim.bo.buftype == "nofile" and not vim.bo.modifiable and vim.b.telar_kept_off, "a file kept off disk opens read-only")
+check(table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n") .. "\n" == indexed, "with the index's content")
+check(last_sent("file").path == "docs/configuration.md" and last_sent("file").key == "k3", "and asks for its hunks")
+
+-- `:Telar export` posts what the person wrote and accepted to the pull request, as a pending review.
+local review_module = require("telar.review")
+local set = { comments = {
+  { id = 1, parent = 0, path = "src/a.cpp", from = 3, to = 5, author = "you", state = "pending", source = "Mine" },
+  { id = 2, parent = 0, path = "src/a.cpp", from = 9, to = 9, author = "claude", state = "accepted", source = "Accepted" },
+  { id = 3, parent = 0, path = "src/a.cpp", from = 9, to = 9, author = "claude", state = "draft", source = "Draft" },
+  { id = 4, parent = 0, path = "", from = 0, to = 0, author = "you", state = "sent", source = "Overall" },
+  { id = 5, parent = 1, path = "src/a.cpp", from = 3, to = 5, author = "you", state = "pending", source = "Reply" },
+  { id = 6, parent = 0, path = "src/a.cpp", from = 1, to = 1, author = "you", state = "dismissed", source = "Gone" },
+} }
+local payload, count = review_module.exported(set)
+check(count == 3 and payload.body == "Overall" and payload.event == nil, "the global comment is the body; the review stays pending")
+check(vim.deep_equal(payload.comments, {
+  { path = "src/a.cpp", start_line = 3, start_side = "RIGHT", line = 5, side = "RIGHT", body = "Mine" },
+  { path = "src/a.cpp", line = 9, side = "RIGHT", body = "Accepted" },
+}), "lines carry the person's comments and accepted drafts, not drafts, replies or dismissed ones")
+
+local bin = repo .. "/.bin"
+vim.fn.mkdir(bin, "p")
+vim.fn.writefile({ "#!/bin/sh", "printf '%s\\n' \"$@\" > " .. vim.fn.shellescape(bin .. "/telar-args"), "cat <<'EOF'", vim.json.encode(set), "EOF" }, bin .. "/telar")
+vim.fn.writefile({ "#!/bin/sh", "cat > " .. vim.fn.shellescape(bin .. "/gh-input"), "printf '%s\\n' \"$@\" > " .. vim.fn.shellescape(bin .. "/gh-args") }, bin .. "/gh")
+vim.fn.setfperm(bin .. "/telar", "rwx------")
+vim.fn.setfperm(bin .. "/gh", "rwx------")
+vim.env.TELAR_BIN_PATH, vim.env.PATH = bin .. "/telar", bin .. ":" .. vim.env.PATH
+vim.cmd("Telar export")
+vim.wait(5000, function()
+  return vim.tbl_contains(notices, "Exported 3 comments to pull request #7 as a pending review: submit it on GitHub.")
+end)
+check(vim.fn.readfile(bin .. "/telar-args")[3] == "pr:7", ":Telar export reads the pull request's review")
+check(table.concat(vim.fn.readfile(bin .. "/gh-args"), " ") == "api --method POST repos/{owner}/{repo}/pulls/7/reviews --input -", "and posts it with gh")
+check(vim.deep_equal(vim.json.decode(table.concat(vim.fn.readfile(bin .. "/gh-input"), "\n")), payload), "the payload it posts")
+check(vim.tbl_contains(notices, "Exported 3 comments to pull request #7 as a pending review: submit it on GitHub."), "and says so")
 
 for _, entry in ipairs(sent) do
   check(entry.method ~= "telar_review" or type(entry.message.op) == "string", "every send is a JSON object with an op")

@@ -1217,6 +1217,26 @@ end
 local levels = { info = info, warn = warn, error = vim.log.levels.ERROR }
 
 -- A buffer of a file of the latest review asks for its hunks once, however it was opened.
+-- A file of an untrusted worktree's project configuration is kept off its disk until
+-- `:Telar trust`, so no agent started there loads it: the review shows it from git's index.
+local function from_index(buf, root, path)
+  local read = vim.system({ "git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob", ":" .. path }, { text = true }):wait()
+  if read.code ~= 0 then
+    return
+  end
+
+  local lines = vim.split(read.stdout, "\n", { plain = true })
+  if lines[#lines] == "" then
+    lines[#lines] = nil
+  end
+
+  vim.bo[buf].buftype = "nofile"
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.b[buf].telar_kept_off = true
+  notify("Kept off disk until :Telar trust, so no agent started in this worktree loads it.", info)
+end
+
 local function ask_file(buf)
   local review = latest and reviews[latest]
   if not review or asked[buf] == review.key or (buffers[buf] and buffers[buf].key == review.key) then
@@ -1224,14 +1244,20 @@ local function ask_file(buf)
   end
 
   local root = vim.uv.fs_realpath(review.root) or review.root
-  local name = vim.uv.fs_realpath(api.nvim_buf_get_name(buf))
-  if not name or name:sub(1, #root + 1) ~= root .. "/" then
+  local named = api.nvim_buf_get_name(buf)
+  local real = vim.uv.fs_realpath(named)
+  local name = real or vim.fs.normalize(named)
+  if name:sub(1, #root + 1) ~= root .. "/" then
     return
   end
 
   local path = name:sub(#root + 2)
   for _, file in ipairs(review.files or {}) do
     if file.path == path then
+      if not real and review.readonly and file.status ~= "deleted" and not vim.b[buf].telar_kept_off then
+        from_index(buf, root, path)
+      end
+
       asked[buf] = review.key
       send({ op = "file", key = review.key, path = path })
       return
@@ -1312,6 +1338,74 @@ function M.receive(json)
   if handler then
     handler(data)
   end
+end
+
+-- What `:Telar export` posts: the comments the person wrote and the drafts they accepted, as
+-- GitHub review comments on the lines they hold, global ones as the review's body. No `event`:
+-- the review stays pending on GitHub until the person submits it there.
+function M.exported(set)
+  local body, comments = {}, {}
+  for _, comment in ipairs(set.comments or {}) do
+    local approved = comment.state == "accepted" or (comment.author == "you" and (comment.state == "pending" or comment.state == "sent"))
+    if approved and (comment.parent or 0) == 0 then
+      if comment.path == "" then
+        body[#body + 1] = comment.source
+      elseif (comment.from or 0) > 0 then
+        local entry = { path = comment.path, line = comment.to, side = "RIGHT", body = comment.source }
+        if comment.from < comment.to then
+          entry.start_line, entry.start_side = comment.from, "RIGHT"
+        end
+
+        comments[#comments + 1] = entry
+      end
+    end
+  end
+
+  local payload = { comments = comments }
+  if #body > 0 then
+    payload.body = table.concat(body, "\n\n")
+  end
+
+  return payload, #body + #comments
+end
+
+-- `:Telar export`: the review of pull request N, posted to it through `gh` as a pending review.
+-- shortcut: GitHub places each comment on the pull request's latest head, not the one reviewed;
+-- pass `commit_id` once the change set carries its head.
+function M.export()
+  local review = latest and reviews[latest]
+  local number = review and (review.label or ""):match("^pr:(%d+)$")
+  if not number then
+    notify("Only the review of a pull request (pr:N) exports to GitHub.", warn)
+    return
+  end
+
+  local function failed(what, result)
+    notify(what .. ": " .. (vim.split(vim.trim(result.stderr or ""), "\n")[1] or ""), vim.log.levels.ERROR)
+  end
+
+  vim.system({ require("telar").bin(), "review", "--json", review.label }, { cwd = review.root, text = true }, vim.schedule_wrap(function(read)
+    local decoded, set = pcall(vim.json.decode, read.stdout or "", { luanil = { object = true, array = true } })
+    if read.code ~= 0 or not decoded or type(set) ~= "table" then
+      return failed("Could not read the review", read)
+    end
+
+    local payload, count = M.exported(set)
+    if count == 0 then
+      return notify("Nothing to export: no comment of yours and no draft you accepted.", info)
+    end
+
+    local started, error = pcall(vim.system, { "gh", "api", "--method", "POST", ("repos/{owner}/{repo}/pulls/%s/reviews"):format(number), "--input", "-" }, { cwd = review.root, stdin = vim.json.encode(payload), text = true }, vim.schedule_wrap(function(posted)
+      if posted.code ~= 0 then
+        return failed("gh could not export the review", posted)
+      end
+
+      notify(("Exported %d comments to pull request #%s as a pending review: submit it on GitHub."):format(count, number), info)
+    end))
+    if not started then
+      failed("gh could not start", { stderr = tostring(error) })
+    end
+  end))
 end
 
 -- `:Telar review [SOURCE]`.

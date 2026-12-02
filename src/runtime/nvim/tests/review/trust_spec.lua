@@ -23,12 +23,19 @@ end
 local root = vim.fs.normalize(vim.uv.fs_realpath(vim.fn.tempname()) or vim.fn.tempname())
 vim.fn.mkdir(root .. "/repo", "p")
 vim.fn.writefile({ "int main() {}" }, root .. "/repo/main.c")
+vim.fn.mkdir(root .. "/repo/.claude", "p")
+vim.fn.writefile({ "{}" }, root .. "/repo/.claude/settings.json")
 git("-C", root .. "/repo", "init", "-q", "-b", "main")
 git("-C", root .. "/repo", "add", "-A")
 git("-C", root .. "/repo", "commit", "-q", "-m", "first")
 git("-C", root .. "/repo", "worktree", "add", "-q", "--detach", root .. "/repo-worktrees/pr-7", "main")
 local directory = git("-C", root .. "/repo-worktrees/pr-7", "rev-parse", "--absolute-git-dir")
-vim.fn.writefile({}, directory .. "/telar-untrusted")
+-- As the review leaves it: the agent's settings skip-worktree and off disk, listed in the marker.
+git("-C", root .. "/repo-worktrees/pr-7", "update-index", "--skip-worktree", "--", ".claude/settings.json")
+os.remove(root .. "/repo-worktrees/pr-7/.claude/settings.json")
+local marker_file = assert(io.open(directory .. "/telar-untrusted", "wb"))
+marker_file:write(".claude/settings.json\0")
+marker_file:close()
 
 assert(loadfile(bootstrap))(0, {})
 
@@ -99,6 +106,8 @@ vim.cmd("Telar trust")
 check(vim.uv.fs_stat(directory .. "/telar-trusted") ~= nil and vim.uv.fs_stat(directory .. "/telar-untrusted") == nil, "trusting renames the marker")
 check(started == 2, "after trust, what the configuration starts starts")
 check(started_in(), "after trust, its exrc is read as the configuration asks")
+check(vim.fn.readfile(worktree .. "/.claude/settings.json")[1] == "{}", "trust checks out what was kept off disk")
+check(git("-C", worktree, "ls-files", "-v", "--", ".claude/settings.json") == "H .claude/settings.json", "and git tracks it again")
 
 vim.fn.delete(root, "rf")
 if failures > 0 then

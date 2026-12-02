@@ -621,7 +621,36 @@ local function trust()
     return
   end
 
+  -- The project configuration the review kept off disk is checked out first: if git cannot,
+  -- the worktree stays untrusted.
+  local marker = io.open(directory .. "/telar-untrusted", "rb")
+  local listed = marker and marker:read("a") or ""
+  if marker then
+    marker:close()
+  end
+
+  if listed ~= "" then
+    local top = vim.system({ "git", "-C", vim.fs.dirname(name), "rev-parse", "--show-toplevel" }, { text = true }):wait()
+    local root = top.code == 0 and vim.trim(top.stdout)
+    for _, command in ipairs({ { "update-index", "--no-skip-worktree", "-z", "--stdin" }, { "checkout-index", "--force", "-z", "--stdin" } }) do
+      local result = root and vim.system(vim.list_extend({ "git" }, command), { cwd = root, stdin = listed, text = true }):wait()
+      if not result or result.code ~= 0 then
+        vim.notify("Telar: git could not check out the project configuration; the worktree stays untrusted", vim.log.levels.ERROR)
+        return
+      end
+    end
+  end
+
   assert(vim.uv.fs_rename(directory .. "/telar-untrusted", directory .. "/telar-trusted"))
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.b[buffer].telar_kept_off then
+      vim.b[buffer].telar_kept_off = nil
+      vim.bo[buffer].modifiable = true
+      vim.bo[buffer].buftype = ""
+      vim.bo[buffer].modified = false
+    end
+  end
+
   -- What the configuration starts for a file's type starts now, in every buffer of the worktree.
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].filetype ~= "" and git_directory(vim.api.nvim_buf_get_name(buffer)) == directory then
@@ -634,7 +663,8 @@ end
 
 -- `:Telar files`, `:Telar grep` and `:Telar buffers` ask the window for its picker, and
 -- `:Telar explore` for its explorer, on the directory of the file being edited with that file
--- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default.
+-- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default;
+-- `:Telar trust` trusts a pull request's worktree, `:Telar export` posts its review to GitHub.
 local sources = { "files", "grep", "buffers" }
 vim.api.nvim_create_user_command("Telar", function(command)
   local name, source = command.fargs[1], command.fargs[2]
@@ -646,15 +676,17 @@ vim.api.nvim_create_user_command("Telar", function(command)
     vim.rpcnotify(channel, "telar_pick", name)
   elseif name == "trust" then
     trust()
+  elseif name == "export" then
+    require("telar.review").export()
   elseif name == "explore" then
     vim.rpcnotify(channel, "telar_explore", vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or "")
   else
-    vim.notify("Telar: files, grep, buffers, explore, review or trust", vim.log.levels.ERROR)
+    vim.notify("Telar: files, grep, buffers, explore, review, trust or export", vim.log.levels.ERROR)
   end
 end, {
   nargs = "+",
   complete = function(_, line)
-    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review", "trust" } or {}
+    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review", "trust", "export" } or {}
   end,
 })
 

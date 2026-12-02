@@ -30,8 +30,9 @@ namespace telar::runtime {
     constexpr auto git_time = std::chrono::seconds{10};
     // shortcut: a fetch holds the review's one worker this long at most; a queue of its own when PRs are large.
     constexpr auto fetch_time = std::chrono::seconds{60};
-    // In a pull request's git directory: its editor starts no language server while it is
-    // untrusted, and `:Telar trust` renames it `telar-trusted`.
+    // In a pull request's git directory: its editor starts no language server and its project
+    // configuration stays off disk while it is untrusted, the marker listing what was kept off;
+    // `:Telar trust` checks those out and renames it `telar-trusted`.
     constexpr std::string_view untrusted_marker = "/telar-untrusted";
     constexpr std::string_view trusted_marker = "/telar-trusted";
     constexpr auto render_time = std::chrono::seconds{2};
@@ -726,6 +727,75 @@ namespace telar::runtime {
       return false;
     }
 
+    // What an agent or an editor started in a worktree loads as the project's own configuration:
+    // settings, hooks, MCP servers and instructions of the agents telar knows, and Neovim's exrc.
+    bool projectConfiguration(std::string_view path) noexcept {
+      constexpr ds::Array<std::string_view, 5> directories{".claude", ".codex", ".cursor", ".gemini", ".opencode"};
+      constexpr ds::Array<std::string_view, 10> files{".mcp.json", "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "opencode.json", "opencode.jsonc", ".nvim.lua", ".nvimrc", ".exrc"};
+
+      for (std::size_t start = 0; start <= path.size();) {
+        const auto end = std::min(path.find('/', start), path.size());
+        const auto component = path.substr(start, end - start);
+
+        if (std::ranges::find(directories.view(), component) != directories.view().end()) {
+          return true;
+        }
+
+        start = end + 1;
+      }
+
+      return std::ranges::find(files.view(), baseName(path)) != files.view().end();
+    }
+
+    // Keeps an untrusted worktree's project configuration off its disk, so nothing started there
+    // loads it: git marks each file skip-worktree, so the review still diffs it from the index,
+    // and `marker` lists them, NUL-separated, for `:Telar trust` to check out.
+    void keepConfigurationOff(ConcurrentMemory& memory, Git& git, std::string_view root, int marker) {
+      const auto listed = git.run({"ls-files", "-z"});
+
+      if (!listed) {
+        throw Refusal{"Could not list the pull request's files; nothing was opened."};
+      }
+
+      Text paths{memory};
+
+      for (std::size_t start = 0; start < listed->size();) {
+        const auto end = std::min(listed->find('\0', start), listed->size());
+        const auto path = listed->substr(start, end - start);
+
+        if (!path.empty() && projectConfiguration(path)) {
+          paths.append(path);
+          paths.append(std::string_view{"\0", 1});
+        }
+
+        start = end + 1;
+      }
+
+      if (!paths.empty() && !git.apply({"update-index", "--skip-worktree", "-z", "--stdin"}, paths.view())) {
+        throw Refusal{"Could not keep the pull request's project configuration off disk; nothing was opened."};
+      }
+
+      // Paths come from git's index, which holds no `..` and no file under a symbolic link.
+      for (std::size_t start = 0; start < paths.size();) {
+        const auto end = paths.view().find('\0', start);
+        Text file{memory, root};
+
+        file.append("/");
+        file.append(paths.view().substr(start, end - start));
+        if (::unlink(file.data()) != 0 && sys::lastError() != ENOENT) {
+          throw Refusal{"Could not keep the pull request's project configuration off disk; nothing was opened."};
+        }
+
+        start = end + 1;
+      }
+
+      const std::span bytes{reinterpret_cast<const std::uint8_t*>(paths.data()), paths.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the paths' bytes, as write takes them
+
+      if (::ftruncate(marker, 0) != 0 || writeDescriptor(marker, bytes) != 0) {
+        throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
+      }
+    }
+
     // `pr:N`: origin's refs/pull/N/head, fetched to refs/telar/pr/N and checked out detached in
     // `<repository>-worktrees/pr-N`, which is untrusted when it is made. `root` is the worktree the
     // review was asked in, and becomes the pull request's; in that worktree nothing is fetched again.
@@ -788,6 +858,8 @@ namespace telar::runtime {
         if (!descriptor) {
           throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
         }
+
+        keepConfigurationOff(memory, made, path.view(), descriptor.get());
       }
 
       root.assign(path.view());

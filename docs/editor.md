@@ -149,13 +149,28 @@ telar review pr:7               # a pull request, fetched into a worktree of its
 `pr:N` fetches `refs/pull/N/head` from `origin` into `<repository>-worktrees/pr-N`, beside the
 repository, and reviews it read-only against its merge-base with the default branch. Asked
 again from the repository, it fetches again; from that worktree, it does not. The worktree is
-untrusted when telar makes it: git runs none of the repository's hooks, fsmonitor or filter
-drivers there, as for every review, and the editor starts no language server for its files and
-reads none of its project files (`.nvim.lua`, `.nvimrc`, `.exrc`, or a plugin's that asks
-`vim.secure.read`), whatever your configuration asks, until you run `:Telar trust` on one of
-them. Telar loads no project configuration of its own in any worktree, and runs its
-`.telar/setup.json` only when `--setup` asks. Telar starts no agent there and marks the worktree
-trusted for none: an agent you start reads its project configuration as its own trust rules say.
+untrusted when telar makes it, until you run `:Telar trust` on one of its files:
+
+- git runs none of the repository's hooks, fsmonitor or filter drivers there, as for every
+  review;
+- the editor starts no language server for its files and reads none of its project files
+  (`.nvim.lua`, `.nvimrc`, `.exrc`, or a plugin's that asks `vim.secure.read`), whatever your
+  configuration asks;
+- the project configuration of agents and of Neovim stays off disk, so an agent you start there
+  loads none of it: any `.claude`, `.codex`, `.cursor`, `.gemini` or `.opencode` directory, and
+  any `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `opencode.json`,
+  `opencode.jsonc`, `.nvim.lua`, `.nvimrc` or `.exrc`. Git keeps them in the index
+  (skip-worktree), so the review still shows their changes, and the editor opens them from the
+  index, read-only. `:Telar trust` checks them out.
+
+Telar loads no project configuration of its own in any worktree, and runs its
+`.telar/setup.json` only when `--setup` asks.
+
+`:Telar export` posts the review of a pull request to GitHub through `gh`, as a pending review
+you submit there: each comment you wrote and each agent's draft you accepted, on the lines it
+holds, and the global ones as the review's body. Drafts, replies and dismissed or outdated
+comments stay in telar. GitHub places the comments on the pull request's latest head, so export
+before it moves.
 
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
 hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
