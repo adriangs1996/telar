@@ -40,10 +40,10 @@ export namespace telar::gui::features::explorer {
 
   // What a window lists, as the runtime keeps it for an explorer that stands as a pane: the tree,
   // what git says changed, the files the panes touched lately, the newest first, the panes, or
-  // the worktrees of the root's repository.
+  // the worktrees of the root's repository, or the files of its review.
   using Lens = ExplorerLens;
 
-  inline constexpr std::size_t lens_count = 5;
+  inline constexpr std::size_t lens_count = 6;
 
   // Where a window that follows the focused pane roots itself: at the pane's directory, at the
   // workspace's, or at the home of the machine.
@@ -226,6 +226,8 @@ export namespace telar::gui::features::explorer {
     worktree,
     // A path the runtime found below the root for the window's filter.
     match,
+    // A file of the review, in the review lens.
+    review,
   };
 
   // How tall a row is, in hundredths of one of the design's pixels: the list is laid by these and
@@ -659,6 +661,10 @@ export namespace telar::gui::features::explorer {
     // Stand as a pane of the tab, beside its panes; and over them again, its pane closed.
     pin,
     unpin,
+    // Open the review whose source is `text` in the tab's editor, on the file in `paths` when it
+    // names one; and in an editor of its own, in a tab at the worktree in `paths`.
+    review,
+    review_worktree,
   };
 
   struct Action {

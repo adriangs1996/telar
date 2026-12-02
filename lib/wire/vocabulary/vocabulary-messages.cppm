@@ -126,6 +126,11 @@ export {
       query_history_command_stats = 0x79,
       stage_attachment = 0x7a,
       query_worktrees = 0x7b,
+      query_review = 0x7c,
+      nvim_review = 0x7d,
+      nvim_slot_measured = 0x7e,
+      nvim_card_action = 0x7f,
+      review_comment = 0x80,
     };
 
     enum class ServerTag : Byte {
@@ -229,6 +234,11 @@ export {
       history_command_stats = 0xe6,
       attachment_staged = 0xe7,
       repository_worktrees = 0xe8,
+      review_change_set = 0xe9,
+      review_changed = 0xea,
+      nvim_slots = 0xeb,
+      nvim_card = 0xec,
+      review_commented = 0xed,
     };
 
     struct RequestRuntimeState {
@@ -597,6 +607,16 @@ export {
         return "stage_attachment";
       case ClientTag::query_worktrees:
         return "query_worktrees";
+      case ClientTag::query_review:
+        return "query_review";
+      case ClientTag::nvim_review:
+        return "nvim_review";
+      case ClientTag::nvim_slot_measured:
+        return "nvim_slot_measured";
+      case ClientTag::nvim_card_action:
+        return "nvim_card_action";
+      case ClientTag::review_comment:
+        return "review_comment";
       }
 
       return {};
@@ -802,6 +822,16 @@ export {
         return "attachment_staged";
       case ServerTag::repository_worktrees:
         return "repository_worktrees";
+      case ServerTag::review_change_set:
+        return "review_change_set";
+      case ServerTag::review_changed:
+        return "review_changed";
+      case ServerTag::nvim_slots:
+        return "nvim_slots";
+      case ServerTag::nvim_card:
+        return "nvim_card";
+      case ServerTag::review_commented:
+        return "review_commented";
       case ServerTag::pane_theme:
         return "pane_theme";
       }

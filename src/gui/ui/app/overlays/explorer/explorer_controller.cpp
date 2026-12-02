@@ -26,7 +26,7 @@ namespace telar::gui::qt {
     using explorer::Mode;
     using explorer::RowKind;
 
-    constexpr ds::Array<const char*, 9> kind_names{"entry", "added", "header", "note", "diff", "change", "pane", "worktree", "match"};
+    constexpr ds::Array<const char*, 10> kind_names{"entry", "added", "header", "note", "diff", "change", "pane", "worktree", "match", "review"};
     constexpr ds::Array<const char*, 4> diff_tones{"context", "added", "removed", "hunk"};
     constexpr ds::Array<const char*, 9> mode_names{"normal", "visual", "insert", "search", "command", "plan", "help", "menu", "question"};
     // How often the transfers are looked at again with nothing arriving.
@@ -674,7 +674,7 @@ namespace telar::gui::qt {
 
   QVariantMap ExplorerController::record(const explorer::State& cache, const explorer::Context& context, explorer::Pick pick) const {
     const auto look = explorer::look(view_, cache, context, pick);
-    const bool entry = look.kind == RowKind::entry || look.kind == RowKind::added || look.kind == RowKind::change || look.kind == RowKind::worktree || look.kind == RowKind::match;
+    const bool entry = look.kind == RowKind::entry || look.kind == RowKind::added || look.kind == RowKind::change || look.kind == RowKind::worktree || look.kind == RowKind::match || look.kind == RowKind::review;
     QVariantMap result{
         {u"kind"_s, QString::fromLatin1(kind_names[static_cast<std::size_t>(look.kind)])},
         {u"index"_s, static_cast<int>(pick.row)},
@@ -696,6 +696,8 @@ namespace telar::gui::qt {
         {u"below"_s, look.below},
         {u"linesAdded"_s, look.lines_added},
         {u"linesRemoved"_s, look.lines_removed},
+        {u"hunks"_s, look.hunks},
+        {u"viewed"_s, look.viewed},
         {u"size"_s, fixedText(look.size)},
         {u"share"_s, static_cast<double>(look.share) / whole_share},
         {u"measured"_s, look.measured},

@@ -1,0 +1,101 @@
+# review
+
+The review of a change set: which files and hunks changed between two states of a repository,
+which hunks the person has viewed, and the comments they wrote on them. It hides git (every call
+through `HardenedGit`), the review database (`review.db`, beside `history.db`), and the
+`telar render` child that turns a comment's Markdown into a document.
+
+| Module | What it hides |
+|---|---|
+| `diff` | `git diff -z --raw --numstat -p -U0` read into files, hunks with stable ids, runs, word ranges, and the patch of one hunk |
+| `source` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`), checked revs |
+| `store` | `review.db`: viewed hunk ids and comments, by review key |
+| `service` | The worker that owns the three above: answers the editor's and the clients' requests |
+
+One worker thread owns the change sets, the database and the child processes. The runtime's
+thread hands it the editor's requests and the clients' queries, one at a time, with what only the
+runtime knows (worktrees, agents), and delivers what it answers.
+
+## The editor's side
+
+The editor's review lives in `integrations/nvim/lua/telar/review.lua` (module `telar.review`,
+embedded like the other modules). The runtime and the module speak JSON objects, one per call.
+
+### Lua to the runtime
+
+`vim.rpcnotify(vim.g.telar_channel, "telar_review", json)`, one string of at most 64 KiB. `op` says
+what it asks:
+
+| `op` | Fields | Answer |
+|---|---|---|
+| `open` | `source` (`uncommitted` when empty), `cwd`, `path` (optional: open on this file) | `open` |
+| `file` | `key`, `path` | `file` |
+| `viewed` | `key`, `path`, `id`, `viewed` (bool) | `file` for that path, `summary` |
+| `stage` | `key`, `path`, `id`, `unstage` (bool) | `file` for that path, or `notify` |
+| `comment` | `key`, `path`, `from`, `to` (new lines, from 1), `source` (Markdown), `parent` (id, a reply), `edit` (id, replaces its source) | `file`, `summary`, or `notify` |
+| `delete` | `key`, `id` | `file`, `summary` |
+| `fix` | `key`, `ask` (optional: `{ path, from, to, question }`, the question of `<leader>ra` on those lines) | `agents`, or `notify` |
+| `review_agent` | `key` | `agents` |
+| `send` | `key`, `pane`, `generation`, `purpose` and `ask` as the `agents` call gave them | `file` for every file with a sent comment, `notify` |
+| `new_agent` | `key`, `provider`, `purpose`, `ask` | `notify` |
+| `accept`, `dismiss` | `key`, `id` (a draft of the open thread) | `file`, `summary` |
+| `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
+| `expand` | `key`, `id`: `<leader>ro` expands or collapses the open thread | `file` with its `rows`: a collapsed thread takes its header row |
+| `show_all` | `key`, `id`: `<leader>rO` shows the open thread in the document view over the pane | nothing: the window gets the thread's cards with the `show` flag |
+| `indent` | `window` (handle), `columns` (its `textoff`): sent when a window showing a review buffer first shows it, and on `WinResized` and `OptionSet` of `number`, `relativenumber`, `signcolumn`, `foldcolumn`, when it changed | nothing: the runtime reads a slot's column from the grid |
+
+Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are decimal.
+
+### The runtime to Lua
+
+`__telar_review(json)`, a global the bootstrap defines, which requires `telar.review` and calls
+`receive(json)`. `kind` says what it carries:
+
+- `open`: `{ key, source, label, root, readonly, base, files = [File], hunks, viewed, pending, path?, line? }`.
+  `root` is the worktree's absolute path; `files` are in lens order (code, tests, docs, folded; by path).
+  `path`/`line` are where to open: the file and new line of the first unseen hunk, unless the
+  request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its `file`.
+- `file`: `{ key, path, hunks = [Hunk], comments = [Comment], summary = Summary }`. One call places
+  everything for that file: Lua clears its namespace in that buffer first.
+  - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, lines = [[mark, text]], words = [[line, from, to]] }`:
+    `index` counts from 1 across the review; `mark` is `" "`, `"-"` or `"+"`; `words` index `lines`
+    from 0, bytes `from` to `to` of that line's text.
+  - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows }`: `author` is
+    `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`, `dismissed` or
+    `outdated`; `rows` is the estimate the runtime reserves for its card, before the window
+    measures it. A thread's slot takes the sum of its comments' `rows` (replies may give 0).
+  - `File` (in `open`) = `{ path, group, status, added, removed, binary, folded, too_large, hunks, viewed }`:
+    Lua reads `path`, and `folded` to skip a file with `]f` `[f`.
+- `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
+  out inside `file` and `open`).
+- `notify`: `{ message, level }` (`info`, `warn`, `error`): Lua calls `vim.notify`.
+- `agents`: `{ key, title, purpose (fix, review or ask), ask?, rows = [{ pane, generation, provider, status, worktree, last_event, busy }], left_out, providers = [names] }`:
+  Lua asks with `vim.ui.select` (title `title`, followed by `· N agents in other worktrees are not
+  listed` when `left_out` is not 0, since `vim.ui.select` has no footer); a busy row says `busy ·
+  the prompt would land mid-turn` and cannot be picked; the last choice is `New agent…`, which
+  asks for a provider among `providers` and sends `new_agent`. A picked row sends `send`. Both
+  carry `purpose` and `ask` back.
+- `measured`: `{ id, slot, rows }`: the window measured a slot (`slot` is `card` or `hunk`; `id` is
+  the number of its group name: the comment id or the hunk index); Lua sets that slot's rows to
+  `rows`. `kind` is taken by the call itself, hence `slot`.
+- `action`: `{ id, slot, action }`: a click on a card (`slot = "card"`, `id` a comment id) or a hunk
+  header (`slot = "hunk"`, `id` the hunk's index, as its slot is named); `action` is `open`, `reply`, `edit`, `delete`,
+  `expand`, `show_all`, `accept`, `dismiss` or `toggle_viewed`. Lua runs what the matching key runs.
+
+### Slots
+
+Lua reserves rows for what the window draws, and never writes their text into the grid:
+
+- A hunk header: one virtual line above the hunk's first line (above the removed lines, at the
+  deletion point for a hunk that only removes), made of one cell `{ " ", "TelarReviewHunk_<index>" }`.
+- A comment thread: `rows` virtual lines under its last line, each one cell `{ " ", "TelarReviewSlot_<id>" }`
+  with the thread's root comment id.
+
+A hunk header and the removed lines of its first run share one extmark (id: the hunk's index;
+a thread's is `0x40000000` plus its id), because Neovim does not keep the order of virtual lines
+of different marks on one line. The header row then holds the window's `textoff` of blank cells
+before its slot cell, as removed lines draw their own gutter with `virt_lines_leftcol`.
+
+Each group is defined with the editor's background (`bg` of `Normal`) and nothing else. The runtime
+finds those cells in the grid and tells the window where each slot is; its column is the window's
+text offset.

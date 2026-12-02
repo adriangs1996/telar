@@ -196,6 +196,7 @@ namespace telar::gui::application::explorer {
 
       session.explorer.finds = session.speaks(ClientTag::find_paths);
       session.explorer.lists_worktrees = session.speaks(ClientTag::query_worktrees);
+      session.explorer.reviews = session.speaks(ClientTag::query_review);
       while (session.ready()) {
         const auto need = feature::need(view, session.explorer, machine);
         // A search follows what is typed, and waits for no answer on files to be asked.
@@ -219,6 +220,10 @@ namespace telar::gui::application::explorer {
           break;
         case feature::NeedKind::worktrees:
           request = session.link.ask(QueryWorktrees{.path = need->path});
+          break;
+        case feature::NeedKind::review:
+          // The source last opened in the worktree, else what changed in it.
+          request = session.link.ask(QueryReview{.path = need->path});
           break;
         case feature::NeedKind::inspection:
           request = session.link.ask(InspectFile{.path = need->path});
@@ -249,9 +254,12 @@ namespace telar::gui::application::explorer {
     std::size_t kept(tbc::mut_a<feature::KeptWindows> windows, const Session& session, tbc::ref_a<View> view, tbc::ref_a<Context> context) {
       const auto count = feature::keptWindows(windows, view, context);
 
-      if (!session.speaks(handshake::worktree_lens)) {
-        for (auto& window : windows.viewMut().first(count)) {
-          window.lens = window.lens == ExplorerLens::worktrees ? ExplorerLens::tree : window.lens;
+      const bool worktrees = session.speaks(handshake::worktree_lens);
+      const bool review = session.speaks(handshake::review_lens);
+
+      for (auto& window : windows.viewMut().first(count)) {
+        if ((!worktrees && window.lens == ExplorerLens::worktrees) || (!review && window.lens == ExplorerLens::review)) {
+          window.lens = ExplorerLens::tree;
         }
       }
 
@@ -961,6 +969,8 @@ namespace telar::gui::application::explorer {
       return leave(view);
     case ActionKind::open:
     case ActionKind::edit_directory:
+    case ActionKind::review:
+    case ActionKind::review_worktree:
       // The session of the machine the files are on opens them.
       return leave(view);
     case ActionKind::change_directory: {
@@ -1048,6 +1058,10 @@ namespace telar::gui::application::explorer {
       return action.machine != context.host || edit(session, view, context.host == context.shown ? action.pane : 0) || noEditor(session, view, context, "its runtime has none, or no tab to put it in");
     case ActionKind::edit_directory:
       return action.machine != context.host || workbench::createEditorTabAt(session, view.text.view()) == TabCreationOutcome::requested || noEditor(session, view, context, "its runtime has none, or no tab is in view there");
+    case ActionKind::review:
+      return action.machine != context.host || nvim::review(session, context.host == context.shown ? action.pane : 0, view.text.view(), view.paths.empty() ? std::string_view{} : view.paths[0].view()) || noEditor(session, view, context, "its runtime reviews nothing, or has no tab to put it in");
+    case ActionKind::review_worktree:
+      return action.machine != context.host || view.paths.empty() || nvim::reviewIn(session, view.paths[0].view(), view.text.view()) || noEditor(session, view, context, "its runtime reviews nothing, or no tab is in view there");
     case ActionKind::apply:
       apply(session, view, context.host, action.overwrite);
       return true;

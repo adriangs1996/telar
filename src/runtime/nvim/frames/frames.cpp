@@ -5,6 +5,7 @@ import telar.tbc;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.wire.nvim;
+import telar.wire.review;
 import telar.wire.vocabulary;
 import telar.runtime.nvim.screen;
 
@@ -225,6 +226,7 @@ namespace telar::runtime {
     seen_ = target.seen < screen.removedForgottenAt() ? 0 : target.seen;
     frame_ = screen.flushed();
     grid_ = 0;
+    slot_grid_ = 0;
     row_ = 0;
     started_ = false;
     whole_ = false;
@@ -610,6 +612,51 @@ namespace telar::runtime {
 
     write(payload_, NvimOpenFiles{.pane_id = pane_, .files = files.view().first(count)});
     return payload_.view();
+  }
+
+  std::span<const Byte> NvimFrames::slots(const NvimScreen& screen) {
+    const auto grids = screen.grids();
+
+    if (!screen.keptSlots()) {
+      return {};
+    }
+
+    while (slot_grid_ < grids.size()) {
+      const auto& grid = *grids[slot_grid_++];
+
+      if (!changedSince(grid, seen_)) {
+        continue;
+      }
+
+      ds::Array<NvimSlot, ReviewWireLimits::slots> found{};
+      std::size_t count = 0;
+
+      // A slot is the rows in a run whose first slot cell names it; its column is the indent.
+      for (std::uint16_t row = 0; row < grid.rows && count < found.size(); ++row) {
+        for (std::uint16_t column = 0; const auto& cell : grid.row(row)) {
+          const auto mark = cell.highlight != 0 ? screen.slotOf(cell.highlight) : ds::none;
+
+          if (mark) {
+            auto* last = count == 0 ? nullptr : &found.atMut(count - 1);
+
+            if (last != nullptr && last->kind == mark->kind && last->id == mark->id && last->row + last->rows == row) {
+              ++last->rows;
+            } else {
+              found.atMut(count++) = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .indent = column};
+            }
+
+            break;
+          }
+
+          ++column;
+        }
+      }
+
+      write(payload_, NvimSlots{.pane_id = pane_, .frame_id = frame_, .grid = grid.id, .slots = found.view().first(count)});
+      return payload_.view();
+    }
+
+    return {};
   }
 
   std::span<const Byte> NvimFrames::end(const NvimScreen& screen) {

@@ -141,6 +141,22 @@ export namespace telar::gui::qt {
     [[qt::invokable]] void closePicker();
     // A message, by the key its item carries, went from sight: no view of the pane shows it again.
     [[qt::invokable]] void dismissMessage(const QString& key);
+    // The review the editor shows. A slot is "card" or "hunk", by its id; it was drawn in `rows`
+    // rows. A button of a card was clicked: open, reply, edit, remove, accept, dismiss, apply,
+    // expand, show_all or toggle_viewed. And the thread shown over the pane was closed.
+    [[qt::invokable]] void measureSlot(const QString& kind, qulonglong id, int rows);
+    [[qt::invokable]] void cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action);
+    [[qt::invokable]] void closeThread();
+
+    // The slots of the review, where the editor's grids keep them, each with its cards: what
+    // the window draws in their rows. And the cards of the thread shown over the pane.
+    [[tbc::hot_path]] [[nodiscard]] inline QVariantList review() const {
+      return review_;
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline QVariantList thread() const {
+      return thread_;
+    }
 
     // What a grid's item reads to draw: the editor as last shown, and how its cells are drawn.
     [[nodiscard]] const application::nvim::Editor* editorState() const noexcept;
@@ -195,6 +211,7 @@ export namespace telar::gui::qt {
     [[qt::signal]] void tablineChanged();
     [[qt::signal]] void statusLineChanged();
     [[qt::signal]] void promptChanged();
+    [[qt::signal]] void reviewChanged();
     // A frame was applied, or how cells are drawn changed: each grid's item draws again.
     [[qt::signal]] void frameShown();
     // A button was pressed on the editor: its pane takes the focus.
@@ -240,6 +257,7 @@ export namespace telar::gui::qt {
     void projectStatus(const application::nvim::Editor& editor);
     void projectPrompt(const application::nvim::Editor& editor);
     void projectPicker(const application::nvim::Editor& editor);
+    void projectReview(const application::nvim::Editor& editor);
     // Takes a key that was sent, and a frame that arrived, to the letters shown ahead.
     void predict(const QKeyEvent& event);
     void confirmPrediction(const application::nvim::Editor& editor);
@@ -305,6 +323,10 @@ export namespace telar::gui::qt {
     std::uint64_t messages_revision_ = 0;
     std::uint64_t tabs_revision_ = 0;
     std::uint64_t prompt_revision_ = 0;
+    std::uint64_t review_revision_ = 0;
+    std::uint64_t review_layout_ = 0;
+    QVariantList review_;
+    QVariantList thread_;
     application::nvim::EditorCursor blink_cursor_;
     // The button a drag holds, and the wheel's travel not yet a whole row.
     ds::Option<application::nvim::NvimMouseButton> held_;
@@ -330,6 +352,8 @@ export namespace telar::gui::qt {
         telar::qt::property("tabline", &NvimItem::tabline).withNotify(&NvimItem::tablineChanged),
         telar::qt::property("statusLine", &NvimItem::statusLine).withNotify(&NvimItem::statusLineChanged),
         telar::qt::property("prompt", &NvimItem::prompt).withNotify(&NvimItem::promptChanged),
+        telar::qt::property("review", &NvimItem::review).withNotify(&NvimItem::reviewChanged),
+        telar::qt::property("thread", &NvimItem::thread).withNotify(&NvimItem::reviewChanged),
         telar::qt::property("picker", &NvimItem::picker).withNotify(&NvimItem::pickerChanged),
         telar::qt::property("prediction", &NvimItem::prediction).withNotify(&NvimItem::predictionChanged),
         telar::qt::property("predictionOrigin", &NvimItem::predictionOrigin).withNotify(&NvimItem::predictionChanged)

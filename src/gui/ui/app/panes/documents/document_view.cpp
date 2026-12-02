@@ -161,7 +161,14 @@ namespace telar::gui::qt {
       using Inline = application::Pane<Memory>::InlineDocument;
       const auto* const found = std::ranges::find(pane->inline_documents, key.document_id, &Inline::id);
       if (found == pane->inline_documents.end()) {
-        return nullptr;
+        // An editor's review card: its key names one version of its document, which never changes.
+        const auto* card = controller == nullptr ? nullptr : controller->card(key.pane_id, key.document_id);
+        if (card == nullptr || (card->flags & application::nvim::NvimCard::plain) != 0) {
+          return nullptr;
+        }
+
+        state = {.shown = true, .version = 1};
+        return &card->document;
       }
 
       // An inline document never changes once whole.

@@ -5,6 +5,7 @@ import telar.tbc;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.wire.nvim;
+import telar.wire.review;
 
 // Interface: nvim/screen.cppm
 export {
@@ -146,6 +147,13 @@ export {
     struct NvimRemoved {
       std::uint32_t grid = 0;
       std::uint64_t at = 0;
+    };
+
+    // A highlight the review module defined for a slot: a cell drawn with it is a row the window
+    // draws a card or a hunk header in.
+    struct NvimSlotMark {
+      ReviewSlotKind kind{};
+      std::uint64_t id = 0;
     };
 
     // Every `*_at` is the flush that last changed what it names: a client that has flush N is
@@ -407,6 +415,9 @@ export {
       void hideCursor(bool hidden) noexcept;
       void defaultColors(std::uint32_t foreground, std::uint32_t background, std::uint32_t special) noexcept;
       bool highlight(std::uint32_t id, NvimHighlight value);
+      // Highlight `id` stands for the group `name`: a slot's when it is `TelarReviewSlot_<id>` or
+      // `TelarReviewHunk_<index>`, and nothing else.
+      void highlightName(std::uint32_t id, std::string_view name);
       // The index of a link's URL, one more than where it is kept; zero once the links are full.
       [[nodiscard]] std::uint16_t link(std::string_view url);
 
@@ -469,6 +480,10 @@ export {
       [[nodiscard]] const NvimHighlight& highlightOf(std::uint16_t id) const noexcept;
       [[nodiscard]] std::string_view linkOf(const NvimHighlight& highlight) const noexcept;
       [[nodiscard]] std::uint64_t highlightsAt() const noexcept;
+      // The slot highlight `id` marks, or none.
+      [[nodiscard]] ds::Option<NvimSlotMark> slotOf(std::uint16_t id) const noexcept;
+      // Whether a slot highlight was ever defined: its grids then carry their slots.
+      [[nodiscard]] bool keptSlots() const noexcept;
       [[nodiscard]] NvimHighlight defaults() const noexcept;
       // Copies a cell's text to `destination` and says how many bytes it is; none for the right
       // half of a wide character.
@@ -522,6 +537,9 @@ export {
       NvimPoint put_;
 
       ds::Vec<NvimHighlight, ConcurrentMemory> highlights_;
+      // By highlight id: one more than the slot's place in slot_marks_, zero for none.
+      ds::Vec<std::uint16_t, ConcurrentMemory> slot_of_;
+      ds::Vec<NvimSlotMark, ConcurrentMemory> slot_marks_;
       ds::Vec<ds::String<ConcurrentMemory>, ConcurrentMemory> links_;
       ds::Vec<Cluster, ConcurrentMemory> clusters_;
       // Open addressing over clusters_: one more than a cluster's index, zero for an empty slot.

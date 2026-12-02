@@ -1,0 +1,228 @@
+// The review worker: one thread that owns the change sets, review.db and the child processes a
+// review runs (git through HardenedGit, `telar render`), and answers what the editor and the
+// clients ask of a review.
+export module telar.runtime.review.service;
+
+import std;
+import telar.base.ds;
+import telar.base.memory.allocators;
+import telar.base.text.json;
+import telar.vocabulary;
+import telar.runtime.review.diff;
+import telar.runtime.review.store;
+import telar.wire.vocabulary;
+import telar.wire.review;
+
+export namespace telar::runtime {
+
+  enum class ReviewSourceKind : std::uint8_t {
+    uncommitted,
+    worktree,
+    range,
+  };
+
+  // A source as written: `uncommitted` (or nothing), `worktree:NAME`, or `A..B`.
+  struct ReviewSource {
+    ReviewSourceKind kind = ReviewSourceKind::uncommitted;
+    std::string_view name;
+    std::string_view from;
+    std::string_view to;
+  };
+
+  // None for a source of no known form, or one that names a rev git would take for an option.
+  [[nodiscard]] ds::Option<ReviewSource> parseReviewSource(std::string_view text) noexcept;
+
+  // What the runtime's thread knows that a request needs: the worktrees telar made, and the agents.
+  struct ReviewWorktree {
+    explicit ReviewWorktree(ConcurrentMemory& memory);
+
+    ds::String<ConcurrentMemory> path;
+    ds::String<ConcurrentMemory> branch;
+    ds::String<ConcurrentMemory> title;
+    // The branch it was made from; empty when telar does not know it.
+    ds::String<ConcurrentMemory> base;
+  };
+
+  struct ReviewAgent {
+    explicit ReviewAgent(ConcurrentMemory& memory);
+
+    std::uint64_t pane = 0;
+    std::uint64_t generation = 0;
+    ds::String<ConcurrentMemory> provider;
+    // As `telar agent` names it: ready, working, blocked, done…
+    ds::String<ConcurrentMemory> status;
+    ds::String<ConcurrentMemory> directory;
+    ds::String<ConcurrentMemory> last_event;
+  };
+
+  enum class ReviewRequestKind : std::uint8_t {
+    // What `telar.review` sent: `text` is its JSON.
+    editor,
+    // A client's QueryReview.
+    query,
+    // A client's ReviewComment.
+    comment,
+    // The runtime delivered a prompt: `text` is the JSON of what was sent.
+    delivered,
+  };
+
+  struct ReviewRequest {
+    explicit ReviewRequest(ConcurrentMemory& memory);
+
+    ReviewRequestKind kind = ReviewRequestKind::editor;
+    // The editor pane that asked, or zero.
+    std::uint64_t pane = 0;
+    // The client that asked, and its request.
+    std::uint64_t client = 0;
+    std::uint64_t request_id = 0;
+    ds::String<ConcurrentMemory> text;
+    // The directory the review is asked from: the pane's, or the query's path.
+    ds::String<ConcurrentMemory> path;
+    ds::String<ConcurrentMemory> source;
+    // A ReviewComment's target.
+    ReviewCommentTarget target = ReviewCommentTarget::lines;
+    ds::String<ConcurrentMemory> file;
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+    std::uint64_t reply_to = 0;
+    std::uint64_t author_pane = 0;
+    ds::String<ConcurrentMemory> author;
+    ds::Vec<ReviewWorktree, ConcurrentMemory> worktrees;
+    ds::Vec<ReviewAgent, ConcurrentMemory> agents;
+    // The current time, in milliseconds since the epoch.
+    std::uint64_t now = 0;
+  };
+
+  // A prompt the runtime's thread types into an agent's pane, addressed by its generation.
+  struct ReviewDelivery {
+    explicit ReviewDelivery(ConcurrentMemory& memory);
+
+    std::uint64_t pane = 0;
+    std::uint64_t generation = 0;
+    ds::String<ConcurrentMemory> text;
+    // A new agent to start instead, in a tab of `directory`: the provider's program and the prompt.
+    ds::String<ConcurrentMemory> program;
+    ds::String<ConcurrentMemory> directory;
+    // The JSON the runtime hands back as a `delivered` request once it is sent.
+    ds::String<ConcurrentMemory> receipt;
+    ds::String<ConcurrentMemory> provider;
+  };
+
+  struct ReviewResult {
+    explicit ReviewResult(ConcurrentMemory& memory);
+
+    // The editor pane that asked, or zero.
+    std::uint64_t pane = 0;
+    // What to hand `__telar_review`, each a JSON object, one after another: `editor_ends` says
+    // where each ends, and `editor_panes` whose editor it goes to.
+    ds::Vec<char, ConcurrentMemory> editor;
+    ds::Vec<std::uint32_t, ConcurrentMemory> editor_ends;
+    ds::Vec<std::uint64_t, ConcurrentMemory> editor_panes;
+    // NvimCard messages, encoded one after another: `card_ends` says where each ends, and
+    // `card_panes` whose client it goes to.
+    ds::Vec<Byte, ConcurrentMemory> cards;
+    ds::Vec<std::uint32_t, ConcurrentMemory> card_ends;
+    ds::Vec<std::uint64_t, ConcurrentMemory> card_panes;
+    // The client's reply, encoded; empty when none.
+    std::uint64_t client = 0;
+    ds::Vec<Byte, ConcurrentMemory> reply;
+    // The worktree whose review changed, for ReviewChanged; empty when none did.
+    ds::String<ConcurrentMemory> changed;
+    ds::Option<ReviewDelivery> delivery;
+  };
+
+  class ReviewService {
+  public:
+    using Request = ReviewRequest;
+    using Result = ReviewResult;
+
+    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments.
+    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program);
+
+    [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
+    void stop() noexcept;
+
+    // The comments `telar render` rendered, for the tests.
+    [[nodiscard]] std::uint64_t rendered() const noexcept;
+
+  private:
+    struct Session;
+    using Text = ds::String<ConcurrentMemory>;
+
+    // A review the editor was handed the key of: only those are answered.
+    struct KnownReview {
+      explicit KnownReview(ConcurrentMemory& memory);
+
+      Text key;
+      Text root;
+      Text source;
+    };
+
+    // The review and file an editor pane shows.
+    struct ShownReview {
+      explicit ShownReview(ConcurrentMemory& memory);
+
+      std::uint64_t pane = 0;
+      Text key;
+      Text path;
+      // The thread `]t` or a click opened, and the threads `<leader>ro` toggled from how their
+      // state shows them.
+      std::uint64_t open = 0;
+      ds::Vec<std::uint64_t, ConcurrentMemory> toggled;
+    };
+
+    void answer(const ReviewRequest& request, ReviewResult& result);
+    void fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message);
+    void editor(const ReviewRequest& request, ReviewResult& result);
+    void query(const ReviewRequest& request, ReviewResult& result);
+    void comment(const ReviewRequest& request, ReviewResult& result);
+
+    void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
+    void load(Session& session);
+    void remember(const Session& session);
+    void reopen(const ReviewRequest& request, std::string_view key, Session& session);
+    [[nodiscard]] std::uint32_t pendingOf(std::string_view key);
+    [[nodiscard]] bool owns(const Session& session, std::uint64_t id);
+
+    void notify(ReviewResult& result, std::uint64_t pane, std::string_view message, std::string_view level);
+    void sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result);
+    void sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result);
+    void refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result);
+    void showing(std::uint64_t pane, std::string_view key, std::string_view path);
+    // How pane `pane` shows thread `root`, in NvimCard flags: open, collapsed.
+    [[nodiscard]] Byte threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept;
+    void threadCards(const Session& session, std::uint64_t pane, std::uint64_t root, Byte extra, std::uint64_t now, ReviewResult& result);
+    [[nodiscard]] ShownReview* shownIn(std::uint64_t pane) noexcept;
+    static std::uint32_t threadRows(std::span<const StoredComment> comments, const StoredComment& root);
+    static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
+    static std::string_view stateName(ReviewCommentState state) noexcept;
+    static std::string_view groupName(ReviewGroup group) noexcept;
+    static std::string_view statusName(ReviewStatus status) noexcept;
+
+    void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const;
+    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, ReviewResult& result) const;
+    void commentCard(std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const;
+    void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const;
+    void render(std::string_view source, Text& document);
+
+    void stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    void addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    void pickAgent(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result);
+    void deliver(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result);
+    void delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    void promptHeader(const Session& session, std::string_view what, Text& out) const;
+    void hunkExcerpt(const Session& session, std::string_view path, std::uint32_t from, std::uint32_t to, Text& out) const;
+    void fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent);
+    void reviewPrompt(const Session& session, Text& out);
+    void askPrompt(const Session& session, const JsonValue& ask, const ReviewRequest& request, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent);
+
+    ConcurrentMemory& memory_;
+    ds::String<ConcurrentMemory> program_;
+    ReviewStore store_;
+    ds::Vec<KnownReview, ConcurrentMemory> sessions_;
+    ds::Vec<ShownReview, ConcurrentMemory> panes_;
+    std::uint64_t rendered_ = 0;
+    std::atomic<bool> stopping_{false};
+  };
+
+}

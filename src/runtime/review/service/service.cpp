@@ -1,0 +1,2416 @@
+module telar.runtime.review.service;
+
+import std;
+import telar.base.ds;
+import telar.base.memory.allocators;
+import telar.base.text;
+import telar.base.text.json;
+import telar.base.text.utf8;
+import telar.git.checkout;
+import telar.platform.fs;
+import telar.platform.primitives;
+import telar.sys.posix;
+import telar.platform.process;
+import telar.render.document;
+import telar.runtime.review.diff;
+import telar.runtime.review.store;
+import telar.vocabulary;
+import telar.wire.vocabulary;
+import telar.wire.runtime;
+import telar.wire.review;
+
+namespace telar::runtime {
+
+  namespace {
+
+    using Text = ds::String<ConcurrentMemory>;
+    using Clock = std::chrono::steady_clock;
+
+    constexpr auto git_time = std::chrono::seconds{10};
+    constexpr auto render_time = std::chrono::seconds{2};
+    // Lines of context a prompt shows around a hunk, as git does.
+    constexpr std::uint32_t prompt_context = 3;
+    // The width comments are rendered at, and the most rows a card is first given.
+    constexpr std::size_t card_columns = 80;
+    constexpr std::uint32_t card_rows_cap = 40;
+    // git's empty tree: the base of a repository with no commit yet.
+    constexpr std::string_view empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+    // A file read for its lines, or as an untracked file's content, is cut here.
+    constexpr std::size_t file_bytes = std::size_t{4} * 1024 * 1024;
+
+    // Writes `message` into `out`, which then holds exactly its bytes.
+    template <typename Message>
+    void encode(ds::Vec<Byte, ConcurrentMemory>& out, const Message& message) {
+      out.resize(Codec::encodedSize(message));
+      static_cast<void>(Codec::encode(message, out.viewMut()));
+    }
+
+    void pushEditor(ReviewResult& result, std::uint64_t pane, std::string_view payload) {
+      result.editor.extend(std::span<const char>{payload});
+      result.editor_ends.push(static_cast<std::uint32_t>(result.editor.size()));
+      result.editor_panes.push(pane);
+    }
+
+    // A refusal the person reads: what an editor request is answered with when it cannot be done.
+    struct Refusal {
+      const char* message;
+    };
+
+    // --- JSON written for the editor.
+
+    // Writes one JSON value at a time, with the commas between members and items.
+    class JsonWriter {
+    public:
+      explicit JsonWriter(ConcurrentMemory& memory)
+          : out_(memory) {}
+
+      [[nodiscard]] std::string_view view() const noexcept {
+        return out_.view();
+      }
+
+      // A value already written as JSON.
+      JsonWriter& raw(std::string_view value) {
+        separate();
+        out_.append(value);
+        return *this;
+      }
+
+      JsonWriter& open() {
+        separate();
+        out_.push('{');
+        first_ = true;
+        return *this;
+      }
+
+      JsonWriter& close() {
+        out_.push('}');
+        first_ = false;
+        return *this;
+      }
+
+      JsonWriter& openArray() {
+        separate();
+        out_.push('[');
+        first_ = true;
+        return *this;
+      }
+
+      JsonWriter& closeArray() {
+        out_.push(']');
+        first_ = false;
+        return *this;
+      }
+
+      JsonWriter& key(std::string_view name) {
+        separate();
+        appendJsonText(out_, name);
+        out_.push(':');
+        first_ = true;
+        return *this;
+      }
+
+      JsonWriter& string(std::string_view value) {
+        separate();
+        appendJsonText(out_, value);
+        return *this;
+      }
+
+      JsonWriter& number(std::uint64_t value) {
+        separate();
+
+        ds::Array<char, 24> digits{};
+        const auto written = std::to_chars(digits.viewMut().data(), digits.viewMut().data() + digits.size(), value);
+
+        out_.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+        return *this;
+      }
+
+      JsonWriter& boolean(bool value) {
+        separate();
+        out_.append(value ? std::string_view{"true"} : std::string_view{"false"});
+        return *this;
+      }
+
+      JsonWriter& field(std::string_view name, std::string_view value) {
+        return key(name).string(value);
+      }
+
+      JsonWriter& field(std::string_view name, std::uint64_t value) {
+        return key(name).number(value);
+      }
+
+      JsonWriter& flag(std::string_view name, bool value) {
+        return key(name).boolean(value);
+      }
+
+    private:
+      void separate() {
+        if (!first_) {
+          out_.push(',');
+        }
+
+        first_ = false;
+      }
+
+      Text out_;
+      bool first_ = true;
+    };
+
+    // A hunk id as the editor and `telar review --json` spell it: 16 lowercase hex digits.
+    void appendId(Text& out, std::uint64_t id) {
+      ds::Array<char, 16> digits{};
+
+      for (std::size_t index = 0; index < digits.size(); ++index) {
+        constexpr std::string_view hex = "0123456789abcdef";
+        constexpr unsigned nibble_bits = 4;
+
+        digits.atMut(digits.size() - 1 - index) = hex[(id >> (index * nibble_bits)) & 0xfU];
+      }
+
+      out.append(std::string_view{digits.data(), digits.size()});
+    }
+
+    void appendNumber(Text& out, std::uint64_t value) {
+      ds::Array<char, 24> digits{};
+      const auto written = std::to_chars(digits.viewMut().data(), digits.viewMut().data() + digits.size(), value);
+
+      out.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+    }
+
+    // --- JSON read from the editor.
+
+    // A member's text, unescaped into `out`; false when it is missing or not a string.
+    bool readText(const JsonValue& object, std::string_view name, Text& out) {
+      out.clear();
+
+      const auto value = object.field(name);
+      if (!value || !value->encoded().starts_with('"')) {
+        return false;
+      }
+
+      value->string(out);
+      return true;
+    }
+
+    // A member's number, written as a number or as a string of decimal or, with `hex`, hex digits.
+    ds::Option<std::uint64_t> readNumber(const JsonValue& object, std::string_view name, bool hex = false) {
+      const auto value = object.field(name);
+      if (!value) {
+        return ds::none;
+      }
+
+      auto text = value->encoded();
+      if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        text = text.substr(1, text.size() - 2);
+      }
+
+      constexpr int hex_base = 16;
+
+      return parseExact<std::uint64_t>(text, hex ? hex_base : 10);
+    }
+
+    bool readFlag(const JsonValue& object, std::string_view name) {
+      const auto value = object.field(name);
+
+      return value && value->boolean();
+    }
+
+    // --- Text checks.
+
+    // A comment's source as the review keeps it: valid UTF-8 within the cap, with every control
+    // byte other than newline and tab removed. None when it is not UTF-8, too long or empty.
+    bool cleanSource(std::string_view source, Text& out) {
+      out.clear();
+      if (source.size() > ReviewWireLimits::comment_bytes || inspectUtf8(source) != Utf8Validation::valid) {
+        return false;
+      }
+
+      for (const char byte : source) {
+        const auto code = static_cast<unsigned char>(byte);
+        constexpr unsigned char delete_byte = 0x7f;
+        constexpr unsigned char space = 0x20;
+
+        if ((code < space && byte != '\n' && byte != '\t') || code == delete_byte) {
+          continue;
+        }
+
+        out.push(byte);
+      }
+
+      while (!out.empty() && (out.view().back() == '\n' || out.view().back() == ' ')) {
+        out.truncate(out.size() - 1);
+      }
+
+      return !out.empty();
+    }
+
+    // The longest run of backticks in `text`, so a fence around it can be longer.
+    std::size_t longestTicks(std::string_view text) noexcept {
+      std::size_t longest = 0;
+      std::size_t run = 0;
+
+      for (const char byte : text) {
+        run = byte == '`' ? run + 1 : 0;
+        longest = std::max(longest, run);
+      }
+
+      return longest;
+    }
+
+    void appendFence(Text& out, std::size_t ticks, std::string_view info) {
+      for (std::size_t index = 0; index < ticks; ++index) {
+        out.push('`');
+      }
+
+      out.append(info);
+      out.push('\n');
+    }
+
+    // --- Files.
+
+    // Reads at most `file_bytes` of a regular file, never through a link; false when it cannot.
+    bool readFile(ConcurrentMemory& memory, std::string_view path, Text& out) {
+      out.clear();
+
+      const Text file{memory, path};
+      const FileDescriptor descriptor{::open(file.data(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      if (!descriptor) {
+        return false;
+      }
+
+      ds::Array<char, 16384> buffer{};
+
+      while (out.size() < file_bytes) {
+        const auto count = ::read(descriptor.get(), buffer.dataMut(), buffer.size());
+        if (count < 0) {
+          return false;
+        }
+
+        if (count == 0) {
+          break;
+        }
+
+        out.append(std::string_view{buffer.data(), static_cast<std::size_t>(count)}.substr(0, file_bytes - out.size()));
+      }
+
+      return true;
+    }
+
+    // Line `number` of `text`, from one, without its newline; empty past the end.
+    std::string_view lineOf(std::string_view text, std::uint32_t number) noexcept {
+      for (std::uint32_t line = 1; line < number && !text.empty(); ++line) {
+        const auto end = text.find('\n');
+
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+      }
+
+      return text.substr(0, text.find('\n'));
+    }
+
+    std::uint64_t linesHash(std::string_view text, std::uint32_t from, std::uint32_t to) noexcept {
+      auto hash = fnv1a64_basis;
+
+      for (auto line = from; line <= to && line != 0; ++line) {
+        hash = fnv1a64(lineOf(text, line), hash);
+        hash = fnv1a64("\n", hash);
+      }
+
+      return hash;
+    }
+
+    std::string_view baseName(std::string_view path) noexcept {
+      while (path.size() > 1 && path.ends_with('/')) {
+        path.remove_suffix(1);
+      }
+
+      const auto slash = path.find_last_of('/');
+
+      return slash == std::string_view::npos ? path : path.substr(slash + 1);
+    }
+
+    bool inside(std::string_view path, std::string_view root) noexcept {
+      return path == root || (path.starts_with(root) && path.size() > root.size() && (root.ends_with('/') || path[root.size()] == '/'));
+    }
+
+    // `path` with its symlinks resolved, as git reports a checkout's root; `path` itself when it
+    // cannot be resolved.
+    void realDirectory(std::string_view path, Text& out) {
+      ds::Array<char, PATH_MAX> resolved{};
+
+      // `out` holds the path NUL-terminated for realpath, then what it resolved to.
+      out.assign(path);
+      out.assign(::realpath(out.data(), resolved.dataMut()) != nullptr ? std::string_view{resolved.data()} : path);
+    }
+
+    // --- git.
+
+    // git in one checkout, through HardenedGit: no hook, fsmonitor or filter driver of the
+    // repository runs, and whatever runs past its deadline is stopped.
+    class Git {
+    public:
+      Git(ConcurrentMemory& memory, std::string_view root)
+          : output_(memory, ReviewLimits::diff_bytes),
+            git_(memory, root),
+            deadline_(Clock::now() + git_time) {
+        git_.inspect([&](Command<ConcurrentMemory>& command) {
+          return std::pair{output_.run(command, deadline_), output_.text()};
+        },
+            [] {
+              throw Refusal{"Git refused this repository's settings; nothing was read."};
+            });
+      }
+
+      // What the command printed, or none when it failed.
+      ds::Option<std::string_view> run(std::span<const std::string_view> arguments) {
+        const auto status = git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
+          return output_.run(command, deadline_);
+        });
+
+        if (status != 0 || output_.truncated()) {
+          return ds::none;
+        }
+
+        return output_.text();
+      }
+
+      ds::Option<std::string_view> run(std::initializer_list<std::string_view> arguments) {
+        return run(std::span{arguments.begin(), arguments.size()});
+      }
+
+      // The first line of what the command printed, or none.
+      ds::Option<std::string_view> line(std::initializer_list<std::string_view> arguments) {
+        auto text = run(arguments);
+        if (!text) {
+          return ds::none;
+        }
+
+        return text->substr(0, text->find('\n'));
+      }
+
+      bool apply(std::initializer_list<std::string_view> arguments, std::string_view input) {
+        const ds::Array<std::string_view, 1> pieces{input};
+        const auto status = git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
+          return output_.runWithInput(command, deadline_, pieces.view());
+        });
+
+        return status == 0;
+      }
+
+    private:
+      CommandOutput<ConcurrentMemory> output_;
+      HardenedGit<ConcurrentMemory> git_;
+      Clock::time_point deadline_;
+    };
+
+  }
+
+  // --- Sources.
+
+  ds::Option<ReviewSource> parseReviewSource(std::string_view text) noexcept {
+    const auto acceptable = [](std::string_view rev) {
+      return !rev.empty() && !rev.starts_with('-') && std::ranges::none_of(rev, [](char byte) {
+        return static_cast<unsigned char>(byte) <= ' ' || byte == '\x7f' || byte == ':';
+      });
+    };
+
+    if (text.empty() || text == "uncommitted") {
+      return ReviewSource{};
+    }
+
+    if (text.starts_with("worktree:")) {
+      const auto name = text.substr(std::string_view{"worktree:"}.size());
+
+      return acceptable(name) || (!name.empty() && !name.starts_with('-') && !name.contains('\n')) ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::worktree, .name = name}} : ds::none;
+    }
+
+    const auto dots = text.find("..");
+    if (dots == std::string_view::npos || text.substr(dots + 2).starts_with('.')) {
+      return ds::none;
+    }
+
+    const auto from = text.substr(0, dots);
+    const auto to = text.substr(dots + 2);
+
+    if (!acceptable(from) || !acceptable(to)) {
+      return ds::none;
+    }
+
+    return ReviewSource{.kind = ReviewSourceKind::range, .from = from, .to = to};
+  }
+
+  ReviewWorktree::ReviewWorktree(ConcurrentMemory& memory)
+      : path(memory),
+        branch(memory),
+        title(memory),
+        base(memory) {}
+
+  ReviewAgent::ReviewAgent(ConcurrentMemory& memory)
+      : provider(memory),
+        status(memory),
+        directory(memory),
+        last_event(memory) {}
+
+  ReviewRequest::ReviewRequest(ConcurrentMemory& memory)
+      : text(memory),
+        path(memory),
+        source(memory),
+        file(memory),
+        author(memory),
+        worktrees(memory),
+        agents(memory) {}
+
+  ReviewDelivery::ReviewDelivery(ConcurrentMemory& memory)
+      : text(memory),
+        program(memory),
+        directory(memory),
+        receipt(memory),
+        provider(memory) {}
+
+  ReviewResult::ReviewResult(ConcurrentMemory& memory)
+      : editor(memory),
+        editor_ends(memory),
+        editor_panes(memory),
+        cards(memory),
+        card_ends(memory),
+        card_panes(memory),
+        reply(memory),
+        changed(memory) {}
+
+  // A review resolved: where it is, what it compares, and what changed.
+  struct ReviewService::Session {
+    explicit Session(ConcurrentMemory& memory)
+        : key(memory),
+          source(memory),
+          label(memory),
+          root(memory),
+          base(memory),
+          head(memory),
+          head_label(memory),
+          repository(memory),
+          set(memory),
+          staged(memory),
+          viewed(memory),
+          order(memory) {}
+
+    Text key;
+    Text source;
+    Text label;
+    Text root;
+    Text base;
+    // The commit compared, or empty for the worktree's files.
+    Text head;
+    Text head_label;
+    Text repository;
+    bool readonly = false;
+    ChangeSet set;
+    ds::Vec<std::uint64_t, ConcurrentMemory> staged;
+    ds::Vec<std::uint64_t, ConcurrentMemory> viewed;
+    // Each shown hunk, in the review's order: its file's index in the set, and the hunk's index
+    // in the file.
+    struct Place {
+      std::uint32_t file = 0;
+      std::uint32_t hunk = 0;
+    };
+
+    ds::Vec<Place, ConcurrentMemory> order;
+
+    [[nodiscard]] bool isViewed(std::uint64_t id) const noexcept {
+      return std::ranges::find(viewed.view(), id) != viewed.view().end();
+    }
+
+    [[nodiscard]] bool isStaged(std::uint64_t id) const noexcept {
+      return std::ranges::find(staged.view(), id) != staged.view().end();
+    }
+
+    // The hunk's index in the review, from one; zero for none.
+    [[nodiscard]] std::uint32_t indexOf(std::uint64_t id) const noexcept {
+      for (std::uint32_t index = 0; index < order.size(); ++index) {
+        const auto place = order[index];
+
+        if (set.hunks(set.files()[place.file])[place.hunk].id == id) {
+          return index + 1;
+        }
+      }
+
+      return 0;
+    }
+
+    [[nodiscard]] std::uint32_t viewedCount() const noexcept {
+      std::uint32_t count = 0;
+
+      for (const auto place : order.view()) {
+        count += isViewed(set.hunks(set.files()[place.file])[place.hunk].id) ? 1U : 0U;
+      }
+
+      return count;
+    }
+  };
+
+  namespace {
+
+    // --- Building a session.
+
+    // Where the worktree a directory is in has its root, by git.
+    bool topLevel(ConcurrentMemory& memory, std::string_view directory, Text& root) {
+      Git git{memory, directory};
+      const auto top = git.line({"rev-parse", "--show-toplevel"});
+      if (!top || top->empty()) {
+        return false;
+      }
+
+      root.assign(*top);
+      return true;
+    }
+
+    // The commit a rev names, checked as git's `rev-parse --verify --end-of-options REV^{commit}`.
+    bool commitOf(Git& git, std::string_view rev, Text& commit, ConcurrentMemory& memory) {
+      Text spec{memory};
+
+      spec.append(rev);
+      spec.append("^{commit}");
+
+      const auto found = git.line({"rev-parse", "--verify", "--quiet", "--end-of-options", spec.view()});
+      if (!found || found->empty()) {
+        return false;
+      }
+
+      commit.assign(*found);
+      return true;
+    }
+
+    // The repository's default branch: origin's HEAD, then main, then master.
+    bool defaultBase(Git& git, Text& base, ConcurrentMemory& memory) {
+      if (const auto remote = git.line({"symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"}); remote && !remote->empty()) {
+        base.assign(*remote);
+        return true;
+      }
+
+      Text commit{memory};
+
+      for (const std::string_view name : {"main", "master"}) {
+        if (commitOf(git, name, commit, memory)) {
+          base.assign(name);
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    // The worktree of the repository at `directory` whose branch or title is `name`: from what
+    // telar made first, then from git's list.
+    bool findWorktree(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view name, Text& path, Text& base) {
+      for (const auto& worktree : request.worktrees.view()) {
+        if (worktree.branch.view() == name || worktree.title.view() == name) {
+          path.assign(worktree.path.view());
+          base.assign(worktree.base.view());
+          return true;
+        }
+      }
+
+      Git git{memory, request.path.view()};
+      const auto listed = git.run({"worktree", "list", "--porcelain", "-z"});
+      if (!listed) {
+        return false;
+      }
+
+      // Records of NUL-ended lines, each worktree's ended by an empty one.
+      std::string_view rest = *listed;
+      std::string_view current;
+
+      while (!rest.empty()) {
+        const auto end = rest.find('\0');
+        const auto line = rest.substr(0, end);
+
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        if (line.starts_with("worktree ")) {
+          current = line.substr(std::string_view{"worktree "}.size());
+        } else if (line.starts_with("branch ")) {
+          auto branch = line.substr(std::string_view{"branch "}.size());
+
+          if (branch.starts_with("refs/heads/")) {
+            branch.remove_prefix(std::string_view{"refs/heads/"}.size());
+          }
+
+          if (branch == name) {
+            path.assign(current);
+            base.clear();
+            return true;
+          }
+        }
+      }
+
+      return false;
+    }
+
+  }
+
+  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program)
+      : memory_(memory),
+        program_(memory),
+        store_(memory, database),
+        sessions_(memory),
+        panes_(memory) {
+    program_.assign(program);
+  }
+
+  ReviewService::KnownReview::KnownReview(ConcurrentMemory& memory)
+      : key(memory),
+        root(memory),
+        source(memory) {}
+
+  ReviewService::ShownReview::ShownReview(ConcurrentMemory& memory)
+      : key(memory),
+        path(memory),
+        toggled(memory) {}
+
+  std::uint64_t ReviewService::rendered() const noexcept {
+    return rendered_;
+  }
+
+  void ReviewService::stop() noexcept {
+    stopping_.store(true, std::memory_order_relaxed);
+  }
+
+  ReviewResult ReviewService::observe(const ReviewRequest& request) noexcept {
+    ReviewResult result{memory_};
+
+    result.pane = request.pane;
+    result.client = request.client;
+    try {
+      answer(request, result);
+    } catch (const Refusal& refusal) {
+      fail(request, result, FailureCode::invalid_request, refusal.message);
+    } catch (const RequestError& error) {
+      fail(request, result, error.code(), error.what());
+    } catch (const std::exception& error) {
+      fail(request, result, FailureCode::internal, "The review failed; see the runtime's log.");
+    }
+
+    return result;
+  }
+
+  void ReviewService::fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message) {
+    if (request.kind == ReviewRequestKind::query || request.kind == ReviewRequestKind::comment) {
+      encode(result.reply, RequestFailed{.request_id = request.request_id, .code = code, .message = message});
+      return;
+    }
+
+    if (request.pane != 0) {
+      notify(result, request.pane, message, "warn");
+    }
+  }
+
+  void ReviewService::answer(const ReviewRequest& request, ReviewResult& result) {
+    switch (request.kind) {
+    case ReviewRequestKind::editor:
+    case ReviewRequestKind::delivered:
+      editor(request, result);
+      return;
+    case ReviewRequestKind::query:
+      query(request, result);
+      return;
+    case ReviewRequestKind::comment:
+      comment(request, result);
+      return;
+    }
+  }
+
+  // --- Sessions.
+
+  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session) {
+    auto source_text = written;
+    Text root{memory_};
+
+    if (!topLevel(memory_, directory, root)) {
+      throw Refusal{"Not in a git repository."};
+    }
+
+    // No source: the one last opened in this worktree, or its uncommitted changes.
+    Text active{memory_};
+
+    if (source_text.empty()) {
+      active.assign(store_.active(root.view()));
+      source_text = active.view();
+    }
+
+    const auto source = parseReviewSource(source_text);
+    if (!source) {
+      throw Refusal{"Not a review source: uncommitted, worktree:NAME or A..B."};
+    }
+
+    session.readonly = source->kind == ReviewSourceKind::range;
+    if (source->kind == ReviewSourceKind::worktree) {
+      Text base_branch{memory_};
+
+      if (!findWorktree(memory_, request, source->name, root, base_branch)) {
+        throw Refusal{"No worktree of this repository has that branch or title."};
+      }
+
+      Git git{memory_, root.view()};
+
+      if (base_branch.empty() && !defaultBase(git, base_branch, memory_)) {
+        throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
+      }
+
+      Text base_commit{memory_};
+
+      if (!commitOf(git, base_branch.view(), base_commit, memory_)) {
+        throw Refusal{"The worktree's base branch does not name a commit."};
+      }
+
+      const auto merge_base = git.line({"merge-base", "--end-of-options", base_commit.view(), "HEAD"});
+      if (!merge_base || merge_base->empty()) {
+        throw Refusal{"The worktree shares no commit with its base branch."};
+      }
+
+      session.base.assign(*merge_base);
+      session.label.assign("worktree:");
+      session.label.append(source->name);
+      session.head_label.assign(source->name);
+    } else {
+      Git git{memory_, root.view()};
+
+      if (source->kind == ReviewSourceKind::range) {
+        if (!commitOf(git, source->from, session.base, memory_) || !commitOf(git, source->to, session.head, memory_)) {
+          throw Refusal{"That range does not name two commits."};
+        }
+
+        session.label.assign(source_text);
+        session.head_label.assign(std::string_view{session.head.view()}.substr(0, 7));
+      } else {
+        if (!commitOf(git, "HEAD", session.base, memory_)) {
+          session.base.assign(empty_tree);
+        }
+
+        session.label.assign("uncommitted");
+        session.head_label.assign("working tree");
+      }
+    }
+
+    session.root.assign(root.view());
+    session.source.assign(source->kind == ReviewSourceKind::uncommitted ? std::string_view{"uncommitted"} : source_text);
+    session.key.assign(session.source.view());
+    session.key.push('@');
+    session.key.append(session.root.view());
+
+    Git git{memory_, session.root.view()};
+
+    if (const auto common = git.line({"rev-parse", "--path-format=absolute", "--git-common-dir"})) {
+      auto name = std::string_view{*common};
+
+      if (baseName(name) == ".git") {
+        name = name.substr(0, name.size() - 5);
+      }
+
+      session.repository.assign(baseName(name));
+    }
+
+    load(session);
+    remember(session);
+  }
+
+  // Reads what changed: one git diff for every file and hunk, the files git does not track, the
+  // files git's attributes fold, and the hunks the index holds.
+  void ReviewService::load(Session& session) {
+    Git git{memory_, session.root.view()};
+    const std::string_view base = session.base.view();
+    ds::Option<std::string_view> diff;
+
+    if (session.head.empty()) {
+      diff = git.run({"diff", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"});
+    } else {
+      diff = git.run({"diff", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, session.head.view(), "--"});
+    }
+
+    if (!diff || !session.set.parse(*diff)) {
+      throw Refusal{"git could not list what changed."};
+    }
+
+    Text paths{memory_};
+    Text content{memory_};
+
+    if (session.head.empty()) {
+      if (const auto untracked = git.run({"ls-files", "-z", "--others", "--exclude-standard"})) {
+        paths.assign(*untracked);
+      }
+
+      for (std::string_view rest = paths.view(); !rest.empty();) {
+        const auto end = rest.find('\0');
+        const auto path = rest.substr(0, end);
+
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        if (path.empty()) {
+          continue;
+        }
+
+        Text full{memory_};
+
+        full.assign(session.root.view());
+        full.push('/');
+        full.append(path);
+        if (readFile(memory_, full.view(), content)) {
+          session.set.addUntracked(path, content.view());
+        }
+      }
+    }
+
+    // What git's attributes mark generated or -diff is listed and folded.
+    Text attributes{memory_};
+    ds::Vec<std::string_view, ConcurrentMemory> folded{memory_};
+
+    if (!session.set.files().empty()) {
+      ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
+
+      for (const std::string_view word : {"check-attr", "-z", "linguist-generated", "diff", "--"}) {
+        arguments.push(word);
+      }
+
+      for (const auto& file : session.set.files()) {
+        arguments.push(session.set.text(file.path));
+      }
+
+      if (const auto checked = git.run(arguments.view())) {
+        attributes.assign(*checked);
+      }
+    }
+
+    // Records of path, attribute and value.
+    for (std::string_view rest = attributes.view(); !rest.empty();) {
+      ds::Array<std::string_view, 3> fields{};
+
+      for (auto& field : fields.viewMut()) {
+        const auto end = rest.find('\0');
+
+        field = rest.substr(0, end);
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+      }
+
+      const bool generated = fields[1] == "linguist-generated" && (fields[2] == "set" || fields[2] == "true");
+      const bool no_diff = fields[1] == "diff" && fields[2] == "unset";
+
+      if (generated || no_diff) {
+        folded.push(fields[0]);
+      }
+    }
+
+    session.set.classify(folded.view());
+    session.set.order();
+
+    // The hunks the index holds against HEAD, by their ids.
+    session.staged.clear();
+    if (!session.readonly) {
+      ChangeSet cached{memory_};
+
+      if (const auto staged = git.run({"diff", "--cached", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--"}); staged && cached.parse(*staged)) {
+        for (const auto& hunk : cached.allHunks()) {
+          session.staged.push(hunk.id);
+        }
+      }
+    }
+
+    session.viewed.clear();
+    store_.viewed(session.key.view(), session.viewed);
+    session.order.clear();
+
+    const auto files = session.set.files();
+
+    for (std::uint32_t file = 0; file < files.size(); ++file) {
+      for (std::uint32_t hunk = 0; hunk < files[file].hunk_count; ++hunk) {
+        session.order.push({.file = file, .hunk = hunk});
+      }
+    }
+  }
+
+  void ReviewService::remember(const Session& session) {
+    for (const auto& known : sessions_.view()) {
+      if (known.key.view() == session.key.view()) {
+        return;
+      }
+    }
+
+    KnownReview known{memory_};
+
+    known.key.assign(session.key.view());
+    known.root.assign(session.root.view());
+    known.source.assign(session.source.view());
+    sessions_.push(std::move(known));
+  }
+
+  // The session of a key the editor was handed; anything else is refused.
+  void ReviewService::reopen(const ReviewRequest& request, std::string_view key, Session& session) {
+    for (const auto& known : sessions_.view()) {
+      if (known.key.view() == key) {
+        Text root{memory_};
+        Text source{memory_};
+
+        root.assign(known.root.view());
+        source.assign(known.source.view());
+        resolve(request, root.view(), source.view(), session);
+        return;
+      }
+    }
+
+    throw Refusal{"That review is closed; open it again with :Telar review."};
+  }
+
+  // --- What the editor is sent.
+
+  void ReviewService::notify(ReviewResult& result, std::uint64_t pane, std::string_view message, std::string_view level) {
+    JsonWriter json{memory_};
+
+    json.open().field("kind", "notify").field("message", message).field("level", level).close();
+    pushEditor(result, pane, json.view());
+  }
+
+  std::uint32_t ReviewService::pendingOf(std::string_view key) {
+    std::uint32_t pending = 0;
+
+    for (const auto& comment : store_.comments(key)) {
+      pending += comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you ? 1U : 0U;
+    }
+
+    return pending;
+  }
+
+  void ReviewService::sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result) {
+    JsonWriter json{memory_};
+    const auto files = session.set.files();
+    // Where to open: the file asked for, else the first unseen hunk, else the first file.
+    std::string_view path = files.empty() ? std::string_view{} : session.set.text(files[0].path);
+    std::uint32_t line = 0;
+
+    for (const auto place : session.order.view()) {
+      const auto& hunk = session.set.hunks(files[place.file])[place.hunk];
+
+      if (!session.isViewed(hunk.id)) {
+        path = session.set.text(files[place.file].path);
+        line = hunk.new_count == 0 ? std::max<std::uint32_t>(hunk.new_start, 1) : hunk.new_start;
+        break;
+      }
+    }
+
+    if (!wanted.empty() && session.set.find(wanted) != nullptr) {
+      path = wanted;
+      line = 0;
+    }
+
+    json.open().field("kind", "open").field("key", session.key.view()).field("source", session.source.view()).field("label", session.label.view());
+    json.field("root", session.root.view()).flag("readonly", session.readonly).field("base", session.base.view());
+    json.key("files").openArray();
+    for (const auto& file : files) {
+      std::uint32_t viewed = 0;
+
+      for (const auto& hunk : session.set.hunks(file)) {
+        viewed += session.isViewed(hunk.id) ? 1U : 0U;
+      }
+
+      json.open().field("path", session.set.text(file.path)).field("group", groupName(file.group)).field("status", statusName(file.status));
+      json.field("added", file.added).field("removed", file.removed).flag("binary", file.binary).flag("folded", file.folded).flag("too_large", file.too_large);
+      json.field("hunks", file.hunk_count).field("viewed", viewed).close();
+    }
+
+    json.closeArray();
+    json.field("hunks", session.order.size()).field("viewed", session.viewedCount());
+    if (!path.empty()) {
+      json.field("path", path);
+    }
+
+    if (line != 0) {
+      json.field("line", line);
+    }
+
+    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view())).close();
+    json.close();
+    pushEditor(result, pane, json.view());
+    store_.setActive(session.root.view(), session.source.view());
+    // A review lens on the worktree lists the source opened now.
+    result.changed.assign(session.root.view());
+    showing(pane, session.key.view(), path);
+  }
+
+  // Everything the editor places for one file, and the cards of its hunks and threads.
+  void ReviewService::sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result) {
+    const auto* file = session.set.find(path);
+    if (file == nullptr) {
+      return;
+    }
+
+    Text content{memory_};
+    Text full{memory_};
+
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path);
+    if (!readFile(memory_, full.view(), content)) {
+      content.clear();
+    }
+
+    JsonWriter json{memory_};
+    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory_};
+    ds::Vec<ReviewWord, ConcurrentMemory> words{memory_};
+
+    json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
+    json.key("hunks").openArray();
+    for (const auto& hunk : session.set.hunks(*file)) {
+      const auto lines = session.set.lines(hunk);
+      const auto index = session.indexOf(hunk.id);
+      Text id{memory_};
+
+      appendId(id, hunk.id);
+      json.open().field("id", id.view()).field("index", index).field("old_start", hunk.old_start).field("old_count", hunk.old_count);
+      json.field("new_start", hunk.new_start).field("new_count", hunk.new_count).flag("viewed", session.isViewed(hunk.id)).flag("staged", session.isStaged(hunk.id));
+      json.key("lines").openArray();
+      for (const auto& line : lines) {
+        constexpr ds::Array<std::string_view, 3> marks{" ", "-", "+"};
+
+        json.openArray().string(marks[std::to_underlying(line.kind)]).string(session.set.text(line.text)).closeArray();
+      }
+
+      json.closeArray();
+      words.clear();
+      runsOf(lines, hunk.new_start, runs);
+      for (const auto& run : runs.view()) {
+        wordsOf(session.set, lines, run, words);
+      }
+
+      json.key("words").openArray();
+      for (const auto& word : words.view()) {
+        json.openArray().number(word.line).number(word.from).number(word.to).closeArray();
+      }
+
+      json.closeArray().close();
+      hunkCard(session, pane, hunk, index, result);
+    }
+
+    json.closeArray();
+    json.key("comments").openArray();
+
+    const auto pending = pendingOf(session.key.view());
+    const auto comments = store_.comments(session.key.view());
+
+    // A thread shows as its root does.
+    const auto flagsOf = [&](const StoredComment& comment) {
+      for (const auto& root : comments) {
+        if (root.id == (comment.parent == 0 ? comment.id : comment.parent)) {
+          return threadFlags(pane, root, shownState(root, content.view()));
+        }
+      }
+
+      return Byte{};
+    };
+
+    for (const auto& comment : comments) {
+      if (comment.path != path) {
+        continue;
+      }
+
+      const auto state = shownState(comment, content.view());
+      const auto thread = flagsOf(comment);
+      Text id{memory_};
+
+      appendNumber(id, comment.id);
+      json.open().field("id", id.view());
+      if (comment.parent != 0) {
+        Text parent{memory_};
+
+        appendNumber(parent, comment.parent);
+        json.field("parent", parent.view());
+      }
+
+      json.field("from", comment.from).field("to", comment.to).field("author", comment.author).field("state", stateName(state));
+      if (!comment.sent_to.empty()) {
+        json.field("to_label", comment.sent_to);
+      }
+
+      const auto rows = (thread & NvimCard::collapsed) != 0 ? 1 : threadRows(comments, comment);
+
+      json.field("source", comment.source).field("rows", comment.parent == 0 ? rows : 0).close();
+    }
+
+    json.closeArray();
+    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending).close();
+    json.close();
+    pushEditor(result, pane, json.view());
+    for (const auto& comment : comments) {
+      if (comment.path == path) {
+        commentCard(comments, comment, shownState(comment, content.view()), flagsOf(comment), pane, now, result);
+      }
+    }
+
+    showing(pane, session.key.view(), path);
+  }
+
+  // The rows a thread is first given: a header, its source's lines wrapped at the card's width
+  // and an action row, for its first comment and each reply.
+  std::uint32_t ReviewService::threadRows(std::span<const StoredComment> comments, const StoredComment& root) {
+    const auto rowsOf = [](std::string_view source) {
+      std::uint32_t rows = 1;
+
+      for (std::string_view rest = source; !rest.empty();) {
+        const auto end = rest.find('\n');
+        const auto line = rest.substr(0, end);
+
+        rows += static_cast<std::uint32_t>(std::max<std::size_t>(1, (line.size() + card_columns - 1) / card_columns));
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+      }
+
+      return rows;
+    };
+
+    std::uint32_t rows = rowsOf(root.source) + 1;
+
+    for (const auto& reply : comments) {
+      if (reply.parent == root.id) {
+        rows += rowsOf(reply.source);
+      }
+    }
+
+    return std::min(rows, card_rows_cap);
+  }
+
+  ReviewCommentState ReviewService::shownState(const StoredComment& comment, std::string_view content) noexcept {
+    const bool changed = !content.empty() && comment.anchor_hash != 0 && linesHash(content, comment.from, comment.to) != comment.anchor_hash;
+    const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
+
+    return changed && open ? ReviewCommentState::outdated : comment.state;
+  }
+
+  std::string_view ReviewService::stateName(ReviewCommentState state) noexcept {
+    constexpr ds::Array<std::string_view, 6> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated"};
+
+    return names[std::to_underlying(state)];
+  }
+
+  std::string_view ReviewService::groupName(ReviewGroup group) noexcept {
+    constexpr ds::Array<std::string_view, 4> names{"code", "tests", "docs", "folded"};
+
+    return names[std::to_underlying(group)];
+  }
+
+  std::string_view ReviewService::statusName(ReviewStatus status) noexcept {
+    constexpr ds::Array<std::string_view, 5> names{"added", "modified", "deleted", "renamed", "type_changed"};
+
+    return names[std::to_underlying(status)];
+  }
+
+  void ReviewService::pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const {
+    const auto start = result.cards.size();
+
+    result.cards.resize(start + Codec::encodedSize(card));
+    static_cast<void>(Codec::encode(card, result.cards.viewMut().subspan(start)));
+    result.card_ends.push(static_cast<std::uint32_t>(result.cards.size()));
+    result.card_panes.push(pane);
+  }
+
+  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, ReviewResult& result) const {
+    if (pane == 0 || index == 0) {
+      return;
+    }
+
+    Text anchor{memory_};
+    Text detail{memory_};
+    const bool viewed = session.isViewed(hunk.id);
+    const bool staged = session.isStaged(hunk.id);
+
+    anchor.append("@@ -");
+    appendNumber(anchor, hunk.old_start);
+    anchor.push(',');
+    appendNumber(anchor, hunk.old_count);
+    anchor.append(" +");
+    appendNumber(anchor, hunk.new_start);
+    anchor.push(',');
+    appendNumber(anchor, hunk.new_count);
+    anchor.append(" @@");
+    detail.append("hunk ");
+    appendNumber(detail, index);
+    detail.append(" of ");
+    appendNumber(detail, session.order.size());
+
+    const Byte flags = static_cast<Byte>((viewed ? NvimCard::viewed : 0) | (staged ? NvimCard::staged : 0));
+
+    pushCard(
+        pane,
+        NvimCard{
+            .pane_id = pane,
+            .kind = ReviewSlotKind::hunk,
+            .id = index,
+            .author_kind = ReviewAuthor::you,
+            .state = viewed ? std::string_view{"✓ viewed"} : std::string_view{"not viewed"},
+            .anchor = anchor.view(),
+            .detail = detail.view(),
+            .flags = flags,
+            .actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::toggle_viewed)),
+        },
+        result
+    );
+  }
+
+  void ReviewService::commentCard(std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const {
+    if (pane == 0) {
+      return;
+    }
+
+    Text label{memory_};
+    Text anchor{memory_};
+    Text age{memory_};
+    ds::Vec<std::uint8_t, ConcurrentMemory> document{memory_};
+    std::uint16_t replies = 0;
+
+    for (const auto& reply : comments) {
+      replies += reply.parent == comment.id ? 1 : 0;
+    }
+
+    label.assign(stateName(state));
+    if (state == ReviewCommentState::sent && !comment.sent_to.empty()) {
+      label.assign("sent to ");
+      label.append(comment.sent_to);
+    }
+
+    if (comment.author_kind == ReviewAuthor::reviewer && state == ReviewCommentState::pending) {
+      label.assign("local");
+    }
+
+    anchor.append(comment.from == comment.to ? "line " : "lines ");
+    appendNumber(anchor, comment.from);
+    if (comment.from != comment.to) {
+      anchor.append("–");
+      appendNumber(anchor, comment.to);
+    }
+
+    const auto elapsed = now > comment.created_at ? (now - comment.created_at) / 1000 : 0;
+    constexpr std::uint64_t minute = 60;
+    constexpr std::uint64_t hour = 60 * minute;
+    constexpr std::uint64_t day = 24 * hour;
+
+    if (elapsed < minute) {
+      age.assign("now");
+    } else {
+      const auto [amount, unit] = elapsed < hour ? std::pair{elapsed / minute, 'm'} : elapsed < day ? std::pair{elapsed / hour, 'h'} : std::pair{elapsed / day, 'd'};
+
+      appendNumber(age, amount);
+      age.push(unit);
+    }
+
+    Byte flags = thread;
+
+    document.resize(ReviewWireLimits::document_bytes);
+
+    const auto decoded = comment.document.empty() ? ds::none : base64::decode(comment.document, document.viewMut());
+
+    if (decoded) {
+      document.truncate(*decoded);
+    } else {
+      document.clear();
+      document.extend(std::span{reinterpret_cast<const std::uint8_t*>(comment.source.data()), comment.source.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the source's bytes go as they are
+      flags |= NvimCard::plain;
+    }
+
+    const bool mine = comment.author_kind == ReviewAuthor::you && state == ReviewCommentState::pending;
+    const bool draft = state == ReviewCommentState::draft;
+    std::uint16_t actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
+
+    const auto offer = [&](ReviewAction action) {
+      actions |= static_cast<std::uint16_t>(1U << std::to_underlying(action));
+    };
+
+    if (comment.parent == 0) {
+      offer(ReviewAction::reply);
+      offer(ReviewAction::expand);
+    }
+
+    if (mine) {
+      offer(ReviewAction::edit);
+      offer(ReviewAction::remove);
+    }
+
+    if (draft) {
+      offer(ReviewAction::accept);
+      offer(ReviewAction::dismiss);
+    }
+
+    pushCard(
+        pane,
+        NvimCard{
+            .pane_id = pane,
+            .kind = ReviewSlotKind::card,
+            .id = comment.parent == 0 ? comment.id : comment.parent,
+            .comment = comment.id,
+            .parent = comment.parent,
+            .author_kind = comment.author_kind,
+            .author = comment.author,
+            .state = label.view(),
+            .anchor = anchor.view(),
+            .detail = age.view(),
+            .flags = flags,
+            .actions = actions,
+            .replies = replies,
+            .document = std::span<const Byte>{document.view()},
+        },
+        result
+    );
+  }
+
+  void ReviewService::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const {
+    if (pane == 0) {
+      return;
+    }
+
+    pushCard(pane, NvimCard{.pane_id = pane, .kind = ReviewSlotKind::card, .id = id, .comment = comment, .flags = NvimCard::withdrawn}, result);
+  }
+
+  void ReviewService::showing(std::uint64_t pane, std::string_view key, std::string_view path) {
+    if (pane == 0) {
+      return;
+    }
+
+    for (auto& shown : panes_.viewMut()) {
+      if (shown.pane == pane) {
+        shown.key.assign(key);
+        shown.path.assign(path);
+        return;
+      }
+    }
+
+    ShownReview shown{memory_};
+
+    shown.pane = pane;
+    shown.key.assign(key);
+    shown.path.assign(path);
+    panes_.push(std::move(shown));
+  }
+
+  ReviewService::ShownReview* ReviewService::shownIn(std::uint64_t pane) noexcept {
+    for (auto& shown : panes_.viewMut()) {
+      if (shown.pane == pane) {
+        return &shown;
+      }
+    }
+
+    return nullptr;
+  }
+
+  Byte ReviewService::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
+    bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated;
+    Byte flags = 0;
+
+    for (const auto& shown : panes_.view()) {
+      if (shown.pane == pane) {
+        collapsed = collapsed != std::ranges::contains(shown.toggled.view(), root.id);
+        flags = shown.open == root.id ? NvimCard::open : Byte{};
+      }
+    }
+
+    return static_cast<Byte>(flags | (collapsed ? NvimCard::collapsed : 0));
+  }
+
+  // The cards of one thread of the file pane `pane` shows, with `extra` flags.
+  void ReviewService::threadCards(const Session& session, std::uint64_t pane, std::uint64_t root, Byte extra, std::uint64_t now, ReviewResult& result) {
+    Text full{memory_};
+    Text content{memory_};
+
+    if (root == 0) {
+      return;
+    }
+
+    const auto comments = store_.comments(session.key.view());
+    const auto found = std::ranges::find_if(comments, [&](const StoredComment& comment) {
+      return comment.id == root;
+    });
+
+    if (found == comments.end()) {
+      return;
+    }
+
+    const auto* first = &*found;
+
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(first->path);
+    static_cast<void>(readFile(memory_, full.view(), content));
+
+    const auto flags = static_cast<Byte>(threadFlags(pane, *first, shownState(*first, content.view())) | extra);
+
+    for (const auto& comment : comments) {
+      if (comment.id == root || comment.parent == root) {
+        commentCard(comments, comment, shownState(comment, content.view()), flags, pane, now, result);
+      }
+    }
+  }
+
+  // The file every pane that shows review `key` is on, placed again.
+  void ReviewService::refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result) {
+    Text path{memory_};
+
+    for (std::size_t index = 0; index < panes_.size(); ++index) {
+      if (panes_[index].key.view() != session.key.view()) {
+        continue;
+      }
+
+      const auto pane = panes_[index].pane;
+
+      path.assign(panes_[index].path.view());
+      sendFile(session, pane, path.view(), now, result);
+    }
+
+    result.changed.assign(session.root.view());
+  }
+
+  // --- Rendering a comment.
+
+  // The comment's Markdown rendered by `telar render`, in base64 as it prints it, into
+  // `document`; empty when the child failed, took too long, or wrote what does not decode.
+  void ReviewService::render(std::string_view source, Text& document) {
+    document.clear();
+    if (program_.empty()) {
+      return;
+    }
+
+    try {
+      const ds::Array<std::string_view, 7> words{program_.view(), "render", "markdown", "--format", "native", "--width", "80"};
+      ds::Array<std::string_view, 8> arguments{};
+
+      std::ranges::copy(words.view(), arguments.viewMut().begin());
+      arguments.atMut(7) = "-";
+
+      Command<ConcurrentMemory> command{memory_, Launch{.cwd = "/", .arguments = arguments.view()}, CommandPurpose::administration};
+      CommandOutput<ConcurrentMemory> output{memory_, render::max_sequence_body + 64};
+      const ds::Array<std::string_view, 1> input{source};
+
+      if (output.runWithInput(command, Clock::now() + render_time, input.view()) != 0) {
+        return;
+      }
+
+      constexpr std::string_view begin = "\x1b]";
+      const auto text = output.text();
+      const auto start = text.find(begin);
+
+      if (start == std::string_view::npos) {
+        return;
+      }
+
+      auto body = text.substr(start + begin.size());
+      if (!body.starts_with(render::sequence_begin)) {
+        return;
+      }
+
+      body.remove_prefix(render::sequence_begin.size());
+
+      const auto end = body.find("\x1b\\");
+      if (end == std::string_view::npos) {
+        return;
+      }
+
+      body = body.substr(0, end);
+
+      ds::Vec<std::uint8_t, ConcurrentMemory> bytes{memory_};
+
+      bytes.resize(ReviewWireLimits::document_bytes);
+
+      const auto decoded = base64::decode(body, bytes.viewMut());
+      if (!decoded) {
+        return;
+      }
+
+      render::Document<Memory> checked{memory_};
+
+      if (render::decode(bytes.view().first(*decoded), checked) != render::DecodeError::none) {
+        return;
+      }
+
+      document.assign(body);
+      ++rendered_;
+    } catch (const std::exception&) {
+      document.clear();
+    }
+  }
+
+  // --- The editor's requests.
+
+  void ReviewService::editor(const ReviewRequest& request, ReviewResult& result) {
+    const auto parsed = JsonValue::parse(request.text.view());
+    Text op{memory_};
+    Text key{memory_};
+    Text path{memory_};
+
+    if (!readText(parsed, "op", op)) {
+      throw Refusal{"The review was asked something it does not know."};
+    }
+
+    readText(parsed, "key", key);
+    readText(parsed, "path", path);
+
+    Session session{memory_};
+    const auto now = request.now;
+
+    if (op.view() == "open") {
+      Text source{memory_};
+      Text cwd{memory_};
+
+      readText(parsed, "source", source);
+      readText(parsed, "cwd", cwd);
+      resolve(request, cwd.empty() ? request.path.view() : cwd.view(), source.view(), session);
+      if (session.set.files().empty()) {
+        notify(result, request.pane, "Nothing changed: there is nothing to review.", "info");
+        return;
+      }
+
+      sendOpen(session, request.pane, path.view(), result);
+      result.changed.assign(session.root.view());
+      return;
+    }
+
+    reopen(request, key.view(), session);
+
+    if (op.view() == "file") {
+      sendFile(session, request.pane, path.view(), now, result);
+      return;
+    }
+
+    if (op.view() == "viewed") {
+      const auto id = readNumber(parsed, "id", true);
+
+      if (id && session.indexOf(*id) != 0) {
+        store_.markViewed(session.key.view(), *id, readFlag(parsed, "viewed"));
+        session.viewed.clear();
+        store_.viewed(session.key.view(), session.viewed);
+      }
+
+      refreshPanes(session, now, result);
+      return;
+    }
+
+    if (op.view() == "stage") {
+      stage(session, parsed, request, result);
+      return;
+    }
+
+    if (op.view() == "comment") {
+      addComment(session, parsed, request, result);
+      return;
+    }
+
+    if (op.view() == "delete" || op.view() == "accept" || op.view() == "dismiss") {
+      const auto id = readNumber(parsed, "id");
+      if (!id || !owns(session, *id)) {
+        throw Refusal{"No such comment in this review."};
+      }
+
+      if (op.view() == "delete") {
+        Text shown_path{memory_};
+        std::uint64_t parent = 0;
+
+        for (const auto& comment : store_.comments(session.key.view())) {
+          if (comment.id == *id) {
+            shown_path.assign(comment.path);
+            parent = comment.parent;
+          }
+        }
+
+        store_.remove(*id);
+        for (std::size_t index = 0; index < panes_.size(); ++index) {
+          const auto pane = panes_[index].pane;
+
+          if (panes_[index].key.view() == session.key.view()) {
+            withdrawCard(pane, parent == 0 ? *id : parent, *id, result);
+          }
+        }
+      } else {
+        store_.setState(*id, op.view() == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
+      }
+
+      refreshPanes(session, now, result);
+      return;
+    }
+
+    if (op.view() == "fix" || op.view() == "review_agent") {
+      pickAgent(session, parsed, op.view(), request, result);
+      return;
+    }
+
+    if (op.view() == "send" || op.view() == "new_agent") {
+      deliver(session, parsed, op.view(), request, result);
+      return;
+    }
+
+    if (op.view() == "delivered") {
+      delivered(session, parsed, request, result);
+      return;
+    }
+
+    if (op.view() == "open_thread" || op.view() == "expand" || op.view() == "show_all") {
+      const auto id = readNumber(parsed, "id");
+      auto* shown = shownIn(request.pane);
+
+      if (!id || shown == nullptr || !owns(session, *id)) {
+        throw Refusal{"No such comment in this review."};
+      }
+
+      if (op.view() == "open_thread") {
+        const auto closed = shown->open;
+
+        shown->open = *id;
+        if (closed != *id) {
+          threadCards(session, request.pane, closed, 0, now, result);
+        }
+
+        threadCards(session, request.pane, *id, 0, now, result);
+      } else if (op.view() == "expand") {
+        auto& toggled = shown->toggled;
+        const auto found = static_cast<std::size_t>(std::ranges::find(toggled.view(), *id) - toggled.view().begin());
+
+        if (found < toggled.size()) {
+          toggled.atMut(found) = toggled.back();
+          static_cast<void>(toggled.pop());
+        } else {
+          toggled.push(*id);
+        }
+
+        path.assign(shown->path.view());
+        sendFile(session, request.pane, path.view(), now, result);
+      } else {
+        threadCards(session, request.pane, *id, NvimCard::show, now, result);
+      }
+
+      return;
+    }
+
+    // The window reads a slot's column from the grid; nothing here depends on it.
+    if (op.view() == "indent") {
+      return;
+    }
+
+    throw Refusal{"The review was asked something it does not know."};
+  }
+
+  bool ReviewService::owns(const Session& session, std::uint64_t id) {
+    for (const auto& comment : store_.comments(session.key.view())) {
+      if (comment.id == id) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  // Stages or unstages one hunk: the patch is the runtime's own, from git's diff of the index,
+  // never the editor's text, and is applied only while the hunk is still what was reviewed.
+  void ReviewService::stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+    if (session.readonly) {
+      throw Refusal{"This review is of a range: it is read-only."};
+    }
+
+    const auto id = readNumber(parsed, "id", true);
+    const bool unstage = readFlag(parsed, "unstage");
+    Text path{memory_};
+
+    readText(parsed, "path", path);
+    if (!id || session.set.find(path.view()) == nullptr) {
+      throw Refusal{"Not on a hunk. ]c goes to the next one."};
+    }
+
+    Git git{memory_, session.root.view()};
+    ChangeSet current{memory_};
+    ds::Option<std::string_view> diff;
+
+    if (unstage) {
+      diff = git.run({"diff", "--cached", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "--", path.view()});
+    } else {
+      diff = git.run({"diff", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "--", path.view()});
+    }
+
+    // A file git does not track yet is staged whole, from its own lines.
+    const auto* untracked = unstage ? nullptr : session.set.find(path.view());
+    const ReviewHunk* found = nullptr;
+    const ReviewFile* file = nullptr;
+
+    if (diff && current.parse(*diff)) {
+      for (const auto& candidate : current.files()) {
+        for (const auto& hunk : current.hunks(candidate)) {
+          if (hunk.id == *id) {
+            found = &hunk;
+            file = &candidate;
+          }
+        }
+      }
+    }
+
+    ds::String<ConcurrentMemory> patch{memory_};
+
+    if (found != nullptr && file != nullptr) {
+      patchOf(current, *file, *found, patch);
+    } else if (untracked != nullptr && untracked->status == ReviewStatus::added && session.set.hunks(*untracked).size() == 1 && session.set.hunks(*untracked)[0].id == *id && !session.isStaged(*id)) {
+      patchOf(session.set, *untracked, session.set.hunks(*untracked)[0], patch);
+    } else {
+      throw Refusal{unstage ? "That hunk is not staged as it is now; it was not unstaged." : "Hunk changed since; it was not staged."};
+    }
+
+    const bool applied = unstage ? git.apply({"apply", "--cached", "--unidiff-zero", "-R", "-"}, patch.view()) : git.apply({"apply", "--cached", "--unidiff-zero", "-"}, patch.view());
+    if (!applied) {
+      throw Refusal{"git could not apply that hunk to the index."};
+    }
+
+    load(session);
+    refreshPanes(session, request.now, result);
+    notify(result, request.pane, unstage ? "Unstaged." : "Staged.", "info");
+  }
+
+  void ReviewService::addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+    Text path{memory_};
+    Text raw{memory_};
+    Text source{memory_};
+    Text document{memory_};
+    Text content{memory_};
+    Text full{memory_};
+
+    readText(parsed, "path", path);
+    readText(parsed, "source", raw);
+    if (raw.size() > ReviewWireLimits::comment_bytes) {
+      throw Refusal{"A comment holds at most 16 KiB; it was not saved."};
+    }
+
+    if (!cleanSource(raw.view(), source)) {
+      throw Refusal{"An empty comment, or one that is not UTF-8, is not saved."};
+    }
+
+    if (session.set.find(path.view()) == nullptr) {
+      throw Refusal{"That file is not in this review."};
+    }
+
+    const auto edit = readNumber(parsed, "edit");
+
+    render(source.view(), document);
+    if (edit) {
+      if (!owns(session, *edit)) {
+        throw Refusal{"No such comment in this review."};
+      }
+
+      store_.edit(*edit, source.view(), document.view());
+      refreshPanes(session, request.now, result);
+      return;
+    }
+
+    auto from = static_cast<std::uint32_t>(readNumber(parsed, "from").valueOr(0));
+    auto to = static_cast<std::uint32_t>(readNumber(parsed, "to").valueOr(from));
+    const auto parent = readNumber(parsed, "parent").valueOr(0);
+
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path.view());
+    static_cast<void>(readFile(memory_, full.view(), content));
+    if (parent != 0) {
+      bool known = false;
+
+      for (const auto& comment : store_.comments(session.key.view())) {
+        if (comment.id == parent && comment.parent == 0) {
+          from = comment.from;
+          to = comment.to;
+          known = true;
+        }
+      }
+
+      if (!known) {
+        throw Refusal{"No such thread in this review."};
+      }
+    }
+
+    if (from == 0 || to < from) {
+      throw Refusal{"A comment is on a line of the file."};
+    }
+
+    store_.add(
+        session.key.view(),
+        StoredComment{
+            .parent = parent,
+            .path = path.view(),
+            .from = from,
+            .to = to,
+            .author_kind = ReviewAuthor::you,
+            .author = "you",
+            .state = ReviewCommentState::pending,
+            .created_at = request.now,
+            .source = source.view(),
+            .document = document.view(),
+            .anchor_hash = linesHash(content.view(), from, to),
+        }
+    );
+    refreshPanes(session, request.now, result);
+  }
+
+  // The agents a review can send to: those working in its worktree. For a review of a main
+  // checkout, those inside it and not inside one of its linked worktrees.
+  void ReviewService::pickAgent(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result) {
+    std::uint32_t pending = 0;
+
+    for (const auto& comment : store_.comments(session.key.view())) {
+      pending += comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you ? 1U : 0U;
+    }
+
+    const auto ask = parsed.field("ask");
+    const bool asking = ask && ask->encoded().starts_with('{');
+
+    if (op == "fix" && !asking && pending == 0) {
+      notify(result, request.pane, "No pending comments. <leader>rc writes one.", "info");
+      return;
+    }
+
+    JsonWriter json{memory_};
+    Text title{memory_};
+    std::uint32_t left_out = 0;
+
+    if (asking) {
+      title.assign("Ask about lines with…");
+    } else if (op == "fix") {
+      title.assign("Fix ");
+      appendNumber(title, pending);
+      title.append(pending == 1 ? " comment with…" : " comments with…");
+    } else {
+      title.assign("Review with…");
+    }
+
+    json.open().field("kind", "agents").field("key", session.key.view()).field("title", title.view()).field("purpose", asking ? std::string_view{"ask"} : op == "fix" ? std::string_view{"fix"} : std::string_view{"review"});
+    if (asking) {
+      Text ask_text{memory_};
+
+      ask_text.assign(ask->encoded());
+      json.key("ask").raw(ask_text.view());
+    }
+
+    json.field("worktree", baseName(session.root.view()));
+    json.key("rows").openArray();
+    Text directory{memory_};
+    Text nested{memory_};
+
+    for (const auto& agent : request.agents.view()) {
+      realDirectory(agent.directory.view(), directory);
+
+      // In this checkout, and not in another worktree nested under it.
+      bool here = inside(directory.view(), session.root.view());
+
+      for (std::size_t index = 0; here && index < request.worktrees.size(); ++index) {
+        realDirectory(request.worktrees[index].path.view(), nested);
+        here = nested.view() == session.root.view() || !inside(nested.view(), session.root.view()) || !inside(directory.view(), nested.view());
+      }
+
+      if (!here) {
+        ++left_out;
+        continue;
+      }
+
+      json.open().field("pane", agent.pane).field("generation", agent.generation).field("provider", agent.provider.view()).field("status", agent.status.view());
+      json.field("worktree", baseName(session.root.view())).field("last_event", agent.last_event.view()).flag("busy", agent.status.view() == "working").close();
+    }
+
+    json.closeArray().field("left_out", left_out);
+    json.key("providers").openArray();
+    for (const std::string_view provider : {"claude", "codex", "pi", "cursor", "opencode", "antigravity"}) {
+      json.string(provider);
+    }
+
+    json.closeArray().close();
+    pushEditor(result, request.pane, json.view());
+  }
+
+  // The prompt of what is sent, and to whom: the runtime's thread types it into the agent's pane.
+  void ReviewService::deliver(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result) {
+    Text purpose{memory_};
+
+    readText(parsed, "purpose", purpose);
+    if (purpose.empty()) {
+      purpose.assign("fix");
+    }
+
+    ReviewDelivery delivery{memory_};
+    JsonWriter receipt_json{memory_};
+    ds::Vec<std::uint64_t, ConcurrentMemory> sent{memory_};
+
+    if (purpose.view() == "ask") {
+      const auto ask = parsed.field("ask");
+      if (!ask) {
+        throw Refusal{"Nothing was asked."};
+      }
+
+      askPrompt(session, *ask, request, delivery.text, sent);
+    } else if (purpose.view() == "review") {
+      reviewPrompt(session, delivery.text);
+    } else {
+      fixPrompt(session, delivery.text, sent);
+      if (sent.empty()) {
+        notify(result, request.pane, "No pending comments. <leader>rc writes one.", "info");
+        return;
+      }
+    }
+
+    if (op == "new_agent") {
+      Text provider{memory_};
+
+      readText(parsed, "provider", provider);
+      if (provider.empty() || provider.view().contains('/') || provider.view().starts_with('-')) {
+        throw Refusal{"Pick a provider telar knows."};
+      }
+
+      delivery.provider.assign(provider.view());
+      delivery.program.assign(provider.view());
+      delivery.directory.assign(session.root.view());
+    } else {
+      delivery.pane = readNumber(parsed, "pane").valueOr(0);
+      delivery.generation = readNumber(parsed, "generation").valueOr(0);
+      for (const auto& agent : request.agents.view()) {
+        if (agent.pane == delivery.pane) {
+          delivery.provider.assign(agent.provider.view());
+        }
+      }
+
+      if (delivery.pane == 0) {
+        throw Refusal{"Pick an agent."};
+      }
+    }
+
+    receipt_json.open().field("op", "delivered").field("key", session.key.view()).field("purpose", purpose.view());
+    receipt_json.key("ids").openArray();
+    for (const auto id : sent.view()) {
+      receipt_json.number(id);
+    }
+
+    receipt_json.closeArray().close();
+    delivery.receipt.assign(receipt_json.view());
+    result.delivery.emplace(std::move(delivery));
+  }
+
+  void ReviewService::delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+    Text to{memory_};
+    Text purpose{memory_};
+    std::uint32_t count = 0;
+
+    readText(parsed, "to", to);
+    readText(parsed, "purpose", purpose);
+
+    const auto ids = parsed.field("ids");
+
+    if (ids) {
+      ids->eachElement([&](const JsonValue& value) {
+        if (const auto id = parseExact<std::uint64_t>(value.encoded()); id && owns(session, *id)) {
+          store_.setState(*id, ReviewCommentState::sent, to.view());
+          ++count;
+        }
+      });
+    }
+
+    Text message{memory_};
+
+    if (purpose.view() == "fix") {
+      message.assign("Sent ");
+      appendNumber(message, count);
+      message.append(count == 1 ? " comment to " : " comments to ");
+    } else {
+      message.assign(purpose.view() == "ask" ? "Asked " : "Asked for a review: ");
+    }
+
+    message.append(to.view());
+    message.push('.');
+    refreshPanes(session, request.now, result);
+    notify(result, request.pane, message.view(), "info");
+  }
+
+  // --- Prompts.
+
+  void ReviewService::promptHeader(const Session& session, std::string_view what, Text& out) const {
+    out.append(what);
+    out.append(" on ");
+    out.append(session.label.view());
+    out.append(" in ");
+    out.append(session.repository.empty() ? baseName(session.root.view()) : session.repository.view());
+    out.append(" (");
+    out.append(std::string_view{session.base.view()}.substr(0, 7));
+    out.append("..");
+    out.append(session.head_label.view());
+    out.append(").\n");
+  }
+
+  // The hunk that holds lines `from` to `to`, with 3 lines of context from the file around it; the
+  // lines alone with their context when no hunk holds them.
+  void ReviewService::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t from, std::uint32_t to, Text& out) const {
+    const auto* file = session.set.find(path);
+    Text content{memory_};
+    Text full{memory_};
+
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path);
+    static_cast<void>(readFile(memory_, full.view(), content));
+
+    const ReviewHunk* found = nullptr;
+
+    if (file != nullptr) {
+      for (const auto& hunk : session.set.hunks(*file)) {
+        const auto first = hunk.new_count == 0 ? hunk.new_start : hunk.new_start;
+        const auto last = hunk.new_count == 0 ? hunk.new_start + 1 : hunk.new_start + hunk.new_count - 1;
+
+        if (to >= first && from <= last) {
+          found = &hunk;
+          break;
+        }
+      }
+    }
+
+    const auto context = [&](std::uint32_t first, std::uint32_t last) {
+      for (auto line = first; line <= last && line != 0; ++line) {
+        if (line > static_cast<std::uint32_t>(std::ranges::count(content.view(), '\n')) + 1) {
+          break;
+        }
+
+        out.push(' ');
+        out.append(lineOf(content.view(), line));
+        out.push('\n');
+      }
+    };
+
+    if (found == nullptr) {
+      context(from > prompt_context ? from - prompt_context : 1, to + prompt_context);
+      return;
+    }
+
+    const auto start = found->new_count == 0 ? found->new_start + 1 : found->new_start;
+    const auto end = found->new_count == 0 ? found->new_start : found->new_start + found->new_count - 1;
+
+    context(start > prompt_context ? start - prompt_context : 1, start - 1);
+    for (const auto& line : session.set.lines(*found)) {
+      constexpr ds::Array<char, 3> marks{' ', '-', '+'};
+
+      out.push(marks[std::to_underlying(line.kind)]);
+      out.append(session.set.text(line.text));
+      out.push('\n');
+    }
+
+    context(end + 1, end + prompt_context);
+  }
+
+  void ReviewService::fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
+    out.clear();
+    promptHeader(session, "Review comments", out);
+    out.append("Address each comment. Change only what the comments ask for.\n");
+
+    // The pending comments, in the order of their files in the review and their lines.
+    Text excerpt{memory_};
+    std::uint32_t number = 0;
+    const auto comments = store_.comments(session.key.view());
+
+    for (const auto& file : session.set.files()) {
+      const auto path = session.set.text(file.path);
+      ds::Vec<const StoredComment*, ConcurrentMemory> picked{memory_};
+
+      for (const auto& comment : comments) {
+        if (comment.path == path && comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you) {
+          picked.push(&comment);
+        }
+      }
+
+      std::ranges::stable_sort(picked.viewMut(), [](const StoredComment* one, const StoredComment* other) {
+        return one->from < other->from;
+      });
+
+      for (const auto* comment : picked.view()) {
+        excerpt.clear();
+        hunkExcerpt(session, path, comment->from, comment->to, excerpt);
+
+        const auto ticks = std::max<std::size_t>(3, longestTicks(excerpt.view()) + 1);
+
+        out.push('\n');
+        appendNumber(out, ++number);
+        out.append(". ");
+        out.append(path);
+        out.push(':');
+        appendNumber(out, comment->from);
+        if (comment->to != comment->from) {
+          out.push('-');
+          appendNumber(out, comment->to);
+        }
+
+        out.push('\n');
+        appendFence(out, ticks, "diff");
+        out.append(excerpt.view());
+        appendFence(out, ticks, "");
+        out.append(comment->source);
+        out.push('\n');
+        sent.push(comment->id);
+      }
+    }
+
+    out.append("\nWhen you finish, reply with what you changed for each numbered comment.\n");
+  }
+
+  void ReviewService::reviewPrompt(const Session& session, Text& out) {
+    out.clear();
+    promptHeader(session, "Review the changes", out);
+    out.append("Read every hunk and leave findings as review comments; do not change any file.\n\n");
+    out.append("  telar review --json ");
+    out.append(session.source.view());
+    out.append("                       lists the files and hunks\n");
+    out.append("  telar review comment FILE:LINE[-END] \"text\"      comments on lines\n");
+    out.append("  telar review comment --hunk FILE:LINE \"text\"     comments on the hunk holding that line\n");
+    out.append("  telar review comment --global \"text\"             comments on the whole change\n\n");
+    out.append("Start a comment with > [!CAUTION] for a blocker, > [!WARNING] for what should be fixed, or > [!NOTE] for a note.\n");
+    out.append("When you finish, reply with a one-line summary.\n");
+  }
+
+  void ReviewService::askPrompt(const Session& session, const JsonValue& ask, const ReviewRequest& request, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
+    Text path{memory_};
+    Text question{memory_};
+    Text clean{memory_};
+    Text content{memory_};
+    Text full{memory_};
+    Text excerpt{memory_};
+
+    readText(ask, "path", path);
+    readText(ask, "question", question);
+
+    const auto from = static_cast<std::uint32_t>(readNumber(ask, "from").valueOr(0));
+    const auto to = static_cast<std::uint32_t>(readNumber(ask, "to").valueOr(from));
+
+    if (session.set.find(path.view()) == nullptr || from == 0 || to < from || !cleanSource(question.view(), clean)) {
+      throw Refusal{"Ask about lines of a file in this review, with a question."};
+    }
+
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path.view());
+    static_cast<void>(readFile(memory_, full.view(), content));
+
+    // The question is kept as a comment of its own, so the answer has a thread to land in.
+    const auto id = store_.add(
+        session.key.view(),
+        StoredComment{
+            .path = path.view(),
+            .from = from,
+            .to = to,
+            .author_kind = ReviewAuthor::you,
+            .author = "you",
+            .state = ReviewCommentState::sent,
+            .created_at = request.now,
+            .source = clean.view(),
+            .anchor_hash = linesHash(content.view(), from, to),
+        }
+    );
+
+    sent.push(id);
+    out.clear();
+    promptHeader(session, "A question", out);
+    out.append("\n");
+    out.append(path.view());
+    out.push(':');
+    appendNumber(out, from);
+    if (to != from) {
+      out.push('-');
+      appendNumber(out, to);
+    }
+
+    excerpt.clear();
+    for (auto line = from; line <= to; ++line) {
+      excerpt.append(lineOf(content.view(), line));
+      excerpt.push('\n');
+    }
+
+    auto ticks = std::max<std::size_t>(3, longestTicks(excerpt.view()) + 1);
+
+    out.append("\n");
+    appendFence(out, ticks, "");
+    out.append(excerpt.view());
+    appendFence(out, ticks, "");
+    out.append("The hunk around it:\n");
+    excerpt.clear();
+    hunkExcerpt(session, path.view(), from, to, excerpt);
+    ticks = std::max<std::size_t>(3, longestTicks(excerpt.view()) + 1);
+    appendFence(out, ticks, "diff");
+    out.append(excerpt.view());
+    appendFence(out, ticks, "");
+    out.append("Question:\n");
+    out.append(clean.view());
+    out.append("\n\nAnswer with this command, and change no file:\n  telar review comment --reply ");
+    appendNumber(out, id);
+    out.append(" \"your answer\"\n");
+  }
+
+  // --- The clients' requests.
+
+  void ReviewService::query(const ReviewRequest& request, ReviewResult& result) {
+    Session session{memory_};
+
+    resolve(request, request.path.view(), request.source.view(), session);
+
+    const auto files = session.set.files();
+    ds::Vec<ReviewFileRow, ConcurrentMemory> file_rows{memory_};
+    ds::Vec<ReviewHunkRow, ConcurrentMemory> hunk_rows{memory_};
+    ds::Vec<ReviewCommentRow, ConcurrentMemory> comment_rows{memory_};
+
+    for (std::uint32_t index = 0; index < files.size() && index < ReviewWireLimits::files; ++index) {
+      const auto& file = files[index];
+      std::uint32_t viewed = 0;
+
+      for (const auto& hunk : session.set.hunks(file)) {
+        viewed += session.isViewed(hunk.id) ? 1U : 0U;
+        if (hunk_rows.size() < ReviewWireLimits::hunks) {
+          hunk_rows.push({
+              .file = index,
+              .id = hunk.id,
+              .old_start = hunk.old_start,
+              .old_count = hunk.old_count,
+              .new_start = hunk.new_start,
+              .new_count = hunk.new_count,
+              .viewed = session.isViewed(hunk.id),
+              .staged = session.isStaged(hunk.id),
+          });
+        }
+      }
+
+      file_rows.push({
+          .path = session.set.text(file.path),
+          .old_path = session.set.text(file.old_path),
+          .status = file.status,
+          .group = file.group,
+          .added = file.added,
+          .removed = file.removed,
+          .binary = file.binary,
+          .folded = file.folded,
+          .too_large = file.too_large,
+          .hunks = file.hunk_count,
+          .viewed = viewed,
+      });
+    }
+
+    for (const auto& comment : store_.comments(session.key.view())) {
+      if (comment_rows.size() == ReviewWireLimits::comments) {
+        break;
+      }
+
+      comment_rows.push({
+          .id = comment.id,
+          .parent = comment.parent,
+          .path = comment.path,
+          .from = comment.from,
+          .to = comment.to,
+          .author = comment.author,
+          .state = comment.state,
+          .sent_to = comment.sent_to,
+          .created_at = comment.created_at,
+          .source = comment.source,
+      });
+    }
+
+    encode(
+        result.reply,
+        ReviewChangeSet{
+            .request_id = request.request_id,
+            .source = session.source.view(),
+            .label = session.label.view(),
+            .root = session.root.view(),
+            .base = session.base.view(),
+            .readonly = session.readonly,
+            .truncated = session.set.truncated() || files.size() > ReviewWireLimits::files,
+            .files = file_rows.view(),
+            .hunks = hunk_rows.view(),
+            .comments = comment_rows.view(),
+        }
+    );
+  }
+
+  // A comment an agent or a script files: a draft, on lines a hunk of the change set holds or
+  // the context around it, on a hunk, on the whole review, or a reply. It can only add text.
+  void ReviewService::comment(const ReviewRequest& request, ReviewResult& result) {
+    Session session{memory_};
+    Text source{memory_};
+    Text content{memory_};
+    Text full{memory_};
+
+    resolve(request, request.path.view(), request.source.view(), session);
+    if (request.text.size() > ReviewWireLimits::comment_bytes) {
+      throw Refusal{"A comment holds at most 16 KiB."};
+    }
+
+    if (!cleanSource(request.text.view(), source)) {
+      throw Refusal{"An empty comment, or one that is not UTF-8, is not filed."};
+    }
+
+    StoredComment stored{
+        .author_kind = request.target == ReviewCommentTarget::reply ? ReviewAuthor::agent : ReviewAuthor::reviewer,
+        .author = request.author.empty() ? std::string_view{"agent"} : request.author.view(),
+        .author_pane = request.author_pane,
+        .state = ReviewCommentState::draft,
+        .created_at = request.now,
+        .source = source.view(),
+    };
+
+    Text path{memory_};
+
+    if (request.target == ReviewCommentTarget::reply) {
+      bool known = false;
+
+      for (const auto& comment : store_.comments(session.key.view())) {
+        if (comment.id == request.reply_to) {
+          path.assign(comment.path);
+          stored.from = comment.from;
+          stored.to = comment.to;
+          stored.parent = comment.parent == 0 ? comment.id : comment.parent;
+          known = true;
+        }
+      }
+
+      if (!known) {
+        throw Refusal{"No comment of this review has that id."};
+      }
+
+      // An answer to a question is the asker's to read, not a draft to accept.
+      stored.state = ReviewCommentState::pending;
+    } else if (request.target != ReviewCommentTarget::global) {
+      const auto* file = session.set.find(request.file.view());
+      if (file == nullptr) {
+        throw Refusal{"That file is not in this review."};
+      }
+
+      path.assign(request.file.view());
+
+      const ReviewHunk* held = nullptr;
+
+      for (const auto& hunk : session.set.hunks(*file)) {
+        const auto first = hunk.new_start > prompt_context ? hunk.new_start - prompt_context : 1;
+        const auto last = hunk.new_start + hunk.new_count + prompt_context;
+
+        if (request.from >= first && std::max(request.to, request.from) <= last) {
+          held = &hunk;
+          break;
+        }
+      }
+
+      if (held == nullptr) {
+        throw Refusal{"That line is outside the change set."};
+      }
+
+      if (request.target == ReviewCommentTarget::hunk) {
+        stored.from = std::max<std::uint32_t>(held->new_start, 1);
+        stored.to = held->new_count == 0 ? stored.from : held->new_start + held->new_count - 1;
+      } else {
+        stored.from = request.from;
+        stored.to = std::max(request.to, request.from);
+      }
+    }
+
+    stored.path = path.view();
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path.view());
+    if (!path.empty() && readFile(memory_, full.view(), content)) {
+      stored.anchor_hash = linesHash(content.view(), stored.from, stored.to);
+    }
+
+    Text document{memory_};
+
+    render(source.view(), document);
+    stored.document = document.view();
+
+    const auto id = store_.add(session.key.view(), stored);
+
+    encode(result.reply, ReviewCommented{.request_id = request.request_id, .id = id});
+    remember(session);
+    refreshPanes(session, request.now, result);
+  }
+
+}

@@ -344,6 +344,7 @@
     "lib/wire/monitor/monitor.cppm": "telar.wire.monitor",
     "lib/wire/nvim/nvim.cppm": "telar.wire.nvim",
     "lib/wire/pane_io/pane_io.cppm": "telar.wire.pane_io",
+    "lib/wire/review/review.cppm": "telar.wire.review",
     "lib/wire/runtime/runtime.cppm": "telar.wire.runtime",
     "lib/wire/vocabulary/vocabulary-cells.cppm": "telar.wire.vocabulary:cells",
     "lib/wire/vocabulary/vocabulary-codec.cppm": "telar.wire.vocabulary:codec",
@@ -943,6 +944,10 @@
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
     "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
+    "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
+    "src/runtime/review/store/store.cppm": "telar.runtime.review.store",
+    "src/runtime/review/tests/fixture/fixture.cppm": "telar.runtime.review.tests.fixture",
+    "src/runtime/review/worker/worker.cppm": "telar.runtime.review.worker",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
@@ -1091,6 +1096,7 @@
     "src/gui/tests/platform/promised_file.hpp": "Objective-C++ ABI",
     "src/gui/tests/platform/window_activation.hpp": "Objective-C++ ABI",
     "src/gui/tools/animation_presentation.hpp": "Objective-C++ ABI",
+    "src/runtime/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled",
     "src/runtime/terminal/tests/control_parser_156.hpp": "Test or tool support (local textual fixture)"
   },
   "macro_headers": [
@@ -1307,6 +1313,7 @@
       "telar.wire.nvim",
       "telar.wire.monitor",
       "telar.wire.pane_io",
+      "telar.wire.review",
       "telar.wire.runtime",
       "telar.wire.vocabulary",
       "telar.wire.worktrees"
@@ -1548,7 +1555,8 @@
       "telar.runtime.plugins.worker"
     ],
     "src/runtime/review": [
-      "telar.runtime.review.diff"
+      "telar.runtime.review.service",
+      "telar.runtime.review.worker"
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"

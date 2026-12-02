@@ -48,8 +48,11 @@ import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.runtime.host.process_table;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.worktrees;
+import telar.runtime.review.service;
+import telar.runtime.review.worker;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.base.text.json;
@@ -158,6 +161,8 @@ export {
       [[nodiscard]] std::uint64_t revision() const noexcept;
 
       [[nodiscard]] const Agent* find(std::uint64_t pane, std::uint64_t generation) const noexcept;
+
+      [[nodiscard]] const AgentRegistry<ConcurrentMemory>& registry() const noexcept;
 
       void observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider);
 
@@ -278,6 +283,9 @@ export {
       // The editor's configuration, $XDG_CONFIG_HOME/telar/editor: the directory its Neovim
       // reads, which a client's NvimConfiguration replaces. Empty refuses one.
       std::string_view editor_configuration;
+      // review.db: what the person viewed and wrote in reviews. Empty keeps it in memory, for as
+      // long as the runtime runs.
+      std::string_view review;
     };
 
   }
@@ -757,6 +765,12 @@ export {
       void handle(std::uint64_t identity, const NvimPreview& message);
       void handle(std::uint64_t identity, const NvimList& message);
       void handle(std::uint64_t identity, const NvimConfiguration& message);
+      // The review: an editor's, a window's measures and clicks on it, and the CLI's.
+      void handle(std::uint64_t identity, const NvimReview& message);
+      void handle(std::uint64_t identity, const NvimSlotMeasured& message);
+      void handle(std::uint64_t identity, const NvimCardAction& message);
+      void handle(std::uint64_t identity, const QueryReview& message);
+      void handle(std::uint64_t identity, const ReviewComment& message);
       void handle(std::uint64_t identity, const FindText& message);
       // The explorer's requests on files, each answered on the files worker.
       void handle(std::uint64_t identity, const ListDirectory& message);
@@ -907,6 +921,17 @@ export {
 
       void collectBackground();
 
+      // Hands the review's worker a request, with the worktrees and agents only this thread
+      // knows; whoever asked is told when too many wait.
+      void askReview(ReviewRequest&& request);
+      // Delivers what the review's worker answered: to editors, windows, the client that asked,
+      // and the agent a prompt is for.
+      void reviewed(ReviewResult& result);
+      // Types a review's prompt into an agent's pane, or starts a new agent with it.
+      void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Hands the review module of an editor pane a JSON object.
+      void tellReview(std::uint64_t pane_id, std::string_view json);
+
       // A completion's words, or a command's spec, for the client that asked.
       void deliverWords(const WordResult& result);
       // Fails the waiting completion request the word service let go to make room, if it did.
@@ -1000,6 +1025,7 @@ export {
       // What the changes of the explorers move, from their request to their answer.
       FileMoves file_moves_;
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
+      ReviewWorker reviews_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
       static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
       Clock::time_point next_pane_poll_;

@@ -5,6 +5,7 @@ export module telar.runtime.review.diff;
 import std;
 import telar.base.memory.allocators;
 import telar.base.ds;
+import telar.wire.review;
 
 export namespace telar::runtime {
 
@@ -19,23 +20,6 @@ export namespace telar::runtime {
     static constexpr std::size_t word_line_bytes = 512;
     // The unchanged lines that keep two runs of changes in one hunk.
     static constexpr std::uint32_t inter_hunk_context = 3;
-  };
-
-  // Where a file is listed in a review: code first, then its tests, its docs, and what is listed
-  // but never diffed.
-  enum class ReviewGroup : std::uint8_t {
-    code,
-    tests,
-    docs,
-    folded,
-  };
-
-  enum class ReviewStatus : std::uint8_t {
-    added,
-    modified,
-    deleted,
-    renamed,
-    type_changed,
   };
 
   // A piece of a change set's text.

@@ -35,6 +35,8 @@ export namespace telar::gui::qt {
     DocumentsController& operator=(DocumentsController&&) = delete;
 
     [[nodiscard]] const application::Pane<Memory>* pane(std::uint64_t pane_id) const noexcept;
+    // The card of a review an editor pane shows, by the key of its document.
+    [[nodiscard]] const application::nvim::ReviewCard* card(std::uint64_t pane_id, std::uint64_t key) const noexcept;
     // While the pane shows a document, its scroll keys move the document; every other key, as
     // q or Ctrl-C, reaches the program that shows it.
     bool key(std::uint64_t pane_id, const QKeyEvent& event);

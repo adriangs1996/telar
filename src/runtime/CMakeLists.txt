@@ -76,7 +76,7 @@ configure_file(terminal/shell_completion/scripts.inc.in "${CMAKE_CURRENT_BINARY_
 # What an embedded Neovim is taught is compiled in too: telar's side of the conversation, and
 # the modules of integrations/nvim it loads without anything installed on the host.
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../integrations/nvim/lua/telar" telar_nvim_modules)
-foreach(script IN ITEMS "BOOTSTRAP=${CMAKE_CURRENT_SOURCE_DIR}/nvim/editor/bootstrap.lua" "INIT=${telar_nvim_modules}/init.lua" "THEME=${telar_nvim_modules}/theme.lua" "TINT=${telar_nvim_modules}/tint.lua" "NAVIGATE=${telar_nvim_modules}/navigate.lua")
+foreach(script IN ITEMS "BOOTSTRAP=${CMAKE_CURRENT_SOURCE_DIR}/nvim/editor/bootstrap.lua" "INIT=${telar_nvim_modules}/init.lua" "THEME=${telar_nvim_modules}/theme.lua" "TINT=${telar_nvim_modules}/tint.lua" "NAVIGATE=${telar_nvim_modules}/navigate.lua" "REVIEW=${telar_nvim_modules}/review.lua")
   string(REPLACE "=" ";" script "${script}")
   list(GET script 0 script_name)
   list(GET script 1 script_file)

@@ -43,6 +43,7 @@ import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
@@ -749,6 +750,10 @@ export {
       Change apply(const NvimPick& message);
       Change apply(const NvimOpenFiles& message);
       Change apply(const NvimExplore& message);
+      Change apply(const NvimSlots& message);
+      Change apply(const NvimCard& message);
+      Change apply(const ReviewChanged& message);
+      Change apply(const ReviewChangeSet& message);
       Change apply(const NvimLink& message);
       Change apply(const ClipboardDesktopRequest& message);
       Change apply(const ClipboardDesktopExecute& message);

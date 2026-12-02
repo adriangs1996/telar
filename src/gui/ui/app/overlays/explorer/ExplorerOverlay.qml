@@ -1031,7 +1031,7 @@ FocusScope {
 
                             required property var record
                             required property int index
-                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "worktree" || record.kind === "match"
+                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "worktree" || record.kind === "match" || record.kind === "review"
                             readonly property real leading: root.gutter + record.depth * root.indent
                             // A heading or a note, which the list says in the window's own font.
                             readonly property bool said: record.kind === "header" || record.kind === "note"
@@ -1215,7 +1215,7 @@ FocusScope {
                                 CellText {
                                     width: implicitWidth
                                     height: parent.height
-                                    visible: row.record.kind === "change" && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
+                                    visible: (row.record.kind === "change" || row.record.kind === "review") && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
                                     text: "+" + row.record.linesAdded
                                     grid: root.tinyGrid
                                     color: root.colors.green
@@ -1225,10 +1225,42 @@ FocusScope {
                                 CellText {
                                     width: implicitWidth
                                     height: parent.height
-                                    visible: row.record.kind === "change" && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
+                                    visible: (row.record.kind === "change" || row.record.kind === "review") && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
                                     text: "−" + row.record.linesRemoved
                                     grid: root.tinyGrid
                                     color: root.colors.red
+                                }
+
+                                // In the review lens: how many of its hunks were viewed, and a bar.
+                                CellText {
+                                    objectName: "explorerReviewViewed"
+                                    width: implicitWidth
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.hunks > 0
+                                    text: row.record.viewed + " of " + row.record.hunks + " viewed"
+                                    grid: root.tinyGrid
+                                    color: row.record.viewed >= row.record.hunks ? root.colors.green : root.colors.subtext0
+                                }
+
+                                Item {
+                                    width: Math.round(28 * root.ratio)
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.hunks > 0
+
+                                    Rectangle {
+                                        y: Math.round((parent.height - height) / 2)
+                                        width: parent.width
+                                        height: Math.max(2, Math.round(3 * root.ratio))
+                                        radius: height / 2
+                                        color: root.colors.surface1
+
+                                        Rectangle {
+                                            width: parent.width * Math.min(1, row.record.viewed / Math.max(1, row.record.hunks))
+                                            height: parent.height
+                                            radius: parent.radius
+                                            color: root.colors.green
+                                        }
+                                    }
                                 }
 
                                 // An editor of its machine has it in a buffer: a ring, and a
@@ -1287,8 +1319,8 @@ FocusScope {
                                 Item {
                                     width: Math.max(Math.round(2.4 * (root.smallGrid.cellWidth ?? 8)), below.visible ? below.implicitWidth : 0)
                                     height: parent.height
-                                    // A pane and a worktree are no paths git says something of.
-                                    visible: row.record.kind !== "pane" && row.record.kind !== "worktree"
+                                    // A pane, a worktree and a file of the review are no paths git says something of here.
+                                    visible: row.record.kind !== "pane" && row.record.kind !== "worktree" && row.record.kind !== "review"
 
                                     CellText {
                                         id: below

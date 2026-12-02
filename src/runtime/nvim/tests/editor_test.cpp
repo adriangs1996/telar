@@ -476,6 +476,27 @@ namespace {
       }));
       check(!editor.takePulse().explore);
 
+      // The review module's requests wait, in order, for the runtime to take them; an empty one
+      // is passed over.
+      for (const std::string_view json : {R"({"op":"file"})", "", R"({"op":"viewed"})"}) {
+        check(tell(editor, "telar_review", 1, [&](msgpack::Writer& writer) {
+          writer.string(json);
+        }));
+      }
+
+      check(editor.takePulse().review, "the runtime is told");
+
+      std::vector<std::string> reviews;
+
+      editor.takeReviews([&](std::string_view json) {
+        reviews.emplace_back(json);
+      });
+      check(reviews == std::vector<std::string>{R"({"op":"file"})", R"({"op":"viewed"})"}, "each, in order");
+      editor.takeReviews([](std::string_view) {
+        check(false, "taken once");
+      });
+      check(editor.review(R"({"kind":"notify"})") && drain(editor).size() == 1, "the runtime's answer is one call");
+
       // A file that moved is followed by asking Neovim's side, which knows the buffers.
       check(editor.follow("/work/main.cpp", "/work/app.cpp") && drain(editor).size() == 1, "one request for a move");
       check(!editor.follow(std::string(max_nvim_path_bytes + 1, 'a'), "/work/app.cpp"), "a path longer than a path is not asked");

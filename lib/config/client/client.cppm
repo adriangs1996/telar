@@ -2272,6 +2272,8 @@ export {
       unstage,
       discard,
       commit,
+      // The review of the changes, or of the worktree, under the selection.
+      review,
       cycle_sort,
       toggle_hidden,
       toggle_ignored,
@@ -2292,7 +2294,7 @@ export {
 
     // The name the configuration gives each command, in the order of the commands. `none` names
     // no command a key can take.
-    inline constexpr ds::Array<std::string_view, 81> explorer_command_names{
+    inline constexpr ds::Array<std::string_view, 82> explorer_command_names{
         "none",
         "down",
         "up",
@@ -2360,6 +2362,7 @@ export {
         "unstage",
         "discard",
         "commit",
+        "review",
         "cycle_sort",
         "toggle_hidden",
         "toggle_ignored",

@@ -113,6 +113,24 @@ namespace telar::gui::qt {
     editorChanged(pane_id);
   }
 
+  void NvimController::measureSlot(std::uint64_t pane_id, application::nvim::ReviewSlotKind kind, std::uint64_t id, std::uint16_t rows) {
+    attempt([&](GuiSession& session) {
+      application::nvim::measureSlot(session, pane_id, kind, id, rows);
+    });
+  }
+
+  void NvimController::act(const application::nvim::NvimCardAction& action) {
+    attempt([&](GuiSession& session) {
+      application::nvim::act(session, action);
+    });
+  }
+
+  void NvimController::closeThread(std::uint64_t pane_id) {
+    if (application::nvim::closeThread(store_.sessionMut(), pane_id)) {
+      editorChanged(pane_id);
+    }
+  }
+
   void NvimController::dismissMessage(std::uint64_t pane_id, std::uint64_t key) {
     attempt([&](GuiSession& session) {
       application::nvim::dismissMessage(session, pane_id, key);

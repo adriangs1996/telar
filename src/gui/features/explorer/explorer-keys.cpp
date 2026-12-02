@@ -104,6 +104,7 @@ namespace telar::gui::features::explorer {
         bind("gu", Command::unstage),
         bind("gX", Command::discard),
         bind("gc", Command::commit),
+        bind("gr", Command::review),
         bind("S", Command::cycle_sort),
         bind("g.", Command::toggle_hidden),
         bind("gi", Command::toggle_ignored),

@@ -67,6 +67,75 @@ namespace telar::gui::qt {
       return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
     }
 
+    // The buttons of a card, by the value of each ReviewAction, named as cardAction takes them.
+    constexpr ds::Array<const char*, 10> review_actions{"open", "reply", "edit", "remove", "accept", "dismiss", "apply", "expand", "show_all", "toggle_viewed"};
+
+    QString slotName(nvim::ReviewSlotKind kind) {
+      return kind == nvim::ReviewSlotKind::hunk ? u"hunk"_s : u"card"_s;
+    }
+
+    QString authorName(nvim::ReviewAuthor author) {
+      switch (author) {
+      case nvim::ReviewAuthor::you:
+        return u"you"_s;
+      case nvim::ReviewAuthor::agent:
+        return u"agent"_s;
+      case nvim::ReviewAuthor::reviewer:
+        return u"reviewer"_s;
+      }
+
+      return {};
+    }
+
+    // What QML draws of a card: its chips, its buttons and its body, a document of the pane by
+    // its key or plain text.
+    QVariantMap cardRecord(const nvim::ReviewCard& card) {
+      QStringList actions;
+
+      for (std::size_t action = 0; action < review_actions.size(); ++action) {
+        if ((card.actions & (1U << action)) != 0) {
+          actions.append(QString::fromLatin1(review_actions[action]));
+        }
+      }
+
+      return {
+          {u"kind"_s, slotName(card.kind)},
+          {u"id"_s, static_cast<qulonglong>(card.id)},
+          {u"comment"_s, static_cast<qulonglong>(card.comment)},
+          {u"parent"_s, static_cast<qulonglong>(card.parent)},
+          {u"authorKind"_s, authorName(card.author_kind)},
+          {u"author"_s, shown(card.author.view())},
+          {u"state"_s, shown(card.state.view())},
+          {u"anchor"_s, shown(card.anchor.view())},
+          {u"detail"_s, shown(card.detail.view())},
+          {u"open"_s, (card.flags & nvim::NvimCard::open) != 0},
+          {u"collapsed"_s, (card.flags & nvim::NvimCard::collapsed) != 0},
+          {u"viewed"_s, (card.flags & nvim::NvimCard::viewed) != 0},
+          {u"staged"_s, (card.flags & nvim::NvimCard::staged) != 0},
+          {u"plain"_s, (card.flags & nvim::NvimCard::plain) != 0},
+          {u"text"_s, shown(card.text.view())},
+          {u"documentKey"_s, static_cast<qulonglong>(card.document_key)},
+          {u"replies"_s, static_cast<int>(card.replies)},
+          {u"actions"_s, actions},
+      };
+    }
+
+    // The cards of a thread, its first comment first and its replies in the order they came.
+    QVariantList threadCards(const nvim::Editor& editor, std::uint64_t thread) {
+      QVariantList cards;
+
+      for (const auto& card : editor.cards) {
+        if (card->kind == nvim::ReviewSlotKind::card && card->id == thread) {
+          auto record = cardRecord(*card);
+          const bool first = card->comment == thread;
+
+          first ? cards.prepend(std::move(record)) : cards.append(std::move(record));
+        }
+      }
+
+      return cards;
+    }
+
     // The bytes of a path the query matched that fall in its part from `start` to `end`, counted
     // from `start`. A match names at most max_match_positions of them, which the wire bounds.
     QVariantMap textRun(std::string_view text, bool matched) {
@@ -332,6 +401,7 @@ namespace telar::gui::qt {
     pane_id_ = next;
     ready_ = false;
     layout_revision_ = 0;
+    review_layout_ = 0;
     cmdline_revision_ = 0;
     menu_revision_ = 0;
     messages_revision_ = 0;
@@ -477,6 +547,83 @@ namespace telar::gui::qt {
     }
   }
 
+  void NvimItem::measureSlot(const QString& kind, qulonglong id, int rows) {
+    if (controller_ != nullptr && rows > 0) {
+      controller_->measureSlot(pane_id_, kind == u"hunk"_s ? nvim::ReviewSlotKind::hunk : nvim::ReviewSlotKind::card, id, static_cast<std::uint16_t>(std::min(rows, int{std::numeric_limits<std::uint16_t>::max()})));
+    }
+  }
+
+  void NvimItem::cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action) {
+    const auto* found = std::ranges::find_if(review_actions, [&](const char* name) {
+      return action == QLatin1StringView{name};
+    });
+
+    if (controller_ == nullptr || found == review_actions.end()) {
+      return;
+    }
+
+    const auto value = static_cast<nvim::ReviewAction>(found - review_actions.begin());
+
+    controller_->act({.pane_id = pane_id_, .kind = kind == u"hunk"_s ? nvim::ReviewSlotKind::hunk : nvim::ReviewSlotKind::card, .id = id, .comment = comment, .action = value});
+  }
+
+  void NvimItem::closeThread() {
+    if (controller_ != nullptr) {
+      controller_->closeThread(pane_id_);
+    }
+  }
+
+  // Where each slot of the review is, from the grids that keep it, with the cards it shows.
+  void NvimItem::projectReview(const nvim::Editor& editor) {
+    if (review_revision_ == editor.review_revision && review_layout_ == editor.layout_revision) {
+      return;
+    }
+
+    review_revision_ = editor.review_revision;
+    review_layout_ = editor.layout_revision;
+
+    const auto cell = font_.cell;
+    QVariantList slots;
+
+    for (const auto& grid : editor.grids) {
+      if (grid->slots.empty() || grid->placement == nvim::NvimPlacement::hidden || grid->placement == nvim::NvimPlacement::external) {
+        continue;
+      }
+
+      const auto bounds = gridBounds(*grid);
+
+      for (const auto& slot : grid->slots) {
+        QVariantList cards;
+
+        if (slot.kind == nvim::ReviewSlotKind::hunk) {
+          if (const auto* header = nvim::card(editor, slot.kind, slot.id, 0)) {
+            cards.append(cardRecord(*header));
+          }
+        } else {
+          cards = threadCards(editor, slot.id);
+        }
+
+        const auto indent = slot.indent * cell.width();
+
+        slots.append(QVariantMap{
+            {u"key"_s, slotName(slot.kind) + QString::number(slot.id)},
+            {u"kind"_s, slotName(slot.kind)},
+            {u"id"_s, static_cast<qulonglong>(slot.id)},
+            {u"x"_s, bounds.x() + indent},
+            {u"y"_s, bounds.y() + slot.row * cell.height()},
+            {u"width"_s, std::max<qreal>(0, bounds.width() - indent)},
+            {u"height"_s, slot.rows * cell.height()},
+            {u"rows"_s, static_cast<int>(slot.rows)},
+            {u"cards"_s, cards},
+        });
+      }
+    }
+
+    review_ = std::move(slots);
+    thread_ = editor.shown_thread == 0 ? QVariantList{} : threadCards(editor, editor.shown_thread);
+    reviewChanged();
+  }
+
   void NvimItem::projectPicker(const nvim::Editor& editor) {
     if (picker_revision_ == editor.picker_revision) {
       return;
@@ -567,6 +714,7 @@ namespace telar::gui::qt {
       ++appearance_;
       // Where each grid goes is counted in cells of this font.
       layout_revision_ = 0;
+      review_layout_ = 0;
       metricsChanged();
       polish();
       refresh(pane_id_);
@@ -1182,6 +1330,7 @@ namespace telar::gui::qt {
 
     synchronizeCursor(*editor);
     synchronizeSurfaces(*editor);
+    projectReview(*editor);
     confirmPrediction(*editor);
     if (!ready_ && editor->frame != 0) {
       ready_ = true;

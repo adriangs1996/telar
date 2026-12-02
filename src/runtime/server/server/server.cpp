@@ -432,6 +432,15 @@ namespace telar::runtime::cli {
     const auto configuration_directory = configuration.configuration_directory.view();
     const auto editor_configuration = editorConfiguration(memory, config_home.view());
 
+    // review.db sits beside the history; a history kept in memory keeps the reviews there too.
+    const std::string_view history = paths.history;
+    ds::String<ConcurrentMemory> review{memory};
+
+    if (history != ":memory:" && history.contains('/')) {
+      review.assign(history.substr(0, history.rfind('/') + 1));
+      review.append("review.db");
+    }
+
     // The runtime keeps views of these options, so they live as long as it does.
     const RuntimeOptions runtime_options{
         .socket = paths.socket,
@@ -453,6 +462,7 @@ namespace telar::runtime::cli {
         .shell_completion_configuration = configuration.shell_completion_rc,
         .configuration_directory = configuration_directory.empty() ? std::string_view{config_home} : configuration_directory,
         .editor_configuration = editor_configuration.view(),
+        .review = review.view(),
     };
 
     Runtime runtime{memory, poller, background, runtime_options, proxy.clientConfiguration()};

@@ -489,6 +489,11 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
+  const AgentRegistry<ConcurrentMemory>& AgentService<Poller, History>::registry() const noexcept {
+    return agents_;
+  }
+
+  template <EventLoop Poller, HistoryEventSink History>
   void AgentService<Poller, History>::observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider) {
     auto* agent = agents_.findMut(pane.id, pane.generation);
     if (agent != nullptr && agent->process_identity && provider == AgentProvider::unknown) {
@@ -1969,6 +1974,7 @@ namespace telar::runtime {
         agent_files_(memory),
         file_moves_(memory),
         descriptions_(memory, background_, options.descriptions),
+        reviews_(memory, ds::String<ConcurrentMemory>{memory, options.review.empty() ? std::string_view{":memory:"} : options.review}.data(), options.cli_executable),
         telemetry_(options.socket, proxy.status()) {
     model_.cli_executable = options.cli_executable;
     model_.capture_output = options.capture_output;
@@ -1993,6 +1999,7 @@ namespace telar::runtime {
     poller_.watch(workspace_git_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(shell_git_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(words_.descriptor(), eventToken(EventSource::worker, 0));
+    poller_.watch(reviews_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(shell_words_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(remote_entries_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(worktree_detection_.descriptor(), eventToken(EventSource::worker, 0));
@@ -2825,6 +2832,388 @@ namespace telar::runtime {
     });
   }
 
+  namespace {
+
+    // `{"kind":"notify","message":…,"level":…}`, which the review module shows with vim.notify.
+    tbc::val_a<ds::String<ConcurrentMemory>> reviewNotice(tbc::mut_a<ConcurrentMemory> memory, std::string_view message, std::string_view level = "warn") {
+      ds::String<ConcurrentMemory> json{memory, R"({"kind":"notify","message":)"};
+
+      appendJsonText(json, message);
+      json.append(R"(,"level":)");
+      appendJsonText(json, level);
+      json.push('}');
+      return json;
+    }
+
+    std::string_view slotName(ReviewSlotKind kind) noexcept {
+      return kind == ReviewSlotKind::hunk ? "hunk" : "card";
+    }
+
+    std::string_view actionName(ReviewAction action) noexcept {
+      switch (action) {
+        case ReviewAction::open:
+          return "open";
+        case ReviewAction::reply:
+          return "reply";
+        case ReviewAction::edit:
+          return "edit";
+        case ReviewAction::remove:
+          return "delete";
+        case ReviewAction::accept:
+          return "accept";
+        case ReviewAction::dismiss:
+          return "dismiss";
+        case ReviewAction::apply:
+          return "apply";
+        case ReviewAction::expand:
+          return "expand";
+        case ReviewAction::show_all:
+          return "show_all";
+        case ReviewAction::toggle_viewed:
+          return "toggle_viewed";
+      }
+
+      return "open";
+    }
+
+    // `{"kind":…,"id":"<id>","slot":…` and what `fields` adds, then `}`.
+    template <typename Fields>
+    tbc::val_a<ds::String<ConcurrentMemory>> slotCall(tbc::mut_a<ConcurrentMemory> memory, std::string_view kind, ReviewSlotKind slot, std::uint64_t id, const Fields& fields) {
+      ds::String<ConcurrentMemory> json{memory, R"({"kind":")"};
+      ds::Array<char, 24> digits{};
+      const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), id);
+
+      json.append(kind);
+      json.append(R"(","id":")");
+      json.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+      json.append(R"(","slot":")");
+      json.append(slotName(slot));
+      json.push('"');
+      fields(json);
+      json.push('}');
+      return json;
+    }
+
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimReview& message) {
+    const auto& client = requireClient(clients_, identity);
+    auto pane = requireNvim(model_.panes, message.pane_id);
+
+    if (client.attachment(message.pane_id) == nullptr) {
+      throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::editor;
+    request.pane = pane.core.id;
+    request.path.assign(pane.core.cwd.view());
+    request.text.assign(R"({"op":"open","source":)");
+    appendJsonText(request.text, message.source);
+    request.text.append(R"(,"path":)");
+    appendJsonText(request.text, message.path);
+    request.text.push('}');
+    pane.body.driver = client.id;
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimSlotMeasured& message) {
+    const auto json = slotCall(memory_, "measured", message.kind, message.id, [&](ds::String<ConcurrentMemory>& out) {
+      ds::Array<char, 8> digits{};
+      const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), message.rows);
+
+      out.append(R"(,"rows":)");
+      out.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+    });
+
+    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
+      return editor.review(json.view());
+    });
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimCardAction& message) {
+    // A button on a reply acts on that reply; the thread's own on the thread.
+    const auto id = message.comment != 0 ? message.comment : message.id;
+    const auto json = slotCall(memory_, "action", message.kind, id, [&](ds::String<ConcurrentMemory>& out) {
+      out.append(R"(,"action":")");
+      out.append(actionName(message.action));
+      out.push('"');
+    });
+
+    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
+      return editor.review(json.view());
+    });
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryReview& message) {
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::query;
+    request.client = requireClient(clients_, identity).id;
+    request.request_id = message.request_id;
+    request.path.assign(message.path);
+    request.source.assign(message.source);
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReviewComment& message) {
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::comment;
+    request.client = requireClient(clients_, identity).id;
+    request.request_id = message.request_id;
+    request.path.assign(message.path);
+    request.source.assign(message.source);
+    request.target = message.target;
+    request.file.assign(message.file);
+    request.from = message.from;
+    request.to = message.to;
+    request.reply_to = message.reply_to;
+    request.text.assign(message.text);
+
+    // The pane the CLI runs in names who wrote it: its agent's provider, or `agent`.
+    if (const auto* pane = message.pane_id != 0 ? model_.panes.find(message.pane_id) : nullptr) {
+      request.author_pane = pane->id;
+      if (const auto* agent = agents_.find(pane->id, pane->generation)) {
+        const auto* manifest = model_.manifests.find(agent->provider);
+
+        request.author.assign(manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
+      }
+    }
+
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::askReview(ReviewRequest&& request) {
+    request.now = static_cast<std::uint64_t>(wallMilliseconds());
+    for (const auto* worktree : model_.worktrees.items()) {
+      if (worktree == nullptr) {
+        continue;
+      }
+
+      auto& entry = request.worktrees.emplace(request.worktrees.memory());
+
+      entry.path.assign(worktree->path.view());
+      entry.branch.assign(worktree->branch.view());
+      entry.title.assign(worktree->title.view());
+      entry.base.assign(worktree->base.view());
+    }
+
+    for (const auto& agent : agents_.registry().records()) {
+      const auto* pane = model_.panes.find(agent->pane);
+
+      if (pane == nullptr || pane->generation != agent->generation) {
+        continue;
+      }
+
+      const auto* manifest = model_.manifests.find(agent->provider);
+      auto& entry = request.agents.emplace(request.agents.memory());
+
+      entry.pane = pane->id;
+      entry.generation = pane->generation;
+      entry.provider.assign(manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
+      entry.status.assign(agentStatusName(agent->status));
+      entry.directory.assign(pane->cwd.view());
+      entry.last_event.assign(agent->event.view());
+    }
+
+    const auto pane = request.pane;
+    const auto client = request.client;
+    const auto request_id = request.request_id;
+
+    if (reviews_.request(std::move(request))) {
+      return;
+    }
+
+    constexpr std::string_view busy = "The review is busy; try again.";
+
+    if (pane != 0) {
+      tellReview(pane, reviewNotice(memory_, busy).view());
+    } else if (auto* asker = clients_.find(client)) {
+      asker->connection.send(RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = busy});
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::tellReview(std::uint64_t pane_id, std::string_view json) {
+    const auto found = asNvim(model_.panes.find(pane_id));
+
+    if (!found || found->core.close_requested || found->core.output_closed) {
+      return;
+    }
+
+    auto pane = *found;
+
+    try {
+      if (pane.body.editor.review(json)) {
+        panes_.flushEditor(pane);
+      }
+    } catch (const std::exception&) {
+      panes_.failEditor(pane);
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewed(ReviewResult& result) {
+    std::size_t start = 0;
+
+    for (std::size_t index = 0; index < result.editor_ends.size(); ++index) {
+      const auto end = result.editor_ends[index];
+
+      tellReview(result.editor_panes[index], std::string_view{result.editor.data() + start, end - start});
+      start = end;
+    }
+
+    // A card goes to the window that drives its editor, while it shows it.
+    start = 0;
+    for (std::size_t index = 0; index < result.card_ends.size(); ++index) {
+      const auto end = result.card_ends[index];
+      const auto editor = asNvim(model_.panes.find(result.card_panes[index]));
+      auto* driver = editor ? clients_.find(editor->body.driver) : nullptr;
+
+      if (driver != nullptr && driver->attachment(editor->core.id) != nullptr) {
+        driver->connection.sendPayload(result.cards.view().subspan(start, end - start));
+      }
+
+      start = end;
+    }
+
+    if (!result.reply.empty()) {
+      if (auto* client = clients_.find(result.client)) {
+        client->connection.sendPayload(result.reply.view());
+      }
+    }
+
+    if (!result.changed.empty()) {
+      for (auto* client : clients_.items()) {
+        if (client != nullptr && client->role == ClientRole::interactive) {
+          client->connection.send(ReviewChanged{.root = result.changed.view()});
+        }
+      }
+    }
+
+    if (result.delivery) {
+      deliverReview(result.pane, *result.delivery);
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::deliverReview(std::uint64_t editor, const ReviewDelivery& delivery) {
+    // What the person is told, and the receipt the worker marks the comments sent by.
+    ds::String<ConcurrentMemory> to{memory_, delivery.provider.view()};
+    ds::Array<char, 24> digits{};
+
+    const auto tell = [&](std::string_view message) {
+      tellReview(editor, reviewNotice(memory_, message).view());
+    };
+
+    auto editor_pane = asNvim(model_.panes.find(editor));
+    auto* driver = editor_pane ? clients_.find(editor_pane->body.driver) : nullptr;
+
+    if (driver == nullptr) {
+      tell("No window shows this editor; comments stay pending.");
+      return;
+    }
+
+    std::uint64_t pane = delivery.pane;
+
+    if (!delivery.program.empty()) {
+      // A new agent: the provider's program, from its manifest, with the prompt as its argument,
+      // in a new tab of the worktree's workspace, or of the editor's.
+      const AgentManifest* manifest = nullptr;
+
+      for (const auto& entry : model_.manifests.entries()) {
+        if (entry.name.view() == delivery.program.view() && !entry.process_names.entries().empty()) {
+          manifest = &entry;
+        }
+      }
+
+      if (manifest == nullptr) {
+        tell("telar does not know how to start that agent.");
+        return;
+      }
+
+      auto workspace = editor_pane->core.location.workspace.id;
+
+      for (const auto* worktree : model_.worktrees.items()) {
+        if (worktree != nullptr && worktree->path.view() == delivery.directory.view() && worktree->workspace) {
+          workspace = *worktree->workspace;
+        }
+      }
+
+      const ds::Array<std::string_view, 2> arguments{manifest->process_names.entries()[0].view(), delivery.text.view()};
+
+      try {
+        pane = workspaces_.launchBackground(
+            model_,
+            panes_,
+            Workspaces::ownerColors(model_.workspaces, clients_, workspace),
+            Workspaces::ownerBarePrompt(model_.workspaces, clients_, workspace),
+            LaunchTab{.request_id = 1, .workspace = workspace, .label = manifest->name.view(), .size = {.cols = 120, .rows = 40, .cell_width_px = 0, .cell_height_px = 0}, .launch = {.cwd = delivery.directory.view(), .arguments = arguments.view()}}
+        );
+        ++model_.workspace_revision;
+      } catch (const RequestError& error) {
+        tell(error.what());
+        return;
+      }
+    } else {
+      // shortcut: the runtime asks as the editor's window, which is told this request's completion
+      // under an id no window uses; a full input queue is told only to it.
+      const SendPaneText request{.request_id = std::numeric_limits<std::uint64_t>::max(), .pane_id = delivery.pane, .pane_generation = delivery.generation, .mode = PaneTextMode::prompt, .text = delivery.text.view()};
+
+      try {
+        agents_.sendText(model_, panes_, *driver, request, Agents::focused(clients_, client_layouts_, delivery.pane));
+      } catch (const RequestError& error) {
+        const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), delivery.pane);
+        const std::string_view number{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())};
+        ds::String<ConcurrentMemory> message{memory_};
+
+        if (error.code() == FailureCode::pane_focused || error.code() == FailureCode::agent_blocked) {
+          message.assign(delivery.provider.view());
+          message.append(" · pane ");
+          message.append(number);
+          message.append(error.code() == FailureCode::pane_focused ? " is focused in a window; comments stay pending." : " is waiting for a decision; comments stay pending.");
+        } else {
+          message.assign("That agent's pane changed; pick again.");
+        }
+
+        tell(message.view());
+        return;
+      }
+    }
+
+    const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), pane);
+
+    to.append(" · pane ");
+    to.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::delivered;
+    request.pane = editor;
+    request.text.assign(delivery.receipt.view().substr(0, delivery.receipt.size() - 1));
+    request.text.append(R"(,"to":)");
+    appendJsonText(request.text, to.view());
+    request.text.push('}');
+    askReview(std::move(request));
+  }
+
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimMenuSelect& message) {
@@ -3078,6 +3467,17 @@ namespace telar::runtime {
     }
 
     readClipboard(pane, pulse.clipboard_read);
+    if (pulse.review) {
+      pane.body.editor.takeReviews([&](std::string_view json) {
+        ReviewRequest request{memory_};
+
+        request.kind = ReviewRequestKind::editor;
+        request.pane = pane.core.id;
+        request.text.assign(json);
+        request.path.assign(pane.core.cwd.view());
+        askReview(std::move(request));
+      });
+    }
 
     auto* driver = clients_.find(pane.body.driver);
     if (driver == nullptr || driver->attachment(pane.core.id) == nullptr) {
@@ -3711,6 +4111,10 @@ namespace telar::runtime {
 
     background_.collectWorktrees([&](const WorktreeProbeResult& result) {
       worktrees_.observed(model_, result);
+    });
+
+    reviews_.collect([&](ReviewResult& result) {
+      reviewed(result);
     });
 
     background_.collect([&](std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {

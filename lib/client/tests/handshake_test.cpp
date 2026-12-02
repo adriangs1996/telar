@@ -202,12 +202,22 @@ namespace {
     check(!handshake::speaks(Dialect::cqp00016, ClientTag::query_worktrees), "an older runtime is not asked");
     check(handshake::speaks(Dialect::cqp00017, ClientTag::query_worktrees));
     check(handshake::worktree_lens == Dialect::cqp00017);
-    check(handshake::dialectOf(handshake::schema_id) == Dialect::cqp00017 && handshake::current_dialect == Dialect::cqp00017);
+  }
+
+  // A window asks for a review, and keeps a window on its lens, only on a runtime of cqp00018 or later.
+  void testReviewNeedsCqp00018() {
+    using handshake::Dialect;
+
+    check(!handshake::speaks(Dialect::cqp00017, ClientTag::query_review), "an older runtime is not asked");
+    check(handshake::speaks(Dialect::cqp00018, ClientTag::query_review) && handshake::speaks(Dialect::cqp00018, ClientTag::nvim_review));
+    check(handshake::review_lens == Dialect::cqp00018);
+    check(handshake::dialectOf(handshake::schema_id) == Dialect::cqp00018 && handshake::current_dialect == Dialect::cqp00018);
   }
 
   const telar::testing::Case case_command_stats{"client.command_stats_need_cqp00015", testCommandStatsNeedCqp00015};
   const telar::testing::Case case_attachment_staging{"client.attachment_staging_needs_cqp00016", testAttachmentStagingNeedsCqp00016};
   const telar::testing::Case case_worktrees{"client.worktrees_need_cqp00017", testWorktreesNeedCqp00017};
+  const telar::testing::Case case_review{"client.review_needs_cqp00018", testReviewNeedsCqp00018};
   const telar::testing::Case case_handshake_rejections{"client.handshake_rejections", testHandshakeRejections};
   const telar::testing::Case case_frame_length_limits{"client.frame_length_limits", testFrameLengthLimits};
 

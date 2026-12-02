@@ -8,6 +8,7 @@ import telar.runtime.nvim.frames;
 import telar.runtime.nvim.redraw;
 import telar.runtime.nvim.screen;
 import telar.wire.nvim;
+import telar.wire.review;
 import telar.wire.vocabulary;
 
 namespace {
@@ -785,6 +786,110 @@ namespace {
   const telar::testing::Case case_scroll{"nvim_frames.scroll_is_replayed", scrollIsReplayed};
   const telar::testing::Case case_frame{"nvim_frames.float_frame_is_sent_when_it_changes", floatFrameIsSentWhenItChanges};
   const telar::testing::Case case_text{"nvim_frames.screen_text_is_composed", screenTextIsComposed};
+  // The review module's slots: rows whose cells use a highlight its groups made, found by the
+  // group's name that ext_hlstate gives, and sent with the grid's frame.
+  void reviewSlots() {
+    testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    NvimScreen screen{memory};
+    NvimFrames frames{memory};
+
+    const auto define = [](msgpack::Writer& writer, std::uint32_t id, std::initializer_list<std::string_view> names) {
+      writer.array(2);
+      writer.string("hl_attr_define");
+      writer.array(4);
+      writer.unsignedInteger(id);
+      writer.map(1);
+      writer.string("background");
+      writer.unsignedInteger(0x3f3f3f);
+      writer.map(0);
+      writer.array(static_cast<std::uint32_t>(names.size()));
+      for (const auto name : names) {
+        writer.map(2);
+        writer.string("kind");
+        writer.string("syntax");
+        writer.string("hi_name");
+        writer.string(name);
+      }
+    };
+
+    // Four blank cells, then one of the slot's.
+    const auto slot = [](msgpack::Writer& writer, std::uint32_t row, std::uint32_t highlight) {
+      writer.array(2);
+      writer.string("grid_line");
+      writer.array(5);
+      writer.unsignedInteger(2);
+      writer.unsignedInteger(row);
+      writer.unsignedInteger(0);
+      writer.array(3);
+      writer.array(3);
+      writer.string(" ");
+      writer.unsignedInteger(0);
+      writer.unsignedInteger(4);
+      writer.array(2);
+      writer.string(" ");
+      writer.unsignedInteger(highlight);
+      writer.array(3);
+      writer.string(" ");
+      writer.unsignedInteger(0);
+      writer.unsignedInteger(5);
+      writer.boolean(false);
+    };
+
+    const auto slotsOf = [&](std::uint64_t seen) {
+      std::vector<NvimSlot> found;
+      std::vector<Byte> scratch(64 * 1024);
+
+      frames.begin(screen, {.pane_id = pane_id, .seen = seen});
+      while (!frames.next(screen).empty()) {
+      }
+
+      for (auto payload = frames.slots(screen); !payload.empty(); payload = frames.slots(screen)) {
+        DecodeStorage storage{scratch};
+        const auto message = Codec::decode<NvimSlots>(payload, storage);
+
+        check(message.pane_id == pane_id && message.grid == 2, "the slots name their pane and grid");
+        found.insert(found.end(), message.slots.begin(), message.slots.end());
+      }
+
+      static_cast<void>(frames.end(screen));
+      return found;
+    };
+
+    redraw(screen, memory, 2, [](msgpack::Writer& writer) {
+      event(writer, "grid_resize", {2, 10, 6});
+      fill(writer, 2, 0, "a", 10);
+    });
+    check(slotsOf(0).empty(), "an editor that never defined a slot sends none");
+
+    redraw(screen, memory, 6, [&](msgpack::Writer& writer) {
+      define(writer, 9, {"TelarReviewSlot_12"});
+      define(writer, 10, {"Normal", "TelarReviewHunk_3"});
+      define(writer, 11, {"TelarReviewSlot_x"});
+      slot(writer, 1, 10);
+      slot(writer, 2, 9);
+      slot(writer, 3, 9);
+    });
+
+    const auto found = slotsOf(0);
+
+    check(found.size() == 2, "a hunk header and one thread");
+    check(found[0].kind == ReviewSlotKind::hunk && found[0].id == 3 && found[0].row == 1 && found[0].rows == 1 && found[0].indent == 4, "the header, at its column");
+    check(found[1].kind == ReviewSlotKind::card && found[1].id == 12 && found[1].row == 2 && found[1].rows == 2 && found[1].indent == 4, "the thread's rows, in one slot");
+    check(!screen.slotOf(11), "a name that is not a slot's marks nothing");
+    check(slotsOf(screen.flushed()).empty(), "a grid that did not change sends no slots again");
+
+    redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
+      fill(writer, 2, 2, "b", 10);
+      fill(writer, 2, 3, "b", 10);
+    });
+
+    const auto after = slotsOf(screen.flushed() - 1);
+
+    check(after.size() == 1 && after[0].kind == ReviewSlotKind::hunk, "a grid whose slot went says so");
+  }
+
+  const telar::testing::Case case_review_slots{"nvim_frames.review_slots", reviewSlots};
   const telar::testing::Case case_removed{"nvim_frames.removed_grids_are_forgotten", removedGridsAreForgotten};
   const telar::testing::Case case_large{"nvim_frames.large_grid_crosses_in_several_messages", largeGridCrossesInSeveralMessages};
   const telar::testing::Case case_cursor{"nvim_frames.cursor_and_mode", cursorAndMode};

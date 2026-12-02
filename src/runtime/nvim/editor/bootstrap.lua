@@ -559,22 +559,32 @@ vim.api.nvim_create_autocmd("UIEnter", {
 
 -- `:Telar files`, `:Telar grep` and `:Telar buffers` ask the window for its picker, and
 -- `:Telar explore` for its explorer, on the directory of the file being edited with that file
--- selected.
+-- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default.
 local sources = { "files", "grep", "buffers" }
 vim.api.nvim_create_user_command("Telar", function(command)
-  if vim.tbl_contains(sources, command.args) then
-    vim.rpcnotify(channel, "telar_pick", command.args)
-  elseif command.args == "explore" then
+  local name, source = command.fargs[1], command.fargs[2]
+  if name == "review" and #command.fargs <= 2 then
+    require("telar.review").open(source)
+  elseif #command.fargs > 1 then
+    vim.notify("Telar: only review takes a source", vim.log.levels.ERROR)
+  elseif vim.tbl_contains(sources, name) then
+    vim.rpcnotify(channel, "telar_pick", name)
+  elseif name == "explore" then
     vim.rpcnotify(channel, "telar_explore", vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or "")
   else
-    vim.notify("Telar: files, grep, buffers or explore", vim.log.levels.ERROR)
+    vim.notify("Telar: files, grep, buffers, explore or review", vim.log.levels.ERROR)
   end
 end, {
-  nargs = 1,
-  complete = function()
-    return { "files", "grep", "buffers", "explore" }
+  nargs = "+",
+  complete = function(_, line)
+    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review" } or {}
   end,
 })
+
+-- What the runtime tells the review of the files it shows: one JSON object a call.
+function _G.__telar_review(json)
+  require("telar.review").receive(json)
+end
 
 -- The listed buffers that have a name, most recently used first.
 function _G.__telar_buffers(token)

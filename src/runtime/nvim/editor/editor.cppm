@@ -63,6 +63,8 @@ export {
       bool opened = false;
       // `:Telar explore` asked for the explorer: see NvimEditor::explored().
       bool explore = false;
+      // The review module asked the runtime something: see NvimEditor::takeReviews().
+      bool review = false;
     };
 
     // The names of the editor's listed buffers, most recently used first, as views of `text`,
@@ -169,6 +171,8 @@ export {
       bool list(std::span<const TextMatch> places);
       // Hands the user's answer to whatever asked. False for a prompt that is no longer open.
       bool answer(const NvimAnswer& answer);
+      // Hands the review module a JSON object of the runtime's.
+      bool review(std::string_view json);
 
       [[nodiscard]] NvimState state() const noexcept;
       [[nodiscard]] const NvimScreen& screen() const noexcept;
@@ -188,6 +192,19 @@ export {
       // The file the explorer was last asked for, or nothing for the editor's directory.
       [[nodiscard]] std::string_view explored() const noexcept;
       [[nodiscard]] const NvimBufferList& buffers() const noexcept;
+      // Hands `take` each JSON object the review module sent since, in order, then forgets them.
+      template <typename Take>
+      [[tbc::generic]] void takeReviews(Take&& take) {
+        std::size_t start = 0;
+
+        for (const auto end : review_ends_.view()) {
+          take(std::string_view{reviews_.data() + start, end - start});
+          start = end;
+        }
+
+        reviews_.clear();
+        review_ends_.clear();
+      }
 
     private:
       bool handle(std::span<const std::uint8_t> message);
@@ -213,6 +230,7 @@ export {
       void colored(msgpack::Reader& reader);
       void explore(msgpack::Reader& reader);
       void listed(msgpack::Reader& reader);
+      void reviewed(msgpack::Reader& reader);
       // Publishes a change made outside a redraw, unless a redraw under way will.
       void publish(bool was_settled) noexcept;
       // Asks for the frame of every float placed since it was last asked.
@@ -237,6 +255,9 @@ export {
       ds::String<ConcurrentMemory> clipboard_;
       ds::String<ConcurrentMemory> link_;
       ds::String<ConcurrentMemory> explored_;
+      // What the review module sent and the runtime has not taken, one JSON object after another.
+      ds::Vec<char, ConcurrentMemory> reviews_;
+      ds::Vec<std::uint32_t, ConcurrentMemory> review_ends_;
       // Whether the person did something that may open a link: one link opens for each thing
       // they do, so nothing in the editor opens links by itself, or many at once. It holds from
       // the keys or the click until the first flush after Neovim took them, which is drawn once

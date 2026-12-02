@@ -8,6 +8,7 @@ import telar.base.ds;
 import telar.tbc;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 
@@ -210,6 +211,22 @@ namespace telar::gui::features::explorer {
     return asked.view() == path || !holder(path).empty();
   }
 
+  Review::Review(Memory& memory)
+      : asked(memory),
+        root(memory),
+        source(memory),
+        label(memory),
+        text(memory),
+        files(memory) {}
+
+  std::string_view Review::path(const Reviewed& file) const noexcept {
+    return sliceOf(text, file.path, file.path_size);
+  }
+
+  bool Review::covers(std::string_view path) const noexcept {
+    return asked.view() == path;
+  }
+
   Touches::Touches(Memory& memory)
       : text(memory),
         items(memory) {}
@@ -245,6 +262,7 @@ namespace telar::gui::features::explorer {
         directories(made_in),
         repository(made_in),
         worktrees(made_in),
+        review(made_in),
         inspections(made_in),
         search(made_in),
         touches(made_in),
@@ -374,6 +392,8 @@ namespace telar::gui::features::explorer {
       return state.touches.waiting == 0 && (!state.touches.known || state.touches.stale);
     case NeedKind::worktrees:
       return state.lists_worktrees && state.worktrees.waiting == 0 && (!state.worktrees.known || state.worktrees.stale || !state.worktrees.covers(need.path));
+    case NeedKind::review:
+      return state.reviews && state.review.waiting == 0 && (!state.review.known || state.review.stale || !state.review.covers(need.path));
     }
 
     return false;
@@ -436,6 +456,11 @@ namespace telar::gui::features::explorer {
       state.worktrees.known = state.worktrees.known && state.worktrees.covers(need.path);
       state.worktrees.asked.assign(need.path);
       state.worktrees.waiting = request_id;
+      break;
+    case NeedKind::review:
+      state.review.known = state.review.known && state.review.covers(need.path);
+      state.review.asked.assign(need.path);
+      state.review.waiting = request_id;
       break;
     case NeedKind::inspection: {
       auto& inspection = keepInspection(state, need.path);
@@ -586,6 +611,60 @@ namespace telar::gui::features::explorer {
     repository.stale = false;
     repository.waiting = 0;
     settle(state);
+    return true;
+  }
+
+  bool receive(State& state, const ReviewChangeSet& answer) {
+    auto& review = state.review;
+    if (review.waiting == 0 || review.waiting != answer.request_id) {
+      return false;
+    }
+
+    const auto keep = [&](std::string_view text) {
+      const auto offset = static_cast<std::uint32_t>(review.text.size());
+
+      review.text.extend(std::span<const char>{text});
+      return offset;
+    };
+
+    review.known = true;
+    review.stale = false;
+    review.refused = false;
+    review.waiting = 0;
+    review.truncated = answer.truncated;
+    review.root.assign(answer.root);
+    review.source.assign(answer.source);
+    review.label.assign(answer.label);
+    review.text.clear();
+    review.files.clear();
+    for (const auto& told : answer.files) {
+      review.files.push({
+          .path = keep(told.path),
+          .path_size = static_cast<std::uint16_t>(std::min<std::size_t>(told.path.size(), std::numeric_limits<std::uint16_t>::max())),
+          .status = told.status,
+          .group = told.group,
+          .added = told.added,
+          .removed = told.removed,
+          .hunks = told.hunks,
+          .viewed = told.viewed,
+          .folded = told.folded,
+      });
+    }
+
+    review.pending = static_cast<std::uint32_t>(std::ranges::count_if(answer.comments, [](const ReviewCommentRow& comment) {
+      return comment.state == ReviewCommentState::pending;
+    }));
+
+    settle(state);
+    return true;
+  }
+
+  bool receive(State& state, const ReviewChanged& changed) noexcept {
+    if (!state.review.known || state.review.root.view() != changed.root) {
+      return false;
+    }
+
+    state.review.stale = true;
     return true;
   }
 
@@ -1027,6 +1106,17 @@ namespace telar::gui::features::explorer {
       ours = true;
     }
 
+    // A review the runtime refused lists nothing, until the window asks again.
+    if (request != 0 && state.review.waiting == request) {
+      state.review.waiting = 0;
+      state.review.known = true;
+      state.review.stale = false;
+      state.review.refused = true;
+      state.review.root.clear();
+      state.review.files.clear();
+      ours = true;
+    }
+
     // Worktrees the runtime refused are none, until the window asks again.
     if (request != 0 && state.worktrees.waiting == request) {
       state.worktrees.waiting = 0;
@@ -1120,6 +1210,8 @@ namespace telar::gui::features::explorer {
     state.repository.stale = true;
     state.worktrees.waiting = 0;
     state.worktrees.stale = true;
+    state.review.waiting = 0;
+    state.review.stale = true;
     state.search.waiting = 0;
     state.search.known = false;
     state.locating = 0;

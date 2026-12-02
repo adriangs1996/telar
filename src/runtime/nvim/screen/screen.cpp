@@ -5,6 +5,8 @@ import telar.tbc;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.wire.nvim;
+import telar.wire.review;
+import telar.base.text;
 
 namespace telar::runtime {
 
@@ -182,6 +184,8 @@ namespace telar::runtime {
       : memory_(memory),
         grids_(memory),
         highlights_(memory),
+        slot_of_(memory),
+        slot_marks_(memory),
         links_(memory),
         clusters_(memory),
         cluster_slots_(memory),
@@ -525,6 +529,48 @@ namespace telar::runtime {
     highlights_.atMut(id) = value;
     highlights_at_ = stamp();
     return true;
+  }
+
+  void NvimScreen::highlightName(std::uint32_t id, std::string_view name) {
+    constexpr std::string_view card = "TelarReviewSlot_";
+    constexpr std::string_view hunk = "TelarReviewHunk_";
+    constexpr std::size_t most_marks = 8192;
+    const bool is_card = name.starts_with(card);
+
+    if (id >= NvimLimits::highlights || (!is_card && !name.starts_with(hunk))) {
+      return;
+    }
+
+    const auto number = parseExact<std::uint64_t>(name.substr(card.size()));
+
+    if (!number || *number == 0) {
+      return;
+    }
+
+    const NvimSlotMark mark{.kind = is_card ? ReviewSlotKind::card : ReviewSlotKind::hunk, .id = *number};
+
+    if (id >= slot_of_.size()) {
+      slot_of_.resize(std::size_t{id} + 1, 0);
+    }
+
+    if (slot_of_[id] != 0) {
+      slot_marks_.atMut(slot_of_[id] - 1U) = mark;
+    } else if (slot_marks_.size() < most_marks) {
+      slot_marks_.push(mark);
+      slot_of_.atMut(id) = static_cast<std::uint16_t>(slot_marks_.size());
+    }
+  }
+
+  ds::Option<NvimSlotMark> NvimScreen::slotOf(std::uint16_t id) const noexcept {
+    if (id >= slot_of_.size() || slot_of_[id] == 0) {
+      return ds::none;
+    }
+
+    return slot_marks_[slot_of_[id] - 1U];
+  }
+
+  bool NvimScreen::keptSlots() const noexcept {
+    return !slot_marks_.empty();
   }
 
   std::uint16_t NvimScreen::link(std::string_view url) {

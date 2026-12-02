@@ -308,6 +308,8 @@ namespace telar::gui::application {
         ServerTag::runtime_clipboard_chunk,
         ServerTag::pane_theme,
         ServerTag::history_workspaces,
+        // The answer to the CLI's review comment, which a window never sends.
+        ServerTag::review_commented,
     };
 
     // Whether each message of ServerTag is routed by `routes`, a handler per tag, or listed in
@@ -427,6 +429,10 @@ namespace telar::gui::application {
         std::type_identity<NvimPick>{},
         std::type_identity<NvimOpenFiles>{},
         std::type_identity<NvimExplore>{},
+        std::type_identity<NvimSlots>{},
+        std::type_identity<NvimCard>{},
+        std::type_identity<ReviewChanged>{},
+        std::type_identity<ReviewChangeSet>{},
         std::type_identity<NvimLink>{},
         std::type_identity<ClipboardDesktopRequest>{},
         std::type_identity<ClipboardDesktopExecute>{},
@@ -764,6 +770,22 @@ namespace telar::gui::application {
     return nvim::receive(*this, message);
   }
 
+  Change Session::apply(const NvimSlots& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const NvimCard& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const ReviewChangeSet& message) {
+    return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
+  }
+
+  Change Session::apply(const ReviewChanged& message) {
+    return features::explorer::receive(explorer, message) ? Change::explorer : Change::none;
+  }
+
   Change Session::apply(const TextResults& message) {
     return nvim::receive(*this, message);
   }
@@ -989,6 +1011,7 @@ namespace telar::gui::application {
   template ds::Option<std::uint64_t> Session::Link::ask<MeasureDirectory>(MeasureDirectory request);
   template ds::Option<std::uint64_t> Session::Link::ask<QueryChanges>(QueryChanges request);
   template ds::Option<std::uint64_t> Session::Link::ask<QueryWorktrees>(QueryWorktrees request);
+  template ds::Option<std::uint64_t> Session::Link::ask<QueryReview>(QueryReview request);
   template ds::Option<std::uint64_t> Session::Link::ask<InspectFile>(InspectFile request);
   template ds::Option<std::uint64_t> Session::Link::ask<ChangeFiles>(ChangeFiles request);
   template ds::Option<std::uint64_t> Session::Link::ask<UndoFileChanges>(UndoFileChanges request);
@@ -1025,6 +1048,9 @@ namespace telar::gui::application {
   template void Session::Link::send<NvimBuffers>(const NvimBuffers& message);
   template void Session::Link::send<NvimList>(const NvimList& message);
   template void Session::Link::send<NvimPreview>(const NvimPreview& message);
+  template void Session::Link::send<NvimReview>(const NvimReview& message);
+  template void Session::Link::send<NvimSlotMeasured>(const NvimSlotMeasured& message);
+  template void Session::Link::send<NvimCardAction>(const NvimCardAction& message);
   template void Session::Link::send<FindText>(const FindText& message);
   template void Session::Link::send<NvimMenuSelect>(const NvimMenuSelect& message);
   template void Session::Link::send<NvimNavigate>(const NvimNavigate& message);

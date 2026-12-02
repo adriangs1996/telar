@@ -17,6 +17,7 @@ import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.worktrees;
 import telar.config.core;
@@ -153,6 +154,11 @@ export {
         ClientRequest<NvimPreview>,
         ClientRequest<NvimList>,
         ClientRequest<NvimConfiguration>,
+        ClientRequest<NvimReview>,
+        ClientRequest<NvimSlotMeasured>,
+        ClientRequest<NvimCardAction>,
+        ClientRequest<QueryReview, ClientRole::control>,
+        ClientRequest<ReviewComment, ClientRole::control>,
         ClientRequest<ClosePane>,
         ClientRequest<PaneInput>,
         ClientRequest<PaneCommand>,

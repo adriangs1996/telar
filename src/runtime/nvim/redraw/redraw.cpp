@@ -91,6 +91,10 @@ namespace telar::runtime {
         return take() && reader_.map(pairs);
       }
 
+      bool skip() noexcept {
+        return take() && reader_.skip();
+      }
+
       // A buffer, window or tab page: an extension holding its number, or the number itself.
       bool handle(std::uint64_t& value) noexcept {
         if (!take()) {
@@ -320,7 +324,53 @@ namespace telar::runtime {
         highlightField(context.screen, highlight, *key, *value);
       }
 
-      return context.screen.highlight(id, highlight);
+      if (!context.screen.highlight(id, highlight)) {
+        return false;
+      }
+
+      // With ext_hlstate, the cterm attributes, then what the highlight was made of: the review
+      // module's slots are known by their group's name.
+      std::uint32_t parts = 0;
+
+      if (!arguments.more() || !arguments.skip() || !arguments.more() || !arguments.array(parts)) {
+        return !arguments.failed();
+      }
+
+      auto& reader = arguments.reader();
+
+      for (std::uint32_t part = 0; part < parts; ++part) {
+        std::uint32_t fields = 0;
+
+        if (!reader.map(fields)) {
+          return false;
+        }
+
+        for (std::uint32_t field = 0; field < fields; ++field) {
+          const auto key = reader.string();
+
+          if (!key) {
+            return false;
+          }
+
+          if (*key != "hi_name") {
+            if (!reader.skip()) {
+              return false;
+            }
+
+            continue;
+          }
+
+          const auto name = reader.string();
+
+          if (!name) {
+            return false;
+          }
+
+          context.screen.highlightName(id, *name);
+        }
+      }
+
+      return true;
     }
 
     bool defaultColors(Context& context, Arguments& arguments) {

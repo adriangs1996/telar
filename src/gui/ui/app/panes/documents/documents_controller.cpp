@@ -12,6 +12,12 @@ namespace telar::gui::qt {
     return store_.session().findPane(pane_id);
   }
 
+  const application::nvim::ReviewCard* DocumentsController::card(std::uint64_t pane_id, std::uint64_t key) const noexcept {
+    const auto* editor = application::nvim::editor(store_.session(), pane_id);
+
+    return editor == nullptr ? nullptr : application::nvim::cardOfDocument(*editor, key);
+  }
+
   bool DocumentsController::key(std::uint64_t pane_id, const QKeyEvent& event) {
     const auto* current = pane(pane_id);
     if (current == nullptr || !current->document_shown) {

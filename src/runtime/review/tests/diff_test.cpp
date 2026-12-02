@@ -3,8 +3,9 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.base.ds;
-import telar.platform.fs;
+import telar.runtime.review.tests.fixture;
 import telar.runtime.review.diff;
+import telar.wire.review;
 
 namespace {
 
@@ -12,40 +13,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
-
-  // What a shell command printed; the case fails when it fails.
-  std::string output(const std::string& command) {
-    static int runs = 0;
-    const auto file = std::format("/tmp/telar-review-output-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(), ++runs);
-
-    check(std::system(std::format("{} > '{}'", command, file).c_str()) == 0, command);
-
-    std::ifstream stream{file};
-    std::string text{std::istreambuf_iterator<char>{stream}, {}};
-
-    std::remove(file.c_str());
-    return text;
-  }
-
-  // The fixture's worktree, the fake agent's patch applied, in a directory of its own.
-  struct Fixture {
-    TemporaryDirectory directory{"/tmp/telar-review-XXXXXX"};
-
-    Fixture() {
-      const auto* tool = std::getenv("TELAR_REVIEW_FIXTURE_TOOL");
-
-      check(tool != nullptr, "the fixture tool is named");
-      output(std::format("'{}' '{}' --git-only", tool, directory.path()));
-    }
-
-    [[nodiscard]] std::string worktree() const {
-      return std::format("{}/fix-scrollback", directory.path());
-    }
-
-    [[nodiscard]] std::string diff(std::string_view base = "main") const {
-      return output(std::format("cd '{}' && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git diff -z --raw --numstat -p -U0 --histogram --inter-hunk-context=3 --no-color --no-ext-diff --no-textconv -M {}", worktree(), base));
-    }
-  };
+  using review_tests::Fixture;
+  using review_tests::output;
 
   std::string_view lineText(const ChangeSet& set, const ReviewHunk& hunk, std::size_t index) {
     return set.text(set.lines(hunk)[index].text);

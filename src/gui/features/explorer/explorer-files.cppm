@@ -8,6 +8,7 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
 import telar.wire.files;
+import telar.wire.review;
 import telar.wire.vocabulary;
 
 export namespace telar::gui::features::explorer {
@@ -146,6 +147,44 @@ export namespace telar::gui::features::explorer {
     [[nodiscard]] std::string_view holder(std::string_view path) const noexcept;
     // Whether what is held lists the worktrees of `path`'s repository: it was asked about, or a
     // worktree listed holds it.
+    [[nodiscard]] bool covers(std::string_view path) const noexcept;
+  };
+
+  // A file of the review, as the review lens lists it: its path is a piece of the review's text.
+  struct Reviewed {
+    std::uint32_t path = 0;
+    std::uint16_t path_size = 0;
+    ReviewStatus status = ReviewStatus::modified;
+    ReviewGroup group = ReviewGroup::code;
+    std::uint32_t added = 0;
+    std::uint32_t removed = 0;
+    std::uint32_t hunks = 0;
+    std::uint32_t viewed = 0;
+    bool folded = false;
+  };
+
+  // The review of the worktree the directory asked about is in: its files in the order the
+  // runtime lists them, code first. None outside a repository.
+  struct Review {
+    explicit Review(Memory& memory);
+
+    // The directory asked about, the worktree the review is of, and its source and label.
+    ds::String<Memory> asked;
+    ds::String<Memory> root;
+    ds::String<Memory> source;
+    ds::String<Memory> label;
+    ds::Vec<char, Memory> text;
+    ds::Vec<Reviewed, Memory> files;
+    std::uint32_t pending = 0;
+    bool truncated = false;
+    bool known = false;
+    bool stale = false;
+    // The runtime refused it: outside a repository, or a source that does not resolve.
+    bool refused = false;
+    std::uint64_t waiting = 0;
+
+    [[nodiscard]] std::string_view path(const Reviewed& file) const noexcept;
+    // Whether what is held is the review `path` is in.
     [[nodiscard]] bool covers(std::string_view path) const noexcept;
   };
 
