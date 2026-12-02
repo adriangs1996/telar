@@ -548,6 +548,21 @@ check(last_sent("send").purpose == "ask" and last_sent("send").ask.question == "
 press(" rr")
 check(last_sent("review_agent") and last_sent("review_agent").key == "k1", "<leader>rr asks for a reviewer")
 
+-- A new restricted reviewer comes first; a pull request's picker offers nothing else.
+local reviewer = "New reviewer · Claude Code (read-only) · read-only · no shell but telar review · no network"
+local function reviewers(rows, providers)
+  sent = {}
+  _G.__telar_review(vim.json.encode({ kind = "agents", key = "k1", title = "Review with…", purpose = "review", reviewers = { { provider = "claude", label = reviewer } }, rows = rows, left_out = 0, providers = providers }))
+  return sent[#sent]
+end
+prompt = reviewers({ { pane = 4, generation = 2, provider = "codex", status = "ready" } }, { "codex" })
+check(vim.deep_equal(prompt.message[5], { reviewer, "codex · pane 4 · ready", "New agent…" }), "the new reviewer first: " .. vim.inspect(prompt.message[5]))
+_G.__telar_prompt_answer(prompt.message[1], true, 1)
+settle()
+check(vim.deep_equal(last_sent("new_reviewer"), { op = "new_reviewer", key = "k1", provider = "claude" }), "picking it starts it")
+prompt = reviewers({}, {})
+check(vim.deep_equal(prompt.message[5], { reviewer }), "a pull request's picker: no running agent, no New agent…")
+
 -- Theme: the tints follow telar's palette.
 local theme = vim.json.decode(table.concat(vim.fn.readfile(root .. "/integrations/nvim/tests/zenburn.json"), "\n"))
 require("telar.theme").apply(theme)

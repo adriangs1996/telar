@@ -132,6 +132,8 @@ export namespace telar::runtime {
     // A new agent to start instead, in a tab of `directory`: the provider's program and the prompt.
     ds::String<ConcurrentMemory> program;
     ds::String<ConcurrentMemory> directory;
+    // What goes between the program and the prompt: a new reviewer's restrictions.
+    ds::Vec<ds::String<ConcurrentMemory>, ConcurrentMemory> arguments;
     // The JSON the runtime hands back as a `delivered` request once it is sent.
     ds::String<ConcurrentMemory> receipt;
     ds::String<ConcurrentMemory> provider;

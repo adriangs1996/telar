@@ -480,6 +480,27 @@ namespace telar::runtime {
       out.assign(::realpath(out.data(), resolved.dataMut()) != nullptr ? std::string_view{resolved.data()} : path);
     }
 
+    // The one agent CLI telar starts as a reviewer that only reads and comments, its restriction
+    // checked with real calls. Not Codex: its read-only sandbox also refuses the Unix socket
+    // `telar review comment` connects to.
+    constexpr std::string_view reviewer_provider = "claude";
+    constexpr std::string_view reviewer_label = "New reviewer · Claude Code (read-only) · read-only · no shell but telar review · no network";
+
+    // Whether `program` is on the runtime's PATH, where a pane it starts looks for it.
+    bool installed(ConcurrentMemory& memory, std::string_view program) {
+      const auto* variable = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      // Copied out of the environment, as std::env::var does: another thread may change it.
+      const Text path{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+      ds::Array<char, PATH_MAX> found{};
+
+      return findExecutable({.path = path.view(), .program = program}, found.viewMut());
+    }
+
+    // A pull request is untrusted: an agent that reviews it has no shell of its own.
+    bool untrusted(std::string_view source) {
+      return source.starts_with("pr:");
+    }
+
     // Whether `path` is in the checkout at `root`, and not in a worktree telar made nested under it.
     bool inCheckout(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view root, std::string_view path) {
       Text directory{memory};
@@ -897,6 +918,7 @@ namespace telar::runtime {
       : text(memory),
         program(memory),
         directory(memory),
+        arguments(memory),
         receipt(memory),
         provider(memory) {}
 
@@ -2449,7 +2471,7 @@ namespace telar::runtime {
       return;
     }
 
-    if (op.view() == "send" || op.view() == "new_agent") {
+    if (op.view() == "send" || op.view() == "new_agent" || op.view() == "new_reviewer") {
       deliver(session, parsed, op.view(), request, result);
       return;
     }
@@ -2727,6 +2749,17 @@ namespace telar::runtime {
       return;
     }
 
+    // A fresh session judges a change more fairly than its author. A pull request's reviewer is
+    // only one of these: a running agent has a shell.
+    const bool reviewing = op == "review_agent";
+    const bool restricted = reviewing && untrusted(session.source.view());
+    const bool fresh = reviewing && installed(memory_, reviewer_provider);
+
+    if (restricted && !fresh) {
+      notify(result, request.pane, "A pull request is reviewed only by a new reviewer with no shell, which telar starts with Claude Code: it is not on PATH.", "warn");
+      return;
+    }
+
     JsonWriter json{memory_};
     Text title{memory_};
     std::uint32_t left_out = 0;
@@ -2750,8 +2783,14 @@ namespace telar::runtime {
     }
 
     json.field("worktree", baseName(session.root.view()));
+    json.key("reviewers").openArray();
+    if (fresh) {
+      json.open().field("provider", reviewer_provider).field("label", reviewer_label).close();
+    }
+
+    json.closeArray();
     json.key("rows").openArray();
-    for (const auto& agent : request.agents.view()) {
+    for (const auto& agent : restricted ? decltype(request.agents.view()){} : request.agents.view()) {
       if (!inCheckout(memory_, request, session.root.view(), agent.directory.view())) {
         ++left_out;
         continue;
@@ -2764,7 +2803,9 @@ namespace telar::runtime {
     json.closeArray().field("left_out", left_out);
     json.key("providers").openArray();
     for (const std::string_view provider : {"claude", "codex", "pi", "cursor", "opencode", "antigravity"}) {
-      json.string(provider);
+      if (!restricted) {
+        json.string(provider);
+      }
     }
 
     json.closeArray().close();
@@ -2778,6 +2819,15 @@ namespace telar::runtime {
     readText(parsed, "purpose", purpose);
     if (purpose.empty()) {
       purpose.assign("fix");
+    }
+
+    const bool reviewer = op == "new_reviewer";
+    const bool restricted = untrusted(session.source.view());
+
+    if (reviewer) {
+      purpose.assign("review");
+    } else if (restricted && purpose.view() == "review") {
+      throw Refusal{"A pull request is reviewed by a new reviewer, which has no shell: <leader>rr offers one."};
     }
 
     ReviewDelivery delivery{memory_};
@@ -2801,12 +2851,36 @@ namespace telar::runtime {
       }
     }
 
-    if (op == "new_agent") {
+    if (op == "new_agent" || reviewer) {
       Text provider{memory_};
 
       readText(parsed, "provider", provider);
       if (provider.empty() || provider.view().contains('/') || provider.view().starts_with('-')) {
         throw Refusal{"Pick a provider telar knows."};
+      }
+
+      if (reviewer && provider.view() != reviewer_provider) {
+        throw Refusal{"telar cannot keep that agent to reading and commenting."};
+      }
+
+      // Read, search and `telar review` only: any other command, the web and MCP servers are
+      // denied, never asked. A pull request's reviewer loads no settings file, which could allow
+      // more, and reads no file outside its worktree.
+      if (reviewer) {
+        Text listing{memory_};
+
+        listing.assign("Bash(telar review --json ");
+        listing.append(session.source.view());
+        listing.push(')');
+        if (restricted) {
+          delivery.arguments.emplace(memory_, "--restricted");
+        }
+
+        const ds::Array<std::string_view, 9> arguments{"--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+
+        for (const auto argument : arguments.view()) {
+          delivery.arguments.emplace(memory_, argument);
+        }
       }
 
       delivery.provider.assign(provider.view());

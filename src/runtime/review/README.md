@@ -55,6 +55,7 @@ what it asks:
 | `review_agent` | `key` | `agents` |
 | `send` | `key`, `pane`, `generation`, `purpose` and `ask` as the `agents` call gave them | `file` for every file with a sent comment, `notify` |
 | `new_agent` | `key`, `provider`, `purpose`, `ask` | `notify` |
+| `new_reviewer` | `key`, `provider` (one of `reviewers`): starts it restricted, with the review prompt | `notify` |
 | `accept`, `dismiss` | `key`, `id` (a draft of the open thread) | `file`, `summary` |
 | `applied` | `key`, `id`: `<leader>rp` put that comment's suggestion in the buffer | `file`, `summary`; the comment is `applied` |
 | `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
@@ -96,12 +97,16 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 - `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
   out inside `file` and `open`).
 - `notify`: `{ message, level }` (`info`, `warn`, `error`): Lua calls `vim.notify`.
-- `agents`: `{ key, title, purpose (fix, review or ask), ask?, rows = [{ pane, generation, provider, status, worktree, last_event, busy }], left_out, providers = [names] }`:
+- `agents`: `{ key, title, purpose (fix, review or ask), ask?, reviewers = [{ provider, label }], rows = [{ pane, generation, provider, status, worktree, last_event, busy }], left_out, providers = [names] }`:
   Lua asks with `vim.ui.select` (title `title`, followed by `· N agents in other worktrees are not
   listed` when `left_out` is not 0, since `vim.ui.select` has no footer); a busy row says `busy ·
-  the prompt would land mid-turn` and cannot be picked; the last choice is `New agent…`, which
-  asks for a provider among `providers` and sends `new_agent`. A picked row sends `send`. Both
-  carry `purpose` and `ask` back.
+  the prompt would land mid-turn` and cannot be picked; the last choice, while `providers` is not
+  empty, is `New agent…`, which asks for a provider among `providers` and sends `new_agent`. A
+  picked row sends `send`. Both carry `purpose` and `ask` back. `reviewers`, listed first by
+  their `label`, come only for `review_agent`: one per installed CLI telar starts restricted to
+  reading and `telar review` (`claude`); a pick sends `new_reviewer`. For a `pr:N` review they
+  are all it lists: `rows` and `providers` are empty, and a `send` or `new_agent` whose purpose
+  is `review` is refused.
 - `measured`: `{ id, slot, rows }`: the window measured a slot (`slot` is `card` or `hunk`; `id` is
   the number of its group name: the comment id or the hunk index); Lua sets that slot's rows to
   `rows`. `kind` is taken by the call itself, hence `slot`.

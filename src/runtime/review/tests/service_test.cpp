@@ -1,3 +1,5 @@
+#include <cstdlib>
+
 import std;
 import telar.testing;
 import telar.testing.test_memory;
@@ -406,6 +408,79 @@ namespace {
     check(Reviewer::payload(delivered, "file").contains("\"state\":\"sent\""), "and the comments say sent");
   }
 
+  // PATH as `directory` and the system's own while it lives: a `claude` in `directory` is installed.
+  struct SearchPath {
+    explicit SearchPath(const std::string& directory) {
+      std::filesystem::create_directories(directory);
+      ::setenv("PATH", (directory + ":/usr/bin:/bin").c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
+    }
+
+    ~SearchPath() {
+      ::setenv("PATH", saved.c_str(), 1); // NOLINT(concurrency-mt-unsafe): as above
+    }
+
+    SearchPath(const SearchPath&) = delete;
+    SearchPath& operator=(const SearchPath&) = delete;
+
+    std::string saved = std::getenv("PATH") != nullptr ? std::getenv("PATH") : ""; // NOLINT(concurrency-mt-unsafe): as above
+  };
+
+  // A fake `claude` in `directory`, never run: the reviewer's argv is checked as it would be given.
+  std::string fakeClaude(const std::string& directory) {
+    std::filesystem::create_directories(directory);
+    std::ofstream{directory + "/claude"} << "#!/bin/sh\nexit 0\n";
+    std::filesystem::permissions(directory + "/claude", std::filesystem::perms::owner_all);
+    return directory;
+  }
+
+  std::vector<std::string> arguments(const ReviewDelivery& delivery) {
+    std::vector<std::string> list;
+
+    for (const auto& argument : delivery.arguments.view()) {
+      list.emplace_back(argument.view());
+    }
+
+    return list;
+  }
+
+  // Review with Agent offers a new reviewer of each installed CLI telar can restrict, first, and
+  // starts it in the review's worktree with the review prompt after the flags that restrict it.
+  void reviewsWithANewReviewer() {
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture), ""};
+
+    reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
+
+    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+    const auto key = field(opened, "key");
+    const auto ask = [&](const std::string& json) {
+      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), json);
+    };
+
+    {
+      const SearchPath path{std::format("{}/empty", fixture.directory.path())};
+
+      check(Reviewer::payload(ask(std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents").contains(R"("reviewers":[])"), "no claude on PATH, no new reviewer");
+    }
+
+    const SearchPath path{fakeClaude(std::format("{}/bin", fixture.directory.path()))};
+    const auto agents = Reviewer::payload(ask(std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents");
+
+    check(agents.contains(R"("reviewers":[{"provider":"claude","label":"New reviewer · Claude Code (read-only) · read-only · no shell but telar review · no network"}])"), std::format("a new reviewer: {}", agents));
+    check(agents.contains("\"pane\":7") && agents.contains(R"("providers":["claude")"), "and the running agents and providers after it");
+
+    ask(std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Why?"}})", key));
+    check(Reviewer::payload(ask(std::format(R"({{"op":"fix","key":"{}"}})", key)), "agents").contains(R"("reviewers":[])"), "a fix offers no reviewer");
+
+    const auto started = ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
+    const std::vector<std::string> expected{"--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json worktree:fix-scrollback)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+
+    check(started.delivery.hasValue() && started.delivery->program.view() == "claude" && started.delivery->directory.view() == field(opened, "root"), "claude, in the review's worktree");
+    check(arguments(*started.delivery) == expected, "restricted to reading and telar review");
+    check(started.delivery->text.view().starts_with("Review the changes on worktree:fix-scrollback"), "with the review prompt");
+    check(Reviewer::payload(ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"codex"}})", key)), "notify").contains("cannot keep that agent"), "a CLI telar cannot restrict is refused");
+  }
+
   // E2E-6: what an agent files is a draft on lines of the change set; anything else is refused.
   void agentsFileDrafts() {
     const Fixture fixture;
@@ -675,6 +750,31 @@ namespace {
     const auto marker = std::format("{}/telar-untrusted", directory.substr(0, directory.size() - 1));
 
     check(std::filesystem::exists(marker), "marked untrusted");
+
+    // Its reviewer is only a new one, which loads no settings file: a running agent has a shell.
+    {
+      const SearchPath empty{std::format("{}/empty", fixture.directory.path())};
+
+      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", field(opened, "key"))), "notify").contains("Claude Code: it is not on PATH"), "with no claude on PATH, none");
+    }
+
+    {
+      const SearchPath path{fakeClaude(std::format("{}/bin", fixture.directory.path()))};
+      const auto key = field(opened, "key");
+
+      reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = worktree}};
+
+      const auto agents = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents");
+
+      check(agents.contains(R"("reviewers":[{"provider":"claude")") && agents.contains(R"("rows":[])") && agents.contains(R"("providers":[])"), std::format("only a new reviewer: {}", agents));
+
+      const auto started = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
+      const std::vector<std::string> expected{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json pr:7)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+
+      check(started.delivery.hasValue() && arguments(*started.delivery) == expected && started.delivery->directory.view() == worktree, "restricted, with no settings file, in its worktree");
+      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"review"}})", key)), "notify").contains("new reviewer"), "a running agent is refused the review");
+      reviewer.agents.clear();
+    }
 
     // Its project configuration is kept off disk, still reviewed from the index, and listed for trust.
     const auto kept_off = [&] {
@@ -1027,6 +1127,7 @@ namespace {
   const telar::testing::Case case_viewed{"e2e.viewedFollowsText", viewedFollowsText};
   const telar::testing::Case case_render{"e2e.commentsRender", commentsRender};
   const telar::testing::Case case_fix{"e2e.fixesWithAnAgent", fixesWithAnAgent};
+  const telar::testing::Case case_reviewer{"e2e.reviewsWithANewReviewer", reviewsWithANewReviewer};
   const telar::testing::Case case_drafts{"e2e.agentsFileDrafts", agentsFileDrafts};
   const telar::testing::Case case_again{"e2e.reviewsAgainAfterAFix", reviewsAgainAfterAFix};
   const telar::testing::Case case_turns{"e2e.namesTheTurnOfEachHunk", namesTheTurnOfEachHunk};

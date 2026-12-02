@@ -162,6 +162,11 @@ untrusted when telar makes it, until you run `:Telar trust` on one of its files:
   `opencode.jsonc`, `.nvim.lua`, `.nvimrc` or `.exrc`. Git keeps them in the index
   (skip-worktree), so the review still shows their changes, and the editor opens them from the
   index, read-only. `:Telar trust` checks them out.
+- **Review with Agent** offers only a new reviewer (see Review with Agent below), started with
+  `--restricted` as well: it loads no settings file, yours included, so no allow rule gives it
+  more, and its file tools read nothing outside the worktree. Agents already running are not
+  listed, since they have a shell. Without `claude` on `PATH` it says so. **Fix** and **Ask**
+  still send to the agent you pick.
 
 Telar loads no project configuration of its own in any worktree, and runs its
 `.telar/setup.json` only when `--setup` asks.
@@ -249,6 +254,23 @@ asks one for findings, and **Ask** for an answer: an agent files them with `tela
 comment` (see `telar review comment --help`). An agent's findings arrive as drafts you accept or
 dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
 hunks viewed, accept drafts, stage, revert or send.
+
+**Review with Agent** lists a new reviewer first, `New reviewer · Claude Code (read-only)`, when
+`claude` is on the runtime's `PATH`: a fresh session judges a change more fairly than the one that
+wrote it. Picked, telar starts it in a new tab of the review's worktree with the review prompt, and
+these flags:
+
+```sh
+claude --tools Read,Grep,Glob,Bash \
+  --allowedTools 'Bash(telar review comment *)' 'Bash(telar review --json SOURCE)' \
+  --permission-mode dontAsk --strict-mcp-config -- PROMPT
+```
+
+It reads and searches files, lists the review and files drafts. Any other command, a compound
+one such as `telar review comment … && curl …`, a command substitution, the web and MCP servers
+are denied, not asked. Allow rules of your Claude Code settings, yours and the project's, still
+apply to it, except in a pull request. Codex is not offered: its read-only sandbox also refuses the Unix socket
+`telar review comment` connects to.
 
 A coordinator agent, or a script, runs the same loop with three commands and nothing else:
 

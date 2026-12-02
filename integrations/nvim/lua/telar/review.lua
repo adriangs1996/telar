@@ -1263,8 +1263,11 @@ api.nvim_create_autocmd("BufWipeout", {
 -- The pick sends back the call's purpose and question: the runtime keeps neither.
 local function agents(data)
   local key = data.key
-  local items = vim.list_extend({}, data.rows or {})
-  items[#items + 1] = "new"
+  -- A new reviewer first: a fresh session judges a change more fairly than its author.
+  local items = vim.list_extend(vim.list_extend({}, data.reviewers or {}), data.rows or {})
+  if #(data.providers or {}) > 0 then
+    items[#items + 1] = "new"
+  end
 
   local title = data.title or "Agents"
   local left_out = data.left_out or 0
@@ -1277,6 +1280,8 @@ local function agents(data)
     format_item = function(item)
       if item == "new" then
         return "New agent…"
+      elseif item.label then
+        return item.label
       end
 
       local parts = { item.provider, "pane " .. tostring(item.pane), item.status, item.worktree }
@@ -1296,6 +1301,8 @@ local function agents(data)
           send({ op = "new_agent", key = key, provider = provider, purpose = data.purpose, ask = data.ask })
         end
       end)
+    elseif item.label then
+      send({ op = "new_reviewer", key = key, provider = item.provider })
     elseif item.busy then
       notify(item.provider .. " · pane " .. tostring(item.pane) .. " is busy: the prompt would land mid-turn.", warn)
     else

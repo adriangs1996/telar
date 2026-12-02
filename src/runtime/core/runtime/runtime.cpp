@@ -3256,7 +3256,14 @@ namespace telar::runtime {
         }
       }
 
-      const ds::Array<std::string_view, 2> arguments{manifest->process_names.entries()[0].view(), delivery.text.view()};
+      ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
+
+      arguments.push(manifest->process_names.entries()[0].view());
+      for (const auto& argument : delivery.arguments.view()) {
+        arguments.push(argument.view());
+      }
+
+      arguments.push(delivery.text.view());
 
       try {
         pane = workspaces_.launchBackground(
