@@ -27,7 +27,8 @@ export namespace telar::gui::qt {
     static void qt_static_metacall(QObject* object, QMetaObject::Call call, int id, void** args);
 
     // The grids, one record each: where it is drawn, in this item's coordinates, and what it is.
-    // Where the cursor's cell is, for what follows it: a trail, the input method.
+    // Where the cursor's cell is drawn, with its grid's rows while a scroll slides them, for
+    // what follows it: a trail, the input method.
     // The cursor the pane draws in a layer of its own, over the cells: visible, lit (its blink),
     // shape ("block", "bar" or "underline"), percentage of the cell it covers, the text of its
     // cell and whether that is wide, and its colors.
@@ -174,6 +175,9 @@ export namespace telar::gui::qt {
 
     // Asks the window's fonts for what draws `cells` and the editor's own font lacks.
     void requestFonts(std::span<const CellValue> cells);
+    // The rows of `grid` are drawn `lift` pixels below their places while a scroll slides
+    // them: the cursor on that grid is drawn with them, on the row Neovim highlights.
+    void slid(std::uint32_t grid, qreal lift);
 
     [[qt::signal]] void controllerChanged();
     [[qt::signal]] void paneIdChanged();
@@ -242,6 +246,7 @@ export namespace telar::gui::qt {
     void publishPrediction();
     void synchronizeCaret(const application::nvim::Editor& editor);
     void restartBlink(const application::nvim::Editor& editor);
+    void placeCursor();
     [[nodiscard]] QRectF gridBounds(const application::nvim::Grid& grid) const noexcept;
     [[nodiscard]] ds::Option<Hit> hit(QPointF position) const;
     void point(const QMouseEvent& event, application::nvim::NvimMouseAction action);
@@ -272,6 +277,12 @@ export namespace telar::gui::qt {
     QTimer blink_;
     bool cursor_on_ = true;
     QRectF cursor_rect_;
+    // The cursor's cell where Neovim puts it, its grid and that grid's bounds, and how far the
+    // grid's rows are from their places: `cursor_rect_` is the cell where it is drawn.
+    QRectF cursor_cell_;
+    QRectF cursor_area_;
+    std::uint32_t cursor_grid_ = 0;
+    qreal cursor_lift_ = 0;
     QString mode_;
     QVariantMap caret_;
     bool ready_ = false;

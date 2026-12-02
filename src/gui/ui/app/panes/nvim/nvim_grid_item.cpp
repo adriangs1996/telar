@@ -74,7 +74,7 @@ namespace telar::gui::qt {
     motion_.place(reach + from + distance);
     motion_.wheel(reach - motion_.position(), now());
     if (!motion_.moving()) {
-      rest();
+      settle();
       return;
     }
 
@@ -90,7 +90,7 @@ namespace telar::gui::qt {
 
   void NvimGridItem::advance() {
     if (!motion_.advance(now()) || !isVisible()) {
-      rest();
+      settle();
       return;
     }
 
@@ -110,6 +110,14 @@ namespace telar::gui::qt {
       setClip(false);
       update();
     }
+  }
+
+  void NvimGridItem::settle() {
+    if (editor_ != nullptr) {
+      editor_->slid(grid_id_, 0);
+    }
+
+    rest();
   }
 
   namespace {
@@ -166,11 +174,21 @@ namespace telar::gui::qt {
     // The grid is the editor's, not this item's: the rows drawn view its cells.
     const auto* shown = editor_ == nullptr ? nullptr : editor_->editorState();
     const auto* current = shown == nullptr ? nullptr : shown->grid(grid_id_);
+    qreal lift = 0;
 
     drawn_rows_.clear();
     shift_ = 0;
     if (current != nullptr && motion_.moving()) {
-      shift_ = slideRows(drawn_rows_, *current, {.offset = motion_.position() - reach_, .row_height = editor_->cellHeight()});
+      const auto offset = motion_.position() - reach_;
+      const auto kept = static_cast<double>(current->departed.count) * editor_->cellHeight();
+
+      shift_ = slideRows(drawn_rows_, *current, {.offset = offset, .row_height = editor_->cellHeight()});
+      // The grid's own rows are drawn as far from their places as the rows that left it reach.
+      lift = drawn_rows_.isEmpty() ? 0 : std::clamp(offset, -kept, kept);
+    }
+
+    if (editor_ != nullptr) {
+      editor_->slid(grid_id_, lift);
     }
   }
 
@@ -179,7 +197,7 @@ namespace telar::gui::qt {
 
     if (current == nullptr || editor_ == nullptr) {
       moved_seen_ = ds::none;
-      rest();
+      settle();
     } else {
       const auto moved = current->departed.moved;
       const auto before = moved_seen_.valueOr(moved);
@@ -188,8 +206,9 @@ namespace telar::gui::qt {
       // The setting a terminal's rows follow: without it they arrive at once.
       if (moved != before && isVisible() && window() != nullptr && editor_->controller() != nullptr && editor_->controller()->configuration().scroll.smooth) {
         slide(static_cast<double>(moved - before) * editor_->cellHeight(), *current);
-      } else if (motion_.moving()) {
-        // The rows drawn view the grid's cells, which this frame changed.
+      } else {
+        // The rows drawn view the grid's cells, which this frame changed; at rest, the editor
+        // hears again that they are in place.
         composeRows();
       }
     }

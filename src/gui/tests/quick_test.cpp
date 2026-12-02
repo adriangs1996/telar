@@ -3572,6 +3572,99 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       view->send(QStringLiteral("<Cmd>enew!<CR>"));
     }
 
+    // A scroll slides the rows to their places, and the cursor with them: it is drawn on the row
+    // Neovim highlights all the way, rather than waiting where that row ends for it to arrive.
+    [[qt::slot]] void editorCursorSlidesWithItsRows() {
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty()) {
+        QSKIP("Neovim is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      const auto original_id = firstPane()->id;
+      const auto tab_count = client_->tabs()->rows()->rowCount();
+      bool opened = false;
+      const auto restore = qScopeGuard([&] {
+        if (opened) {
+          closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+        }
+      });
+      const auto editorView = [&] {
+        const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
+
+        return views.empty() ? nullptr : qobject_cast<NvimItem*>(views.front());
+      };
+
+      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      QTRY_VERIFY_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, runtime_wait_ms);
+      opened = true;
+      QTRY_VERIFY_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), runtime_wait_ms);
+      auto* view = editorView();
+      const auto sliding = [&] {
+        QList<QQuickItem*> pending{view};
+
+        while (!pending.isEmpty()) {
+          auto* item = pending.takeLast();
+          if (QByteArrayView{item->metaObject()->className()}.endsWith("NvimGridItem") && item->clip()) {
+            return true;
+          }
+
+          pending.append(item->childItems());
+        }
+
+        return false;
+      };
+
+      // The window shows the buffer from its first line, the cursor on it.
+      const auto atTop = [&] {
+        const auto* editor = view->editorState();
+        const auto* grid = editor == nullptr ? nullptr : editor->grid(editor->cursor.grid);
+
+        return grid != nullptr && grid->top_line == 0 && editor->cursor.row == 0;
+      };
+
+      view->send(QStringLiteral("<Cmd>call setline(1, map(range(1, 300), 'printf(\"row %d\", v:val)'))<CR>"));
+      QTRY_VERIFY_WITH_TIMEOUT(view->cursorRect().width() > 0, runtime_wait_ms);
+      const auto carets = test::visualItems(*window_->contentItem(), QStringLiteral("editorCaret"));
+
+      QVERIFY(!carets.empty());
+      auto* caret = carets.front();
+      QList<qreal> tops;
+      bool apart = false;
+      const QMetaObject::Connection watch = connect(view, &NvimItem::cursorChanged, this, [&] {
+        apart = apart || !qFuzzyCompare(caret->y() + 1, view->cursorRect().y() + 1);
+        if (sliding() && view->cursorRect().width() > 0) {
+          tops.append(view->cursorRect().y());
+        }
+      });
+
+      // From the first line, half a view down: the cursor keeps its row of the window, and its
+      // line comes up to it from below. A scroll that reaches the window whole does not slide.
+      constexpr int slide_wait_ms = 1500;
+      constexpr int attempts = 8;
+      bool slid = false;
+
+      for (int attempt = 0; attempt < attempts && !slid; ++attempt) {
+        view->send(QStringLiteral("gg"));
+        QTRY_VERIFY_WITH_TIMEOUT(atTop() && !sliding(), runtime_wait_ms);
+        tops.clear();
+        view->send(QStringLiteral("<C-d>"));
+        slid = QTest::qWaitFor(sliding, slide_wait_ms);
+        QTRY_VERIFY_WITH_TIMEOUT(!sliding(), runtime_wait_ms);
+        // Below its place while its line is, and up to it as the line comes.
+        const auto rest = view->cursorRect().y();
+
+        for (qsizetype index = 0; index < tops.size(); ++index) {
+          QVERIFY2(tops[index] >= rest && (index == 0 || tops[index] <= tops[index - 1]), "the cursor left its line while the rows slid");
+        }
+      }
+
+      QObject::disconnect(watch);
+      QVERIFY2(slid, "no scroll slid");
+      QVERIFY2(!tops.isEmpty() && tops.front() > view->cursorRect().y(), "the cursor waited where its line ends");
+      QVERIFY2(!apart, "the caret was not drawn where the cursor is");
+      view->send(QStringLiteral("<Cmd>enew!<CR>"));
+    }
+
     // What Neovim says of its mode has no row of its own under the windows: it is written on the
     // status line of the whole editor, apart from both of its sides, and without that line at
     // the end of the last row.

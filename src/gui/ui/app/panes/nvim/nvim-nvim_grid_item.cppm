@@ -52,6 +52,9 @@ export namespace telar::gui::qt {
     // One display frame of a slide.
     void advance();
     void rest();
+    // Ends a slide and tells the editor its rows are in place. Not from a change of scene: the
+    // editor may be the item being destroyed.
+    void settle();
     // The rows drawn while a slide lasts: the grid's own and the ones that left it.
     void composeRows();
     [[nodiscard]] ScrollTime now() const;

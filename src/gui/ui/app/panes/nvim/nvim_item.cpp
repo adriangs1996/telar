@@ -795,21 +795,23 @@ namespace telar::gui::qt {
   }
 
   void NvimItem::synchronizeCursor(const nvim::Editor& editor) {
-    QRectF bounds;
+    QRectF cell;
+    QRectF area;
 
     if (const auto* grid = editor.grid(editor.cursor.grid); grid != nullptr && editor.cursor.visible) {
-      const auto origin = gridBounds(*grid).topLeft();
-
-      bounds = {origin.x() + (editor.cursor.column * font_.cell.width()), origin.y() + (editor.cursor.row * font_.cell.height()), font_.cell.width(), font_.cell.height()};
+      area = gridBounds(*grid);
+      cell = {area.x() + (editor.cursor.column * font_.cell.width()), area.y() + (editor.cursor.row * font_.cell.height()), font_.cell.width(), font_.cell.height()};
     }
 
-    if (bounds != cursor_rect_) {
-      cursor_rect_ = bounds;
-      cursorChanged();
-      if (hasActiveFocus()) {
-        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
-      }
+    // Another grid's rows are not where this one's slide has them: that grid says its own.
+    if (editor.cursor.grid != cursor_grid_) {
+      cursor_grid_ = editor.cursor.grid;
+      cursor_lift_ = 0;
     }
+
+    cursor_cell_ = cell;
+    cursor_area_ = area;
+    placeCursor();
 
     if (editor.cursor != blink_cursor_) {
       restartBlink(editor);
@@ -820,6 +822,34 @@ namespace telar::gui::qt {
     if (const auto mode = shown(editor.mode.view()); mode != mode_) {
       mode_ = mode;
       modeChanged();
+    }
+  }
+
+  void NvimItem::slid(std::uint32_t grid, qreal lift) {
+    if (grid == cursor_grid_ && std::not_equal_to<>{}(lift, cursor_lift_)) {
+      cursor_lift_ = lift;
+      placeCursor();
+    }
+  }
+
+  // The cursor is drawn on its row where the rows are, not where they slide to; while that row
+  // is out of its grid, it is not drawn.
+  void NvimItem::placeCursor() {
+    auto bounds = cursor_cell_;
+
+    if (std::not_equal_to<>{}(cursor_lift_, 0.0) && !bounds.isEmpty()) {
+      bounds.translate(0, cursor_lift_);
+      if (!cursor_area_.contains(bounds)) {
+        bounds = {};
+      }
+    }
+
+    if (bounds != cursor_rect_) {
+      cursor_rect_ = bounds;
+      cursorChanged();
+      if (hasActiveFocus()) {
+        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+      }
     }
   }
 
