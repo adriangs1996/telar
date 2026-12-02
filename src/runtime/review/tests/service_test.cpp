@@ -408,11 +408,22 @@ namespace {
     check(Reviewer::payload(delivered, "file").contains("\"state\":\"sent\""), "and the comments say sent");
   }
 
-  // PATH as `directory` and the system's own while it lives: a `claude` in `directory` is installed.
+  // PATH as `directory`, then the caller's own without any directory that holds a `claude`, while
+  // it lives: only a `claude` in `directory` is installed, whatever the machine has.
   struct SearchPath {
     explicit SearchPath(const std::string& directory) {
+      std::string path = directory;
+
       std::filesystem::create_directories(directory);
-      ::setenv("PATH", (directory + ":/usr/bin:/bin").c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
+      for (const auto entry : std::views::split(std::string_view{saved}, ':')) {
+        const std::string_view name{entry.begin(), entry.end()};
+
+        if (!name.empty() && !std::filesystem::exists(std::filesystem::path{name} / "claude")) {
+          path.append(":").append(name);
+        }
+      }
+
+      ::setenv("PATH", path.c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
     }
 
     ~SearchPath() {
