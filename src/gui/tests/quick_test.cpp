@@ -3356,6 +3356,71 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY2_WITH_TIMEOUT(shown(application::nvim::NvimPlacement::window).contains(QStringLiteral("the second file")), qPrintable(shown(application::nvim::NvimPlacement::window)), runtime_wait_ms);
     }
 
+    // Control with J or K walks the picker's list as the arrows do, and another query starts on
+    // its first entry, wherever the last one was left.
+    [[qt::slot]] void editorPickerWalksWithControlAndStartsEachQueryAtTheTop() {
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty()) {
+        QSKIP("Neovim is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      const auto original_id = firstPane()->id;
+      const auto tab_count = client_->tabs()->rows()->rowCount();
+      const QTemporaryDir files;
+      bool opened = false;
+      const auto restore = qScopeGuard([&] {
+        if (opened) {
+          closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+        }
+      });
+      const auto editorView = [&] {
+        const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
+
+        return views.empty() ? nullptr : qobject_cast<NvimItem*>(views.front());
+      };
+      const auto rows = [&] {
+        return editorView()->picker().value(QStringLiteral("rows")).toList().size();
+      };
+      const auto current = [&] {
+        const auto pickers = test::visualItems(*window_->contentItem(), QStringLiteral("editorPicker"));
+
+        return pickers.empty() ? -1 : pickers.front()->property("current").toInt();
+      };
+      const auto pickerHasKeys = [&] {
+        const auto fields = test::visualItems(*window_->contentItem(), QStringLiteral("editorPickerSearch"));
+
+        return !fields.empty() && fields.front()->hasActiveFocus();
+      };
+      const auto control = platform::usesCommandKey() ? Qt::MetaModifier : Qt::ControlModifier;
+
+      for (const auto* name : {"one.txt", "two.txt", "three.txt"}) {
+        writeTestFile(files.filePath(QString::fromLatin1(name)), "text\n");
+      }
+
+      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      QTRY_VERIFY_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, runtime_wait_ms);
+      opened = true;
+      QTRY_VERIFY_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Cmd>cd %1<CR>").arg(files.path()));
+      editorView()->send(QStringLiteral("<Cmd>Telar files<CR>"));
+      QTRY_VERIFY_WITH_TIMEOUT(editorView()->picker().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(pickerHasKeys(), runtime_wait_ms);
+      editorView()->searchPicker(QStringLiteral("txt"));
+      QTRY_COMPARE_WITH_TIMEOUT(rows(), 3, runtime_wait_ms);
+      QCOMPARE(current(), 0);
+
+      QTest::keyClick(window_, Qt::Key_J, control);
+      QTest::keyClick(window_, Qt::Key_J, control);
+      QCOMPARE(current(), 2);
+      QTest::keyClick(window_, Qt::Key_K, control);
+      QCOMPARE(current(), 1);
+
+      editorView()->searchPicker(QStringLiteral("t"));
+      QTRY_COMPARE_WITH_TIMEOUT(editorView()->picker().value(QStringLiteral("query")).toString(), QStringLiteral("t"), runtime_wait_ms);
+      QTRY_COMPARE_WITH_TIMEOUT(rows(), 3, runtime_wait_ms);
+      QCOMPARE(current(), 0);
+    }
+
     // With a single tab page the strip over the editor lists Neovim's buffers: the one shown is
     // lit, one with changes is marked, and a click goes to another. Tab pages take the strip
     // once there is more than one.

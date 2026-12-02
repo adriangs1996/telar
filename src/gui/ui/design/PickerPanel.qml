@@ -131,6 +131,21 @@ FocusScope {
     signal rowPointed(int index)
     signal scopeChosen(string name)
 
+    // Where the pointer was over the rows, in the panel's coordinates: a row that comes under a
+    // pointer at rest, as the list changes, is not pointed at, and neither is one the panel opens on.
+    property var pointer: null
+    onVisibleChanged: pointer = null
+
+    function point(area, index) {
+        const at = area.mapToItem(root, area.mouseX, area.mouseY);
+        const moved = pointer !== null && (at.x !== pointer.x || at.y !== pointer.y);
+
+        pointer = at;
+        if (moved) {
+            rowPointed(index);
+        }
+    }
+
     // A layer that fades what passes its right edge, where the renderer has shaders.
     component Fade: ShaderEffect {
         property variant source
@@ -557,9 +572,10 @@ FocusScope {
                     identity: String(line.rowIndex) + ":" + (line.row.identity ?? "")
                     onContainsMouseChanged: {
                         if (containsMouse) {
-                            root.rowPointed(line.rowIndex);
+                            root.point(this, line.rowIndex);
                         }
                     }
+                    onPositionChanged: root.point(this, line.rowIndex)
                     onActivated: root.rowActivated(line.rowIndex)
                 }
             }

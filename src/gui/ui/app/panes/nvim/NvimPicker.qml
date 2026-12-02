@@ -25,6 +25,7 @@ FocusScope {
     property real cellHeight: 0
     readonly property bool shown: picker.open ?? false
     readonly property var rows: picker.rows ?? []
+    readonly property string query: picker.query ?? ""
     readonly property string source: picker.source ?? "files"
     readonly property var sources: [{name: "files", label: "Files", icon: "\uea7b", unit: "file", placeholder: "Search files by name"}, {name: "text", label: "Text", icon: "\uea6d", unit: "match", placeholder: "Search the text of the files"}, {name: "buffers", label: "Buffers", icon: "\ueaf0", unit: "buffer", placeholder: "Search open buffers"}]
     readonly property var currentSource: sources.find(entry => entry.name === source) ?? sources[0]
@@ -91,7 +92,11 @@ FocusScope {
         }
     }
 
-    // A new list starts on its first entry; the preview waits for the keys to rest.
+    // Another query starts on its first entry, whoever typed it; more of the same one keeps the
+    // entry chosen.
+    onQueryChanged: current = 0
+
+    // The preview waits for the keys to rest.
     onRowsChanged: {
         current = Math.min(current, Math.max(0, rows.length - 1));
         marked = [];
@@ -187,7 +192,7 @@ FocusScope {
             return (root.rows.length > 0 ? (root.current + 1) + " / " : "") + total + " " + unit;
         }
         emptyText: (root.picker.loading ?? false) ? "" : root.source === "text" && queryField.text.length < 2 ? "Type to search the text of the files" : "Nothing found"
-        hints: [{keys: ["↑", "↓"], word: "Navigate"}, {keys: ["⇥"], word: "Mark"}, {keys: ["⌃↵"], word: "Split"}, {keys: ["⇧⇥"], word: "Source"}]
+        hints: [{keys: ["↑", "↓", "⌃J", "⌃K"], word: "Navigate"}, {keys: ["⇥"], word: "Mark"}, {keys: ["⌃↵"], word: "Split"}, {keys: ["⇧⇥"], word: "Source"}]
         // What Enter does, where the eye ends.
         trailing: [{keys: ["esc"], word: "Close"}, {keys: ["↵"], word: root.marked.length > 0 ? "Quickfix" : "Open", primary: true}]
         previewShare: root.previewing ? 1 - root.listWidth / root.width : 0
@@ -214,9 +219,9 @@ FocusScope {
                 } else if (root.rows.length > 0) {
                     root.accepted(root.current, control ? "split" : (event.modifiers & Qt.AltModifier) ? "tab" : "");
                 }
-            } else if (event.key === Qt.Key_Down || (event.key === Qt.Key_N && control)) {
+            } else if (event.key === Qt.Key_Down || (control && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
                 root.current = (root.current + 1) % Math.max(1, root.rows.length);
-            } else if (event.key === Qt.Key_Up || (event.key === Qt.Key_P && control)) {
+            } else if (event.key === Qt.Key_Up || (control && (event.key === Qt.Key_P || event.key === Qt.Key_K))) {
                 root.current = (root.current + root.rows.length - 1) % Math.max(1, root.rows.length);
             } else if (event.key === Qt.Key_Tab && root.rows.length > 0) {
                 const kept = root.marked.filter(index => index !== root.current);
