@@ -24,8 +24,11 @@ without an editor pane gets one. With --json the runtime reads the change set:
 status, group, added, removed, binary, folded, too_large, hunks, viewed, blockers:
 its open comments whose first alert is `[!CAUTION]`, and flags: the names of the
 flags it raised, separated by spaces; flagged files first), `hunks` (path, id, old_start,
-old_count, new_start, new_count, viewed, staged) and `comments` (id, parent, path,
-from, to, author, state, sent_to, created_at, source).
+old_count, new_start, new_count, viewed, staged), `comments` (id, parent, path,
+from, to, author, state, sent_to, created_at, source) and `evidence`: the last build
+or test command a shell ran in the worktree (command, cut to 80 bytes, exit_code,
+finished in milliseconds since the epoch, and changed: the files written since), or
+null when none did.
 
 Exit 0; 1 outside a git repository or for a source that does not resolve; 2 no window
 attached, or none with that ID.

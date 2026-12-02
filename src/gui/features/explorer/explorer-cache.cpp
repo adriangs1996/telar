@@ -217,7 +217,8 @@ namespace telar::gui::features::explorer {
         source(memory),
         label(memory),
         text(memory),
-        files(memory) {}
+        files(memory),
+        command(memory) {}
 
   std::string_view Review::path(const Reviewed& file) const noexcept {
     return sliceOf(text, file.path, file.path_size);
@@ -639,6 +640,11 @@ namespace telar::gui::features::explorer {
     review.root.assign(answer.root);
     review.source.assign(answer.source);
     review.label.assign(answer.label);
+    review.ran = answer.evidence.hasValue();
+    review.command.assign(review.ran ? answer.evidence->command : std::string_view{});
+    review.exit_code = review.ran ? answer.evidence->exit_code : 0;
+    review.finished = review.ran ? answer.evidence->finished : 0;
+    review.changed = review.ran ? answer.evidence->changed : 0;
     review.text.clear();
     review.files.clear();
     for (const auto& told : answer.files) {

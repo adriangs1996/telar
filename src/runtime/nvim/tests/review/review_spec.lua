@@ -339,14 +339,29 @@ press("zM")
 check(vim.b.telar_review.folds_closed == 3, "zM closes them again")
 -- telar's default status line reads the variable; the config runs in its own Neovim, away from
 -- any user layer.
-local status = vim.system({
-  vim.v.progpath, "--headless", "-u", root .. "/src/runtime/nvim/config/init.lua",
-  "-c", "lua vim.b.telar_review = " .. vim.inspect(vim.b.telar_review, { newline = " ", indent = "" }) .. "; io.stdout:write(TelarReview())",
-  "-c", "qa!",
-}, { env = { XDG_CONFIG_HOME = repo, XDG_DATA_HOME = repo, XDG_STATE_HOME = repo }, text = true }):wait()
-check(status.stdout == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · 3 of 3 folds closed · zR whole file  ", "the status line: " .. status.stdout .. status.stderr)
+local function status_line()
+  local status = vim.system({
+    vim.v.progpath, "--headless", "-u", root .. "/src/runtime/nvim/config/init.lua",
+    "-c", "lua vim.b.telar_review = " .. vim.inspect(vim.b.telar_review, { newline = " ", indent = "" }) .. "; io.stdout:write(TelarReview())",
+    "-c", "qa!",
+  }, { env = { XDG_CONFIG_HOME = repo, XDG_DATA_HOME = repo, XDG_STATE_HOME = repo }, text = true }):wait()
+  return status.stdout .. status.stderr
+end
+
+local line = status_line()
+check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · no build or test run · 3 of 3 folds closed · zR whole file  ", "the status line: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 5, pending = 0 }))
 check(vim.b.telar_review.viewed == 5, "a summary updates the status")
+
+-- The last build or test run in the worktree: its exit code when it failed, and the files changed since.
+local failed = { command = "ctest -L review --output-on-failure", exit_code = 2, finished = 1, changed = 3 }
+_G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, evidence = failed }))
+check(vim.deep_equal(vim.b.telar_review.evidence, failed), "the summary's evidence joins the status: " .. vim.inspect(vim.b.telar_review))
+line = status_line()
+check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · ✗ ctest -L review --output exit 2 · 3 changed since · 3 of 3 folds closed · zR whole file  ", "a failure in the status line: " .. line)
+_G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, evidence = { command = "make", exit_code = 0, finished = 1, changed = 0 } }))
+line = status_line()
+check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · ✓ make · 3 of 3 folds closed · zR whole file  ", "a success: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0 }))
 
 -- Hunk actions.

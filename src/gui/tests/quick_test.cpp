@@ -2088,6 +2088,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         return chip->isVisible() && chip->width() > 0;
       }),
           runtime_wait_ms);
+      // Atop it, what last built or tested the worktree: the test's shell has no integration.
+      const auto atop = explorer->rows(0)->index(0, 0).data(ListModel::record_role).toMap();
+
+      QCOMPARE(atop.value(QStringLiteral("name")).toString(), QStringLiteral("no build or test run in this worktree"));
       shoot(QStringLiteral("review-explorer"));
       explorer->close();
       closeTemporaryTab({.count = tab_count, .pane_id = original_id});

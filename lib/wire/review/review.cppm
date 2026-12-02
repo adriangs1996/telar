@@ -5,6 +5,7 @@ export module telar.wire.review;
 
 import std;
 import telar.wire.vocabulary;
+import telar.base.ds;
 
 export namespace telar {
   using telar::MessageSchema;
@@ -31,6 +32,8 @@ export {
       static constexpr std::size_t chip_bytes = 128;
       // A file's flags: at most 16 names of at most 32 bytes, separated by spaces.
       static constexpr std::size_t flag_bytes = 16 * 33;
+      // The command line an evidence names, cut to what a line of the lens shows.
+      static constexpr std::size_t evidence_bytes = 80;
     };
 
     // Where a file is listed: code first, then its tests, its docs, and what is listed but never
@@ -200,6 +203,24 @@ export {
               Field<&ReviewCommentRow::created_at, u64, "created_at">,
               Field<&ReviewCommentRow::source, MessageText16<ReviewWireLimits::comment_bytes>, "source">> {};
 
+    // The last build or test command a pane in the worktree ran: its first line, cut and without
+    // control bytes, its exit code, when it finished in milliseconds since the epoch, and how many
+    // files of the change set were modified after that.
+    struct ReviewEvidence {
+      std::string_view command;
+      std::int32_t exit_code{};
+      std::uint64_t finished{};
+      std::uint32_t changed{};
+    };
+
+    template <>
+    struct BodySchema<ReviewEvidence>
+        : Serializer<
+              Field<&ReviewEvidence::command, DisplayText16<ReviewWireLimits::evidence_bytes, false>, "command">,
+              Field<&ReviewEvidence::exit_code, i32, "exit_code">,
+              Field<&ReviewEvidence::finished, u64, "finished">,
+              Field<&ReviewEvidence::changed, u32, "changed">> {};
+
     // A change set: what changed from `base` in the worktree `root`, its files in the order the
     // review lens lists them, every hunk with whether it was viewed or staged, and the comments.
     struct ReviewChangeSet {
@@ -214,6 +235,8 @@ export {
       std::span<const ReviewFileRow> files;
       std::span<const ReviewHunkRow> hunks;
       std::span<const ReviewCommentRow> comments;
+      // None when no pane in the worktree built or tested.
+      ds::Option<ReviewEvidence> evidence;
     };
 
     template <>
@@ -230,7 +253,8 @@ export {
               Field<&ReviewChangeSet::truncated, BoolByte, "truncated">,
               Field<&ReviewChangeSet::files, CountedSpan<u16, ValueCodec<ReviewFileRow>, ReviewWireLimits::files>, "files">,
               Field<&ReviewChangeSet::hunks, CountedSpan<u16, ValueCodec<ReviewHunkRow>, ReviewWireLimits::hunks>, "hunks">,
-              Field<&ReviewChangeSet::comments, CountedSpan<u16, ValueCodec<ReviewCommentRow>, ReviewWireLimits::comments>, "comments">> {};
+              Field<&ReviewChangeSet::comments, CountedSpan<u16, ValueCodec<ReviewCommentRow>, ReviewWireLimits::comments>, "comments">,
+              Field<&ReviewChangeSet::evidence, OptionalValue<ValueCodec<ReviewEvidence>>, "evidence">> {};
 
     // What a review of the worktree `root` shows changed: a hunk viewed, a comment written. A
     // client that shows it asks again.

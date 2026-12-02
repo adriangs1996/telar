@@ -55,7 +55,20 @@ namespace {
         request.agents.push(std::move(entry));
       }
 
+      give(request);
       return service.observe(request);
+    }
+
+    // The build or test commands the panes' shells ran, as the runtime's thread hands them.
+    void give(ReviewRequest& request) const {
+      for (const auto& command : commands) {
+        auto& entry = request.commands.emplace(memory);
+
+        entry.command.assign(command.command);
+        entry.directory.assign(command.directory);
+        entry.exit_code = command.exit_code;
+        entry.finished = command.finished;
+      }
     }
 
     // What the editor was sent, each a JSON object.
@@ -90,10 +103,18 @@ namespace {
       std::string directory;
     };
 
+    struct Command {
+      std::string command;
+      std::string directory;
+      std::int32_t exit_code;
+      std::uint64_t finished;
+    };
+
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory;
     ReviewService service;
     std::vector<Agent> agents;
+    std::vector<Command> commands;
   };
 
   // The string or number a JSON object holds under `name`, as written.
@@ -924,6 +945,67 @@ namespace {
     check(files(configured) == configured_flags, "the configuration's flag raises, one set to false does not, and one that fails or never ends raises nothing");
   }
 
+  void namesBuildsAndTests() {
+    for (const std::string_view built : {"make", "ctest -L review", "cd out/dev && ctest -L '^runtime'", "CC=clang make -j8", "time cargo test --workspace", "/usr/bin/make check", "cmake --build out/dev 2>&1 | grep error:", "npm run test:unit", "bundle exec rspec spec/a_spec.rb", "python3 -m pytest -q", "(cd build; ninja)"}) {
+      check(buildsOrTests(built), std::format("{} builds or tests", built));
+    }
+
+    for (const std::string_view other : {"", "git status", "echo make", "cmake -S . -B out", "cargo fmt", "npm run lint", "npm run", "maker", "go vet ./..."}) {
+      check(!buildsOrTests(other), std::format("{} neither builds nor tests", other));
+    }
+  }
+
+  // The evidence of a review: the last build or test command a pane in its worktree ran, its exit
+  // code, and the files of the change set modified after it finished.
+  void showsTheLastBuildOrTest() {
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture)};
+    std::vector<Byte> arena(1024 * 1024);
+    const auto ask = [&] {
+      ReviewRequest request{reviewer.memory};
+
+      request.kind = ReviewRequestKind::query;
+      request.client = 9;
+      request.request_id = 1;
+      request.path.assign(fixture.worktree());
+      request.source.assign("worktree:fix-scrollback");
+      reviewer.give(request);
+      return reviewer.service.observe(request);
+    };
+    const auto now = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+
+    auto answered = ask();
+    auto set = decodeSet(answered, arena);
+
+    check(!set.evidence, "no evidence before any pane built or tested");
+    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open").contains("evidence"), "nor in the editor");
+
+    // A success in a directory of the worktree, by a path through /tmp's link; a later failure in
+    // the main checkout is another worktree's.
+    reviewer.commands = {
+        {.command = "ctest -L review", .directory = fixture.worktree() + "/src", .exit_code = 0, .finished = now},
+        {.command = "make test", .directory = fixture.main(), .exit_code = 2, .finished = now + 5000},
+    };
+    answered = ask();
+    set = decodeSet(answered, arena);
+    check(set.evidence && set.evidence->command == "ctest -L review" && set.evidence->exit_code == 0 && set.evidence->finished == now && set.evidence->changed == 0, "the worktree's success, with nothing changed since");
+
+    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open");
+
+    check(opened.contains(R"("evidence":{"command":"ctest -L review","exit_code":0,)") && opened.contains(R"("changed":0})"), std::format("the editor's summary has it: {}", opened));
+
+    // A later failure in the worktree, then two of its files written after it.
+    reviewer.commands.push_back({.command = "make\x1b[31m test\t" + std::string(200, 'x'), .directory = fixture.worktree(), .exit_code = 2, .finished = now + 1000});
+    for (const auto* path : {"src/ring.hpp", "src/scrollback.cpp"}) {
+      std::filesystem::last_write_time(std::format("{}/{}", fixture.worktree(), path), std::filesystem::file_time_type::clock::now() + std::chrono::hours{1});
+    }
+
+    answered = ask();
+    set = decodeSet(answered, arena);
+    check(set.evidence && set.evidence->exit_code == 2 && set.evidence->changed == 2, "the failure, with the two files written after it");
+    check(set.evidence->command.starts_with("make [31m test ") && set.evidence->command.ends_with("…") && set.evidence->command.size() <= ReviewWireLimits::evidence_bytes, std::format("its text without control bytes, cut: {}", set.evidence->command));
+  }
+
   void parsesSources() {
     check(parseReviewSource("")->kind == ReviewSourceKind::uncommitted);
     check(parseReviewSource("uncommitted")->kind == ReviewSourceKind::uncommitted);
@@ -951,6 +1033,8 @@ namespace {
   const telar::testing::Case case_written{"service.namesWrittenPaths", namesWrittenPaths};
   const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
+  const telar::testing::Case case_builds{"service.namesBuildsAndTests", namesBuildsAndTests};
+  const telar::testing::Case case_evidence{"e2e.showsTheLastBuildOrTest", showsTheLastBuildOrTest};
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
   const telar::testing::Case case_suggestions{"e2e.suggestsAndRanks", suggestsAndRanks};

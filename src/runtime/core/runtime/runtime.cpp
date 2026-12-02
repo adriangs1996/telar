@@ -16,6 +16,7 @@ import telar.platform.paths;
 import telar.plugins;
 import telar.runtime.workspaces.git_status;
 import telar.runtime.terminal.text_reader;
+import telar.runtime.terminal.command_capture.tracker;
 import telar.base.editors;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
@@ -3042,6 +3043,35 @@ namespace telar::runtime {
       entry.status.assign(agentStatusName(agent->status));
       entry.directory.assign(pane->cwd.view());
       entry.last_event.assign(agent->event.view());
+    }
+
+    // Each shell's last build or test command that ended, for the review's evidence: the blocks
+    // it keeps, newest first, read only when asked.
+    // shortcut: only blocks still in the scrollback count, so `clear` forgets a run; keep each pane's last one if that matters.
+    ds::Array<CommandBlockRecord, PaneBlocks::capacity> blocks; // NOLINT(cppcoreguidelines-pro-type-member-init): records writes each block it counts before it is read
+
+    for (const auto* pane : model_.panes.items()) {
+      const auto* terminal = pane == nullptr ? nullptr : pane->template as<TerminalBody>();
+      if (terminal == nullptr || !terminal->blocks) {
+        continue;
+      }
+
+      for (const auto& block : terminal->blocks->records(blocks) | std::views::reverse) {
+        const bool ended = block.state == CommandBlockState::succeeded || block.state == CommandBlockState::failed || (block.state == CommandBlockState::interrupted && block.status != 0);
+
+        // A command of a remote shell ran on another machine's files.
+        if (!ended || block.nest == CommandBlockNest::inside || !buildsOrTests(block.command)) {
+          continue;
+        }
+
+        auto& entry = request.commands.emplace(request.commands.memory());
+
+        entry.command.assign(block.command);
+        entry.directory.assign(block.directory.empty() ? pane->cwd.view() : block.directory);
+        entry.exit_code = block.status;
+        entry.finished = static_cast<std::uint64_t>(std::max<std::int64_t>(0, block.started_ms)) + block.duration_ms;
+        break;
+      }
     }
 
     const auto pane = request.pane;

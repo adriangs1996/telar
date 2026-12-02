@@ -19,6 +19,7 @@ static_assert(true);
 import std;
 import telar.testing;
 import telar.base.memory.allocators;
+import telar.base.ds;
 import telar.config.client;
 import telar.gui.features.explorer;
 import telar.gui.foundation.keys;
@@ -53,6 +54,8 @@ namespace telar::gui::test {
     std::vector<RepositoryWorktree> worktrees;
     // The files of the review of the repository's uncommitted changes, in the runtime's order.
     std::vector<ReviewFileRow> review;
+    // What last built or tested the worktree, none when nothing did.
+    ds::Option<ReviewEvidence> evidence;
     bool repository = true;
     std::string root;
     std::string branch;
@@ -301,7 +304,7 @@ namespace telar::gui::test {
             break;
           }
 
-          telar::testing::check(receive(state, ReviewChangeSet{.request_id = request, .source = "uncommitted", .label = "uncommitted", .root = disk.root, .files = disk.review}));
+          telar::testing::check(receive(state, ReviewChangeSet{.request_id = request, .source = "uncommitted", .label = "uncommitted", .root = disk.root, .files = disk.review, .evidence = disk.evidence}));
           break;
         }
 

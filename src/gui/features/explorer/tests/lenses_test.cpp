@@ -133,7 +133,7 @@ namespace {
     explorer.start();
     explorer.type("6gt");
     explorer.answer();
-    check(explorer.names() == Names{"Flagged", ".github/workflows/ci.yml", "src/ring_test.cpp", "Code", "src/main.cpp", "Docs", "docs/usage.md"}, "flagged files first, under their own title");
+    check(explorer.names() == Names{"no build or test run in this worktree", "Flagged", ".github/workflows/ci.yml", "src/ring_test.cpp", "Code", "src/main.cpp", "Docs", "docs/usage.md"}, "flagged files first, under their own title");
     check(explorer.row("ci.yml").flags.view() == "ci secret" && explorer.row("ring_test.cpp").flags.view() == "test_removed", "each row names its flags");
     check(explorer.row("main.cpp").flags.view().empty(), "a file without a flag names none");
   }
@@ -246,12 +246,25 @@ namespace {
     explorer.type("6gt");
     explorer.answer();
     check(window(explorer.view).lens == Lens::review && explorer.state.review.covers("/home/dev/telar"), "the sixth lens is the review of the repository");
-    check(explorer.names() == Names{"Code", "src/main.cpp", "Tests", "src/ring_test.cpp", "Docs", "docs/usage.md", "Folded", "Cargo.lock"}, "its files by group, code first, as the runtime orders them");
+    check(explorer.names() == Names{"no build or test run in this worktree", "Code", "src/main.cpp", "Tests", "src/ring_test.cpp", "Docs", "docs/usage.md", "Folded", "Cargo.lock"}, "its files by group, code first, as the runtime orders them, under what last built or tested the worktree");
     check(countOf(explorer, 5) == 2, "the lens counts the files with a hunk not viewed");
 
     const auto main = explorer.row("main.cpp");
 
     check(main.hunks == 3 && main.viewed == 1 && main.lines_added == 6 && main.lines_removed == 2 && explorer.row("ring_test.cpp").added, "each with its lines, its hunks and the ones viewed");
+
+    // The last build or test command of a pane in the worktree: green when it passed, red when not.
+    explorer.disk.evidence = ReviewEvidence{.command = "ctest -L review", .exit_code = 0, .finished = (explorer.now - 120) * 1000, .changed = 3};
+    invalidate(explorer.state, "");
+    explorer.answer();
+
+    const auto passed = explorer.row("✓ ctest -L review · exit 0 · 2 min ago · 3 files changed since");
+
+    check(passed.kind == RowKind::note && passed.tone == DiffTone::added, "a success, with how long ago and what changed since");
+    explorer.disk.evidence = ReviewEvidence{.command = "make", .exit_code = 2, .finished = (explorer.now - 7200) * 1000, .changed = 1};
+    invalidate(explorer.state, "");
+    explorer.answer();
+    check(explorer.row("✗ make · exit 2 · 2 h ago · 1 file changed since").tone == DiffTone::removed, "a failure");
 
     // Enter on a file opens the review in the tab's editor, on that file.
     check(explorer.selected() == "/home/dev/telar/src/main.cpp", "a row is the file of the worktree it names");

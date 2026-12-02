@@ -1507,7 +1507,8 @@ FocusScope {
                                 visible: row.record.kind === "note"
                                 text: row.record.kind === "note" ? (row.record.name ?? "") : ""
                                 pixelSize: 11 * root.ratio
-                                color: root.colors.overlay1
+                                // The review's evidence is green when it passed and red when not.
+                                color: (row.record.tone ?? "context") === "context" ? root.colors.overlay1 : root.toneColor(row.record.tone)
                             }
 
                             // A removed row's name is struck through.

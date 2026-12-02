@@ -585,6 +585,28 @@ namespace telar::gui::features::explorer {
       look.added = file.status == ReviewStatus::added;
     }
 
+    // The note atop the review lens: `✓ ctest -L review · exit 0 · 2 min ago · 3 files changed
+    // since`, or that nothing built or tested the worktree.
+    void evidenceLook(RowLook& look, const Seen& seen) {
+      constexpr std::uint64_t thousand = 1000;
+      const auto& review = seen.state.review;
+
+      if (!review.ran) {
+        put(look.name, "no build or test run in this worktree");
+        return;
+      }
+
+      ShortText since;
+
+      if (review.changed == 0) {
+        put(since, "no file");
+      } else {
+        write(since, "{} {}", review.changed, review.changed == 1 ? "file" : "files");
+      }
+
+      write(look.name, "{} {} · exit {} · {} ago · {} changed since", review.exit_code == 0 ? "✓" : "✗", review.command.view(), review.exit_code, age(review.finished / thousand, seen.context.now).view(), since.view());
+    }
+
     void paneLook(RowLook& look, const Seen& seen) {
       const auto& roster = seen.context.roster;
 
@@ -1472,8 +1494,13 @@ namespace telar::gui::features::explorer {
     case RowKind::match:
       matchLook(result, seen);
       break;
-    case RowKind::header:
     case RowKind::note:
+      if (window.lens == Lens::review && row.item == evidence_note) {
+        evidenceLook(result, seen);
+      }
+
+      break;
+    case RowKind::header:
     case RowKind::diff:
       break;
     }

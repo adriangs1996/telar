@@ -263,9 +263,27 @@ telar agent prompt "$FIXER" "Fix what \`telar review --json\` lists as accepted"
 Its comments are drafts until you accept them, and nothing it runs accepts a draft, marks a
 hunk viewed, stages, reverts or sends.
 
+The review says what last built or tested its worktree, so you know whether the change you read
+was run: the last build or test command a shell in a pane ran in the worktree (or a directory
+below it, but not in a worktree telar made inside it), its exit code, and how many files of the
+change set were written after it finished. The status line shows it as `✓ ctest -L review`,
+`✗ make exit 2 · 3 changed since`, or `no build or test run`; the explorer's review lens shows
+it on its first line. A command counts when one of the commands of its line, between `&&`,
+`||`, `;` and `|`, and past `NAME=value`, `time` and `env`, starts with one of: `make`, `gmake`,
+`ninja`, `ctest`, `cmake --build`, `pytest`, `python -m pytest`, `rspec`, `bundle exec rspec`,
+`rake`, `bundle exec rake`, `just`, `gradle`, `gradlew`, `mvn`, `mvnw`, `bazel`, `bazelisk`,
+`tox`, `jest`, `vitest`, `phpunit`, `xcodebuild`, `cargo build`, `cargo test`,
+`cargo nextest`, `go build`, `go test`, `npm test`, `npm run build`, `npm run test` (and the
+same for `pnpm`, `yarn` and `bun`, with `pnpm build` and `yarn build`; `run test:unit` counts
+too), `dotnet build`, `dotnet test`, `swift build`, `swift test`, `zig build`, `mix test`,
+`deno test`, `meson test` and `meson compile`. Only shells with telar's integration (zsh, bash,
+fish) report their commands, and a command counts while its block is in the pane's
+scrollback: `clear` takes it away. The evidence is read again each time the review is.
+
 `vim.b.telar_review` holds the review's state for a status line: `hunk`, `hunks`, `viewed`,
-`pending`, `folds_closed` and `folds`. `telar review --json` prints the change set, its hunks
-and its comments.
+`pending`, `folds_closed`, `folds`, and `evidence`, absent when nothing built or tested, with
+its `command`, `exit_code`, `finished` (milliseconds since the epoch) and `changed`.
+`telar review --json` prints the change set, its hunks, its comments and its `evidence`.
 
 The review's own git calls run no hook, fsmonitor, filter driver or external diff of the
 repository.

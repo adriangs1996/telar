@@ -181,6 +181,13 @@ export namespace telar::gui::features::explorer {
     ds::Vec<char, Memory> text;
     ds::Vec<Reviewed, Memory> files;
     std::uint32_t pending = 0;
+    // The last build or test command a pane in the worktree ran, `ran` false for none: its exit
+    // code, when it finished in milliseconds since the epoch, and the files changed since.
+    ds::String<Memory> command;
+    bool ran = false;
+    std::int32_t exit_code = 0;
+    std::uint64_t finished = 0;
+    std::uint32_t changed = 0;
     bool truncated = false;
     bool known = false;
     bool stale = false;

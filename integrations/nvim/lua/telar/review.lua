@@ -430,7 +430,7 @@ local function refresh(buf)
   end
 
   local summary = review.summary
-  local status = { hunk = index, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds }
+  local status = { hunk = index, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence }
   if not vim.deep_equal(status, state.status) then
     state.status = status
     vim.b[buf].telar_review = status
@@ -1406,7 +1406,7 @@ api.nvim_create_autocmd("BufEnter", {
 
 local handlers = {
   open = function(data)
-    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0 }
+    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = data.summary and data.summary.evidence }
     reviews[data.key] = data
     latest = data.key
     if not data.path then

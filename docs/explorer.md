@@ -152,7 +152,11 @@ says neither, since the heaviest of a part is not the heaviest.
   its open [blockers](editor.md#review-changes) when it has any, and how many of its hunks you viewed;
   the number beside the lens counts the files with a hunk you did not. Enter or `l` opens the
   review in the editor of the tab on that file, at its first hunk not viewed. `gr` from the
-  lens of changes reviews them. A runtime older than schema `cqp00018` reviews nothing.
+  lens of changes reviews them. Its first line says what last built or tested the worktree,
+  green when it passed and red when not: `✓ ctest -L review · exit 0 · 2 min ago · 3 files
+  changed since`, or `no build or test run in this worktree` (see
+  [Review changes](editor.md#review-changes) for what counts). A runtime older than schema
+  `cqp00018` reviews nothing.
 
   ![The review lens: the changed files by group, each with its lines and the hunks viewed](images/telar-explorer-review.png)
 

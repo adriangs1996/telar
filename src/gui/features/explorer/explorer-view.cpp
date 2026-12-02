@@ -698,6 +698,16 @@ namespace telar::gui::features::explorer {
         return;
       }
 
+      // What last built or tested the worktree comes first, in the tone of its exit; the
+      // presentation writes it, with how long ago it was.
+      if (!review.files.empty()) {
+        const auto tone = !review.ran ? DiffTone::context : review.exit_code == 0 ? DiffTone::added
+                                                                                  : DiffTone::removed;
+
+        pushText(window, {.kind = RowKind::note, .tone = tone, .item = evidence_note}, {});
+      }
+
+      const auto listed = window.rows.size();
       // Flagged files come first, under a title of their own.
       constexpr ds::Array<std::string_view, 5> titles{"Code", "Tests", "Docs", "Folded", "Flagged"};
       constexpr std::size_t flagged = 4;
@@ -719,8 +729,9 @@ namespace telar::gui::features::explorer {
         pushText(window, {.kind = RowKind::review, .item = static_cast<std::uint32_t>(index)}, path);
       }
 
-      if (window.rows.empty()) {
-        pushText(window, {.kind = RowKind::note}, review.refused ? "not in a git repository" : review.files.empty() ? "nothing to review: no changes" : "no file matches");
+      if (window.rows.size() == listed) {
+        pushText(window, {.kind = RowKind::note}, review.refused ? "not in a git repository" : review.files.empty() ? "nothing to review: no changes"
+                                                                                                                    : "no file matches");
       } else if (review.truncated) {
         pushText(window, {.kind = RowKind::note}, "the review lists more files than shown");
       }

@@ -77,6 +77,16 @@ function _G.TelarReview()
     review.hunks > 0 and review.viewed >= review.hunks and "all hunks viewed" or ("viewed %d of %d"):format(review.viewed, review.hunks),
     ("%d pending"):format(review.pending),
   }
+  -- The last build or test run in the worktree, and the files changed since it.
+  local evidence = review.evidence
+  if type(evidence) == "table" then
+    parts[#parts + 1] = (evidence.exit_code == 0 and "✓ " or "✗ ")
+      .. vim.fn.strcharpart(evidence.command, 0, 24)
+      .. (evidence.exit_code == 0 and "" or (" exit %d"):format(evidence.exit_code))
+      .. (evidence.changed > 0 and (" · %d changed since"):format(evidence.changed) or "")
+  else
+    parts[#parts + 1] = "no build or test run"
+  end
   if review.folds > 0 then
     parts[#parts + 1] = review.folds_closed == 0 and "whole file · zM folds back" or ("%d of %d folds closed · zR whole file"):format(review.folds_closed, review.folds)
   end

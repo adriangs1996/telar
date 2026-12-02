@@ -201,6 +201,32 @@ namespace telar::runtime {
       out.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
     }
 
+    // The last build or test command of a review, a session's evidence.
+    struct Evidence {
+      explicit Evidence(ConcurrentMemory& memory)
+          : command(memory) {}
+
+      // No pane in the worktree built or tested.
+      bool ran = false;
+      Text command;
+      std::int32_t exit_code = 0;
+      std::uint64_t finished = 0;
+      std::uint32_t changed = 0;
+    };
+
+    // `evidence` as the editor reads it, none when nothing ran.
+    void appendEvidence(JsonWriter& json, const Evidence& evidence) {
+      if (!evidence.ran) {
+        return;
+      }
+
+      ds::Array<char, 12> digits{};
+      const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), evidence.exit_code);
+
+      json.key("evidence").open().field("command", evidence.command.view()).key("exit_code").raw(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+      json.field("finished", evidence.finished).field("changed", evidence.changed).close();
+    }
+
     // Who a hunk header says wrote it: the agent's turn, `t1`, or `unknown`; nothing when no
     // agent's write in the worktree is kept.
     void authorOf(bool tracked, std::uint32_t turn, Text& out) {
@@ -454,6 +480,61 @@ namespace telar::runtime {
       out.assign(::realpath(out.data(), resolved.dataMut()) != nullptr ? std::string_view{resolved.data()} : path);
     }
 
+    // Whether `path` is in the checkout at `root`, and not in a worktree telar made nested under it.
+    bool inCheckout(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view root, std::string_view path) {
+      Text directory{memory};
+      Text nested{memory};
+
+      realDirectory(path, directory);
+
+      bool here = inside(directory.view(), root);
+
+      for (std::size_t index = 0; here && index < request.worktrees.size(); ++index) {
+        realDirectory(request.worktrees[index].path.view(), nested);
+        here = nested.view() == root || !inside(nested.view(), root) || !inside(directory.view(), nested.view());
+      }
+
+      return here;
+    }
+
+    // When a file was last modified, in milliseconds since the epoch.
+    std::uint64_t modifiedMs(const struct stat& status) noexcept {
+#ifdef __APPLE__
+      const auto& modified = status.st_mtimespec;
+#else
+      const auto& modified = status.st_mtim;
+#endif
+      constexpr std::int64_t thousand = 1000;
+      constexpr std::int64_t million = 1'000'000;
+
+      return static_cast<std::uint64_t>(std::max<std::int64_t>(0, (modified.tv_sec * thousand) + (modified.tv_nsec / million)));
+    }
+
+    // A command line as the evidence shows it, for it is the user's text: control bytes as
+    // spaces, no byte of a broken character, and cut to what the lens shows, `…` where it was.
+    void cleanCommand(std::string_view command, Text& out) {
+      constexpr std::string_view ellipsis = "…";
+      constexpr unsigned char space = 0x20;
+      constexpr unsigned char delete_byte = 0x7f;
+      const bool valid = inspectUtf8(command) == Utf8Validation::valid;
+
+      out.clear();
+      for (const char byte : command) {
+        const auto code = static_cast<unsigned char>(byte);
+
+        if (code > delete_byte && !valid) {
+          continue;
+        }
+
+        out.push(code < space || code == delete_byte ? ' ' : byte);
+      }
+
+      if (out.size() > ReviewWireLimits::evidence_bytes) {
+        out.truncate(utf8Prefix(out.view(), ReviewWireLimits::evidence_bytes - ellipsis.size()).size());
+        out.append(ellipsis);
+      }
+    }
+
     // --- git.
 
     // git in one checkout, through HardenedGit: no hook, fsmonitor or filter driver of the
@@ -671,6 +752,125 @@ namespace telar::runtime {
     return path;
   }
 
+  bool buildsOrTests(std::string_view command) noexcept {
+    // A program and the words that must follow it; `run test` also takes `run test:unit`.
+    static constexpr ds::Array<std::string_view, 52> known{
+        "make",
+        "gmake",
+        "ninja",
+        "ctest",
+        "pytest",
+        "rspec",
+        "rake",
+        "just",
+        "gradle",
+        "gradlew",
+        "mvn",
+        "mvnw",
+        "bazel",
+        "bazelisk",
+        "tox",
+        "jest",
+        "vitest",
+        "phpunit",
+        "xcodebuild",
+        "cmake --build",
+        "cargo build",
+        "cargo test",
+        "cargo nextest",
+        "go build",
+        "go test",
+        "npm test",
+        "npm run build",
+        "npm run test",
+        "pnpm test",
+        "pnpm build",
+        "pnpm run build",
+        "pnpm run test",
+        "yarn test",
+        "yarn build",
+        "yarn run build",
+        "yarn run test",
+        "bun test",
+        "bun run build",
+        "bun run test",
+        "dotnet build",
+        "dotnet test",
+        "swift build",
+        "swift test",
+        "zig build",
+        "mix test",
+        "deno test",
+        "python -m pytest",
+        "python3 -m pytest",
+        "bundle exec rspec",
+        "bundle exec rake",
+        "meson test",
+        "meson compile",
+    };
+
+    const auto matches = [](std::string_view word, std::string_view wanted) {
+      return word == wanted || (word.starts_with(wanted) && word.size() > wanted.size() && word[wanted.size()] == ':');
+    };
+
+    // `NAME=value`, which sets the environment of the program after it.
+    const auto assignment = [](std::string_view word) {
+      const auto equals = word.find('=');
+
+      return equals != 0 && equals != std::string_view::npos && std::ranges::all_of(word.substr(0, equals), [](char byte) {
+        return byte == '_' || (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
+      });
+    };
+
+    for (std::size_t start = 0; start < command.size();) {
+      const auto end = std::min(command.find_first_of(";&|()\n", start), command.size());
+      const auto simple = command.substr(start, end - start);
+      ds::Array<std::string_view, 3> words{};
+      std::size_t count = 0;
+
+      for (std::size_t from = 0; from < simple.size() && count < words.size();) {
+        const auto until = std::min(simple.find_first_of(" \t", from), simple.size());
+        const auto word = simple.substr(from, until - from);
+
+        from = until + 1;
+        if (word.empty() || (count == 0 && (assignment(word) || word == "time" || word == "env"))) {
+          continue;
+        }
+
+        words.atMut(count) = count == 0 ? word.substr(word.find_last_of('/') + 1) : word;
+        ++count;
+      }
+
+      const bool found = count != 0 && std::ranges::any_of(known.view(), [&](std::string_view pattern) {
+        std::size_t index = 0;
+
+        for (std::size_t from = 0; from <= pattern.size(); ++index) {
+          const auto until = std::min(pattern.find(' ', from), pattern.size());
+
+          if (index == count || (index == 0 ? words[0] != pattern.substr(from, until - from) : !matches(words[index], pattern.substr(from, until - from)))) {
+            return false;
+          }
+
+          from = until + 1;
+        }
+
+        return true;
+      });
+
+      if (found) {
+        return true;
+      }
+
+      start = end + 1;
+    }
+
+    return false;
+  }
+
+  ReviewCommand::ReviewCommand(ConcurrentMemory& memory)
+      : command(memory),
+        directory(memory) {}
+
   ReviewWorktree::ReviewWorktree(ConcurrentMemory& memory)
       : path(memory),
         branch(memory),
@@ -690,7 +890,8 @@ namespace telar::runtime {
         file(memory),
         author(memory),
         worktrees(memory),
-        agents(memory) {}
+        agents(memory),
+        commands(memory) {}
 
   ReviewDelivery::ReviewDelivery(ConcurrentMemory& memory)
       : text(memory),
@@ -724,7 +925,8 @@ namespace telar::runtime {
           set(memory),
           staged(memory),
           viewed(memory),
-          order(memory) {}
+          order(memory),
+          evidence(memory) {}
 
     Text key;
     Text source;
@@ -747,6 +949,7 @@ namespace telar::runtime {
     };
 
     ds::Vec<Place, ConcurrentMemory> order;
+    Evidence evidence;
 
     [[nodiscard]] bool isViewed(std::uint64_t id) const noexcept {
       return std::ranges::find(viewed.view(), id) != viewed.view().end();
@@ -1229,6 +1432,41 @@ namespace telar::runtime {
 
     load(session);
     remember(session);
+    evidence(request, session);
+  }
+
+  // The last build or test command a pane in the session's worktree ran, and the files of the
+  // change set modified after it finished: one stat for each file.
+  void ReviewService::evidence(const ReviewRequest& request, Session& session) {
+    const ReviewCommand* last = nullptr;
+
+    for (const auto& command : request.commands.view()) {
+      if ((last == nullptr || command.finished > last->finished) && inCheckout(memory_, request, session.root.view(), command.directory.view())) {
+        last = &command;
+      }
+    }
+
+    if (last == nullptr) {
+      return;
+    }
+
+    auto& evidence = session.evidence;
+    Text path{memory_};
+
+    evidence.ran = true;
+    evidence.exit_code = last->exit_code;
+    evidence.finished = last->finished;
+    cleanCommand(last->command.view(), evidence.command);
+    for (const auto& file : session.set.files()) {
+      struct stat status{};
+
+      path.assign(session.root.view());
+      path.push('/');
+      path.append(session.set.text(file.path));
+      if (::stat(path.data(), &status) == 0 && modifiedMs(status) > evidence.finished) {
+        ++evidence.changed;
+      }
+    }
   }
 
   // Reads what changed: one git diff for every file and hunk, the files git does not track, the
@@ -1500,7 +1738,9 @@ namespace telar::runtime {
       json.field("line", line);
     }
 
-    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view())).close();
+    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
+    appendEvidence(json, session.evidence);
+    json.close();
     json.close();
     pushEditor(result, pane, json.view());
     store_.setActive(session.root.view(), session.source.view());
@@ -1646,7 +1886,9 @@ namespace telar::runtime {
     }
 
     json.closeArray();
-    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending).close();
+    json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending);
+    appendEvidence(json, session.evidence);
+    json.close();
     json.close();
     pushEditor(result, pane, json.view());
     for (const auto& comment : comments) {
@@ -2509,21 +2751,8 @@ namespace telar::runtime {
 
     json.field("worktree", baseName(session.root.view()));
     json.key("rows").openArray();
-    Text directory{memory_};
-    Text nested{memory_};
-
     for (const auto& agent : request.agents.view()) {
-      realDirectory(agent.directory.view(), directory);
-
-      // In this checkout, and not in another worktree nested under it.
-      bool here = inside(directory.view(), session.root.view());
-
-      for (std::size_t index = 0; here && index < request.worktrees.size(); ++index) {
-        realDirectory(request.worktrees[index].path.view(), nested);
-        here = nested.view() == session.root.view() || !inside(nested.view(), session.root.view()) || !inside(directory.view(), nested.view());
-      }
-
-      if (!here) {
+      if (!inCheckout(memory_, request, session.root.view(), agent.directory.view())) {
         ++left_out;
         continue;
       }
@@ -3180,6 +3409,7 @@ namespace telar::runtime {
             .files = file_rows.view(),
             .hunks = hunk_rows.view(),
             .comments = comment_rows.view(),
+            .evidence = !session.evidence.ran ? ds::none : ds::Option<ReviewEvidence>{ReviewEvidence{.command = session.evidence.command.view(), .exit_code = session.evidence.exit_code, .finished = session.evidence.finished, .changed = session.evidence.changed}},
         }
     );
   }

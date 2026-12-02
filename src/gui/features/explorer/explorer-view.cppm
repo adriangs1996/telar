@@ -230,6 +230,9 @@ export namespace telar::gui::features::explorer {
     review,
   };
 
+  // The `item` of the note atop the review lens that says what last built or tested its worktree.
+  inline constexpr std::uint32_t evidence_note = 1;
+
   // How tall a row is, in hundredths of one of the design's pixels: the list is laid by these and
   // the window scales them to its own. An entry, a heading, a note of the list, a line of a diff.
   struct RowHeights {

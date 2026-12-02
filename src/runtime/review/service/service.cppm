@@ -60,6 +60,23 @@ export namespace telar::runtime {
     ds::String<ConcurrentMemory> last_event;
   };
 
+  // Whether a shell's command line builds or tests: one of its commands, between `&&`, `||`, `;`
+  // and `|`, past `NAME=value` words, `time` and `env`, starts with a word of a fixed list, as
+  // `make`, `ctest`, `cmake --build` or `cargo test`.
+  [[nodiscard]] bool buildsOrTests(std::string_view command) noexcept;
+
+  // The last build or test command a pane's shell ran, as the runtime's thread found it.
+  struct ReviewCommand {
+    explicit ReviewCommand(ConcurrentMemory& memory);
+
+    ds::String<ConcurrentMemory> command;
+    // Where it ran.
+    ds::String<ConcurrentMemory> directory;
+    std::int32_t exit_code = 0;
+    // When it finished, in milliseconds since the epoch.
+    std::uint64_t finished = 0;
+  };
+
   enum class ReviewRequestKind : std::uint8_t {
     // What `telar.review` sent: `text` is its JSON.
     editor,
@@ -99,6 +116,8 @@ export namespace telar::runtime {
     ds::String<ConcurrentMemory> author;
     ds::Vec<ReviewWorktree, ConcurrentMemory> worktrees;
     ds::Vec<ReviewAgent, ConcurrentMemory> agents;
+    // One for each pane whose shell built or tested.
+    ds::Vec<ReviewCommand, ConcurrentMemory> commands;
     // The current time, in milliseconds since the epoch.
     std::uint64_t now = 0;
   };
@@ -261,6 +280,7 @@ export namespace telar::runtime {
 
     void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
     void load(Session& session);
+    void evidence(const ReviewRequest& request, Session& session);
     // Raises the configuration's flags on the session's files, once for each change set.
     void flag(Session& session);
     void remember(const Session& session);

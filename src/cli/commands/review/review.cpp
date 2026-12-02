@@ -84,7 +84,14 @@ namespace telar::runtime::cli::review {
         ds::formatTo(output, "{}{{\"id\":{},\"parent\":{},\"path\":{},\"from\":{},\"to\":{},\"author\":{},\"state\":{},\"sent_to\":{},\"created_at\":{},\"source\":{}}}", index == 0 ? "" : ",", comment.id, comment.parent, quoteJson(comment.path), comment.from, comment.to, quoteJson(comment.author), quoteJson(nameOf(comment.state, state_names)), quoteJson(comment.sent_to), comment.created_at, quoteJson(comment.source));
       }
 
-      output.append("]}\n");
+      output.append("],\"evidence\":");
+      if (const auto& evidence = set.evidence) {
+        ds::formatTo(output, "{{\"command\":{},\"exit_code\":{},\"finished\":{},\"changed\":{}}}", quoteJson(evidence->command), evidence->exit_code, evidence->finished, evidence->changed);
+      } else {
+        output.append("null");
+      }
+
+      output.append("}\n");
     }
 
     int respond(Memory& memory, const Options& options) {
