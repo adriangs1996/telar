@@ -185,6 +185,19 @@ comment` (see `telar review comment --help`). An agent's findings arrive as draf
 dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
 hunks viewed, accept drafts, stage, revert or send.
 
+A coordinator agent, or a script, runs the same loop with three commands and nothing else:
+
+```sh
+cd "$WORKTREE"
+telar review --json | jq -r '.hunks[] | "\(.path):\(.new_start)"' | while read -r place; do
+  telar review comment --hunk "$place" "$(check-hunk "$place")"
+done
+telar agent prompt "$FIXER" "Fix what \`telar review --json\` lists as accepted"
+```
+
+Its comments are drafts until you accept them, and nothing it runs accepts a draft, marks a
+hunk viewed, stages, reverts or sends.
+
 `vim.b.telar_review` holds the review's state for a status line: `hunk`, `hunks`, `viewed`,
 `pending`, `folds_closed` and `folds`. `telar review --json` prints the change set, its hunks
 and its comments.
