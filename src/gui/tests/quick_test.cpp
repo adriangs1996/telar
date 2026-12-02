@@ -1998,6 +1998,48 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
       shoot(QStringLiteral("review-editor"));
 
+      // With TELAR_EDITOR_METRICS set to a file, how long `j` and `k` take from the view to the
+      // frame that shows them in the review's buffer, and in the same file outside the review.
+      if (const auto metrics = qEnvironmentVariable("TELAR_EDITOR_METRICS"); !metrics.isEmpty()) {
+        constexpr int samples = 400;
+        auto* view = editorView();
+        const auto measure = [&] {
+          QList<qint64> elapsed;
+
+          for (int index = 0; index < samples; ++index) {
+            const auto before = view->editorState()->frame;
+            const QChar key = index % 12 < 6 ? QLatin1Char('j') : QLatin1Char('k');
+            QKeyEvent event{QEvent::KeyPress, key.toUpper().unicode(), Qt::NoModifier, QString{key}};
+            QElapsedTimer timer;
+
+            timer.start();
+            QCoreApplication::sendEvent(view, &event);
+            while (view->editorState()->frame == before && timer.elapsed() < runtime_wait_ms) {
+              QCoreApplication::processEvents();
+            }
+
+            elapsed.append(timer.nsecsElapsed() / 1000);
+          }
+
+          std::ranges::sort(elapsed);
+          return QStringLiteral("{\"p50_us\":%1,\"p90_us\":%2,\"p99_us\":%3}").arg(elapsed[samples / 2]).arg(elapsed[samples * 9 / 10]).arg(elapsed[samples * 99 / 100]);
+        };
+
+        view->forceActiveFocus();
+        view->send(QStringLiteral("<Cmd>14<CR>"));
+        const auto review = measure();
+
+        view->send(QStringLiteral("<Cmd>edit ") + fixture + QStringLiteral("/repo/src/ring.hpp<CR><Cmd>14<CR>"));
+        QTRY_VERIFY_WITH_TIMEOUT(kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+        const auto plain = measure();
+        QFile report{metrics};
+
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.write(QStringLiteral("{\"measure\":\"j and k to frame applied in the window\",\"samples\":%1,\"review\":%2,\"plain\":%3}\n").arg(samples).arg(review, plain).toUtf8());
+        view->send(QStringLiteral("<Cmd>buffer #<CR>"));
+        QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+      }
+
       if (!qEnvironmentVariable("TELAR_EDITOR_REFERENCES").isEmpty()) {
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         matchEditorReference(window_->grabWindow().copy(editorView()->mapRectToScene(editorView()->boundingRect()).toAlignedRect()), QStringLiteral("review-card"));

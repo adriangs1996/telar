@@ -247,6 +247,8 @@ export {
       std::uint16_t row{};
       std::uint16_t rows{};
       std::uint16_t indent{};
+
+      friend bool operator==(const NvimSlot&, const NvimSlot&) = default;
     };
 
     template <>

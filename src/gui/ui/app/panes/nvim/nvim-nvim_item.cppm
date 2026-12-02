@@ -324,7 +324,9 @@ export namespace telar::gui::qt {
     std::uint64_t tabs_revision_ = 0;
     std::uint64_t prompt_revision_ = 0;
     std::uint64_t review_revision_ = 0;
-    std::uint64_t review_layout_ = 0;
+    // The bounds of the grids that keep slots, in order: a slot moves with them, not with the
+    // cursor line that also counts as a layout change.
+    QList<QRectF> review_bounds_;
     QVariantList review_;
     QVariantList thread_;
     application::nvim::EditorCursor blink_cursor_;

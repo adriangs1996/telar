@@ -401,7 +401,7 @@ namespace telar::gui::qt {
     pane_id_ = next;
     ready_ = false;
     layout_revision_ = 0;
-    review_layout_ = 0;
+    review_revision_ = std::numeric_limits<std::uint64_t>::max();
     cmdline_revision_ = 0;
     menu_revision_ = 0;
     messages_revision_ = 0;
@@ -575,22 +575,38 @@ namespace telar::gui::qt {
 
   // Where each slot of the review is, from the grids that keep it, with the cards it shows.
   void NvimItem::projectReview(const nvim::Editor& editor) {
-    if (review_revision_ == editor.review_revision && review_layout_ == editor.layout_revision) {
+    const auto slotted = [](const nvim::Grid& grid) {
+      return !grid.slots.empty() && grid.placement != nvim::NvimPlacement::hidden && grid.placement != nvim::NvimPlacement::external;
+    };
+
+    qsizetype count = 0;
+    bool moved = false;
+
+    for (const auto& grid : editor.grids) {
+      if (slotted(*grid)) {
+        moved = moved || count >= review_bounds_.size() || review_bounds_[count] != gridBounds(*grid);
+        ++count;
+      }
+    }
+
+    if (review_revision_ == editor.review_revision && !moved && count == review_bounds_.size()) {
       return;
     }
 
     review_revision_ = editor.review_revision;
-    review_layout_ = editor.layout_revision;
+    review_bounds_.clear();
 
     const auto cell = font_.cell;
     QVariantList slots;
 
     for (const auto& grid : editor.grids) {
-      if (grid->slots.empty() || grid->placement == nvim::NvimPlacement::hidden || grid->placement == nvim::NvimPlacement::external) {
+      if (!slotted(*grid)) {
         continue;
       }
 
       const auto bounds = gridBounds(*grid);
+
+      review_bounds_.append(bounds);
 
       for (const auto& slot : grid->slots) {
         QVariantList cards;
@@ -714,7 +730,7 @@ namespace telar::gui::qt {
       ++appearance_;
       // Where each grid goes is counted in cells of this font.
       layout_revision_ = 0;
-      review_layout_ = 0;
+      review_revision_ = std::numeric_limits<std::uint64_t>::max();
       metricsChanged();
       polish();
       refresh(pane_id_);

@@ -734,17 +734,18 @@ namespace telar::gui::features::nvim {
       editor->mode.assign(message.mode);
     }
 
-    // The slots a grid of this frame kept are shown with it.
+    // The slots a grid of this frame kept are shown with it; the window rebuilds them only when
+    // they moved, not for each frame that redrew their lines.
     bool slotted = false;
 
     for (std::size_t index = 0; index < editor->grids.size(); ++index) {
       auto& grid = editor->grids.atMut(index).getMut();
 
       if (grid.slots_frame == message.frame_id) {
+        slotted = slotted || !std::ranges::equal(grid.slots.view(), grid.staged_slots.view());
         std::swap(grid.slots, grid.staged_slots);
         grid.staged_slots.clear();
         grid.slots_frame = 0;
-        slotted = true;
       }
     }
 
