@@ -12,6 +12,7 @@ import telar.platform.primitives;
 import telar.sys.posix;
 import telar.platform.process;
 import telar.render.document;
+import telar.render.highlight;
 import telar.runtime.review.diff;
 import telar.runtime.review.store;
 import telar.vocabulary;
@@ -1771,6 +1772,9 @@ namespace telar::runtime {
       offer(ReviewAction::apply);
     }
 
+    // The file's extension names the language its suggestion is coloured in, when it names one.
+    const auto extension = comment.path.substr(comment.path.find_last_of("./") + 1);
+
     pushCard(
         pane,
         NvimCard{
@@ -1789,6 +1793,7 @@ namespace telar::runtime {
             .replies = replies,
             .severity = facts.severity,
             .removed = removed.view(),
+            .language = render::highlight::language(extension) == nullptr ? std::string_view{} : extension,
             .document = std::span<const Byte>{document.view()},
         },
         result

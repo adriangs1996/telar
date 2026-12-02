@@ -314,6 +314,7 @@
     "lib/remote/streams/streams.cppm": "telar.remote.streams",
     "lib/remote/tests/fixture/fixture.cppm": "telar.remote.tests.fixture",
     "lib/render/document/document.cppm": "telar.render.document",
+    "lib/render/highlight/highlight.cppm": "telar.render.highlight",
     "lib/render/markdown/markdown.cppm": "telar.render.markdown",
     "lib/render/terminal/terminal.cppm": "telar.render.terminal",
     "lib/shell/syntax/syntax.cppm": "telar.shell.syntax",
@@ -1278,6 +1279,7 @@
     ],
     "lib/render": [
       "telar.render.document",
+      "telar.render.highlight",
       "telar.render.markdown",
       "telar.render.terminal"
     ],

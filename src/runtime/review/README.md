@@ -20,8 +20,9 @@ A comment's severity and its suggestion come from the document `telar render` ma
 the store keeps: the first alert sets the severity (`[!CAUTION]` blocker, `[!WARNING]` should
 fix, `[!NOTE]` and `[!TIP]` note), the first code block whose info string is `suggestion` the
 lines to put in place of the comment's. The runtime decodes that document, it parses no
-Markdown. A card carries both, with the lines the suggestion replaces; a file of the change set
-counts its open blockers.
+Markdown. A card carries both, with the lines the suggestion replaces and the file's extension,
+which names the language the window colours them in; a file of the change set counts its open
+blockers.
 
 ## The editor's side
 

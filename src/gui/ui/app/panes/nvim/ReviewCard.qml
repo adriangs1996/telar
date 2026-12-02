@@ -108,7 +108,8 @@ Item {
 
             Repeater {
                 model: document.blocks
-                // A `suggestion` block is drawn as the diff it proposes, in the review's colours.
+                // A `suggestion` block is drawn as the diff it proposes, in the review's colours and
+                // its file's language.
                 delegate: Loader {
                     id: part
                     required property var modelData
@@ -136,7 +137,7 @@ Item {
                             topPadding: part.index === 0 ? 0 : card.theme.bodySize * 0.8
 
                             Repeater {
-                                model: (card.record.removed.length > 0 ? card.record.removed.split("\n").map(line => ["-", line]) : []).concat(part.modelData.text.length > 0 ? part.modelData.text.split("\n").map(line => ["+", line]) : [])
+                                model: (card.record.removed.length > 0 ? document.highlighted(card.record.removed, card.record.language).map(line => ["-", line]) : []).concat(part.modelData.text.length > 0 ? document.highlighted(part.modelData.text, card.record.language).map(line => ["+", line]) : [])
 
                                 delegate: Rectangle {
                                     id: line
@@ -158,8 +159,8 @@ Item {
                                         x: 8 * card.ratio
                                         width: parent.width - x
                                         wrapMode: Text.WrapAnywhere
-                                        textFormat: Text.PlainText
-                                        text: line.modelData[0] + " " + line.modelData[1]
+                                        textFormat: Text.RichText
+                                        text: line.modelData[0] + "&nbsp;" + line.modelData[1]
                                         color: card.colors.text
                                         font.family: card.theme.monoFamily
                                         font.pixelSize: card.theme.bodySize * 0.9

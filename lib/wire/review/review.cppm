@@ -333,6 +333,9 @@ export {
       // The lines a `suggestion` block of the comment replaces, as the file holds them; empty when
       // it holds none, or they changed since the comment was written.
       std::string_view removed;
+      // The extension of the file the comment is on, which names the language its suggestion's
+      // lines are coloured in (telar.render.highlight); empty when it has none.
+      std::string_view language;
       // What telar.render.document encodes, or plain text.
       std::span<const Byte> document;
     };
@@ -357,6 +360,7 @@ export {
               Field<&NvimCard::replies, u16, "replies">,
               Field<&NvimCard::severity, EnumByte<ReviewSeverity, std::to_underlying(ReviewSeverity::blocker)>, "severity">,
               Field<&NvimCard::removed, MessageText16<ReviewWireLimits::comment_bytes>, "removed">,
+              Field<&NvimCard::language, DisplayText16<ReviewWireLimits::chip_bytes>, "language">,
               Field<&NvimCard::document, SizedBytes<u32, ReviewWireLimits::document_bytes, 0>, "document">> {};
 
     // How many rows a card takes at the width the client drew it.

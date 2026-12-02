@@ -6,7 +6,7 @@ set_target_properties(telar-render-md4c PROPERTIES C_STANDARD 99 POSITION_INDEPE
 target_link_libraries(telar-render-md4c PRIVATE telar::build_flags)
 
 telar_add_library(telar-render
-  SOURCES document/document.cpp markdown/markdown.cpp terminal/terminal.cpp
+  SOURCES document/document.cpp highlight/highlight.cpp markdown/markdown.cpp terminal/terminal.cpp
   DEPS telar::base telar-render-md4c)
 target_compile_options(telar-render PRIVATE ${TELAR_WARNINGS})
 

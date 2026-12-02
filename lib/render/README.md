@@ -11,6 +11,7 @@ C++23 modules:
 | Module | What it does |
 | --- | --- |
 | `telar.render.document` | The document model, its binary encoding and decoder, and the OSC that carries it |
+| `telar.render.highlight` | Fenced code's tokens by language, for the clients that colour it |
 | `telar.render.markdown` | GitHub-flavoured Markdown to a document, through vendored [MD4C 0.6.0](../../vendor/md4c-0.6.0/TELAR-VENDOR.md) |
 | `telar.render.terminal` | A document as SGR-styled text wrapped to a width, for terminals without native support |
 
@@ -53,6 +54,29 @@ hold **cells** row by row. The first row is the header, and every row has
 Links and images are data: renderers never fetch an image or resolve a link,
 and raw HTML is shown verbatim. The window opens a link only when the user
 clicks it, and only an http, https or mailto link.
+
+## Code
+
+A code block keeps its text and its fence's info string; the encoding carries no
+colours. Each client colours it as it draws it, once per document:
+`telar.render.terminal` in SGR colours, the window in the theme's syntax
+colours. `highlight::language` takes the info string's first word, or a file
+name's extension, to one of C and C++, Rust, Go, Python, JavaScript and
+TypeScript, Lua, shell, JSON, YAML, Ruby and diff; any other stays plain.
+`highlight::Lexer` gives the block's tokens in one pass: keywords, types,
+functions, strings, numbers, constants, comments, and a diff's added, removed
+and header lines. It allocates nothing and leaves a block past
+`render.max_highlight_bytes` as one plain token, so what a client builds per
+token stays bounded by the text.
+
+```cpp
+import telar.render.highlight;
+
+highlight::Lexer lexer{highlight::language(info), text};
+for (highlight::Token token; lexer.next(token);) {
+  paint(text.substr(token.begin, token.end - token.begin), token.role);
+}
+```
 
 ## Encoding
 
@@ -127,6 +151,7 @@ parser drops bytes below `0x20` inside an OSC, and BEL and ESC end it. Its
 | `render.max_pane_documents` | 8 | Inline documents a runtime keeps per pane |
 | `render.max_pane_document_bytes` | 16 MiB | Their encoded bytes in all |
 | `render.max_nesting` | 32 | Quote and list depth recorded; deeper blocks keep this depth |
+| `render.max_highlight_bytes` | 64 KiB | A code block coloured; a longer one stays plain |
 
 ## Checks
 

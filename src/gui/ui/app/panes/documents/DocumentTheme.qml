@@ -10,7 +10,8 @@ QtObject {
 
     readonly property real bodySize: Math.max(12, (grid.pixelHeight || 14) * 1.08)
     readonly property string bodyFamily: "IBM Plex Sans"
-    readonly property string monoFamily: grid.family || "monospace"
+    // The terminal's font, or the bundled monospaced one when the configuration names none.
+    readonly property string monoFamily: grid.family || "Telar Forma"
     readonly property real indentStep: bodySize * 1.6
     readonly property real quoteStep: bodySize * 1.1
 

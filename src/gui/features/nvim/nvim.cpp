@@ -286,6 +286,7 @@ namespace telar::gui::features::nvim {
         anchor(memory),
         detail(memory),
         removed(memory),
+        language(memory),
         document(memory),
         text(memory) {}
 
@@ -834,6 +835,7 @@ namespace telar::gui::features::nvim {
     card.replies = message.replies;
     card.severity = message.severity;
     card.removed.assign(message.removed);
+    card.language.assign(message.language);
     card.text.clear();
 
     // What does not decode as a document shows as the text it is.

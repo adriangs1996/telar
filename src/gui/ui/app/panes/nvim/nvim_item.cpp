@@ -134,6 +134,7 @@ namespace telar::gui::qt {
           {u"replies"_s, static_cast<int>(card.replies)},
           {u"severity"_s, severityName(card.severity)},
           {u"removed"_s, shown(card.removed.view())},
+          {u"language"_s, shown(card.language.view())},
           {u"actions"_s, actions},
       };
     }

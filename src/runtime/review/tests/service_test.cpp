@@ -678,11 +678,12 @@ namespace {
   }
 
   // What a comment card shows of its comment: its severity chip, the lines its suggestion
-  // replaces, and whether it offers Apply.
+  // replaces, the language they are coloured in, and whether it offers Apply.
   struct Shown {
     std::uint64_t comment;
     ReviewSeverity severity;
     std::string removed;
+    std::string language;
     bool apply;
   };
 
@@ -696,7 +697,7 @@ namespace {
       const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
 
       if (card.kind == ReviewSlotKind::card) {
-        shown.push_back({card.comment, card.severity, std::string{card.removed}, (card.actions & (1U << std::to_underlying(ReviewAction::apply))) != 0});
+        shown.push_back({card.comment, card.severity, std::string{card.removed}, std::string{card.language}, (card.actions & (1U << std::to_underlying(ReviewAction::apply))) != 0});
       }
 
       start = end;
@@ -751,6 +752,7 @@ namespace {
     check(file.contains(R"("suggestion":["    lines_.eraseFront(dropped); // freed"],"anchored":["    lines_.eraseFront(dropped);"])"), std::format("the editor gets the suggestion and the lines it replaces: {}", file));
     check(cards.size() == 3 && cards[0].severity == ReviewSeverity::note && cards[1].severity == ReviewSeverity::should_fix && cards[2].severity == ReviewSeverity::blocker, "each card's severity is its first alert's");
     check(cards.size() == 3 && cards[2].removed == "    lines_.eraseFront(dropped);" && cards[2].apply && !cards[0].apply && cards[0].removed.empty(), "the suggestion's card shows the lines it replaces, and offers Apply");
+    check(cards[2].language == "cpp", "the file's extension names the language of the suggestion's lines");
     check(blockers() == 1, "the lens counts the blocker");
 
     const auto id = cards.empty() ? 0 : cards[2].comment;

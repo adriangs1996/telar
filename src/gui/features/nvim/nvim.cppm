@@ -128,6 +128,8 @@ export namespace telar::gui::features::nvim {
     ReviewSeverity severity{};
     // The lines its suggestion replaces, which the card draws as removed above the suggestion's.
     ds::String<Memory> removed;
+    // The extension of the comment's file, which names the language of its suggestion's lines.
+    ds::String<Memory> language;
     // The comment rendered, or its source when it is `plain`.
     render::Document<Memory> document;
     ds::String<Memory> text;

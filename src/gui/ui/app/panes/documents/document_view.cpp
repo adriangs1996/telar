@@ -1,8 +1,10 @@
 module telar.gui.ui.app.panes.documents;
 
 import std;
+import telar.base.ds;
 import telar.gui.qt;
 import telar.render.document;
+import telar.render.highlight;
 import telar.tbc;
 
 namespace telar::gui::qt {
@@ -253,6 +255,60 @@ namespace telar::gui::qt {
       QString muted_style_;
     };
 
+    // The theme's colour for each role of highlighted code but plain, which keeps the block's:
+    // the window's syntax palette, and the diff colours of the review.
+    constexpr ds::Array<ColorRole, 10> code_colors{
+        ColorRole{.name = "syntax_keyword", .fallback = "#c6a0f6"},
+        ColorRole{.name = "syntax_type", .fallback = "#eed49f"},
+        ColorRole{.name = "syntax_func", .fallback = "#8aadf4"},
+        ColorRole{.name = "syntax_string", .fallback = "#a6da95"},
+        ColorRole{.name = "syntax_number", .fallback = "#f5a97f"},
+        ColorRole{.name = "syntax_builtin_constant", .fallback = "#f5a97f"},
+        ColorRole{.name = "syntax_comment", .fallback = "#a5adcb"},
+        ColorRole{.name = "green", .fallback = "#a6da95"},
+        ColorRole{.name = "red", .fallback = "#ed8796"},
+        ColorRole{.name = "blue", .fallback = "#8aadf4"},
+    };
+    static_assert(code_colors.size() == std::to_underlying(render::highlight::Role::meta), "a colour for each role but plain, in Role's order");
+
+    // Code as Qt rich text in its language's colours, a string per line, each keeping its spaces.
+    // Every byte of the code is escaped; the only markup is the fixed spans written here.
+    QStringList codeLines(std::string_view text, const render::highlight::Language* language, const QVariantMap& colors) {
+      QStringList opening;
+      QStringList lines;
+      QString line;
+      render::highlight::Lexer lexer{language, text};
+      render::highlight::Token token;
+
+      for (const auto& role : code_colors) {
+        opening.append(u"<span style=\"color:%1\">"_s.arg(color(colors, role)));
+      }
+
+      const auto close = [&] {
+        lines.append(u"<span style=\"white-space:pre-wrap\">%1</span>"_s.arg(std::exchange(line, {})));
+      };
+
+      while (lexer.next(token)) {
+        const auto role = std::to_underlying(token.role);
+
+        for (auto rest = text.substr(token.begin, token.end - token.begin);;) {
+          const auto end = rest.find('\n');
+          const auto piece = fromUtf8(rest.substr(0, end)).toHtmlEscaped();
+
+          line += role == 0 || piece.isEmpty() ? piece : opening[role - 1] + piece + u"</span>"_s;
+          if (end == std::string_view::npos) {
+            break;
+          }
+
+          close();
+          rest.remove_prefix(end + 1);
+        }
+      }
+
+      close();
+      return lines;
+    }
+
     // A table's cells, a row of `block.columns` at a time.
     QVariantList tableRows(const Document& document, const render::Block& block, const RichText& rich) {
       QVariantList rows;
@@ -369,6 +425,13 @@ namespace telar::gui::qt {
     return QDesktopServices::openUrl(url);
   }
 
+  QStringList DocumentView::highlighted(const QString& text, const QString& language) const {
+    const auto bytes = text.toUtf8();
+    const auto name = language.toUtf8();
+
+    return codeLines({bytes.constData(), static_cast<std::size_t>(bytes.size())}, render::highlight::language({name.constData(), static_cast<std::size_t>(name.size())}), colors_);
+  }
+
   void DocumentView::setDocumentId(qulonglong id) {
     if (document_id_ != id) {
       document_id_ = id;
@@ -424,10 +487,19 @@ namespace telar::gui::qt {
         item.insert(u"html"_s, rich.runs(document.runsOf(block)));
         break;
       case BlockKind::code:
-      case BlockKind::html:
-        item.insert(u"text"_s, fromUtf8(document.view(render::Span{.offset = block.first, .size = block.count})));
-        item.insert(u"info"_s, fromUtf8(document.view(block.info)));
+      case BlockKind::html: {
+        const auto text = document.view(render::Span{.offset = block.first, .size = block.count});
+        const auto info = document.view(block.info);
+        const auto* language = block.kind == BlockKind::code ? render::highlight::language(info) : nullptr;
+
+        item.insert(u"text"_s, fromUtf8(text));
+        item.insert(u"info"_s, fromUtf8(info));
+        if (language != nullptr) {
+          item.insert(u"code"_s, codeLines(text, language, colors_).join(u"<br/>"_s));
+        }
+
         break;
+      }
       case BlockKind::table:
         item.insert(u"columns"_s, block.columns);
         item.insert(u"rows"_s, tableRows(document, block, rich));

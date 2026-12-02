@@ -209,7 +209,8 @@ A comment is Markdown, and the window draws each thread as a card under the line
 with its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
 `dismissed`, `outdated`, `applied`) and a button for each key that acts on it. A comment on
 lines that changed since is `outdated`. HTML in a comment shows as text, and only `http`,
-`https` and `mailto` links open, on a click.
+`https` and `mailto` links open, on a click. Fenced code is coloured in the theme's syntax
+colours when its fence names a language `telar render` knows (`telar render --help`).
 
 The first alert of a comment gives it a severity chip: `> [!CAUTION]` a **blocker**,
 `> [!WARNING]` **should fix**, `> [!NOTE]` and `> [!TIP]` a **note**. The explorer's review lens counts each
@@ -222,7 +223,8 @@ place, as on GitHub:
 ```
 ````
 
-The card draws it as a diff, the lines it is on removed and the block's lines added, and
+The card draws it as a diff, the lines it is on removed and the block's lines added, coloured in
+the language the file's extension names, and
 `<leader>rp` (or **Apply**) puts it in the buffer: nothing is written, `u` undoes it, and the
 comment becomes `applied`. If those lines changed since the comment was written, it says `Those
 lines changed since the suggestion.` and changes nothing.

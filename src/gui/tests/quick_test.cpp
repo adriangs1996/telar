@@ -1957,7 +1957,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto start = hunk.value(QStringLiteral("new_start")).toInt();
       const auto place = hunk.value(QStringLiteral("path")).toString() + QStringLiteral(":%1-%2").arg(start + 2).arg(start + 3);
 
-      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
+      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n```cpp\nif (count > size_) return \"too many\"; // keep it\n```\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
 
       const auto editorView = [&] {
         const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
@@ -2012,6 +2012,12 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY_WITH_TIMEOUT(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_accept")).empty(), runtime_wait_ms);
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_apply")).empty());
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewSuggestion")).empty());
+      // Its fenced C++ comes in the theme's syntax colours.
+      const auto code = test::visualItems(*window_->contentItem(), QStringLiteral("documentCode"));
+
+      QVERIFY(std::ranges::any_of(code, [](const QQuickItem* item) {
+        return item->property("text").toString().contains(QStringLiteral("<span style=\"color:"));
+      }));
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardSeverity")).empty());
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
       shoot(QStringLiteral("review-editor"));
@@ -3127,7 +3133,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QVERIFY(source.open(QIODevice::WriteOnly));
       QByteArray markdown = "# Native document\n\nSome **strong** text, `code` and a [link](https://example.com).\n\n"
-                            "> [!NOTE]\n> A callout.\n\n| Name | Value |\n| :--- | ----: |\n| one | 1 |\n\n```sh\necho code\n```\n\n";
+                            "> [!NOTE]\n> A callout.\n\n| Name | Value |\n| :--- | ----: |\n| one | 1 |\n\n```sh\nif true; then echo code; fi\n```\n\n";
 
       // Enough items that the document overflows the pane and the view scrolls.
       constexpr int list_items = 60;
@@ -3148,6 +3154,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QVERIFY(view != nullptr && list != nullptr);
       QTRY_VERIFY(view->isVisible() && list->property("count").toInt() == static_cast<int>(firstPane()->document.blocks.size()));
+      // Its fenced shell comes in the theme's syntax colours.
+      QTRY_VERIFY(std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("documentCode")), [](const QQuickItem* item) {
+        return item->property("text").toString().contains(QStringLiteral("<span style=\"color:"));
+      }));
 
       const auto top = list->property("contentY").toReal();
       QKeyEvent down{QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, QStringLiteral("j")};
