@@ -1911,6 +1911,16 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       // As the editor's case: its pictures are of a preset, kept with the editor's.
       loadEditorPreset(preset_directory);
+      // The machine has the name its user gave it, whatever the host that runs the test is called.
+      const auto profiles_path = directory_.filePath(QStringLiteral("machines.json"));
+      const auto profiles_restored = qScopeGuard([&] {
+        static_cast<void>(QFile::remove(profiles_path));
+        client_->roster()->openProfiles(profiles_path);
+      });
+
+      writeTestFile(profiles_path, R"({"version":1,"local_label":"macbook","machines":[]})");
+      QVERIFY(QFile::setPermissions(profiles_path, QFile::ReadOwner | QFile::WriteOwner));
+      client_->roster()->openProfiles(profiles_path);
       const auto shoot = [&](const QString& name) {
         if (shots.isEmpty()) {
           return;
