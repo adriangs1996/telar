@@ -168,9 +168,9 @@ Telar loads no project configuration of its own in any worktree, and runs its
 
 `:Telar export` posts the review of a pull request to GitHub through `gh`, as a pending review
 you submit there: each comment you wrote and each agent's draft you accepted, on the lines it
-holds, and the global ones as the review's body. Drafts, replies and dismissed or outdated
-comments stay in telar. GitHub places the comments on the pull request's latest head, so export
-before it moves.
+holds, and the global ones as the review's body. Drafts, replies and dismissed, outdated or
+applied comments stay in telar. GitHub places the comments on the pull request's latest head, so
+export before it moves.
 
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
 hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
@@ -200,15 +200,32 @@ viewed by the content of each hunk: a hunk that changes again is unseen again.
 | `]t` `[t` | Open the next and previous thread |
 | `<leader>ro` `<leader>rO` | Expand or collapse the open thread; show it whole over the pane |
 | `<leader>ry` `<leader>rn` | Accept or dismiss the open draft |
+| `<leader>rp` | Put the open thread's suggestion in the buffer, in place of the lines it is on |
 | `<leader>rf` | Fix your pending comments with an agent |
 | `<leader>rr` | Review with an agent |
 | `<leader>ra` | Ask an agent about the line or the selected lines |
 
 A comment is Markdown, and the window draws each thread as a card under the lines it is about,
 with its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
-`dismissed`, `outdated`) and a button for each key that acts on it. A comment on lines that
-changed since is `outdated`. HTML in a comment shows as text, and only `http`, `https` and
-`mailto` links open, on a click.
+`dismissed`, `outdated`, `applied`) and a button for each key that acts on it. A comment on
+lines that changed since is `outdated`. HTML in a comment shows as text, and only `http`,
+`https` and `mailto` links open, on a click.
+
+The first alert of a comment gives it a severity chip: `> [!CAUTION]` a **blocker**,
+`> [!WARNING]` **should fix**, `> [!NOTE]` and `> [!TIP]` a **note**. The explorer's review lens counts each
+file's blockers that are still open. A comment on lines can suggest the text to put in their
+place, as on GitHub:
+
+````markdown
+```suggestion
+    lines_.eraseFront(dropped);
+```
+````
+
+The card draws it as a diff, the lines it is on removed and the block's lines added, and
+`<leader>rp` (or **Apply**) puts it in the buffer: nothing is written, `u` undoes it, and the
+comment becomes `applied`. If those lines changed since the comment was written, it says `Those
+lines changed since the suggestion.` and changes nothing.
 
 **Fix with Agent** sends your pending comments, each with its file, lines and hunk, to an
 agent you pick among the ones working in the same worktree, or a new one. **Review with Agent**

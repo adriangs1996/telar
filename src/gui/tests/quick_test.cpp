@@ -1941,7 +1941,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         output = process.readAllStandardOutput();
       };
 
-      // The repository of the review's tests, and an agent's finding on its first hunk.
+      // The repository of the review's tests, and an agent's finding on two lines of its first
+      // hunk: a blocker, with a suggestion.
       QProcess built;
 
       built.start(QStringLiteral(TELAR_REVIEW_FIXTURE), {fixture, QStringLiteral("--git-only")});
@@ -1953,9 +1954,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       telar({QStringLiteral("review"), QStringLiteral("--json")}, listed);
       const auto hunk = QJsonDocument::fromJson(listed).object().value(QStringLiteral("hunks")).toArray().first().toObject();
-      const auto place = hunk.value(QStringLiteral("path")).toString() + QLatin1Char(':') + QString::number(hunk.value(QStringLiteral("new_start")).toInt());
+      const auto start = hunk.value(QStringLiteral("new_start")).toInt();
+      const auto place = hunk.value(QStringLiteral("path")).toString() + QStringLiteral(":%1-%2").arg(start + 2).arg(start + 3);
 
-      telar({QStringLiteral("review"), QStringLiteral("comment"), QStringLiteral("--hunk"), place, QStringLiteral("**Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)")}, commented);
+      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
 
       const auto editorView = [&] {
         const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
@@ -2005,7 +2007,12 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QCOMPARE(card.value(QStringLiteral("state")).toString(), QStringLiteral("draft"));
       QVERIFY2(!card.value(QStringLiteral("plain")).toBool(), "the comment's Markdown is a document");
+      QCOMPARE(card.value(QStringLiteral("severity")).toString(), QStringLiteral("blocker"));
+      QVERIFY2(card.value(QStringLiteral("removed")).toString().contains(QStringLiteral("head_ = (head_ + (count < size_")), "the card shows the lines the suggestion replaces");
       QTRY_VERIFY_WITH_TIMEOUT(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_accept")).empty(), runtime_wait_ms);
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_apply")).empty());
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewSuggestion")).empty());
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardSeverity")).empty());
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
       shoot(QStringLiteral("review-editor"));
 

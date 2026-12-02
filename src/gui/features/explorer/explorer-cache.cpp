@@ -647,6 +647,7 @@ namespace telar::gui::features::explorer {
           .removed = told.removed,
           .hunks = told.hunks,
           .viewed = told.viewed,
+          .blockers = told.blockers,
           .folded = told.folded,
       });
     }

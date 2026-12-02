@@ -698,6 +698,7 @@ namespace telar::gui::qt {
         {u"linesRemoved"_s, look.lines_removed},
         {u"hunks"_s, look.hunks},
         {u"viewed"_s, look.viewed},
+        {u"blockers"_s, look.blockers},
         {u"size"_s, fixedText(look.size)},
         {u"share"_s, static_cast<double>(look.share) / whole_share},
         {u"measured"_s, look.measured},

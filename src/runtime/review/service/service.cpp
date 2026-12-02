@@ -164,6 +164,20 @@ namespace telar::runtime {
       bool first_ = true;
     };
 
+    // `text` as the JSON array `name` of its lines: empty text is one empty line, or none when
+    // `empty_is_none`.
+    void appendLines(JsonWriter& json, std::string_view name, std::string_view text, bool empty_is_none) {
+      json.key(name).openArray();
+      for (std::size_t start = 0; start <= text.size() && !(text.empty() && empty_is_none);) {
+        const auto end = std::min(text.find('\n', start), text.size());
+
+        json.string(text.substr(start, end - start));
+        start = end + 1;
+      }
+
+      json.closeArray();
+    }
+
     // A hunk id as the editor and `telar review --json` spell it: 16 lowercase hex digits.
     void appendId(Text& out, std::uint64_t id) {
       ds::Array<char, 16> digits{};
@@ -324,6 +338,80 @@ namespace telar::runtime {
       }
 
       return hash;
+    }
+
+    // The lines a comment is on as `content` holds them now, each without a carriage return,
+    // joined by newlines; false when it is on none, or they changed since it was written.
+    bool anchoredLines(std::string_view content, const StoredComment& comment, Text& out) {
+      out.clear();
+      if (comment.from == 0 || comment.anchor_hash == 0 || content.empty() || linesHash(content, comment.from, comment.to) != comment.anchor_hash) {
+        return false;
+      }
+
+      for (auto line = comment.from; line <= comment.to; ++line) {
+        auto text = lineOf(content, line);
+
+        if (text.ends_with('\r')) {
+          text.remove_suffix(1);
+        }
+
+        if (line != comment.from) {
+          out.push('\n');
+        }
+
+        out.append(text);
+      }
+
+      return true;
+    }
+
+    // What a comment's rendered document makes of it: the severity of its first alert, and
+    // whether it holds a `suggestion` block, GitHub's convention for the lines to put instead.
+    struct CommentFacts {
+      ReviewSeverity severity = ReviewSeverity::none;
+      bool suggests = false;
+    };
+
+    // The facts of a document in base64, as the store keeps it; the first suggestion's text goes
+    // in `suggestion`.
+    CommentFacts factsOf(ConcurrentMemory& memory, std::string_view encoded, Text& suggestion) {
+      // By render::Callout: none, note, tip, important, warning, caution.
+      constexpr ds::Array<ReviewSeverity, std::to_underlying(render::Callout::count)> severities{
+          ReviewSeverity::none,
+          ReviewSeverity::note,
+          ReviewSeverity::note,
+          ReviewSeverity::none,
+          ReviewSeverity::should_fix,
+          ReviewSeverity::blocker,
+      };
+
+      CommentFacts facts;
+      ds::Vec<std::uint8_t, ConcurrentMemory> bytes{memory};
+      render::Document<Memory> document{memory};
+
+      suggestion.clear();
+      bytes.resize(std::min(encoded.size(), ReviewWireLimits::document_bytes));
+
+      const auto decoded = encoded.empty() ? ds::none : base64::decode(encoded, bytes.viewMut());
+      if (!decoded || render::decode(bytes.view().first(*decoded), document) != render::DecodeError::none) {
+        return facts;
+      }
+
+      bool alerted = false;
+
+      for (const auto& block : document.blocks.view()) {
+        if (!alerted && block.callout != render::Callout::none) {
+          alerted = true;
+          facts.severity = severities[std::to_underlying(block.callout)];
+        }
+
+        if (!facts.suggests && block.kind == render::BlockKind::code && document.view(block.info) == "suggestion") {
+          facts.suggests = true;
+          suggestion.assign(document.view(render::Span{.offset = block.first, .size = block.count}));
+        }
+      }
+
+      return facts;
     }
 
     std::string_view baseName(std::string_view path) noexcept {
@@ -1415,6 +1503,8 @@ namespace telar::runtime {
 
     const auto pending = pendingOf(session.key.view());
     const auto comments = store_.comments(session.key.view());
+    Text suggestion{memory_};
+    Text anchored{memory_};
 
     // A thread shows as its root does.
     const auto flagsOf = [&](const StoredComment& comment) {
@@ -1452,7 +1542,16 @@ namespace telar::runtime {
 
       const auto rows = (thread & NvimCard::collapsed) != 0 ? 1 : threadRows(comments, comment);
 
-      json.field("source", comment.source).field("rows", comment.parent == 0 ? rows : 0).close();
+      json.field("source", comment.source).field("rows", comment.parent == 0 ? rows : 0);
+      // `<leader>rp` puts `suggestion` in place of `anchored`, while the buffer still holds those.
+      if (factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0) {
+        appendLines(json, "suggestion", suggestion.view(), true);
+        if (anchoredLines(content.view(), comment, anchored)) {
+          appendLines(json, "anchored", anchored.view(), false);
+        }
+      }
+
+      json.close();
     }
 
     json.closeArray();
@@ -1461,7 +1560,7 @@ namespace telar::runtime {
     pushEditor(result, pane, json.view());
     for (const auto& comment : comments) {
       if (comment.path == path) {
-        commentCard(comments, comment, shownState(comment, content.view()), flagsOf(comment), pane, now, result);
+        commentCard(session, comments, comment, shownState(comment, content.view()), flagsOf(comment), content.view(), pane, now, result);
       }
     }
 
@@ -1504,7 +1603,7 @@ namespace telar::runtime {
   }
 
   std::string_view ReviewService::stateName(ReviewCommentState state) noexcept {
-    constexpr ds::Array<std::string_view, 6> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated"};
+    constexpr ds::Array<std::string_view, 7> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied"};
 
     return names[std::to_underlying(state)];
   }
@@ -1574,9 +1673,20 @@ namespace telar::runtime {
     );
   }
 
-  void ReviewService::commentCard(std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const {
+  void ReviewService::commentCard(const Session& session, std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::string_view content, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const {
     if (pane == 0) {
       return;
+    }
+
+    Text suggestion{memory_};
+    Text anchored{memory_};
+    Text removed{memory_};
+    const auto facts = factsOf(memory_, comment.document, suggestion);
+    const bool suggests = facts.suggests && comment.from != 0;
+
+    // The removed side is only shown: as a comment's source, it is UTF-8 without control bytes.
+    if (suggests && anchoredLines(content, comment, anchored)) {
+      static_cast<void>(cleanSource(anchored.view(), removed));
     }
 
     Text label{memory_};
@@ -1657,6 +1767,10 @@ namespace telar::runtime {
       offer(ReviewAction::dismiss);
     }
 
+    if (suggests && !session.readonly && state != ReviewCommentState::applied) {
+      offer(ReviewAction::apply);
+    }
+
     pushCard(
         pane,
         NvimCard{
@@ -1673,6 +1787,8 @@ namespace telar::runtime {
             .flags = flags,
             .actions = actions,
             .replies = replies,
+            .severity = facts.severity,
+            .removed = removed.view(),
             .document = std::span<const Byte>{document.view()},
         },
         result
@@ -1761,7 +1877,7 @@ namespace telar::runtime {
 
     for (const auto& comment : comments) {
       if (comment.id == root || comment.parent == root) {
-        commentCard(comments, comment, shownState(comment, content.view()), flags, pane, now, result);
+        commentCard(session, comments, comment, shownState(comment, content.view()), flags, content.view(), pane, now, result);
       }
     }
   }
@@ -1947,6 +2063,29 @@ namespace telar::runtime {
         store_.setState(*id, op.view() == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
       }
 
+      refreshPanes(session, now, result);
+      return;
+    }
+
+    // The editor put a suggestion in the buffer.
+    if (op.view() == "applied") {
+      const auto id = readNumber(parsed, "id");
+      Text suggestion{memory_};
+      Text sent_to{memory_};
+      bool suggests = false;
+
+      for (const auto& comment : store_.comments(session.key.view())) {
+        if (id && comment.id == *id) {
+          suggests = factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0;
+          sent_to.assign(comment.sent_to);
+        }
+      }
+
+      if (session.readonly || !suggests) {
+        throw Refusal{"No suggestion of this review has that id."};
+      }
+
+      store_.setState(*id, ReviewCommentState::applied, sent_to.view());
       refreshPanes(session, now, result);
       return;
     }
@@ -2698,6 +2837,7 @@ namespace telar::runtime {
     out.append("  telar review comment --hunk FILE:LINE \"text\"     comments on the hunk holding that line\n");
     out.append("  telar review comment --global \"text\"             comments on the whole change\n\n");
     out.append("Start a comment with > [!CAUTION] for a blocker, > [!WARNING] for what should be fixed, or > [!NOTE] for a note.\n");
+    out.append("To propose new text for the lines a comment is on, put it in a ```suggestion block.\n");
     out.append("When you finish, reply with a one-line summary.\n");
   }
 
@@ -2789,6 +2929,18 @@ namespace telar::runtime {
     ds::Vec<ReviewFileRow, ConcurrentMemory> file_rows{memory_};
     ds::Vec<ReviewHunkRow, ConcurrentMemory> hunk_rows{memory_};
     ds::Vec<ReviewCommentRow, ConcurrentMemory> comment_rows{memory_};
+    const auto comments = store_.comments(session.key.view());
+    ds::Vec<std::string_view, ConcurrentMemory> blockers{memory_};
+    Text suggestion{memory_};
+
+    // The paths of the open comments that are blockers, one for each.
+    for (const auto& comment : comments) {
+      const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
+
+      if (open && factsOf(memory_, comment.document, suggestion).severity == ReviewSeverity::blocker) {
+        blockers.push(comment.path);
+      }
+    }
 
     for (std::uint32_t index = 0; index < files.size() && index < ReviewWireLimits::files; ++index) {
       const auto& file = files[index];
@@ -2822,10 +2974,11 @@ namespace telar::runtime {
           .too_large = file.too_large,
           .hunks = file.hunk_count,
           .viewed = viewed,
+          .blockers = static_cast<std::uint32_t>(std::ranges::count(blockers.view(), session.set.text(file.path))),
       });
     }
 
-    for (const auto& comment : store_.comments(session.key.view())) {
+    for (const auto& comment : comments) {
       if (comment_rows.size() == ReviewWireLimits::comments) {
         break;
       }

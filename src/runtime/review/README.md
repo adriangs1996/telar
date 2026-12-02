@@ -16,6 +16,13 @@ One worker thread owns the change sets, the database and the child processes. Th
 thread hands it the editor's requests and the clients' queries, one at a time, with what only the
 runtime knows (worktrees, agents), and delivers what it answers.
 
+A comment's severity and its suggestion come from the document `telar render` made of it, which
+the store keeps: the first alert sets the severity (`[!CAUTION]` blocker, `[!WARNING]` should
+fix, `[!NOTE]` and `[!TIP]` note), the first code block whose info string is `suggestion` the
+lines to put in place of the comment's. The runtime decodes that document, it parses no
+Markdown. A card carries both, with the lines the suggestion replaces; a file of the change set
+counts its open blockers.
+
 ## The editor's side
 
 The editor's review lives in `integrations/nvim/lua/telar/review.lua` (module `telar.review`,
@@ -39,6 +46,7 @@ what it asks:
 | `send` | `key`, `pane`, `generation`, `purpose` and `ask` as the `agents` call gave them | `file` for every file with a sent comment, `notify` |
 | `new_agent` | `key`, `provider`, `purpose`, `ask` | `notify` |
 | `accept`, `dismiss` | `key`, `id` (a draft of the open thread) | `file`, `summary` |
+| `applied` | `key`, `id`: `<leader>rp` put that comment's suggestion in the buffer | `file`, `summary`; the comment is `applied` |
 | `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
 | `expand` | `key`, `id`: `<leader>ro` expands or collapses the open thread | `file` with its `rows`: a collapsed thread takes its header row |
 | `show_all` | `key`, `id`: `<leader>rO` shows the open thread in the document view over the pane | nothing: the window gets the thread's cards with the `show` flag |
@@ -60,10 +68,14 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     `index` counts from 1 across the review; `mark` is `" "`, `"-"` or `"+"`; `words` index `lines`
     from 0, bytes `from` to `to` of that line's text. `turn` is the turn of the agent that wrote
     the hunk, from 1 (see "Turns"); `]T` `[T` step through the file's hunks by it.
-  - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows }`: `author` is
-    `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`, `dismissed` or
-    `outdated`; `rows` is the estimate the runtime reserves for its card, before the window
-    measures it. A thread's slot takes the sum of its comments' `rows` (replies may give 0).
+  - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows, suggestion?, anchored? }`:
+    `author` is `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`,
+    `dismissed`, `outdated` or `applied`; `rows` is the estimate the runtime reserves for its card,
+    before the window measures it. A thread's slot takes the sum of its comments' `rows` (replies
+    may give 0). `suggestion` is the lines of the comment's first `suggestion` block, from its
+    rendered document; `anchored` the lines `from` to `to` as the file holds them, only while
+    they still hash as when the comment was written. `<leader>rp` puts `suggestion` in their place
+    when the buffer holds `anchored`, else says `Those lines changed since the suggestion.`
   - `File` (in `open`) = `{ path, group, status, added, removed, binary, folded, too_large, hunks, viewed }`:
     Lua reads `path`, and `folded` to skip a file with `]f` `[f`.
 - `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
@@ -80,7 +92,7 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
   `rows`. `kind` is taken by the call itself, hence `slot`.
 - `action`: `{ id, slot, action }`: a click on a card (`slot = "card"`, `id` a comment id) or a hunk
   header (`slot = "hunk"`, `id` the hunk's index, as its slot is named); `action` is `open`, `reply`, `edit`, `delete`,
-  `expand`, `show_all`, `accept`, `dismiss` or `toggle_viewed`. Lua runs what the matching key runs.
+  `expand`, `show_all`, `accept`, `dismiss`, `apply` or `toggle_viewed`. Lua runs what the matching key runs.
 
 ### Slots
 

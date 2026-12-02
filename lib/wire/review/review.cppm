@@ -55,6 +55,17 @@ export {
       accepted,
       dismissed,
       outdated,
+      // Its suggestion was put in the buffer in place of the lines it is on.
+      applied,
+    };
+
+    // What the first alert of a comment makes it: `[!CAUTION]` a blocker, `[!WARNING]` should
+    // fix, `[!NOTE]` and `[!TIP]` a note.
+    enum class ReviewSeverity : Byte {
+      none,
+      note,
+      should_fix,
+      blocker,
     };
 
     // What a review row of an editor pane keeps for the window: a comment thread or a hunk's header.
@@ -109,6 +120,8 @@ export {
       bool too_large{};
       std::uint32_t hunks{};
       std::uint32_t viewed{};
+      // Its comments that are blockers and still open: pending, sent or drafts.
+      std::uint32_t blockers{};
     };
 
     template <>
@@ -124,7 +137,8 @@ export {
               Field<&ReviewFileRow::folded, BoolByte, "folded">,
               Field<&ReviewFileRow::too_large, BoolByte, "too_large">,
               Field<&ReviewFileRow::hunks, u32, "hunks">,
-              Field<&ReviewFileRow::viewed, u32, "viewed">> {};
+              Field<&ReviewFileRow::viewed, u32, "viewed">,
+              Field<&ReviewFileRow::blockers, u32, "blockers">> {};
 
     // A hunk, by the index of its file among the change set's; `id` follows its text, not its lines.
     struct ReviewHunkRow {
@@ -175,7 +189,7 @@ export {
               Field<&ReviewCommentRow::from, u32, "from">,
               Field<&ReviewCommentRow::to, u32, "to">,
               Field<&ReviewCommentRow::author, DisplayText16<ReviewWireLimits::chip_bytes>, "author">,
-              Field<&ReviewCommentRow::state, EnumByte<ReviewCommentState, std::to_underlying(ReviewCommentState::outdated)>, "state">,
+              Field<&ReviewCommentRow::state, EnumByte<ReviewCommentState, std::to_underlying(ReviewCommentState::applied)>, "state">,
               Field<&ReviewCommentRow::sent_to, DisplayText16<ReviewWireLimits::chip_bytes>, "sent_to">,
               Field<&ReviewCommentRow::created_at, u64, "created_at">,
               Field<&ReviewCommentRow::source, MessageText16<ReviewWireLimits::comment_bytes>, "source">> {};
@@ -315,6 +329,10 @@ export {
       // One bit for each ReviewAction it offers, by its value.
       std::uint16_t actions{};
       std::uint16_t replies{};
+      ReviewSeverity severity{};
+      // The lines a `suggestion` block of the comment replaces, as the file holds them; empty when
+      // it holds none, or they changed since the comment was written.
+      std::string_view removed;
       // What telar.render.document encodes, or plain text.
       std::span<const Byte> document;
     };
@@ -337,6 +355,8 @@ export {
               Field<&NvimCard::flags, u8, "flags">,
               Field<&NvimCard::actions, u16, "actions">,
               Field<&NvimCard::replies, u16, "replies">,
+              Field<&NvimCard::severity, EnumByte<ReviewSeverity, std::to_underlying(ReviewSeverity::blocker)>, "severity">,
+              Field<&NvimCard::removed, MessageText16<ReviewWireLimits::comment_bytes>, "removed">,
               Field<&NvimCard::document, SizedBytes<u32, ReviewWireLimits::document_bytes, 0>, "document">> {};
 
     // How many rows a card takes at the width the client drew it.

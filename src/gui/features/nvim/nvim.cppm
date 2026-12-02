@@ -125,6 +125,9 @@ export namespace telar::gui::features::nvim {
     Byte flags = 0;
     std::uint16_t actions = 0;
     std::uint16_t replies = 0;
+    ReviewSeverity severity{};
+    // The lines its suggestion replaces, which the card draws as removed above the suggestion's.
+    ds::String<Memory> removed;
     // The comment rendered, or its source when it is `plain`.
     render::Document<Memory> document;
     ds::String<Memory> text;

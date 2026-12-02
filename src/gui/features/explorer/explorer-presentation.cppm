@@ -127,9 +127,10 @@ export namespace telar::gui::features::explorer {
     std::uint32_t below = 0;
     std::uint32_t lines_added = 0;
     std::uint32_t lines_removed = 0;
-    // In the review lens: the file's hunks, and the ones viewed.
+    // In the review lens: the file's hunks, the ones viewed, and its open blockers.
     std::uint32_t hunks = 0;
     std::uint32_t viewed = 0;
+    std::uint32_t blockers = 0;
     // Its size, and its share of the largest beside it, in thousandths. A directory not measured
     // yet has neither.
     ShortText size;

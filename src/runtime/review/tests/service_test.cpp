@@ -677,6 +677,101 @@ namespace {
     check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
   }
 
+  // What a comment card shows of its comment: its severity chip, the lines its suggestion
+  // replaces, and whether it offers Apply.
+  struct Shown {
+    std::uint64_t comment;
+    ReviewSeverity severity;
+    std::string removed;
+    bool apply;
+  };
+
+  std::vector<Shown> commentCards(const ReviewResult& result) {
+    std::vector<Shown> shown;
+    std::vector<Byte> arena(256 * 1024);
+    std::size_t start = 0;
+
+    for (const auto end : result.card_ends.view()) {
+      DecodeStorage storage{arena};
+      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
+
+      if (card.kind == ReviewSlotKind::card) {
+        shown.push_back({card.comment, card.severity, std::string{card.removed}, (card.actions & (1U << std::to_underlying(ReviewAction::apply))) != 0});
+      }
+
+      start = end;
+    }
+
+    return shown;
+  }
+
+  // The first alert of a comment gives its severity, and its `suggestion` block the lines the
+  // editor puts in place of the ones it is on: the card draws them as a diff and offers Apply,
+  // until the editor marks it applied or the lines change. The lens counts open blockers.
+  void suggestsAndRanks() {
+    if (program().empty()) {
+      return;
+    }
+
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture)};
+    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto comment = [&](std::uint32_t from, std::uint32_t to, std::string_view source) {
+      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":{},"to":{},"source":"{}"}})", key, from, to, source));
+    };
+    const auto blockers = [&] {
+      std::vector<Byte> arena(1024 * 1024);
+      ReviewRequest request{reviewer.memory};
+
+      request.kind = ReviewRequestKind::query;
+      request.client = 9;
+      request.request_id = 1;
+      request.path.assign(fixture.main());
+      request.source.assign("worktree:fix-scrollback");
+
+      const auto answered = reviewer.service.observe(request);
+
+      for (const auto& file : decodeSet(answered, arena).files) {
+        if (file.path == "src/scrollback.cpp") {
+          return file.blockers;
+        }
+      }
+
+      return std::uint32_t{99};
+    };
+
+    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    comment(25, 26, "> [!NOTE]\\n> Fine.\\n\\n> [!CAUTION]\\n> Not the first alert.");
+    comment(27, 27, "> [!WARNING]\\n> Should fix.");
+
+    const auto written = comment(28, 28, "> [!CAUTION]\\n> Leaks.\\n\\n```suggestion\\n    lines_.eraseFront(dropped); // freed\\n```");
+    const auto file = Reviewer::payload(written, "file");
+    const auto cards = commentCards(written);
+
+    check(file.contains(R"("suggestion":["    lines_.eraseFront(dropped); // freed"],"anchored":["    lines_.eraseFront(dropped);"])"), std::format("the editor gets the suggestion and the lines it replaces: {}", file));
+    check(cards.size() == 3 && cards[0].severity == ReviewSeverity::note && cards[1].severity == ReviewSeverity::should_fix && cards[2].severity == ReviewSeverity::blocker, "each card's severity is its first alert's");
+    check(cards.size() == 3 && cards[2].removed == "    lines_.eraseFront(dropped);" && cards[2].apply && !cards[0].apply && cards[0].removed.empty(), "the suggestion's card shows the lines it replaces, and offers Apply");
+    check(blockers() == 1, "the lens counts the blocker");
+
+    const auto id = cards.empty() ? 0 : cards[2].comment;
+    const auto applied = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, id));
+
+    check(Reviewer::payload(applied, "file").contains(R"("state":"applied")"), "applied");
+    check(commentCards(applied).size() == 3 && !commentCards(applied)[2].apply, "an applied suggestion offers Apply no more");
+    check(blockers() == 0, "an applied blocker is not counted");
+    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, cards.empty() ? 0 : cards[1].comment)), "notify").contains("No suggestion"), "a comment without a suggestion is refused");
+
+    // The lines of another suggestion change: the editor is not told what they were.
+    comment(25, 26, "```suggestion\\n```");
+    output(std::format("cd '{}' && perl -pi -e 's/\\+\\+dropped;/dropped += 1;/' src/scrollback.cpp", fixture.worktree()));
+
+    const auto changed = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    const auto after = Reviewer::payload(changed, "file");
+
+    check(after.contains(R"("suggestion":[])") && !after.contains(R"("suggestion":[],"anchored")"), std::format("an empty suggestion removes the lines; changed, they are not offered: {}", after));
+    check(commentCards(changed).size() == 4 && commentCards(changed)[3].removed.empty(), "nor shown");
+  }
+
   // Across every story: what crosses to the editor, and to a remote machine's window, is the file
   // on screen. Opening sends the file list without a hunk; a file sends its own hunks and nothing
   // of another file.
@@ -729,5 +824,6 @@ namespace {
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
+  const telar::testing::Case case_suggestions{"e2e.suggestsAndRanks", suggestsAndRanks};
 
 }

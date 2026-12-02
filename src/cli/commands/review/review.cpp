@@ -20,7 +20,7 @@ namespace telar::runtime::cli::review {
     constexpr unsigned reply_timeout_seconds = 30;
     constexpr ds::Array<std::string_view, 4> group_names{"code", "tests", "docs", "folded"};
     constexpr ds::Array<std::string_view, 5> status_names{"added", "modified", "deleted", "renamed", "type_changed"};
-    constexpr ds::Array<std::string_view, 6> state_names{"pending", "sent", "draft", "accepted", "dismissed", "outdated"};
+    constexpr ds::Array<std::string_view, 7> state_names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied"};
 
     template <typename Enum, std::size_t Size>
     std::string_view nameOf(Enum value, const ds::Array<std::string_view, Size>& names) noexcept {
@@ -66,7 +66,7 @@ namespace telar::runtime::cli::review {
       for (std::size_t index = 0; index < set.files.size(); ++index) {
         const auto& file = set.files[index];
 
-        ds::formatTo(output, "{}{{\"path\":{},\"old_path\":{},\"status\":{},\"group\":{},\"added\":{},\"removed\":{},\"binary\":{},\"folded\":{},\"too_large\":{},\"hunks\":{},\"viewed\":{}}}", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed);
+        ds::formatTo(output, "{}{{\"path\":{},\"old_path\":{},\"status\":{},\"group\":{},\"added\":{},\"removed\":{},\"binary\":{},\"folded\":{},\"too_large\":{},\"hunks\":{},\"viewed\":{},\"blockers\":{}}}", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed, file.blockers);
       }
 
       output.append("],\"hunks\":[");

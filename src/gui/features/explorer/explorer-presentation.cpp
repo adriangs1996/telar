@@ -579,6 +579,7 @@ namespace telar::gui::features::explorer {
       look.lines_removed = file.removed;
       look.hunks = file.hunks;
       look.viewed = file.viewed;
+      look.blockers = file.blockers;
       look.removed = file.status == ReviewStatus::deleted;
       look.added = file.status == ReviewStatus::added;
     }

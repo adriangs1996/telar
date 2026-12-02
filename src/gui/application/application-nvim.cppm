@@ -51,6 +51,7 @@ export namespace telar::gui::application::nvim {
   using telar::NvimCardAction;
   using telar::ReviewAction;
   using telar::ReviewAuthor;
+  using telar::ReviewSeverity;
   using telar::ReviewSlotKind;
 
   using features::nvim::card;

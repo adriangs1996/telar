@@ -1036,6 +1036,36 @@ local function on_draft(op)
   end
 end
 
+-- The suggestion of comment `id`, or the open thread's last one not applied, in place of the
+-- lines it is on. Nothing is written: `u` undoes it, `:w` keeps it.
+local function apply(id)
+  local state, review, buf = current()
+  if not writable(review) then
+    return
+  end
+
+  local thread = state.open and thread_of(state, state.open)
+  local found = nil
+  for _, item in ipairs(thread and { thread, unpack(thread.replies) } or {}) do
+    if item.suggestion and (item.id == id or (not id and item.state ~= "applied")) then
+      found = item
+    end
+  end
+
+  if not found then
+    notify(thread and "The open thread has no suggestion." or "No open thread. ]t opens the next one.")
+    return
+  end
+
+  if not found.anchored or not vim.deep_equal(api.nvim_buf_get_lines(buf, found.from - 1, found.to, false), found.anchored) then
+    notify("Those lines changed since the suggestion.", warn)
+    return
+  end
+
+  api.nvim_buf_set_lines(buf, found.from - 1, found.to, false, found.suggestion)
+  send({ op = "applied", key = review.key, id = found.id })
+end
+
 local function ask_agents(op)
   return function()
     local _, review = current()
@@ -1091,6 +1121,7 @@ function map_keys(buf)
   map("n", "<leader>rO", on_thread("show_all"), "Review: show the open thread over the pane")
   map("n", "<leader>ry", on_draft("accept"), "Review: accept the open draft")
   map("n", "<leader>rn", on_draft("dismiss"), "Review: dismiss the open draft")
+  map("n", "<leader>rp", function() apply() end, "Review: apply the open thread's suggestion to the buffer")
   map("n", "<leader>rr", ask_agents("review_agent"), "Review: review with an agent")
   map("n", "<leader>ra", function() ask(false) end, "Review: ask an agent about the line")
   map("x", "<leader>ra", function() ask(true) end, "Review: ask an agent about the selected lines")
@@ -1208,6 +1239,9 @@ local function action(data)
     show_all = on_thread("show_all"),
     accept = on_draft("accept"),
     dismiss = on_draft("dismiss"),
+    apply = function()
+      apply(data.id)
+    end,
   })[data.action]
   if run then
     run()

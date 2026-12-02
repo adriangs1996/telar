@@ -177,7 +177,7 @@ namespace telar::runtime {
           .to = static_cast<std::uint32_t>(statement.integer(4)),
           .author_kind = kind >= 0 && kind <= std::to_underlying(ReviewAuthor::reviewer) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
           .author_pane = loaded(statement.integer(7)),
-          .state = state >= 0 && state <= std::to_underlying(ReviewCommentState::outdated) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
+          .state = state >= 0 && state <= std::to_underlying(ReviewCommentState::applied) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
           .created_at = loaded(statement.integer(10)),
           .anchor_hash = loaded(statement.integer(13)),
       });

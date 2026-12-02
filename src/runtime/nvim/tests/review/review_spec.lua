@@ -275,7 +275,7 @@ for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
   keys[map.lhs] = map
 end
 
-for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rs", " rx", " rc", " rf", " re", " rd", " ro", " rO", " ry", " rn", " rr", " ra" }) do
+for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rs", " rx", " rc", " rf", " re", " rd", " ro", " rO", " ry", " rn", " rp", " rr", " ra" }) do
   check(keys[key] and keys[key].desc and keys[key].desc ~= "", "buffer-local " .. key .. " with a desc")
 end
 
@@ -457,6 +457,45 @@ press(" rd")
 check(last_sent("delete").id == "7", "<leader>rd deletes the pending comment")
 press(" ro")
 check(last_sent("expand").id == "7", "<leader>ro expands the open thread")
+
+-- Suggestions: <leader>rp, or a click on Apply, puts the open thread's suggestion in place of the
+-- lines it is on, in the buffer only, and u takes it back; lines changed since are refused.
+local anchored = api.nvim_buf_get_lines(buf, 27, 29, false)
+local suggested = { "    lines_.clear();", "    // freed" }
+local suggesting = {
+  { id = "7", from = 28, to = 28, author = "agent", state = "draft", source = "Clear them.", rows = 3, suggestion = suggested, anchored = { anchored[1] } },
+}
+local function applied_lines()
+  return api.nvim_buf_get_lines(buf, 27, 30, false)
+end
+
+_G.__telar_review(file_call("k1", scrollback_hunks, suggesting))
+api.nvim_win_set_cursor(0, { 28, 0 })
+sent = {}
+press(" rp")
+check(vim.deep_equal(applied_lines(), { suggested[1], suggested[2], anchored[2] }), "<leader>rp puts the suggestion in place of the line: " .. vim.inspect(applied_lines()))
+check(last_sent("applied") and last_sent("applied").id == "7" and last_sent("applied").key == "k1", "and tells the runtime it applied it")
+check(table.concat(vim.fn.readfile(repo .. "/src/scrollback.cpp"), "\n") == disk, "nothing is written")
+vim.cmd("undo")
+check(vim.deep_equal(api.nvim_buf_get_lines(buf, 27, 29, false), anchored), "u takes it back")
+_G.__telar_review(vim.json.encode({ kind = "action", id = "7", slot = "card", action = "apply" }))
+check(vim.deep_equal(applied_lines(), { suggested[1], suggested[2], anchored[2] }), "a click on Apply does the same")
+vim.cmd("undo")
+
+api.nvim_buf_set_lines(buf, 27, 28, false, { "    lines_.reset();" })
+sent = {}
+press(" rp")
+check(last_notice() == "Those lines changed since the suggestion." and last_sent("applied") == nil, "lines changed in the buffer are refused: " .. tostring(last_notice()))
+check(api.nvim_buf_get_lines(buf, 27, 28, false)[1] == "    lines_.reset();", "and left as they are")
+vim.cmd("undo")
+suggesting[1].anchored = nil
+_G.__telar_review(file_call("k1", scrollback_hunks, suggesting))
+press(" rp")
+check(last_notice() == "Those lines changed since the suggestion." and last_sent("applied") == nil, "lines the runtime saw change are refused")
+_G.__telar_review(file_call("k1", scrollback_hunks, comments))
+press(" rp")
+check(last_notice() == "The open thread has no suggestion.", "a thread without one says so")
+vim.bo[buf].modified = false
 
 -- Fix with agent.
 press(" rf")

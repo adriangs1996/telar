@@ -258,7 +258,8 @@ export namespace telar::runtime {
     void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const;
     // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
     void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, std::string_view author, ReviewResult& result) const;
-    void commentCard(std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const;
+    // `content` is the file's, to show the lines a suggestion replaces.
+    void commentCard(const Session& session, std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::string_view content, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const;
     void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const;
     void render(std::string_view source, Text& document);
 

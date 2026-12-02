@@ -87,6 +87,22 @@ namespace telar::gui::qt {
       return {};
     }
 
+    // The chip a comment's first alert gives it; none for no alert, or `[!IMPORTANT]`.
+    QString severityName(nvim::ReviewSeverity severity) {
+      switch (severity) {
+      case nvim::ReviewSeverity::none:
+        return {};
+      case nvim::ReviewSeverity::note:
+        return u"note"_s;
+      case nvim::ReviewSeverity::should_fix:
+        return u"should fix"_s;
+      case nvim::ReviewSeverity::blocker:
+        return u"blocker"_s;
+      }
+
+      return {};
+    }
+
     // What QML draws of a card: its chips, its buttons and its body, a document of the pane by
     // its key or plain text.
     QVariantMap cardRecord(const nvim::ReviewCard& card) {
@@ -116,6 +132,8 @@ namespace telar::gui::qt {
           {u"text"_s, shown(card.text.view())},
           {u"documentKey"_s, static_cast<qulonglong>(card.document_key)},
           {u"replies"_s, static_cast<int>(card.replies)},
+          {u"severity"_s, severityName(card.severity)},
+          {u"removed"_s, shown(card.removed.view())},
           {u"actions"_s, actions},
       };
     }

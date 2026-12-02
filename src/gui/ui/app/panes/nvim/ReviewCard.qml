@@ -23,10 +23,13 @@ Item {
     // Each button carries the key that runs the same thing in the editor (␣ is the leader).
     readonly property var labels: ({
         "open": "Open ]t", "reply": "Reply ␣rc", "edit": "Edit ␣re", "remove": "Delete ␣rd",
-        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply",
+        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply ␣rp",
         "expand": (record.collapsed ? "Expand" : "Collapse") + " ␣ro", "show_all": "Show all ␣rO",
         "toggle_viewed": "Viewed ␣rv"
     })
+
+    // The chip of a comment's first alert, in the colour the document draws that alert in.
+    readonly property color severityColor: theme.calloutColor(record.severity === "blocker" ? "caution" : record.severity === "should fix" ? "warning" : "note")
 
     implicitHeight: body.implicitHeight
 
@@ -70,6 +73,27 @@ Item {
                 }
             }
 
+            Rectangle {
+                objectName: "reviewCardSeverity"
+                visible: (card.record.severity ?? "").length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: severity.implicitWidth + 10 * card.ratio
+                height: severity.implicitHeight + 4 * card.ratio
+                radius: 3 * card.ratio
+                color: Qt.alpha(card.severityColor, 0.18)
+                border.width: 1
+                border.color: card.severityColor
+
+                ChromeText {
+                    id: severity
+                    anchors.centerIn: parent
+                    text: card.record.severity ?? ""
+                    pixelSize: card.typography.small
+                    emphasized: true
+                    color: card.severityColor
+                }
+            }
+
             ChromeText {
                 anchors.verticalCenter: parent.verticalCenter
                 text: [card.record.state, card.record.anchor, card.record.detail].filter(part => (part ?? "").length > 0).join(" · ")
@@ -84,10 +108,66 @@ Item {
 
             Repeater {
                 model: document.blocks
-                delegate: DocumentBlock {
+                // A `suggestion` block is drawn as the diff it proposes, in the review's colours.
+                delegate: Loader {
+                    id: part
+                    required property var modelData
+                    required property int index
+
                     width: body.width
-                    theme: card.theme
-                    document: document
+                    sourceComponent: modelData.kind === "code" && modelData.info === "suggestion" ? suggestion : block
+
+                    Component {
+                        id: block
+                        DocumentBlock {
+                            width: body.width
+                            modelData: part.modelData
+                            index: part.index
+                            theme: card.theme
+                            document: document
+                        }
+                    }
+
+                    Component {
+                        id: suggestion
+                        Column {
+                            objectName: "reviewSuggestion"
+                            width: body.width
+                            topPadding: part.index === 0 ? 0 : card.theme.bodySize * 0.8
+
+                            Repeater {
+                                model: (card.record.removed.length > 0 ? card.record.removed.split("\n").map(line => ["-", line]) : []).concat(part.modelData.text.length > 0 ? part.modelData.text.split("\n").map(line => ["+", line]) : [])
+
+                                delegate: Rectangle {
+                                    id: line
+                                    required property var modelData
+                                    readonly property color tone: modelData[0] === "+" ? card.theme.colorOf("green", "#a6da95") : card.theme.colorOf("red", "#ed8796")
+
+                                    width: body.width
+                                    height: code.implicitHeight
+                                    color: Qt.alpha(line.tone, 0.11)
+
+                                    Rectangle {
+                                        width: Math.max(2, 3 * card.ratio)
+                                        height: parent.height
+                                        color: line.tone
+                                    }
+
+                                    Text {
+                                        id: code
+                                        x: 8 * card.ratio
+                                        width: parent.width - x
+                                        wrapMode: Text.WrapAnywhere
+                                        textFormat: Text.PlainText
+                                        text: line.modelData[0] + " " + line.modelData[1]
+                                        color: card.colors.text
+                                        font.family: card.theme.monoFamily
+                                        font.pixelSize: card.theme.bodySize * 0.9
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

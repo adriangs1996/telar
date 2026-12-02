@@ -160,6 +160,8 @@ export namespace telar::gui::features::explorer {
     std::uint32_t removed = 0;
     std::uint32_t hunks = 0;
     std::uint32_t viewed = 0;
+    // Its open comments whose first alert is `[!CAUTION]`.
+    std::uint32_t blockers = 0;
     bool folded = false;
   };
 

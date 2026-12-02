@@ -1231,7 +1231,18 @@ FocusScope {
                                     color: root.colors.red
                                 }
 
-                                // In the review lens: how many of its hunks were viewed, and a bar.
+                                // In the review lens: its open blockers, how many of its hunks
+                                // were viewed, and a bar.
+                                CellText {
+                                    objectName: "explorerReviewBlockers"
+                                    width: implicitWidth
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.blockers > 0
+                                    text: row.record.blockers + (row.record.blockers === 1 ? " blocker" : " blockers")
+                                    grid: root.tinyGrid
+                                    color: root.colors.red
+                                }
+
                                 CellText {
                                     objectName: "explorerReviewViewed"
                                     width: implicitWidth
