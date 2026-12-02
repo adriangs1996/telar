@@ -19,7 +19,7 @@ export {
 
       bool operator==(const FileStamp&) const = default;
 
-      [[tbc::unchecked("path is a NUL-terminated string")]] [[nodiscard]] static ds::Option<FileStamp> read(const char* path, FileSymlinks symlinks = FileSymlinks::follow) noexcept;
+      [[nodiscard]] static ds::Option<FileStamp> read(std::string_view path, FileSymlinks symlinks = FileSymlinks::follow) noexcept;
     };
 
   }

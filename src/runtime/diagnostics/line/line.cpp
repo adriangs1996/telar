@@ -17,9 +17,7 @@ namespace telar::runtime::diagnostics {
       throw std::length_error{"Diagnostics line capacity exceeded"};
     }
 
-    [[tbc::unsafe("to_chars returns a pointer within free, a subspan of bytes_, so it is at or past bytes_'s start")]] {
-      length_ = static_cast<std::size_t>(result.ptr - bytes_.data());
-    }
+    length_ = std::string_view{bytes_.data(), result.ptr}.size();
   }
 
   void Line::field(std::string_view name, ds::Option<std::uint64_t> value) {

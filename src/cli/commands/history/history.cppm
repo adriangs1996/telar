@@ -70,7 +70,7 @@ export {
 
     FileDescriptor openParent(std::string_view path);
 
-    [[tbc::unchecked("name is a NUL-terminated string")]] FileDescriptor openRegular(int parent, const char* name);
+    FileDescriptor openRegular(int parent, std::string_view name);
 
     // The descriptors a copy reads and writes.
     struct CopyEnds {
@@ -80,11 +80,11 @@ export {
 
     std::uint64_t copy(CopyEnds ends);
 
-    [[tbc::unchecked("temporary and name are NUL-terminated strings")]] void publish(int parent, const char* temporary, const char* name);
+    void publish(int parent, std::string_view temporary, std::string_view name);
 
-    [[tbc::unchecked("a NUL follows options.path")]] void transfer(const Options& options);
+    void transfer(const Options& options);
 
-    [[tbc::unchecked("a NUL follows options.path")]] int run(const Options& options);
+    int run(const Options& options);
 
   }
 }

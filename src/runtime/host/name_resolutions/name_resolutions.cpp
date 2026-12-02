@@ -4,7 +4,15 @@ import telar.sys.socket;
 
 namespace telar::runtime {
 
-  ResolutionSummary SystemNameResolver::resolve(const char* hostname, std::span<NetworkAddress> addresses) noexcept {
+  ResolutionSummary SystemNameResolver::resolve(std::string_view hostname, std::span<NetworkAddress> addresses) noexcept {
+    if (hostname.empty() || hostname.size() > ProxyHostname::maximum_bytes || hostname.contains('\0')) {
+      return {.error = EAI_MEMORY};
+    }
+
+    ds::Array<char, ProxyHostname::maximum_bytes + 1> terminated{};
+
+    std::ranges::copy(hostname, terminated.viewMut().begin());
+
     addrinfo hints{};
 
     hints.ai_family = AF_UNSPEC;
@@ -14,10 +22,10 @@ namespace telar::runtime {
     int error = 0;
 
     // A signal that interrupts the lookup fails it with EAI_SYSTEM and EINTR.
-    [[tbc::unsafe("resolve's precondition: hostname is NUL-terminated; getaddrinfo reads hints, a local addrinfo, and writes entries only on success")]] {
-      error = ::getaddrinfo(hostname, nullptr, &hints, &entries);
+    [[tbc::unsafe("terminated holds hostname followed by a NUL; getaddrinfo reads hints, a local addrinfo, and writes entries only on success")]] {
+      error = ::getaddrinfo(terminated.data(), nullptr, &hints, &entries);
       while (error == EAI_SYSTEM && sys::lastError() == EINTR) {
-        error = ::getaddrinfo(hostname, nullptr, &hints, &entries);
+        error = ::getaddrinfo(terminated.data(), nullptr, &hints, &entries);
       }
     }
 

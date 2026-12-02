@@ -99,12 +99,12 @@ namespace telar::runtime::cli::repository {
     tbc::val_a<Text> managedPath(tbc::mut_a<Memory> memory, std::string_view identity) {
       const ProcessEnvironment environment;
       // A later lookup may overwrite the storage an earlier one returned.
-      [[tbc::unsafe("the name is a string literal")]] const Text home{memory, environment.lookup("HOME")};
+      const Text home{memory, environment.lookup("HOME")};
       if (home.empty()) {
         throw std::runtime_error{"HomeDirectoryUnavailable"};
       }
 
-      [[tbc::unsafe("the name is a string literal")]] const auto configured = environment.lookup("XDG_DATA_HOME");
+      const auto configured = environment.lookup("XDG_DATA_HOME");
       auto result = configured.empty() ? ds::format(memory, "{}/.local/share", home) : Text{memory, configured};
       if (!result.view().starts_with('/')) {
         throw std::runtime_error{"InvalidDataDirectory"};
@@ -303,16 +303,16 @@ namespace telar::runtime::cli::repository {
 
     FileDescriptor lockRepository(Memory& memory, int parent, std::string_view name) {
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] auto file = openLockFile(parent, lock_name.data());
+      auto file = openLockFile(parent, lock_name);
       struct stat state{};
       constexpr unsigned group_and_other_permissions = 0077U;
-      [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
+      const bool described = file && sys::fstat(file.get(), state) == 0;
       if (!described || !S_ISREG(state.st_mode) || state.st_uid != ::getuid() || state.st_nlink != 1 || (static_cast<unsigned>(state.st_mode) & group_and_other_permissions) != 0) {
         throw std::runtime_error{"UnsafeRepositoryLock"};
       }
 
       for (;;) {
-        [[tbc::unsafe("flock takes the descriptor file owns, checked open above, and a flag, and reads no memory")]] const bool locked = ::flock(file.get(), LOCK_EX) == 0;
+        const bool locked = sys::flock(file.get(), LOCK_EX) == 0;
         if (locked) {
           break;
         }
@@ -328,7 +328,7 @@ namespace telar::runtime::cli::repository {
     template <Allocator Memory>
     void clearPriorStage(Memory& memory, const Text& stage, std::string_view identity) {
       struct stat state{};
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and lstat fills state, a struct stat of this frame")]] const bool found = ::lstat(stage.data(), &state) == 0;
+      const bool found = lstatPath(stage, state) == 0;
       if (!found) {
         if (sys::lastError() == ENOENT) {
           return;
@@ -357,7 +357,7 @@ namespace telar::runtime::cli::repository {
       std::uint64_t total = 0;
 
       for (;;) {
-        [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(STDIN_FILENO, bytes.dataMut(), bytes.size());
+        const auto count = sys::read(STDIN_FILENO, bytes.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -405,20 +405,20 @@ namespace telar::runtime::cli::repository {
 
     clearPriorStage(memory, stage, options.identity);
     const auto stage_name = ds::format(memory, "{}.stage", base);
-    [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool made = ::mkdirat(parent.get(), stage_name.data(), private_directory_mode) == 0;
+    const bool made = mkdirAtPath(parent.get(), stage_name, private_directory_mode) == 0;
     if (!made) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
     StagingDirectory cleanup{stage.clone()};
     auto directory = file_transfer::openDirectory(stage);
-    [[tbc::unsafe("the name is a string literal, and openat's fourth argument is the mode_t O_CREAT reads")]] FileDescriptor owner{::openat(directory.get(), "owner", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    FileDescriptor owner{openAtPath(directory.get(), "owner", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)};
     if (!owner) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
     writeText(options.identity, owner.get());
-    [[tbc::unsafe("the name is a string literal, and openat's fourth argument is the mode_t O_CREAT reads")]] FileDescriptor bundle{::openat(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    FileDescriptor bundle{openAtPath(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)};
     if (!bundle) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -428,7 +428,7 @@ namespace telar::runtime::cli::repository {
     const auto staged_repository = ds::format(memory, "{}/repository", stage);
     const std::string_view root = existing ? existing->view() : staged_repository.view();
 
-    [[tbc::unsafe("the name is a string literal")]] const bool made_repository = existing || ::mkdirat(directory.get(), "repository", private_directory_mode) == 0;
+    const bool made_repository = existing || mkdirAtPath(directory.get(), "repository", private_directory_mode) == 0;
     if (!made_repository) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -450,12 +450,9 @@ namespace telar::runtime::cli::repository {
       git.read({"config", "remote.origin.url", options.transport});
       git.read({"checkout", "--detach", options.commit});
       const auto relative = ds::format(memory, "{}/repository", stage_name);
-      const Text published{memory, base};
 
       try {
-        [[tbc::unsafe("relative and published are ds::Strings, whose bytes a NUL follows")]] {
-          file_transfer::publish(parent.get(), relative.data(), published.data());
-        }
+        file_transfer::publish(parent.get(), relative, base);
       } catch (const std::runtime_error& error) {
         throw std::runtime_error{std::string_view{error.what()} == "PathAlreadyExists" ? "RepositoryDestinationOccupied" : "RepositoryPublicationFailed"};
       }
@@ -570,9 +567,9 @@ namespace telar::runtime::cli::repository {
     // A directory of this process's own under TMPDIR.
     tbc::val_a<Text> makeTemporary(tbc::mut_a<Memory> memory) {
       const ProcessEnvironment environment;
-      [[tbc::unsafe("the name is a string literal")]] const auto base = environment.lookup("TMPDIR");
+      const auto base = environment.lookup("TMPDIR");
       auto temporary = ds::format(memory, "{}/telar-transfer-{:016x}{:016x}", base.empty() ? "/tmp" : base, randomIdentity(), randomIdentity());
-      [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool made = ::mkdir(temporary.data(), private_directory_mode) == 0;
+      const bool made = mkdirPath(temporary, private_directory_mode) == 0;
       if (!made) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
@@ -583,12 +580,12 @@ namespace telar::runtime::cli::repository {
     // The bundle file in the temporary directory. TMPDIR may sit behind a symlink (macOS's /var);
     // only the directory just created, private to this process, must not be one.
     FileDescriptor createBundle(const Text& temporary) {
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and without O_CREAT open reads no mode")]] const FileDescriptor directory{::open(temporary.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(temporary, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!directory) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
-      [[tbc::unsafe("the name is a string literal, and openat's fourth argument is the mode_t O_CREAT reads")]] FileDescriptor bundle{::openat(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_RDWR, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor bundle{openAtPath(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_RDWR, O_CLOEXEC), private_file_mode)};
       if (!bundle) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
@@ -663,7 +660,7 @@ namespace telar::runtime::cli::repository {
 
       git.bundle(revisions.view(), bundle.get());
       struct stat inode{};
-      [[tbc::unsafe("fstat fills inode, a struct stat of this frame, from the descriptor bundle owns, which createBundle checked open")]] const bool described = ::fstat(bundle.get(), &inode) == 0;
+      const bool described = sys::fstat(bundle.get(), inode) == 0;
       if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
@@ -940,8 +937,8 @@ namespace telar::runtime::cli::sessions {
       // The agent session of the pane this command runs in, when the runtime
       // confirms the process descends from it.
       ds::Option<CoordinatorReference> sourceCoordinator() {
-        [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
-        [[tbc::unsafe("the name is a string literal")]] const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
+        const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
+        const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
         if (!id || !generation || *id == 0 || *generation == 0) {
           return ds::none;
         }
@@ -1086,14 +1083,11 @@ namespace telar::runtime::cli::sessions {
     }
 
     ds::Option<std::uint64_t> currentWorkspace() {
-      [[tbc::unsafe("the name is a string literal")]] {
-        return maybeUnsigned(process_environment.lookup("TELAR_WORKSPACE_ID"));
-      }
+      return maybeUnsigned(process_environment.lookup("TELAR_WORKSPACE_ID"));
     }
 
     bool confirmRemoval(const char* question) {
-      [[tbc::unsafe("isatty takes a descriptor and reads no memory")]] const bool terminal = ::isatty(STDIN_FILENO) != 0;
-      if (!terminal) {
+      if (!sys::isatty(STDIN_FILENO)) {
         throw Failure{"this removal needs a person to confirm it at a terminal"};
       }
 
@@ -1102,12 +1096,10 @@ namespace telar::runtime::cli::sessions {
 
       writeFormatted(STDERR_FILENO, "{}? [y/N] ", std::string_view{question});
       // The terminal hands over a line at most; what is left of a longer one waits for the next read.
-      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] auto count = ::read(STDIN_FILENO, buffer.dataMut(), buffer.size());
+      auto count = sys::read(STDIN_FILENO, buffer.viewMut());
 
       while (count < 0 && sys::lastError() == EINTR) {
-        [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] {
-          count = ::read(STDIN_FILENO, buffer.dataMut(), buffer.size());
-        }
+        count = sys::read(STDIN_FILENO, buffer.viewMut());
       }
 
       if (count <= 0) {
@@ -1307,8 +1299,8 @@ namespace telar::runtime::cli::sessions {
 
       ds::Option<std::uint64_t> attributedPane() {
         // Each value is parsed before the next lookup, which may overwrite the storage it returned.
-        [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
-        [[tbc::unsafe("the name is a string literal")]] const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
+        const auto id = maybeUnsigned(process_environment.lookup("TELAR_PANE_ID"));
+        const auto generation = maybeUnsigned(process_environment.lookup("TELAR_PANE_GENERATION"));
         if (!id || !generation || *id == 0 || *generation == 0) {
           return ds::none;
         }

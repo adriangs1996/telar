@@ -77,7 +77,7 @@ export {
   namespace telar::gui::features::machines {
 
     template <typename Environment>
-    concept MachineRuntimeEnvironment = requires(const Environment& environment, const char* name) {
+    concept MachineRuntimeEnvironment = requires(const Environment& environment, std::string_view name) {
       { environment(name) } -> std::same_as<ds::Option<std::string_view>>;
     };
 
@@ -105,7 +105,7 @@ export {
         explicit Lookup(const Environment& source) noexcept
             : source_(source) {}
 
-        [[nodiscard]] [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override {
+        [[nodiscard]] std::string_view lookup(std::string_view name) const override {
           return source_(name).valueOr(std::string_view{});
         }
 

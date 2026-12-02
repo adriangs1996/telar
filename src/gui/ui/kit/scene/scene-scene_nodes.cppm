@@ -12,9 +12,9 @@ export namespace telar::gui::qt {
   };
 
   [[tbc::hot_path]] inline bool softwareRendered(const QQuickWindow& window) {
-    [[tbc::unsafe("Qt documents QQuickWindow::rendererInterface as always valid and never null, from the window's construction on")]] {
-      return window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software;
-    }
+    const auto* renderer = window.rendererInterface();
+
+    return renderer != nullptr && renderer->graphicsApi() == QSGRendererInterface::Software;
   }
 
   [[tbc::hot_path]] inline std::unique_ptr<QSGImageNode> createSceneImage(const QQuickWindow& window) {
@@ -65,18 +65,22 @@ export namespace telar::gui::qt {
     return depth;
   }
 
-  [[tbc::hot_path]] [[tbc::unsafe("each node climbs no more parents than sceneNodeDepth counted non-null, and at one depth two nodes have parents together or neither, so every parent taken is a node")]] inline bool sceneNodePrecedes(const QSGNode& first, const QSGNode& second) noexcept {
+  [[tbc::hot_path]] inline bool sceneNodePrecedes(const QSGNode& first, const QSGNode& second) noexcept {
     const auto first_depth = sceneNodeDepth(first);
     const auto second_depth = sceneNodeDepth(second);
     const auto* left = &first;
     const auto* right = &second;
 
-    for (auto depth = first_depth; depth > second_depth; --depth) {
+    for (auto depth = first_depth; depth > second_depth && left != nullptr; --depth) {
       left = left->parent();
     }
 
-    for (auto depth = second_depth; depth > first_depth; --depth) {
+    for (auto depth = second_depth; depth > first_depth && right != nullptr; --depth) {
       right = right->parent();
+    }
+
+    if (left == nullptr || right == nullptr) {
+      return false;
     }
 
     if (left == right) {
@@ -86,6 +90,9 @@ export namespace telar::gui::qt {
     while (left->parent() != right->parent()) {
       left = left->parent();
       right = right->parent();
+      if (left == nullptr || right == nullptr) {
+        return false;
+      }
     }
 
     for (const auto* sibling = left->nextSibling(); sibling != nullptr; sibling = sibling->nextSibling()) {

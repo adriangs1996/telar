@@ -35,9 +35,7 @@ namespace telar::remote {
       const auto bytes = buffer.viewMut().first(opened.size);
 
       runtime::readPrivateFileBytes(opened.file.get(), bytes);
-      [[tbc::unsafe("char may read any object's bytes, and the view covers the bytes.size() bytes read into the buffer")]] {
-        return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are read as text
-      }
+      return ds::asText(bytes);
     }
 
     // A fixed text that grows a piece at a time and says when one did not fit.
@@ -57,10 +55,9 @@ namespace telar::remote {
         constexpr std::size_t digits = 20;
         ds::Array<char, digits> text{};
         const auto* const end = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), number).ptr;
-        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
-        [[tbc::unsafe("to_chars returns a pointer into text, past the digits it wrote")]] const auto length = static_cast<std::size_t>(end - text.data());
 
-        append({text.data(), length});
+        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
+        append(std::string_view{text.data(), end});
       }
 
       [[nodiscard]] std::string_view view() const noexcept {
@@ -77,9 +74,7 @@ namespace telar::remote {
     void writeText(int directory, std::string_view name, const Writer<Capacity>& text) {
       const auto view = text.view();
       // The text is written as the file's bytes.
-#pragma clang unsafe_buffer_usage begin
-      [[tbc::unsafe("an unsigned char may read any object's bytes, and the span covers the view's view.size() bytes")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(view.data()), view.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): no cast-free view reads text as bytes
-#pragma clang unsafe_buffer_usage end
+      const auto bytes = ds::asBytes(view);
 
       if (const int error = runtime::writePrivateFile(directory, name, bytes, runtime::PrivateFileMode::replace)) {
         throw SystemError{"Write gateway state", error};
@@ -93,9 +88,7 @@ namespace telar::remote {
     PublicKey digestOf(const Secret& secret) noexcept {
       runtime::Sha256 hash;
 
-      [[tbc::unsafe("char may read any object's bytes, and the view covers the secret's secret.size() bytes")]] {
-        hash.update({reinterpret_cast<const char*>(secret.data()), secret.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the digest reads the secret's bytes
-      }
+      hash.update(ds::asText(secret));
 
       return hash.finish();
     }
@@ -314,11 +307,11 @@ namespace telar::remote {
   State State::open(const runtime::EnvironmentSource& environment) {
     Writer<PATH_MAX - 1> path;
 
-    [[tbc::unsafe("the name is a string literal")]] const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE");
+    const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE");
     if (explicit_path.starts_with('/')) {
       path.append(explicit_path);
     } else {
-      [[tbc::unsafe("the variable's name is a string literal")]] const auto found = runtime::cli::findXdgDirectory(environment, "XDG_STATE_HOME", "/.local/state");
+      const auto found = runtime::cli::findXdgDirectory(environment, "XDG_STATE_HOME", "/.local/state");
       if (found.base.empty()) {
         throw SystemError{"Find the gateway state directory: set HOME or XDG_STATE_HOME", ENOENT};
       }
@@ -332,12 +325,7 @@ namespace telar::remote {
 
     state.path_.assign(path.view());
     runtime::createPrivateDirectory(state.path_.view());
-    ds::Array<char, PATH_MAX> terminated{};
-
-    std::ranges::copy(state.path_.view(), terminated.viewMut().begin());
-    [[tbc::unsafe("createPrivateDirectory rejected a path of PATH_MAX bytes or more, so a NUL of the zeroed array ends it, and open reads no third argument without O_CREAT")]] {
-      state.directory_.reset(::open(terminated.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-    }
+    state.directory_.reset(runtime::openPath(state.path_.view(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW)));
 
     if (!state.directory_) {
       throw SystemError{"Open the gateway state directory"};
@@ -436,7 +424,7 @@ namespace telar::remote {
 
   AuthorizedClients::Stamp AuthorizedClients::stamp(int directory) noexcept {
     struct stat status{};
-    [[tbc::unsafe("clients_file is a string literal, so it ends with a NUL, and fstatat writes status, a struct stat of this frame")]] const bool described = ::fstatat(directory, clients_file.data(), &status, AT_SYMLINK_NOFOLLOW) == 0;
+    const bool described = runtime::fstatAtPath(directory, clients_file, status, AT_SYMLINK_NOFOLLOW) == 0;
     if (!described) {
       return {};
     }
@@ -530,11 +518,9 @@ namespace telar::remote {
   }
 
   StateLock::StateLock(int directory) {
-    [[tbc::unsafe("the name is a string literal")]] {
-      file_ = runtime::openLockFile(directory, "lock");
-    }
+    file_ = runtime::openLockFile(directory, "lock");
 
-    [[tbc::unsafe("file_ is the descriptor this lock owns, checked open first")]] const bool locked = file_ && ::flock(file_.get(), LOCK_EX) == 0;
+    const bool locked = file_ && sys::flock(file_.get(), LOCK_EX) == 0;
     if (!locked) {
       throw SystemError{"Lock the gateway state"};
     }

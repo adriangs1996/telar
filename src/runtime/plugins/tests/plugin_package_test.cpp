@@ -74,8 +74,8 @@ namespace {
         check(::chmod(path.c_str(), 0600) == 0);
       }
 
-      std::string_view lookup(const char* name) const noexcept override {
-        return std::string_view{name} == "XDG_CONFIG_HOME" ? std::string_view{root} : std::string_view{};
+      std::string_view lookup(std::string_view name) const noexcept override {
+        return name == "XDG_CONFIG_HOME" ? std::string_view{root} : std::string_view{};
       }
 
     private:

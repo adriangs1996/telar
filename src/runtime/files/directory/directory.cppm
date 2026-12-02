@@ -91,11 +91,11 @@ export namespace telar::runtime {
     void read(std::string_view path, bool continued);
     [[nodiscard]] std::string_view nameOf(const Item& item) const;
     // Adds to `measure` what the directory `name` of `parent` holds on disk, `depth` levels down.
-    [[tbc::unchecked("name is a NUL-terminated text")]] void add(int parent, const char* name, std::size_t depth, Measure& measure);
+    void add(int parent, std::string_view name, std::size_t depth, Measure& measure);
     // The same, of a directory seen as `seen`: from what is remembered of it while it is the
     // same directory and was measured lately; else it is walked, and remembered when the walk
     // was whole.
-    [[tbc::unchecked("name is a NUL-terminated text")]] void addSized(int parent, const char* name, const Seen& seen, std::size_t depth, Measure& measure);
+    void addSized(int parent, std::string_view name, const Seen& seen, std::size_t depth, Measure& measure);
 
     ds::String<ConcurrentMemory> path_;
     // What the directory was when `items_` was read from it; none while no listing is held whole.

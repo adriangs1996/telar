@@ -33,7 +33,7 @@ namespace {
     inline static std::counting_semaphore<64> permits{0};
     inline static std::atomic<unsigned> calls{0};
 
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress> addresses) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress> addresses) noexcept {
       calls.fetch_add(1);
       permits.acquire();
       sockaddr_in address{};

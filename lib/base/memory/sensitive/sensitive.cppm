@@ -160,7 +160,11 @@ export {
 
     private:
       inline void release() noexcept {
-        [[tbc::unsafe("memory_ is never null: the constructor takes it from a reference, and a move from another SensitiveAllocation's")]] ErasingAllocator sensitive{*memory_};
+        if (memory_ == nullptr) {
+          return;
+        }
+
+        ErasingAllocator sensitive{*memory_};
 
         sensitive.deallocate(storage_, size_, alignof(std::uint8_t));
       }
@@ -248,13 +252,13 @@ export {
         return *this;
       }
 
-      [[tbc::unsafe("the text is checked to fit past length_ above, and a view of these bytes lies before length_")]] inline void append(std::string_view text) {
+      inline void append(std::string_view text) {
         if (text.size() > Capacity - length_) {
           throw std::length_error{"Sensitive text exceeds its capacity"};
         }
 
         if (!text.empty()) {
-          std::memcpy(bytes_.dataMut() + length_, text.data(), text.size());
+          std::ranges::copy(text, bytes_.viewMut().subspan(length_).begin());
           length_ += text.size();
         }
       }
@@ -275,13 +279,13 @@ export {
       }
 
     private:
-      [[tbc::unsafe("the other's length_ is within its Capacity bytes, as these, and a text is not copied onto itself")]] inline void copy(const SensitiveText& other) noexcept {
+      inline void copy(const SensitiveText& other) noexcept {
         if (&other == this) {
           return;
         }
 
         length_ = other.length_;
-        std::memcpy(bytes_.dataMut(), other.bytes_.data(), length_);
+        std::ranges::copy(other.bytes_.view().first(length_), bytes_.viewMut().begin());
       }
 
       ds::Array<char, Capacity> bytes_;

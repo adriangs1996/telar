@@ -3,6 +3,7 @@ module telar.runtime.server.config.loader;
 import telar.lua;
 import telar.platform.error;
 import telar.platform.fs;
+import telar.platform.primitives;
 import telar.sys.posix;
 import telar.config.core;
 import telar.config.snapshot;
@@ -31,8 +32,7 @@ namespace telar::runtime::config {
     }
 
     ds::Array<char, PATH_MAX> canonical{};
-    [[tbc::unsafe("path is a String, whose bytes end in a NUL, and realpath writes at most PATH_MAX bytes, canonical's size")]] const auto* const found = ::realpath(path.data(), canonical.dataMut());
-    if (found == nullptr) {
+    if (!realpathOf(path.view(), canonical.viewMut())) {
       if (sys::lastError() == ENOENT && options.config.empty() && options.profile.empty()) {
         return;
       }
@@ -42,7 +42,7 @@ namespace telar::runtime::config {
 
     const std::string_view resolved{canonical.data()};
     const auto directory = resolved.substr(0, resolved.rfind('/'));
-    [[tbc::unsafe("realpath wrote a NUL-terminated path into canonical")]] const auto source = readSource(canonical.data());
+    const auto source = readSource(resolved);
     lua::Vm machine{memory_};
 
     machine.resetBudget();
@@ -63,13 +63,11 @@ namespace telar::runtime::config {
   }
 
   template <Allocator Memory>
-  ds::String<Memory> Loader<Memory>::readSource(const char* path) const {
+  ds::String<Memory> Loader<Memory>::readSource(std::string_view path) const {
     try {
       constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
 
-      [[tbc::unsafe("readSource's precondition: path is NUL-terminated")]] {
-        return readFile(memory_, path, maximum_source_bytes);
-      }
+      return readFile(memory_, path, maximum_source_bytes);
     } catch (const FileReadError& error) {
       if (error.failure() == FileReadFailure::invalid_size) {
         throw lua::Error{"Configuration must be a regular file of at most 1 MiB"};

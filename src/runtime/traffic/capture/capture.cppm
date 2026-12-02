@@ -65,7 +65,7 @@ export {
 
       void live();
 
-      [[tbc::unchecked("path is a NUL-terminated string")]] void offline(const char* path);
+      void offline(std::string_view path);
 
     private:
       class Signals {

@@ -262,7 +262,7 @@ export namespace telar::runtime {
 
     static ds::Option<GraphicsChildFile> openDecoded(std::span<const std::uint8_t> decoded_path) noexcept;
 
-    [[tbc::unchecked("decoded is null or a NUL-terminated path")]] static ds::Option<GraphicsChildFile> openPath(const char* decoded) noexcept;
+    static ds::Option<GraphicsChildFile> openPath(std::string_view decoded) noexcept;
 
     [[nodiscard]] bool read(std::span<std::uint8_t> bytes, std::uint64_t offset) const noexcept;
   };

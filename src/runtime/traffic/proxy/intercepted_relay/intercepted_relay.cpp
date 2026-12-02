@@ -141,9 +141,7 @@ namespace telar::runtime {
   std::string_view Http1MessageRelay::text(std::size_t length) noexcept {
     const auto stored = storage_.bytes().first(length);
 
-    [[tbc::unsafe("char may alias the stored bytes, and the view covers the span's size")]] {
-      return {reinterpret_cast<const char*>(stored.data()), stored.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the stored bytes, and no cast-free view reads bytes as text
-    }
+    return ds::asText(stored);
   }
 
   template <Allocator Memory>
@@ -456,7 +454,7 @@ namespace telar::runtime {
       message_.response_to_head = source_head;
     }
 
-    [[tbc::unsafe("char may alias the wire's bytes, and the view covers its size")]] const std::string_view text{reinterpret_cast<const char*>(wire_.data()), wire_.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the wire's bytes, and no cast-free view reads bytes as text
+    const auto text = ds::asText(wire_.view());
 
     head_bytes_ = text.find("\r\n\r\n") + 4;
     mode_ = Mode::forwarding;

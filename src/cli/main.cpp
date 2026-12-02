@@ -68,9 +68,7 @@ namespace telar::runtime::cli {
       case Family::render:
         return render_command::run(memory, render_command::RenderOptions::parse(options));
       case Family::file:
-        [[tbc::unsafe("parse takes path from one of words, the process's arguments, which the C runtime ends with a NUL")]] {
-          return file_transfer::run(file_transfer::Options::parse(options));
-        }
+        return file_transfer::run(file_transfer::Options::parse(options));
 
       case Family::runtime:
         return runRuntime(memory, RuntimeOptions::parse(options));

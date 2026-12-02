@@ -662,11 +662,7 @@ namespace telar::runtime {
     ds::Array<char, INET6_ADDRSTRLEN> numeric{};
 
     if (const auto address = ProxyHostname::ipv6(pattern)) {
-      [[tbc::unsafe("inet_ntop reads the in6_addr address holds and writes at most numeric's size, its text terminated")]] {
-        ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
-      }
-
-      pattern = numeric.data();
+      pattern = sys::formatAddress(*address, numeric.viewMut());
     }
 
     patterns_.emplace(patterns_.memory(), pattern);
@@ -706,11 +702,7 @@ namespace telar::runtime {
     if (const auto address = ProxyHostname::ipv6(hostname)) {
       ds::Array<char, INET6_ADDRSTRLEN> numeric{};
 
-      [[tbc::unsafe("inet_ntop reads the in6_addr address holds and writes at most numeric's size, its text terminated")]] {
-        ::inet_ntop(AF_INET6, &*address, numeric.dataMut(), numeric.size());
-      }
-
-      return find(numeric.data());
+      return find(sys::formatAddress(*address, numeric.viewMut()));
     }
 
     ds::Array<char, maximum_hostname_bytes + wildcard_prefix.size()> canonical; // NOLINT(cppcoreguidelines-pro-type-member-init): checked for every proxied host; nothing reads a byte before it is written.

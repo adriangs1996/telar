@@ -2763,10 +2763,8 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateNvimPane& message) {
     // A variable of the runtime's environment, kept: what the next one read returns may be
     // where this one was.
-    const auto variable = [&](const char* name) {
-      [[tbc::unsafe("variable is called below with string literals only")]] {
-        return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
-      }
+    const auto variable = [&](std::string_view name) {
+      return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
     };
 
     const auto configured = variable("TELAR_NVIM");
@@ -4256,10 +4254,7 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   std::string_view Runtime<Poller, Background>::runtimePath() {
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of environ, which lives until PATH is next changed: telar changes its environment only before it starts threads, and the runtime never does")]] const char* path = std::getenv("PATH");
-
-    return path == nullptr ? std::string_view{"/usr/bin:/bin"} : std::string_view{path};
+    return process_environment.lookupOption("PATH").valueOr(std::string_view{"/usr/bin:/bin"});
   }
 
   template class Runtime<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;

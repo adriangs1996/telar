@@ -304,7 +304,7 @@ namespace telar::git {
     static bool visitParents(const Commit& commit, std::size_t maximum, void* target, void (*output)(void*, std::uint32_t));
 
     // Validates the header, the chunk table and the fanout of one layer.
-    [[tbc::unchecked("path is a NUL-terminated string")]] bool addLayer(int objects, const char* path);
+    bool addLayer(int objects, std::string_view path);
 
     ds::Vec<Layer, Memory> layers_;
     ds::String<Memory> chain_;

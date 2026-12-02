@@ -35,19 +35,18 @@ namespace telar::runtime {
 
     bool executable(const ds::String<ConcurrentMemory>& path) noexcept {
       struct stat status{};
-      [[tbc::unsafe("path holds a NUL-terminated text, and stat writes one stat into status")]] const bool regular = ::stat(path.data(), &status) == 0 && S_ISREG(status.st_mode);
-      [[tbc::unsafe("path holds a NUL-terminated text")]] const bool runs = regular && ::access(path.data(), X_OK) == 0;
+      const bool regular = statPath(path, status) == 0 && S_ISREG(status.st_mode);
 
-      return runs;
+      return regular && accessPath(path, X_OK) == 0;
     }
 
     // Whether this host runs the Neovim telar brings: its releases for Linux are built for
     // glibc, and a host without glibc's loader, as one of musl, cannot start them.
     bool runsReleases() noexcept {
 #if defined(__linux__) && defined(__x86_64__)
-      return ::access("/lib64/ld-linux-x86-64.so.2", F_OK) == 0;
+      return accessPath("/lib64/ld-linux-x86-64.so.2", F_OK) == 0;
 #elif defined(__linux__) && defined(__aarch64__)
-      return ::access("/lib/ld-linux-aarch64.so.1", F_OK) == 0;
+      return accessPath("/lib/ld-linux-aarch64.so.1", F_OK) == 0;
 #else
       return true;
 #endif
@@ -55,18 +54,14 @@ namespace telar::runtime {
 
     // Writes a file of telar's configuration unless it is there: its directory is named by what
     // it holds.
-    [[tbc::unchecked("name is NAME_MAX bytes long at most")]] void keep(const ds::String<ConcurrentMemory>& root, std::string_view name, std::string_view content) {
-      [[tbc::unsafe("root holds a NUL-terminated text, and open passes no mode without O_CREAT")]]
-      const FileDescriptor opened{::open(root.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    void keep(const ds::String<ConcurrentMemory>& root, std::string_view name, std::string_view content) {
+      const FileDescriptor opened{telar::runtime::openPath(root, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!opened) {
         throw SystemError{"Open the editor's configuration directory"};
       }
 
-      ds::Array<char, NAME_MAX + 1> terminated{};
-
-      std::ranges::copy(name, terminated.viewMut().begin());
       struct stat status{};
-      [[tbc::unsafe("keep's precondition: name fits terminated, zeroed and one byte longer, which so ends with a NUL; fstatat writes one stat into status")]] const auto listed = ::fstatat(opened.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW);
+      const auto listed = fstatAtPath(opened.get(), name, status, AT_SYMLINK_NOFOLLOW);
 
       if (listed == 0 && S_ISREG(status.st_mode) && std::cmp_equal(status.st_size, content.size())) {
         return;
@@ -120,9 +115,7 @@ namespace telar::runtime {
       root.append("/telar/nvim-config/");
       root.append(std::string_view{digits.data(), digits.size()});
       createPrivateDirectory(root.view());
-      [[tbc::unsafe("init.lua is 8 bytes long")]] {
-        keep(root, "init.lua", own_init);
-      }
+      keep(root, "init.lua", own_init);
 
       init_.assign(root.view());
       init_.append("/init.lua");
@@ -166,10 +159,9 @@ namespace telar::runtime {
         }
 
         std::ranges::copy(relative, std::ranges::copy(directory, joined.dataMut()).out);
-        // Checked above to leave joined's last byte the NUL it was made with.
-        [[tbc::unsafe("joined holds a NUL-terminated text, stat writes one stat into status, and realpath writes at most PATH_MAX bytes into runtime.path, PATH_MAX long")]] {
-          runtime.found = ::stat(joined.data(), &status) == 0 && S_ISDIR(status.st_mode) && ::realpath(joined.data(), runtime.path.dataMut()) != nullptr;
-        }
+        const std::string_view joined_path{joined.data(), directory.size() + relative.size()};
+
+        runtime.found = statPath(joined_path, status) == 0 && S_ISDIR(status.st_mode) && realpathOf(joined_path, runtime.path.viewMut());
       } catch (const SystemError&) {
         runtime.found = false;
       }
@@ -226,19 +218,19 @@ namespace telar::runtime {
       return true;
     }
 
-    [[tbc::unchecked("name is a NUL-terminated text")]] [[tbc::unsafe("openDirectoryAt's precondition: name is NUL-terminated; openat passes no mode without O_CREAT")]] FileDescriptor openDirectoryAt(int parent, const char* name) noexcept {
-      return FileDescriptor{::openat(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    FileDescriptor openDirectoryAt(int parent, std::string_view name) noexcept {
+      return FileDescriptor{openAtPath(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
     }
 
     // Removes `name` in `parent` and everything below it, without following a link.
-    [[tbc::unchecked("name is a NUL-terminated text")]] void removeTree(int parent, const char* name) { // NOLINT(misc-no-recursion): it goes as deep as the directories on disk, which the length of a path bounds
-      [[tbc::unsafe("removeTree's precondition: name is NUL-terminated")]] const auto unlinked = ::unlinkat(parent, name, 0);
+    void removeTree(int parent, std::string_view name) { // NOLINT(misc-no-recursion): it goes as deep as the directories on disk, which the length of a path bounds
+      const auto unlinked = unlinkAtPath(parent, name);
 
       if (unlinked == 0) {
         return;
       }
 
-      [[tbc::unsafe("removeTree's precondition: name is NUL-terminated")]] const auto directory = openDirectoryAt(parent, name);
+      const auto directory = openDirectoryAt(parent, name);
       if (!directory) {
         throw SystemError{"Open a directory of the editor's configuration"};
       }
@@ -248,18 +240,15 @@ namespace telar::runtime {
       for (const auto* entry = entries.next(); entry != nullptr; entry = entries.next()) {
         // The entry's own name, which stays until the next entry: a copy into NAME_MAX + 1 bytes
         // would not hold the longer names a Darwin volume may list.
-        const auto* const child = std::data(entry->d_name);
-        const std::string_view child_name{child};
+        const std::string_view child_name{std::data(entry->d_name)};
         if (child_name == "." || child_name == "..") {
           continue;
         }
 
-        [[tbc::unsafe("child is the entry's NUL-terminated d_name")]] {
-          removeTree(directory.get(), child);
-        }
+        removeTree(directory.get(), child_name);
       }
 
-      [[tbc::unsafe("removeTree's precondition: name is NUL-terminated")]] const auto removed = ::unlinkat(parent, name, AT_REMOVEDIR);
+      const auto removed = unlinkAtPath(parent, name, AT_REMOVEDIR);
 
       if (removed != 0) {
         throw SystemError{"Remove a directory of the editor's configuration"};
@@ -267,44 +256,36 @@ namespace telar::runtime {
     }
 
     // The directory `path` names below `root`, made where it is missing; a file in its place goes.
-    [[tbc::unchecked("every component of path is NAME_MAX bytes long at most")]] FileDescriptor openPath(int root, std::string_view path, NvimConfigurationChange& change) {
+    FileDescriptor openDirectoryPath(int root, std::string_view path, NvimConfigurationChange& change) {
       FileDescriptor current;
-      ds::Array<char, NAME_MAX + 1> name{};
 
       for (const auto part : std::views::split(path, '/')) {
         const std::string_view component{part};
         const int parent = current ? current.get() : root;
-
-        std::ranges::fill(name.viewMut(), '\0');
-        std::ranges::copy(component, name.viewMut().begin());
-        // openPath's precondition: the component fits name, zeroed and one byte longer, which so
-        // ends with a NUL.
-        [[tbc::unsafe("name holds the component followed by a NUL")]] {
-          auto next = openDirectoryAt(parent, name.data());
-          // A file or a link in the directory's place goes.
-          const bool replaced = !next && (sys::lastError() == ENOTDIR || sys::lastError() == ELOOP);
-          if (replaced && ::unlinkat(parent, name.data(), 0) != 0) {
-            throw SystemError{"Remove a file of the editor's configuration"};
-          }
-
-          if (replaced) {
-            ++change.removed;
-          }
-
-          if (!next && ::mkdirat(parent, name.data(), S_IRWXU) != 0 && sys::lastError() != EEXIST) {
-            throw SystemError{"Create a directory of the editor's configuration"};
-          }
-
-          if (!next) {
-            next = openDirectoryAt(parent, name.data());
-          }
-
-          if (!next) {
-            throw SystemError{"Open a directory of the editor's configuration"};
-          }
-
-          current = std::move(next);
+        auto next = openDirectoryAt(parent, component);
+        // A file or a link in the directory's place goes.
+        const bool replaced = !next && (sys::lastError() == ENOTDIR || sys::lastError() == ELOOP);
+        if (replaced && unlinkAtPath(parent, component) != 0) {
+          throw SystemError{"Remove a file of the editor's configuration"};
         }
+
+        if (replaced) {
+          ++change.removed;
+        }
+
+        if (!next && mkdirAtPath(parent, component, S_IRWXU) != 0 && sys::lastError() != EEXIST) {
+          throw SystemError{"Create a directory of the editor's configuration"};
+        }
+
+        if (!next) {
+          next = openDirectoryAt(parent, component);
+        }
+
+        if (!next) {
+          throw SystemError{"Open a directory of the editor's configuration"};
+        }
+
+        current = std::move(next);
       }
 
       return current;
@@ -363,7 +344,7 @@ namespace telar::runtime {
         prefix.truncate(base);
         prefix.append(name.view());
         struct stat state{};
-        [[tbc::unsafe("name holds a NUL-terminated text, and fstatat writes one stat into state")]] const auto listed = ::fstatat(directory, name.data(), &state, AT_SYMLINK_NOFOLLOW);
+        const auto listed = fstatAtPath(directory, name, state, AT_SYMLINK_NOFOLLOW);
 
         if (listed != 0) {
           continue;
@@ -376,10 +357,10 @@ namespace telar::runtime {
           }
 
           // A directory a kept file is below holds it; one left empty goes.
-          [[tbc::unsafe("name holds a NUL-terminated text")]] const auto child = openDirectoryAt(directory, name.data());
+          const auto child = openDirectoryAt(directory, name);
 
           prefix.append("/");
-          [[tbc::unsafe("name holds a NUL-terminated text")]] const bool stays = (child && prune(pruning, child.get(), prefix, depth + 1)) || ::unlinkat(directory, name.data(), AT_REMOVEDIR) != 0;
+          const bool stays = (child && prune(pruning, child.get(), prefix, depth + 1)) || unlinkAtPath(directory, name, AT_REMOVEDIR) != 0;
           if (stays) {
             holding = true;
           }
@@ -392,7 +373,7 @@ namespace telar::runtime {
           continue;
         }
 
-        [[tbc::unsafe("name holds a NUL-terminated text")]] const auto unlinked = ::unlinkat(directory, name.data(), 0);
+        const auto unlinked = unlinkAtPath(directory, name);
 
         if (unlinked != 0) {
           throw SystemError{"Remove a file of the editor's configuration"};
@@ -425,19 +406,16 @@ namespace telar::runtime {
     }
 
     createPrivateDirectory(directory);
-    const ds::String<ConcurrentMemory> path{memory, directory};
-    [[tbc::unsafe("path holds a NUL-terminated text, and open passes no mode without O_CREAT")]]
-    const FileDescriptor root{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor root{openPath(directory, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
     if (!root) {
       throw SystemError{"Open the editor's configuration directory"};
     }
 
     NvimConfigurationChange change;
-    ds::Array<char, NAME_MAX + 1> name{};
 
     for (const auto& file : files) {
       const auto slash = file.path.rfind('/');
-      [[tbc::unsafe("configurationPath checked above that each component of every path is NAME_MAX bytes long at most")]] const auto parent = slash == std::string_view::npos ? FileDescriptor{} : openPath(root.get(), file.path.substr(0, slash), change);
+      const auto parent = slash == std::string_view::npos ? FileDescriptor{} : openDirectoryPath(root.get(), file.path.substr(0, slash), change);
       const int holder = parent ? parent.get() : root.get();
       const auto base = slash == std::string_view::npos ? file.path : file.path.substr(slash + 1);
 
@@ -445,15 +423,11 @@ namespace telar::runtime {
         continue;
       }
 
-      std::ranges::fill(name.viewMut(), '\0');
-      std::ranges::copy(base, name.viewMut().begin());
       // A directory where the client has a file goes, with what it holds.
-      [[tbc::unsafe("configurationPath checked the base to be NAME_MAX bytes long at most, so name, zeroed and one byte longer, holds it followed by a NUL; fstatat writes one stat into state")]] {
-        struct stat state{};
-        if (::fstatat(holder, name.data(), &state, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(state.st_mode)) {
-          removeTree(holder, name.data());
-          ++change.removed;
-        }
+      struct stat state{};
+      if (fstatAtPath(holder, base, state, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(state.st_mode)) {
+        removeTree(holder, base);
+        ++change.removed;
       }
 
       if (const int failure = writePrivateFile(holder, base, file.content, PrivateFileMode::replace); failure != 0) {

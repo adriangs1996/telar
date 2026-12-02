@@ -50,7 +50,7 @@ namespace telar::remote {
     void exposeSiblings() {
       const runtime::ExecutablePath self;
       const auto directory = self.view().substr(0, self.view().rfind('/'));
-      [[tbc::unsafe("the name is a string literal")]] const auto current = runtime::process_environment.lookup("PATH");
+      const auto current = runtime::process_environment.lookup("PATH");
       ds::Array<char, (2 * PATH_MAX) + 2> path{};
       const std::string_view fallback = "/usr/local/bin:/usr/bin:/bin";
       const auto rest = current.empty() ? fallback : current;
@@ -123,7 +123,7 @@ namespace telar::remote {
         listener_(listenTcp(options.host, options.port)),
         explicit_runtime_socket_(!options.runtime_socket.empty()) {
     runtime_socket_.assign(runtime::cli::SocketLocation::resolve(options.runtime_socket, runtime::process_environment, ::geteuid()).path());
-    [[tbc::unsafe("pipe writes two descriptors into wake_, an array of two")]] const int piped = ::pipe(wake_.dataMut());
+    const int piped = sys::pipe(wake_.viewMut());
     if (piped != 0) {
       throw SystemError{"Create the gateway's wake pipe"};
     }
@@ -178,7 +178,7 @@ namespace telar::remote {
           pollfd{.fd = sharing_.get(), .events = POLLIN, .revents = 0},
       };
 
-      [[tbc::unsafe("poll reads and writes the entries.size() pollfds of entries")]] const auto polled = ::poll(entries.dataMut(), entries.size(), static_cast<int>(std::chrono::milliseconds{revocation_interval}.count()));
+      const auto polled = sys::poll(entries.viewMut(), static_cast<int>(std::chrono::milliseconds{revocation_interval}.count()));
       if (polled < 0 && sys::lastError() != EINTR) {
         return;
       }
@@ -236,9 +236,7 @@ namespace telar::remote {
 
       for (const auto& entry : live_) {
         if (entry.descriptor >= 0 && !clients.admits(entry.peer)) {
-          [[tbc::unsafe("shutdown takes a descriptor live_ holds open and a flag, and reads no memory")]] const int cut = ::shutdown(entry.descriptor, SHUT_RDWR);
-
-          static_cast<void>(cut);
+          static_cast<void>(sys::shutdown(entry.descriptor, SHUT_RDWR));
         }
       }
     } catch (const std::exception&) {
@@ -295,12 +293,10 @@ namespace telar::remote {
   }
 
   void Server::stop() noexcept {
-    const char byte = 0;
+    constexpr ds::Array<char, 1> byte{};
 
     stopping_.store(true);
-    [[tbc::unsafe("write reads the one byte of byte")]] {
-      static_cast<void>(::write(wake_[1], &byte, 1));
-    }
+    static_cast<void>(sys::write(wake_[1], byte.view()));
   }
 
   Server::Source Server::Source::of(int socket) noexcept {
@@ -596,10 +592,7 @@ namespace telar::remote {
       } else if (!PairingCodes::redeem(state_.directory(), secret, lock)) {
         reply = Reply::refused;
       } else {
-        [[tbc::unsafe("char may alias the name's bytes, and length is checked within name's size above")]] {
-          clients.admit(channel.peer(), {reinterpret_cast<const char*>(name.data()), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the name's bytes are read as text
-        }
-
+        clients.admit(channel.peer(), ds::asText(name.view().first(length)));
         clients.save(state_.directory());
       }
     }

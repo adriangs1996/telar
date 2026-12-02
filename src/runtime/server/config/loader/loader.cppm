@@ -25,7 +25,7 @@ export namespace telar::runtime::config {
     void load(const cli::ServerOptions& options, const Environment& environment);
 
   private:
-    [[tbc::unchecked("path is a NUL-terminated string")]] ds::String<Memory> readSource(const char* path) const;
+    ds::String<Memory> readSource(std::string_view path) const;
 
     Memory& memory_;
     RuntimeValues<Memory>& values_;

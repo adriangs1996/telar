@@ -203,7 +203,7 @@ namespace {
 
   class LoopbackResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress> addresses) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress> addresses) noexcept {
       sockaddr_in6 unavailable{};
 
 #if defined(__APPLE__)
@@ -251,7 +251,7 @@ namespace {
 
   class FailedResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress>) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress>) noexcept {
       return {.error = EAI_NONAME};
     }
   };
@@ -548,7 +548,7 @@ namespace {
   // Answers only once released, as a resolver stuck on an unreachable DNS server would.
   class StalledResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress>) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress>) noexcept {
       while (!released.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
       }

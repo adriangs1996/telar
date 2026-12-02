@@ -64,25 +64,26 @@ export {
     template <std::size_t Capacity>
     class [[tbc::generic]] BoundedText {
     public:
-      [[tbc::unsafe("the text is checked to fit within the Capacity bytes past length_ above, and memmove lets it be this text's own")]] inline void append(std::string_view text) {
+      inline void append(std::string_view text) {
         if (text.size() > Capacity - length_) {
           throw std::length_error{"Text capacity exceeded"};
         }
 
         if (!text.empty()) {
-          std::memmove(storage_.dataMut() + length_, text.data(), text.size());
+          std::ranges::copy(text, storage_.viewMut().subspan(length_).begin());
           length_ += text.size();
         }
       }
 
       template <std::unsigned_integral Number>
-      [[tbc::unsafe("to_chars writes only between length_, at most Capacity, and Capacity, and says value_too_large when the number does not fit")]] inline void appendDecimal(Number number) {
-        const auto result = std::to_chars(storage_.dataMut() + length_, storage_.dataMut() + Capacity, number);
+      inline void appendDecimal(Number number) {
+        const auto free = storage_.viewMut().subspan(length_);
+        const auto result = std::to_chars(free.data(), std::to_address(free.end()), number);
         if (result.ec == std::errc::value_too_large) {
           throw std::length_error{"Text capacity exceeded"};
         }
 
-        length_ = static_cast<std::size_t>(result.ptr - storage_.data());
+        length_ = std::string_view{storage_.data(), result.ptr}.size();
       }
 
       inline void truncate(std::size_t length) {

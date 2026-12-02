@@ -66,8 +66,7 @@ namespace telar::runtime::cli {
 
   void RuntimeConnection::requestStop() {
     const timeval timeout{.tv_sec = 10, .tv_usec = 0};
-    [[tbc::unsafe("setsockopt reads sizeof(timeout) bytes, the timeval passed")]] const bool set = ::setsockopt(client_.descriptor(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) == 0;
-    if (!set) {
+    if (sys::setSocketOption(client_.descriptor(), SOL_SOCKET, SO_RCVTIMEO, timeout) != 0) {
       throw SystemError{"Set shutdown reply timeout"};
     }
 

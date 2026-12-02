@@ -380,8 +380,8 @@ namespace telar::runtime::cli::pane_agents {
 
   namespace {
 
-    [[tbc::unchecked("name is a NUL-terminated string")]] std::uint64_t current(const char* name, bool nonzero = false) {
-      [[tbc::unsafe("current's precondition: name is NUL-terminated")]] const auto text = process_environment.lookup(name);
+    std::uint64_t current(std::string_view name, bool nonzero = false) {
+      const auto text = process_environment.lookup(name);
       const auto id = maybeUnsigned(text);
       if (!id || (nonzero && *id == 0)) {
         throw Failure{missing_pane_context};
@@ -392,9 +392,7 @@ namespace telar::runtime::cli::pane_agents {
 
     std::uint64_t paneId(std::string_view target) {
       if (target == "--current") {
-        [[tbc::unsafe("the name is a string literal")]] {
-          return current("TELAR_PANE_ID");
-        }
+        return current("TELAR_PANE_ID");
       }
 
       if (const auto id = maybeUnsigned(target)) {
@@ -404,9 +402,9 @@ namespace telar::runtime::cli::pane_agents {
       throw Failure{"InvalidPaneId"};
     }
 
-    [[tbc::unchecked("variable is a NUL-terminated string")]] std::uint64_t entityId(std::string_view target, const char* variable) {
+    std::uint64_t entityId(std::string_view target, std::string_view variable) {
       if (target == "--current") {
-        [[tbc::unsafe("entityId's precondition: variable is NUL-terminated")]] const auto value = process_environment.lookup(variable);
+        const auto value = process_environment.lookup(variable);
         if (value.empty()) {
           throw Failure{"MissingCurrentIdentity"};
         }
@@ -618,9 +616,7 @@ namespace telar::runtime::cli::pane_agents {
       ds::Vec<PaneRecord, Memory> records{memory};
 
       if (options.workspace) {
-        [[tbc::unsafe("the name is a string literal")]] {
-          workspaces.push(entityId(*options.workspace, "TELAR_WORKSPACE_ID"));
-        }
+        workspaces.push(entityId(*options.workspace, "TELAR_WORKSPACE_ID"));
       } else {
         for (const auto& entry : runtimeList(session).entries) {
           workspaces.push(entry.workspace);
@@ -632,9 +628,7 @@ namespace telar::runtime::cli::pane_agents {
         const WorkspaceLocation location{.id = workspace};
 
         if (options.tab) {
-          [[tbc::unsafe("the name is a string literal")]] {
-            tabs.push(entityId(*options.tab, "TELAR_TAB_ID"));
-          }
+          tabs.push(entityId(*options.tab, "TELAR_TAB_ID"));
         } else {
           const auto snapshot = session.template exchange<WorkspaceSnapshot>(RequestWorkspaceSnapshot{.workspace = location});
           if (snapshot.workspace.kind != location.kind || snapshot.workspace.id != workspace) {
@@ -725,7 +719,7 @@ namespace telar::runtime::cli::pane_agents {
   }
 
   tbc::val_a<AgentSnapshotEntry> resolve(tbc::ref_a<AgentSnapshot> snapshot, std::string_view target, ds::Option<std::uint64_t> worktree) {
-    [[tbc::unsafe("the name is a string literal")]] const AgentTarget wanted{
+    const AgentTarget wanted{
         .title = target,
         .pane = target == "--current" ? ds::Option{current("TELAR_PANE_ID")} : maybeUnsigned(target),
         .worktree = worktree,
@@ -754,9 +748,9 @@ namespace telar::runtime::cli::pane_agents {
 
     ds::Option<std::uint64_t> senderPane(const Options& options, std::uint64_t target) {
       const ProcessEnvironment environment;
-      [[tbc::unsafe("the name is a string literal")]] const auto id = maybeUnsigned(environment.lookup("TELAR_PANE_ID"));
+      const auto id = maybeUnsigned(environment.lookup("TELAR_PANE_ID"));
       // A later lookup may overwrite the storage an earlier one returned.
-      [[tbc::unsafe("the name is a string literal")]] const auto socket_path = environment.lookup("TELAR_SOCKET_PATH");
+      const auto socket_path = environment.lookup("TELAR_SOCKET_PATH");
       FixedText<PATH_MAX> own;
 
       if (!id || *id == target || socket_path.empty() || socket_path.size() > PATH_MAX) {
@@ -765,7 +759,7 @@ namespace telar::runtime::cli::pane_agents {
 
       own.assign(socket_path);
 
-      [[tbc::unsafe("the name is a string literal")]] const auto socket = (options.socket != nullptr) ? std::string_view{options.socket} : environment.lookup("TELAR_SOCKET");
+      const auto socket = (options.socket != nullptr) ? std::string_view{options.socket} : environment.lookup("TELAR_SOCKET");
       if (!socket.empty() && socket != own.view()) {
         return ds::none;
       }
@@ -989,10 +983,7 @@ namespace telar::runtime::cli::pane_agents {
       const auto tree = targetWorktree(memory, paths, options);
 
       if (report && options.target == "--current") {
-        [[tbc::unsafe("the names are string literals")]] {
-          reportAgent(session, options, {current("TELAR_PANE_ID"), current("TELAR_PANE_GENERATION", true)}, out);
-        }
-
+        reportAgent(session, options, {current("TELAR_PANE_ID"), current("TELAR_PANE_GENERATION", true)}, out);
         return 0;
       }
 
@@ -1157,13 +1148,12 @@ namespace telar::runtime::cli::execution {
 
     // Reads what stdin holds now into `bytes`: none when it holds nothing yet, 0 at its end.
     ds::Option<std::size_t> readyInput(std::span<Byte> bytes) {
-      pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-      [[tbc::unsafe("poll reads and updates the one pollfd it is given, input of this frame")]] const bool ready = ::poll(&input, 1, 0) > 0;
-      if (!ready) {
+      ds::Array input{pollfd{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0}};
+      if (sys::poll(input.viewMut(), 0) <= 0) {
         return ds::none;
       }
 
-      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(STDIN_FILENO, bytes.data(), bytes.size());
+      const auto count = sys::read(STDIN_FILENO, bytes);
       if (count < 0) {
         throw std::runtime_error{"ExecutionStdinFailed"};
       }
@@ -1503,7 +1493,7 @@ namespace telar::runtime::cli::pane_agents {
 
       while (total < buffer.size()) {
         const auto rest = buffer.subspan(total);
-        [[tbc::unsafe("read writes at most rest.size() bytes into rest, the subspan of buffer still free")]] const auto count = ::read(STDIN_FILENO, rest.data(), rest.size());
+        const auto count = sys::read(STDIN_FILENO, rest);
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -1542,9 +1532,7 @@ namespace telar::runtime::cli::pane_agents {
     // The generation of the pane `wanted`: the current one's, or that of the agent it runs.
     std::uint64_t paneGeneration(ControlSession& session, const Options& options, std::uint64_t wanted) {
       if (options.action == "focus" || options.action == "theme") {
-        [[tbc::unsafe("the name is a string literal")]] {
-          return current("TELAR_PANE_GENERATION", true);
-        }
+        return current("TELAR_PANE_GENERATION", true);
       }
 
       const auto snapshot = session.template exchange<AgentSnapshot>(QueryAgents{});
@@ -1887,9 +1875,7 @@ namespace telar::runtime::cli::project_setup {
 
       try {
         parent = file_transfer::openParent(path);
-        [[tbc::unsafe("the name is a string literal, which a NUL ends")]] {
-          file = file_transfer::openRegular(parent.get(), "setup.json");
-        }
+        file = file_transfer::openRegular(parent.get(), "setup.json");
       } catch (const std::runtime_error& error) {
         if (std::string_view{error.what()} == "FileNotFound") {
           return ds::none;
@@ -1903,7 +1889,7 @@ namespace telar::runtime::cli::project_setup {
       }
 
       struct stat inode{};
-      [[tbc::unsafe("fstat fills inode, a struct stat of this frame, from the descriptor file owns")]] const bool described = ::fstat(file.get(), &inode) == 0;
+      const bool described = sys::fstat(file.get(), inode) == 0;
       if (!described || std::cmp_greater(inode.st_size, max_recipe_bytes)) {
         throw std::runtime_error{"InvalidProjectRecipe"};
       }
@@ -1914,7 +1900,7 @@ namespace telar::runtime::cli::project_setup {
       ds::Array<char, max_recipe_bytes> bytes{};
 
       for (;;) {
-        [[tbc::unsafe("read writes at most bytes.size() bytes into bytes, from the descriptor file owns")]] const auto count = ::read(file.get(), bytes.dataMut(), bytes.size());
+        const auto count = sys::read(file.get(), bytes.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }

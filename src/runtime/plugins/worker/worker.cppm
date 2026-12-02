@@ -730,7 +730,7 @@ export {
           return;
         }
 
-        [[tbc::unsafe("effects is not empty and is a subspan of response.bytes(), as the reply's FrameReader hands out its input's bytes")]] const auto offset = static_cast<std::size_t>(effects.data() - response.bytes().data());
+        const auto offset = std::span{response.bytes().data(), effects.data()}.size();
         auto result = ds::makeBox<Result<ConcurrentMemory>>(memory_, specification_, std::move(response), offset, effects.size(), true);
         if (result->event_id != event_id) {
           throw EncodingError{"Stale traffic notification"};

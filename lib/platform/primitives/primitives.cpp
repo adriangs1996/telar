@@ -262,4 +262,184 @@ namespace telar::runtime {
     }
   }
 
+  namespace {
+
+    template <typename Call>
+    auto withTerminatedPath(std::string_view path, Call&& call) noexcept -> decltype(call(static_cast<const char*>(nullptr))) {
+      using Result = decltype(call(static_cast<const char*>(nullptr)));
+
+      if (path.contains('\0')) {
+        sys::setLastError(EINVAL);
+        return static_cast<Result>(-1);
+      }
+
+      if (path.size() >= PATH_MAX) {
+        sys::setLastError(ENAMETOOLONG);
+        return static_cast<Result>(-1);
+      }
+
+      ds::Array<char, PATH_MAX> storage{};
+
+      std::ranges::copy(path, storage.viewMut().begin());
+      return call(storage.data());
+    }
+
+  }
+
+  int statPath(std::string_view path, struct stat& status) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and status is the caller's struct stat")]] {
+        return ::stat(terminated, &status);
+      }
+    });
+  }
+
+  int lstatPath(std::string_view path, struct stat& status) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and status is the caller's struct stat")]] {
+        return ::lstat(terminated, &status);
+      }
+    });
+  }
+
+  int fstatAtPath(int directory, std::string_view path, struct stat& status, int flags) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and status is the caller's struct stat")]] {
+        return ::fstatat(directory, terminated, &status, flags);
+      }
+    });
+  }
+
+  int openPath(std::string_view path, int flags, mode_t mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
+        return (flags & O_CREAT) != 0 ? ::open(terminated, flags, mode) : ::open(terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX open is variadic
+      }
+    });
+  }
+
+  int openAtPath(int directory, std::string_view path, int flags, mode_t mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
+        return (flags & O_CREAT) != 0 ? ::openat(directory, terminated, flags, mode) : ::openat(directory, terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX openat is variadic
+      }
+    });
+  }
+
+  int unlinkPath(std::string_view path) noexcept {
+    return withTerminatedPath(path, [](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::unlink(terminated);
+      }
+    });
+  }
+
+  int unlinkAtPath(int directory, std::string_view path, int flags) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::unlinkat(directory, terminated, flags);
+      }
+    });
+  }
+
+  int mkdirPath(std::string_view path, mode_t mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::mkdir(terminated, mode);
+      }
+    });
+  }
+
+  int mkdirAtPath(int directory, std::string_view path, mode_t mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::mkdirat(directory, terminated, mode);
+      }
+    });
+  }
+
+  int renamePath(std::string_view from, std::string_view to) noexcept {
+    return withTerminatedPath(from, [&](const char* terminated_from) noexcept {
+      return withTerminatedPath(to, [&](const char* terminated_to) noexcept {
+        [[tbc::unsafe("withTerminatedPath NUL-terminated both paths")]] {
+          return ::rename(terminated_from, terminated_to);
+        }
+      });
+    });
+  }
+
+  int renameAtPath(int from_directory, std::string_view from, int to_directory, std::string_view to) noexcept {
+    return withTerminatedPath(from, [&](const char* terminated_from) noexcept {
+      return withTerminatedPath(to, [&](const char* terminated_to) noexcept {
+        [[tbc::unsafe("withTerminatedPath NUL-terminated both paths")]] {
+          return ::renameat(from_directory, terminated_from, to_directory, terminated_to);
+        }
+      });
+    });
+  }
+
+  int accessPath(std::string_view path, int mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::access(terminated, mode);
+      }
+    });
+  }
+
+  int accessAtPath(int directory, std::string_view path, int mode, int flags) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::faccessat(directory, terminated, mode, flags);
+      }
+    });
+  }
+
+  int chmodPath(std::string_view path, mode_t mode) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::chmod(terminated, mode);
+      }
+    });
+  }
+
+  int chdirPath(std::string_view path) noexcept {
+    return withTerminatedPath(path, [](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::chdir(terminated);
+      }
+    });
+  }
+
+  int rmdirPath(std::string_view path) noexcept {
+    return withTerminatedPath(path, [](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path")]] {
+        return ::rmdir(terminated);
+      }
+    });
+  }
+
+  bool realpathOf(std::string_view path, std::span<char, PATH_MAX> out) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and out holds PATH_MAX bytes")]] {
+        return ::realpath(terminated, out.data()) != nullptr ? 0 : -1;
+      }
+    }) == 0;
+  }
+
+  ssize_t readlinkPath(std::string_view path, std::span<char> out) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and readlink writes at most out.size() bytes")]] {
+        return ::readlink(terminated, out.data(), out.size());
+      }
+    });
+  }
+
+  ssize_t readlinkAtPath(int directory, std::string_view path, std::span<char> out) noexcept {
+    return withTerminatedPath(path, [&](const char* terminated) noexcept {
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path and readlinkat writes at most out.size() bytes")]] {
+        return ::readlinkat(directory, terminated, out.data(), out.size());
+      }
+    });
+  }
+
 }

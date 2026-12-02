@@ -277,8 +277,7 @@ namespace telar::gui::features::activity {
     constexpr auto decimal_digits = std::numeric_limits<std::uint32_t>::digits10 + 1;
     ds::Array<char, decimal_digits> digits{};
     const auto result = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
-
-    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const std::string_view written{digits.data(), result.ptr};
+    const std::string_view written{digits.data(), result.ptr};
 
     append(storage, written);
   }

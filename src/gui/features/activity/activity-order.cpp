@@ -123,10 +123,13 @@ namespace telar::gui::features::activity {
 
         entry = {.source = source_index, .agent = index, .project = projectOf(source.workspaces, agent)};
         if (row != nullptr) {
-          [[tbc::unsafe("taskRow returns null or a row of the Vec worktrees refers to, so the difference is that row's index")]] const auto row_index = static_cast<std::size_t>(row - worktrees.data());
-
-          entry.worktree = row_index;
-          represented.atMut(row_index) = true;
+          for (std::size_t row_index = 0; row_index < worktrees.size(); ++row_index) {
+            if (&worktrees[row_index] == row) {
+              entry.worktree = row_index;
+              represented.atMut(row_index) = true;
+              break;
+            }
+          }
         }
       }
 

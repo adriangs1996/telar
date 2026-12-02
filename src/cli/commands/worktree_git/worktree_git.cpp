@@ -7,6 +7,8 @@ import telar.sys.posix;
 import telar.base.memory.containers;
 import telar.cli.session.server;
 import telar.platform.error;
+import telar.platform.paths;
+import telar.platform.primitives;
 import telar.wire.pane_io;
 import telar.wire.runtime;
 import telar.base.ds;
@@ -273,20 +275,19 @@ namespace telar::runtime::cli::sessions {
   }
 
   tbc::val_a<Text> realDirectory(tbc::mut_a<Memory> memory, std::string_view path) {
-    const Text given{memory, path};
     ds::Array<char, PATH_MAX> resolved{};
-    [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, resolved's size, its NUL included")]] const bool found = ::realpath(given.data(), resolved.dataMut()) != nullptr;
-    if (!found) {
+    if (!realpathOf(path, resolved.viewMut())) {
       throw Failure{sys::errorName(sys::lastError())};
     }
 
+    const std::string_view resolved_path{resolved.data()};
     struct stat state{};
-    [[tbc::unsafe("realpath succeeded, so a NUL within PATH_MAX ends resolved, and stat fills state, a struct stat of this frame")]] const bool described = ::stat(resolved.data(), &state) == 0;
+    const bool described = statPath(resolved_path, state) == 0;
     if (!described || !S_ISDIR(state.st_mode)) {
       throw Failure{"NotDir"};
     }
 
-    return Text{memory, std::string_view{resolved.data()}};
+    return Text{memory, resolved_path};
   }
 
   void wireTabLabel(std::string_view value, bool empty) {
@@ -388,7 +389,7 @@ namespace telar::runtime::cli::sessions {
     }
 
     void renameWorkspace(Memory& memory, const WorkspaceOptions& options, Output& output) {
-      [[tbc::unsafe("the variable's name is a string literal")]] const auto id = options.target.resolve("TELAR_WORKSPACE_ID");
+      const auto id = options.target.resolve("TELAR_WORKSPACE_ID");
       Channel session{memory, options.socket, false};
 
       wireTabLabel(*options.name);
@@ -405,7 +406,7 @@ namespace telar::runtime::cli::sessions {
     }
 
     void listWorkspaces(Memory& memory, const WorkspaceOptions& options, Output& output) {
-      [[tbc::unsafe("the variable's name is a string literal")]] const auto wanted = options.action == WorkspaceOptions::Action::get ? ds::Option{options.target.resolve("TELAR_WORKSPACE_ID")} : ds::none;
+      const auto wanted = options.action == WorkspaceOptions::Action::get ? ds::Option{options.target.resolve("TELAR_WORKSPACE_ID")} : ds::none;
       Channel session{memory, options.socket, false};
       const auto catalog = session.catalog();
 
@@ -598,17 +599,17 @@ namespace telar::runtime::cli::sessions {
     return {.id = value == "--current" ? ds::none : ds::Option{positive(value, "InvalidIdentity")}};
   }
 
-  std::uint64_t Target::resolve(const char* variable) const {
+  std::uint64_t Target::resolve(std::string_view variable) const {
     if (id) {
       return *id;
     }
 
-    [[tbc::unsafe("resolve's precondition: variable is a NUL-terminated string; getenv returns null or a NUL-terminated value of the environment")]] const auto* const value = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    if (value == nullptr) {
+    const auto value = process_environment.lookupOption(variable);
+    if (!value) {
       throw std::runtime_error{"MissingCurrentIdentity"};
     }
 
-    const auto number = maybeUnsigned(value);
+    const auto number = maybeUnsigned(*value);
     if (!number || *number == 0) {
       throw std::runtime_error{"InvalidIdentity"};
     }

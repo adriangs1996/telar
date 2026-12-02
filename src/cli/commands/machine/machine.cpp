@@ -61,10 +61,10 @@ namespace telar::runtime::cli::machine {
       createPrivateDirectory(absolute.view().substr(0, slash == 0 ? 1 : slash));
       const auto parent = openPrivateParent(absolute);
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] const auto lock = openLockFile(parent.get(), lock_name.data());
+      const auto lock = openLockFile(parent.get(), lock_name);
       constexpr mode_t shared_permissions = 0077;
       struct stat state{};
-      [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor lock owns, checked open first")]] const bool described = lock && ::fstat(lock.get(), &state) == 0;
+      const bool described = lock && sys::fstat(lock.get(), state) == 0;
       if (!described || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || (state.st_mode & shared_permissions) != 0) {
         throw CommandError{"InsecureFile"};
       }
@@ -384,9 +384,8 @@ namespace telar::runtime::cli::machine {
 
     AgentSet localAgents(Memory& memory) {
       AgentSet found;
-      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* variable = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
       // Copied out of the environment, as std::env::var does: a call into the project may change it.
-      const Text path{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+      const Text path{memory, process_environment.lookup("PATH")};
       ds::Option<Text> login;
       bool asked = false;
       ds::Array<char, PATH_MAX> executable{};
@@ -647,8 +646,8 @@ fetch() {
           continue;
         }
 
-        [[tbc::unsafe("access reads the NUL-terminated c_str of a temporary path, which lives until the call returns")]] const bool runs = ::access((version.path() / "bin/nvim").c_str(), X_OK) == 0;
-        if (runs) {
+        const auto binary = version.path() / "bin/nvim";
+        if (accessPath(binary.c_str(), X_OK) == 0) {
           return version.path();
         }
       }
@@ -698,11 +697,9 @@ fetch() {
       }
 
       const Text archive_path{memory, trimText(whole(packed), " \t\r\n")};
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor archive{::open(archive_path.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor archive{openPath(archive_path, combineFlags(O_RDONLY, O_CLOEXEC))};
 
-      [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
-        static_cast<void>(::unlink(archive_path.data()));
-      }
+      static_cast<void>(unlinkPath(archive_path));
 
       if (!archive) {
         return false;
@@ -841,8 +838,7 @@ fetch() {
 
     tbc::val_a<Text> localRoot(tbc::mut_a<Memory> memory, std::string_view agent, std::string_view home) {
       const auto* variable = rootVariable(agent);
-      [[tbc::unsafe("rootVariable returns a literal, a C string, and getenv returns null or a NUL-terminated value of the environment")]] const auto* set = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-      const Text override{memory, set == nullptr ? std::string_view{} : std::string_view{set}};
+      const Text override{memory, variable == nullptr ? std::string_view{} : process_environment.lookup(variable)};
 
       return !override.empty() ? ds::format(memory, "{}{}", override.view(), agent == "opencode" ? "/opencode" : "") : ds::format(memory, "{}/{}", home, remoteRoot(agent));
     }
@@ -985,10 +981,8 @@ fetch() {
 
       // The canonical path of `path`, when it resolves.
       [[nodiscard]] tbc::val_a<ds::Option<Text>> canonical(std::string_view path) const {
-        const Text given{memory_, path};
         ds::Array<char, PATH_MAX> resolved{};
-        [[tbc::unsafe("a String's bytes are followed by a NUL, and realpath writes at most PATH_MAX bytes, a NUL among them, into resolved, PATH_MAX long")]] const auto* const found = ::realpath(given.data(), resolved.dataMut());
-        if (found == nullptr) {
+        if (!realpathOf(path, resolved.viewMut())) {
           return ds::none;
         }
 
@@ -1078,9 +1072,9 @@ fetch() {
           return;
         }
 
-        [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor file{::open(real->data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor file{openPath(*real, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
         struct stat state{};
-        [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
+        const bool described = file && sys::fstat(file.get(), state) == 0;
         if (!described || !S_ISREG(state.st_mode)) {
           return;
         }
@@ -1104,7 +1098,7 @@ fetch() {
         ds::Array<char, read_chunk_bytes> buffer{};
 
         for (;;) {
-          [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(file.get(), buffer.dataMut(), buffer.size());
+          const auto count = sys::read(file.get(), buffer.viewMut());
           if (count < 0 && sys::lastError() == EINTR) {
             continue;
           }
@@ -1181,8 +1175,7 @@ fetch() {
           return;
         }
 
-        const Text local_text{memory_, local};
-        [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor directory{::open(local_text.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor directory{openPath(local, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
         if (!directory) {
           return;
         }
@@ -1202,8 +1195,7 @@ fetch() {
 
           // As the directory listing's types do, through symlinks.
           struct stat state{};
-          [[tbc::unsafe("name is the entry's d_name, which readdir ends with a NUL and which lives until the stream's next read, and fstatat fills state, a struct stat of this frame")]] const bool described = ::fstatat(directory.get(), name.data(), &state, 0) == 0;
-          if (!described) {
+          if (fstatAtPath(directory.get(), name, state, 0) != 0) {
             continue;
           }
 
@@ -1710,12 +1702,12 @@ fetch() {
       }
 
       try {
-        [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* variable = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        if (variable == nullptr) {
+        const auto variable = process_environment.lookupOption("HOME");
+        if (!variable) {
           throw CommandError{"HomeUnavailable"};
         }
 
-        const Text home{memory, variable};
+        const Text home{memory, *variable};
         ConfigSync sync{memory, {.local = home.view(), .remote = platform.home}};
 
         sync.run(report, destination, platform, wanted);
@@ -2143,14 +2135,14 @@ fetch() {
           return ds::none;
         }
 
-        [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* home = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        if (home == nullptr) {
+        const auto home = process_environment.lookupOption("HOME");
+        if (!home) {
           return ds::none;
         }
 
         static constexpr ds::Array<std::string_view, 1> pi_files{"settings.json"};
         static constexpr ds::Array<std::string_view, 2> opencode_files{"opencode.json", "opencode.jsonc"};
-        const auto root = localRoot(memory_, agent, home);
+        const auto root = localRoot(memory_, agent, *home);
         const auto filenames = agent == "pi" ? std::span<const std::string_view>{pi_files.view()} : std::span<const std::string_view>{opencode_files.view()};
 
         for (const auto name : filenames) {
@@ -2688,9 +2680,9 @@ fetch() {
 
     Digest fileDigest(const Text& path) {
       constexpr std::size_t chunk_bytes = 64 * std::size_t{1024};
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))};
       struct stat state{};
-      [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor file owns, checked open first")]] const bool described = file && ::fstat(file.get(), &state) == 0;
+      const bool described = file && sys::fstat(file.get(), state) == 0;
       if (!described || !S_ISREG(state.st_mode)) {
         throw CommandError{"SetupBinaryUnreadable"};
       }
@@ -2699,7 +2691,7 @@ fetch() {
       ds::Array<char, chunk_bytes> buffer{};
 
       for (;;) {
-        [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(file.get(), buffer.dataMut(), buffer.size());
+        const auto count = sys::read(file.get(), buffer.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -2780,9 +2772,9 @@ fetch() {
     };
 
     std::string_view releasesUrl() {
-      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* configured = std::getenv("TELAR_RELEASES_URL"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      const auto configured = process_environment.lookup("TELAR_RELEASES_URL");
 
-      return (configured != nullptr) && ((*configured) != 0) ? std::string_view{configured} : std::string_view{"https://github.com/adriangs1996/telar/releases"};
+      return !configured.empty() ? configured : std::string_view{"https://github.com/adriangs1996/telar/releases"};
     }
 
     Digest releaseDigest(Memory& memory, std::string_view asset) {
@@ -2855,8 +2847,7 @@ fetch() {
 
       for (const std::string_view tool : {"telar-runtime", "telar-config-check", "telar-gateway"}) {
         const auto sibling = ds::format(memory, "{}/{}", parentOf(*build.binary), tool);
-        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool readable = ::access(sibling.data(), R_OK) == 0;
-        if (!readable) {
+        if (accessPath(sibling, R_OK) != 0) {
           continue;
         }
 
@@ -2881,7 +2872,7 @@ fetch() {
             throw CommandError{"MachineUnreachable"};
           }
 
-          [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor runtime{::open(sibling.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+          const FileDescriptor runtime{openPath(sibling, combineFlags(O_RDONLY, O_CLOEXEC))};
           if (!runtime) {
             throw fileError(sys::lastError());
           }
@@ -2920,8 +2911,7 @@ cat > "$temporary" && [ "$(hash "$temporary")" = "$expected" ] && chmod 755 "$te
     bool uploadBinary(Memory& memory, SetupReport& report, const Target& target, const Install& build) {
       const auto short_digest = build.digest->view().substr(0, MachineId::hex_digits);
       const auto upload_command = ds::format(memory, R"(exec /bin/sh -c 'umask 077 && mkdir -p "$HOME/.local/share/telar/versions" && exec cat > "$HOME/.local/share/telar/versions/.upload-{}"')", short_digest);
-      const Text binary_path{memory, *build.binary};
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and open reads no mode without O_CREAT")]] const FileDescriptor binary{::open(binary_path.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor binary{openPath(*build.binary, combineFlags(O_RDONLY, O_CLOEXEC))};
       if (!binary) {
         report.end(Step::telar, Status::failed, "{}: cannot open --binary", fileError(sys::lastError()).what());
         return false;
@@ -3005,10 +2995,9 @@ cat > "$temporary" && [ "$(hash "$temporary")" = "$expected" ] && chmod 755 "$te
         appendAssign(script, {.name = "digest", .value = digest->view()});
         appendAssign(script, {.name = "version", .value = version});
         appendAssign(script, {.name = "bin_dir", .value = platform.binDirectory()});
-        [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* url = std::getenv("TELAR_RELEASES_URL"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        if (url != nullptr) {
+        if (const auto url = process_environment.lookupOption("TELAR_RELEASES_URL")) {
           // Copied out of the environment, as std::env::var does: a call into the project may change it.
-          const Text releases_url{memory, url};
+          const Text releases_url{memory, *url};
 
           appendAssign(script, {.name = "TELAR_RELEASES_URL", .value = releases_url});
           script.append("export TELAR_RELEASES_URL\n");
@@ -3144,8 +3133,7 @@ exit 1
       ds::formatTo(build.directory, "-{}", build.digest->view().substr(0, MachineId::hex_digits));
       for (const std::string_view tool : {"telar-runtime", "telar-config-check", "telar-gateway"}) {
         const auto companion = ds::format(memory, "{}/{}", parentOf(binary_path), tool);
-        [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool readable = ::access(companion.data(), R_OK) == 0;
-        if (!readable) {
+        if (accessPath(companion, R_OK) != 0) {
           throw CommandError{"SetupBinaryCompanionsMissing"};
         }
 
@@ -3381,7 +3369,7 @@ mkdir -p "$HOME/.local/bin" && "$telar" cli install --dir "$HOME/.local/bin" >/d
       }
 
       // A terminal, or the window that runs setup with --events, answers its questions.
-      [[tbc::unsafe("isatty takes a descriptor number and reads no memory")]] const bool interactive = options.events || (!options.json && (::isatty(STDIN_FILENO) != 0));
+      const bool interactive = options.events || (!options.json && sys::isatty(STDIN_FILENO));
 
       if (options.confirm) {
         if (const auto status = confirm(run, interactive)) {

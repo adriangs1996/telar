@@ -71,7 +71,7 @@ namespace telar::runtime {
 
     ds::Option<struct stat> statOf(const Path& path) noexcept {
       struct stat status{};
-      [[tbc::unsafe("path holds a NUL-terminated text, and lstat writes one stat into status")]] const auto listed = ::lstat(path.data(), &status);
+      const auto listed = lstatPath(path, status);
 
       if (listed != 0) {
         return ds::none;
@@ -89,15 +89,14 @@ namespace telar::runtime {
     }
 
     // Removes what a copy that failed left behind: only what this runtime just wrote.
-    [[tbc::unchecked("name is a NUL-terminated text")]] void removeCopy(int directory, const char* name, std::size_t depth) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
-      [[tbc::unsafe("removeCopy's precondition: name is NUL-terminated")]] const auto unlinked = ::unlinkat(directory, name, 0);
+    void removeCopy(int directory, std::string_view name, std::size_t depth) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
+      const auto unlinked = unlinkAtPath(directory, name);
 
       if (unlinked == 0 || depth == copy_depth) {
         return;
       }
 
-      [[tbc::unsafe("removeCopy's precondition: name is NUL-terminated; openat passes no mode without O_CREAT")]]
-      FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor child{openAtPath(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!child) {
         return;
       }
@@ -106,16 +105,12 @@ namespace telar::runtime {
         DirectoryStream stream{std::move(child)};
 
         while (const auto* entry = stream.next()) {
-          [[tbc::unsafe("an entry's d_name is NUL-terminated")]] {
-            removeCopy(stream.descriptor(), std::data(entry->d_name), depth + 1);
-          }
+          removeCopy(stream.descriptor(), std::data(entry->d_name), depth + 1);
         }
       } catch (const SystemError&) { // NOLINT(bugprone-empty-catch): what could not be listed stays, and the directory with it
       }
 
-      [[tbc::unsafe("removeCopy's precondition: name is NUL-terminated")]] {
-        ::unlinkat(directory, name, AT_REMOVEDIR);
-      }
+      unlinkAtPath(directory, name, AT_REMOVEDIR);
     }
 
     // What a copy carries down the directory it copies.
@@ -127,22 +122,29 @@ namespace telar::runtime {
     // One entry to copy: `name` of the directory `source`, as `made` of the directory `target`.
     struct EntryCopy {
       int source;
-      const char* name;
+      std::string_view name;
       int target;
-      const char* made;
+      std::string_view made;
     };
 
-    [[tbc::unchecked("entry's name and made are NUL-terminated texts")]] int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept;
+    int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept;
 
-    [[tbc::unchecked("entry's name and made are NUL-terminated texts")]] int copyLink(const EntryCopy& entry) noexcept {
+    int copyLink(const EntryCopy& entry) noexcept {
       ds::Array<char, PATH_MAX> destination{};
-      [[tbc::unsafe("copyLink's precondition: name is NUL-terminated; readlinkat writes at most destination.size() - 1 bytes into destination")]] const auto length = ::readlinkat(entry.source, entry.name, destination.viewMut().data(), destination.size() - 1);
+      const auto length = readlinkAtPath(entry.source, entry.name, destination.viewMut().first(destination.size() - 1));
       if (length < 0) {
         return sys::lastError();
       }
 
+      if (entry.made.size() >= PATH_MAX || entry.made.contains('\0')) {
+        return EINVAL;
+      }
+
+      ds::Array<char, PATH_MAX> made{};
+
+      std::ranges::copy(entry.made, made.viewMut().begin());
       // The last byte of destination, which readlinkat does not write, stays the NUL it was made with.
-      [[tbc::unsafe("destination ends with a NUL, and copyLink's precondition: made is NUL-terminated")]] const auto linked = ::symlinkat(destination.data(), entry.target, entry.made);
+      [[tbc::unsafe("destination and made start zeroed and hold trailing NULs")]] const auto linked = ::symlinkat(destination.data(), entry.target, made.data());
 
       return linked != 0 ? sys::lastError() : 0;
     }
@@ -151,11 +153,9 @@ namespace telar::runtime {
       return static_cast<mode_t>(status.st_mode & permission_bits);
     }
 
-    [[tbc::unchecked("entry's name and made are NUL-terminated texts")]] int copyFile(const EntryCopy& entry, const struct stat& status, const Copy& copy) noexcept {
-      [[tbc::unsafe("copyFile's precondition: name is NUL-terminated; openat passes no mode without O_CREAT")]]
-      const FileDescriptor input{::openat(entry.source, entry.name, combineFlags(O_RDONLY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      [[tbc::unsafe("copyFile's precondition: made is NUL-terminated; openat is passed the mode O_CREAT reads")]]
-      const FileDescriptor output{::openat(entry.target, entry.made, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), permissionsOf(status))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    int copyFile(const EntryCopy& entry, const struct stat& status, const Copy& copy) noexcept {
+      const FileDescriptor input{openAtPath(entry.source, entry.name, combineFlags(O_RDONLY, O_NOFOLLOW, O_CLOEXEC))};
+      const FileDescriptor output{openAtPath(entry.target, entry.made, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), permissionsOf(status))};
       if (!input || !output) {
         return sys::lastError();
       }
@@ -165,7 +165,7 @@ namespace telar::runtime {
           return ECANCELED;
         }
 
-        [[tbc::unsafe("read writes at most copy.buffer.size() bytes into copy.buffer")]] const auto read = ::read(input.get(), copy.buffer.data(), copy.buffer.size());
+        const auto read = sys::read(input.get(), copy.buffer);
         if (read < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -180,22 +180,20 @@ namespace telar::runtime {
       }
     }
 
-    [[tbc::unchecked("entry's name and made are NUL-terminated texts")]] int copyDirectory(const EntryCopy& entry, const struct stat& status, std::size_t depth, const Copy& copy) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
+    int copyDirectory(const EntryCopy& entry, const struct stat& status, std::size_t depth, const Copy& copy) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
       if (depth == copy_depth) {
         return ELOOP;
       }
 
       // Writable while it is filled, whatever the source's own permissions.
-      [[tbc::unsafe("copyDirectory's precondition: made is NUL-terminated")]] const auto made = ::mkdirat(entry.target, entry.made, permissionsOf(status) | private_directory);
+      const auto made = mkdirAtPath(entry.target, entry.made, permissionsOf(status) | private_directory);
 
       if (made != 0) {
         return sys::lastError();
       }
 
-      [[tbc::unsafe("copyDirectory's precondition: name is NUL-terminated; openat passes no mode without O_CREAT")]]
-      FileDescriptor from{::openat(entry.source, entry.name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      [[tbc::unsafe("copyDirectory's precondition: made is NUL-terminated; openat passes no mode without O_CREAT")]]
-      const FileDescriptor into{::openat(entry.target, entry.made, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor from{openAtPath(entry.source, entry.name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
+      const FileDescriptor into{openAtPath(entry.target, entry.made, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!from || !into) {
         return sys::lastError();
       }
@@ -204,8 +202,8 @@ namespace telar::runtime {
         DirectoryStream stream{std::move(from)};
 
         while (const auto* listed = stream.next()) {
-          const auto* const child = std::data(listed->d_name);
-          [[tbc::unsafe("child is the entry's NUL-terminated d_name")]] const int failure = copyEntry({.source = stream.descriptor(), .name = child, .target = into.get(), .made = child}, depth + 1, copy);
+          const std::string_view child{std::data(listed->d_name)};
+          const int failure = copyEntry({.source = stream.descriptor(), .name = child, .target = into.get(), .made = child}, depth + 1, copy);
           if (failure != 0) {
             return failure;
           }
@@ -219,9 +217,9 @@ namespace telar::runtime {
 
     // Copies the file, link or directory of `entry`, where nothing has the name it makes. Returns
     // 0, or the error that stopped it; what it wrote by then stays for the caller to remove.
-    [[tbc::unsafe("copyEntry's precondition, the one of the copies it calls: entry's name and made are NUL-terminated; fstatat writes one stat into status")]] int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
+    int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
       struct stat status{};
-      if (::fstatat(entry.source, entry.name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (fstatAtPath(entry.source, entry.name, status, AT_SYMLINK_NOFOLLOW) != 0) {
         return sys::lastError();
       }
 
@@ -242,14 +240,8 @@ namespace telar::runtime {
 
     // Copies `source` to `target`, which does not exist; nothing stays of a copy that failed.
     int copyPath(ConcurrentMemory& memory, const Path& source, const Path& target, const std::atomic<bool>& cancelled) {
-      const Path source_parent{memory, parentOf(source.view())};
-      const Path target_parent{memory, parentOf(target.view())};
-      const Path source_name{memory, nameOf(source.view())};
-      const Path target_name{memory, nameOf(target.view())};
-      [[tbc::unsafe("source_parent holds a NUL-terminated text, and open passes no mode without O_CREAT")]]
-      const FileDescriptor from{::open(source_parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-      [[tbc::unsafe("target_parent holds a NUL-terminated text, and open passes no mode without O_CREAT")]]
-      const FileDescriptor into{::open(target_parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor from{openPath(parentOf(source.view()), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
+      const FileDescriptor into{openPath(parentOf(target.view()), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!from || !into) {
         return sys::lastError();
       }
@@ -258,31 +250,21 @@ namespace telar::runtime {
 
       buffer.resize(copy_bytes);
 
-      [[tbc::unsafe("source_name and target_name hold NUL-terminated texts")]] const int failure = copyEntry({.source = from.get(), .name = source_name.data(), .target = into.get(), .made = target_name.data()}, 0, {.buffer = buffer.viewMut(), .cancelled = cancelled});
+      const auto source_name = nameOf(source.view());
+      const auto target_name = nameOf(target.view());
+      const int failure = copyEntry({.source = from.get(), .name = source_name, .target = into.get(), .made = target_name}, 0, {.buffer = buffer.viewMut(), .cancelled = cancelled});
       if (failure != 0 && failure != EEXIST) {
-        [[tbc::unsafe("target_name holds a NUL-terminated text")]] {
-          removeCopy(into.get(), target_name.data(), 0);
-        }
+        removeCopy(into.get(), target_name, 0);
       }
 
       return failure;
     }
 
     // Creates `path` and the directories above it that are missing, for this account alone.
-    bool createDirectories(Path& path) noexcept {
+    bool createDirectories(const Path& path) noexcept {
       for (std::size_t slash = path.view().find('/', 1);; slash = path.view().find('/', slash + 1)) {
         const bool last = slash == std::string_view::npos;
-
-        if (!last) {
-          path.atMut(slash) = '\0';
-        }
-
-        // The NUL written at the slash ends the text there, within path's bytes.
-        [[tbc::unsafe("path holds a NUL-terminated text")]] const bool made = ::mkdir(path.data(), private_directory) == 0 || sys::lastError() == EEXIST;
-
-        if (!last) {
-          path.atMut(slash) = '/';
-        }
+        const bool made = mkdirPath(last ? path.view() : path.view().substr(0, slash), private_directory) == 0 || sys::lastError() == EEXIST;
 
         if (!made || last) {
           return made;
@@ -306,7 +288,7 @@ namespace telar::runtime {
       return directory;
 #else
       if (top.empty()) {
-        [[tbc::unsafe("the name is a string literal")]] const auto data = process_environment.lookup("XDG_DATA_HOME");
+        const auto data = process_environment.lookup("XDG_DATA_HOME");
 
         if (data.starts_with('/')) {
           Path directory{memory, data};
@@ -334,15 +316,15 @@ namespace telar::runtime {
       Path top{memory, parentOf(path)};
 
       while (top.view() != "/") {
-        const Path above{memory, parentOf(top.view())};
+        const auto above = parentOf(top.view());
         struct stat status{};
-        [[tbc::unsafe("above holds a NUL-terminated text, and lstat writes one stat into status")]] const auto listed = ::lstat(above.data(), &status);
+        const auto listed = lstatPath(above, status);
 
         if (listed != 0 || status.st_dev != device) {
           break;
         }
 
-        top.assign(above.view());
+        top.truncate(above.size());
       }
 
       return top;
@@ -439,7 +421,7 @@ namespace telar::runtime {
         if (copy) {
           failure = copyPath(memory, source, kept, never);
         } else {
-          [[tbc::unsafe("source and kept are Paths, ds::Strings whose bytes a NUL follows")]] const auto renamed = renameAt(AT_FDCWD, source.data(), AT_FDCWD, kept.data(), RenameMode::create_only);
+          const auto renamed = renameAt(AT_FDCWD, source, AT_FDCWD, kept, RenameMode::create_only);
           if (renamed != 0) {
             failure = sys::lastError();
           }
@@ -532,7 +514,7 @@ namespace telar::runtime {
     constexpr std::size_t maximum_words = 8;
     ds::Array<char, PATH_MAX> found{};
     // Kept: what looks a program up may read the environment again.
-    [[tbc::unsafe("the name is a string literal")]] const Path path{memory_, process_environment.lookup("PATH")};
+    const Path path{memory_, process_environment.lookup("PATH")};
 
     output_.clear();
     if (arguments.size() >= maximum_words || path.empty() || !findExecutable({.path = path.view(), .program = "git"}, found.viewMut())) {
@@ -569,9 +551,7 @@ namespace telar::runtime {
     bool made = false;
 
     if (operation.kind == FileOperationKind::create_directory) {
-      [[tbc::unsafe("applied.path holds a NUL-terminated text")]] {
-        made = ::mkdir(applied.path.data(), permission_bits) == 0;
-      }
+      made = mkdirPath(applied.path, permission_bits) == 0;
     } else if (operation.kind == FileOperationKind::link) {
       // What the link says is written as it is: no path of this machine is read for it.
       const Path said{memory_, operation.source};
@@ -580,8 +560,7 @@ namespace telar::runtime {
         made = !said.empty() && !operation.source.contains('\0') && ::symlinkat(said.data(), AT_FDCWD, applied.path.data()) == 0;
       }
     } else {
-      [[tbc::unsafe("applied.path holds a NUL-terminated text, and open is passed the mode O_CREAT reads")]]
-      const FileDescriptor file{::open(applied.path.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(applied.path, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
 
       made = static_cast<bool>(file);
     }
@@ -635,7 +614,7 @@ namespace telar::runtime {
     int failure = 0;
     bool copied = operation.kind == FileOperationKind::copy;
 
-    [[tbc::unsafe("source and applied.path are Paths, ds::Strings whose bytes a NUL follows")]] const bool moved = copied || renameAt(AT_FDCWD, source.data(), AT_FDCWD, applied.path.data(), RenameMode::create_only) == 0;
+    const bool moved = copied || renameAt(AT_FDCWD, source, AT_FDCWD, applied.path, RenameMode::create_only) == 0;
     if (!moved) {
       failure = sys::lastError();
       // Another volume takes a copy, and the source goes to the trash once the copy is whole.
@@ -820,9 +799,7 @@ namespace telar::runtime {
         return FileOutcome::stale;
       }
 
-      [[tbc::unsafe("record's names are Paths, ds::Strings whose bytes a NUL follows")]] {
-        return renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
-      }
+      return renameAt(AT_FDCWD, record.second, AT_FDCWD, record.first, RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
 
     case Step::trashed:
     case Step::restored:
@@ -835,7 +812,7 @@ namespace telar::runtime {
 
     // What git restored gives way to what it discarded; a trashed file returns only to a free name.
     const auto mode = record.step == Step::restored ? RenameMode::replace : RenameMode::create_only;
-    [[tbc::unsafe("record's names are Paths, ds::Strings whose bytes a NUL follows")]] const auto returned = renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), mode);
+    const auto returned = renameAt(AT_FDCWD, record.second, AT_FDCWD, record.first, mode);
     if (returned != 0) {
       return FileOutcome::refused;
     }
@@ -844,7 +821,7 @@ namespace telar::runtime {
     const Path info = trashInfo(memory_, record.second.view());
 
     if (!info.empty()) {
-      ::unlink(info.data());
+      unlinkPath(info);
     }
 #endif
 
@@ -922,19 +899,15 @@ namespace telar::runtime {
 
       partialFor(partial, request.target);
       // Exclusive: what exists is never written over, and a link there is not followed.
-      [[tbc::unsafe("partial holds a NUL-terminated text, and open is passed the mode O_CREAT reads")]] {
-        file = FileDescriptor{::open(partial.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-      }
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
     } else if (partialOf(request.partial, request.target)) {
-      [[tbc::unsafe("partial holds a NUL-terminated text, and open passes no mode without O_CREAT")]] {
-        file = FileDescriptor{::open(partial.data(), combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-      }
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
     } else {
       throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
     }
 
     struct stat status{};
-    [[tbc::unsafe("fstat writes one stat into status")]] const bool regular = file && ::fstat(file.get(), &status) == 0 && S_ISREG(status.st_mode);
+    const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
     if (!regular) {
       throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
     }
@@ -974,10 +947,7 @@ namespace telar::runtime {
         return true;
       }
 
-      [[tbc::unsafe("file.partial holds a NUL-terminated text")]] {
-        ::unlink(file.partial.data());
-      }
-
+      unlinkPath(file.partial);
       return false;
     });
 
@@ -997,10 +967,7 @@ namespace telar::runtime {
 
     if (!request.keep) {
       // What a transfer that stopped left behind: only what this runtime wrote under that name.
-      [[tbc::unsafe("partial holds a NUL-terminated text")]] {
-        ::unlink(partial.data());
-      }
-
+      unlinkPath(partial);
       reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::done});
       return;
     }
@@ -1023,7 +990,7 @@ namespace telar::runtime {
       return;
     }
 
-    [[tbc::unsafe("partial and target are Paths, ds::Strings whose bytes a NUL follows")]] const auto published = renameAt(AT_FDCWD, partial.data(), AT_FDCWD, target.data(), RenameMode::create_only);
+    const auto published = renameAt(AT_FDCWD, partial, AT_FDCWD, target, RenameMode::create_only);
     if (published != 0) {
       reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = outcomeOf(sys::lastError())});
       return;

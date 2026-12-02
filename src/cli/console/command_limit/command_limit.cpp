@@ -125,7 +125,7 @@ namespace telar::runtime::cli {
 
   void writeBytes(int descriptor, std::span<const Byte> bytes) {
     while (!bytes.empty()) {
-      [[tbc::unsafe("write reads bytes.size() bytes, the span's own")]] const auto count = ::write(descriptor, bytes.data(), bytes.size());
+      const auto count = sys::write(descriptor, bytes);
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

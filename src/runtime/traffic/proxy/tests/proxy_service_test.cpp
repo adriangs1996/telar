@@ -83,7 +83,7 @@ namespace {
 
   class ServiceResolver {
   public:
-    static ResolutionSummary resolve(const char* /*hostname*/, std::span<NetworkAddress> addresses) noexcept {
+    static ResolutionSummary resolve(std::string_view /*hostname*/, std::span<NetworkAddress> addresses) noexcept {
       sockaddr_in loopback{};
 
 #if defined(__APPLE__)

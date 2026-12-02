@@ -110,8 +110,7 @@ namespace telar::gui::features::monitor {
     void appendNumber(Builder<Capacity>& builder, std::uint64_t value) noexcept {
       ds::Array<char, std::numeric_limits<std::uint64_t>::digits10 + 1> digits{};
       const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
-
-      [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const std::string_view written{digits.data(), converted.ptr};
+      const std::string_view written{digits.data(), converted.ptr};
 
       builder.append(written);
     }

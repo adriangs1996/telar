@@ -125,11 +125,25 @@ namespace telar::gui::qt {
 
   void NativeChromeText::setElide(int elide) {
     // Qt::TextElideMode has no fixed underlying type, so a value outside its enumerators is left out.
-    if (elide < Qt::ElideLeft || elide > Qt::ElideNone) {
+    Qt::TextElideMode mode = Qt::ElideNone;
+
+    switch (elide) {
+    case Qt::ElideLeft:
+      mode = Qt::ElideLeft;
+      break;
+    case Qt::ElideRight:
+      mode = Qt::ElideRight;
+      break;
+    case Qt::ElideMiddle:
+      mode = Qt::ElideMiddle;
+      break;
+    case Qt::ElideNone:
+      mode = Qt::ElideNone;
+      break;
+    default:
       return;
     }
 
-    [[tbc::unsafe("elide is checked within Qt::TextElideMode's enumerators above")]] const auto mode = static_cast<Qt::TextElideMode>(elide);
     if (elide_ != mode) {
       elide_ = mode;
       fit_dirty_ = true;

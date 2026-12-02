@@ -151,15 +151,14 @@ namespace telar::runtime::cli::config_receive {
 
     // The directory `name` in `parent`, created when missing, never through a symlink.
     FileDescriptor openDirectory(int parent, const Component& name) {
-      [[tbc::unsafe("a component is zeroed and holds at most NAME_MAX bytes, so its last byte stays the NUL that ends it, and openat reads no mode without O_CREAT")]] FileDescriptor next{::openat(parent, name.data(), directory_flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const std::string_view name_view{name.data()};
+      FileDescriptor next{openAtPath(parent, name_view, directory_flags)};
       if (!next && sys::lastError() == ENOENT) {
-        [[tbc::unsafe("a component is zeroed and holds at most NAME_MAX bytes, so its last byte stays the NUL that ends it, and openat reads no mode without O_CREAT")]] {
-          if (::mkdirat(parent, name.data(), directory_mode) != 0 && sys::lastError() != EEXIST) {
-            throw fileError(sys::lastError());
-          }
-
-          next.reset(::openat(parent, name.data(), directory_flags)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        if (mkdirAtPath(parent, name_view, directory_mode) != 0 && sys::lastError() != EEXIST) {
+          throw fileError(sys::lastError());
         }
+
+        next.reset(openAtPath(parent, name_view, directory_flags));
       }
 
       if (!next) {
@@ -176,7 +175,7 @@ namespace telar::runtime::cli::config_receive {
     // The directory that holds `path`, each directory on the way held by descriptor and opened with
     // O_NOFOLLOW, so that a symlink swapped in while receiving can never redirect the write outside HOME.
     FileDescriptor openParent(int home, std::string_view path) {
-      [[tbc::unsafe("openat reads the literal name, a C string, and no mode without O_CREAT")]] FileDescriptor parent{::openat(home, ".", directory_flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor parent{openAtPath(home, ".", directory_flags)};
       if (!parent) {
         throw fileError(sys::lastError());
       }
@@ -202,7 +201,7 @@ namespace telar::runtime::cli::config_receive {
       std::size_t offset = 0;
 
       for (;;) {
-        [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(descriptor, buffer.dataMut(), buffer.size());
+        const auto count = sys::read(descriptor, buffer.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -227,8 +226,9 @@ namespace telar::runtime::cli::config_receive {
     // Whether `name` in `parent` already is the regular file `file` describes; a file of another
     // kind there refuses the write.
     bool unchanged(int parent, const Component& name, const ReceivedFile& file) {
+      const std::string_view name_view{name.data()};
       struct stat state{};
-      [[tbc::unsafe("a component is zeroed and holds at most NAME_MAX bytes, so its last byte stays the NUL that ends it, and fstatat fills state, a struct stat of this frame")]] const bool described = ::fstatat(parent, name.data(), &state, AT_SYMLINK_NOFOLLOW) == 0;
+      const bool described = fstatAtPath(parent, name_view, state, AT_SYMLINK_NOFOLLOW) == 0;
       if (!described) {
         if (sys::lastError() != ENOENT) {
           throw fileError(sys::lastError());
@@ -245,7 +245,7 @@ namespace telar::runtime::cli::config_receive {
         return false;
       }
 
-      [[tbc::unsafe("a component is zeroed and holds at most NAME_MAX bytes, so its last byte stays the NUL that ends it, and openat reads no mode without O_CREAT")]] const FileDescriptor existing{::openat(parent, name.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const FileDescriptor existing{openAtPath(parent, name_view, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
       if (!existing) {
         throw fileError(sys::lastError());
       }
@@ -261,7 +261,8 @@ namespace telar::runtime::cli::config_receive {
       ds::Array<char, temporary_name_bytes> temporary{};
 
       std::format_to_n(temporary.dataMut(), temporary.size() - 1, ".telar-{:016x}", nonce);
-      [[tbc::unsafe("temporary is zeroed and format_to_n leaves its last byte, so it ends with a NUL, and O_CREAT reads the mode passed after the flags")]] FileDescriptor descriptor{::openat(parent, temporary.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), file.mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const std::string_view temporary_name{temporary.data()};
+      FileDescriptor descriptor{openAtPath(parent, temporary_name, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), file.mode)};
       if (!descriptor) {
         throw fileError(sys::lastError());
       }
@@ -278,15 +279,12 @@ namespace telar::runtime::cli::config_receive {
         }
 
         descriptor.reset();
-        [[tbc::unsafe("temporary ends with the NUL format_to_n leaves it, and a component is zeroed and holds at most NAME_MAX bytes, so its last byte stays the NUL that ends it")]] const bool renamed = ::renameat(parent, temporary.data(), parent, name.data()) == 0;
+        const bool renamed = renameAtPath(parent, temporary_name, parent, name.data()) == 0;
         if (!renamed) {
           throw fileError(sys::lastError());
         }
       } catch (...) {
-        [[tbc::unsafe("temporary is zeroed and format_to_n leaves its last byte, so it ends with a NUL")]] {
-          ::unlinkat(parent, temporary.data(), 0);
-        }
-
+        unlinkAtPath(parent, temporary_name);
         throw;
       }
     }
@@ -370,12 +368,12 @@ namespace telar::runtime::cli::config_receive {
   }
 
   int run(Memory& memory) {
-    [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* home_path = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    if (home_path == nullptr) {
+    const auto home_path = process_environment.lookupOption("HOME");
+    if (!home_path) {
       throw CommandError{"HomeUnavailable"};
     }
 
-    [[tbc::unsafe("home_path is getenv's NUL-terminated value, checked non-null and unchanged since, and open reads no mode without O_CREAT")]] const FileDescriptor home{::open(home_path, home_flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor home{openPath(*home_path, home_flags)};
     if (!home) {
       throw fileError(sys::lastError());
     }
@@ -455,11 +453,7 @@ namespace telar::runtime::cli::launch {
 
     // The bytes of `text` for a stream to fill.
     tbc::val_a<std::span<Byte>> writableBytes(tbc::val_a<std::span<char>> text) noexcept {
-      [[tbc::unsafe("Byte, unsigned char, may alias char, and the view covers the text's size bytes")]] {
-#pragma clang unsafe_buffer_usage begin
-        return {reinterpret_cast<Byte*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): Byte may alias char, and no cast-free view writes text as bytes
-#pragma clang unsafe_buffer_usage end
-      }
+      return ds::asBytesMut(text);
     }
 
     tbc::val_a<Text> retained(tbc::mut_a<Memory> memory, const RetainedStream<Memory>& stream) {
@@ -556,7 +550,7 @@ namespace telar::runtime::cli::launch {
     }
 
     struct stat status{};
-    [[tbc::unsafe("fstat fills status, a struct stat of this frame, and fails on a descriptor that is not open")]] const bool described = ::fstat(file, &status) == 0;
+    const bool described = sys::fstat(file, status) == 0;
     if (!described) {
       throw SystemError{"Read process input"};
     }
@@ -636,7 +630,7 @@ namespace telar::runtime::cli::machine {
 
     ds::Array<char, local_label_bytes> name{};
 
-    [[tbc::unsafe("gethostname writes at most name.size() - 1 bytes into name, which starts zeroed, so its last byte stays a NUL")]] const bool named = ::gethostname(name.dataMut(), name.size() - 1) == 0;
+    const bool named = sys::gethostname(name.viewMut().first(name.size() - 1)) == 0;
 
     result.assign(named ? std::string_view{name.data()} : std::string_view{"localhost"});
     return result;
@@ -845,7 +839,7 @@ namespace telar::runtime::cli::machine {
   }
 
   tbc::val_a<Text> gatewayProgram(tbc::mut_a<Memory> memory) {
-    [[tbc::unsafe("the name is a string literal")]] const auto named = process_environment.lookup("TELAR_GATEWAY_PROGRAM");
+    const auto named = process_environment.lookup("TELAR_GATEWAY_PROGRAM");
     if (named.starts_with('/')) {
       return Text{memory, named};
     }
@@ -926,7 +920,7 @@ namespace telar::runtime::cli::machine {
     // A terminal there lets the command ask the person here, as a removal that needs
     // confirmation does. It merges stderr into stdout and writes \r\n, so it is only
     // given when both ends here are a terminal; anyone else gets none, as before.
-    [[tbc::unsafe("isatty takes a descriptor number and reads no memory")]] const bool terminal = ::isatty(STDIN_FILENO) && ::isatty(STDOUT_FILENO);
+    const bool terminal = sys::isatty(STDIN_FILENO) && sys::isatty(STDOUT_FILENO);
     // `exec --autoshare` shares the ports its command opens there: they are forwarded here
     // while it runs, window or no window.
     bool share = false;
@@ -1900,14 +1894,9 @@ namespace telar::runtime::cli {
     // elsewhere.
     bool displayAvailable() {
 #ifdef __APPLE__
-      [[tbc::unsafe("getenv reads the literal names, C strings, and its results are only compared with null")]] {
-        return std::getenv("SSH_CONNECTION") == nullptr && std::getenv("SSH_TTY") == nullptr; // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-      }
+      return !process_environment.lookupOption("SSH_CONNECTION") && !process_environment.lookupOption("SSH_TTY");
 #else
-      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment, whose first byte is read only when it is not null")]] {
-        const auto* wayland = std::getenv("WAYLAND_DISPLAY"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        return wayland && *wayland;
-      }
+      return !process_environment.lookup("WAYLAND_DISPLAY").empty();
 #endif
     }
 
@@ -1959,8 +1948,7 @@ namespace telar::runtime::cli {
   }
 
   void relaunchLogin(Memory& memory, std::span<char* const> words) {
-    [[tbc::unsafe("getenv reads the literal name, a C string, and its result is only compared with null")]] const bool relaunched = std::getenv("TELAR_LOGIN_SHELL") != nullptr; // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    if (relaunched) {
+    if (process_environment.lookupOption("TELAR_LOGIN_SHELL")) {
       return;
     }
 
@@ -2589,11 +2577,9 @@ namespace telar::runtime::cli::gateway_commands {
 
       std::filesystem::create_directories(std::filesystem::path{path.view()}.parent_path());
       // The file is made anew, so that what a previous enable wrote does not outlast its end.
-      [[tbc::unsafe("a String's bytes are followed by a NUL")]] {
-        ::unlink(path.data());
-      }
+      unlinkPath(path);
 
-      [[tbc::unsafe("a String's bytes are followed by a NUL, and O_CREAT reads the mode passed after the flags")]] const FileDescriptor file{::open(path.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_CLOEXEC), file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_CLOEXEC), file_mode)};
 
       if (!file) {
         throw SystemError{"Write the gateway's service file"};
@@ -2700,7 +2686,7 @@ namespace telar::runtime::cli::gateway_commands {
     constexpr std::string_view unit_name = "telar-gateway.service";
 
     tbc::val_a<Text> servicePath(tbc::mut_a<Memory> memory) {
-      [[tbc::unsafe("the variable's name is a string literal")]] auto path = xdgDirectory(memory, process_environment, "XDG_CONFIG_HOME", "/.config");
+      auto path = xdgDirectory(memory, process_environment, "XDG_CONFIG_HOME", "/.config");
 
       ds::formatTo(path, "/systemd/user/{}", unit_name);
       return path;
@@ -2744,9 +2730,7 @@ namespace telar::runtime::cli::gateway_commands {
       if (manage(memory, {"loginctl", "enable-linger"})) {
         std::println(stderr, "telar server enable: the gateway runs as the user service {}, from boot", unit_name);
       } else {
-        [[tbc::unsafe("the name is a string literal")]] {
-          std::println(stderr, "telar server enable: the gateway runs as the user service {}, while this account is logged in.\nTo start it at boot, an administrator runs `loginctl enable-linger {}`.", unit_name, process_environment.lookup("USER"));
-        }
+        std::println(stderr, "telar server enable: the gateway runs as the user service {}, while this account is logged in.\nTo start it at boot, an administrator runs `loginctl enable-linger {}`.", unit_name, process_environment.lookup("USER"));
       }
 
       return 0;
@@ -2854,9 +2838,7 @@ namespace telar::runtime::cli::port_sharing {
       const auto end = std::ranges::copy(directory, std::span{address.sun_path}.begin()).out;
 
       std::ranges::copy(sharing_socket, end);
-      [[tbc::unsafe("socket takes three integers and reads no memory, and the descriptor it returns is socket's to own")]] {
-        socket.reset(::socket(AF_UNIX, SOCK_STREAM, 0));
-      }
+      socket.reset(sys::socket(AF_UNIX, SOCK_STREAM, 0));
 
       [[tbc::unsafe("connect reads sizeof(address) bytes of address, a sockaddr_un of this frame whose family it reads through sockaddr, on the descriptor socket owns, checked open first")]] const bool connected = socket && ::connect(socket.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
       if (connected) {
@@ -2872,18 +2854,18 @@ namespace telar::runtime::cli::port_sharing {
     bool ask(int gateway, std::string_view verb, std::uint16_t port, std::string_view origin) {
       ds::Array<char, line_bytes> line{};
       const auto written = std::format_to_n(line.dataMut(), line.size() - 1, "{} {} {}\n", verb, port, origin);
-      pollfd entry{.fd = gateway, .events = POLLIN, .revents = 0};
+      ds::Array entries{pollfd{.fd = gateway, .events = POLLIN, .revents = 0}};
 
       if (writeDescriptor(gateway, byteView(std::string_view{line.data(), static_cast<std::size_t>(written.size)})) != 0) {
         return false;
       }
 
-      [[tbc::unsafe("poll reads and writes entry, the one pollfd of this frame the count names")]] const auto ready = ::poll(&entry, 1, answer_timeout_ms);
+      const auto ready = sys::poll(entries.viewMut(), answer_timeout_ms);
       if (ready <= 0) {
         return false;
       }
 
-      [[tbc::unsafe("read writes at most line.size() bytes into line")]] const auto count = ::read(gateway, line.dataMut(), line.size());
+      const auto count = sys::read(gateway, line.viewMut());
 
       return count > 0 && std::string_view{line.data(), static_cast<std::size_t>(count)}.starts_with("ok");
     }

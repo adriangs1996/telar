@@ -76,7 +76,7 @@ namespace telar::runtime::cli {
 
   void runPluginWorker(Memory& memory, const PluginWorkerOptions& options) {
     constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
-    [[tbc::unsafe("runPluginWorker's precondition: options.entry is NUL-terminated")]] const auto source = readFile(memory, options.entry, maximum_source_bytes);
+    const auto source = readFile(memory, options.entry, maximum_source_bytes);
     const auto directory = std::filesystem::canonical(std::filesystem::absolute(options.entry).parent_path());
 
     lua::Vm machine{memory};
@@ -554,9 +554,7 @@ namespace telar::runtime::cli {
     traffic::Capture capture{memory, traffic::connect(path)};
 
     if (file != nullptr) {
-      [[tbc::unsafe("runTraffic's precondition: file, one of arguments, is a NUL-terminated string alive through the call")]] {
-        capture.offline(file);
-      }
+      capture.offline(file);
     } else {
       capture.live();
     }

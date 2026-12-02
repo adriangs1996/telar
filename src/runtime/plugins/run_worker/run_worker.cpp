@@ -181,9 +181,7 @@ namespace telar::runtime::plugins {
     const auto digits = text.viewMut();
     const auto result = std::to_chars(digits.data(), std::to_address(digits.end()), value);
 
-    [[tbc::unsafe("to_chars returns a pointer within digits, at or past its start")]] const auto length = static_cast<std::size_t>(result.ptr - digits.data());
-
-    lua::setField(state, name, {text.data(), length});
+    lua::setField(state, name, std::string_view{text.data(), result.ptr});
   }
 
   std::string_view LuaExchange::protocolName(ExchangeProtocol protocol) noexcept {
@@ -1098,12 +1096,11 @@ namespace telar::runtime::plugins {
     return true;
   }
 
-  Host::Host(Memory& memory, const char* entry_path, const ServiceSpec* traffic)
+  Host::Host(Memory& memory, std::string_view entry_path, const ServiceSpec* traffic)
       : memory_(memory),
         vm_(erased_, {.memory = Limits::lua_bytes, .instructions = Limits::lua_instructions, .deadline = Limits::callback_deadline}) {
     ds::Array<char, PATH_MAX> resolved{};
-    [[tbc::unsafe("Host's precondition: entry_path is NUL-terminated; realpath writes at most PATH_MAX bytes, resolved's size")]] const auto* const found = ::realpath(entry_path, resolved.dataMut());
-    if (found == nullptr) {
+    if (!realpathOf(entry_path, resolved.viewMut())) {
       throw SystemError{"Resolve tap entrypoint"};
     }
 
@@ -1111,7 +1108,7 @@ namespace telar::runtime::plugins {
     const auto separator = path.rfind('/');
 
     package_root_.assign(path.substr(0, separator));
-    [[tbc::unsafe("realpath wrote a NUL-terminated path into resolved")]] const auto source = readFile(memory_, resolved.data(), Limits::entry_bytes);
+    const auto source = readFile(memory_, path, Limits::entry_bytes);
 
     vm_.execute(bootstrap, "@telar-tap-bootstrap.lua");
     lua_setglobal(vm_.state(), "telar");
@@ -1305,7 +1302,7 @@ namespace telar::runtime::plugins {
     return 1;
   }
 
-  void runWorker(Memory& memory, const char* entry_path, bool traffic) {
+  void runWorker(Memory& memory, std::string_view entry_path, bool traffic) {
     PipeStream stream{PipeEnds{.input = STDIN_FILENO, .output = STDOUT_FILENO}};
     FrameChannel channel{stream};
     ds::Option<ServiceSpec> specification;
@@ -1319,7 +1316,7 @@ namespace telar::runtime::plugins {
       specification = TrafficProtocol::setup(frame->bytes());
     }
 
-    [[tbc::unsafe("runWorker's precondition: entry_path is NUL-terminated, as Host's is")]] Host host{memory, entry_path, specification ? &*specification : nullptr};
+    Host host{memory, entry_path, specification ? &*specification : nullptr};
     SensitiveAllocation output{memory, traffic ? TrafficLimits::reply_bytes : Limits::effect_bytes};
     // One mutable borrow of the output, which each reply is encoded into and erased from.
     const auto buffer = output.bytesMut();

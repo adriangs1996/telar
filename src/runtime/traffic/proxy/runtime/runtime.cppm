@@ -1325,12 +1325,14 @@ export {
         }
 
         inline static int beginHeaders(nghttp2_session* /*session*/, const nghttp2_frame* frame, void* context) noexcept {
+          if (frame == nullptr) {
+            return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+          }
+
           [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
 
           try {
-            [[tbc::unsafe("nghttp2 passes the callback the frame it handles, never null")]] {
-              return endpoint.connection().beginHeaders(endpoint.child, *frame);
-            }
+            return endpoint.connection().beginHeaders(endpoint.child, *frame);
           } catch (...) {
             return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
           }
@@ -1338,13 +1340,12 @@ export {
 
         // These signatures are fixed by nghttp2's C callback ABI.
         inline static int header(nghttp2_session* /*session*/, const nghttp2_frame* frame, const std::uint8_t* name, std::size_t name_size, const std::uint8_t* value, std::size_t value_size, std::uint8_t /*flags*/, void* context) noexcept { // NOLINT(readability-function-size): nghttp2's header callback takes eight parameters
-          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
-          Stream* stream = nullptr;
-
-          [[tbc::unsafe("nghttp2 passes the callback the frame it handles, never null")]] {
-            stream = endpoint.stream(frameHeader(*frame).stream_id);
+          if (frame == nullptr) {
+            return 0;
           }
 
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+          Stream* stream = endpoint.stream(frameHeader(*frame).stream_id);
           if ((stream == nullptr) || stream->rejected) {
             return 0;
           }
@@ -1385,21 +1386,17 @@ export {
         }
 
         inline static int frame(nghttp2_session* /*session*/, const nghttp2_frame* frame, void* context) noexcept {
+          if (frame == nullptr) {
+            return NGHTTP2_ERR_CALLBACK_FAILURE;
+          }
+
           [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
 
           try {
-            [[tbc::unsafe("nghttp2 passes the callback the frame it handles, never null")]] {
-              endpoint.connection().frame(endpoint.child, *frame);
-            }
-
+            endpoint.connection().frame(endpoint.child, *frame);
             return 0;
           } catch (...) {
-            Stream* stream = nullptr;
-
-            [[tbc::unsafe("nghttp2 passes the callback the frame it handles, never null")]] {
-              stream = endpoint.stream(frameHeader(*frame).stream_id);
-            }
-
+            Stream* stream = endpoint.stream(frameHeader(*frame).stream_id);
             if (stream != nullptr) {
               endpoint.connection().reject(*stream, "http2_message_failed");
               return 0;
@@ -1434,15 +1431,13 @@ export {
         }
 
         inline static int notSent(nghttp2_session* /*session*/, const nghttp2_frame* frame, int /*error*/, void* context) noexcept {
-          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
-
-          std::uint8_t type = 0;
-          std::int32_t id = 0;
-
-          [[tbc::unsafe("nghttp2 passes the callback the frame it handles, never null")]] {
-            type = frameHeader(*frame).type;
-            id = frameHeader(*frame).stream_id;
+          if (frame == nullptr) {
+            return 0;
           }
+
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+          const auto type = frameHeader(*frame).type;
+          const auto id = frameHeader(*frame).stream_id;
 
           if (type != NGHTTP2_HEADERS) {
             return 0;
@@ -2128,6 +2123,10 @@ export {
 
       // Returning DEFERRED parks only this data provider; nghttp2 can send every other stream.
       inline static nghttp2_ssize readBody(nghttp2_session* session, std::int32_t id, std::uint8_t* output, std::size_t capacity, std::uint32_t* flags, nghttp2_data_source* source, void* context) noexcept { // NOLINT(readability-function-size): nghttp2's read callback takes seven parameters
+        if (flags == nullptr) {
+          return NGHTTP2_ERR_CALLBACK_FAILURE;
+        }
+
         [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
         [[tbc::unsafe("the provider forward() submits holds its Half as ptr, the member nghttp2 hands back")]] auto& half = *static_cast<Half*>(source->ptr);
         if (half.stream.rejected) {
@@ -2149,9 +2148,7 @@ export {
         }
 
         if (half.queue.empty() && half.ended) {
-          [[tbc::unsafe("nghttp2 passes the read callback the data flags it reads back, never null")]] {
-            *flags |= NGHTTP2_DATA_FLAG_EOF;
-          }
+          *flags |= NGHTTP2_DATA_FLAG_EOF;
 
           if (!half.message.trailers.fields().empty()) {
             try {
@@ -2161,9 +2158,7 @@ export {
                 fields.add({.name = field.name(), .value = field.value()});
               }
 
-              [[tbc::unsafe("nghttp2 passes the read callback the data flags it reads back, never null")]] {
-                *flags |= NGHTTP2_DATA_FLAG_NO_END_STREAM;
-              }
+              *flags |= NGHTTP2_DATA_FLAG_NO_END_STREAM;
 
               [[tbc::unsafe("the session calling back is live, and submit_trailer copies the fields.bytes().size() fields it is given")]] {
                 check(nghttp2_submit_trailer(session, id, fields.bytes().data(), fields.bytes().size()));

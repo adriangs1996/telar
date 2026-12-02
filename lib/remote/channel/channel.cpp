@@ -36,9 +36,7 @@ namespace telar::remote {
     constexpr int keepalive_probes = 3;
 
     void setOption(int socket, int level, int option, int value) noexcept {
-      [[tbc::unsafe("setsockopt reads sizeof(value) bytes of value")]] {
-        static_cast<void>(::setsockopt(socket, level, option, &value, sizeof(value)));
-      }
+      static_cast<void>(sys::setSocketOption(socket, level, option, value));
     }
 
     // A terminal's keystrokes are small and must not wait for more to fill a segment, and a
@@ -77,7 +75,11 @@ namespace telar::remote {
     }
 
     [[tbc::unchecked("address points at length readable bytes of a sockaddr")]] FileDescriptor connectAddress(const sockaddr* address, socklen_t length, Clock::time_point deadline) noexcept {
-      [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor socket{::socket(address->sa_family, SOCK_STREAM, IPPROTO_TCP)};
+      if (address == nullptr) {
+        return FileDescriptor{};
+      }
+
+      FileDescriptor socket{sys::socket(address->sa_family, SOCK_STREAM, IPPROTO_TCP)};
       [[tbc::unsafe("connect reads length bytes at address, which the precondition says it holds")]] const bool reached = socket && prepare(socket.get()) && (::connect(socket.get(), address, length) == 0 || (sys::lastError() == EINPROGRESS && connected(socket.get(), deadline)));
 
       if (reached) {
@@ -132,7 +134,7 @@ namespace telar::remote {
           return SSL_TLSEXT_ERR_ALERT_FATAL;
         }
 
-        [[tbc::unsafe("char may alias the offer's bytes, and size is checked within names above")]] const std::string_view name{reinterpret_cast<const char*>(names.data()), size}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
+        const auto name = ds::asText(names.first(size));
         if (namedService(name)) {
           // The offer outlives the callback's use of it: OpenSSL copies the selection.
           *selected = tbc::raw(names.data());
@@ -261,7 +263,7 @@ namespace telar::remote {
 
       if (!half.empty()) {
         const auto pending = half.pending();
-        [[tbc::unsafe("write reads at most pending.size() bytes of pending")]] const auto written = ::write(local, pending.data(), pending.size());
+        const auto written = sys::write(local, pending);
         if (written > 0) {
           half.drained(static_cast<std::size_t>(written));
           step = Step::moved;
@@ -273,10 +275,7 @@ namespace telar::remote {
       }
 
       if (half.ended && half.empty() && !half.closed) {
-        [[tbc::unsafe("shutdown takes integers and touches no memory of the caller")]] {
-          static_cast<void>(::shutdown(local, SHUT_WR));
-        }
-
+        static_cast<void>(sys::shutdown(local, SHUT_WR));
         half.closed = true;
         step = Step::moved;
       }
@@ -289,7 +288,7 @@ namespace telar::remote {
       Step step = Step::idle;
 
       if (!half.ended && half.empty()) {
-        [[tbc::unsafe("read writes at most half.bytes.size() bytes into half.bytes")]] const auto read = ::read(local, half.bytes.dataMut(), half.bytes.size());
+        const auto read = sys::read(local, half.bytes.viewMut());
         if (read > 0) {
           half.filled(static_cast<std::size_t>(read));
           step = Step::moved;
@@ -400,14 +399,12 @@ namespace telar::remote {
       address.setPort(port);
     }
 
-    [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor socket{::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
+    FileDescriptor socket{sys::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
     if (!socket && every_family) {
       // A machine without IPv6 listens on every IPv4 address instead.
       every_family = false;
       address = runtime::NetworkAddress::ipv4(in_addr{}, port);
-      [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] {
-        socket.reset(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
-      }
+      socket.reset(sys::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
     }
 
     if (!socket) {
@@ -493,7 +490,7 @@ namespace telar::remote {
     const auto address = unixAddress(path);
     // The socket's directory must be the user's own, as the runtime's is.
     const auto parent = runtime::openPrivateParent(path);
-    [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    FileDescriptor socket{sys::socket(AF_UNIX, SOCK_STREAM, 0)};
 
     if (!socket) {
       throw SystemError{"Create the gateway socket"};
@@ -530,7 +527,7 @@ namespace telar::remote {
 
     address.sun_family = AF_UNIX;
     std::ranges::copy(path, std::span{address.sun_path}.begin());
-    [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    FileDescriptor socket{sys::socket(AF_UNIX, SOCK_STREAM, 0)};
 
     // A local connect completes or fails at once, so it is made before the socket stops blocking.
     [[tbc::unsafe("connect reads sizeof(address) bytes of address")]] const bool reached = socket && ::connect(socket.get(), generic(address), sizeof(address)) == 0 && prepare(socket.get());
@@ -553,8 +550,8 @@ namespace telar::remote {
 
   bool waitReady(int descriptor, short events, Clock::time_point deadline) noexcept {
     for (;;) {
-      pollfd entry{.fd = descriptor, .events = events, .revents = 0};
-      [[tbc::unsafe("poll reads and writes the one pollfd it is given, entry")]] const int ready = ::poll(&entry, 1, pollTimeout(deadline));
+      ds::Array entries{pollfd{.fd = descriptor, .events = events, .revents = 0}};
+      const int ready = sys::poll(entries.viewMut(), pollTimeout(deadline));
       if (ready > 0) {
         return true;
       }
@@ -567,7 +564,7 @@ namespace telar::remote {
 
   bool writeText(int descriptor, std::string_view text, Clock::time_point deadline) noexcept {
     while (!text.empty()) {
-      [[tbc::unsafe("write reads at most text.size() bytes of text")]] const auto written = ::write(descriptor, text.data(), text.size());
+      const auto written = sys::write(descriptor, text);
       if (written > 0) {
         text.remove_prefix(static_cast<std::size_t>(written));
       } else if (!runtime::socketWouldBlock(sys::lastError()) || !waitReady(descriptor, POLLOUT, deadline)) {
@@ -582,14 +579,14 @@ namespace telar::remote {
     std::size_t length = 0;
 
     while (length < line.size()) {
-      char byte = 0;
-      [[tbc::unsafe("read writes at most one byte into byte")]] const auto count = ::read(descriptor, &byte, 1);
+      ds::Array<char, 1> byte{};
+      const auto count = sys::read(descriptor, byte.viewMut());
       if (count == 1) {
-        if (byte == '\n') {
+        if (byte[0] == '\n') {
           return std::string_view{line.data(), length};
         }
 
-        line[length++] = byte;
+        line[length++] = byte[0];
       } else if (count == 0 || !runtime::socketWouldBlock(sys::lastError()) || !waitReady(descriptor, POLLIN, deadline)) {
         return ds::none;
       }
@@ -708,11 +705,9 @@ namespace telar::remote {
   }
 
   bool Channel::disturbed() const noexcept {
-    pollfd entry{.fd = socket_.get(), .events = POLLIN, .revents = 0};
+    ds::Array entries{pollfd{.fd = socket_.get(), .events = POLLIN, .revents = 0}};
 
-    [[tbc::unsafe("poll reads and writes the one pollfd it is given, entry")]] {
-      return buffered() || ::poll(&entry, 1, 0) != 0;
-    }
+    return buffered() || sys::poll(entries.viewMut(), 0) != 0;
   }
 
   Service Channel::service() const noexcept {
@@ -801,9 +796,7 @@ namespace telar::remote {
     std::size_t count = 0;
 
     if (!connection_) {
-      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] {
-        return localResult(::read(socket_.get(), bytes.data(), bytes.size()), true);
-      }
+      return localResult(sys::read(socket_.get(), bytes), true);
     }
 
     [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
@@ -819,9 +812,7 @@ namespace telar::remote {
     std::size_t count = 0;
 
     if (!connection_) {
-      [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] {
-        return localResult(::write(socket_.get(), bytes.data(), bytes.size()), false);
-      }
+      return localResult(sys::write(socket_.get(), bytes), false);
     }
 
     [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
@@ -835,10 +826,7 @@ namespace telar::remote {
 
   Transfer Channel::finish() noexcept {
     if (!connection_) {
-      [[tbc::unsafe("shutdown takes integers and touches no memory of the caller")]] {
-        static_cast<void>(::shutdown(socket_.get(), SHUT_WR));
-      }
-
+      static_cast<void>(sys::shutdown(socket_.get(), SHUT_WR));
       return {};
     }
 
@@ -941,7 +929,7 @@ namespace telar::remote {
             pollfd{.fd = local, .events = static_cast<short>(interest.local), .revents = 0},
         };
 
-        [[tbc::unsafe("poll reads and writes the entries.size() pollfds of entries")]] const auto polled = ::poll(entries.dataMut(), entries.size(), -1);
+        const auto polled = sys::poll(entries.viewMut(), -1);
         if (polled < 0 && sys::lastError() != EINTR) {
           return;
         }
@@ -1038,9 +1026,7 @@ namespace telar::remote {
 
     const auto origin = pending.subspan(PortNotice::header_bytes, length);
 
-    [[tbc::unsafe("char may alias the origin's bytes, and the view covers origin.size() of them")]] {
-      notice.origin.assign({reinterpret_cast<const char*>(origin.data()), origin.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the origin's bytes are read as text
-    }
+    notice.origin.assign(ds::asText(origin));
 
     begin_ += PortNotice::header_bytes + length;
     return notice;

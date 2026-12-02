@@ -59,8 +59,7 @@ namespace telar::gui::features::peek {
     constexpr auto capacity = std::numeric_limits<std::uint16_t>::digits10 + 1;
     ds::Array<char, capacity> digits{};
     const auto result = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
-
-    [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const std::string_view written{digits.data(), result.ptr};
+    const std::string_view written{digits.data(), result.ptr};
 
     append(storage, written);
   }

@@ -34,8 +34,7 @@ namespace {
     inline static std::binary_semaphore release{0};
     inline static std::atomic<bool> blocked{false};
 
-    static ResolutionSummary resolve(const char* hostname, std::span<NetworkAddress> output) noexcept {
-      const std::string_view name{hostname};
+    static ResolutionSummary resolve(std::string_view name, std::span<NetworkAddress> output) noexcept {
       if (name == "blocked.test") {
         blocked = true;
         release.acquire();

@@ -99,7 +99,7 @@ namespace {
   const telar::testing::Mode mode_server{"server", reportServerOptions};
 
   struct NoEnvironment final : EnvironmentSource {
-    std::string_view lookup(const char*) const noexcept override {
+    std::string_view lookup(std::string_view) const noexcept override {
       return {};
     }
   };

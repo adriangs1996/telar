@@ -62,13 +62,7 @@ namespace telar::runtime {
       return -1;
     }
 
-    std::uint32_t family = 0;
-
-    [[tbc::unsafe("bytes holds at least family_bytes, sizeof(family), bytes, checked above")]] {
-      std::memcpy(&family, bytes.data(), sizeof(family));
-    }
-
-    family = ntohl(family);
+    const std::uint32_t family = (static_cast<std::uint32_t>(bytes[0]) << 24U) | (static_cast<std::uint32_t>(bytes[1]) << 16U) | (static_cast<std::uint32_t>(bytes[2]) << 8U) | static_cast<std::uint32_t>(bytes[3]);
     if (family != AF_INET && family != AF_INET6) {
       sys::setLastError(EAFNOSUPPORT);
       return -1;

@@ -439,10 +439,10 @@ export {
       using Filename = ds::Array<char, NAME_MAX + 1>;
 
       // The file operations change the directory, not the authority, so they lend nothing of it.
-      [[tbc::unchecked("source and destination are NUL-terminated strings")]] void rename(const char* source, const char* destination) const;
-      [[tbc::unchecked("source and destination are NUL-terminated strings")]] bool savePrevious(const char* source, const Filename& destination) const;
-      [[tbc::unchecked("temporary and canonical are NUL-terminated strings")]] void restore(const Filename& temporary, const char* canonical) const noexcept;
-      [[tbc::unchecked("previous and canonical are NUL-terminated strings")]] void restorePrevious(const Filename& previous, const char* canonical) const noexcept;
+      void rename(std::string_view source, std::string_view destination) const;
+      bool savePrevious(std::string_view source, const Filename& destination) const;
+      void restore(const Filename& temporary, std::string_view canonical) const noexcept;
+      void restorePrevious(const Filename& previous, std::string_view canonical) const noexcept;
 
       int directory_;
       AuthorityFiles canonical_;

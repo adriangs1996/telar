@@ -4,6 +4,7 @@ import std;
 import telar.tbc;
 import telar.base.text;
 import telar.platform.fs;
+import telar.platform.primitives;
 import telar.vocabulary;
 import telar.sys.posix;
 import telar.base.ds;
@@ -281,7 +282,7 @@ namespace telar::runtime {
       }
 
       struct stat status{};
-      [[tbc::unsafe("join ends the path it returns with a NUL in path_, and stat writes only status, this iteration's own")]] const auto stated = ::stat(dot_git->data(), &status);
+      const auto stated = statPath(*dot_git, status);
       if (stated == 0) {
         if (S_ISDIR(status.st_mode)) {
           return ds::none;

@@ -135,7 +135,7 @@ export {
     // Fills `bytes` from `descriptor` and checks that the file ends there.
     void readFileBytes(int descriptor, std::span<char> bytes);
 
-    [[tbc::unchecked("path is a NUL-terminated string")]] FileDescriptor openSourceFile(const char* path);
+    FileDescriptor openSourceFile(std::string_view path);
 
     // These two read into a string of the caller's allocator; built in fs.cpp for the base allocators
     // its callers use.
@@ -143,18 +143,18 @@ export {
     ds::String<Memory> readFileContents(Memory& memory, int descriptor, std::size_t maximum_bytes);
 
     template <Allocator Memory>
-    [[tbc::unchecked("path is a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> readFile(tbc::mut_a<Memory> memory, const char* path, std::size_t maximum_bytes);
+    tbc::val_a<ds::String<Memory>> readFile(tbc::mut_a<Memory> memory, std::string_view path, std::size_t maximum_bytes);
 
     extern template ds::String<Memory> readFileContents<Memory>(Memory& memory, int descriptor, std::size_t maximum_bytes);
     extern template ds::String<ConcurrentMemory> readFileContents<ConcurrentMemory>(ConcurrentMemory& memory, int descriptor, std::size_t maximum_bytes);
     extern template ds::String<SystemAllocator> readFileContents<SystemAllocator>(SystemAllocator& memory, int descriptor, std::size_t maximum_bytes);
     extern template ds::String<BudgetAllocator<SystemAllocator>> readFileContents<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, int descriptor, std::size_t maximum_bytes);
     extern template ds::String<RecyclingAllocator<Memory>> readFileContents<RecyclingAllocator<Memory>>(RecyclingAllocator<Memory>& memory, int descriptor, std::size_t maximum_bytes);
-    extern template ds::String<Memory> readFile<Memory>(Memory& memory, const char* path, std::size_t maximum_bytes);
-    extern template ds::String<ConcurrentMemory> readFile<ConcurrentMemory>(ConcurrentMemory& memory, const char* path, std::size_t maximum_bytes);
-    extern template ds::String<SystemAllocator> readFile<SystemAllocator>(SystemAllocator& memory, const char* path, std::size_t maximum_bytes);
-    extern template ds::String<BudgetAllocator<SystemAllocator>> readFile<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, const char* path, std::size_t maximum_bytes);
-    extern template ds::String<RecyclingAllocator<Memory>> readFile<RecyclingAllocator<Memory>>(RecyclingAllocator<Memory>& memory, const char* path, std::size_t maximum_bytes);
+    extern template ds::String<Memory> readFile<Memory>(Memory& memory, std::string_view path, std::size_t maximum_bytes);
+    extern template ds::String<ConcurrentMemory> readFile<ConcurrentMemory>(ConcurrentMemory& memory, std::string_view path, std::size_t maximum_bytes);
+    extern template ds::String<SystemAllocator> readFile<SystemAllocator>(SystemAllocator& memory, std::string_view path, std::size_t maximum_bytes);
+    extern template ds::String<BudgetAllocator<SystemAllocator>> readFile<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, std::string_view path, std::size_t maximum_bytes);
+    extern template ds::String<RecyclingAllocator<Memory>> readFile<RecyclingAllocator<Memory>>(RecyclingAllocator<Memory>& memory, std::string_view path, std::size_t maximum_bytes);
 
   }
 }
@@ -168,7 +168,7 @@ export {
       replace,
     };
 
-    [[tbc::unchecked("source and destination are NUL-terminated strings")]] int renameAt(int source_directory, const char* source, int destination_directory, const char* destination, RenameMode mode) noexcept;
+    int renameAt(int source_directory, std::string_view source, int destination_directory, std::string_view destination, RenameMode mode) noexcept;
 
   }
 }
@@ -253,7 +253,7 @@ export {
     // Opens the lock file `name` in `directory` read-write, creating it 0600 when absent:
     // every process that creates the same name at once gets it. An invalid descriptor, with
     // errno set, when it cannot be opened.
-    [[tbc::unchecked("name is a NUL-terminated string")]] FileDescriptor openLockFile(int directory, const char* name) noexcept;
+    FileDescriptor openLockFile(int directory, std::string_view name) noexcept;
 
   }
 }

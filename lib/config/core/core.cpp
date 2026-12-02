@@ -28,9 +28,8 @@ namespace telar::runtime::config {
         ds::Array<char, digits_capacity> digits{};
         auto view = digits.viewMut();
         const auto written = std::to_chars(std::to_address(view.begin()), std::to_address(view.end()), value);
-        [[tbc::unsafe("to_chars returns a pointer between the two bounds it was given, both into digits")]] const auto length = static_cast<std::size_t>(written.ptr - std::to_address(view.begin()));
 
-        text(std::string_view{digits.data(), length});
+        text(std::string_view{digits.data(), written.ptr});
       }
 
       [[nodiscard]] std::span<const char> bytes() const noexcept {
@@ -95,9 +94,7 @@ namespace telar::runtime::config {
 
       const auto bytes = line.bytes();
 
-      [[tbc::unsafe("bytes views the line's own bytes, and write reads only their size from it")]] {
-        static_cast<void>(::write(STDERR_FILENO, bytes.data(), bytes.size()));
-      }
+      static_cast<void>(sys::write(STDERR_FILENO, bytes));
     }
   }
 
@@ -291,20 +288,15 @@ namespace telar::runtime::config {
   tbc::val_a<ds::String<Memory>> IntegrationProvider::root(tbc::mut_a<Memory> memory, const EnvironmentSource& source, bool legacy) const {
     ds::String<Memory> result{memory};
 
-    if (environment != nullptr && !legacy) {
-      [[tbc::unsafe("by root's precondition environment is NUL-terminated, and it is checked non-null")]] {
-        result.assign(source.lookup(environment));
-      }
-
+    if (!environment.empty() && !legacy) {
+      result.assign(source.lookup(environment));
       if (!result.empty()) {
         result.append(environment_suffix);
         return result;
       }
     }
 
-    [[tbc::unsafe("the name is a string literal")]] {
-      result.assign(source.lookup("HOME"));
-    }
+    result.assign(source.lookup("HOME"));
 
     if (result.empty()) {
       throw std::invalid_argument{"Home directory unavailable for integration"};

@@ -72,7 +72,7 @@ namespace telar::remote {
 
     void print(int descriptor, std::string_view text) noexcept {
       while (!text.empty()) {
-        [[tbc::unsafe("write reads text.size() bytes, the view's own")]] const auto written = ::write(descriptor, text.data(), text.size());
+        const auto written = sys::write(descriptor, text);
         if (written <= 0) {
           return;
         }
@@ -147,9 +147,7 @@ namespace telar::remote {
       ds::Array<char, Endpoint::host_bytes + 1> name{};
       Endpoint endpoint;
 
-      [[tbc::unsafe("gethostname writes at most name.size() - 1 bytes, so the zeroed last byte still ends the name")]] {
-        static_cast<void>(::gethostname(name.dataMut(), name.size() - 1));
-      }
+      static_cast<void>(sys::gethostname(name.viewMut().first(name.size() - 1)));
 
       std::string_view host{name.data()};
 
@@ -202,9 +200,7 @@ namespace telar::remote {
       ds::Array<char, AuthorizedClients::name_bytes + 1> host{};
       std::string_view address;
 
-      [[tbc::unsafe("gethostname writes at most host.size() - 1 bytes, so the zeroed last byte still ends the name")]] {
-        static_cast<void>(::gethostname(host.dataMut(), host.size() - 1));
-      }
+      static_cast<void>(sys::gethostname(host.viewMut().first(host.size() - 1)));
 
       std::string_view name{host.data()};
 

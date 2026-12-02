@@ -2,13 +2,14 @@ module telar.gui.foundation.system;
 
 import std;
 import telar.sys.posix;
+import telar.platform.primitives;
 import telar.base.ds;
 
 namespace telar::gui::inline foundation::inline system {
 
-  ds::Option<PrivateFileStamp> PrivateFileStamp::read(const char* path) noexcept {
+  ds::Option<PrivateFileStamp> PrivateFileStamp::read(std::string_view path) noexcept {
     struct stat status{};
-    [[tbc::unsafe("read's precondition: path is NUL-terminated; lstat writes only status")]] const auto failed = ::lstat(path, &status) != 0;
+    const auto failed = runtime::lstatPath(path, status) != 0;
     if (failed) {
       return {};
     }

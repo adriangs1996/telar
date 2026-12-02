@@ -133,7 +133,7 @@ namespace telar::runtime::diagnostics {
 
     const auto digits = path.subspan(digits_at);
     const auto converted = std::to_chars(digits.data(), std::to_address(digits.end()), process);
-    [[tbc::unsafe("to_chars returns a pointer within the digits it is given, their end when they are too few")]] const auto suffix_at = digits_at + static_cast<std::size_t>(converted.ptr - digits.data());
+    const auto suffix_at = digits_at + std::string_view{digits.data(), converted.ptr}.size();
     if (converted.ec == std::errc::value_too_large || suffix_at + suffix.size() >= path.size()) {
       return;
     }

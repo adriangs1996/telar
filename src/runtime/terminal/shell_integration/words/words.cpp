@@ -87,20 +87,16 @@ namespace telar::runtime {
     // passed over. Takes the visitor itself, as the lambdas callers pass build it in place.
     template <typename Visit>
     void forEachPathDirectory(std::string_view path, Visit visit) {
-      ds::Array<char, PATH_MAX> name{};
-
       while (!path.empty()) {
         const auto separator = path.find(':');
         const auto entry = path.substr(0, separator);
 
         path.remove_prefix(separator == std::string_view::npos ? path.size() : separator + 1);
-        if (entry.empty() || entry.front() != '/' || entry.size() >= name.size()) {
+        if (entry.empty() || entry.front() != '/') {
           continue;
         }
 
-        std::ranges::copy(entry, name.dataMut());
-        name.atMut(entry.size()) = '\0';
-        [[tbc::unsafe("entry is checked shorter than name, and the NUL just written after it ends name; without O_CREAT open takes no mode")]] const FileDescriptor directory{::open(name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor directory{openPath(entry, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
         if (directory && !visit(directory.get())) {
           return;
         }
@@ -108,15 +104,13 @@ namespace telar::runtime {
     }
 
     // Reads a regular file of at most `limit` bytes; empty when it is missing or larger.
-    [[tbc::unchecked("name is a NUL-terminated text")]] tbc::val_a<Text> readSmall(tbc::mut_a<ConcurrentMemory> memory, int directory, const char* name, std::size_t limit = WordReader::maximum_file) {
+    tbc::val_a<Text> readSmall(tbc::mut_a<ConcurrentMemory> memory, int directory, std::string_view name, std::size_t limit = WordReader::maximum_file) {
       Text bytes{memory};
-      [[tbc::unsafe("given readSmall's precondition, name is a C string; without O_CREAT openat takes no mode")]] const FileDescriptor file{::openat(directory, name, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const FileDescriptor file{openAtPath(directory, name, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK))};
       struct stat state{};
 
-      [[tbc::unsafe("file is the descriptor opened above, and fstat fills the struct stat it is given")]] {
-        if (!file || ::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || std::cmp_greater(state.st_size, limit)) {
-          return bytes;
-        }
+      if (!file || sys::fstat(file.get(), state) != 0 || !S_ISREG(state.st_mode) || std::cmp_greater(state.st_size, limit)) {
+        return bytes;
       }
 
       bytes.resizeForOverwrite(static_cast<std::size_t>(state.st_size));
@@ -124,7 +118,7 @@ namespace telar::runtime {
 
       while (done < bytes.size()) {
         const auto unread = bytes.viewMut().subspan(done);
-        [[tbc::unsafe("read writes at most unread.size() bytes into unread, the tail of bytes, through the descriptor file owns")]] const auto count = ::read(file.get(), unread.data(), unread.size());
+        const auto count = sys::read(file.get(), unread);
         if (count <= 0) {
           break;
         }
@@ -151,15 +145,11 @@ namespace telar::runtime {
       }
     }
 
-    // The first of `names` that `folder` holds, read whole; empty when it holds none. `file` is
-    // scratch for the terminated name.
-    tbc::val_a<Text> firstOf(tbc::mut_a<ConcurrentMemory> memory, int folder, std::span<const std::string_view> names, Text& file) {
+    // The first of `names` that `folder` holds, read whole; empty when it holds none.
+    tbc::val_a<Text> firstOf(tbc::mut_a<ConcurrentMemory> memory, int folder, std::span<const std::string_view> names) {
       for (const auto name : names) {
-        file.assign(name);
-        [[tbc::unsafe("file is a ds::String, whose bytes a NUL follows")]] {
-          if (auto bytes = readSmall(memory, folder, file.data()); !bytes.empty()) {
-            return bytes;
-          }
+        if (auto bytes = readSmall(memory, folder, name); !bytes.empty()) {
+          return bytes;
         }
       }
 
@@ -170,12 +160,11 @@ namespace telar::runtime {
     // tools find their files. Empty when there is none.
     tbc::val_a<Text> nearest(tbc::mut_a<ConcurrentMemory> memory, std::string_view directory, std::span<const std::string_view> names) {
       Text current{memory, directory};
-      Text file{memory};
 
       for (int depth = 0; depth < maximum_parent_depth && current.view().starts_with('/'); ++depth) {
-        [[tbc::unsafe("current is a ds::String, whose bytes a NUL follows; without O_CREAT open takes no mode")]] const FileDescriptor folder{::open(current.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor folder{openPath(current.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
         if (folder) {
-          if (auto bytes = firstOf(memory, folder.get(), names, file); !bytes.empty()) {
+          if (auto bytes = firstOf(memory, folder.get(), names); !bytes.empty()) {
             return bytes;
           }
         }
@@ -305,20 +294,14 @@ namespace telar::runtime {
       }
 
       // No directory holds a file whose name is longer than NAME_MAX.
-      ds::Array<char, NAME_MAX + 1> file{};
-      if (found || name.size() >= file.size()) {
+      if (found || name.size() > NAME_MAX) {
         return found;
       }
 
-      std::ranges::copy(name, file.dataMut());
-      file.atMut(name.size()) = '\0';
       forEachPathDirectory(request.path.view(), [&](int directory) {
         struct stat state{};
 
-        [[tbc::unsafe("name is checked shorter than file, and the NUL written after it ends file; directory is the one forEachPathDirectory holds open, and fstatat fills state")]] {
-          found = ::fstatat(directory, file.data(), &state, 0) == 0 && S_ISREG(state.st_mode) && ::faccessat(directory, file.data(), X_OK, 0) == 0;
-        }
-
+        found = fstatAtPath(directory, name, state, 0) == 0 && S_ISREG(state.st_mode) && accessAtPath(directory, name, X_OK, 0) == 0;
         return !found;
       });
 
@@ -519,15 +502,13 @@ namespace telar::runtime {
             return false;
           }
 
-          const auto* const terminated = std::data(found->d_name);
-          const std::string_view name{terminated};
+          const std::string_view name{std::data(found->d_name)};
           if (!name.starts_with(search.prefix) || name.starts_with('.')) {
             continue;
           }
 
           struct stat state{};
-
-          [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read; directory is the one entries reads, and fstatat fills state")]] const bool executable = ::fstatat(directory, terminated, &state, 0) == 0 && S_ISREG(state.st_mode) && ::faccessat(directory, terminated, X_OK, 0) == 0;
+          const bool executable = fstatAtPath(directory, name, state, 0) == 0 && S_ISREG(state.st_mode) && accessAtPath(directory, name, X_OK, 0) == 0;
           if (executable) {
             add(name);
           }
@@ -648,7 +629,7 @@ namespace telar::runtime {
       Text directory_name{memory, home};
 
       directory_name.append("/.ssh");
-      [[tbc::unsafe("directory_name is a ds::String, whose bytes a NUL follows; without O_CREAT open takes no mode")]] const FileDescriptor directory{::open(directory_name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(directory_name.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         return;
       }
@@ -662,7 +643,7 @@ namespace telar::runtime {
           return;
         }
 
-        [[tbc::unsafe("path is a ds::String, whose bytes a NUL follows")]] const auto text = readSmall(memory, directory.get(), file->path.data());
+        const auto text = readSmall(memory, directory.get(), file->path.view());
 
         lines(text, [&](std::string_view line) {
           line = trimText(line, " \t");
@@ -683,18 +664,13 @@ namespace telar::runtime {
         return text;
       }
 
-      const Text directory_name{memory, directory_path};
-      [[tbc::unsafe("directory_name is a ds::String, whose bytes a NUL follows; without O_CREAT open takes no mode")]] const FileDescriptor directory{::open(directory_name.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-
+      const FileDescriptor directory{openPath(directory_path, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         return text;
       }
 
-      for (const auto* name : {"GNUmakefile", "makefile", "Makefile"}) {
-        [[tbc::unsafe("name is one of the string literals above")]] {
-          text = readSmall(memory, directory.get(), name);
-        }
-
+      for (const std::string_view name : {"GNUmakefile", "makefile", "Makefile"}) {
+        text = readSmall(memory, directory.get(), name);
         if (!text.empty()) {
           break;
         }
@@ -769,39 +745,41 @@ namespace telar::runtime {
       }
 
 #else
-      [[tbc::unsafe("the path is a string literal; without O_CREAT open takes no mode")]] FileDescriptor proc{::open("/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+      FileDescriptor proc{openPath("/proc", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!proc) {
         return;
       }
+
       DirectoryStream entries{proc.get()};
       std::size_t scanned = 0;
+
       while (const auto* entry = entries.next()) {
         if (++scanned > WordReader::maximum_entries) {
           break;
         }
-        const std::string_view name{entry->d_name};
+
+        const std::string_view name{std::data(entry->d_name)};
         const auto pid = parseExact<int>(name).valueOr(0);
         if (pid <= 0) {
           continue;
         }
-        struct stat state{};
 
-        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read; proc is the descriptor opened above, and fstatat fills state")]] {
-          if (::fstatat(proc.get(), entry->d_name, &state, 0) != 0 || state.st_uid != ::geteuid()) {
-            continue;
-          }
+        struct stat state{};
+        if (fstatAtPath(proc.get(), name, state, 0) != 0 || state.st_uid != ::geteuid()) {
+          continue;
         }
 
         // /proc reports its files' size as 0: read the name, at most 16 bytes, directly.
         ds::Array<char, 32> command{};
-        std::format_to_n(command.dataMut(), command.size() - 1, "{}/comm", name);
-        [[tbc::unsafe("command is zeroed and format_to_n leaves its last byte, so a NUL ends it; without O_CREAT openat takes no mode")]] FileDescriptor file{::openat(proc.get(), command.data(), O_RDONLY | O_CLOEXEC)};
-        ds::Array<char, 64> buffer;
-        [[tbc::unsafe("read writes at most buffer.size() bytes into buffer, through the descriptor file owns")]] const auto count = file ? ::read(file.get(), buffer.dataMut(), buffer.size()) : -1;
+        const auto written = std::format_to_n(command.dataMut(), command.size() - 1, "{}/comm", name);
+        FileDescriptor file{openAtPath(proc.get(), std::string_view{command.data(), std::min<std::size_t>(static_cast<std::size_t>(written.size), command.size() - 1)}, combineFlags(O_RDONLY, O_CLOEXEC))};
+        ds::Array<char, 64> buffer{};
+        const auto count = file ? sys::read(file.get(), buffer.viewMut()) : -1;
         std::string_view text{buffer.data(), count > 0 ? static_cast<std::size_t>(count) : 0};
         if (text.ends_with('\n')) {
           text.remove_suffix(1);
         }
+
         found.push({pid, Text{memory, text}});
       }
 #endif
@@ -931,7 +909,7 @@ namespace telar::runtime {
         return;
       }
 
-      [[tbc::unsafe("typedDirectory returned true, so a NUL ends path's text; without O_CREAT open takes no mode")]] const FileDescriptor directory{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(std::string_view{path.data()}, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         return;
       }
@@ -953,9 +931,9 @@ namespace telar::runtime {
 
         // Followed: a link to a directory lists as one. A dangling link is a file.
         struct stat state{};
-        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read; fstatat fills state")]] const bool listed = ::fstatat(entries.descriptor(), std::data(entry->d_name), &state, 0) == 0;
+        const bool listed = fstatAtPath(entries.descriptor(), name, state, 0) == 0;
         const bool is_directory = listed && S_ISDIR(state.st_mode);
-        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read")]] const bool executable = listed && S_ISREG(state.st_mode) && ::faccessat(entries.descriptor(), std::data(entry->d_name), X_OK, 0) == 0;
+        const bool executable = listed && S_ISREG(state.st_mode) && accessAtPath(entries.descriptor(), name, X_OK, 0) == 0;
         if ((request.provider == CompletionProvider::directory && !is_directory) || (request.provider == CompletionProvider::executable && !is_directory && !executable)) {
           continue;
         }
@@ -1261,7 +1239,7 @@ namespace telar::runtime {
       return source;
     }
 
-    [[tbc::unsafe("completions_ is a ds::String, whose bytes a NUL follows; without O_CREAT open takes no mode")]] const FileDescriptor folder{::open(completions_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor folder{openPath(completions_.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
     if (!folder) {
       return source;
     }
@@ -1269,9 +1247,7 @@ namespace telar::runtime {
     Text file{memory_, name};
 
     file.append(".ebnf");
-    [[tbc::unsafe("file is a ds::String, whose bytes a NUL follows")]] {
-      source = readSmall(memory_, folder.get(), file.data(), CommandSpec::maximum_source);
-    }
+    source = readSmall(memory_, folder.get(), file.view(), CommandSpec::maximum_source);
 
     if (source.empty()) {
       return source;

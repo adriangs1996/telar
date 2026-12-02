@@ -30,7 +30,7 @@ namespace {
   struct Environment {
     telar::ds::Array<std::pair<std::string_view, std::string_view>, 4> values;
 
-    [[nodiscard]] telar::ds::Option<std::string_view> operator()(const char* name) const {
+    [[nodiscard]] telar::ds::Option<std::string_view> operator()(std::string_view name) const {
       for (const auto& [key, value] : values) {
         if (key == name) {
           return value;

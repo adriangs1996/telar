@@ -2,13 +2,14 @@ module telar.gui.foundation.system;
 
 import std;
 import telar.sys.posix;
+import telar.platform.primitives;
 import telar.base.ds;
 
 namespace telar::gui::inline foundation::inline system {
 
-  ds::Option<FileStamp> FileStamp::read(const char* path, FileSymlinks symlinks) noexcept {
+  ds::Option<FileStamp> FileStamp::read(std::string_view path, FileSymlinks symlinks) noexcept {
     struct stat status{};
-    [[tbc::unsafe("read's precondition: path is NUL-terminated; stat or lstat writes only status")]] const auto result = symlinks == FileSymlinks::follow ? ::stat(path, &status) : ::lstat(path, &status);
+    const auto result = symlinks == FileSymlinks::follow ? runtime::statPath(path, status) : runtime::lstatPath(path, status);
     if (result != 0) {
       return {};
     }

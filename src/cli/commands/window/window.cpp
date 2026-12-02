@@ -295,9 +295,9 @@ namespace telar::runtime::cli::window {
     // The pane the command was run in, whose tab is where its editor is looked for; zero
     // outside a pane.
     std::uint64_t callingPane() noexcept {
-      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment, which the CLI does not change while it reads it")]] const char* named = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): the CLI reads its environment on its one thread
+      const auto named = process_environment.lookupOption("TELAR_PANE_ID");
 
-      return named == nullptr ? 0 : parseExact<std::uint64_t>(named).valueOr(0);
+      return !named ? 0 : parseExact<std::uint64_t>(*named).valueOr(0);
     }
 
     int routed(Session& session, const RoutedOptions& options, Text& output) {
@@ -648,7 +648,7 @@ namespace telar::runtime::cli::window {
       auto options = SuggestionOptions::parse(words);
       if (options.current) {
         try {
-          [[tbc::unsafe("the name is a string literal")]] const auto current = process_environment.lookup("TELAR_PANE_ID");
+          const auto current = process_environment.lookup("TELAR_PANE_ID");
 
           if (current.empty()) {
             throw Failure{"MissingCurrentIdentity"};

@@ -1,6 +1,13 @@
 module;
 #include <cerrno>
+#include <climits>
+#include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 module telar.sys.posix;
 
@@ -71,5 +78,107 @@ namespace telar::sys {
     default:
       return fallback;
     }
+  }
+
+  ssize_t read(int descriptor, std::span<std::uint8_t> buffer) noexcept {
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] {
+      return ::read(descriptor, buffer.data(), buffer.size());
+    }
+  }
+
+  ssize_t read(int descriptor, std::span<char> buffer) noexcept {
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] {
+      return ::read(descriptor, buffer.data(), buffer.size());
+    }
+  }
+
+  ssize_t read(int descriptor, std::span<std::byte> buffer) noexcept {
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] {
+      return ::read(descriptor, buffer.data(), buffer.size());
+    }
+  }
+
+  ssize_t pread(int descriptor, std::span<std::uint8_t> buffer, off_t offset) noexcept {
+    [[tbc::unsafe("pread writes at most buffer.size() bytes into buffer")]] {
+      return ::pread(descriptor, buffer.data(), buffer.size(), offset);
+    }
+  }
+
+  ssize_t pread(int descriptor, std::span<char> buffer, off_t offset) noexcept {
+    [[tbc::unsafe("pread writes at most buffer.size() bytes into buffer")]] {
+      return ::pread(descriptor, buffer.data(), buffer.size(), offset);
+    }
+  }
+
+  ssize_t pread(int descriptor, std::span<std::byte> buffer, off_t offset) noexcept {
+    [[tbc::unsafe("pread writes at most buffer.size() bytes into buffer")]] {
+      return ::pread(descriptor, buffer.data(), buffer.size(), offset);
+    }
+  }
+
+  ssize_t write(int descriptor, std::span<const std::uint8_t> bytes) noexcept {
+    [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] {
+      return ::write(descriptor, bytes.data(), bytes.size());
+    }
+  }
+
+  ssize_t write(int descriptor, std::span<const char> bytes) noexcept {
+    [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] {
+      return ::write(descriptor, bytes.data(), bytes.size());
+    }
+  }
+
+  ssize_t write(int descriptor, std::span<const std::byte> bytes) noexcept {
+    [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] {
+      return ::write(descriptor, bytes.data(), bytes.size());
+    }
+  }
+
+  ssize_t write(int descriptor, std::string_view text) noexcept {
+    [[tbc::unsafe("write reads at most text.size() bytes of text")]] {
+      return ::write(descriptor, text.data(), text.size());
+    }
+  }
+
+  int poll(std::span<pollfd> entries, int timeout) noexcept {
+    [[tbc::unsafe("poll reads and writes entries.size() pollfds of entries")]] {
+      return ::poll(entries.data(), static_cast<nfds_t>(entries.size()), timeout);
+    }
+  }
+
+  int fstat(int descriptor, struct stat& status) noexcept {
+    [[tbc::unsafe("fstat fills status, the caller's struct stat")]] {
+      return ::fstat(descriptor, &status);
+    }
+  }
+
+  int flock(int descriptor, int operation) noexcept {
+    [[tbc::unsafe("flock takes two integers and reads no memory")]] {
+      return ::flock(descriptor, operation);
+    }
+  }
+
+  bool isatty(int descriptor) noexcept {
+    [[tbc::unsafe("isatty takes a descriptor and reads no memory")]] {
+      return ::isatty(descriptor) != 0;
+    }
+  }
+
+  int pipe(std::span<int, 2> descriptors) noexcept {
+    [[tbc::unsafe("pipe writes two descriptors into the 2-element span")]] {
+      return ::pipe(descriptors.data());
+    }
+  }
+
+  int gethostname(std::span<char> name) noexcept {
+    if (name.empty()) {
+      setLastError(EINVAL);
+      return -1;
+    }
+
+    [[tbc::unsafe("gethostname writes at most name.size() - 1 bytes, and the last byte is NUL-terminated")]] const int result = ::gethostname(name.data(), name.size() - 1);
+
+    name.back() = '\0';
+    return result;
   }
 }

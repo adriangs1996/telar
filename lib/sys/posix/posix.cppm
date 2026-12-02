@@ -22,6 +22,8 @@ module;
 
 export module telar.sys.posix;
 
+import std;
+
 // The C headers stay in this global module fragment only; importers reach their
 // declarations through these using-declarations instead of including them.
 export {
@@ -476,5 +478,23 @@ export namespace telar::sys {
   constexpr unsigned long ioctlReadWrite(char group, unsigned char number) noexcept {
     return _IOWR(group, number, Argument);
   }
+
+  // Safe typed wrappers over memory-safe POSIX operations.
+  ssize_t read(int descriptor, std::span<std::uint8_t> buffer) noexcept;
+  ssize_t read(int descriptor, std::span<char> buffer) noexcept;
+  ssize_t read(int descriptor, std::span<std::byte> buffer) noexcept;
+  ssize_t pread(int descriptor, std::span<std::uint8_t> buffer, off_t offset) noexcept;
+  ssize_t pread(int descriptor, std::span<char> buffer, off_t offset) noexcept;
+  ssize_t pread(int descriptor, std::span<std::byte> buffer, off_t offset) noexcept;
+  ssize_t write(int descriptor, std::span<const std::uint8_t> bytes) noexcept;
+  ssize_t write(int descriptor, std::span<const char> bytes) noexcept;
+  ssize_t write(int descriptor, std::span<const std::byte> bytes) noexcept;
+  ssize_t write(int descriptor, std::string_view text) noexcept;
+  int poll(std::span<pollfd> entries, int timeout) noexcept;
+  int fstat(int descriptor, struct stat& status) noexcept;
+  int flock(int descriptor, int operation) noexcept;
+  bool isatty(int descriptor) noexcept;
+  int pipe(std::span<int, 2> descriptors) noexcept;
+  int gethostname(std::span<char> name) noexcept;
 
 }

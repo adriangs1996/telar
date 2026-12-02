@@ -147,10 +147,8 @@ namespace telar::gui::qt {
     for (std::size_t index = 0; index < lanes_.size(); ++index) {
       const auto& lane = lanes_[index];
 
-      [[tbc::unsafe("a lane's sample is never null: WindowAnimationLane::make, the only maker of a lane, sets it from a lambda")]] {
-        if (!lane.sample(lane.items.get(), timestamp, exposed, alive)) {
-          return false;
-        }
+      if (lane.sample != nullptr && !lane.sample(lane.items.get(), timestamp, exposed, alive)) {
+        return false;
       }
     }
 
@@ -170,7 +168,7 @@ namespace telar::gui::qt {
     for (const auto& lane : lanes_) {
       ds::Option<std::uint64_t> deadline;
 
-      [[tbc::unsafe("a lane's deadline is never null: WindowAnimationLane::make, the only maker of a lane, sets it from a lambda")]] {
+      if (lane.deadline != nullptr) {
         deadline = lane.deadline(lane.items.get(), timestamp);
       }
 

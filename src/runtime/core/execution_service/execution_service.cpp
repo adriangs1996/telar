@@ -583,7 +583,7 @@ namespace telar::runtime {
     }
 
     // HOME as it is now, copied as Rust's env::var does: any later call may replace the environment.
-    [[tbc::unsafe("the name is a string literal")]] const auto value = process_environment.lookup("HOME");
+    const auto value = process_environment.lookup("HOME");
     if (!value.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "DestinationHomeUnavailable"};
     }

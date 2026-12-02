@@ -40,7 +40,7 @@ namespace telar::git {
 
       while (offset < destination.size()) {
         const auto rest = destination.subspan(offset);
-        [[tbc::unsafe("rest is the unread end of destination, and read writes at most its size into it")]] const auto count = ::read(descriptor, rest.data(), rest.size());
+        const auto count = sys::read(descriptor, std::as_writable_bytes(rest));
         if (count > 0) {
           offset += static_cast<std::size_t>(count);
         } else if (count < 0 && sys::lastError() == EINTR) {
@@ -50,13 +50,11 @@ namespace telar::git {
         }
       }
 
-      char extra = 0;
-      [[tbc::unsafe("read writes at most one byte, into extra")]] auto count = ::read(descriptor, &extra, 1);
+      ds::Array<std::byte, 1> extra{};
+      auto count = sys::read(descriptor, extra.viewMut());
 
       while (count < 0 && sys::lastError() == EINTR) {
-        [[tbc::unsafe("read writes at most one byte, into extra")]] {
-          count = ::read(descriptor, &extra, 1);
-        }
+        count = sys::read(descriptor, extra.viewMut());
       }
 
       return count == 0;
@@ -149,10 +147,9 @@ namespace telar::git {
     };
   }
 
-  Fingerprint fingerprintAt(int directory, const char* name) noexcept {
+  Fingerprint fingerprintAt(int directory, std::string_view name) noexcept {
     struct stat status{};
-    [[tbc::unsafe("fingerprintAt's precondition: name is NUL-terminated; fstatat fills status, a stat of this frame")]] const auto failed = directory < 0 || ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW) != 0;
-    if (failed) {
+    if (directory < 0 || runtime::fstatAtPath(directory, name, status, AT_SYMLINK_NOFOLLOW) != 0) {
       return {};
     }
 
@@ -161,16 +158,6 @@ namespace telar::git {
 
   bool sameFile(const struct stat& left, const struct stat& right) noexcept {
     return left.st_dev == right.st_dev && left.st_ino == right.st_ino;
-  }
-
-  [[tbc::unsafe("bytes may alias the text, and the span covers its size")]] std::span<const std::uint8_t> asBytes(std::string_view text) noexcept {
-#pragma clang unsafe_buffer_usage begin
-    return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view reads text as bytes
-#pragma clang unsafe_buffer_usage end
-  }
-
-  [[tbc::unsafe("char may alias the bytes, and the view covers the span's size")]] std::string_view asText(std::span<const std::uint8_t> bytes) noexcept {
-    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads them as text
   }
 
   std::uint16_t loadBig16(std::span<const std::uint8_t> bytes, std::size_t offset) noexcept {
@@ -218,17 +205,13 @@ namespace telar::git {
     return {bytes_.data(), length_};
   }
 
-  ReadStatus openRegular(int directory, const char* name, FileDescriptor& file, struct stat& status) noexcept {
-    [[tbc::unsafe("openRegular's precondition: name is NUL-terminated; openat reads no third argument without O_CREAT")]] {
-      file.reset(::openat(directory, name, runtime::combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-    }
-
+  ReadStatus openRegular(int directory, std::string_view name, FileDescriptor& file, struct stat& status) noexcept {
+    file.reset(runtime::openAtPath(directory, name, runtime::combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC, O_NOCTTY)));
     if (!file) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? ReadStatus::missing : ReadStatus::invalid;
     }
 
-    [[tbc::unsafe("fstat fills status, a reference to a live struct stat")]] const auto failed = ::fstat(file.get(), &status) != 0;
-    if (failed || !S_ISREG(status.st_mode) || status.st_size < 0) {
+    if (sys::fstat(file.get(), status) != 0 || !S_ISREG(status.st_mode) || status.st_size < 0) {
       file.reset();
       return ReadStatus::invalid;
     }
@@ -245,7 +228,7 @@ namespace telar::git {
       }
 
       const auto rest = destination.subspan(done);
-      [[tbc::unsafe("rest is the unread end of destination, and pread writes at most its size into it")]] const auto count = ::pread(descriptor, rest.data(), rest.size(), static_cast<off_t>(offset + done));
+      const auto count = sys::pread(descriptor, rest, static_cast<off_t>(offset + done));
       if (count > 0) {
         done += static_cast<std::size_t>(count);
       } else if (count < 0 && sys::lastError() == EINTR) {
@@ -258,10 +241,10 @@ namespace telar::git {
     return true;
   }
 
-  ReadStatus readSmall(int directory, const char* name, tbc::val_a<std::span<char>> buffer, tbc::mut_a<std::string_view> contents, Fingerprint* fingerprint) noexcept {
+  ReadStatus readSmall(int directory, std::string_view name, tbc::val_a<std::span<char>> buffer, tbc::mut_a<std::string_view> contents, Fingerprint* fingerprint) noexcept {
     FileDescriptor file;
     struct stat status{};
-    [[tbc::unsafe("readSmall's precondition: name is NUL-terminated")]] const auto opened = openRegular(directory, name, file, status);
+    const auto opened = openRegular(directory, name, file, status);
     if (opened != ReadStatus::ok) {
       return opened;
     }
@@ -279,11 +262,11 @@ namespace telar::git {
     return ReadStatus::ok;
   }
 
-  ReadStatus readWhole(int directory, const char* name, ds::String<Memory>& bytes, std::size_t limit, Fingerprint* fingerprint) {
+  ReadStatus readWhole(int directory, std::string_view name, ds::String<Memory>& bytes, std::size_t limit, Fingerprint* fingerprint) {
     bytes.clear();
     FileDescriptor file;
     struct stat status{};
-    [[tbc::unsafe("readWhole's precondition: name is NUL-terminated")]] const auto opened = openRegular(directory, name, file, status);
+    const auto opened = openRegular(directory, name, file, status);
     if (opened != ReadStatus::ok) {
       return opened;
     }
@@ -310,12 +293,10 @@ namespace telar::git {
     return ReadStatus::ok;
   }
 
-  FileDescriptor openDirectory(int directory, const char* name, FinalLink link) noexcept {
+  FileDescriptor openDirectory(int directory, std::string_view name, FinalLink link) noexcept {
     const auto flags = runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, link == FinalLink::refuse ? O_NOFOLLOW : 0);
 
-    [[tbc::unsafe("openDirectory's precondition: name is NUL-terminated; openat reads no third argument without O_CREAT")]] FileDescriptor opened{::openat(directory, name, flags)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-
-    return opened;
+    return FileDescriptor{runtime::openAtPath(directory, name, flags)};
   }
 
 // SHA-1 goes through OpenSSL's low-level API, deprecated since 3.0 in favour of EVP: it keeps its
@@ -389,7 +370,7 @@ namespace telar::git {
     view[type.size()] = ' ';
     const auto digits = view.subspan(type.size() + 1, view.size() - type.size() - 2);
     const auto* const end = std::to_chars(digits.data(), std::to_address(digits.end()), size).ptr;
-    [[tbc::unsafe("to_chars returns a pointer within digits, a subspan of view")]] const auto length = static_cast<std::size_t>(end - view.data());
+    const auto length = std::string_view{view.data(), end}.size();
 
     view[length] = '\0';
     hasher.update(asBytes({view.data(), length + 1}));

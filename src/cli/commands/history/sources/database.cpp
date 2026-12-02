@@ -67,8 +67,15 @@ namespace telar::runtime::cli::history {
     // function with side effects.
     class ForeignDatabase {
     public:
-      [[tbc::unchecked("path is a NUL-terminated string")]] explicit ForeignDatabase(const char* path) {
-        [[tbc::unsafe("path is NUL-terminated by the precondition, and sqlite3_open_v2 writes the handle to database_")]] const auto opened = sqlite3_open_v2(path, &database_, combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOFOLLOW, SQLITE_OPEN_NOMUTEX), nullptr);
+      explicit ForeignDatabase(std::string_view path) {
+        if (path.size() >= PATH_MAX || path.contains('\0')) {
+          throw std::runtime_error{"HistoryDatabaseUnreadable"};
+        }
+
+        ds::Array<char, PATH_MAX> terminated{};
+
+        std::ranges::copy(path, terminated.viewMut().begin());
+        [[tbc::unsafe("terminated starts zeroed and holds a trailing NUL, and sqlite3_open_v2 writes the handle to database_")]] const auto opened = sqlite3_open_v2(terminated.data(), &database_, combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOFOLLOW, SQLITE_OPEN_NOMUTEX), nullptr);
         if (opened != SQLITE_OK) {
           throw std::runtime_error{"HistoryDatabaseUnreadable"};
         }
@@ -201,18 +208,18 @@ namespace telar::runtime::cli::history {
 
   }
 
-  bool sqliteFile(const char* path) noexcept {
-    [[tbc::unsafe("path is NUL-terminated by the precondition, and without O_CREAT open reads no mode")]] const FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+  bool sqliteFile(std::string_view path) noexcept {
+    const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
     ds::Array<char, sqlite_magic.size()> header{};
 
-    [[tbc::unsafe("pread writes at most header.size() bytes into header, and runs only on the descriptor checked open")]] const bool read = file && ::pread(file.get(), header.dataMut(), header.size(), 0) == static_cast<ssize_t>(header.size());
+    const bool read = file && sys::pread(file.get(), header.viewMut(), 0) == static_cast<ssize_t>(header.size());
 
     return read && std::string_view{header.data(), header.size()} == sqlite_magic;
   }
 
-  void readDatabase(ImportFormat format, const char* path, ImportSink& sink) {
+  void readDatabase(ImportFormat format, std::string_view path, ImportSink& sink) {
     struct stat inode{};
-    [[tbc::unsafe("path is NUL-terminated by the precondition, and lstat fills inode, a struct stat of this frame")]] const bool described = ::lstat(path, &inode) == 0;
+    const bool described = lstatPath(path, inode) == 0;
     if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -226,13 +233,12 @@ namespace telar::runtime::cli::history {
       throw std::runtime_error{"HistoryDatabaseTooLarge"};
     }
 
-    [[tbc::unsafe("readDatabase's precondition: path is NUL-terminated")]] const bool sqlite = sqliteFile(path);
-    if (!sqlite) {
+    if (!sqliteFile(path)) {
       throw std::runtime_error{"HistoryDatabaseUnreadable"};
     }
 
     const auto selected = query(format);
-    [[tbc::unsafe("readDatabase's precondition: path is NUL-terminated")]] const ForeignDatabase database{path};
+    const ForeignDatabase database{path};
     Rows rows{database, selected.sql};
 
     while (rows.next()) {

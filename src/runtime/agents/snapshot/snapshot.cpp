@@ -1068,7 +1068,7 @@ namespace telar::runtime {
         throw EncodingError{"Agent session file offset is outside its bounds"};
       }
 
-      [[tbc::unsafe("bytes_ holds limit bytes, so the subspan past filled holds the limit - filled that pread may write")]] const auto count = ::pread(descriptor, bytes_.viewMut().subspan(filled).data(), limit - filled, static_cast<off_t>(offset + filled));
+      const auto count = sys::pread(descriptor, bytes_.viewMut().subspan(filled, limit - filled), static_cast<off_t>(offset + filled));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

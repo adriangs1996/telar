@@ -1211,9 +1211,8 @@ export {
         const auto set_identity = [&](std::string_view name, std::uint64_t value) {
           ds::Array<char, identity_text_bytes> text{};
           const auto converted = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), value);
-          [[tbc::unsafe("to_chars returns a pointer within the text it is given")]] const auto length = static_cast<std::size_t>(converted.ptr - text.data());
 
-          command.setEnvironment({.name = name, .value = {text.data(), length}});
+          command.setEnvironment({.name = name, .value = std::string_view{text.data(), converted.ptr}});
         };
 
         set_identity("TELAR_PANE_ID", identity.id);

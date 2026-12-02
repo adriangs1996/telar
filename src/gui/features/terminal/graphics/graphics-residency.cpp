@@ -380,7 +380,7 @@ namespace telar::gui::features::terminal::graphics {
   }
 
   void ImageResidencyTable::discard(Row row) noexcept {
-    [[tbc::unsafe("release_ is never null: the one constructor is protected, ImageResidency, its only subclass, passes it a captureless lambda, and the table is neither copied nor moved")]] {
+    if (release_ != nullptr) {
       release_(resources_, handleOf(row));
     }
 

@@ -402,9 +402,17 @@ namespace telar::runtime::plugins {
         throw std::invalid_argument{"Too many plugin package entries"};
       }
 
-      const char* const name = std::data(entry->d_name);
+      const std::string_view name{
+#ifdef __APPLE__
+          std::data(entry->d_name),
+          entry->d_namlen
+#else
+          std::data(entry->d_name)
+#endif
+      };
+
       struct stat status{};
-      [[tbc::unsafe("name is the entry's NUL-terminated d_name, which lives until the next read of the stream, and fstatat writes only status")]] const auto inspected = ::fstatat(directory, name, &status, AT_SYMLINK_NOFOLLOW);
+      const auto inspected = fstatAtPath(directory, name, status, AT_SYMLINK_NOFOLLOW);
       if (inspected != 0) {
         throw SystemError{"Inspect plugin package entry"};
       }
@@ -415,18 +423,14 @@ namespace telar::runtime::plugins {
 
       const auto parent_length = prefix.size();
 
-#ifdef __APPLE__
-      prefix.append(std::string_view{name, entry->d_namlen});
-#else
       prefix.append(name);
-#endif
       if (prefix.size() >= PATH_MAX) {
         throw std::invalid_argument{"Plugin package path exceeds its limit"};
       }
 
       entries_.push({ds::String<Memory>{memory_, prefix}, S_ISDIR(status.st_mode)});
       if (S_ISDIR(status.st_mode)) {
-        [[tbc::unsafe("name is the entry's NUL-terminated d_name, and openat reads no variadic mode without O_CREAT")]] FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        FileDescriptor child{openAtPath(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))};
         if (!child) {
           throw SystemError{"Open plugin package directory"};
         }
@@ -452,7 +456,7 @@ namespace telar::runtime::plugins {
 
       for (const auto& entry : files.entries()) {
         if (entry.directory) {
-          [[tbc::unsafe("the entry's path is a String, whose bytes end in a NUL")]] const auto created = ::mkdirat(destination, entry.path.data(), S_IRWXU);
+          const auto created = mkdirAtPath(destination, entry.path, S_IRWXU);
           if (created != 0) {
             throw SystemError{"Create plugin package directory"};
           }
@@ -466,9 +470,7 @@ namespace telar::runtime::plugins {
         total += contents.size();
         constexpr mode_t private_file_mode = 0600;
         const auto copied = openBeneath(destination, entry.path, {.flags = combineFlags(O_WRONLY, O_CREAT, O_EXCL), .permissions = private_file_mode});
-#pragma clang unsafe_buffer_usage begin
-        [[tbc::unsafe("a byte may alias a character, and the span covers the string's size characters")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, which a byte may alias
-#pragma clang unsafe_buffer_usage end
+        const auto bytes = ds::asBytes(contents.view());
         const auto error = writeDescriptor(copied.get(), bytes);
         if (error != 0) {
           throw SystemError{"Write plugin package file", error};
@@ -484,8 +486,7 @@ namespace telar::runtime::plugins {
       throw std::invalid_argument{"Plugin package copy has no inspector"};
     }
 
-    ds::String<Memory> source_path{memory, package.root.view()};
-    [[tbc::unsafe("source_path is a String, whose bytes end in a NUL")]] FileDescriptor source{telarOpenDirectoryNoFollow(source_path.data())};
+    const FileDescriptor source{openPath(package.root.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
     if (!source) {
       throw SystemError{"Open plugin package source"};
     }
@@ -516,17 +517,12 @@ namespace telar::runtime::plugins {
       throw std::invalid_argument{"Invalid plugin package path"};
     }
 
-    ds::Array<char, PATH_MAX> terminated{};
-
-    std::ranges::copy(path, terminated.viewMut().begin());
-    terminated.atMut(path.size()) = '\0';
     ds::Array<char, PATH_MAX> canonical{};
-    [[tbc::unsafe("terminated ends in the NUL written past the path above, and canonical holds the PATH_MAX bytes realpath writes at most")]] const auto* const resolved = ::realpath(terminated.data(), canonical.dataMut());
-    if (resolved == nullptr) {
+    if (!realpathOf(path, canonical.viewMut())) {
       throw SystemError{"Resolve plugin package"};
     }
 
-    [[tbc::unsafe("canonical is the NUL-terminated path realpath wrote, and open reads no variadic mode without O_CREAT")]] const FileDescriptor directory{::open(canonical.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor directory{openPath(canonical.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))};
     if (!directory) {
       throw SystemError{"Open plugin package"};
     }
@@ -553,8 +549,7 @@ namespace telar::runtime::plugins {
     ds::String<Memory> path{memory_, destination};
 
     resolveAbsolutePath(path);
-    [[tbc::unsafe("path is a ds::String, whose bytes a NUL follows")]] const bool installed = existing(package, path.data());
-    if (installed) {
+    if (existing(package, path)) {
       return;
     }
 
@@ -567,7 +562,7 @@ namespace telar::runtime::plugins {
     parent.append("/.telar-plugin-XXXXXX");
     constexpr mode_t private_directory_mode = 0700;
     TemporaryDirectory staging{parent}; // NOLINT(misc-const-correctness): the staging directory is written through its descriptor, a mutation tbc sees through the handle
-    [[tbc::unsafe("staged_package is a string literal")]] const auto created = ::mkdirat(staging.descriptor(), staged_package, private_directory_mode);
+    const auto created = mkdirAtPath(staging.descriptor(), staged_package, private_directory_mode);
     if (created != 0) {
       throw SystemError{"Create plugin installation staging directory"};
     }
@@ -579,10 +574,9 @@ namespace telar::runtime::plugins {
     staged_path.append(staged_package);
     PackageCopy{memory_}.copy(package, copied.get(), staged_path);
 
-    [[tbc::unsafe("staged_package is a string literal, and the name is the tail of path, a ds::String whose bytes a NUL follows")]] const auto published = renameAt(staging.descriptor(), staged_package, directory.get(), std::string_view{path}.substr(separator + 1).data(), RenameMode::create_only);
+    const auto published = renameAt(staging.descriptor(), staged_package, directory.get(), std::string_view{path}.substr(separator + 1), RenameMode::create_only);
     if (published != 0) {
-      [[tbc::unsafe("path is a ds::String, whose bytes a NUL follows")]] const bool raced = sys::lastError() == EEXIST && existing(package, path.data());
-      if (raced) {
+      if (sys::lastError() == EEXIST && existing(package, path)) {
         return;
       }
 
@@ -590,9 +584,9 @@ namespace telar::runtime::plugins {
     }
   }
 
-  bool PackageInstallation::existing(const Package& package, const char* path) {
+  bool PackageInstallation::existing(const Package& package, std::string_view path) {
     struct stat state{};
-    [[tbc::unsafe("existing's precondition: path is NUL-terminated; lstat writes only state")]] const auto inspected = ::lstat(path, &state);
+    const auto inspected = lstatPath(path, state);
     if (inspected != 0) {
       if (sys::lastError() == ENOENT) {
         return false;
@@ -685,7 +679,7 @@ namespace telar::runtime::plugins {
       return {};
     }
 
-    [[tbc::unsafe("a character may alias a byte, and the view covers the vector's size bytes")]] const std::string_view text{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the trust store is text read as bytes, which char may alias
+    const auto text = ds::asText(bytes.view());
 
     return parse(memory, text);
   }
@@ -851,9 +845,7 @@ namespace telar::runtime::plugins {
 
     createPrivateDirectory(std::string_view{path}.substr(0, separator));
     const auto parent = openPrivateParent(path);
-#pragma clang unsafe_buffer_usage begin
-    [[tbc::unsafe("a byte may alias a character, and the span covers the string's size characters")]] const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(contents.data()), contents.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, whose size the string gives
-#pragma clang unsafe_buffer_usage end
+    const auto bytes = ds::asBytes(contents.view());
     const auto written = writePrivateFile(parent.get(), std::string_view{path}.substr(separator + 1), bytes, PrivateFileMode::replace);
     if (written != 0) {
       throw SystemError{"Replace plugin trust store", written};

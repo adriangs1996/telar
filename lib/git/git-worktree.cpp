@@ -422,7 +422,7 @@ namespace telar::git {
         paths_(memory) {}
 
   IndexState Index::load(int gitdir, ObjectFormat format, const Limits& limits) {
-    [[tbc::unsafe("the name is a string literal")]] const auto identity = fingerprintAt(gitdir, "index");
+    const auto identity = fingerprintAt(gitdir, "index");
     if (loaded_ && identity == fingerprint_ && format == format_) {
       return state_;
     }
@@ -439,7 +439,7 @@ namespace telar::git {
     }
 
     Fingerprint read_identity;
-    [[tbc::unsafe("the name is a string literal")]] const auto read = readWhole(gitdir, "index", bytes_, limits.index_file, &read_identity);
+    const auto read = readWhole(gitdir, "index", bytes_, limits.index_file, &read_identity);
     if (read != ReadStatus::ok) {
       state_ = read == ReadStatus::missing ? IndexState::ready : IndexState::invalid;
       fingerprint_ = read == ReadStatus::missing ? Fingerprint{} : identity;
@@ -895,14 +895,14 @@ namespace telar::git {
     }
 
     struct stat status{};
-    [[tbc::unsafe("PathName keeps its name NUL-terminated, and fstatat writes only status, this function's own")]] const auto stated = ::fstatat(parent, file.cString(), &status, AT_SYMLINK_NOFOLLOW);
+    const auto stated = runtime::fstatAtPath(parent, file.cString(), status, AT_SYMLINK_NOFOLLOW);
     if (stated != 0) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? Verdict::deleted : Verdict::unknown;
     }
 
     // Examined on a copy: examining reads the comparison, so it cannot also write its records.
     auto verified = verified_[current];
-    [[tbc::unsafe("a PathName keeps a NUL after its name")]] const auto verdict = examine(entry, index.timestamp(), {.parent = parent, .name = file.cString(), .status = status}, verified);
+    const auto verdict = examine(entry, index.timestamp(), {.parent = parent, .name = file.cString(), .status = status}, verified);
 
     verified_.atMut(current) = verified;
     return verdict;
@@ -997,9 +997,7 @@ namespace telar::git {
 
     const auto parent = depth_ == 0 ? root_ : descriptors_[depth_ - 1].get();
 
-    [[tbc::unsafe("a PathName keeps a NUL after its name")]] {
-      descriptors_.atMut(depth_) = openDirectory(parent, name.cString(), FinalLink::refuse);
-    }
+    descriptors_.atMut(depth_) = openDirectory(parent, name.cString(), FinalLink::refuse);
 
     if (descriptors_[depth_]) {
       return true;
@@ -1041,7 +1039,7 @@ namespace telar::git {
 
     const auto started = currentSeconds();
     const auto type = static_cast<std::uint32_t>(file.status.st_mode) & file_type_mask;
-    [[tbc::unsafe("examine's precondition: file.name is NUL-terminated, as hashLink's and hashFile's are")]] const ds::Option<ObjectId> content = type == S_IFLNK ? hashLink(file) : hashFile(file);
+    const ds::Option<ObjectId> content = type == S_IFLNK ? hashLink(file) : hashFile(file);
     if (!content) {
       return Verdict::unknown;
     }
@@ -1089,7 +1087,7 @@ namespace telar::git {
     constexpr std::size_t target_capacity = 4096;
 
     ds::Array<char, target_capacity> target{};
-    [[tbc::unsafe("hashLink's precondition: file.name is NUL-terminated; readlinkat writes at most target.size() bytes into target")]] const auto length = ::readlinkat(file.parent, file.name, target.dataMut(), target.size());
+    const auto length = runtime::readlinkAtPath(file.parent, file.name, target.viewMut());
     if (length < 0 || static_cast<std::size_t>(length) >= target.size() || length != file.status.st_size) {
       return ds::none;
     }
@@ -1111,7 +1109,7 @@ namespace telar::git {
 
     FileDescriptor descriptor;
     struct stat status{};
-    [[tbc::unsafe("hashFile's precondition: file.name is NUL-terminated")]] const auto opened = openRegular(file.parent, file.name, descriptor, status);
+    const auto opened = openRegular(file.parent, file.name, descriptor, status);
     if (opened != ReadStatus::ok || !sameFile(status, expected) || status.st_size != expected.st_size) {
       return ds::none;
     }
@@ -1130,7 +1128,7 @@ namespace telar::git {
     std::uint64_t remaining = size;
 
     while (remaining != 0) {
-      [[tbc::unsafe("buffer_ holds at least chunk bytes, resized above, and read writes at most the count passed, no more than chunk")]] const auto count = ::read(descriptor.get(), buffer_.dataMut(), static_cast<std::size_t>(std::min<std::uint64_t>(remaining, chunk)));
+      const auto count = sys::read(descriptor.get(), std::as_writable_bytes(buffer_.viewMut().first(static_cast<std::size_t>(std::min<std::uint64_t>(remaining, chunk)))));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

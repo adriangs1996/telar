@@ -56,10 +56,9 @@ namespace telar::remote {
         constexpr std::size_t digits = 20;
         ds::Array<char, digits> text{};
         const auto* const end = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), number).ptr;
-        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
-        [[tbc::unsafe("to_chars returns a pointer into text, past the digits it wrote")]] const auto length = static_cast<std::size_t>(end - text.data());
 
-        append({text.data(), length});
+        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
+        append(std::string_view{text.data(), end});
       }
 
       [[nodiscard]] std::string_view view() const noexcept {
@@ -91,9 +90,7 @@ namespace telar::remote {
         return;
       }
 
-      [[tbc::unsafe("file is zeroed and a byte longer than any socket path, so it ends with a NUL")]] {
-        ::unlink(file.data());
-      }
+      runtime::unlinkPath(file.data());
     }
 
     bool ownedByUser(int socket) noexcept {
@@ -104,7 +101,7 @@ namespace telar::remote {
 
     // A socket listening on `address`; none when the address is taken or its family is absent.
     FileDescriptor listenOn(const runtime::NetworkAddress& address) noexcept {
-      [[tbc::unsafe("socket reads only its three integer arguments")]] FileDescriptor socket{::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
+      FileDescriptor socket{sys::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
 
       if (!socket) {
         return socket;
@@ -119,15 +116,13 @@ namespace telar::remote {
 
       const int only = 1;
 
-      [[tbc::unsafe("setsockopt reads sizeof(only) bytes, the int only holds")]] {
-        if (address.storage.ss_family == AF_INET6) {
-          static_cast<void>(::setsockopt(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY, &only, sizeof(only)));
-        }
-
-        // A port a forward just left is taken again at once, not after its last connections
-        // have been forgotten.
-        static_cast<void>(::setsockopt(socket.get(), SOL_SOCKET, SO_REUSEADDR, &only, sizeof(only)));
+      if (address.storage.ss_family == AF_INET6) {
+        static_cast<void>(sys::setSocketOption(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY, only));
       }
+
+      // A port a forward just left is taken again at once, not after its last connections
+      // have been forgotten.
+      static_cast<void>(sys::setSocketOption(socket.get(), SOL_SOCKET, SO_REUSEADDR, only));
 
       [[tbc::unsafe("bind reads address.length bytes of the address's own storage, the length of its family")]] const bool listening = ::bind(socket.get(), address.address(), address.length) == 0 && ::listen(socket.get(), listen_backlog) == 0;
       if (!listening) {
@@ -210,8 +205,8 @@ namespace telar::remote {
         return true;
       }
 
-      char byte = 0;
-      [[tbc::unsafe("read writes at most one byte, to byte, a local char")]] const auto count = ::read(socket, &byte, 1);
+      ds::Array<char, 1> byte{};
+      const auto count = sys::read(socket, byte.viewMut());
 
       return count > 0 || (count < 0 && runtime::socketWouldBlock(sys::lastError()));
     }
@@ -314,7 +309,7 @@ namespace telar::remote {
 
     std::ranges::copy(control.view(), control_file_.viewMut().begin());
     control_ = listenUnix(control.view());
-    [[tbc::unsafe("pipe writes two descriptors, what wake_ holds")]] const auto piped = ::pipe(wake_.dataMut());
+    const auto piped = sys::pipe(wake_.viewMut());
     if (piped != 0) {
       throw SystemError{"Create the gateway's wake pipe"};
     }
@@ -333,21 +328,19 @@ namespace telar::remote {
 
     // The constructor threw unless pipe filled wake_ and control() fit the path in control_file_,
     // shorter than the zeroed array.
-    [[tbc::unsafe("wake_ holds the pipe's two ends, which only this link closes, and a NUL ends control_file_")]] {
+    [[tbc::unsafe("wake_ holds the pipe's two ends, which only this link closes")]] {
       for (const auto end : wake_) {
         ::close(end);
       }
-
-      ::unlink(control_file_.data());
     }
+
+    runtime::unlinkPath(control_file_.data());
   }
 
   void Link::wake() const noexcept {
-    const char byte = 0;
+    constexpr ds::Array<char, 1> byte{};
 
-    [[tbc::unsafe("write reads one byte, of byte, a local char")]] {
-      static_cast<void>(::write(wake_[1], &byte, 1));
-    }
+    static_cast<void>(sys::write(wake_[1], byte.view()));
   }
 
   void Link::stop() noexcept {
@@ -446,22 +439,20 @@ namespace telar::remote {
         // A link nobody has used for a while ends, and so does one whose socket was removed,
         // with the directory it lived in or by a newer link: nothing could reach it again.
         last_used = busy() ? Clock::now() : last_used;
-        [[tbc::unsafe("control() fit the path in control_file_, shorter than the zeroed array, so a NUL ends it")]] const bool ended = Clock::now() - last_used >= idle_lifetime || ::access(control_file_.data(), F_OK) != 0;
+        const bool ended = Clock::now() - last_used >= idle_lifetime || runtime::accessPath(control_file_.data(), F_OK) != 0;
         if (ended) {
           return;
         }
       }
 
-      [[tbc::unsafe("Waits::add places each entry through atMut, which checks it below the entries' size, so poll reads count entries it holds")]] const auto ready = ::poll(waits.entries.dataMut(), static_cast<nfds_t>(waits.count), wait_ms);
+      const auto ready = sys::poll(waits.entries.viewMut().first(waits.count), wait_ms);
       if (ready < 0 && sys::lastError() != EINTR) {
         return;
       }
 
       ds::Array<char, wake_bytes> drained{};
 
-      [[tbc::unsafe("read writes at most drained.size() bytes, what drained holds")]] {
-        while (::read(wake_[0], drained.dataMut(), drained.size()) > 0) {
-        }
+      while (sys::read(wake_[0], drained.viewMut()) > 0) {
       }
 
       for (std::size_t index = 1; index < waits.count; ++index) {

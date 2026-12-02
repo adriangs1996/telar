@@ -117,7 +117,7 @@ namespace telar::runtime::redirect {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{6};
 
     for (;;) {
-      [[tbc::unsafe("flock takes the descriptor lock_ owns and a flag, and reads no memory")]] const bool locked = ::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) == 0;
+      const bool locked = sys::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) == 0;
       if (locked) {
         break;
       }

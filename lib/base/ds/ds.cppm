@@ -10,6 +10,10 @@ import telar.base.memory.allocators;
 
 export namespace telar::ds {
   using telar::ds::Array;
+  using telar::ds::asBytes;
+  using telar::ds::asBytesMut;
+  using telar::ds::asCharsMut;
+  using telar::ds::asText;
   using telar::ds::Cell;
   using telar::ds::get;
   using telar::ds::is_option;

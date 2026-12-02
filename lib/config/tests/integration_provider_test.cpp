@@ -26,7 +26,7 @@ namespace {
 
     Values values{};
 
-    std::string_view lookup(const char* name) const noexcept override {
+    std::string_view lookup(std::string_view name) const noexcept override {
       for (const auto& [key, value] : values) {
         if (key == name) {
           return value;

@@ -1,6 +1,7 @@
 module telar.runtime.terminal.kitty;
 
 import telar.platform.error;
+import telar.platform.paths;
 import telar.runtime.terminal.ghostty;
 import telar.runtime.host.descriptor_path;
 import telar.base.ds;
@@ -528,34 +529,33 @@ namespace telar::runtime {
   ds::Option<GraphicsChildFile> GraphicsChildFile::open(std::string_view encoded_path) noexcept {
     ds::Array<std::uint8_t, PATH_MAX + 1> path{};
     const auto* decoded = decodeGraphicsName(encoded_path, path.viewMut());
-
-    [[tbc::unsafe("decodeGraphicsName returns null or a name terminated within path's bytes")]] {
-      return openPath(decoded);
+    if (decoded == nullptr) {
+      return ds::none;
     }
+
+    return openPath(std::string_view{decoded});
   }
 
   ds::Option<GraphicsChildFile> GraphicsChildFile::openDecoded(std::span<const std::uint8_t> decoded_path) noexcept {
     ds::Array<std::uint8_t, PATH_MAX + 1> path{};
-
-    [[tbc::unsafe("copyGraphicsName returns null or a name terminated within path's bytes")]] {
-      return openPath(copyGraphicsName(decoded_path, path.viewMut()));
+    const auto* decoded = copyGraphicsName(decoded_path, path.viewMut());
+    if (decoded == nullptr) {
+      return ds::none;
     }
+
+    return openPath(std::string_view{decoded});
   }
 
-  ds::Option<GraphicsChildFile> GraphicsChildFile::openPath(const char* decoded) noexcept {
-    [[tbc::unsafe("openPath's precondition: decoded is null, checked first, or NUL-terminated, so its first byte exists")]] {
-      if (decoded == nullptr || decoded[0] != '/') {
-        return ds::none;
-      }
+  ds::Option<GraphicsChildFile> GraphicsChildFile::openPath(std::string_view decoded) noexcept {
+    if (decoded.empty() || decoded.front() != '/') {
+      return ds::none;
     }
 
-    [[tbc::unsafe("openPath's precondition: decoded is a NUL-terminated path, and open passes no mode without O_CREAT")]] FileDescriptor file{::open(decoded, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    FileDescriptor file{runtime::openPath(decoded, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
     struct stat metadata{};
 
-    [[tbc::unsafe("fstat runs only on the descriptor file owns, checked open, and fills the struct stat it is given")]] {
-      if (!file || ::fstat(file.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::getuid() || metadata.st_size < 0) {
-        return ds::none;
-      }
+    if (!file || sys::fstat(file.get(), metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::getuid() || metadata.st_size < 0) {
+      return ds::none;
     }
 
     return GraphicsChildFile{.descriptor = std::move(file), .size = static_cast<std::uint64_t>(metadata.st_size)};
@@ -570,7 +570,7 @@ namespace telar::runtime {
       }
 
       const auto rest = bytes.subspan(filled);
-      [[tbc::unsafe("descriptor is the file this object owns, and pread writes at most rest.size() bytes into rest")]] const auto count = ::pread(descriptor.get(), rest.data(), rest.size(), static_cast<off_t>(offset + filled));
+      const auto count = sys::pread(descriptor.get(), rest, static_cast<off_t>(offset + filled));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -698,12 +698,11 @@ namespace telar::runtime {
 
     struct stat opened{};
     struct stat current{};
+    const std::string_view path{path_.data()};
 
     // armed_ is set only after authorize wrote path_, which descriptorPath terminates.
-    [[tbc::unsafe("fstat and lstat fill the struct stat each is given; path_ is the NUL-terminated path authorize resolved, which lstat and unlink read")]] {
-      if (::fstat(file_.descriptor.get(), &opened) == 0 && ::lstat(path_.data(), &current) == 0 && S_ISREG(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino && current.st_uid == ::getuid()) {
-        ::unlink(path_.data());
-      }
+    if (sys::fstat(file_.descriptor.get(), opened) == 0 && lstatPath(path, current) == 0 && S_ISREG(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino && current.st_uid == ::getuid()) {
+      unlinkPath(path);
     }
   }
 
@@ -724,15 +723,11 @@ namespace telar::runtime {
     temporary |= inside("/private/tmp", path);
 #endif
     if (!temporary) {
-      ds::Array<char, PATH_MAX + 1> canonical{};
-      // Asked for before the lookup, which any later call into the project may replace.
-      auto* resolved = canonical.dataMut();
-      [[tbc::unsafe("getenv reads the literal name, a C string, and returns null or a NUL-terminated value of the environment")]] const auto* environment = std::getenv("TMPDIR"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      ds::Array<char, PATH_MAX> canonical{};
+      const auto environment = process_environment.lookup("TMPDIR");
 
-      [[tbc::unsafe("environment is checked not null and NUL-terminated, and realpath writes at most PATH_MAX bytes into resolved, canonical's PATH_MAX + 1")]] {
-        if (environment != nullptr && std::string_view{environment}.size() <= PATH_MAX && ::realpath(environment, resolved) != nullptr) {
-          temporary = inside(canonical.data(), path);
-        }
+      if (!environment.empty() && realpathOf(environment, canonical.viewMut())) {
+        temporary = inside(canonical.data(), path);
       }
     }
 

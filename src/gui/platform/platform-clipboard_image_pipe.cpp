@@ -64,7 +64,7 @@ namespace telar::gui::platform {
 
     while (true) {
       waitReadable(descriptor, deadline);
-      [[tbc::unsafe("read writes at most chunk.bytes.size() bytes into chunk.bytes")]] const auto count = ::read(descriptor, chunk.bytes.dataMut(), chunk.bytes.size());
+      const auto count = sys::read(descriptor, chunk.bytes.viewMut());
       if (count < 0 && (sys::lastError() == EINTR || sys::lastError() == EAGAIN)) {
         continue;
       }
@@ -119,7 +119,7 @@ namespace telar::gui::platform {
       }
 
       pollfd waiting{.fd = descriptor, .events = POLLIN, .revents = 0};
-      [[tbc::unsafe("poll reads and writes one pollfd, waiting, of this frame")]] const auto ready = ::poll(&waiting, 1, static_cast<int>(remaining.count()));
+      const auto ready = sys::poll(std::span{&waiting, 1}, static_cast<int>(remaining.count()));
       if (ready < 0 && sys::lastError() == EINTR) {
         continue;
       }

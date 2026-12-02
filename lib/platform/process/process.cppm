@@ -304,7 +304,7 @@ export {
       [[nodiscard]] std::string_view view() const noexcept;
 
     private:
-      [[tbc::unchecked("path is a NUL-terminated text")]] static bool exactlyNamed(const char* path) noexcept;
+      static bool exactlyNamed(std::string_view path) noexcept;
 
       ds::Array<char, PATH_MAX> path_{};
     };
@@ -346,7 +346,7 @@ export {
       SpawnOptions& operator=(SpawnOptions&&) = delete;
 
       void redirect(int source, int destination);
-      [[tbc::unchecked("path is a NUL-terminated string")]] void changeDirectory(const char* path);
+      void changeDirectory(std::string_view path);
 
       // The child keeps only the standard streams and what `redirect` placed.
       // musl has no addclosefrom, so there every descriptor above stderr is

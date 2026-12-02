@@ -34,7 +34,7 @@ namespace telar::runtime {
       };
 
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-      [[tbc::unsafe("poll reads and writes descriptors.size() pollfd entries, the ones descriptors holds")]] const int result = ::poll(descriptors.dataMut(), descriptors.size(), static_cast<int>(std::clamp<std::int64_t>(remaining, 0, longest_wait_milliseconds)));
+      const int result = sys::poll(descriptors.viewMut(), static_cast<int>(std::clamp<std::int64_t>(remaining, 0, longest_wait_milliseconds)));
 
       if (result < 0 && sys::lastError() != EINTR) {
         throw SystemError{"Wait for command output"};
@@ -51,7 +51,7 @@ namespace telar::runtime {
           continue;
         }
 
-        [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(descriptors[index].fd, buffer.data(), buffer.size());
+        const auto count = sys::read(descriptors[index].fd, std::as_writable_bytes(buffer));
         if (count > 0) {
           const auto bytes = std::span<const Byte>{buffer}.first(static_cast<std::size_t>(count));
           if (index == 0 && !consume(bytes)) {
@@ -99,8 +99,9 @@ namespace telar::runtime {
         found[written] = '\0';
         // A directory passes the execute check, which for it means it may be searched: as a
         // shell does, the search goes on past one that has the program's name.
+        const std::string_view candidate{found.data(), written};
         struct stat status{};
-        [[tbc::unsafe("found holds the NUL written above, within its PATH_MAX bytes, and stat writes one stat into status")]] const bool executable = ::access(found.data(), X_OK) == 0 && ::stat(found.data(), &status) == 0 && S_ISREG(status.st_mode);
+        const bool executable = accessPath(candidate, X_OK) == 0 && statPath(candidate, status) == 0 && S_ISREG(status.st_mode);
 
         if (executable) {
           return true;
@@ -329,7 +330,11 @@ namespace telar::runtime {
     executable_.assign(found.data());
   }
 
-  [[tbc::unsafe("consume_ is never null: the only constructor sets it to the trampoline, and a copy or a move takes another BytesConsumer's")]] bool BytesConsumer::operator()(std::span<const Byte> bytes) const {
+  bool BytesConsumer::operator()(std::span<const Byte> bytes) const {
+    if (consume_ == nullptr) {
+      return false;
+    }
+
     return consume_(consumer_, bytes);
   }
 
@@ -384,11 +389,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   std::string_view CommandOutput<Memory>::text() const noexcept {
-    const auto bytes = output_.readable();
-
-    [[tbc::unsafe("the queue's readable bytes are bytes.size() bytes it holds, which char may alias")]] {
-      return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the output is text the queue holds as bytes, which char may alias
-    }
+    return ds::asText(output_.readable());
   }
 
   template <Allocator Memory>
@@ -442,9 +443,7 @@ namespace telar::runtime {
         return shellExitCode(*status);
       }
 
-      [[tbc::unsafe("poll with no entries reads no pollfd, and only waits a millisecond")]] {
-        ::poll(nullptr, 0, 1);
-      }
+      sys::poll({}, 1);
     }
 
     throw RequestError{FailureCode::resource_limit, "Command deadline exceeded"};
@@ -460,7 +459,7 @@ namespace telar::runtime {
       }
 
       const auto pending = input.front().substr(offset);
-      [[tbc::unsafe("write reads at most pending.size() bytes of pending, a view of the caller's input")]] const auto count = ::write(process.input(), pending.data(), pending.size());
+      const auto count = sys::write(process.input(), std::as_bytes(std::span{pending}));
       if (count > 0) {
         offset += static_cast<std::size_t>(count);
       } else if (count < 0 && !socketWouldBlock(sys::lastError())) {
@@ -491,18 +490,18 @@ namespace telar::runtime {
     }
 
 #else
-    [[tbc::unsafe("readlink writes at most original.size() bytes into original")]] const auto length = ::readlink("/proc/self/exe", original.dataMut(), original.size());
+    const auto length = readlinkPath("/proc/self/exe", original.viewMut());
     if (length < 0) {
       throw SystemError{"Read runtime executable path"};
     }
+
     if (static_cast<std::size_t>(length) >= original.size()) {
       throw SystemError{"Executable path exceeds its limit", ENAMETOOLONG};
     }
-    original.atMut(length) = '\0';
-#endif
-    [[tbc::unsafe("original holds a NUL-terminated path, and realpath writes at most PATH_MAX bytes, the size of path_")]] const auto* resolved = ::realpath(original.data(), path_.dataMut());
 
-    if (resolved == nullptr) {
+    original.atMut(static_cast<std::size_t>(length)) = '\0';
+#endif
+    if (!realpathOf(original.data(), path_.viewMut())) {
       throw SystemError{"Resolve runtime executable"};
     }
   }
@@ -534,10 +533,10 @@ namespace telar::runtime {
       }
 
       std::ranges::copy(candidate, std::ranges::copy(directory, path.dataMut()).out);
-      path.atMut(directory.size() + candidate.size()) = '\0';
+      const std::string_view candidate_path{path.data(), directory.size() + candidate.size()};
       struct stat info{};
       ExecutablePath found{self};
-      [[tbc::unsafe("path holds the NUL written above, within its PATH_MAX bytes; stat writes one stat into info, and realpath at most PATH_MAX bytes, the size of found.path_")]] const bool sibling = ::stat(path.data(), &info) == 0 && S_ISREG(info.st_mode) && ::access(path.data(), X_OK) == 0 && exactlyNamed(path.data()) && ::realpath(path.data(), found.path_.dataMut()) != nullptr;
+      const bool sibling = statPath(candidate_path, info) == 0 && S_ISREG(info.st_mode) && accessPath(candidate_path, X_OK) == 0 && exactlyNamed(candidate_path) && realpathOf(candidate_path, found.path_.viewMut());
 
       if (sibling) {
         return found;
@@ -555,14 +554,21 @@ namespace telar::runtime {
     return path_.data();
   }
 
-  bool ExecutablePath::exactlyNamed(const char* path) noexcept {
+  bool ExecutablePath::exactlyNamed(std::string_view path) noexcept {
 #ifdef __APPLE__
+    if (path.size() >= PATH_MAX || path.contains('\0')) {
+      return false;
+    }
+
+    ds::Array<char, PATH_MAX> terminated{};
+
+    std::ranges::copy(path, terminated.viewMut().begin());
     attrlist request{};
 
     request.bitmapcount = ATTR_BIT_MAP_COUNT;
     request.commonattr = ATTR_CMN_NAME;
     alignas(attrreference_t) ds::Array<char, sizeof(std::uint32_t) + sizeof(attrreference_t) + (std::size_t{NAME_MAX} * 3) + 1> answer{};
-    [[tbc::unsafe("path is NUL-terminated, as exactlyNamed's precondition says; getattrlist reads request and writes at most answer.size() bytes into answer")]] const int listed = ::getattrlist(path, &request, answer.dataMut(), answer.size(), FSOPT_NOFOLLOW);
+    [[tbc::unsafe("terminated starts zeroed and holds a trailing NUL; getattrlist reads request and writes at most answer.size() bytes into answer")]] const int listed = ::getattrlist(terminated.data(), &request, answer.dataMut(), answer.size(), FSOPT_NOFOLLOW);
 
     if (listed != 0) {
       return false;
@@ -582,7 +588,7 @@ namespace telar::runtime {
     // The length counts the terminating NUL.
     const auto name_bytes = answer.view().subspan(reference_at + offset, length - 1);
     const std::string_view name{name_bytes.data(), name_bytes.size()};
-    std::string_view written{path};
+    auto written = path;
 
     written.remove_prefix(written.rfind('/') + 1);
     return name == written;
@@ -682,12 +688,23 @@ namespace telar::runtime {
     }
   }
 
-  void SpawnOptions::changeDirectory(const char* path) {
-    [[tbc::unsafe("changeDirectory's precondition: path is NUL-terminated, and addchdir copies it; the file actions are initialized")]] {
+  void SpawnOptions::changeDirectory(std::string_view path) {
+    if (path.contains('\0')) {
+      checkSpawn(EINVAL);
+    }
+
+    if (path.size() >= PATH_MAX) {
+      checkSpawn(ENAMETOOLONG);
+    }
+
+    ds::Array<char, PATH_MAX> terminated{};
+
+    std::ranges::copy(path, terminated.viewMut().begin());
+    [[tbc::unsafe("terminated starts zeroed and holds a trailing NUL, and addchdir copies it; the file actions are initialized")]] {
 #ifdef __APPLE__
-      checkSpawn(::posix_spawn_file_actions_addchdir(&actions, path));
+      checkSpawn(::posix_spawn_file_actions_addchdir(&actions, terminated.data()));
 #else
-      checkSpawn(::posix_spawn_file_actions_addchdir_np(&actions, path));
+      checkSpawn(::posix_spawn_file_actions_addchdir_np(&actions, terminated.data()));
 #endif
     }
   }

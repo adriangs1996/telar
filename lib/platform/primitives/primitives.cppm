@@ -51,6 +51,28 @@ export namespace telar::runtime {
   void setCloseOnExec(int descriptor);
   [[nodiscard]] FileDescriptor duplicateCloseOnExec(int descriptor, int minimum);
 
+  // Safe path-taking POSIX operations: string views are NUL-terminated on the stack, rejecting
+  // embedded NULs with EINVAL and paths >= PATH_MAX with ENAMETOOLONG.
+  int statPath(std::string_view path, struct stat& status) noexcept;
+  int lstatPath(std::string_view path, struct stat& status) noexcept;
+  int fstatAtPath(int directory, std::string_view path, struct stat& status, int flags = 0) noexcept;
+  int openPath(std::string_view path, int flags, mode_t mode = 0) noexcept;
+  int openAtPath(int directory, std::string_view path, int flags, mode_t mode = 0) noexcept;
+  int unlinkPath(std::string_view path) noexcept;
+  int unlinkAtPath(int directory, std::string_view path, int flags = 0) noexcept;
+  int mkdirPath(std::string_view path, mode_t mode) noexcept;
+  int mkdirAtPath(int directory, std::string_view path, mode_t mode) noexcept;
+  int renamePath(std::string_view from, std::string_view to) noexcept;
+  int renameAtPath(int from_directory, std::string_view from, int to_directory, std::string_view to) noexcept;
+  int accessPath(std::string_view path, int mode) noexcept;
+  int accessAtPath(int directory, std::string_view path, int mode, int flags = 0) noexcept;
+  int chmodPath(std::string_view path, mode_t mode) noexcept;
+  int chdirPath(std::string_view path) noexcept;
+  int rmdirPath(std::string_view path) noexcept;
+  bool realpathOf(std::string_view path, std::span<char, PATH_MAX> out) noexcept;
+  ssize_t readlinkPath(std::string_view path, std::span<char> out) noexcept;
+  ssize_t readlinkAtPath(int directory, std::string_view path, std::span<char> out) noexcept;
+
 }
 
 export namespace telar::runtime {

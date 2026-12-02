@@ -25,28 +25,25 @@ namespace telar::runtime {
       }
     }
 
-    [[tbc::unchecked("path is a NUL-terminated string")]] ds::Array<char, PATH_MAX> prepareDatabaseFile(const char* path) {
+    ds::Array<char, PATH_MAX> prepareDatabaseFile(std::string_view path) {
       constexpr mode_t private_file_mode = 0600;
       ds::Array<char, PATH_MAX> canonical{};
 
-      if (std::string_view{path} == ":memory:") {
+      if (path == ":memory:") {
         // The array is zeroed, so the copy stays terminated.
-        std::ranges::copy(std::string_view{path}, canonical.viewMut().begin());
+        std::ranges::copy(path, canonical.viewMut().begin());
         return canonical;
       }
 
       const auto parent = openPrivateParent(path);
-      [[tbc::unsafe("prepareDatabaseFile's precondition: path is NUL-terminated; O_CREAT's mode is the third argument")]] const FileDescriptor file{::open(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), private_file_mode)};
       if (!file) {
         throw SystemError{"open history database"};
       }
 
       struct stat state{};
-
-      [[tbc::unsafe("file is the descriptor opened above, and fstat fills the struct stat it is given")]] {
-        if (::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || state.st_nlink != 1) {
-          throw RequestError{FailureCode::permission_denied, "History database must be an owned regular file"};
-        }
+      if (sys::fstat(file.get(), state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || state.st_nlink != 1) {
+        throw RequestError{FailureCode::permission_denied, "History database must be an owned regular file"};
       }
 
       [[tbc::unsafe("file is the descriptor opened above")]] {
@@ -59,8 +56,7 @@ namespace telar::runtime {
 
       const std::string_view parent_text{canonical.data(), canonical.size()};
       const auto parent_length = std::min(parent_text.find('\0'), parent_text.size());
-      const std::string_view input{path};
-      const auto filename = input.substr(input.rfind('/') + 1);
+      const auto filename = path.substr(path.rfind('/') + 1);
       if (parent_length + 1 + filename.size() >= canonical.size()) {
         throw SystemError{"history database path is too long", ENAMETOOLONG};
       }
@@ -115,7 +111,7 @@ namespace telar::runtime {
     constexpr int writer_busy_timeout_ms = 2000;
     const bool read_only = access == DatabaseAccess::read_only;
     const auto terminated = terminatedPath(path);
-    [[tbc::unsafe("terminatedPath starts zeroed and copies fewer than PATH_MAX bytes, so a NUL ends terminated")]] const auto canonical = read_only ? ds::Array<char, PATH_MAX>{} : prepareDatabaseFile(terminated.data());
+    const auto canonical = read_only ? ds::Array<char, PATH_MAX>{} : prepareDatabaseFile(path);
     const int flags = read_only ? combineFlags(SQLITE_OPEN_READONLY, SQLITE_OPEN_NOMUTEX) : combineFlags(SQLITE_OPEN_READWRITE, SQLITE_OPEN_CREATE, SQLITE_OPEN_NOMUTEX, SQLITE_OPEN_NOFOLLOW);
     [[tbc::unsafe("a NUL ends terminated, as terminatedPath writes it, and canonical, as prepareDatabaseFile writes it; sqlite3_open_v2 writes the handle to database_")]] const int result = sqlite3_open_v2(read_only ? terminated.data() : canonical.data(), &database_, flags, nullptr);
     if (result != SQLITE_OK) {

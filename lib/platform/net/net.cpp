@@ -43,7 +43,7 @@ namespace telar::runtime {
   void suppressSocketSignals(int descriptor) {
 #ifdef __APPLE__
     const int enabled = 1;
-    [[tbc::unsafe("setsockopt reads sizeof(enabled) bytes of enabled")]] const int configured = ::setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
+    const int configured = sys::setSocketOption(descriptor, SOL_SOCKET, SO_NOSIGPIPE, enabled);
     if (configured != 0) {
       throw SystemError{"Disable socket SIGPIPE"};
     }
@@ -163,7 +163,7 @@ namespace telar::runtime {
   }
 
   FileDescriptor openOriginSocket(int family) {
-    [[tbc::unsafe("socket takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor socket{::socket(family, SOCK_STREAM, IPPROTO_TCP)};
+    FileDescriptor socket{sys::socket(family, SOCK_STREAM, IPPROTO_TCP)};
     if (!socket) {
       throw SystemError{"Create proxy origin socket"};
     }
@@ -193,7 +193,7 @@ namespace telar::runtime {
     };
 
     for (const auto& option : options) {
-      [[tbc::unsafe("setsockopt reads sizeof(option.value) bytes of option.value")]] const int configured = ::setsockopt(socket.get(), option.level, option.name, &option.value, sizeof(option.value));
+      const int configured = sys::setSocketOption(socket.get(), option.level, option.name, option.value);
       if (configured != 0) {
         throw SystemError{"Configure proxy origin keepalive"};
       }
@@ -206,27 +206,25 @@ namespace telar::runtime {
       : descriptor_(descriptor) {}
 
   StreamResult SocketStream::read(std::span<std::uint8_t> destination) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    [[tbc::unsafe("read writes at most destination.size() bytes into destination")]] const auto received = ::read(descriptor_, destination.data(), destination.size());
+    const auto received = sys::read(descriptor_, std::as_writable_bytes(destination));
 
     return result(received, StreamReadiness::readable);
   }
 
   StreamResult SocketStream::peek(std::span<std::uint8_t> destination) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    [[tbc::unsafe("recv writes at most destination.size() bytes into destination")]] const auto received = ::recv(descriptor_, destination.data(), destination.size(), MSG_PEEK);
+    const auto received = sys::recv(descriptor_, std::as_writable_bytes(destination), MSG_PEEK);
 
     return result(received, StreamReadiness::readable);
   }
 
   StreamResult SocketStream::write(std::span<const std::uint8_t> bytes) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] const auto sent = ::write(descriptor_, bytes.data(), bytes.size());
+    const auto sent = sys::write(descriptor_, std::as_bytes(bytes));
 
     return result(sent, StreamReadiness::writable);
   }
 
   void SocketStream::halfClose() noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    [[tbc::unsafe("shutdown takes integers and touches no memory of the caller")]] {
-      ::shutdown(descriptor_, SHUT_WR);
-    }
+    sys::shutdown(descriptor_, SHUT_WR);
   }
 
   StreamResult SocketStream::result(ssize_t count, StreamReadiness waiting) noexcept {

@@ -271,9 +271,9 @@ namespace telar::render::terminal {
           ds::Array<char, std::numeric_limits<decltype(block.number)>::digits10 + 1> number{};
           const auto digits = number.viewMut();
           const char* const end = std::to_chars(digits.data(), std::to_address(digits.end()), block.number).ptr;
-          [[tbc::unsafe("to_chars returns a pointer within digits, at or past its first byte")]] const auto written = static_cast<std::size_t>(end - digits.data());
+          const std::string_view written{digits.data(), end};
 
-          put({digits.data(), written}, written);
+          put(written, written.size());
           put(block.marker == Marker::ordered ? "." : ":", 1);
           break;
         }

@@ -187,8 +187,7 @@ namespace telar::runtime::cli::runtime_clipboard {
 
   int run(Memory& memory, const Options& options) {
     // Text may also contain terminal escape sequences. Reject before capturing.
-    [[tbc::unsafe("isatty takes a descriptor number and reads no memory")]] const bool terminal = ::isatty(STDOUT_FILENO) != 0;
-    if (terminal) {
+    if (sys::isatty(STDOUT_FILENO)) {
       throw std::runtime_error{"Pipe clipboard content to a consumer or redirect stdout to a file"};
     }
 

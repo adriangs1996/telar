@@ -16,9 +16,7 @@ namespace telar::gui::qt {
     ds::Option<system::FileStamp> fileStamp(const QString& path) {
       const auto encoded = QFile::encodeName(path);
 
-      [[tbc::unsafe("a QByteArray's data is followed by a NUL")]] {
-        return system::FileStamp::read(encoded.constData());
-      }
+      return system::FileStamp::read({encoded.constData(), static_cast<std::size_t>(encoded.size())});
     }
 
   }
@@ -35,9 +33,7 @@ namespace telar::gui::qt {
     observed.root = request.selection.path.isEmpty() ? ds::none : fileStamp(request.selection.path);
     const auto trust_path = QFile::encodeName(request.selection.trust_path);
 
-    [[tbc::unsafe("a QByteArray's data is followed by a NUL")]] {
-      observed.trust = trust_path.isEmpty() ? ds::none : system::PrivateFileStamp::read(trust_path.constData());
-    }
+    observed.trust = trust_path.isEmpty() ? ds::none : system::PrivateFileStamp::read({trust_path.constData(), static_cast<std::size_t>(trust_path.size())});
 
     for (auto iterator = request.watch.modules.cbegin(); iterator != request.watch.modules.cend(); ++iterator) {
       const auto stamp = fileStamp(iterator->path);

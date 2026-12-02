@@ -264,8 +264,13 @@ namespace telar::gui::application {
 
     // The state of `machine`, as the readers that take it by reference want it.
     template <Allocator Memory>
-    [[tbc::unsafe("Vm::state is never null: Vm's constructor throws when lua_newstate returns null, and a Vm is neither copied nor moved")]] lua_State& stateOf(const runtime::lua::Vm<Memory>& machine) noexcept {
-      return *machine.state();
+    lua_State& stateOf(const runtime::lua::Vm<Memory>& machine) noexcept {
+      auto* state = machine.state();
+      if (state == nullptr) {
+        std::terminate();
+      }
+
+      return *state;
     }
 
     // Records the descriptions and callbacks of the actions BindingActionReader reads, so that a

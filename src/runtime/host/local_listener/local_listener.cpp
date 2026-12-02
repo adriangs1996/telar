@@ -82,12 +82,10 @@ namespace telar::runtime {
 
     std::ranges::copy(path, lock_path.viewMut().begin());
     std::ranges::copy(lock_suffix, lock_path.viewMut().subspan(path.size()).begin());
-    [[tbc::unsafe("lock_path is zeroed and longer than path and the suffix, so it ends with a NUL, and open with O_CREAT reads its mode argument")]] {
-      lock_.reset(::open(lock_path.data(), combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), owner_only_mode)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-    }
+    lock_.reset(openPath(std::string_view{lock_path.data(), path.size() + lock_suffix.size()}, combineFlags(O_RDWR, O_CREAT, O_CLOEXEC, O_NOFOLLOW), owner_only_mode));
 
     struct stat lock_info{};
-    [[tbc::unsafe("fstat fills lock_info, a local struct stat, from lock_, which is checked open first")]] const bool described = lock_ && ::fstat(lock_.get(), &lock_info) == 0;
+    const bool described = lock_ && sys::fstat(lock_.get(), lock_info) == 0;
     if (!described) {
       throw SystemError{"open runtime socket lock"};
     }
@@ -96,8 +94,7 @@ namespace telar::runtime {
       throw SystemError{"unsafe runtime socket lock", EACCES};
     }
 
-    [[tbc::unsafe("flock takes the descriptor lock_ owns and a flag, and reads no memory")]] const bool owned = ::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) == 0;
-    if (!owned) {
+    if (sys::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
       throw SystemError{"runtime is already running"};
     }
 
@@ -111,9 +108,7 @@ namespace telar::runtime {
     // The address is zeroed, so the path ends terminated.
     std::ranges::copy(path, std::span{address.sun_path}.begin());
     removeStaleSocket(address);
-    [[tbc::unsafe("socket takes three integers and reads no memory")]] {
-      socket_.reset(::socket(AF_UNIX, SOCK_STREAM, 0));
-    }
+    socket_.reset(sys::socket(AF_UNIX, SOCK_STREAM, 0));
 
     if (!socket_) {
       throw SystemError{"create runtime socket"};
@@ -130,8 +125,7 @@ namespace telar::runtime {
     }
 
     struct stat socket_info{};
-    [[tbc::unsafe("path_ holds a path shorter than itself and starts zeroed, so it ends with a NUL; lstat fills socket_info, a local struct stat")]] const bool inspected = ::lstat(path_.data(), &socket_info) == 0;
-    if (!inspected) {
+    if (lstatPath(path, socket_info) != 0) {
       throw SystemError{"inspect runtime socket"};
     }
 
@@ -139,8 +133,7 @@ namespace telar::runtime {
     inode_ = socket_info.st_ino;
     bound_ = true;
 
-    [[tbc::unsafe("path_ ends with a NUL, the path being shorter than it, and listen reads no memory")]] const bool listening = ::chmod(path_.data(), owner_only_mode) == 0 && ::listen(socket_.get(), listen_backlog) == 0;
-    if (!listening) {
+    if (chmodPath(path, owner_only_mode) != 0 || sys::listen(socket_.get(), listen_backlog) != 0) {
       const int failure = sys::lastError();
 
       cleanup();
@@ -150,8 +143,7 @@ namespace telar::runtime {
 
   void LocalListener::removeStaleSocket(const sockaddr_un& address) {
     struct stat existing{};
-    [[tbc::unsafe("path_ ends with a NUL, the constructor's path being shorter than it, and lstat fills existing, a local struct stat")]] const bool inspected = ::lstat(path_.data(), &existing) == 0;
-    if (!inspected) {
+    if (lstatPath(path(), existing) != 0) {
       if (sys::lastError() == ENOENT) {
         return;
       }
@@ -163,7 +155,7 @@ namespace telar::runtime {
       throw SystemError{"runtime endpoint is not an owned socket", EACCES};
     }
 
-    [[tbc::unsafe("socket takes three integers and reads no memory")]] const FileDescriptor probe{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    const FileDescriptor probe{sys::socket(AF_UNIX, SOCK_STREAM, 0)};
     if (!probe) {
       throw SystemError{"probe runtime socket"};
     }
@@ -175,13 +167,11 @@ namespace telar::runtime {
     }
 
     struct stat current{};
-    [[tbc::unsafe("path_ ends with a NUL, and lstat fills current, a local struct stat")]] const bool reinspected = ::lstat(path_.data(), &current) == 0;
-    if (!reinspected || current.st_dev != existing.st_dev || current.st_ino != existing.st_ino) {
+    if (lstatPath(path(), current) != 0 || current.st_dev != existing.st_dev || current.st_ino != existing.st_ino) {
       throw SystemError{"runtime endpoint changed during recovery", EAGAIN};
     }
 
-    [[tbc::unsafe("path_ ends with a NUL, the constructor's path being shorter than it")]] const bool removed = ::unlink(path_.data()) == 0;
-    if (!removed) {
+    if (unlinkPath(path()) != 0) {
       throw SystemError{"remove stale runtime socket"};
     }
   }
@@ -197,10 +187,8 @@ namespace telar::runtime {
 
     struct stat current{};
 
-    [[tbc::unsafe("path_ ends with a NUL, the constructor's path being shorter than it, and lstat fills current, a local struct stat")]] {
-      if (::lstat(path_.data(), &current) == 0 && current.st_dev == device_ && current.st_ino == inode_) {
-        ::unlink(path_.data());
-      }
+    if (lstatPath(path(), current) == 0 && current.st_dev == device_ && current.st_ino == inode_) {
+      unlinkPath(path());
     }
 
     bound_ = false;

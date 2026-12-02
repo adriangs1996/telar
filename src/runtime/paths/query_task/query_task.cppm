@@ -176,7 +176,7 @@ export {
       // Builds into the storage it is given; the directories it tracks view it, region `a`.
       explicit PathIndexBuilder(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<PathIndexStorage<ConcurrentMemory>> storage);
 
-      [[tbc::unchecked("root is a NUL-terminated string")]] void build(const char* root) noexcept;
+      void build(std::string_view root) noexcept;
 
     private:
       // A set of the directories appended, viewing the storage: each maps to nothing.

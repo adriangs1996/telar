@@ -244,7 +244,7 @@ namespace telar::git {
     // A file of the work tree: its name in the directory `parent`, and what lstat found.
     struct FileAt {
       int parent = -1;
-      const char* name = nullptr;
+      std::string_view name;
       const struct stat& status;
     };
 
@@ -289,14 +289,14 @@ namespace telar::git {
     };
 
     // git's ce_match_stat, then the content when stat data cannot decide.
-    [[tbc::unchecked("file.name is a NUL-terminated string")]] Verdict examine(const IndexEntry& entry, std::int64_t index_time, FileAt file, Verified& verified);
+    Verdict examine(const IndexEntry& entry, std::int64_t index_time, FileAt file, Verified& verified);
 
     // What the file's type says before its stat data: modified, deleted or unknown, or none when the
     // type matches the entry's.
     [[nodiscard]] ds::Option<Verdict> typeVerdict(const IndexEntry& entry, const struct stat& status) const noexcept;
 
-    [[tbc::unchecked("file.name is a NUL-terminated string")]] ds::Option<ObjectId> hashLink(FileAt file);
-    [[tbc::unchecked("file.name is a NUL-terminated string")]] ds::Option<ObjectId> hashFile(FileAt file);
+    ds::Option<ObjectId> hashLink(FileAt file);
+    ds::Option<ObjectId> hashFile(FileAt file);
 
     Options options_;
     // The bytes one scan may hash, from its limits.

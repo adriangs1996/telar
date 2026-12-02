@@ -50,8 +50,7 @@ namespace telar::gui::inline foundation::inline system {
     }
 
     struct stat status{};
-    [[tbc::unsafe("fstat writes only status, a local, about the descriptor this constructor holds")]] const auto inspected = ::fstat(descriptor.get(), &status) == 0;
-    if (!inspected || !sharedStorage(status) || status.st_uid != ::geteuid() || (status.st_mode & nonprivate_permissions) != 0) {
+    if (sys::fstat(descriptor.get(), status) != 0 || !sharedStorage(status) || status.st_uid != ::geteuid() || (status.st_mode & nonprivate_permissions) != 0) {
       return;
     }
 
@@ -68,8 +67,7 @@ namespace telar::gui::inline foundation::inline system {
     }
 
     struct stat status{};
-    [[tbc::unsafe("fstat writes only status, a local, about the descriptor this source owns")]] const auto inspected = ::fstat(descriptor_.get(), &status) == 0;
-    if (!inspected || status.st_size < 0 || std::cmp_less(status.st_size, destination.size())) {
+    if (sys::fstat(descriptor_.get(), status) != 0 || status.st_size < 0 || std::cmp_less(status.st_size, destination.size())) {
       return false;
     }
 

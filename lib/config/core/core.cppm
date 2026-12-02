@@ -142,7 +142,7 @@ export {
     // reads back to tell whether a shared agent server reports through them.
     struct IntegrationProvider {
       std::string_view name;
-      const char* environment = nullptr;
+      std::string_view environment;
       std::string_view home_directory;
       std::string_view environment_suffix;
       std::string_view file;
@@ -163,7 +163,7 @@ export {
       static IntegrationProvider describe(AgentProvider provider);
 
       // The path lives in the memory it is written to, region `a`.
-      [[tbc::unchecked("environment is null or a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> root(tbc::mut_a<Memory> memory, const EnvironmentSource& source, bool legacy = false) const;
+      tbc::val_a<ds::String<Memory>> root(tbc::mut_a<Memory> memory, const EnvironmentSource& source, bool legacy = false) const;
 
     private:
       static constexpr auto claude_events = ds::Array<std::string_view, 10>{"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "StopFailure", "Notification", "SessionEnd", "CwdChanged"};

@@ -40,7 +40,7 @@ export {
       template <ByteStream Stream>
       [[tbc::generic]] inline StreamResult write(Stream& stream) noexcept {
         const auto rest = remaining();
-        [[tbc::unsafe("uint8_t may alias the text's chars, and the view covers its size")]] const auto result = stream.write({reinterpret_cast<const std::uint8_t*>(rest.data()), rest.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the bytes may alias char, and no cast-free view reads text as bytes
+        const auto result = stream.write(ds::asBytes(rest));
         if (result.state == StreamResult::State::data) {
           offset_ += result.bytes;
         }
@@ -103,7 +103,7 @@ export {
 
         const auto available = length_ + peeked.bytes;
         const auto peeked_storage = storage.first(available);
-        [[tbc::unsafe("char may alias the bytes, and the view covers peeked_storage, a checked part of storage")]] const auto bytes = std::string_view{reinterpret_cast<const char*>(peeked_storage.data()), peeked_storage.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
+        const auto bytes = ds::asText(peeked_storage);
         const auto overlap = delimiter.size() - 1;
         const auto boundary = bytes.find(delimiter, length_ > overlap ? length_ - overlap : 0);
         const auto expected = boundary == std::string_view::npos ? available : boundary + delimiter.size();
@@ -138,8 +138,8 @@ export {
         }
 
         const auto kept = storage.first(length_);
-        [[tbc::unsafe("char may alias the bytes, and the view covers kept, a checked part of storage")]] const auto previous = std::string_view{reinterpret_cast<const char*>(kept.data()), kept.size()};                // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
-        [[tbc::unsafe("char may alias the bytes, and the view covers what the stream's view holds")]] const auto incoming = std::string_view{reinterpret_cast<const char*>(visible.bytes.data()), visible.bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
+        const auto previous = ds::asText(kept);
+        const auto incoming = ds::asText(visible.bytes);
         const auto boundary = delimiterEnd(previous, incoming, delimiter);
         const auto consumed = boundary == std::string_view::npos ? visible.bytes.size() : boundary;
 

@@ -426,18 +426,17 @@ namespace telar::runtime {
       : memory_(memory),
         storage_(storage) {}
 
-  void PathIndexBuilder::build(const char* root) noexcept {
+  void PathIndexBuilder::build(std::string_view root) noexcept {
     TELAR_TRACE("paths.build");
     try {
-      [[tbc::unsafe("build's precondition: root is NUL-terminated; open without O_CREAT reads no third argument")]] const FileDescriptor directory{::open(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         storage_.failure = PathBuildFailure::unreadable;
       } else {
-        const std::string_view path{root};
-        const bool repository = insideGit(path);
+        const bool repository = insideGit(root);
 
         if (repository) {
-          tracked(path);
+          tracked(root);
         }
 
         if (storage_.count == 0 && !storage_.cancelled.load(std::memory_order_relaxed)) {
@@ -446,7 +445,7 @@ namespace telar::runtime {
 
         // After the paths, which a search shows as they come: what git says of them follows.
         if (repository && !storage_.cancelled.load(std::memory_order_relaxed)) {
-          changes(path);
+          changes(root);
         }
       }
     } catch (const std::bad_alloc&) {
@@ -482,12 +481,9 @@ namespace telar::runtime {
       const auto written = marker.viewMut();
       const auto after = std::ranges::copy(path, written.begin()).out;
 
-      *std::ranges::copy(git_marker, after).out = '\0';
-
-      [[tbc::unsafe("marker ends in the NUL written above")]] {
-        if (::access(marker.data(), F_OK) == 0) {
-          return true;
-        }
+      std::ranges::copy(git_marker, after);
+      if (accessPath(std::string_view{marker.data(), path.size() + git_marker.size()}, F_OK) == 0) {
+        return true;
       }
 
       const auto parent = path.rfind('/');
@@ -556,10 +552,10 @@ namespace telar::runtime {
 
       *end++ = '/';
       end = std::ranges::copy(prefix.substr(0, prefix.size() - 1), end).out;
-      *std::ranges::copy(git_marker, end).out = '\0';
+      std::ranges::copy(git_marker, end);
 
       // A submodule that is not checked out is an empty directory of the outer repository.
-      [[tbc::unsafe("path ends in the NUL written above")]] const bool checked_out = ::access(path.data(), F_OK) == 0;
+      const bool checked_out = accessPath(std::string_view{path.data(), directory_size + git_marker.size()}, F_OK) == 0;
       if (checked_out) {
         listTracked(std::string_view{path.data(), directory_size}, prefix, directories, repositories);
       }
@@ -656,18 +652,13 @@ namespace telar::runtime {
     while (current && !relative.empty()) {
       const auto separator = relative.find('/');
       const auto name = relative.substr(0, separator);
-      ds::Array<char, NAME_MAX + 1> component{};
 
       if (name.empty() || name.size() > NAME_MAX || name == "..") {
         current.reset();
         return current;
       }
 
-      std::ranges::copy(name, component.viewMut().begin());
-
-      [[tbc::unsafe("component is zeroed and the name checked to fit before its last byte, and openat without O_CREAT reads no fourth argument")]] {
-        current.reset(::openat(current.get(), component.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      }
+      current.reset(openAtPath(current.get(), name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC)));
 
       if (separator == std::string_view::npos) {
         break;
@@ -712,18 +703,14 @@ namespace telar::runtime {
         return;
       }
 
-      const auto* const terminated = std::data(entry->d_name);
-      const std::string_view name{terminated};
+      const std::string_view name{std::data(entry->d_name)};
       if (name.starts_with('.')) {
         continue;
       }
 
       struct stat status{};
-
-      [[tbc::unsafe("terminated is the entry's NUL-terminated name, read before the next readdir, and fstatat fills the struct stat it is given")]] {
-        if (::fstatat(directory, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
-          continue;
-        }
+      if (fstatAtPath(directory, name, status, AT_SYMLINK_NOFOLLOW) != 0) {
+        continue;
       }
 
       const bool child_directory = S_ISDIR(status.st_mode);
@@ -772,9 +759,7 @@ namespace telar::runtime {
   }
 
   void PathIndex::build() noexcept {
-    [[tbc::unsafe("root_ is a ds::String, whose bytes a NUL follows")]] {
-      builder_.build(root_.data());
-    }
+    builder_.build(root_.view());
   }
 
   bool PathIndex::complete() const noexcept {

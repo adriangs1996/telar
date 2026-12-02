@@ -16,7 +16,7 @@ export {
     // be templates over it. What a lookup returns borrows the environment.
     class EnvironmentSource {
     public:
-      [[tbc::unchecked("name is a NUL-terminated string")]] virtual std::string_view lookup(const char* name) const = 0;
+      virtual std::string_view lookup(std::string_view name) const = 0;
 
     protected:
       EnvironmentSource() = default;
@@ -28,7 +28,8 @@ export {
     };
 
     struct ProcessEnvironment final : EnvironmentSource {
-      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const noexcept override;
+      [[nodiscard]] ds::Option<std::string_view> lookupOption(std::string_view name) const noexcept;
+      std::string_view lookup(std::string_view name) const noexcept override;
     };
 
     // The process's environment, which is one per process. A value looked up in it views the C
@@ -39,7 +40,7 @@ export {
     inline constexpr ProcessEnvironment process_environment{};
 
     template <typename Environment>
-    concept EnvironmentLookup = requires(const Environment& environment, const char* name) {
+    concept EnvironmentLookup = requires(const Environment& environment, std::string_view name) {
       { environment.lookup(name) } -> std::same_as<std::string_view>;
     };
 
@@ -51,10 +52,8 @@ export {
       explicit EnvironmentOf(tbc::ref_a<Environment> environment) noexcept
           : environment_(environment) {}
 
-      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override {
-        [[tbc::unsafe("lookup's precondition: name is NUL-terminated, as the wrapped environment's lookup requires")]] {
-          return environment_.lookup(name);
-        }
+      std::string_view lookup(std::string_view name) const override {
+        return environment_.lookup(name);
       }
 
     private:
@@ -146,7 +145,7 @@ export {
     public:
       explicit DefaultSocketEnvironment(const EnvironmentSource& source) noexcept;
 
-      [[tbc::unchecked("name is a NUL-terminated string")]] std::string_view lookup(const char* name) const override;
+      std::string_view lookup(std::string_view name) const override;
 
     private:
       const EnvironmentSource& source_;
@@ -161,17 +160,17 @@ export {
       tbc::val_a<std::string_view> suffix;
     };
 
-    [[tbc::unchecked("variable is a NUL-terminated string")]] tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, const char* variable, tbc::val_a<std::string_view> fallback);
+    tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, std::string_view variable, tbc::val_a<std::string_view> fallback);
 
     // Joins the pieces into a string of the caller's allocator; built in paths.cpp for the
     // allocators of telar.base.memory.allocators.
     template <Allocator Memory>
-    [[tbc::unchecked("variable is a NUL-terminated string")]] tbc::val_a<ds::String<Memory>> xdgDirectory(tbc::mut_a<Memory> memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
+    tbc::val_a<ds::String<Memory>> xdgDirectory(tbc::mut_a<Memory> memory, const EnvironmentSource& environment, std::string_view variable, std::string_view fallback);
 
-    extern template ds::String<Memory> xdgDirectory<Memory>(Memory& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
-    extern template ds::String<ConcurrentMemory> xdgDirectory<ConcurrentMemory>(ConcurrentMemory& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
-    extern template ds::String<SystemAllocator> xdgDirectory<SystemAllocator>(SystemAllocator& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
-    extern template ds::String<BudgetAllocator<SystemAllocator>> xdgDirectory<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, const EnvironmentSource& environment, const char* variable, std::string_view fallback);
+    extern template ds::String<Memory> xdgDirectory<Memory>(Memory& memory, const EnvironmentSource& environment, std::string_view variable, std::string_view fallback);
+    extern template ds::String<ConcurrentMemory> xdgDirectory<ConcurrentMemory>(ConcurrentMemory& memory, const EnvironmentSource& environment, std::string_view variable, std::string_view fallback);
+    extern template ds::String<SystemAllocator> xdgDirectory<SystemAllocator>(SystemAllocator& memory, const EnvironmentSource& environment, std::string_view variable, std::string_view fallback);
+    extern template ds::String<BudgetAllocator<SystemAllocator>> xdgDirectory<BudgetAllocator<SystemAllocator>>(BudgetAllocator<SystemAllocator>& memory, const EnvironmentSource& environment, std::string_view variable, std::string_view fallback);
 
     // Where a runtime's socket is, as every telar process finds it: the explicit path, else
     // TELAR_SOCKET, else TELAR_SOCKET_PATH, else the managed `runtime.sock` in XDG_RUNTIME_DIR/telar

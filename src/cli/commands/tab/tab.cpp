@@ -142,7 +142,7 @@ namespace telar::runtime::cli::sessions {
 
   int tab(Memory& memory, const TabOptions& options) {
     try {
-      [[tbc::unsafe("the variable's name is a string literal, which a NUL ends")]] const auto workspace = options.workspace.resolve("TELAR_WORKSPACE_ID");
+      const auto workspace = options.workspace.resolve("TELAR_WORKSPACE_ID");
       Channel session{memory, options.socket, false};
       Output output{memory};
 
@@ -173,7 +173,7 @@ namespace telar::runtime::cli::sessions {
 
         tabList(output, reply, options.json);
       } else {
-        [[tbc::unsafe("the variable's name is a string literal, which a NUL ends")]] const TabLocation location{.workspace = {.id = workspace}, .tab_id = options.target.resolve("TELAR_TAB_ID")};
+        const TabLocation location{.workspace = {.id = workspace}, .tab_id = options.target.resolve("TELAR_TAB_ID")};
 
         tabOperation(session, output, options, location);
       }

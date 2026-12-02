@@ -104,12 +104,10 @@ export {
 
       // Spelled out rather than defaulted, as the comparison a default synthesizes over the C array
       // reads to the linter as a literal of its own.
-      [[tbc::unsafe("both arrays hold Count values")]] friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
+      friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
         requires std::equality_comparable<Value>
       {
-#pragma clang unsafe_buffer_usage begin
-        return std::equal(left.values, left.values + Count, right.values);
-#pragma clang unsafe_buffer_usage end
+        return std::ranges::equal(left.view(), right.view());
       }
 
       friend constexpr auto operator<=>(const Array&, const Array&)
@@ -487,6 +485,37 @@ export {
     private:
       mutable Value value_{};
     };
+
+    // Views the same contiguous storage as characters or unsigned bytes without copying.
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<const std::uint8_t>> asBytes(tbc::val_a<std::string_view> text) noexcept {
+      [[tbc::unsafe("std::uint8_t may alias char, and the span covers the view's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): uint8_t may alias char, and no cast-free view reads text as unsigned bytes
+#pragma clang unsafe_buffer_usage end
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::string_view> asText(tbc::val_a<std::span<const std::uint8_t>> bytes) noexcept {
+      [[tbc::unsafe("char may alias std::uint8_t, and the view covers the span's size bytes")]] {
+        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias uint8_t, and no cast-free view reads unsigned bytes as text
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<std::uint8_t>> asBytesMut(tbc::val_a<std::span<char>> chars) noexcept {
+      [[tbc::unsafe("std::uint8_t may alias char, and the span covers the span's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<std::uint8_t*>(chars.data()), chars.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): uint8_t may alias char, and no cast-free view writes text as unsigned bytes
+#pragma clang unsafe_buffer_usage end
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<char>> asCharsMut(tbc::val_a<std::span<std::uint8_t>> bytes) noexcept {
+      [[tbc::unsafe("char may alias std::uint8_t, and the span covers the span's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias uint8_t, and no cast-free view writes unsigned bytes as text
+#pragma clang unsafe_buffer_usage end
+      }
+    }
 
   }
 

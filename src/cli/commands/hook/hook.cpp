@@ -522,15 +522,9 @@ namespace telar::runtime::cli::hooks {
     // line starts there; nothing when the file is not one.
     ds::Option<std::size_t> readTail(std::string_view path, ds::String<Memory>& tail) {
       constexpr std::size_t tail_bytes = std::size_t{512} * 1024;
-      ds::Array<char, PATH_MAX> terminated{};
-      if (path.size() >= terminated.size()) {
-        return ds::none;
-      }
-
-      std::ranges::copy(path, terminated.viewMut().begin());
-      [[tbc::unsafe("terminated starts zeroed and path, checked shorter than it, leaves a NUL after its bytes; without O_CREAT open reads no mode")]] const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
       struct stat status{};
-      [[tbc::unsafe("fstat runs only on the descriptor checked open, and fills status, a struct stat of this frame")]] const bool described = file && ::fstat(file.get(), &status) == 0;
+      const bool described = file && sys::fstat(file.get(), status) == 0;
       if (!described || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
         return ds::none;
       }
@@ -543,7 +537,7 @@ namespace telar::runtime::cli::hooks {
 
       while (held < tail.size()) {
         const auto rest = tail.viewMut().subspan(held);
-        [[tbc::unsafe("pread writes at most rest.size() bytes into rest, a subspan of tail")]] const auto received = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(start) + static_cast<off_t>(held));
+        const auto received = sys::pread(file.get(), rest, static_cast<off_t>(start) + static_cast<off_t>(held));
         if (received < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -731,7 +725,7 @@ namespace telar::runtime::cli::hooks {
       }
 
       const auto database = files.codex(environment);
-      [[tbc::unsafe("the names are string literals")]] const bool has_home = !environment.lookup("CODEX_HOME").empty() || !environment.lookup("HOME").empty();
+      const bool has_home = !environment.lookup("CODEX_HOME").empty() || !environment.lookup("HOME").empty();
 
       reports.lifecycle = codexLifecycle(input, texts.event, has_home ? database : input.fields().text("state_database"));
       break;
@@ -766,8 +760,8 @@ namespace telar::runtime::cli::hooks {
 
   template <EnvironmentLookup Environment>
   ds::Option<PaneTarget> paneTarget(const Environment& environment, AgentProvider provider) noexcept {
-    [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment.lookup("TELAR_PANE_ID"));
-    [[tbc::unsafe("the name is a string literal")]] const auto generation = unsignedValue(environment.lookup("TELAR_PANE_GENERATION"));
+    const auto pane = unsignedValue(environment.lookup("TELAR_PANE_ID"));
+    const auto generation = unsignedValue(environment.lookup("TELAR_PANE_GENERATION"));
     if (!pane || *pane == 0 || !generation) {
       return ds::none;
     }
@@ -950,8 +944,8 @@ namespace telar::runtime::cli::hooks {
     }
 
     void registerWorktree() {
-      [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
-      [[tbc::unsafe("the name is a string literal")]] const auto workspace_text = environment_.lookup("TELAR_WORKSPACE_ID");
+      const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
+      const auto workspace_text = environment_.lookup("TELAR_WORKSPACE_ID");
       if (!pane || workspace_text.empty()) {
         return;
       }
@@ -991,7 +985,7 @@ namespace telar::runtime::cli::hooks {
       }
 
       // Only a checkout that is gone leaves the runtime's catalog; a kept one stays tracked.
-      [[tbc::unsafe("the name is a string literal")]] const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
+      const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
       if (pane) {
         try {
           forgetWorktree();
@@ -1135,7 +1129,7 @@ namespace telar::runtime::cli {
     ds::Option<trace::Session<Memory>> tracing;
 
     try {
-      [[tbc::unsafe("the name is a string literal")]] const ds::String<Memory> path{memory, environment.lookup("TELAR_HOOK_TRACE")};
+      const ds::String<Memory> path{memory, environment.lookup("TELAR_HOOK_TRACE")};
       if (!path.empty()) {
         tracing.emplace(memory, path.data());
       }
@@ -1204,7 +1198,7 @@ namespace telar::runtime::cli::hooks {
     ds::Array<char, chunk_bytes> buffer{};
 
     for (;;) {
-      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(descriptor, buffer.dataMut(), buffer.size());
+      const auto count = sys::read(descriptor, buffer.viewMut());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -1341,13 +1335,13 @@ namespace telar::runtime::cli::hooks {
   template <EnvironmentLookup Environment>
   std::string_view SessionFiles::codex(const Environment& environment) noexcept {
     try {
-      [[tbc::unsafe("the name is a string literal")]] const auto override = environment.lookup("CODEX_HOME");
-      [[tbc::unsafe("the name is a string literal")]] const auto home = override.empty() ? join(environment.lookup("HOME"), ".codex", root_.viewMut()) : copy(override, root_.viewMut());
+      const auto override = environment.lookup("CODEX_HOME");
+      const auto home = override.empty() ? join(environment.lookup("HOME"), ".codex", root_.viewMut()) : copy(override, root_.viewMut());
       if (!home) {
         return {};
       }
 
-      [[tbc::unsafe("join and copy follow the path they return with a NUL in root_, and without O_CREAT open reads no mode")]] DirectoryStream directory{FileDescriptor{::open(home->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+      DirectoryStream directory{FileDescriptor{openPath(*home, directory_flags)}};
       ds::Option<std::uint32_t> best;
 
       while (const auto* entry = directory.next()) {
@@ -1416,19 +1410,17 @@ namespace telar::runtime::cli::hooks {
 
   template <EnvironmentLookup Environment>
   ds::Option<std::string_view> SessionFiles::cursorRoot(const Environment& environment) {
-    [[tbc::unsafe("the name is a string literal")]] const auto configured = environment.lookup("CURSOR_CONFIG_DIR");
+    const auto configured = environment.lookup("CURSOR_CONFIG_DIR");
     if (!configured.empty()) {
       return copy(configured, root_.viewMut());
     }
 
-    [[tbc::unsafe("the name is a string literal")]] const auto xdg = environment.lookup("XDG_CONFIG_HOME");
+    const auto xdg = environment.lookup("XDG_CONFIG_HOME");
     if (!xdg.empty()) {
       return join(xdg, "cursor", root_.viewMut());
     }
 
-    [[tbc::unsafe("the name is a string literal")]] {
-      return join(environment.lookup("HOME"), ".cursor", root_.viewMut());
-    }
+    return join(environment.lookup("HOME"), ".cursor", root_.viewMut());
   }
 
   // Looks for the chat under every workspace digest Cursor keeps in its chats directory.
@@ -1438,7 +1430,7 @@ namespace telar::runtime::cli::hooks {
       return ds::none;
     }
 
-    [[tbc::unsafe("join follows the path it returns with a NUL in path_, and without O_CREAT open reads no mode")]] DirectoryStream directory{FileDescriptor{::open(chats->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+    DirectoryStream directory{FileDescriptor{openPath(*chats, directory_flags)}};
     constexpr std::size_t maximum_directories = 4096;
 
     for (std::size_t count = 0; count < maximum_directories; ++count) {
@@ -1466,12 +1458,12 @@ namespace telar::runtime::cli::hooks {
       return ds::none;
     }
 
-    path_.atMut(length) = '\0';
+    const std::string_view full_path{path_.data(), length};
     struct stat status{};
 
-    [[tbc::unsafe("path_ holds the NUL written at length just above, and lstat fills status, a struct stat of this frame")]] const bool described = ::lstat(path_.data(), &status) == 0;
+    const bool described = lstatPath(full_path, status) == 0;
 
-    return described && S_ISREG(status.st_mode) ? ds::Option{std::string_view{path_.data(), length}} : ds::none;
+    return described && S_ISREG(status.st_mode) ? ds::Option{full_path} : ds::none;
   }
 
   tbc::val_a<ds::Option<std::string_view>> SessionFiles::copy(std::string_view value, tbc::val_a<std::span<char>> buffer) noexcept {

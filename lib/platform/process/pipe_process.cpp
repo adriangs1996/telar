@@ -27,7 +27,7 @@ namespace telar::runtime {
 
       if (input == ProcessInput::buffered_socket) {
         constexpr int capacity = 256 * 1024;
-        [[tbc::unsafe("setsockopt reads sizeof(capacity) bytes, the int capacity, on the socket ends this function owns")]] const bool sized = ::setsockopt(ends[0].get(), SOL_SOCKET, SO_RCVBUF, &capacity, sizeof(capacity)) == 0 && ::setsockopt(ends[1].get(), SOL_SOCKET, SO_SNDBUF, &capacity, sizeof(capacity)) == 0;
+        const bool sized = sys::setSocketOption(ends[0].get(), SOL_SOCKET, SO_RCVBUF, capacity) == 0 && sys::setSocketOption(ends[1].get(), SOL_SOCKET, SO_SNDBUF, capacity) == 0;
         if (!sized) {
           throw SystemError{"Size worker input buffers"};
         }
@@ -71,7 +71,7 @@ namespace telar::runtime {
 
     SpawnOptions options{POSIX_SPAWN_SETPGROUP};
 
-    [[tbc::unsafe("PipeProcess' precondition: specification's cwd is NUL-terminated")]] {
+    if (specification.cwd != nullptr) {
       options.changeDirectory(specification.cwd);
     }
 

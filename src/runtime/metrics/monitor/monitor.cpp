@@ -105,9 +105,8 @@ namespace telar::runtime {
       } else {
         ds::Array<char, id_digits> digits{};
         const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), user);
-        [[tbc::unsafe("to_chars returns a pointer within the digits it is given")]] const auto length = static_cast<std::size_t>(converted.ptr - digits.data());
 
-        found.name.assign({digits.data(), length});
+        found.name.assign(std::string_view{digits.data(), converted.ptr});
       }
 
       if (users.size() < maximum_cached_users) {
@@ -501,7 +500,7 @@ namespace telar::runtime {
 
     ds::Array<char, id_digits> digits{};
     const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), entry.record.pid);
-    [[tbc::unsafe("to_chars returns a pointer within the digits it is given")]] const std::string_view pid{digits.data(), static_cast<std::size_t>(converted.ptr - digits.data())};
+    const std::string_view pid{digits.data(), converted.ptr};
 
     return pid == filter || containsInsensitive(entry.name.view(), filter) || containsInsensitive(entry.command.view(), filter) || containsInsensitive(entry.user.view(), filter);
   }

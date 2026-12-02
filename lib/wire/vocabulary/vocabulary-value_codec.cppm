@@ -144,14 +144,14 @@ export {
         return checkedWireSize(LengthCodec::width, value.size());
       }
 
-      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(std::string_view value, std::span<Byte>& output) {
+      static void encode(std::string_view value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }
 
         LengthCodec::encode(static_cast<LengthCodec::value_type>(value.size()), output);
-        if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+        for (std::size_t index = 0; index < value.size(); ++index) {
+          output[index] = static_cast<Byte>(value[index]);
         }
 
         output = output.subspan(value.size());
@@ -201,14 +201,14 @@ export {
         return checkedWireSize(LengthCodec::width, value.size());
       }
 
-      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(value_type value, std::span<Byte>& output) {
+      static void encode(value_type value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }
 
         LengthCodec::encode(static_cast<LengthCodec::value_type>(value.size()), output);
         if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+          std::ranges::copy(value, output.begin());
         }
 
         output = output.subspan(value.size());
@@ -240,13 +240,13 @@ export {
         return value.size();
       }
 
-      [[tbc::unsafe("the output is checked to hold the encoded size above")]] static void encode(value_type value, std::span<Byte>& output) {
+      static void encode(value_type value, std::span<Byte>& output) {
         if (output.size() < encodedSize(value)) {
           throw EncodingError{"Output buffer too small"};
         }
 
         if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+          std::ranges::copy(value, output.begin());
         }
 
         output = output.subspan(value.size());

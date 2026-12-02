@@ -376,8 +376,8 @@ namespace telar::runtime::cli::machine {
           return ds::none;
         }
 
-        pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-        [[tbc::unsafe("poll reads and updates the one pollfd it is given, input of this frame")]] const int ready = ::poll(&input, 1, static_cast<int>(std::min<long long>(left, std::numeric_limits<int>::max())));
+        ds::Array input{pollfd{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0}};
+        const int ready = sys::poll(input.viewMut(), static_cast<int>(std::min<long long>(left, std::numeric_limits<int>::max())));
         if (ready < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -386,8 +386,8 @@ namespace telar::runtime::cli::machine {
           return ds::none;
         }
 
-        char byte = 0;
-        [[tbc::unsafe("read writes at most one byte into byte")]] const auto count = ::read(STDIN_FILENO, &byte, 1);
+        ds::Array<char, 1> byte{};
+        const auto count = sys::read(STDIN_FILENO, byte.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -396,7 +396,7 @@ namespace telar::runtime::cli::machine {
           return ds::none;
         }
 
-        if (byte == '\n') {
+        if (byte[0] == '\n') {
           SetupReport::Line line;
 
           line.assign({bytes.data(), size});
@@ -407,7 +407,7 @@ namespace telar::runtime::cli::machine {
           return ds::none;
         }
 
-        bytes.atMut(size++) = byte;
+        bytes.atMut(size++) = byte[0];
       }
     }
 

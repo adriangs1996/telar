@@ -12,6 +12,8 @@ module;
 
 export module telar.sys.socket;
 
+import std;
+
 // The C headers stay in this global module fragment only; importers reach their
 // declarations through these using-declarations instead of including them.
 export {
@@ -279,20 +281,20 @@ export {
   // body cannot expose; every Darwin target is little-endian, so each is a byte swap.
   static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__);
 
-  [[tbc::unsafe("__builtin_bswap32 reverses the bytes of the integer it is given, and touches no memory")]] inline constexpr uint32_t htonl(uint32_t value) noexcept {
-    return __builtin_bswap32(value);
+  inline constexpr uint32_t htonl(uint32_t value) noexcept {
+    return std::byteswap(value);
   }
 
-  [[tbc::unsafe("__builtin_bswap16 reverses the bytes of the integer it is given, and touches no memory")]] inline constexpr uint16_t htons(uint16_t value) noexcept {
-    return __builtin_bswap16(value);
+  inline constexpr uint16_t htons(uint16_t value) noexcept {
+    return std::byteswap(value);
   }
 
-  [[tbc::unsafe("__builtin_bswap32 reverses the bytes of the integer it is given, and touches no memory")]] inline constexpr uint32_t ntohl(uint32_t value) noexcept {
-    return __builtin_bswap32(value);
+  inline constexpr uint32_t ntohl(uint32_t value) noexcept {
+    return std::byteswap(value);
   }
 
-  [[tbc::unsafe("__builtin_bswap16 reverses the bytes of the integer it is given, and touches no memory")]] inline constexpr uint16_t ntohs(uint16_t value) noexcept {
-    return __builtin_bswap16(value);
+  inline constexpr uint16_t ntohs(uint16_t value) noexcept {
+    return std::byteswap(value);
   }
 #else
   // glibc and musl declare functions.
@@ -323,6 +325,25 @@ export namespace telar::sys {
   // The sixteen bytes of an IPv6 address.
   [[tbc::unsafe("every member of in6_addr's union is an array of integers over the same sixteen bytes")]] inline constexpr auto& addressBytes(in6_addr& address) noexcept {
     return address.s6_addr;
+  }
+
+  // Safe typed wrappers over memory-safe socket operations.
+  int socket(int domain, int type, int protocol) noexcept;
+  int listen(int descriptor, int backlog) noexcept;
+  int shutdown(int descriptor, int how) noexcept;
+  ssize_t send(int descriptor, std::span<const std::uint8_t> bytes, int flags = 0) noexcept;
+  ssize_t send(int descriptor, std::span<const std::byte> bytes, int flags = 0) noexcept;
+  ssize_t recv(int descriptor, std::span<std::uint8_t> buffer, int flags = 0) noexcept;
+  ssize_t recv(int descriptor, std::span<std::byte> buffer, int flags = 0) noexcept;
+  std::string_view formatAddress(in_addr address, std::span<char> buffer) noexcept;
+  std::string_view formatAddress(in6_addr address, std::span<char> buffer) noexcept;
+
+  template <typename Option>
+    requires std::is_trivially_copyable_v<Option>
+  [[tbc::generic]] int setSocketOption(int descriptor, int level, int name, const Option& value) noexcept {
+    [[tbc::unsafe("setsockopt reads sizeof(Option) bytes from the typed value passed")]] {
+      return ::setsockopt(descriptor, level, name, &value, static_cast<socklen_t>(sizeof(value)));
+    }
   }
 
 }

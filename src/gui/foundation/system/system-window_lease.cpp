@@ -44,8 +44,7 @@ namespace telar::gui::inline foundation::inline system {
       struct stat metadata{};
       constexpr mode_t permission_mask = 07777;
       constexpr mode_t required_permissions = 0600;
-      [[tbc::unsafe("fstat writes only metadata, a local; the kernel checks the descriptor")]] const auto inspected = ::fstat(descriptor, &metadata) == 0;
-      if (!inspected || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::geteuid() || metadata.st_nlink != 1 || (metadata.st_mode & permission_mask) != required_permissions) {
+      if (sys::fstat(descriptor, metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::geteuid() || metadata.st_nlink != 1 || (metadata.st_mode & permission_mask) != required_permissions) {
         throw std::runtime_error{"Unsafe GUI identity lock file"};
       }
     }
@@ -60,14 +59,9 @@ namespace telar::gui::inline foundation::inline system {
     const auto separator = endpoint.rfind('/');
     const auto directory_name = endpoint.substr(0, separator == 0 ? 1 : separator);
     const auto basename = endpoint.substr(separator + 1);
-    ds::Array<char, PATH_MAX> directory_path{};
-
-    std::ranges::copy(directory_name, directory_path.viewMut().begin());
     const auto directory = runtime::openPrivateParent(endpoint);
 
-    // directory_name is shorter than the endpoint, checked shorter than PATH_MAX.
-    [[tbc::unsafe("a NUL ends directory_path, the zeroed array directory_name is copied into, and realpath writes at most PATH_MAX bytes into canonical_endpoint_, which holds that many")]] const auto* const resolved = ::realpath(directory_path.dataMut(), canonical_endpoint_.dataMut());
-    if (resolved == nullptr) {
+    if (!runtime::realpathOf(directory_name, canonical_endpoint_.viewMut())) {
       throw std::runtime_error{"Cannot resolve runtime endpoint directory"};
     }
 
@@ -89,8 +83,7 @@ namespace telar::gui::inline foundation::inline system {
       auto file = runtime::openBeneath(directory.get(), name, {.flags = combineFlags(O_RDWR, O_CREAT), .permissions = private_file_permissions});
 
       validateFile(file.get());
-      [[tbc::unsafe("flock takes integers and touches no memory")]] const auto locked = ::flock(file.get(), combineFlags(LOCK_EX, LOCK_NB)) == 0;
-      if (!locked) {
+      if (sys::flock(file.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
         if (sys::lastError() == EWOULDBLOCK) {
           continue;
         }
@@ -99,20 +92,12 @@ namespace telar::gui::inline foundation::inline system {
       }
 
       slot_ = slot;
-      descriptor_ = file.release();
+      descriptor_ = std::move(file);
 
       return;
     }
 
     throw std::runtime_error{"No free GUI window identity slot"};
-  }
-
-  WindowLease::~WindowLease() {
-    if (descriptor_ >= 0) {
-      [[tbc::unsafe("descriptor_ is the lock file's descriptor this lease owns, closed once as it ends")]] {
-        ::close(descriptor_);
-      }
-    }
   }
 
   unsigned WindowLease::slot() const noexcept {

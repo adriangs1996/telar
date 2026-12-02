@@ -25,7 +25,7 @@ export {
 
     class SystemNameResolver {
     public:
-      [[tbc::unchecked("hostname is a NUL-terminated string")]] static ResolutionSummary resolve(const char* hostname, std::span<NetworkAddress> addresses) noexcept;
+      static ResolutionSummary resolve(std::string_view hostname, std::span<NetworkAddress> addresses) noexcept;
     };
 
   }
@@ -36,7 +36,7 @@ export {
   namespace telar::runtime {
 
     template <typename Resolver>
-    concept HostnameResolver = requires(const char* hostname, std::span<NetworkAddress> addresses) {
+    concept HostnameResolver = requires(std::string_view hostname, std::span<NetworkAddress> addresses) {
       { Resolver::resolve(hostname, addresses) } noexcept -> std::same_as<ResolutionSummary>;
     };
 
@@ -266,7 +266,7 @@ export {
 #if TELAR_DEBUG
         const auto started = trace::now();
 #endif
-        [[tbc::unsafe("request wrote the hostname into row.hostname, one byte longer than its maximum, and a NUL after it")]] const auto summary = Resolver::resolve(row.hostname.data(), row.result.addresses.viewMut());
+        const auto summary = Resolver::resolve(std::string_view{row.hostname.data(), row.length}, row.result.addresses.viewMut());
         const Lock lock;
 
         if (row.waiters == 0) {

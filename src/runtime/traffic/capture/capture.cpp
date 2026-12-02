@@ -82,7 +82,7 @@ namespace telar::runtime::traffic {
       }
 
       constexpr int poll_ms = 100;
-      [[tbc::unsafe("poll reads and writes descriptors.size() pollfd values of descriptors")]] const auto ready = ::poll(descriptors.dataMut(), descriptors.size(), poll_ms);
+      const auto ready = sys::poll(descriptors.viewMut(), poll_ms);
       if (ready < 0 && sys::lastError() != EINTR) {
         throw SystemError{"Poll packet capture"};
       }
@@ -100,9 +100,17 @@ namespace telar::runtime::traffic {
     }
   }
 
-  void Capture::offline(const char* path) {
+  void Capture::offline(std::string_view path) {
+    if (path.size() >= PATH_MAX || path.contains('\0')) {
+      throw SystemError{"Offline capture path is invalid", path.size() >= PATH_MAX ? ENAMETOOLONG : EINVAL};
+    }
+
+    ds::Array<char, PATH_MAX> terminated{};
+
+    std::ranges::copy(path, terminated.viewMut().begin());
+
     ds::Array<char, PCAP_ERRBUF_SIZE> error{};
-    [[tbc::unsafe("offline's precondition: path is NUL-terminated; pcap_open_offline writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and file closes the handle it opened once")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(path, error.dataMut()), &pcap_close};
+    [[tbc::unsafe("terminated holds path followed by a NUL; pcap_open_offline writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and file closes the handle it opened once")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> file{pcap_open_offline(terminated.data(), error.dataMut()), &pcap_close};
     if (!file) {
       throw std::runtime_error{error.data()};
     }
@@ -168,7 +176,7 @@ namespace telar::runtime::traffic {
 
   void Capture::drainControl() {
     ds::Array<Byte, Limits::metadata_bytes> bytes; // NOLINT(cppcoreguidelines-pro-type-member-init): offline capture drains after every packet, and recv writes what is read
-    [[tbc::unsafe("recv writes at most bytes.size() bytes into bytes")]] const auto count = ::recv(channel_.socket.get(), bytes.dataMut(), bytes.size(), MSG_DONTWAIT);
+    const auto count = sys::recv(channel_.socket.get(), bytes.viewMut(), MSG_DONTWAIT);
     if (count == 0 || (count < 0 && !socketWouldBlock(sys::lastError()))) {
       throw SystemError{"Traffic runtime disconnected", ECONNRESET};
     }
@@ -190,7 +198,7 @@ namespace telar::runtime::traffic {
     // Once any part of a frame is written it must finish, or close the channel.
     // Only a wholly unsent frame may be dropped under capture backpressure.
     const auto bytes = std::span<const Byte>{frame}.first(prefix.size() + payload.size());
-    [[tbc::unsafe("send reads at most bytes.size() bytes of bytes, a prefix of the frame")]] const auto count = ::send(socket.get(), bytes.data(), bytes.size(), 0);
+    const auto count = sys::send(socket.get(), bytes, 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       ++dropped;
       return;
@@ -212,11 +220,9 @@ namespace telar::runtime::traffic {
       pollfd descriptor{.fd = socket.get(), .events = POLLOUT, .revents = 0};
       constexpr int write_poll_ms = 20;
 
-      [[tbc::unsafe("poll reads and writes descriptor, one pollfd of this frame")]] {
-        ::poll(&descriptor, 1, write_poll_ms);
-      }
+      sys::poll(std::span{&descriptor, 1}, write_poll_ms);
 
-      [[tbc::unsafe("send reads at most remaining.size() bytes of remaining, a subspan of the frame")]] const auto written = ::send(socket.get(), remaining.data(), remaining.size(), 0);
+      const auto written = sys::send(socket.get(), remaining, 0);
       if (written > 0) {
         remaining = remaining.subspan(static_cast<std::size_t>(written));
       } else if (written == 0 || !socketWouldBlock(sys::lastError())) {

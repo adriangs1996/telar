@@ -20,7 +20,7 @@ export namespace telar::runtime::cli {
 
   int retainPluginCallback(lua_State* state, config::RetainedActionValidator& validator, config::LimitNotices& limits);
 
-  [[tbc::unchecked("options.entry is a NUL-terminated string")]] void runPluginWorker(Memory& memory, const PluginWorkerOptions& options);
+  void runPluginWorker(Memory& memory, const PluginWorkerOptions& options);
 
   void runRedirect(Memory& memory, std::span<char* const> arguments, bool cleanup);
 
@@ -28,6 +28,6 @@ export namespace telar::runtime::cli {
 
   void runServer(ConcurrentMemory& memory, const ServerOptions& options);
 
-  [[tbc::unchecked("each of arguments is a NUL-terminated string, alive through the call")]] void runTraffic(Memory& memory, std::span<char* const> arguments);
+  void runTraffic(Memory& memory, std::span<char* const> arguments);
 
 }

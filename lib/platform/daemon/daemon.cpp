@@ -10,11 +10,11 @@ import telar.tbc;
 
 namespace telar::runtime::cli {
 
-  FileDescriptor openStartLog(const char* path) noexcept {
+  FileDescriptor openStartLog(std::string_view path) noexcept {
     constexpr mode_t private_file_mode = 0600;
-    [[tbc::unsafe("openStartLog's precondition: path is NUL-terminated; open's third argument is the mode_t O_CREAT reads")]] FileDescriptor file{::open(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    FileDescriptor file{openPath(path, combineFlags(O_WRONLY, O_CREAT, O_APPEND, O_NOFOLLOW, O_CLOEXEC, O_NONBLOCK), private_file_mode)};
     struct stat state{};
-    [[tbc::unsafe("fstat fills state, a local struct stat, from file, which is checked open first")]] const bool private_regular_file = file && ::fstat(file.get(), &state) == 0 && S_ISREG(state.st_mode) && state.st_uid == ::getuid() && state.st_nlink == 1;
+    const bool private_regular_file = file && sys::fstat(file.get(), state) == 0 && S_ISREG(state.st_mode) && state.st_uid == ::getuid() && state.st_nlink == 1;
 
     [[tbc::unsafe("fchmod and ftruncate act on file, the descriptor this function owns, checked open above")]] {
       if (!private_regular_file || ::fchmod(file.get(), private_file_mode) != 0 || ::ftruncate(file.get(), 0) != 0) {
@@ -26,8 +26,8 @@ namespace telar::runtime::cli {
   }
 
   pid_t spawnDaemon(const char* executable, char* const* arguments, const char* log_path) {
-    [[tbc::unsafe("spawnDaemon's precondition: log_path is NUL-terminated")]] const auto log = openStartLog(log_path);
-    [[tbc::unsafe("the path is a literal, and open reads no third argument without O_CREAT")]] const FileDescriptor ignored{::open("/dev/null", combineFlags(O_RDWR, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const auto log = openStartLog(log_path != nullptr ? std::string_view{log_path} : std::string_view{});
+    const FileDescriptor ignored{openPath("/dev/null", combineFlags(O_RDWR, O_CLOEXEC))};
     if (!ignored) {
       throw SystemError{"Open daemon standard streams"};
     }
@@ -37,9 +37,7 @@ namespace telar::runtime::cli {
     spawn.redirect(ignored.get(), STDIN_FILENO);
     spawn.redirect(ignored.get(), STDOUT_FILENO);
     spawn.redirect(log ? log.get() : ignored.get(), STDERR_FILENO);
-    [[tbc::unsafe("the path is a string literal")]] {
-      spawn.changeDirectory("/");
-    }
+    spawn.changeDirectory("/");
 
     spawn.closeOthers();
     pid_t child = -1;
@@ -86,10 +84,7 @@ namespace telar::runtime::cli {
     }
 
     if (!options.config.empty()) {
-      // realpath reads a C string, and a view need not end in a NUL.
-      const ds::String<Memory> config{memory, options.config};
-      [[tbc::unsafe("config ends in a NUL, and realpath writes at most PATH_MAX bytes, what config_path holds")]] const auto* const resolved = ::realpath(config.data(), config_path.dataMut());
-      if (resolved == nullptr) {
+      if (!realpathOf(options.config, config_path.viewMut())) {
         throw SystemError{"Resolve daemon configuration"};
       }
 

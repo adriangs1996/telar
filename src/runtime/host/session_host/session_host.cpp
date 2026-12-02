@@ -35,12 +35,12 @@ namespace telar::runtime {
     });
   }
 
-  bool codexHooksInstalled(const char* override_directory, std::string_view home) noexcept {
+  bool codexHooksInstalled(std::string_view override_directory, std::string_view home) noexcept {
     const auto provider = config::IntegrationProvider::describe(AgentProvider::codex);
     ds::Array<char, PATH_MAX> path{};
     bool joined = false;
 
-    if (override_directory != nullptr && *override_directory != '\0') {
+    if (!override_directory.empty()) {
       joined = joinPath(path.viewMut(), {override_directory, provider.environment_suffix, "/", provider.file});
     } else if (!home.empty()) {
       joined = joinPath(path.viewMut(), {home, "/", provider.home_directory, "/", provider.file});
@@ -69,9 +69,7 @@ namespace telar::runtime {
       return false;
     }
 
-    [[tbc::unsafe("getenv reads the provider's environment name, a C string literal, and returns null or a NUL-terminated value of the environment")]] {
-      return codexHooksInstalled(std::getenv(config::IntegrationProvider::describe(AgentProvider::codex).environment), processHome()); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    }
+    return codexHooksInstalled(process_environment.lookup(config::IntegrationProvider::describe(AgentProvider::codex).environment), processHome());
   }
 
 }
