@@ -390,6 +390,16 @@ namespace telar::gui::application {
     activity::acknowledge(*this);
     const auto* active = activeTab();
 
+    // A pane attaches at the size the layout gives it: a pane this window never laid out holds the
+    // default size, and a runtime that took it would shrink, and so crop, what the pane shows.
+    if (auto* tab = activeTabMut(); tab != nullptr) {
+      features::workbench::arrange(workbench, *tab, [this](std::uint64_t pane_id, TerminalSize size) {
+        if (const auto* pane = findPane(pane_id); pane != nullptr && !pane->attached) {
+          resize(pane_id, size);
+        }
+      });
+    }
+
     for (auto& pane : panes.viewMut()) {
       const auto visible = active != nullptr && active->layout.contains(pane->id) && (!active->fullscreen || pane->id == active->focused_pane);
       if (visible && !pane->attached && !pane->attaching && !pane->exited) {

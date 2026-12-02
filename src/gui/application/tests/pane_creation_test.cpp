@@ -314,6 +314,26 @@ namespace {
     check(client.findPane(1) == nullptr && client.focusedPane()->id == 4 && client.activeTab()->layout.contains(2), "a confirmed pane must join the surviving tab when its original source has exited");
   }
 
+  void aPaneFirstSeenInASnapshotAttachesAtItsLayoutSize() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openFirstPane(client, transport);
+    const auto location = client.activeTab()->location;
+    const auto rows = client.findPane(1)->size.rows;
+    const ds::Array panes{PaneDescriptor{.pane_id = 1, .lifecycle = PaneLifecycle::running, .pane_generation = 1}, PaneDescriptor{.pane_id = 2, .lifecycle = PaneLifecycle::running, .pane_generation = 1}};
+
+    deliver(client, TabSnapshot{.request_id = 1, .location = location, .panes = panes});
+    const auto attach = transport.last<OpenPane>();
+
+    check(attach.target.id == 2 && attach.size != default_terminal_size && attach.size.rows == rows, "a pane the window never laid out must attach at its layout size, not the default one");
+    const auto resizes = transport.count(ClientTag::pane_resize);
+
+    deliver(client, PaneOpened{.request_id = attach.request_id, .pane_id = 2, .location = location, .pane_generation = 1});
+    check(transport.count(ClientTag::pane_resize) == resizes, "an attached pane must not be resized again to the size it attached at");
+  }
+
   void anEmptyWorkbenchCannotCreateOrResizeProcesses() {
     SystemAllocator memory;
     Transport transport;
@@ -459,6 +479,7 @@ namespace {
   const telar::testing::Case case_late_split_confirmation_preserves_the_active_tab_and_duplicate_ownership{"pane_creation.late_split_confirmation_preserves_the_active_tab_and_duplicate_ownership", lateSplitConfirmationPreservesTheActiveTabAndDuplicateOwnership};
   const telar::testing::Case case_confirmation_cannot_recreate_a_removed_tab{"pane_creation.confirmation_cannot_recreate_a_removed_tab", confirmationCannotRecreateARemovedTab};
   const telar::testing::Case case_a_vanished_source_uses_the_surviving_tab_membership{"pane_creation.a_vanished_source_uses_the_surviving_tab_membership", aVanishedSourceUsesTheSurvivingTabMembership};
+  const telar::testing::Case case_a_pane_first_seen_in_a_snapshot_attaches_at_its_layout_size{"pane_creation.a_pane_first_seen_in_a_snapshot_attaches_at_its_layout_size", aPaneFirstSeenInASnapshotAttachesAtItsLayoutSize};
   const telar::testing::Case case_an_empty_workbench_cannot_create_or_resize_processes{"pane_creation.an_empty_workbench_cannot_create_or_resize_processes", anEmptyWorkbenchCannotCreateOrResizeProcesses};
   const telar::testing::Case case_adoption_recovers_from_every_allocation_failure{"pane_creation.adoption_recovers_from_every_allocation_failure", adoptionRecoversFromEveryAllocationFailure};
   const telar::testing::Case case_routed_commands_reject_busy_and_unavailable_creation{"pane_creation.routed_commands_reject_busy_and_unavailable_creation", routedCommandsRejectBusyAndUnavailableCreation};
