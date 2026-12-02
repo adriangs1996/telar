@@ -1250,8 +1250,7 @@ export {
         pane = 1,
         tab = 2,
         workspace = 3,
-        // The window's own: the review of what the agent of pane `id` changed. The wire carries
-        // kinds up to `workspace` only.
+        // The review of what the agent of pane `id` changed.
         review = 4,
       };
 
@@ -1589,7 +1588,7 @@ export {
     };
 
     template <>
-    struct BodySchema<NotificationTarget> : TaggedIdSerializer<NotificationTarget, 3> {};
+    struct BodySchema<NotificationTarget> : TaggedIdSerializer<NotificationTarget, 4> {};
 
     template <>
     struct BodySchema<NotificationBody>

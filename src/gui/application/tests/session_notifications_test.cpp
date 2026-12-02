@@ -220,6 +220,35 @@ namespace {
     check(transport.count(ClientTag::acknowledge_agent) == acknowledgements + 1 && transport.last<AcknowledgeAgent>().pane_id == 1, "and the turn is acknowledged");
   }
 
+  // E2E-8: the runtime's count of the hunks an agent changed since a send takes the place of the
+  // card its finished turn raised.
+  void aReviewAgainTakesThePlaceOfTheAgentsCard() {
+    SystemAllocator memory;
+    Transport transport;
+    Client client{memory, transport};
+    ds::Array entries{agentSnapshotEntry()};
+
+    Clock::now_ns = second;
+    deliver(client, AgentSnapshot{.revision = 1, .entries = entries});
+    entries.atMut(0).status = AgentStatus::done;
+    deliver(client, AgentSnapshot{.revision = 2, .entries = entries});
+
+    const auto done = application::notifications::center(client).items().front().id;
+    Notification again;
+
+    again.level = NotificationLevel::success;
+    again.target = {.kind = NotificationTarget::Kind::review, .id = 1};
+    again.title = "codex · pane 1";
+    again.message = "Review again: 2 hunks changed since";
+    deliver(client, again);
+
+    const auto& center = application::notifications::center(client);
+
+    check(center.find(done)->phase == NotificationItem::Phase::exiting, "the agent's done card leaves");
+    check(center.items().size() == 2 && center.items().front().message.view() == "Review again: 2 hunks changed since" && center.items().front().target.kind == NotificationTarget::Kind::review, "for the card that counts what changed and opens its review");
+  }
+
+  const telar::testing::Case case_review_again{"session_notifications.a_review_again_takes_the_place_of_the_agents_card", aReviewAgainTakesThePlaceOfTheAgentsCard};
   const telar::testing::Case case_wire_messages_own_text_and_retain_structured_actions{"session_notifications.wire_messages_own_text_and_retain_structured_actions", wireMessagesOwnTextAndRetainStructuredActions};
   const telar::testing::Case case_agent_transitions_publish_only_after_a_committed_revision{"session_notifications.agent_transitions_publish_only_after_a_committed_revision", agentTransitionsPublishOnlyAfterACommittedRevision};
   const telar::testing::Case case_routed_dismissal_completes_once_and_preserves_its_route{"session_notifications.routed_dismissal_completes_once_and_preserves_its_route", routedDismissalCompletesOnceAndPreservesItsRoute};

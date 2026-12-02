@@ -661,6 +661,11 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
+  std::span<const AgentSoundNotification> AgentService<Poller, History>::sounds() const noexcept {
+    return sounds_.queued();
+  }
+
+  template <EventLoop Poller, HistoryEventSink History>
   void AgentService<Poller, History>::projected(std::uint64_t pane, std::uint64_t generation) noexcept {
     const auto pending = DescriptionQueue::pending(agents_);
 
@@ -2876,6 +2881,13 @@ namespace telar::runtime {
       return "open";
     }
 
+    void appendNumber(ds::String<ConcurrentMemory>& json, std::uint64_t value) {
+      ds::Array<char, 24> digits{};
+      const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), value);
+
+      json.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+    }
+
     // `{"kind":…,"id":"<id>","slot":…` and what `fields` adds, then `}`.
     template <typename Fields>
     tbc::val_a<ds::String<ConcurrentMemory>> slotCall(tbc::mut_a<ConcurrentMemory> memory, std::string_view kind, ReviewSlotKind slot, std::uint64_t id, const Fields& fields) {
@@ -3107,8 +3119,39 @@ namespace telar::runtime {
       }
     }
 
+    if (!result.notification.empty()) {
+      for (auto* client : clients_.items()) {
+        if (client != nullptr && client->role == ClientRole::interactive) {
+          client->connection.sendPayload(result.notification.view());
+        }
+      }
+    }
+
     if (result.delivery) {
       deliverReview(result.pane, *result.delivery);
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewFinishedTurns() {
+    // A ready sound is a turn that went from working to done.
+    for (std::size_t index = 0; index < agents_.sounds().size(); ++index) {
+      const auto sound = agents_.sounds()[index];
+
+      if (sound.sound != AgentSound::ready) {
+        continue;
+      }
+
+      ReviewRequest request{memory_};
+
+      request.kind = ReviewRequestKind::finished;
+      request.text.assign(R"({"pane":)");
+      appendNumber(request.text, sound.pane_id);
+      request.text.append(R"(,"generation":)");
+      appendNumber(request.text, sound.pane_generation);
+      request.text.push('}');
+      askReview(std::move(request));
     }
   }
 
@@ -3210,6 +3253,13 @@ namespace telar::runtime {
     request.text.assign(delivery.receipt.view().substr(0, delivery.receipt.size() - 1));
     request.text.append(R"(,"to":)");
     appendJsonText(request.text, to.view());
+    if (const auto* agent = model_.panes.find(pane)) {
+      request.text.append(R"(,"agent":)");
+      appendNumber(request.text, agent->id);
+      request.text.append(R"(,"generation":)");
+      appendNumber(request.text, agent->generation);
+    }
+
     request.text.push('}');
     askReview(std::move(request));
   }
@@ -4523,6 +4573,7 @@ namespace telar::runtime {
     }));
 
     timeout = std::min(timeout, workspace_git_.tick(model_, now));
+    reviewFinishedTurns();
     deliverQueued();
 
     for (std::size_t slot = 0; slot < clients_.items().size(); ++slot) {

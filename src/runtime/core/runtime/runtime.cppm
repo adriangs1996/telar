@@ -177,6 +177,9 @@ export {
       // Sends the agent sounds reported since the last delivery to subscribed clients.
       void deliverSounds(ClientStore& clients) noexcept;
 
+      // The agent sounds reported since the last delivery.
+      [[nodiscard]] std::span<const AgentSoundNotification> sounds() const noexcept;
+
     private:
       // Stamps an agent whose projection changed, named by its pane: it may queue for a description and
       // takes the next sequence. The table lends one entry at a time, so the caller holds none across it.
@@ -929,6 +932,8 @@ export {
       void reviewed(ReviewResult& result);
       // Types a review's prompt into an agent's pane, or starts a new agent with it.
       void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Asks the review's worker what each agent whose turn just ended changed of a review sent to it.
+      void reviewFinishedTurns();
       // Hands the review module of an editor pane a JSON object.
       void tellReview(std::uint64_t pane_id, std::string_view json);
 

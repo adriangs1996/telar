@@ -148,6 +148,18 @@ namespace telar::gui::application::notifications {
   }
 
   Change receive(Session& session, const Notification& message) {
+    // What an agent changed since a send is told on its card: it takes the place of the window's own.
+    if (message.target.kind == NotificationTarget::Kind::review) {
+      for (std::size_t index = 0; index < center(session).items().size(); ++index) {
+        const auto item = center(session).items()[index].id;
+        const auto target = center(session).items()[index].target;
+
+        if (target.id == message.target.id && (target.kind == NotificationTarget::Kind::pane || target.kind == NotificationTarget::Kind::review)) {
+          static_cast<void>(dismiss(session, item));
+        }
+      }
+    }
+
     publish(session, {.level = message.level, .target = message.target, .title = message.title, .message = message.message, .link = message.link, .duration_ns = static_cast<std::uint64_t>(message.duration_ms) * NotificationInput::nanoseconds_per_millisecond});
 
     return Change::notification;

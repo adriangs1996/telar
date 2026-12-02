@@ -15,6 +15,7 @@ import telar.render.document;
 import telar.runtime.review.diff;
 import telar.runtime.review.store;
 import telar.vocabulary;
+import telar.wire.clients;
 import telar.wire.vocabulary;
 import telar.wire.runtime;
 import telar.wire.review;
@@ -474,7 +475,8 @@ namespace telar::runtime {
         card_ends(memory),
         card_panes(memory),
         reply(memory),
-        changed(memory) {}
+        changed(memory),
+        notification(memory) {}
 
   // A review resolved: where it is, what it compares, and what changed.
   struct ReviewService::Session {
@@ -650,7 +652,8 @@ namespace telar::runtime {
         program_(memory),
         store_(memory, database),
         sessions_(memory),
-        panes_(memory) {
+        panes_(memory),
+        sent_(memory) {
     program_.assign(program);
   }
 
@@ -663,6 +666,11 @@ namespace telar::runtime {
       : key(memory),
         path(memory),
         toggled(memory) {}
+
+  ReviewService::SentReview::SentReview(ConcurrentMemory& memory)
+      : key(memory),
+        to(memory),
+        hunks(memory) {}
 
   std::uint64_t ReviewService::rendered() const noexcept {
     return rendered_;
@@ -712,6 +720,9 @@ namespace telar::runtime {
       return;
     case ReviewRequestKind::comment:
       comment(request, result);
+      return;
+    case ReviewRequestKind::finished:
+      finished(request, result);
       return;
     }
   }
@@ -2010,6 +2021,71 @@ namespace telar::runtime {
     message.push('.');
     refreshPanes(session, request.now, result);
     notify(result, request.pane, message.view(), "info");
+
+    // The hunks the agent is handed, to count once its turn ends the ones it changed.
+    const auto agent = readNumber(parsed, "agent").valueOr(0);
+
+    if (agent == 0) {
+      return;
+    }
+
+    for (std::size_t index = 0; index < sent_.size(); ++index) {
+      if (sent_[index].pane == agent) {
+        static_cast<void>(sent_.remove(index));
+        break;
+      }
+    }
+
+    SentReview sent{memory_};
+
+    sent.pane = agent;
+    sent.generation = readNumber(parsed, "generation").valueOr(0);
+    sent.key.assign(session.key.view());
+    sent.to.assign(to.view());
+    for (const auto& hunk : session.set.allHunks()) {
+      sent.hunks.push(hunk.id);
+    }
+
+    sent_.push(std::move(sent));
+  }
+
+  // An agent's turn ended: the hunks of the review sent to it that it changed since, on its card.
+  // Each changed hunk has a new id, so the review shows it unseen.
+  void ReviewService::finished(const ReviewRequest& request, ReviewResult& result) {
+    const auto parsed = JsonValue::parse(request.text.view());
+    const auto pane = readNumber(parsed, "pane").valueOr(0);
+    const auto generation = readNumber(parsed, "generation").valueOr(0);
+    std::size_t index = 0;
+
+    while (index < sent_.size() && (sent_[index].pane != pane || sent_[index].generation != generation)) {
+      ++index;
+    }
+
+    if (index == sent_.size()) {
+      return;
+    }
+
+    const auto sent = sent_.remove(index);
+    Session session{memory_};
+
+    reopen(request, sent.key.view(), session);
+
+    std::uint32_t changed = 0;
+
+    for (const auto& hunk : session.set.allHunks()) {
+      changed += std::ranges::find(sent.hunks.view(), hunk.id) == sent.hunks.view().end() ? 1U : 0U;
+    }
+
+    if (changed == 0) {
+      return;
+    }
+
+    Text message{memory_};
+
+    message.assign("Review again: ");
+    appendNumber(message, changed);
+    message.append(changed == 1 ? " hunk changed since" : " hunks changed since");
+    encode(result.notification, Notification{NotificationBody{.level = NotificationLevel::success, .target = {.kind = NotificationTarget::Kind::review, .id = pane}, .title = sent.to.view(), .message = message.view()}});
   }
 
   // --- Prompts.

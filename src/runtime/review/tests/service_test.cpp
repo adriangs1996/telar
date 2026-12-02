@@ -7,6 +7,7 @@ import telar.base.text.json;
 import telar.platform.fs;
 import telar.runtime.review.service;
 import telar.runtime.review.tests.fixture;
+import telar.wire.clients;
 import telar.wire.vocabulary;
 import telar.wire.review;
 
@@ -416,6 +417,67 @@ namespace {
     check(query(reviewer, fixture.main(), "worktree:fix-scrollback").contains("Is capacity what the budget means?"), "the change set holds the draft");
   }
 
+  // E2E-8: after a send, the agent changes 2 hunks and finishes: its card says so, the review shows
+  // exactly those 2 unseen, and the comment on lines that changed is outdated.
+  void reviewsAgainAfterAFix() {
+    const Fixture fixture;
+    Reviewer reviewer{database(fixture), ""};
+
+    reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
+
+    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto file = [&](std::string_view path) {
+      return Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path)), "file");
+    };
+
+    for (const std::string_view path : {"src/ring.hpp", "src/scrollback.cpp", "tests/scrollback_test.cpp", "docs/configuration.md"}) {
+      for (const auto& id : hunkIds(file(path))) {
+        reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"{}","id":"{}","viewed":true}})", key, path, id));
+      }
+    }
+
+    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Say it is one step."}})", key));
+
+    const auto sent = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
+    const auto receipt = std::string{sent.delivery->receipt.view()};
+
+    reviewer.ask(ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7","agent":7,"generation":2})");
+    check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":1})").notification.empty(), "another generation's turn says nothing");
+
+    // The fake agent changes the commented line and the ring's comment.
+    output(std::format("cd '{}' && perl -pi -e 's|^( *lines_.eraseFront\\(dropped\\);)|$1 // in one step|' src/scrollback.cpp", fixture.worktree()));
+    output(std::format("cd '{}' && perl -pi -e 's|in one step[.]|at once.|' src/ring.hpp", fixture.worktree()));
+
+    const auto finished = reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+    std::vector<Byte> arena(64 * 1024);
+    DecodeStorage storage{arena};
+
+    check(!finished.notification.empty(), "the finished turn tells the window");
+
+    const auto card = Codec::decode<Notification>(finished.notification.view(), storage);
+
+    check(card.message == "Review again: 2 hunks changed since", std::format("its card counts the changed hunks: {}", card.message));
+    check(card.title == "codex · pane 7" && card.target.kind == NotificationTarget::Kind::review && card.target.id == 7, "and opens the review of the agent's pane");
+    check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})").notification.empty(), "the send is forgotten once told");
+
+    const auto reopened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+
+    check(field(reopened, "hunks") == "5" && field(reopened, "viewed") == "3", std::format("exactly the 2 changed hunks are unseen: {}", reopened.substr(0, 200)));
+
+    std::vector<std::string> unseen;
+
+    for (const std::string_view path : {"src/ring.hpp", "src/scrollback.cpp"}) {
+      JsonValue::parse(file(path)).field("hunks")->eachElement([&](const JsonValue& hunk) {
+        if (hunk.field("viewed")->encoded() == "false") {
+          unseen.push_back(std::format("{}:{}", path, hunk.field("new_start")->encoded()));
+        }
+      });
+    }
+
+    check(unseen == std::vector<std::string>{"src/ring.hpp:14", "src/scrollback.cpp:22"}, std::format("the ring's hunk and the trim's: {}", unseen));
+    check(file("src/scrollback.cpp").contains("\"state\":\"outdated\""), "the comment on the changed line is outdated");
+  }
+
   // The flags of the cards a result sends, in order.
   std::vector<std::pair<std::uint64_t, Byte>> cardFlags(const ReviewResult& result) {
     std::vector<std::pair<std::uint64_t, Byte>> flags;
@@ -489,6 +551,7 @@ namespace {
   const telar::testing::Case case_render{"e2e.commentsRender", commentsRender};
   const telar::testing::Case case_fix{"e2e.fixesWithAnAgent", fixesWithAnAgent};
   const telar::testing::Case case_drafts{"e2e.agentsFileDrafts", agentsFileDrafts};
+  const telar::testing::Case case_again{"e2e.reviewsAgainAfterAFix", reviewsAgainAfterAFix};
   const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
 

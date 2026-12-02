@@ -64,6 +64,8 @@ export namespace telar::runtime {
     comment,
     // The runtime delivered a prompt: `text` is the JSON of what was sent.
     delivered,
+    // An agent's turn ended: `text` is `{"pane":…,"generation":…}`.
+    finished,
   };
 
   struct ReviewRequest {
@@ -129,6 +131,8 @@ export namespace telar::runtime {
     // The worktree whose review changed, for ReviewChanged; empty when none did.
     ds::String<ConcurrentMemory> changed;
     ds::Option<ReviewDelivery> delivery;
+    // A Notification for every window, encoded; empty when none.
+    ds::Vec<Byte, ConcurrentMemory> notification;
   };
 
   class ReviewService {
@@ -171,11 +175,24 @@ export namespace telar::runtime {
       ds::Vec<std::uint64_t, ConcurrentMemory> toggled;
     };
 
+    // A review sent to an agent: the hunks it had then, to count what the agent changed since.
+    struct SentReview {
+      explicit SentReview(ConcurrentMemory& memory);
+
+      std::uint64_t pane = 0;
+      std::uint64_t generation = 0;
+      Text key;
+      // Who it went to, as the person was told: `codex · pane 7`.
+      Text to;
+      ds::Vec<std::uint64_t, ConcurrentMemory> hunks;
+    };
+
     void answer(const ReviewRequest& request, ReviewResult& result);
     void fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message);
     void editor(const ReviewRequest& request, ReviewResult& result);
     void query(const ReviewRequest& request, ReviewResult& result);
     void comment(const ReviewRequest& request, ReviewResult& result);
+    void finished(const ReviewRequest& request, ReviewResult& result);
 
     void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
     void load(Session& session);
@@ -221,6 +238,8 @@ export namespace telar::runtime {
     ReviewStore store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;
     ds::Vec<ShownReview, ConcurrentMemory> panes_;
+    // shortcut: kept in memory, so a runtime restart forgets what was sent, keep it in review.db if that matters.
+    ds::Vec<SentReview, ConcurrentMemory> sent_;
     std::uint64_t rendered_ = 0;
     std::atomic<bool> stopping_{false};
   };
