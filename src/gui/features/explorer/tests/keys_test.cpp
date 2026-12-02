@@ -68,6 +68,7 @@ namespace {
 
     check(typed(keys, "zo").command == Command::unfold && typed(keys, "zc").command == Command::fold && typed(keys, "zR").command == Command::unfold_all);
     check(typed(keys, "cw").command == Command::rename && typed(keys, "cc").command == Command::rename_whole);
+    check(typed(keys, "gr").command == Command::review, "gr reviews what changed");
     check(typed(keys, "i").command == Command::rename_start && typed(keys, "I").command == Command::rename_start && typed(keys, "a").command == Command::rename_end && typed(keys, "A").command == Command::rename_end);
     check(feed(keys, character('n', static_cast<unsigned>(KeyChord::Modifier::control)), false).command == Command::down && feed(keys, character('p', static_cast<unsigned>(KeyChord::Modifier::control)), false).command == Command::up);
     check(feed(keys, character('n', static_cast<unsigned>(KeyChord::Modifier::control)), true).command == Command::down, "in a selection too");

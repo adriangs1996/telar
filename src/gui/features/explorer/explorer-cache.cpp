@@ -874,6 +874,7 @@ namespace telar::gui::features::explorer {
     state.committing = 0;
     state.error.assign({});
     state.repository.stale = true;
+    state.review.stale = state.review.known;
     ++state.settled;
     ++state.revision;
     return true;
@@ -1177,6 +1178,7 @@ namespace telar::gui::features::explorer {
     }
 
     state.repository.stale = true;
+    state.review.stale = state.review.known;
     // What a filter found may name what is gone: it is asked again.
     if (state.search.known || state.search.waiting != 0) {
       state.search.known = false;
