@@ -239,6 +239,7 @@
       "commands/worktree",
       "commands/machine",
       "commands/launch_commands",
+      "commands/review",
       "tests"
     ]
   },
@@ -366,6 +367,7 @@
     "src/cli/commands/machine/machine.cppm": "telar.cli.commands.machine",
     "src/cli/commands/machine_gateway/machine_gateway.cppm": "telar.cli.commands.machine_gateway",
     "src/cli/commands/monitor/monitor.cppm": "telar.cli.commands.monitor",
+    "src/cli/commands/review/review.cppm": "telar.cli.commands.review",
     "src/cli/commands/plugin/plugin.cppm": "telar.cli.commands.plugin",
     "src/cli/commands/project_setup/project_setup.cppm": "telar.cli.commands.project_setup",
     "src/cli/commands/tab/tab.cppm": "telar.cli.commands.tab",
@@ -1342,6 +1344,9 @@
     ],
     "src/cli/commands/monitor": [
       "telar.cli.commands.monitor"
+    ],
+    "src/cli/commands/review": [
+      "telar.cli.commands.review"
     ],
     "src/cli/commands/plugin": [
       "telar.cli.commands.plugin"

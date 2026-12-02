@@ -736,6 +736,7 @@ namespace telar::gui::qt {
     case ClientAction::plugin_disable:
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       return false;
     }
 

@@ -1,0 +1,25 @@
+telar review: Review a change set in the editor, read it, and comment on it
+
+Usage: telar review [SOURCE] [--client ID] [--socket PATH]
+       telar review --json [SOURCE] [--socket PATH]
+       telar review comment TARGET TEXT [--source SOURCE] [--json] [--socket PATH]
+
+Commands:
+  (none)          Open the review in the editor pane of a window, as `telar edit` opens a file
+  comment         Add a comment to the review, as a draft the person accepts or dismisses
+
+SOURCE is `uncommitted` (what changed in the worktree, the default), `worktree:NAME`
+(a worktree telar made, by its branch or title, against where it branched), or `A..B`
+(a range of commits, read only). The review is of the worktree the command runs in.
+
+Effects: without --json the runtime forwards the request to a window: the one
+`--client ID` names, or the one last typed in. The window opens the review in the
+editor pane of the tab of the pane the command runs in, or of its active tab; a tab
+without an editor pane gets one. With --json the runtime reads the change set:
+`source`, `label`, `root`, `base`, `readonly`, `truncated`, `files` (path, old_path,
+status, group, added, removed, binary, folded, too_large, hunks, viewed), `hunks`
+(path, id, old_start, old_count, new_start, new_count, viewed, staged) and `comments`
+(id, parent, path, from, to, author, state, sent_to, created_at, source).
+
+Exit 0; 1 outside a git repository or for a source that does not resolve; 2 no window
+attached, or none with that ID.

@@ -20,6 +20,7 @@ import telar.cli.commands.worktree;
 import telar.cli.commands.worktree_git;
 import telar.cli.console.render;
 import telar.cli.commands.monitor;
+import telar.cli.commands.review;
 import telar.cli.console.command_error;
 import telar.platform.error;
 import telar.base.memory.allocators;
@@ -69,6 +70,8 @@ namespace telar::runtime::cli {
         return file_transfer::run(file_transfer::Options::parse(options));
       case Family::runtime:
         return runRuntime(memory, RuntimeOptions::parse(options));
+      case Family::review:
+        return review::run(memory, review::Options::parse(options));
       case Family::process:
       case Family::monitor:
         return monitor::run(memory, monitor::Options::parse(family, options));

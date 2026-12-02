@@ -309,7 +309,7 @@ namespace telar::runtime::cli::window {
       Text absolute{output.memory()};
       const bool edits = options.action == ClientAction::editor_open;
       const auto text = edits ? fromHere(absolute, options.text) : options.text;
-      const auto target_id = edits ? callingPane() : options.target_id;
+      const auto target_id = edits || options.action == ClientAction::review_open ? callingPane() : options.target_id;
 
       if (text.size() > maximum_command_text) {
         throw Failure{"InvalidClientCommandText"};

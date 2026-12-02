@@ -112,6 +112,19 @@ namespace telar::gui::application {
 
       return Change::model;
     }
+    case ClientAction::review_open: {
+      const auto* named = message.target_id == 0 ? nullptr : findPane(message.target_id);
+      const auto* source = named != nullptr && active_tab && sameTab(named->location, *active_tab) ? named : application::focusedPane(panes, tabs, active_tab);
+
+      if (source == nullptr || !nvim::review(*this, source->id, message.text, {})) {
+        throw EncodingError{"EditorUnavailable"};
+      }
+
+      reply.status = ClientCommandStatus::admitted;
+      reply.text = {};
+
+      return Change::model;
+    }
     case ClientAction::client_open_goto:
     case ClientAction::client_open_history:
     case ClientAction::client_copy_mode:
@@ -224,6 +237,7 @@ namespace telar::gui::application {
     case ClientAction::plugin_disable:
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       throw EncodingError{"Invalid navigation command"};
     }
   }
@@ -323,6 +337,7 @@ namespace telar::gui::application {
     case ClientAction::plugin_disable:
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       throw EncodingError{"Invalid pane command"};
     }
   }

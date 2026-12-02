@@ -383,6 +383,26 @@ namespace telar::runtime::cli {
       return self;
     }
 
+    // `telar review [SOURCE]` opens the review in a window; with --json, or `comment`, it is the
+    // runtime's, which the family's own parser reads.
+    if (!words.empty() && std::string_view{words[0]} == "review") {
+      const auto rest = words.subspan(1);
+      const bool own = std::ranges::any_of(rest, [](const char* word) {
+        return std::string_view{word} == "--json";
+      }) || (!rest.empty() && std::string_view{rest[0]} == "comment");
+
+      if (own) {
+        return ds::none;
+      }
+
+      RoutedOptions self{.action = ClientAction::review_open};
+      Cursor cursor{rest};
+
+      self.positionals(cursor);
+      self.options(cursor);
+      return self;
+    }
+
     if (words.size() < 2) {
       return ds::none;
     }
@@ -490,6 +510,13 @@ namespace telar::runtime::cli {
       placed(text, value);
       break;
     }
+    case review_open:
+      // The source is optional: without one, what changed in the worktree.
+      if (const auto rest = cursor.rest(); !rest.empty() && !std::string_view{rest[0]}.starts_with("--")) {
+        text = cursor.take("MissingSource");
+      }
+
+      break;
     case layout_apply:
       text = cursor.take("MissingLayoutToken");
       break;
