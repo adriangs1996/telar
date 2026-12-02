@@ -49,8 +49,8 @@ export {
       Database(Database&&) = delete;
       Database& operator=(Database&&) = delete;
 
-      [[tbc::unchecked("sql is a NUL-terminated string")]] void execute(const char* sql);
-      [[tbc::unchecked("sql is a NUL-terminated string")]] bool tryExecute(const char* sql) noexcept;
+      void execute(std::string_view sql);
+      bool tryExecute(std::string_view sql) noexcept;
 
       [[nodiscard]] sqlite3* handle() const noexcept;
       [[nodiscard]] std::int64_t changes() const noexcept;

@@ -29,6 +29,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -60,7 +61,17 @@ namespace tbc_lint {
         std::string text;
         llvm::raw_string_ostream out(text);
 
-        out << "(func " << name << " " << display << " (locals";
+        out << "(func " << name << " " << display;
+        if (!approx_reasons_.empty()) {
+          out << " (approx";
+          for (const auto& reason : approx_reasons_) {
+            out << ' ' << quoted(reason);
+          }
+
+          out << ')';
+        }
+
+        out << " (locals";
         for (const auto& type : types_) {
           out << ' ' << type;
         }
@@ -125,6 +136,67 @@ namespace tbc_lint {
       }
 
     private:
+      struct local_id {
+        unsigned index = 0;
+
+        [[nodiscard]] std::string str() const {
+          return std::to_string(index);
+        }
+      };
+
+      struct place {
+        enum class kind : std::uint8_t {
+          var,
+          deref,
+        };
+
+        kind tag = kind::var;
+        local_id local{};
+
+        [[nodiscard]] bool isVar() const noexcept {
+          return tag == kind::var;
+        }
+
+        [[nodiscard]] bool isDeref() const noexcept {
+          return tag == kind::deref;
+        }
+
+        [[nodiscard]] std::string format() const {
+          return (isVar() ? "(var " : "(deref ") + local.str() + ")";
+        }
+
+        [[nodiscard]] static place var(unsigned index) noexcept {
+          return {.tag = kind::var, .local = {.index = index}};
+        }
+
+        [[nodiscard]] static place deref(unsigned index) noexcept {
+          return {.tag = kind::deref, .local = {.index = index}};
+        }
+      };
+
+      struct operand {
+        enum class kind : std::uint8_t {
+          constant,
+          copy,
+        };
+
+        kind tag = kind::constant;
+        std::string constant_text;
+        place source{};
+
+        [[nodiscard]] std::string format() const {
+          return tag == kind::constant ? "(const " + constant_text + ")" : "(copy " + source.format() + ")";
+        }
+
+        [[nodiscard]] static operand constant(std::string value) {
+          return {.tag = kind::constant, .constant_text = std::move(value), .source = {}};
+        }
+
+        [[nodiscard]] static operand copy(place target) noexcept {
+          return {.tag = kind::copy, .constant_text = {}, .source = target};
+        }
+      };
+
       struct block {
         std::vector<std::string> statements;
         std::string terminator;
@@ -426,6 +498,7 @@ namespace tbc_lint {
         const auto result = function.getReturnType();
 
         return_type_ = result;
+        is_consteval_ = function.isConsteval();
         const bool void_return = result->isVoidType();
 
         // Fast path: non-defaulted, non-polymorphic plain method with exploded `this` fields,
@@ -755,7 +828,7 @@ namespace tbc_lint {
         return !out.empty();
       }
 
-      std::optional<std::pair<const clang::VarDecl*, field_path>> localFieldPath(const clang::MemberExpr& member) const {
+      [[nodiscard]] std::optional<std::pair<const clang::VarDecl*, field_path>> localFieldPath(const clang::MemberExpr& member) const {
         field_path path;
         const clang::Expr* base = &member;
 
@@ -1074,7 +1147,17 @@ namespace tbc_lint {
         open_ = true;
       }
 
+      void markApproximate(std::string_view reason) {
+        if (std::ranges::find(approx_reasons_, reason) == approx_reasons_.end()) {
+          approx_reasons_.emplace_back(reason);
+        }
+      }
+
       unsigned emitOpaqueCall(std::string_view callee, const std::string& result_type, const std::string& args) {
+        if (!callee.starts_with("__tbc_std_container_")) {
+          markApproximate(callee);
+        }
+
         const auto local = addLocal(result_type);
 
         emit("(assign " + var(local) + " (call " + std::string(callee) + " " + result_type + args + "))");
@@ -1158,7 +1241,7 @@ namespace tbc_lint {
 
       // Whether `expression` designates a tracked tbc-core place (local, ref local, tracked pointer
       // deref, or exploded `this` field). Returns nullopt if it designates external/member/global memory.
-      std::optional<std::string> trackedPlace(const clang::Expr* expression) {
+      std::optional<place> trackedPlace(const clang::Expr* expression) {
         expression = withoutNoOp(expression);
         if (expression == nullptr || expression->getType().isVolatileQualified()) {
           return std::nullopt;
@@ -1171,14 +1254,14 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          return ref_locals_.contains(variable) ? deref(*local) : var(*local);
+          return ref_locals_.contains(variable) ? place::deref(*local) : place::var(*local);
         }
 
         if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression)) {
           if (const auto path = fieldPath(*member)) {
             const auto found = fields_.find(*path);
             if (found != fields_.end()) {
-              return deref(found->second);
+              return place::deref(found->second);
             }
           }
 
@@ -1186,7 +1269,7 @@ namespace tbc_lint {
             const auto& map = flat_locals_.find(local_field->first)->second;
             const auto found = map.find(local_field->second);
             if (found != map.end()) {
-              return var(found->second);
+              return place::var(found->second);
             }
           }
 
@@ -1194,7 +1277,7 @@ namespace tbc_lint {
             if (const auto path = paramFieldPathFor(*member, param)) {
               const auto found = pmap.find(*path);
               if (found != pmap.end()) {
-                return deref(found->second);
+                return place::deref(found->second);
               }
             }
           }
@@ -1209,7 +1292,7 @@ namespace tbc_lint {
                 if (sub->getIdx()->EvaluateAsInt(idx_res, context_) && !idx_res.Val.getInt().isNegative()) {
                   const auto idx = static_cast<std::size_t>(idx_res.Val.getInt().getZExtValue());
                   if (idx < found->second.size()) {
-                    return var(found->second[idx]);
+                    return place::var(found->second[idx]);
                   }
                 }
               }
@@ -1223,7 +1306,7 @@ namespace tbc_lint {
           const auto* variable = reference == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(reference->getDecl());
           if (variable != nullptr && variable->getType()->isPointerType() && !opaque_pointers_.contains(variable)) {
             if (const auto local = findLocal(variable)) {
-              return deref(*local);
+              return place::deref(*local);
             }
           }
         }
@@ -1231,11 +1314,11 @@ namespace tbc_lint {
         return std::nullopt;
       }
 
-      std::string temporary(const std::string& core_type, const std::string& rvalue) {
+      std::string temporary(const std::string& core_type, const std::string& rvalue) { // NOLINT(bugprone-easily-swappable-parameters)
         const auto local = addLocal(core_type);
 
         emit("(assign " + var(local) + " " + rvalue + ")");
-        return "(copy " + var(local) + ")";
+        return operand::copy(place::var(local)).format();
       }
 
       static std::optional<std::string> binaryOp(clang::BinaryOperatorKind kind, bool& swap) {
@@ -1351,6 +1434,10 @@ namespace tbc_lint {
         }
 
         if (const auto* opaque = llvm::dyn_cast<clang::OpaqueValueExpr>(expression)) {
+          if (const auto found = opaque_values_.find(opaque); found != opaque_values_.end()) {
+            return "(copy " + var(found->second) + ")";
+          }
+
           return opaque->getSourceExpr() != nullptr ? evalAny(opaque->getSourceExpr()) : std::optional<std::string>("(const 0)");
         }
 
@@ -1398,7 +1485,19 @@ namespace tbc_lint {
         }
 
         if (const auto* bin_cond = llvm::dyn_cast<clang::BinaryConditionalOperator>(expression)) {
-          return choice(bin_cond->getCommon(), bin_cond->getTrueExpr(), bin_cond->getFalseExpr(), bin_cond->getType());
+          const auto common_val = evalAny(bin_cond->getCommon());
+          if (!common_val) {
+            return std::nullopt;
+          }
+
+          const auto common_type = generalValueType(bin_cond->getCommon()->getType());
+          const auto common_local = addLocal(common_type);
+
+          emitAssign(var(common_local), common_type, *common_val);
+          opaque_values_[bin_cond->getOpaqueValue()] = common_local;
+          auto lowered = choice(bin_cond->getCond(), bin_cond->getTrueExpr(), bin_cond->getFalseExpr(), bin_cond->getType());
+          opaque_values_.erase(bin_cond->getOpaqueValue());
+          return lowered;
         }
 
         if (const auto* call = llvm::dyn_cast<clang::CallExpr>(expression)) {
@@ -1512,7 +1611,7 @@ namespace tbc_lint {
 
         if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression)) {
           if (const auto designated = trackedPlace(member)) {
-            return "(copy " + *designated + ")";
+            return operand::copy(*designated).format();
           }
 
           const bool on_this = member->getBase() != nullptr && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts());
@@ -1528,7 +1627,7 @@ namespace tbc_lint {
 
         if (const auto* sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(expression)) {
           if (const auto designated = trackedPlace(sub)) {
-            return "(copy " + *designated + ")";
+            return operand::copy(*designated).format();
           }
 
           if (!evalAny(sub->getLHS()) || !evalAny(sub->getRHS())) {
@@ -1545,12 +1644,7 @@ namespace tbc_lint {
           }
 
           if (const auto designated = trackedPlace(reference)) {
-            // A tracked pointer local read as a value (e.g. passed to a function or copied).
-            if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(reference->getDecl()); variable != nullptr && variable->getType()->isPointerType() && !opaque_pointers_.contains(variable)) {
-              return "(copy " + *designated + ")";
-            }
-
-            return "(copy " + *designated + ")";
+            return operand::copy(*designated).format();
           }
 
           return "(copy " + var(emitOpaqueCall("__tbc_global", generalValueType(expression->getType()), "")) + ")";
@@ -1667,7 +1761,7 @@ namespace tbc_lint {
 
       // Evaluate an expression as an integer operand of `expected_type`.
       std::optional<std::string> evalInt(const clang::Expr* expression, const std::string& expected_type) {
-        const auto val = evalAny(expression);
+        auto val = evalAny(expression);
         if (!val) {
           return std::nullopt;
         }
@@ -1682,16 +1776,15 @@ namespace tbc_lint {
       // Prepares a reference argument before any borrows are emitted: returns a tracked place
       // (to borrow in pass 2) OR a pre-materialized local slot (also to borrow in pass 2).
       struct prepared_ref {
-        std::string place;
-        unsigned materialized_slot = 0;
-        bool is_place = false;
+        std::optional<place> target;
+        local_id materialized_slot{};
       };
 
       std::optional<prepared_ref> prepareReferenceArgument(const clang::Expr* argument) {
         if (argument == nullptr) {
           const auto temp = emitOpaqueCall("__tbc_tmp", std::string(object_type), "");
 
-          return prepared_ref{.place = {}, .materialized_slot = temp, .is_place = false};
+          return prepared_ref{.target = std::nullopt, .materialized_slot = {.index = temp}};
         }
 
         if (const auto* materialized = llvm::dyn_cast<clang::MaterializeTemporaryExpr>(withoutNoOp(argument))) {
@@ -1707,15 +1800,15 @@ namespace tbc_lint {
             readFlatLocal(variable);
             const auto slot = addLocal(std::string(object_type));
 
-            scopes_.back().push_back({slot, {}});
+            scopes_.back().push_back({.local = slot, .dtor_name = {}});
             emit("(live " + std::to_string(slot) + ")");
             emit("(assign " + var(slot) + " (use (const 0)))");
-            return prepared_ref{.place = {}, .materialized_slot = slot, .is_place = false};
+            return prepared_ref{.target = std::nullopt, .materialized_slot = {.index = slot}};
           }
         }
 
         if (const auto designated = trackedPlace(argument)) {
-          return prepared_ref{.place = *designated, .materialized_slot = 0, .is_place = true};
+          return prepared_ref{.target = *designated, .materialized_slot = {}};
         }
 
         if (const auto* construct = llvm::dyn_cast<clang::CXXConstructExpr>(withoutNoOp(argument))) {
@@ -1724,7 +1817,7 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          return prepared_ref{.place = {}, .materialized_slot = *local, .is_place = false};
+          return prepared_ref{.target = std::nullopt, .materialized_slot = {.index = *local}};
         }
 
         const auto val = evalAny(argument);
@@ -1736,27 +1829,27 @@ namespace tbc_lint {
         const auto slot = addLocal(slot_type);
 
         emitAssign(var(slot), slot_type, *val);
-        return prepared_ref{.place = {}, .materialized_slot = slot, .is_place = false};
+        return prepared_ref{.target = std::nullopt, .materialized_slot = {.index = slot}};
       }
 
       std::string finishReferenceArgument(const prepared_ref& prep, const std::string& kind) {
-        if (prep.is_place) {
-          if (prep.place.starts_with("(deref ")) {
-            const auto ref_idx = static_cast<unsigned>(std::stoul(prep.place.substr(7, prep.place.size() - 8)));
+        if (prep.target) {
+          if (prep.target->isDeref()) {
+            const auto ref_idx = prep.target->local.index;
             const std::string eff_kind = (view_ref_locals_.contains(ref_idx) && ref_idx < types_.size() && types_[ref_idx] == "(ref shared)") ? "shared" : kind;
 
-            return "(" + eff_kind + " " + std::to_string(ref_idx) + ")";
+            return "(" + eff_kind + " " + prep.target->local.str() + ")";
           }
 
           const auto reference = addLocal("(ref " + kind + ")");
 
-          emit("(assign " + var(reference) + " (borrow " + kind + " " + prep.place.substr(5) + ")");
+          emit("(assign " + var(reference) + " (borrow " + kind + " " + prep.target->local.str() + "))");
           return "(" + kind + " " + std::to_string(reference) + ")";
         }
 
         const auto reference = addLocal("(ref " + kind + ")");
 
-        emit("(assign " + var(reference) + " (borrow " + kind + " " + std::to_string(prep.materialized_slot) + "))");
+        emit("(assign " + var(reference) + " (borrow " + kind + " " + prep.materialized_slot.str() + "))");
         return "(" + kind + " " + std::to_string(reference) + ")";
       }
 
@@ -1779,7 +1872,7 @@ namespace tbc_lint {
 
             kinds.push_back(generalRefKind(param_type));
           } else {
-            kinds.push_back(std::nullopt);
+            kinds.emplace_back(std::nullopt);
           }
         }
 
@@ -1818,8 +1911,10 @@ namespace tbc_lint {
         std::string arguments;
 
         for (std::size_t index = 0; index < count; ++index) {
-          if (const auto& kind = kinds[index]) {
-            values[index] = finishReferenceArgument(*preps[index], *kind);
+          const auto& kind = kinds[index];
+          const auto& prep = preps[index];
+          if (kind && prep) {
+            values[index] = finishReferenceArgument(*prep, *kind);
           }
 
           arguments += " " + values[index];
@@ -1886,7 +1981,7 @@ namespace tbc_lint {
           return std::nullopt;
         }
 
-        if (pass_self_ref) {
+        if (pass_self_ref && self_ref_) {
           const std::string kind = (self_kind_ == "shared") ? "shared" : receiver_kind;
 
           *arguments = " (" + kind + " " + std::to_string(*self_ref_) + ")" + *arguments;
@@ -1935,7 +2030,7 @@ namespace tbc_lint {
       }
 
       [[nodiscard]] std::string calleeSymbol(const clang::FunctionDecl& callee) {
-        const std::string symbol = identifier(callee);
+        std::string symbol = identifier(callee);
 
         if (isBannedStdContainerCallee(callee)) {
           return "__tbc_std_container_" + symbol;
@@ -1985,7 +2080,7 @@ namespace tbc_lint {
         switch (cast.getCastKind()) {
         case clang::CK_LValueToRValue: {
           if (const auto designated = trackedPlace(source)) {
-            return "(copy " + *designated + ")";
+            return operand::copy(*designated).format();
           }
 
           if (source->getType().isVolatileQualified()) {
@@ -1996,7 +2091,7 @@ namespace tbc_lint {
             return "(copy " + var(emitOpaqueCall("__tbc_volatile_read", generalValueType(cast.getType()), "")) + ")";
           }
 
-          const auto val = evalAny(source);
+          auto val = evalAny(source);
           if (!val) {
             return std::nullopt;
           }
@@ -2025,7 +2120,7 @@ namespace tbc_lint {
         }
         case clang::CK_UserDefinedConversion:
         case clang::CK_ConstructorConversion: {
-          const auto val = evalAny(source);
+          auto val = evalAny(source);
           if (!val) {
             return std::nullopt;
           }
@@ -2078,7 +2173,7 @@ namespace tbc_lint {
           if (!virtual_base && generalValueType(cast.getType()) == object_type) {
             const auto val_type = operandCoreType(*val);
             if (val_type && *val_type == object_type) {
-              return val;
+              return *val;
             }
 
             return "(const 0)";
@@ -2123,7 +2218,7 @@ namespace tbc_lint {
           return "(copy " + var(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), "")) + ")";
         }
         case clang::CK_FloatingCast: {
-          const auto val = evalAny(source);
+          auto val = evalAny(source);
           if (!val) {
             return std::nullopt;
           }
@@ -2172,7 +2267,7 @@ namespace tbc_lint {
               const bool is_signed = dest_type->isSignedIntegerType();
               const std::string op_name = is_signed ? "ftosi" : "ftoui";
               const std::string mid_type = is_signed ? "(int 64 signed)" : "(int 64 unsigned)";
-              const auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
+              auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
 
               if (bits == 64) {
                 return mid;
@@ -2200,7 +2295,7 @@ namespace tbc_lint {
                 return "(copy " + var(result) + ")";
               }
 
-              const std::int64_t max_val = static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
+              const auto max_val = static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
               const std::int64_t min_val = -max_val - 1;
               const auto check_lo = newBlock();
               const auto clamp_lo = newBlock();
@@ -2458,15 +2553,16 @@ namespace tbc_lint {
           const char* op = unary.isIncrementOp() ? "add " : "sub ";
 
           if (target && type && !source->getType()->isBooleanType()) {
+            const auto target_str = target->format();
             if (unary.isPostfix()) {
-              const auto old_val = temporary(*type, "(use (copy " + *target + "))");
+              auto old_val = temporary(*type, "(use (copy " + target_str + "))");
 
-              emit("(assign " + *target + " (binop " + op + *type + " (copy " + *target + ") (const 1)))");
+              emit("(assign " + target_str + " (binop " + op + *type + " (copy " + target_str + ") (const 1)))");
               return old_val;
             }
 
-            emit("(assign " + *target + " (binop " + op + *type + " (copy " + *target + ") (const 1)))");
-            return "(copy " + *target + ")";
+            emit("(assign " + target_str + " (binop " + op + *type + " (copy " + target_str + ") (const 1)))");
+            return operand::copy(*target).format();
           }
 
           if (!evalAny(source)) {
@@ -2484,7 +2580,7 @@ namespace tbc_lint {
         }
         case clang::UO_Deref: {
           if (const auto designated = trackedPlace(&unary)) {
-            return "(copy " + *designated + ")";
+            return operand::copy(*designated).format();
           }
 
           if (!evalAny(source)) {
@@ -2510,10 +2606,10 @@ namespace tbc_lint {
         if (target && binary.getLHS()->getType()->isPointerType()) {
           const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(withoutNoOp(binary.getLHS()));
           const auto* variable = reference == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(reference->getDecl());
-          if (variable != nullptr && !opaque_pointers_.contains(variable) && target->starts_with("(var ")) {
+          if (variable != nullptr && !opaque_pointers_.contains(variable) && target->isVar()) {
             const auto kind = refKind(binary.getLHS()->getType());
-            if (kind && tryPointerValue(static_cast<unsigned>(std::stoul(target->substr(5))), *kind, binary.getRHS())) {
-              return "(copy " + *target + ")";
+            if (kind && tryPointerValue(target->local.index, *kind, binary.getRHS())) {
+              return operand::copy(*target).format();
             }
           }
         }
@@ -2524,8 +2620,8 @@ namespace tbc_lint {
             return std::nullopt;
           }
 
-          emitAssign(*target, generalValueType(binary.getLHS()->getType()), *value);
-          return "(copy " + *target + ")";
+          emitAssign(target->format(), generalValueType(binary.getLHS()->getType()), *value);
+          return operand::copy(*target).format();
         }
 
         // Assignment to non-tracked place (member, array element, global, deref).
@@ -2545,7 +2641,8 @@ namespace tbc_lint {
         const auto rhs_int = intType(compound.getRHS()->getType());
 
         if (op && target && computed && stored && rhs_int) {
-          const auto left = temporary(*computed, "(cast " + *computed + " (copy " + *target + "))");
+          const auto target_str = target->format();
+          const auto left = temporary(*computed, "(cast " + *computed + " (copy " + target_str + "))");
           auto right = evalAny(compound.getRHS());
           if (!right) {
             return std::nullopt;
@@ -2557,8 +2654,8 @@ namespace tbc_lint {
 
           const auto result = temporary(*computed, "(binop " + *op + " " + *computed + " " + left + " " + *right + ")");
 
-          emit("(assign " + *target + " " + convert(result, *computed, compound.getLHS()->getType()) + ")");
-          return "(copy " + *target + ")";
+          emit("(assign " + target_str + " " + convert(result, *computed, compound.getLHS()->getType()) + ")");
+          return operand::copy(*target).format();
         }
 
         if (target && floatType(compound.getLHS()->getType()) && floatType(compound.getRHS()->getType())) {
@@ -2587,8 +2684,10 @@ namespace tbc_lint {
               return std::nullopt;
             }
 
-            emit("(assign " + *target + " (binop " + *fop + " (int 64 unsigned) (copy " + *target + ") " + *right + "))");
-            return "(copy " + *target + ")";
+            const auto target_str = target->format();
+
+            emit("(assign " + target_str + " (binop " + *fop + " (int 64 unsigned) (copy " + target_str + ") " + *right + "))");
+            return operand::copy(*target).format();
           }
         }
 
@@ -2697,8 +2796,8 @@ namespace tbc_lint {
         value = withoutNoOp(value);
         if (const auto* unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(value); unary != nullptr && unary->getOpcode() == clang::UO_AddrOf) {
           const auto designated = trackedPlace(unary->getSubExpr());
-          if (designated && designated->starts_with("(var ")) {
-            emit("(assign " + var(target) + " (borrow " + kind + " " + designated->substr(5) + ")");
+          if (designated && designated->isVar()) {
+            emit("(assign " + var(target) + " (borrow " + kind + " " + designated->local.str() + "))");
             return true;
           }
         }
@@ -2799,8 +2898,8 @@ namespace tbc_lint {
         } else if (const auto* ctor = llvm::dyn_cast<clang::CXXConstructExpr>(init); ctor != nullptr && ctor->getNumArgs() >= 1) {
           if (ctor->getNumArgs() == 1) {
             const auto* arg0 = unwrapViewExpr(ctor->getArg(0));
-            if (const auto designated = trackedPlace(arg0); designated && designated->starts_with("(deref ")) {
-              const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+            if (const auto designated = trackedPlace(arg0); designated && designated->isDeref()) {
+              const auto src_ref = designated->local.index;
               if (view_ref_locals_.contains(src_ref)) {
                 owner_expr = arg0;
                 kind = (src_ref < types_.size() && types_[src_ref] == "(ref unique)") ? "unique" : "shared";
@@ -2813,8 +2912,8 @@ namespace tbc_lint {
             kind = isReadOnlyViewType(type) ? "shared" : "unique";
           }
         } else if (llvm::isa<clang::DeclRefExpr>(init)) {
-          if (const auto designated = trackedPlace(init); designated && designated->starts_with("(deref ")) {
-            const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+          if (const auto designated = trackedPlace(init); designated && designated->isDeref()) {
+            const auto src_ref = designated->local.index;
             if (view_ref_locals_.contains(src_ref)) {
               owner_expr = init;
               kind = (src_ref < types_.size() && types_[src_ref] == "(ref unique)") ? "unique" : "shared";
@@ -2831,13 +2930,13 @@ namespace tbc_lint {
           return false;
         }
 
-        if (designated->starts_with("(var ")) {
+        if (designated->isVar()) {
           // Do not borrow a non-owning view parameter/local (e.g. `sv.substr()` on a `string_view` param).
           if (viewType(owner_expr->getType())) {
             return false;
           }
 
-          const auto owner_local = static_cast<unsigned>(std::stoul(designated->substr(5, designated->size() - 6)));
+          const auto owner_local = designated->local.index;
 
           // Evaluate the initializer expression first so arguments/effects run, then bind the borrow.
           if (!evalAny(variable.getInit())) {
@@ -2849,19 +2948,19 @@ namespace tbc_lint {
           locals_[&variable] = local;
           ref_locals_.insert(&variable);
           view_ref_locals_.insert(local);
-          scopes_.back().push_back({local, {}});
+          scopes_.back().push_back({.local = local, .dtor_name = {}});
           emit("(live " + std::to_string(local) + ")");
           emit("(assign " + var(local) + " (borrow " + kind + " " + std::to_string(owner_local) + "))");
           return true;
         }
 
-        if (designated->starts_with("(deref ")) {
+        if (designated->isDeref()) {
           // Only copy shared refs; copying a unique ref would create two aliasing unique refs to the same target.
           if (kind != "shared") {
             return false;
           }
 
-          const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
+          const auto src_ref = designated->local.index;
           const std::string expected_ref = "(ref " + kind + ")";
           if (src_ref >= types_.size() || types_[src_ref] != expected_ref) {
             return false;
@@ -2876,7 +2975,7 @@ namespace tbc_lint {
           locals_[&variable] = local;
           ref_locals_.insert(&variable);
           view_ref_locals_.insert(local);
-          scopes_.back().push_back({local, {}});
+          scopes_.back().push_back({.local = local, .dtor_name = {}});
           emit("(live " + std::to_string(local) + ")");
           emit("(assign " + var(local) + " (use (copy " + var(src_ref) + ")))");
           return true;
@@ -2900,7 +2999,7 @@ namespace tbc_lint {
         if (const auto* unary = llvm::dyn_cast_or_null<clang::UnaryOperator>(value); unary != nullptr && unary->getOpcode() == clang::UO_AddrOf) {
           const auto designated = trackedPlace(unary->getSubExpr());
 
-          return designated.has_value() && designated->starts_with("(var ");
+          return designated.has_value() && designated->isVar();
         }
 
         if (const auto* cast = llvm::dyn_cast_or_null<clang::ImplicitCastExpr>(value); cast != nullptr && cast->getCastKind() == clang::CK_LValueToRValue) {
@@ -2979,8 +3078,9 @@ namespace tbc_lint {
           const auto base_local = addLocal(std::string(object_type));
 
           locals_[decomp] = base_local;
-          scopes_.back().push_back({base_local, destructorName(decomp->getType())});
+          scopes_.back().push_back({.local = base_local, .dtor_name = destructorName(decomp->getType())});
           emit("(live " + std::to_string(base_local) + ")");
+          markApproximate("__tbc_decomp");
           emit("(assign " + var(base_local) + " (call __tbc_decomp " + std::string(object_type) + "))");
           for (const auto* binding : decomp->bindings()) {
             if (const auto* holding = binding->getHoldingVar()) {
@@ -2997,15 +3097,13 @@ namespace tbc_lint {
 
         // Reference local: alias an existing ref local when initialized directly from one (e.g. range-for
         // `__range1 = vec`), borrow a tracked local, or bind a non-tracked expression to a frame slot.
-        if (type->isReferenceType()) {
-          const std::string kind = *generalRefKind(type);
+        if (const auto ref_kind = generalRefKind(type); type->isReferenceType() && ref_kind) {
+          const std::string& kind = *ref_kind;
 
           if (variable.hasInit()) {
             const auto* init = variable.getInit();
-            if (const auto designated = trackedPlace(init); designated && designated->starts_with("(deref ")) {
-              const auto src_ref = static_cast<unsigned>(std::stoul(designated->substr(7, designated->size() - 8)));
-
-              locals_[&variable] = src_ref;
+            if (const auto designated = trackedPlace(init); designated && designated->isDeref()) {
+              locals_[&variable] = designated->local.index;
               ref_locals_.insert(&variable);
               return true;
             }
@@ -3015,15 +3113,15 @@ namespace tbc_lint {
 
           locals_[&variable] = local;
           ref_locals_.insert(&variable);
-          scopes_.back().push_back({local, {}});
+          scopes_.back().push_back({.local = local, .dtor_name = {}});
           emit("(live " + std::to_string(local) + ")");
           if (!variable.hasInit()) {
             return true;
           }
 
           const auto* init = variable.getInit();
-          if (const auto designated = trackedPlace(init); designated && designated->starts_with("(var ")) {
-            emit("(assign " + var(local) + " (borrow " + kind + " " + designated->substr(5) + ")");
+          if (const auto designated = trackedPlace(init); designated && designated->isVar()) {
+            emit("(assign " + var(local) + " (borrow " + kind + " " + designated->local.str() + "))");
             return true;
           }
 
@@ -3036,7 +3134,7 @@ namespace tbc_lint {
           const auto backing_type = generalValueType(type.getNonReferenceType());
           const auto backing = addLocal(backing_type);
 
-          scopes_.back().push_back({backing, {}});
+          scopes_.back().push_back({.local = backing, .dtor_name = {}});
           emit("(live " + std::to_string(backing) + ")");
           emitAssign(var(backing), backing_type, *val);
           emit("(assign " + var(local) + " (borrow " + kind + " " + std::to_string(backing) + "))");
@@ -3044,14 +3142,13 @@ namespace tbc_lint {
         }
 
         // Tracked local pointer (`T* p = &x;`).
-        if (type->isPointerType() && !opaque_pointers_.contains(&variable) && isTrackedPointerInit(variable)) {
-          const std::string kind = *refKind(type);
-          const auto local = addLocal("(ref " + kind + ")");
+        if (const auto ptr_kind = refKind(type); type->isPointerType() && ptr_kind && !opaque_pointers_.contains(&variable) && isTrackedPointerInit(variable)) {
+          const auto local = addLocal("(ref " + *ptr_kind + ")");
 
           locals_[&variable] = local;
-          scopes_.back().push_back({local, {}});
+          scopes_.back().push_back({.local = local, .dtor_name = {}});
           emit("(live " + std::to_string(local) + ")");
-          return tryPointerValue(local, kind, variable.getInit());
+          return tryPointerValue(local, *ptr_kind, variable.getInit());
         }
 
         // Tracked view borrow (`auto v = owner.view()`, `std::span`/`std::string_view` over local).
@@ -3072,7 +3169,7 @@ namespace tbc_lint {
             const auto local = addLocal(elem_core);
 
             elems.push_back(local);
-            scopes_.back().push_back({local, {}});
+            scopes_.back().push_back({.local = local, .dtor_name = {}});
             emit("(live " + std::to_string(local) + ")");
           }
 
@@ -3114,7 +3211,7 @@ namespace tbc_lint {
             const auto local = addLocal(leaf_type);
 
             map[path] = local;
-            scopes_.back().push_back({local, {}});
+            scopes_.back().push_back({.local = local, .dtor_name = {}});
             emit("(live " + std::to_string(local) + ")");
           }
 
@@ -3149,7 +3246,7 @@ namespace tbc_lint {
           opaque_pointers_.insert(&variable);
         }
 
-        scopes_.back().push_back({local, destructorName(type)});
+        scopes_.back().push_back({.local = local, .dtor_name = destructorName(type)});
         emit("(live " + std::to_string(local) + ")");
 
         if (!variable.hasInit()) {
@@ -3276,7 +3373,7 @@ namespace tbc_lint {
         for (const auto& [sc, target] : cases) {
           const auto next_check = newBlock();
           const auto* cs = llvm::dyn_cast<clang::CaseStmt>(sc);
-          if (cond_slot && cs != nullptr && cs->getLHS() != nullptr) {
+          if (cond_type && cond_slot && cs != nullptr && cs->getLHS() != nullptr) {
             const llvm::APSInt lhs_val = cs->getLHS()->EvaluateKnownConstInt(context_);
             const std::string lhs_str = llvm::toString(lhs_val.extOrTrunc(cond_bits), 10, cond_signed);
 
@@ -3370,15 +3467,15 @@ namespace tbc_lint {
           // are rejected. References bound to external/heap/member results are evaluated before exit.
           if (return_type_->isReferenceType()) {
             const auto designated = trackedPlace(result);
-            if (designated && designated->starts_with("(var ")) {
-              const auto kind = *generalRefKind(return_type_);
-              const auto ref_tmp = addLocal("(ref " + kind + ")");
+            if (const auto kind = generalRefKind(return_type_); designated && designated->isVar() && kind) {
+              const auto ref_tmp = addLocal("(ref " + *kind + ")");
 
-              emit("(assign " + var(ref_tmp) + " (borrow " + kind + " " + designated->substr(5) + ")");
+              emit("(assign " + var(ref_tmp) + " (borrow " + *kind + " " + designated->local.str() + "))");
               leaveScopes(0);
               const auto check_tmp = addLocal(generalValueType(return_type_.getNonReferenceType()));
 
               emit("(assign " + var(check_tmp) + " (use (copy " + deref(ref_tmp) + ")))");
+              markApproximate("reference return");
               terminate("(ret (const 0))");
               startBlock(newBlock());
               return true;
@@ -3389,6 +3486,7 @@ namespace tbc_lint {
             }
 
             leaveScopes(0);
+            markApproximate("reference return");
             terminate("(ret (const 0))");
             startBlock(newBlock());
             return true;
@@ -3400,12 +3498,19 @@ namespace tbc_lint {
           }
 
           // Copy return value into a temporary before running local destructors.
-          const std::string ret_core = intType(return_type_).value_or("(int 8 unsigned)");
+          const auto ret_int = intType(return_type_);
+          const auto ret_flt = floatType(return_type_);
           std::string ret_operand;
 
-          if (intType(return_type_) && intType(result->getType())) {
-            ret_operand = temporary(ret_core, "(use " + *value + ")");
+          if (ret_int && intType(result->getType())) {
+            ret_operand = temporary(*ret_int, "(use " + *value + ")");
+          } else if (ret_flt && floatType(result->getType())) {
+            ret_operand = temporary(*ret_flt, "(use " + *value + ")");
           } else {
+            if (!return_type_.isNull() && !return_type_->isVoidType()) {
+              markApproximate("non-scalar return");
+            }
+
             ret_operand = "(const 0)";
           }
 
@@ -3416,8 +3521,8 @@ namespace tbc_lint {
         }
 
         if (const auto* choice_stmt = llvm::dyn_cast<clang::IfStmt>(stmt)) {
-          // `if constexpr` / `if consteval`: only lower the non-discarded branch.
-          if (choice_stmt->isConstexpr() || choice_stmt->isConsteval()) {
+          // `if constexpr`: only lower the non-discarded branch.
+          if (choice_stmt->isConstexpr()) {
             scopes_.emplace_back();
             if (choice_stmt->getInit() != nullptr && !statement(choice_stmt->getInit())) {
               return false;
@@ -3427,6 +3532,19 @@ namespace tbc_lint {
               if (!statement(*active)) {
                 return false;
               }
+            }
+
+            popScope();
+            return true;
+          }
+
+          // `if consteval` / `if !consteval`: select the runtime branch (or consteval branch in a consteval function).
+          if (choice_stmt->isConsteval()) {
+            scopes_.emplace_back();
+            const bool take_then = choice_stmt->isNegatedConsteval() ? !is_consteval_ : is_consteval_;
+            const clang::Stmt* active = take_then ? choice_stmt->getThen() : choice_stmt->getElse();
+            if (active != nullptr && !statement(active)) {
+              return false;
             }
 
             popScope();
@@ -3637,10 +3755,10 @@ namespace tbc_lint {
         }
 
         if (llvm::isa<clang::ContinueStmt>(stmt)) {
-          for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
-            if (it->next) {
-              leaveScopes(it->depth);
-              terminate("(goto " + std::to_string(*it->next) + ")");
+          for (const auto& active_loop : std::views::reverse(loops_)) {
+            if (active_loop.next) {
+              leaveScopes(active_loop.depth);
+              terminate("(goto " + std::to_string(*active_loop.next) + ")");
               startBlock(newBlock());
               return true;
             }
@@ -3677,8 +3795,9 @@ namespace tbc_lint {
               const auto exn_local = addLocal(generalValueType(exn->getType()));
 
               locals_[exn] = exn_local;
-              scopes_.back().push_back({exn_local, destructorName(exn->getType())});
+              scopes_.back().push_back({.local = exn_local, .dtor_name = destructorName(exn->getType())});
               emit("(live " + std::to_string(exn_local) + ")");
+              markApproximate("__tbc_exn");
               emit("(assign " + var(exn_local) + " (call __tbc_exn " + generalValueType(exn->getType()) + "))");
             }
 
@@ -3812,6 +3931,9 @@ namespace tbc_lint {
 
       clang::ASTContext& context_;
       clang::QualType return_type_;
+      bool is_consteval_ = false;
+      std::vector<std::string> approx_reasons_;
+      llvm::DenseMap<const clang::OpaqueValueExpr*, unsigned> opaque_values_;
       std::vector<std::string> types_;
       std::size_t params_ = 0;
       llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;

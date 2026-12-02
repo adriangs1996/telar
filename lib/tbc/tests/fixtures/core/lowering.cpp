@@ -365,7 +365,7 @@ struct Guard {
   }
 };
 
-// EXPECT: guarded accepted
+// EXPECT: guarded approximate
 int guarded(int value) {
   Guard guard;
 
@@ -488,7 +488,7 @@ int sum_pair(const Pair& p) {
 struct OwnedText {
   int len = 0;
 
-  // EXPECT: OwnedText::view accepted
+  // EXPECT: OwnedText::view approximate
   [[nodiscard]] std::string_view view() const {
     return {};
   }
@@ -581,4 +581,105 @@ int enum_switch_uninit(int raw) {
   }
 
   return out;
+}
+
+// `if consteval` takes its runtime (`else`) branch at runtime, never the constant-evaluation branch.
+// EXPECT: runtime_if_consteval accepted
+// RUN: runtime_if_consteval
+int runtime_if_consteval() {
+  int x = 1;
+  if consteval {
+    x = 2;
+  } else {
+    x = 3;
+  }
+  return x;
+}
+
+// `if ! consteval` takes its `then` branch at runtime.
+// EXPECT: runtime_if_not_consteval accepted
+// RUN: runtime_if_not_consteval
+int runtime_if_not_consteval() {
+  int x = 1;
+  if !consteval {
+    x = 3;
+  } else {
+    x = 2;
+  }
+  return x;
+}
+
+// IEEE-754 binary64 return values are preserved across calls; unsupported non-scalar returns are approximate.
+// EXPECT: return_double accepted
+double return_double() {
+  return 7.5;
+}
+
+// EXPECT: call_return_double accepted
+// RUN: call_return_double
+int call_return_double() {
+  return static_cast<int>(return_double());
+}
+
+// EXPECT: return_float32 approximate
+float return_float32() {
+  return 7.5f;
+}
+
+// GNU omitted-middle `?:` evaluates its first operand exactly once.
+// EXPECT: gnu_elvis accepted
+// RUN: gnu_elvis 5
+// RUN: gnu_elvis 0
+int gnu_elvis(int fallback) {
+  int n = 0;
+  int a = (++n ?: fallback);
+  return 10 * n + a;
+}
+
+// Cross-function calls with scope exits, shadowing, and side-effect ordering.
+// EXPECT: step_value accepted
+// RUN: step_value 4
+int step_value(int x) {
+  return x * 2 + 1;
+}
+
+// EXPECT: nested_scopes_and_calls accepted
+// RUN: nested_scopes_and_calls 3
+// RUN: nested_scopes_and_calls -2
+int nested_scopes_and_calls(int x) {
+  int total = 0;
+  {
+    int local = step_value(x);
+    total += local;
+  }
+  {
+    int local = step_value(total);
+    if (local > 0) {
+      int inner = local - x;
+      total += inner;
+    } else {
+      total -= local;
+    }
+  }
+  return total;
+}
+
+// Cross-function double arithmetic and comparison.
+// EXPECT: scale_double accepted
+double scale_double(int x) {
+  return static_cast<double>(x) * 1.25 + 0.5;
+}
+
+// EXPECT: call_scale_double accepted
+// RUN: call_scale_double 4
+// RUN: call_scale_double -3
+int call_scale_double(int x) {
+  double v = scale_double(x);
+  return v >= 0.0 ? static_cast<int>(v * 10.0) : static_cast<int>(-v * 10.0);
+}
+
+// Non-scalar struct return is explicitly marked approximate rather than silently returning 0 as accepted.
+// EXPECT: return_pair_struct approximate
+Pair return_pair_struct(int a, int b) {
+  return Pair{a, b};
 }

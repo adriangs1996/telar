@@ -111,7 +111,14 @@ if(functions EQUAL 0)
   message(FATAL_ERROR "tbc-verify found no function in ${source_count} units")
 endif()
 
-message(STATUS "tbc-verify: ${accepted_count} precise, ${approximate_count} approximate (synthetic calls), ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
+message(STATUS "tbc-verify: ${accepted_count} precise, ${approximate_count} approximate (synthetic calls or lossy lowering), ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
+
+if(NOT DEFINED MIN_PRECISE)
+  set(MIN_PRECISE 1)
+endif()
+if(accepted_count LESS MIN_PRECISE)
+  message(FATAL_ERROR "tbc-verify failed: ${accepted_count} precise functions is below required minimum ${MIN_PRECISE}")
+endif()
 
 if(NOT verified EQUAL 0 OR rejected_count GREATER 0 OR unsupported_count GREATER 0)
   foreach(line IN LISTS rejected)

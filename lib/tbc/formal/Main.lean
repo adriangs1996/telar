@@ -56,17 +56,20 @@ def isSyntheticCallee (callee : String) : Bool :=
 def hasSyntheticCall (f : Func) : Bool :=
   f.blocks.any fun blk =>
     blk.stmts.any fun
-      | .assign _ (.call callee _ _) => callee.startsWith "__tbc_" && !callee.startsWith "__tbc_std_container_"
+      | .assign _ (.call callee _ _) => isSyntheticCallee callee
       | _ => false
+
+def isApproximate (f : Func) (approx : List String) : Bool :=
+  !approx.isEmpty || hasSyntheticCall f
 
 def check (paths : List String) : IO UInt32 := do
   let mut rejected := false
   for path in paths do
     for item in ← load path do
       match item with
-      | .func f =>
+      | .func f approx =>
         if f.check then
-          if hasSyntheticCall f then
+          if isApproximate f approx then
             IO.println s!"approximate {f.name} {f.display}"
           else
             IO.println s!"accepted {f.name} {f.display}"
@@ -100,8 +103,8 @@ def frame (paths : List String) : IO UInt32 := do
   for path in paths do
     for text in chunks (← IO.FS.readFile path) do
       let (name, framed) ← match parseItems text with
-        | .ok [.func f] =>
-          pure (f.name, f.check && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
+        | .ok [.func f approx] =>
+          pure (f.name, !isApproximate f approx && f.check && f.callFree && f.keepsParams && !f.name.contains '@' && !f.name.contains '#')
         | .ok [.unsupported name ..] => pure (name, false)
         | .ok _ => throw (IO.userError s!"{path}: an item that is not one function: {text.take 80}")
         | .error e => throw (IO.userError s!"{path}: {e}")
@@ -131,7 +134,7 @@ def callsOf (fs : List Func) : Nat → Calls
 
 def run (path name : String) (args : List String) : IO UInt32 := do
   let fs := (← load path).filterMap fun
-    | .func f => some f
+    | .func f _ => some f
     | .unsupported .. => none
   let some f := fs.find? (·.name == name)
     | throw (IO.userError s!"{path}: no function {name}")
@@ -224,7 +227,7 @@ def explain (paths : List String) : IO UInt32 := do
   for path in paths do
     for item in ← load path do
       match item with
-      | .func f =>
+      | .func f _ =>
         if !f.check then
           IO.println s!"rejected {f.name} {f.display} :: {diagnose f}"
       | .unsupported .. => pure ()
@@ -249,18 +252,27 @@ def auditCalls (args : List String) : IO UInt32 := do
     | "--deny-std-containers" :: rest => (true, rest)
     | rest => (false, rest)
   let mut verified : Std.HashMap String Unit := {}
+  let mut failedNames : Std.HashMap String Unit := {}
   let mut funcs : Array Func := #[]
-  let mut seen : Std.HashMap String Unit := {}
+  let mut seen : Std.HashMap String (Array (Func × String)) := {}
+  let mut conflicts : Array String := #[]
   for path in paths do
     for item in ← load path do
       match item with
-      | .func f =>
-        if !seen.contains f.name then
-          seen := seen.insert f.name ()
+      | .func f _ =>
+        let existing := seen.getD f.name #[]
+        if !existing.any (fun (g, _) => g == f) then
+          if let some (_, firstPath) := existing[0]? then
+            conflicts := conflicts.push s!"  conflict {f.name} ({f.display}): {firstPath} vs {path}"
+          seen := seen.insert f.name (existing.push (f, path))
           if f.check then
-            verified := verified.insert f.name ()
             funcs := funcs.push f
+          else
+            failedNames := failedNames.insert f.name ()
       | .unsupported .. => pure ()
+  for f in funcs do
+    if !failedNames.contains f.name then
+      verified := verified.insert f.name ()
   let mut inHeapFixture : Std.HashMap String Unit := {}
   for item in TbcHeap.Lowered.DsInt.items ++ TbcHeap.Lowered.MapInt.items do
     match item with
@@ -300,7 +312,10 @@ def auditCalls (args : List String) : IO UInt32 := do
             nFfi := nFfi + 1
         | _ => pure ()
   let total := nVerified + nInHeapFixture + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
-  IO.println s!"calls total={total} verified={nVerified} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic}"
+  IO.println s!"calls total={total} verified={nVerified} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic} conflicts={conflicts.size}"
+  if !conflicts.isEmpty then
+    for c in conflicts do
+      IO.eprintln c
   if denyStdContainers && nStdContainer > 0 then
     for v in stdViolations do
       IO.eprintln v

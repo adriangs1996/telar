@@ -146,15 +146,44 @@ namespace telar::runtime {
     }
   }
 
-  void Database::execute(const char* sql) {
-    [[tbc::unsafe("execute's precondition: sql is NUL-terminated; database_ is this open connection")]] {
-      checkSqlite(sqlite3_exec(database_, sql, nullptr, nullptr, nullptr));
+  void Database::execute(std::string_view sql) {
+    if (sql.contains('\0')) {
+      throw RequestError{FailureCode::internal, "SQL statement contains NUL"};
+    }
+
+    SystemAllocator allocator{};
+    const ds::String<SystemAllocator> owned{allocator, sql};
+
+    [[tbc::unsafe("ds::String::data() is NUL-terminated; database_ is this open connection")]] {
+      checkSqlite(sqlite3_exec(database_, owned.data(), nullptr, nullptr, nullptr));
     }
   }
 
-  bool Database::tryExecute(const char* sql) noexcept {
-    [[tbc::unsafe("tryExecute's precondition: sql is NUL-terminated; database_ is this open connection")]] {
-      return sqlite3_exec(database_, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+  bool Database::tryExecute(std::string_view sql) noexcept {
+    if (sql.contains('\0')) {
+      return false;
+    }
+
+    // Small stack buffer avoids allocation on short statements such as ROLLBACK in destructors.
+    constexpr std::size_t inline_capacity = 256;
+    if (sql.size() < inline_capacity) {
+      ds::Array<char, inline_capacity> buffer{};
+
+      std::ranges::copy(sql, buffer.viewMut().first(sql.size()).begin());
+      [[tbc::unsafe("buffer starts zeroed and sql.size() < inline_capacity, so a NUL ends buffer; database_ is this open connection")]] {
+        return sqlite3_exec(database_, buffer.data(), nullptr, nullptr, nullptr) == SQLITE_OK;
+      }
+    }
+
+    try {
+      SystemAllocator allocator{};
+      const ds::String<SystemAllocator> owned{allocator, sql};
+
+      [[tbc::unsafe("ds::String::data() is NUL-terminated; database_ is this open connection")]] {
+        return sqlite3_exec(database_, owned.data(), nullptr, nullptr, nullptr) == SQLITE_OK;
+      }
+    } catch (...) {
+      return false;
     }
   }
 
@@ -268,48 +297,34 @@ namespace telar::runtime {
 
   Transaction::Transaction(Database& database)
       : database_(database) {
-    [[tbc::unsafe("the statement is a string literal")]] {
-      database_.execute("BEGIN IMMEDIATE");
-    }
+    database_.execute("BEGIN IMMEDIATE");
   }
 
   Transaction::~Transaction() {
     if (!committed_) {
-      [[tbc::unsafe("the statement is a string literal")]] {
-        database_.tryExecute("ROLLBACK");
-      }
+      database_.tryExecute("ROLLBACK");
     }
   }
 
   void Transaction::commit() {
-    [[tbc::unsafe("the statement is a string literal")]] {
-      database_.execute("COMMIT");
-    }
-
+    database_.execute("COMMIT");
     committed_ = true;
   }
 
   WriteScope::WriteScope(Database& database)
       : database_(database) {
-    [[tbc::unsafe("the statement is a string literal")]] {
-      database_.execute("SAVEPOINT history_write");
-    }
+    database_.execute("SAVEPOINT history_write");
   }
 
   WriteScope::~WriteScope() {
     if (!committed_) {
-      [[tbc::unsafe("the statements are string literals")]] {
-        database_.tryExecute("ROLLBACK TO history_write");
-        database_.tryExecute("RELEASE history_write");
-      }
+      database_.tryExecute("ROLLBACK TO history_write");
+      database_.tryExecute("RELEASE history_write");
     }
   }
 
   void WriteScope::commit() {
-    [[tbc::unsafe("the statement is a string literal")]] {
-      database_.execute("RELEASE history_write");
-    }
-
+    database_.execute("RELEASE history_write");
     committed_ = true;
   }
 

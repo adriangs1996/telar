@@ -95,8 +95,7 @@ class CoreLoweringTest(unittest.TestCase):
     def test_native_and_tbc_core_agree(self):
         compared = 0
         for name, *args in self.runs:
-            if self.verdicts.get(name) != "accepted":
-                continue
+            self.assertEqual(self.verdicts.get(name), "accepted", f"{name} is listed in RUN but verdict is {self.verdicts.get(name)}")
             native = subprocess.run([str(self.native), name, *args], capture_output=True, text=True, timeout=30)
             # A trap kills the program with a signal; any other failure is the driver's.
             self.assertTrue(native.returncode == 0 or native.returncode < 0, f"{name} {args}: {native.stderr}")
@@ -104,7 +103,7 @@ class CoreLoweringTest(unittest.TestCase):
             interpreted = subprocess.run([str(CORE), "run", str(self.core), self.ids[name], *args], capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), expected, f"{name} {args}")
             compared += 1
-        self.assertGreater(compared, 0)
+        self.assertEqual(compared, len(self.runs))
 
     def test_rejected_functions_reach_undefined_behavior(self):
         # The native program is not run: its behavior is undefined.
@@ -157,6 +156,95 @@ class CoreLoweringTest(unittest.TestCase):
         denied = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(bad_cores[0])], capture_output=True, text=True, timeout=60)
         self.assertEqual(denied.returncode, 1, denied.stdout + denied.stderr)
         self.assertIn("std_container=1", denied.stdout)
+
+    def test_calls_audit_is_order_independent_on_conflicting_ids(self):
+        scratch = Path(self.scratch.name)
+        clean_core = scratch / "conflict_clean.core"
+        dirty_core = scratch / "conflict_dirty.core"
+        clean_core.write_text('(func _Z3foov "foo" (locals (int 32 signed)) (params 0)\n  (block ((assign (var 0) (use (const 0)))) (ret (copy (var 0)))))\n')
+        dirty_core.write_text('(func _Z3foov "foo" (locals (int 32 signed)) (params 0)\n  (block ((assign (var 0) (call __tbc_std_container_vector (int 32 signed)))) (ret (copy (var 0)))))\n')
+        for first, second in ((clean_core, dirty_core), (dirty_core, clean_core)):
+            audit = subprocess.run([str(CORE), "calls", "--deny-std-containers", str(first), str(second)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(audit.returncode, 1, audit.stdout + audit.stderr)
+            self.assertIn("std_container=1", audit.stdout)
+            self.assertIn("conflicts=1", audit.stdout)
+            self.assertIn(str(first), audit.stderr)
+            self.assertIn(str(second), audit.stderr)
+
+    def test_throw_is_approximate_and_excluded_from_frame(self):
+        scratch = Path(self.scratch.name)
+        throw_src = scratch / "throw_case.cpp"
+        throw_dir = scratch / "throw_core"
+        throw_dir.mkdir(exist_ok=True)
+        throw_src.write_text("int throws_int() { throw 7; }\n")
+        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={throw_dir}", str(throw_src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
+        cores = list(throw_dir.glob("*.core"))
+        self.assertEqual(len(cores), 1, cores)
+        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("approximate ", checked.stdout)
+        self.assertNotIn("accepted ", checked.stdout)
+        framed = subprocess.run([str(CORE), "frame", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(framed.stdout.strip(), "")
+
+    def test_real_telar_utf8_functions_agree_with_native(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        utf8_mod = repo_root / "lib" / "base" / "text" / "utf8" / "utf8.cppm"
+        if not utf8_mod.exists():
+            self.skipTest("standalone lib/tbc checkout without lib/base/text/utf8/utf8.cppm")
+        scratch = Path(self.scratch.name)
+        utf8_dir = scratch / "real_utf8_core"
+        utf8_dir.mkdir(exist_ok=True)
+        raw = utf8_mod.read_text()
+        body_start = raw.index("namespace telar")
+        body_end = raw.rindex("}")
+        src = scratch / "real_utf8.cpp"
+        src.write_text("#include <cstddef>\n#include <cstdint>\n#include <string_view>\n" + raw[body_start:body_end] + "\n")
+        subprocess.run([str(LINTER), "--checks=lifetime", f"--emit-core={utf8_dir}", str(src), "--", "-std=c++23", *sysroot()], check=True, capture_output=True, text=True, timeout=60)
+        cores = list(utf8_dir.glob("*.core"))
+        self.assertEqual(len(cores), 1, cores)
+        checked = subprocess.run([str(CORE), "check", str(cores[0])], check=True, capture_output=True, text=True, timeout=60)
+        verdicts = {}
+        ids = {}
+        for line in checked.stdout.splitlines():
+            verdict, identifier, name = line.split()[:3]
+            verdicts[name.rstrip(":")] = verdict
+            ids[name.rstrip(":")] = identifier
+        cases = [
+            ("telar::utf8::isContinuation", ["0"]),
+            ("telar::utf8::isContinuation", ["128"]),
+            ("telar::utf8::isContinuation", ["191"]),
+            ("telar::utf8::isContinuation", ["192"]),
+            ("telar::utf8::sequenceLength", ["65"]),
+            ("telar::utf8::sequenceLength", ["192"]),
+            ("telar::utf8::sequenceLength", ["194"]),
+            ("telar::utf8::sequenceLength", ["224"]),
+            ("telar::utf8::sequenceLength", ["240"]),
+            ("telar::utf8::sequenceLength", ["245"]),
+            ("telar::utf8::scalarSecond", ["224", "159"]),
+            ("telar::utf8::scalarSecond", ["224", "160"]),
+            ("telar::utf8::scalarSecond", ["237", "159"]),
+            ("telar::utf8::scalarSecond", ["237", "160"]),
+            ("telar::utf8::scalarSecond", ["240", "143"]),
+            ("telar::utf8::scalarSecond", ["244", "144"]),
+        ]
+        driver = scratch / "utf8_driver.cpp"
+        driver.write_text(
+            f'#include "{src}"\n#include <cstdio>\n#include <cstdlib>\n#include <string_view>\n'
+            "int main(int argc, char** argv) {\n"
+            "  const std::string_view name = argv[1];\n"
+            "  const auto u8 = [&](int i) { return static_cast<std::uint8_t>(std::strtoul(argv[i + 2], nullptr, 10)); };\n"
+            '  if (name == "telar::utf8::isContinuation") { std::printf("%lld\\n", static_cast<long long>(telar::utf8::isContinuation(u8(0)))); return 0; }\n'
+            '  if (name == "telar::utf8::sequenceLength") { std::printf("%lld\\n", static_cast<long long>(telar::utf8::sequenceLength(u8(0)))); return 0; }\n'
+            '  if (name == "telar::utf8::scalarSecond") { std::printf("%lld\\n", static_cast<long long>(telar::utf8::scalarSecond(u8(0), u8(1)))); return 0; }\n'
+            "  return 2;\n}\n"
+        )
+        native_bin = scratch / "utf8_driver"
+        subprocess.run([str(COMPILER), "-std=c++23", "-O2", *DEFINED, *sysroot(), str(driver), "-o", str(native_bin)], check=True, capture_output=True, text=True, timeout=120)
+        for name, args in cases:
+            self.assertEqual(verdicts.get(name), "accepted", f"{name}: {verdicts.get(name)}")
+            native = subprocess.run([str(native_bin), name, *args], check=True, capture_output=True, text=True, timeout=30)
+            interpreted = subprocess.run([str(CORE), "run", str(cores[0]), ids[name], *args], check=True, capture_output=True, text=True, timeout=60)
+            self.assertEqual(interpreted.stdout.strip(), f"done {native.stdout.strip()}", f"{name} {args}")
 
 
 if __name__ == "__main__":

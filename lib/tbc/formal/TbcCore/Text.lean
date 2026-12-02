@@ -176,9 +176,9 @@ def block : Sexp → Except String Block
   | .list [.atom "block", .list ss, t] => do pure { stmts := ← ss.mapM stmt, term := ← terminator t }
   | s => .error s!"expected a block, not {repr s}"
 
-/-- One item of a file: a function, or one `tbc` could not lower and why. -/
+/-- One item of a file: a function (with optional approximation reasons), or one `tbc` could not lower and why. -/
 inductive Item where
-  | func (f : Func)
+  | func (f : Func) (approx : List String := [])
   | unsupported (name display reason : String)
 
 /-- The text of a quoted atom. -/
@@ -189,8 +189,10 @@ def quoted : Sexp → Except String String
   | s => .error s!"expected a quoted string, not {repr s}"
 
 def item : Sexp → Except String Item
+  | .list (.atom "func" :: .atom name :: display :: .list (.atom "approx" :: reasons) :: .list (.atom "locals" :: ts) :: .list [.atom "params", n] :: bs) => do
+    pure (.func { name, display := ← quoted display, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block } (← reasons.mapM quoted))
   | .list (.atom "func" :: .atom name :: display :: .list (.atom "locals" :: ts) :: .list [.atom "params", n] :: bs) => do
-    pure (.func { name, display := ← quoted display, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block })
+    pure (.func { name, display := ← quoted display, locals := ← ts.mapM ty, params := ← nat n, blocks := ← bs.mapM block } [])
   | .list [.atom "unsupported", .atom name, display, reason] => do
     pure (.unsupported name (← quoted display) (← quoted reason))
   | s => .error s!"expected a function, not {repr s}"
