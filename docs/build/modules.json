@@ -151,6 +151,7 @@
       "metrics",
       "terminal",
       "history",
+      "review",
       "terminal/command_capture",
       "terminal/graphics",
       "agents",
@@ -941,6 +942,7 @@
     "src/runtime/plugins/service/service.cppm": "telar.runtime.plugins.service",
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
+    "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
@@ -1544,6 +1546,9 @@
       "telar.runtime.plugins.service",
       "telar.runtime.plugins.tap_configuration",
       "telar.runtime.plugins.worker"
+    ],
+    "src/runtime/review": [
+      "telar.runtime.review.diff"
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"
