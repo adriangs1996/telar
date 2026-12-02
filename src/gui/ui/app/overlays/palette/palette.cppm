@@ -23,7 +23,16 @@ export namespace telar::gui::qt {
     friend bool operator==(PaletteAsk, PaletteAsk) = default;
   };
 
-  using PaletteTarget = std::variant<NavigationTarget, PaletteAction, application::machines::MachinePickerTarget, PaletteAsk>;
+  // A source of the review mode: what changed in the worktree (`worktree` zero), the worktree at
+  // `worktree - 1` of the session's list, or the range the query types (`range`).
+  struct ReviewSourceTarget {
+    std::uint32_t worktree = 0;
+    bool range = false;
+
+    friend bool operator==(ReviewSourceTarget, ReviewSourceTarget) = default;
+  };
+
+  using PaletteTarget = std::variant<NavigationTarget, PaletteAction, application::machines::MachinePickerTarget, PaletteAsk, ReviewSourceTarget>;
 
   // The command palette: its query, the rows it matches among the active session's contexts, tabs
   // and agents, the window's actions and the machines, which row is selected, and where each is
@@ -132,11 +141,15 @@ export namespace telar::gui::qt {
     [[nodiscard]] bool isOpen() const noexcept;
     bool updateResults();
     bool updateMachineResults(std::string_view query);
+    bool updateReviewResults(std::string_view query);
     void collectNavigation(Matches& matches, std::string_view query) const;
     void collectActions(Matches& matches, std::string_view query) const;
     void collectMachines(Matches& matches, std::string_view query) const;
     [[nodiscard]] QVariantMap record(const PaletteTarget& target, std::string_view query) const;
     [[nodiscard]] QVariantMap machineRecord(application::machines::MachinePickerTarget target) const;
+    [[nodiscard]] QVariantMap reviewRecord(ReviewSourceTarget target, std::string_view query) const;
+    // The source a review row names: `uncommitted`, `worktree:BRANCH`, or the range typed.
+    [[nodiscard]] QString reviewSource(ReviewSourceTarget target) const;
     // The row a choice from QML names, while it is the one the palette shows.
     [[nodiscard]] ds::Option<Choice> chosen(const QVariantMap& choice) const;
     // The actions palette as it is, to return to from the suggestion opened from its row.

@@ -80,6 +80,8 @@ export {
       process_review_logs,
       // The theme picker over the window, which previews each theme as it is chosen.
       theme_picker,
+      // The palette's sources of a review: the changes of the worktree, a worktree, a range.
+      review_changes,
       palette,
       callback,
       expression,
@@ -96,7 +98,7 @@ export {
       bool operator==(const BindingAction&) const = default;
     };
 
-    inline constexpr auto builtin_binding_actions = ds::Array<std::pair<std::string_view, BindingActionKind>, 65>{
+    inline constexpr auto builtin_binding_actions = ds::Array<std::pair<std::string_view, BindingActionKind>, 66>{
         {
             {"scroll-pane-up", BindingActionKind::scroll_pane_up},
             {"scroll-pane-down", BindingActionKind::scroll_pane_down},
@@ -163,6 +165,7 @@ export {
             {"process-review-files", BindingActionKind::process_review_files},
             {"process-review-logs", BindingActionKind::process_review_logs},
             {"theme-picker", BindingActionKind::theme_picker},
+            {"review-changes", BindingActionKind::review_changes},
         },
     };
 

@@ -270,6 +270,17 @@ namespace telar::gui::application::nvim {
     return path.view().starts_with('/') && edit(session, pane_id, {.path = path.view(), .line = line});
   }
 
+  bool reviewHere(Session& session, std::string_view source) {
+    const auto* focused = focusedPane(session.panes, session.tabs, session.active_tab);
+    const auto pane_id = focused == nullptr ? 0 : focused->id;
+
+    return pane_id != 0 && review(session, pane_id, source, {});
+  }
+
+  bool reviewCommand(Session& session, std::span<const std::string_view> arguments) {
+    return arguments.size() == 3 && arguments[0] == "telar" && arguments[1] == "review" && !arguments[2].empty() && reviewHere(session, arguments[2]);
+  }
+
   bool find(Session& session, NvimPickSource source) {
     const auto* focused = focusedPane(session.panes, session.tabs, session.active_tab);
     if (focused == nullptr) {

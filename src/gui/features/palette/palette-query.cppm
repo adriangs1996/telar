@@ -39,6 +39,8 @@ export {
       navigate = '@',
       suggest = '?',
       machines = ':',
+      // The sources a review of changes can be of: what changed, a worktree, a range typed.
+      review = '%',
     };
 
     struct PaletteQuery {
@@ -57,6 +59,8 @@ export {
           return PaletteMode::suggest;
         case static_cast<char>(PaletteMode::machines):
           return PaletteMode::machines;
+        case static_cast<char>(PaletteMode::review):
+          return PaletteMode::review;
         default:
           return ds::none;
         }
@@ -107,7 +111,7 @@ export {
       bool destructive = false;
     };
 
-    inline constexpr auto palette_actions = ds::Array<PaletteAction, 48>{
+    inline constexpr auto palette_actions = ds::Array<PaletteAction, 49>{
         PaletteAction{.action = BindingActionKind::split_horizontal, .label = "Split right"},
         PaletteAction{.action = BindingActionKind::split_vertical, .label = "Split down"},
         PaletteAction{.action = BindingActionKind::focus_left, .label = "Focus pane left"},
@@ -144,6 +148,7 @@ export {
         PaletteAction{.action = BindingActionKind::previous_machine, .label = "Previous machine"},
         PaletteAction{.action = BindingActionKind::add_machine, .label = "Add machine"},
         PaletteAction{.action = BindingActionKind::explorer, .label = "Open explorer"},
+        PaletteAction{.action = BindingActionKind::review_changes, .label = "Review changes…"},
         PaletteAction{.action = BindingActionKind::monitor, .label = "Open monitor"},
         PaletteAction{.action = BindingActionKind::process_picker, .label = "Find process"},
         PaletteAction{.action = BindingActionKind::process_terminate, .label = "Terminate process", .destructive = true},

@@ -145,6 +145,13 @@ export namespace telar::gui::application::nvim {
   // where the window could not open it: a tab then runs the command, which says why.
   bool editCommand(Session& session, std::span<const std::string_view> arguments);
 
+  // Reviews `source` in the editor of the focused pane's tab, as `review` does from that pane.
+  bool reviewHere(Session& session, std::string_view source);
+
+  // Runs `telar review SOURCE` itself when that is what `arguments` are, as
+  // `telar.action.review` gives them. False for any other command.
+  bool reviewCommand(Session& session, std::span<const std::string_view> arguments);
+
   // Opens the picker of the focused tab's editor pane, which takes the focus. False when the
   // tab has no editor pane.
   bool find(Session& session, NvimPickSource source);

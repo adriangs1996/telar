@@ -90,6 +90,10 @@ namespace telar::gui::qt {
         return Kind::action;
       }
 
+      if (std::holds_alternative<ReviewSourceTarget>(target)) {
+        return Kind::pick;
+      }
+
       return std::holds_alternative<PaletteAsk>(target) ? Kind::suggestion : Kind::machine;
     }
 
@@ -327,6 +331,10 @@ namespace telar::gui::qt {
       return updateMachineResults(query.text);
     }
 
+    if (query.mode == application::palette::PaletteMode::review) {
+      return updateReviewResults(query.text);
+    }
+
     // An empty query lists what to navigate to; typing searches every kind.
     const auto all = query.mode == application::palette::PaletteMode::all;
     const auto searching = all && !query.text.empty();
@@ -420,6 +428,97 @@ namespace telar::gui::qt {
     return true;
   }
 
+  bool PaletteController::updateReviewResults(std::string_view query) {
+    const auto& worktrees = store_.session().workspace_list.worktrees();
+    QVariantList rows;
+    std::size_t count = 0;
+    const auto add = [&](ReviewSourceTarget target) {
+      if (count == targets_.size()) {
+        return;
+      }
+
+      rows.append(reviewRecord(target, query));
+      targets_.atMut(count) = target;
+      kinds_.atMut(count++) = application::palette::PaletteRowKind::pick;
+    };
+
+    // A query that names two revisions is the range it types, first.
+    if (query.find("..") != std::string_view::npos) {
+      add({.range = true});
+    }
+
+    if (query.empty() || application::palette::PaletteScore::of("uncommitted changes", query)) {
+      add({});
+    }
+
+    // The worktrees ahead of the commit they branched from.
+    for (std::size_t index = 0; index < worktrees.size(); ++index) {
+      const auto& worktree = worktrees[index];
+
+      if (worktree.branch.empty() || worktree.commits_ahead == 0 || (!query.empty() && !application::palette::PaletteScore::of(worktree.branch.view(), query))) {
+        continue;
+      }
+
+      add({.worktree = static_cast<std::uint32_t>(index + 1)});
+    }
+
+    if (rows == rows_) {
+      return false;
+    }
+
+    rows_ = std::move(rows);
+    selection_ = rows_.empty() ? 0 : std::min(selection_, static_cast<std::size_t>(rows_.size() - 1));
+    ++revision_;
+    ++rebuilds_;
+
+    return true;
+  }
+
+  QString PaletteController::reviewSource(ReviewSourceTarget target) const {
+    if (target.range) {
+      const auto text = query_.toUtf8();
+
+      return toQString(application::palette::PaletteQuery::parse(paletteBytes(text)).text).trimmed();
+    }
+
+    const auto& worktrees = store_.session().workspace_list.worktrees();
+    if (target.worktree == 0 || target.worktree > worktrees.size()) {
+      return u"uncommitted"_s;
+    }
+
+    return u"worktree:"_s + toQString(worktrees[target.worktree - 1].branch.view());
+  }
+
+  QVariantMap PaletteController::reviewRecord(ReviewSourceTarget target, std::string_view query) const {
+    const auto& worktrees = store_.session().workspace_list.worktrees();
+    QString primary;
+    QString secondary;
+
+    if (target.range) {
+      primary = u"Review "_s + toQString(query).trimmed();
+      secondary = u"a range of commits, read only"_s;
+    } else if (target.worktree == 0 || target.worktree > worktrees.size()) {
+      primary = u"Uncommitted changes"_s;
+      secondary = u"what changed in the worktree of this pane"_s;
+    } else {
+      const auto& worktree = worktrees[target.worktree - 1];
+
+      primary = u"worktree:"_s + toQString(worktree.branch.view());
+      secondary = QString::number(worktree.commits_ahead) + (worktree.commits_ahead == 1 ? u" commit ahead of "_s : u" commits ahead of "_s) + (worktree.base.empty() ? u"its base"_s : toQString(worktree.base.view()));
+    }
+
+    return {
+        {u"key"_s, u"review:"_s + (target.range ? u"range"_s : QString::number(target.worktree))},
+        {u"kind"_s, static_cast<int>(application::palette::PaletteRowKind::pick)},
+        {u"icon"_s, u"\uf440"_s},
+        {u"primary"_s, primary},
+        {u"secondary"_s, secondary},
+        {u"hint"_s, QString{}},
+        {u"shortcut"_s, false},
+        {u"detailBelow"_s, false},
+    };
+  }
+
   QVariantMap PaletteController::record(const PaletteTarget& target, std::string_view query) const {
     if (std::holds_alternative<PaletteAsk>(target)) {
       return {
@@ -436,6 +535,10 @@ namespace telar::gui::qt {
 
     if (const auto* machine = std::get_if<application::machines::MachinePickerTarget>(&target)) {
       return machineRecord(*machine);
+    }
+
+    if (const auto* review = std::get_if<ReviewSourceTarget>(&target)) {
+      return reviewRecord(*review, query);
     }
 
     if (const auto* action = std::get_if<PaletteAction>(&target)) {
@@ -726,6 +829,18 @@ namespace telar::gui::qt {
     if (const auto* navigation = std::get_if<NavigationTarget>(&target)) {
       interact([&] {
         if (navigate(*navigation)) {
+          closeRequested();
+        }
+      });
+
+      return;
+    }
+
+    if (const auto* review = std::get_if<ReviewSourceTarget>(&target)) {
+      interact([&] {
+        const auto source = reviewSource(*review).toUtf8();
+
+        if (application::nvim::reviewHere(store_.sessionMut(), std::string_view{source.constData(), static_cast<std::size_t>(source.size())})) {
           closeRequested();
         }
       });
