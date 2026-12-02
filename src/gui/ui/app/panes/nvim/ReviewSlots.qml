@@ -102,6 +102,10 @@ Item {
                     TapHandler {
                         onTapped: root.editor.cardAction("hunk", slot.modelData.id, 0, "toggle_viewed")
                     }
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: (slot.first && slot.first.viewed ? "Mark not viewed" : "Mark viewed") + ", leader r v"
+                    Accessible.onPressAction: root.editor.cardAction("hunk", slot.modelData.id, 0, "toggle_viewed")
                 }
             }
 

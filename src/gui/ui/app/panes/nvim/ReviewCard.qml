@@ -20,10 +20,12 @@ Item {
     property bool reply: false
 
     readonly property color accent: record.authorKind === "you" ? colors.mauve ?? colors.accent : colors.peach ?? colors.accent
+    // Each button carries the key that runs the same thing in the editor (␣ is the leader).
     readonly property var labels: ({
-        "open": "Open", "reply": "Reply", "edit": "Edit", "remove": "Delete", "accept": "Accept",
-        "dismiss": "Dismiss", "apply": "Apply", "expand": record.collapsed ? "Expand" : "Collapse",
-        "show_all": "Show all", "toggle_viewed": "Viewed"
+        "open": "Open ]t", "reply": "Reply ␣rc", "edit": "Edit ␣re", "remove": "Delete ␣rd",
+        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply",
+        "expand": (record.collapsed ? "Expand" : "Collapse") + " ␣ro", "show_all": "Show all ␣rO",
+        "toggle_viewed": "Viewed ␣rv"
     })
 
     implicitHeight: body.implicitHeight
@@ -137,6 +139,10 @@ Item {
                     TapHandler {
                         onTapped: card.editor.cardAction(card.record.kind, card.record.id, card.record.comment, button.modelData)
                     }
+
+                    Accessible.role: Accessible.Button
+                    Accessible.name: label.text.replace("␣", "leader ")
+                    Accessible.onPressAction: card.editor.cardAction(card.record.kind, card.record.id, card.record.comment, button.modelData)
                 }
             }
         }

@@ -135,6 +135,63 @@ has changes that were not written, and its plan warns before it moves or deletes
 When it moves or renames a file, the buffer that shows it shows it under its new name, with
 its changes and its undo, and nothing is written for it.
 
+## Review changes
+
+```sh
+telar review                    # what changed in the worktree you are in
+telar review worktree:fix-auth  # a worktree telar made, against where it branched
+telar review main..HEAD         # a range of commits, read only
+```
+
+A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
+hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
+the [explorer](explorer.md#six-lenses), **Review changes…** in the palette, `telar.action.review()`
+from a key, and **Review** on the card of an agent whose turn left changes, which also marks
+that turn as seen.
+
+Each changed file shows whole: added lines tinted, removed lines between them, the words that
+changed tinted stronger, and the unchanged lines folded (`zR` unfolds the file, `zM` folds it
+back). Above each hunk the window draws its header: `@@ -a,b +c,d @@`, where it is among the
+hunks, and `not viewed` or `✓ viewed`, which a click toggles. The review remembers what you
+viewed by the content of each hunk: a hunk that changes again is unseen again.
+
+| Key | What it does |
+|---|---|
+| `]c` `[c` | Next and previous hunk |
+| `]f` `[f` | Next and previous file, past the folded ones |
+| `<leader>rv` | Mark the hunk viewed, or not |
+| `<leader>rs` | Stage the hunk, or unstage it |
+| `<leader>rx` | Revert the hunk in the buffer |
+| `gs` | The base side by side, in diff mode |
+| `<leader>rc` | Comment on the line, the selected lines, or reply to the open thread |
+| `<leader>re` `<leader>rd` | Edit or delete your pending comment |
+| `]t` `[t` | Open the next and previous thread |
+| `<leader>ro` `<leader>rO` | Expand or collapse the open thread; show it whole over the pane |
+| `<leader>ry` `<leader>rn` | Accept or dismiss the open draft |
+| `<leader>rf` | Fix your pending comments with an agent |
+| `<leader>rr` | Review with an agent |
+| `<leader>ra` | Ask an agent about the line or the selected lines |
+
+A comment is Markdown, and the window draws each thread as a card under the lines it is about,
+with its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
+`dismissed`, `outdated`) and a button for each key that acts on it. A comment on lines that
+changed since is `outdated`. HTML in a comment shows as text, and only `http`, `https` and
+`mailto` links open, on a click.
+
+**Fix with Agent** sends your pending comments, each with its file, lines and hunk, to an
+agent you pick among the ones working in the same worktree, or a new one. **Review with Agent**
+asks one for findings, and **Ask** for an answer: an agent files them with `telar review
+comment` (see `telar review comment --help`). An agent's findings arrive as drafts you accept or
+dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
+hunks viewed, accept drafts, stage, revert or send.
+
+`vim.b.telar_review` holds the review's state for a status line: `hunk`, `hunks`, `viewed`,
+`pending`, `folds_closed` and `folds`. `telar review --json` prints the change set, its hunks
+and its comments.
+
+The review's own git calls run no hook, fsmonitor, filter driver or external diff of the
+repository.
+
 ## telar's theme
 
 The editor's colorscheme is the theme of the window that shows it: the same colors color the

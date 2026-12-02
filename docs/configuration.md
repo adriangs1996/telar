@@ -1512,6 +1512,13 @@ have no default binding, and plugins cannot run them. `telar process` and
 `telar.action.theme_picker()` opens the [theme picker](#theme-picker) over the
 window. It has no default binding, and plugins cannot run it.
 
+`telar.action.review({ source = "worktree:fix-auth" })`, or `telar.action.review("main..HEAD")`,
+opens that [review](editor.md#review-changes) in the editor pane of the focused tab: the
+window runs `telar review SOURCE` itself. Without a source it opens the palette's list of
+them, as **Review changes…** does: the worktree's uncommitted changes, each worktree telar
+made that is ahead of its base, with its count, and a range typed as `A..B`. In the palette,
+`%` starts that list. It has no default binding.
+
 `telar.action.path_picker()` opens a fuzzy finder over the files and
 directories under the focused pane's directory, anchored at its cursor. Enter
 pastes the chosen path relative to the pane's directory, Alt+Enter pastes it
