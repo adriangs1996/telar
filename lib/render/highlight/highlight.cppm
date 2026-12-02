@@ -5,6 +5,9 @@ import std;
 // Colours a document's fenced code by its language, for the clients that draw it: one linear
 // pass over a block's text that allocates nothing and runs nothing the text says. A language it
 // does not know, or a block past max_text, stays one plain run.
+// shortcut: a lexer driven by tables, not a grammar: C++ raw strings, JS regex literals and
+// template `${}`, Lua long brackets, Ruby `%w[]` and `=begin`, and shell `$variables` show plain;
+// move a language to a grammar when reviews show it miscoloured.
 export namespace telar::render::highlight {
 
   // Limit render.max_highlight_bytes: past this many bytes a block is not coloured, so what a
