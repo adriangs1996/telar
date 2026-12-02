@@ -132,7 +132,9 @@ jobs:
           key: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
           restore-keys: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-
 
-      - name: Certify with the proven checker
+      # Certifies runtime, CLI, gateway, and libraries (configured with TELAR_BUILD_GUI=OFF);
+      # GUI certification runs in gui-cpp.yml.
+      - name: Certify runtime, CLI, gateway, and libraries with the proven checker
         if: matrix.configuration == 'Release'
         run: tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" -P cmake/scripts/certify.cmake
 

@@ -76,7 +76,7 @@ def verdict (f : Func) (approx : List String) : Verdict :=
   if !f.check then
     .rejected
   else
-    let reasons := approx ++ syntheticCallees f
+    let reasons := (approx ++ syntheticCallees f).eraseDups
     if reasons.isEmpty then .accepted else .approximate reasons
 
 def isApproximate (f : Func) (approx : List String) : Bool :=
@@ -93,8 +93,8 @@ def check (paths : List String) : IO UInt32 := do
         match verdict f approx with
         | .accepted =>
           IO.println s!"accepted {f.name} {f.display}"
-        | .approximate _ =>
-          IO.println s!"approximate {f.name} {f.display}"
+        | .approximate reasons =>
+          IO.println s!"approximate {f.name} {f.display}: {", ".intercalate reasons}"
         | .rejected =>
           IO.println s!"rejected {f.name} {f.display}"
           rejected := true
@@ -158,9 +158,39 @@ def hasUniqueArg (args : List CallArg) : Bool :=
     | .unique _ => true
     | _ => false
 
+/-- Validate that a nested call passes the callee's exact parameter count and matching integer
+representations for each argument, so signature mismatches fail closed as `non-comparable`. -/
+def callArgsCompatible (caller callee : Func) (mem : Mem) (callArgs : List CallArg) : Bool :=
+  if callArgs.length != callee.params then
+    false
+  else
+    let rec go (idx : Nat) : List CallArg → Bool
+      | [] => true
+      | arg :: rest =>
+        let ok :=
+          match callee.locals[idx]? with
+          | some (.int paramTy) =>
+            match arg with
+            | .value (.const n) => paramTy.bits > 0 || n == 0
+            | .value (.copy (.var x)) =>
+              match caller.locals[x]? with
+              | some (.int argTy) => argTy == paramTy
+              | _ => false
+            | .value (.copy (.deref r)) | .shared r =>
+              match (mem.allocs r).cell with
+              | some (.ptr blk _) =>
+                match caller.locals[blk]? with
+                | some (.int argTy) => argTy == paramTy
+                | _ => false
+              | _ => false
+            | .unique _ => false
+          | _ => false
+        ok && go (idx + 1) rest
+    go 0 callArgs
+
 /-- Step a function up to `steps` steps and `depth` nested calls. Call statements are intercepted so
-missing callees, call-depth exhaustion, callee UB, and dynamically executed `&mut` calls are never
-collapsed into a native `trap`. -/
+missing callees, call-depth exhaustion, signature mismatches, callee UB, and dynamically executed
+`&mut` calls are never collapsed into a native `trap`. -/
 partial def evalFunc (fs : List Func) (depth : Nat) (f : Func) (args : List Int) : RunOutcome :=
   let rec loop (fuel : Nat) (s : State) : RunOutcome :=
     match fuel with
@@ -186,17 +216,20 @@ partial def evalFunc (fs : List Func) (depth : Nat) (f : Func) (args : List Int)
                 match fs.find? (·.name == g) with
                 | none => .missingCallee g
                 | some callee =>
-                  match depth with
-                  | 0 => .fuel
-                  | depth' + 1 =>
-                    match evalFunc fs depth' callee ns with
-                    | .done n =>
-                      let m' := { m with made := m.made + 1 }
-                      match m'.writePlace p (.int (ty.wrap n)) with
-                      | .ok m'' => loop fuel' { mem := m'', status := .running b (i + 1) }
-                      | .trap => .trap
-                      | .ub => .ub
-                    | other => other
+                  if ns.length != callee.params || !callArgsCompatible f callee s.mem callArgs then
+                    .nonComparable
+                  else
+                    match depth with
+                    | 0 => .fuel
+                    | depth' + 1 =>
+                      match evalFunc fs depth' callee ns with
+                      | .done n =>
+                        let m' := { m with made := m.made + 1 }
+                        match m'.writePlace p (.int (ty.wrap n)) with
+                        | .ok m'' => loop fuel' { mem := m'', status := .running b (i + 1) }
+                        | .trap => .trap
+                        | .ub => .ub
+                      | other => other
           | _ => loop fuel' (f.step s)
   loop 1000000 (f.start args)
 

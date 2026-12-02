@@ -30,7 +30,7 @@
 
 namespace tbc_lint::core_lowering_detail {
   // Traps on out-of-range shift counts at their original width before narrowing to the LHS type.
-  void lowering::guardShiftCount(const std::string& count, const std::string& count_type, const std::string& lhs_type) {
+  void lowering::guardShiftCount(const operand& count, const std::string& count_type, const std::string& lhs_type) {
     const auto lhs_bits = intTypeBits(lhs_type);
     const auto rhs_bits = intTypeBits(count_type);
     if (!lhs_bits || !rhs_bits || *rhs_bits <= *lhs_bits) {
@@ -38,10 +38,10 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     const std::string unsigned_rhs = "(int " + std::to_string(*rhs_bits) + " unsigned)";
-    const std::string count_u = count_type == unsigned_rhs ? count : temporary(unsigned_rhs, "(cast " + unsigned_rhs + " " + count + ")");
-    const std::string in_range = temporary("(int 1 unsigned)", "(binop lt " + unsigned_rhs + " " + count_u + " (const " + std::to_string(*lhs_bits) + "))");
+    const operand count_u = count_type == unsigned_rhs ? count : temporary(unsigned_rhs, "(cast " + unsigned_rhs + " " + count.format() + ")");
+    const operand in_range = temporary("(int 1 unsigned)", "(binop lt " + unsigned_rhs + " " + count_u.format() + " (const " + std::to_string(*lhs_bits) + "))");
 
-    (void)temporary("(int 1 unsigned)", "(binop div (int 1 unsigned) (const 1) " + in_range + ")");
+    (void)temporary("(int 1 unsigned)", "(binop div (int 1 unsigned) (const 1) " + in_range.format() + ")");
   }
 
   std::optional<std::string> lowering::binaryOp(clang::BinaryOperatorKind kind, bool& swap) {
@@ -108,23 +108,25 @@ namespace tbc_lint::core_lowering_detail {
   }
 
   // Evaluate any expression into an operand of its generalValueType (integer or opaque object).
-  std::optional<std::string> lowering::evalAny(const clang::Expr* expression) {
+  std::optional<lowering::operand> lowering::evalAny(const clang::Expr* expression) {
     if (expression == nullptr) {
-      return "(const 0)";
+      return operand::constant("0");
     }
 
     expression = expression->IgnoreParens();
 
     // Constants and scoped enumerators.
     if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
-      if (const auto* enumerator = llvm::dyn_cast<clang::EnumConstantDecl>(reference->getDecl()); enumerator != nullptr && intType(expression->getType())) {
-        return "(const " + llvm::toString(enumerator->getInitVal(), 10) + ")";
+      if (const auto* enumerator = llvm::dyn_cast<clang::EnumConstantDecl>(reference->getDecl())) {
+        if (const auto ty = intType(expression->getType())) {
+          return operand::constant(llvm::toString(enumerator->getInitVal(), 10), *ty);
+        }
       }
     }
 
-    if (intType(expression->getType()) && !expression->isValueDependent() && !callsAtRuntime(*expression)) {
+    if (const auto ty = intType(expression->getType()); ty && !expression->isValueDependent() && !callsAtRuntime(*expression)) {
       if (const auto value = expression->getIntegerConstantExpr(context_)) {
-        return "(const " + llvm::toString(*value, 10) + ")";
+        return operand::constant(llvm::toString(*value, 10), *ty);
       }
     }
 
@@ -141,7 +143,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* bound = llvm::dyn_cast<clang::CXXBindTemporaryExpr>(expression)) {
-      const auto val = evalAny(bound->getSubExpr());
+      auto val = evalAny(bound->getSubExpr());
       if (!val) {
         return std::nullopt;
       }
@@ -158,6 +160,21 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     if (const auto* constant = llvm::dyn_cast<clang::ConstantExpr>(expression)) {
+      if (constant->hasAPValueResult()) {
+        const auto& val = constant->getAPValueResult();
+        if (val.isInt()) {
+          if (const auto ty = intType(constant->getType())) {
+            return operand::constant(llvm::toString(val.getInt(), 10), *ty);
+          }
+        } else if (val.isFloat() && floatType(constant->getType())) {
+          const auto bits = val.getFloat().bitcastToAPInt().getZExtValue();
+
+          return operand::constant(std::to_string(bits), "(int 64 unsigned)");
+        }
+
+        markApproximate("__tbc_const_expr");
+      }
+
       return evalAny(constant->getSubExpr());
     }
 
@@ -171,14 +188,14 @@ namespace tbc_lint::core_lowering_detail {
 
     if (const auto* opaque = llvm::dyn_cast<clang::OpaqueValueExpr>(expression)) {
       if (const auto found = opaque_values_.find(opaque); found != opaque_values_.end()) {
-        return "(copy " + var(found->second) + ")";
+        return copyLocal(found->second);
       }
 
-      return opaque->getSourceExpr() != nullptr ? evalAny(opaque->getSourceExpr()) : std::optional<std::string>(approximateZero("__tbc_opaque_value"));
+      return opaque->getSourceExpr() != nullptr ? evalAny(opaque->getSourceExpr()) : std::optional<operand>(approximateZero("__tbc_opaque_value"));
     }
 
     if (const auto* pseudo = llvm::dyn_cast<clang::PseudoObjectExpr>(expression)) {
-      std::optional<std::string> last;
+      std::optional<operand> last;
 
       for (const auto* sem : pseudo->semantics()) {
         if (const auto* expr = llvm::dyn_cast<clang::Expr>(sem)) {
@@ -251,13 +268,13 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      return "(copy " + var(*local) + ")";
+      return copyLocal(*local);
     }
 
     if (const auto* init_list = llvm::dyn_cast<clang::InitListExpr>(expression)) {
       if (intType(expression->getType()) || floatType(expression->getType())) {
         if (init_list->getNumInits() == 0) {
-          return "(const 0)";
+          return operand::constant("0", generalValueType(expression->getType()));
         }
 
         if (init_list->getNumInits() == 1) {
@@ -295,7 +312,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_lambda", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_lambda", std::string(object_type), ""));
     }
 
     if (const auto* thrown = llvm::dyn_cast<clang::CXXThrowExpr>(expression)) {
@@ -316,7 +333,7 @@ namespace tbc_lint::core_lowering_detail {
         startBlock(newBlock());
       }
 
-      return "(const 0)";
+      return operand::constant("0");
     }
 
     if (const auto* new_expr = llvm::dyn_cast<clang::CXXNewExpr>(expression)) {
@@ -338,7 +355,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_new", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_new", std::string(object_type), ""));
     }
 
     if (const auto* del_expr = llvm::dyn_cast<clang::CXXDeleteExpr>(expression)) {
@@ -347,12 +364,12 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       emitOpaqueCall("__tbc_delete", std::string(object_type), "");
-      return "(const 0)";
+      return operand::constant("0");
     }
 
     if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(expression)) {
       if (const auto designated = trackedPlace(member)) {
-        return operand::copy(*designated).format();
+        return copyPlace(*designated);
       }
 
       const bool on_this = member->getBase() != nullptr && llvm::isa<clang::CXXThisExpr>(member->getBase()->IgnoreParenImpCasts());
@@ -363,37 +380,37 @@ namespace tbc_lint::core_lowering_detail {
       const std::string res_type = generalValueType(expression->getType());
       const std::string args = self_ref_ && on_this ? " (" + self_kind_ + " " + std::to_string(*self_ref_) + ")" : "";
 
-      return "(copy " + var(emitOpaqueCall("__tbc_member", res_type, args)) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_member", res_type, args));
     }
 
     if (const auto* sub = llvm::dyn_cast<clang::ArraySubscriptExpr>(expression)) {
       if (const auto designated = trackedPlace(sub)) {
-        return operand::copy(*designated).format();
+        return copyPlace(*designated);
       }
 
       if (!evalAny(sub->getLHS()) || !evalAny(sub->getRHS())) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_subscript", generalValueType(expression->getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_subscript", generalValueType(expression->getType()), ""));
     }
 
     if (const auto* reference = llvm::dyn_cast<clang::DeclRefExpr>(expression)) {
       if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(reference->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
         readFlatLocal(variable);
-        return "(const 0)";
+        return operand::constant("0");
       }
 
       if (const auto designated = trackedPlace(reference)) {
-        return operand::copy(*designated).format();
+        return copyPlace(*designated);
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_global", generalValueType(expression->getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_global", generalValueType(expression->getType()), ""));
     }
 
     if (llvm::isa<clang::CXXThisExpr>(expression)) {
       if (self_ref_) {
-        return "(copy " + deref(*self_ref_) + ")";
+        return copyPlace(place::deref(*self_ref_));
       }
 
       return approximateZero("__tbc_this");
@@ -404,15 +421,14 @@ namespace tbc_lint::core_lowering_detail {
         return approximateZero("__tbc_float_lit");
       }
 
-      const double value = flt_lit->getValueAsApproximateDouble();
-      const auto bits = std::bit_cast<std::uint64_t>(value);
+      const auto bits = flt_lit->getValue().bitcastToAPInt().getZExtValue();
 
-      return "(const " + std::to_string(bits) + ")";
+      return operand::constant(std::to_string(bits), "(int 64 unsigned)");
     }
 
     if (llvm::isa<clang::ImplicitValueInitExpr>(expression) || llvm::isa<clang::CXXScalarValueInitExpr>(expression)) {
       if (intType(expression->getType()) || floatType(expression->getType())) {
-        return "(const 0)";
+        return operand::constant("0", generalValueType(expression->getType()));
       }
 
       return approximateZero("__tbc_value_init");
@@ -429,7 +445,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_typeid", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_typeid", std::string(object_type), ""));
     }
 
     if (const auto* stmt_expr = llvm::dyn_cast<clang::StmtExpr>(expression)) {
@@ -437,7 +453,7 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_stmt_expr", generalValueType(expression->getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_stmt_expr", generalValueType(expression->getType()), ""));
     }
 
     if (const auto* msg = llvm::dyn_cast<clang::ObjCMessageExpr>(expression)) {
@@ -451,7 +467,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_objc_msg", generalValueType(expression->getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_objc_msg", generalValueType(expression->getType()), ""));
     }
 
     if (const auto* boxed = llvm::dyn_cast<clang::ObjCBoxedExpr>(expression)) {
@@ -459,7 +475,7 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_objc_box", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_objc_box", std::string(object_type), ""));
     }
 
     if (const auto* arr = llvm::dyn_cast<clang::ObjCArrayLiteral>(expression)) {
@@ -469,7 +485,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_objc_arr", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_objc_arr", std::string(object_type), ""));
     }
 
     if (const auto* dict = llvm::dyn_cast<clang::ObjCDictionaryLiteral>(expression)) {
@@ -480,7 +496,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_objc_dict", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_objc_dict", std::string(object_type), ""));
     }
 
     if (const auto* bridged = llvm::dyn_cast<clang::ObjCBridgedCastExpr>(expression)) {
@@ -488,11 +504,11 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_objc_bridge", generalValueType(expression->getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_objc_bridge", generalValueType(expression->getType()), ""));
     }
 
     if (llvm::isa<clang::BlockExpr>(expression)) {
-      return "(copy " + var(emitOpaqueCall("__tbc_block", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_block", std::string(object_type), ""));
     }
 
     // Generic fallback for any remaining expression node: evaluate all child expressions
@@ -505,11 +521,11 @@ namespace tbc_lint::core_lowering_detail {
       }
     }
 
-    return "(copy " + var(emitOpaqueCall("__tbc_expr", generalValueType(expression->getType()), "")) + ")";
+    return copyLocal(emitOpaqueCall("__tbc_expr", generalValueType(expression->getType()), ""));
   }
 
   // Evaluate an expression as an integer operand of `expected_type`.
-  std::optional<std::string> lowering::evalInt(const clang::Expr* expression, const std::string& expected_type) {
+  std::optional<lowering::operand> lowering::evalInt(const clang::Expr* expression, const std::string& expected_type) {
     auto val = evalAny(expression);
     if (!val) {
       return std::nullopt;
@@ -519,7 +535,7 @@ namespace tbc_lint::core_lowering_detail {
       return val;
     }
 
-    return "(copy " + var(emitOpaqueCall("__tbc_to_int", expected_type, "")) + ")";
+    return copyLocal(emitOpaqueCall("__tbc_to_int", expected_type, ""));
   }
 
   std::optional<lowering::prepared_ref> lowering::prepareReferenceArgument(const clang::Expr* argument, bool materialized_temp) {
@@ -608,17 +624,17 @@ namespace tbc_lint::core_lowering_detail {
     struct arg_slot {
       const clang::Expr* expr = nullptr;
       std::optional<std::string> kind;
+      std::string expected_type;
       std::optional<prepared_ref> prep;
       std::string value;
+      bool evaluate_first = false;
+      bool discard = false;
     };
 
     const clang::FunctionDecl* def = callee != nullptr ? callee->getDefinition() : nullptr;
     std::vector<arg_slot> slots;
 
-    if (receiver != nullptr) {
-      slots.push_back({.expr = receiver, .kind = receiver_kind, .prep = std::nullopt, .value = {}});
-    }
-
+    // Regular parameters come first, matching `lowerFunction`'s parameter order.
     for (std::size_t index = 0; index < passed.size(); ++index) {
       const auto* expr = passed[index];
       const auto* def_param = (def != nullptr && index < def->getNumParams()) ? def->getParamDecl(static_cast<unsigned>(index)) : nullptr;
@@ -631,26 +647,29 @@ namespace tbc_lint::core_lowering_detail {
           }
 
           const clang::VarDecl* flat_var = nullptr;
+          const clang::ParmVarDecl* exploded_param_var = nullptr;
 
           if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(unwrapped)) {
             if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
               flat_var = variable;
+            } else if (const auto* pvar = llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()); pvar != nullptr && param_fields_.contains(pvar)) {
+              exploded_param_var = pvar;
             }
           }
 
-          bool matched_all = flat_var != nullptr;
-          if (matched_all) {
+          bool matched_flat = flat_var != nullptr;
+          if (matched_flat) {
             const auto& flat_map = flat_locals_.at(flat_var);
 
             for (const auto& [path, _] : *exploded) {
               if (!flat_map.contains(path)) {
-                matched_all = false;
+                matched_flat = false;
                 break;
               }
             }
           }
 
-          if (matched_all) {
+          if (matched_flat) {
             const auto& flat_map = flat_locals_.at(flat_var);
 
             for (const auto& [path, fkind] : *exploded) {
@@ -659,7 +678,38 @@ namespace tbc_lint::core_lowering_detail {
               slots.push_back({
                   .expr = nullptr,
                   .kind = fkind,
+                  .expected_type = {},
                   .prep = prepared_ref{.target = place::var(field_local), .materialized_slot = {}},
+                  .value = {},
+              });
+            }
+
+            continue;
+          }
+
+          bool matched_param = exploded_param_var != nullptr;
+          if (matched_param) {
+            const auto& pmap = param_fields_.at(exploded_param_var);
+
+            for (const auto& [path, _] : *exploded) {
+              if (!pmap.contains(path)) {
+                matched_param = false;
+                break;
+              }
+            }
+          }
+
+          if (matched_param) {
+            const auto& pmap = param_fields_.at(exploded_param_var);
+
+            for (const auto& [path, fkind] : *exploded) {
+              const unsigned field_ref = pmap.at(path);
+
+              slots.push_back({
+                  .expr = nullptr,
+                  .kind = fkind,
+                  .expected_type = {},
+                  .prep = prepared_ref{.target = place::deref(field_ref), .materialized_slot = {}},
                   .value = {},
               });
             }
@@ -678,54 +728,290 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       std::optional<std::string> param_kind;
+      std::string expected_type;
 
       if (callee != nullptr && index < callee->getNumParams()) {
         const auto param_type = callee->getParamDecl(static_cast<unsigned>(index))->getType();
 
         param_kind = generalRefKind(param_type);
+        if (!param_kind) {
+          expected_type = generalValueType(param_type);
+        }
       }
 
-      slots.push_back({.expr = expr, .kind = std::move(param_kind), .prep = std::nullopt, .value = {}});
+      slots.push_back({
+          .expr = expr,
+          .kind = std::move(param_kind),
+          .expected_type = std::move(expected_type),
+          .prep = std::nullopt,
+          .value = {},
+      });
     }
 
-    // Pass 1: evaluate ALL value arguments and materialize ALL non-tracked reference arguments
-    // before emitting any borrows, so RHS expressions like `bytes = bytes.subspan(...)` finish
-    // reading `bytes` before `operator=` borrows `&mut bytes`.
-    for (auto& slot : slots) {
+    // `this` comes after regular parameters, matching `lowerFunction`'s exact layout.
+    if (receiver != nullptr) {
+      const this_signature callee_this = def != nullptr ? thisSignature(*def) : this_signature{.has_self = true, .exploded = false, .fields = {}, .self_kind = receiver_kind};
+      const bool is_this_receiver = llvm::isa<clang::CXXThisExpr>(receiver->IgnoreParenImpCasts());
+
+      if (is_this_receiver) {
+        if (callee_this.exploded) {
+          bool matched_all = true;
+
+          for (const auto& [path, _] : callee_this.fields) {
+            if (!fields_.contains(path)) {
+              matched_all = false;
+              break;
+            }
+          }
+
+          if (matched_all) {
+            for (const auto& [path, fkind] : callee_this.fields) {
+              slots.push_back({
+                  .expr = nullptr,
+                  .kind = fkind,
+                  .expected_type = {},
+                  .prep = prepared_ref{.target = place::deref(fields_.at(path)), .materialized_slot = {}},
+                  .value = {},
+              });
+            }
+          } else {
+            if (signature_mismatch != nullptr) {
+              *signature_mismatch = true;
+            }
+
+            markApproximate("__tbc_this_arg_mismatch");
+            if (self_ref_) {
+              const std::string kind = self_kind_ == "shared" ? "shared" : callee_this.self_kind;
+
+              slots.push_back({
+                  .expr = nullptr,
+                  .kind = kind,
+                  .expected_type = {},
+                  .prep = prepared_ref{.target = place::deref(*self_ref_), .materialized_slot = {}},
+                  .value = {},
+              });
+            }
+          }
+        } else if (callee_this.has_self) {
+          if (self_ref_) {
+            const std::string kind = self_kind_ == "shared" ? "shared" : callee_this.self_kind;
+
+            slots.push_back({
+                .expr = nullptr,
+                .kind = kind,
+                .expected_type = {},
+                .prep = prepared_ref{.target = place::deref(*self_ref_), .materialized_slot = {}},
+                .value = {},
+            });
+          } else {
+            if (signature_mismatch != nullptr) {
+              *signature_mismatch = true;
+            }
+
+            markApproximate("__tbc_this_arg_mismatch");
+            for (const auto& [_, field_ref] : fields_) {
+              slots.push_back({
+                  .expr = nullptr,
+                  .kind = callee_this.self_kind,
+                  .expected_type = {},
+                  .prep = prepared_ref{.target = place::deref(field_ref), .materialized_slot = {}},
+                  .value = {},
+              });
+            }
+          }
+        }
+      } else if (callee_this.exploded && callee_this.fields.empty()) {
+        // Field-free method takes no `this` parameter; still evaluate receiver side effects / deref borrow.
+        const auto* unwrapped = withoutNoOp(receiver);
+        const auto designated = trackedPlace(receiver);
+        const bool is_flat_decl = llvm::isa_and_nonnull<clang::DeclRefExpr>(unwrapped) && llvm::isa<clang::VarDecl>(llvm::cast<clang::DeclRefExpr>(unwrapped)->getDecl()) && flat_locals_.contains(llvm::cast<clang::VarDecl>(llvm::cast<clang::DeclRefExpr>(unwrapped)->getDecl()));
+
+        if ((designated && designated->isDeref()) || (!designated && !is_flat_decl)) {
+          slots.push_back({
+              .expr = receiver,
+              .kind = std::nullopt,
+              .expected_type = {},
+              .prep = std::nullopt,
+              .value = {},
+              .evaluate_first = true,
+              .discard = true,
+          });
+        }
+      } else if (callee_this.exploded) {
+        const auto* unwrapped = withoutNoOp(receiver);
+        if (const auto* mat = llvm::dyn_cast_or_null<clang::MaterializeTemporaryExpr>(unwrapped)) {
+          unwrapped = withoutNoOp(mat->getSubExpr());
+        }
+
+        const clang::VarDecl* flat_var = nullptr;
+        const clang::ParmVarDecl* exploded_param_var = nullptr;
+
+        if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(unwrapped)) {
+          if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
+            flat_var = variable;
+          } else if (const auto* pvar = llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()); pvar != nullptr && param_fields_.contains(pvar)) {
+            exploded_param_var = pvar;
+          }
+        }
+
+        bool matched_flat = flat_var != nullptr;
+        if (matched_flat) {
+          const auto& flat_map = flat_locals_.at(flat_var);
+
+          for (const auto& [path, _] : callee_this.fields) {
+            if (!flat_map.contains(path)) {
+              matched_flat = false;
+              break;
+            }
+          }
+        }
+
+        bool matched_param = !matched_flat && exploded_param_var != nullptr;
+        if (matched_param) {
+          const auto& pmap = param_fields_.at(exploded_param_var);
+
+          for (const auto& [path, _] : callee_this.fields) {
+            if (!pmap.contains(path)) {
+              matched_param = false;
+              break;
+            }
+          }
+        }
+
+        if (matched_flat) {
+          const auto& flat_map = flat_locals_.at(flat_var);
+
+          for (const auto& [path, fkind] : callee_this.fields) {
+            slots.push_back({
+                .expr = nullptr,
+                .kind = fkind,
+                .expected_type = {},
+                .prep = prepared_ref{.target = place::var(flat_map.at(path)), .materialized_slot = {}},
+                .value = {},
+            });
+          }
+        } else if (matched_param) {
+          const auto& pmap = param_fields_.at(exploded_param_var);
+
+          for (const auto& [path, fkind] : callee_this.fields) {
+            slots.push_back({
+                .expr = nullptr,
+                .kind = fkind,
+                .expected_type = {},
+                .prep = prepared_ref{.target = place::deref(pmap.at(path)), .materialized_slot = {}},
+                .value = {},
+            });
+          }
+        } else {
+          if (signature_mismatch != nullptr) {
+            *signature_mismatch = true;
+          }
+
+          markApproximate("__tbc_this_arg_mismatch");
+          slots.push_back({
+              .expr = receiver,
+              .kind = callee_this.self_kind,
+              .expected_type = {},
+              .prep = std::nullopt,
+              .value = {},
+              .evaluate_first = true,
+          });
+        }
+      } else if (callee_this.has_self) {
+        const auto* unwrapped = withoutNoOp(receiver);
+        if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(unwrapped)) {
+          if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(ref->getDecl()); variable != nullptr && flat_locals_.contains(variable)) {
+            if (signature_mismatch != nullptr) {
+              *signature_mismatch = true;
+            }
+
+            markApproximate("__tbc_this_arg_mismatch");
+          }
+        }
+
+        slots.push_back({
+            .expr = receiver,
+            .kind = callee_this.self_kind,
+            .expected_type = {},
+            .prep = std::nullopt,
+            .value = {},
+            .evaluate_first = true,
+        });
+      }
+    }
+
+    auto eval_slot = [&](arg_slot& slot) -> bool {
       if (slot.prep) {
-        continue;
+        return true;
       }
 
       if (slot.kind) {
         const auto prep = prepareReferenceArgument(slot.expr);
         if (!prep) {
-          return std::nullopt;
+          return false;
         }
 
         slot.prep = *prep;
-        continue;
+        return true;
       }
 
       const auto value = evalAny(slot.expr);
       if (!value) {
-        return std::nullopt;
+        return false;
       }
 
-      if (value->starts_with("(copy ")) {
-        const auto tmp_type = operandCoreType(*value).value_or(generalValueType(slot.expr->getType()));
+      if (slot.discard) {
+        // Materialize a copy of a dereferenced receiver so Tree Borrows checks borrow validity.
+        if (value->isCopy() && value->source.isDeref()) {
+          const auto copy_ty = value->copyType();
+          const std::string check_type = copy_ty ? std::string(*copy_ty) : generalValueType(slot.expr->getType());
+          const auto tmp = addLocal(check_type);
+
+          emitAssign(var(tmp), check_type, *value);
+        }
+
+        return true;
+      }
+
+      const std::string tmp_type = !slot.expected_type.empty() ? slot.expected_type : (value->copyType() ? std::string(*value->copyType()) : generalValueType(slot.expr->getType()));
+
+      if (value->isCopy()) {
         const auto tmp = addLocal(tmp_type);
 
         emitAssign(var(tmp), tmp_type, *value);
         slot.value = "(copy " + var(tmp) + ")";
+      } else if (tmp_type == object_type && value->constant_text != "0") {
+        markApproximate("__tbc_lossy_arg");
+        slot.value = "(const 0)";
       } else {
-        slot.value = *value;
+        slot.value = value->format();
+      }
+
+      return true;
+    };
+
+    // Pass 1: evaluate receiver expressions first (C++17 sequencing), then all remaining arguments,
+    // before emitting any borrows so `bytes = bytes.subspan(...)` finishes reading before `&mut`.
+    for (auto& slot : slots) {
+      if (slot.evaluate_first && !eval_slot(slot)) {
+        return std::nullopt;
       }
     }
 
-    // Pass 2: emit borrows for all reference arguments.
+    for (auto& slot : slots) {
+      if (!slot.evaluate_first && !eval_slot(slot)) {
+        return std::nullopt;
+      }
+    }
+
+    // Pass 2: emit borrows for all reference arguments in lowered parameter order.
     std::string arguments;
 
     for (auto& slot : slots) {
+      if (slot.discard) {
+        continue;
+      }
+
       if (slot.kind && slot.prep) {
         slot.value = finishReferenceArgument(*slot.prep, *slot.kind);
       }
@@ -759,7 +1045,6 @@ namespace tbc_lint::core_lowering_detail {
     const auto* member = llvm::dyn_cast<clang::CXXMemberCallExpr>(&call);
     const auto* method = llvm::dyn_cast<clang::CXXMethodDecl>(callee);
     const clang::Expr* receiver = nullptr;
-    const clang::CXXMethodDecl* self_callee = nullptr;
     std::size_t first = 0;
 
     if (method != nullptr && method->isInstance()) {
@@ -768,16 +1053,6 @@ namespace tbc_lint::core_lowering_detail {
       } else if (llvm::isa<clang::CXXOperatorCallExpr>(call) && call.getNumArgs() > 0) {
         receiver = call.getArg(0);
         first = 1;
-      }
-
-      if (receiver != nullptr && llvm::isa<clang::CXXThisExpr>(receiver->IgnoreParenImpCasts())) {
-        if (!fields_.empty()) {
-          self_callee = member != nullptr ? thisCallee(*member) : nullptr;
-        }
-
-        if (self_callee != nullptr) {
-          receiver = nullptr;
-        }
       }
     } else if (method != nullptr && method->isStatic()) {
       // C++ still evaluates the object expression of `expr.staticMethod()` for side effects.
@@ -796,36 +1071,17 @@ namespace tbc_lint::core_lowering_detail {
     const auto* chosen_member = member == nullptr ? nullptr : llvm::dyn_cast<clang::MemberExpr>(member->getCallee()->IgnoreParens());
     const bool dynamic_virtual = method != nullptr && method->isInstance() && method->isVirtual() && !method->hasAttr<clang::FinalAttr>() && !method->getParent()->hasAttr<clang::FinalAttr>() && (chosen_member == nullptr || !chosen_member->hasQualifier());
 
-    // If receiver is `this` under `self_ref_`, pass `self_ref_` directly as the receiver ref.
-    const bool pass_self_ref = receiver != nullptr && llvm::isa<clang::CXXThisExpr>(receiver->IgnoreParenImpCasts()) && self_ref_.has_value();
     bool signature_mismatch = false;
-    auto arguments = callArguments(callee, pass_self_ref ? nullptr : receiver, receiver_kind, passed, &signature_mismatch);
+    auto arguments = callArguments(callee, receiver, receiver_kind, passed, &signature_mismatch);
     if (!arguments) {
       return std::nullopt;
-    }
-
-    if (pass_self_ref && self_ref_) {
-      const std::string kind = (self_kind_ == "shared") ? "shared" : receiver_kind;
-
-      *arguments = " (" + kind + " " + std::to_string(*self_ref_) + ")" + *arguments;
-    }
-
-    if (self_callee != nullptr) {
-      if (const auto fields = thisFields(*self_callee)) {
-        for (const auto& field : *fields) {
-          const auto found = fields_.find(field);
-          if (found != fields_.end()) {
-            *arguments += " (" + fieldKind(*self_callee, field) + " " + std::to_string(found->second) + ")";
-          }
-        }
-      }
     }
 
     if (dynamic_virtual) {
       return emitOpaqueCall("__tbc_virtual_call", type, *arguments);
     }
 
-    if (signature_mismatch) {
+    if (signature_mismatch && !isBannedStdContainerCallee(*callee)) {
       return emitOpaqueCall("__tbc_record_arg_mismatch", type, *arguments);
     }
 
@@ -835,13 +1091,13 @@ namespace tbc_lint::core_lowering_detail {
     return local;
   }
 
-  std::optional<std::string> lowering::callValue(const clang::CallExpr& call) {
+  std::optional<lowering::operand> lowering::callValue(const clang::CallExpr& call) {
     const auto local = callInto(call);
     if (!local) {
       return std::nullopt;
     }
 
-    return "(copy " + var(*local) + ")";
+    return copyLocal(*local);
   }
 
   bool lowering::leavesIndeterminate(const clang::CXXConstructExpr& construct) {
@@ -870,13 +1126,13 @@ namespace tbc_lint::core_lowering_detail {
     return local;
   }
 
-  std::optional<std::string> lowering::conversion(const clang::CastExpr& cast) {
+  std::optional<lowering::operand> lowering::conversion(const clang::CastExpr& cast) {
     const auto* source = cast.getSubExpr();
 
     switch (cast.getCastKind()) {
     case clang::CK_LValueToRValue: {
       if (const auto designated = trackedPlace(source)) {
-        return operand::copy(*designated).format();
+        return copyPlace(*designated);
       }
 
       if (source->getType().isVolatileQualified()) {
@@ -884,7 +1140,7 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return "(copy " + var(emitOpaqueCall("__tbc_volatile_read", generalValueType(cast.getType()), "")) + ")";
+        return copyLocal(emitOpaqueCall("__tbc_volatile_read", generalValueType(cast.getType()), ""));
       }
 
       auto val = evalAny(source);
@@ -893,16 +1149,16 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       const std::string target_type = generalValueType(cast.getType());
-      const auto val_type = operandCoreType(*val);
+      const auto val_type = val->copyType();
       if (val_type && *val_type == target_type) {
         return val;
       }
 
-      if (val->starts_with("(const ") && target_type == object_type) {
+      if (val->isConst() && target_type == object_type) {
         return approximateZero("__tbc_opaque_load");
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_load", target_type, "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_load", target_type, ""));
     }
     case clang::CK_NoOp:
       return evalAny(source);
@@ -922,7 +1178,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       const std::string target_type = generalValueType(cast.getType());
-      const auto val_type = operandCoreType(*val);
+      const auto val_type = val->copyType();
       if (val_type && *val_type == target_type) {
         return val;
       }
@@ -932,10 +1188,10 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       if (intType(cast.getType()) && intType(source->getType())) {
-        return temporary(target_type, "(cast " + target_type + " " + *val + ")");
+        return temporary(target_type, "(cast " + target_type + " " + val->format() + ")");
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", target_type, "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", target_type, ""));
     }
     case clang::CK_FunctionToPointerDecay:
     case clang::CK_ArrayToPointerDecay:
@@ -958,7 +1214,7 @@ namespace tbc_lint::core_lowering_detail {
     case clang::CK_AnyPointerToBlockPointerCast:
     case clang::CK_BlockPointerToObjCPointerCast:
     case clang::CK_BuiltinFnToFnPtr: {
-      const auto val = evalAny(source);
+      auto val = evalAny(source);
       if (!val) {
         return std::nullopt;
       }
@@ -967,15 +1223,15 @@ namespace tbc_lint::core_lowering_detail {
         return spec->isVirtual();
       });
       if (!virtual_base && generalValueType(cast.getType()) == object_type) {
-        const auto val_type = operandCoreType(*val);
+        const auto val_type = val->copyType();
         if (val_type && *val_type == object_type) {
-          return *val;
+          return val;
         }
 
         return approximateZero("__tbc_opaque_cast");
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     case clang::CK_IntegralCast: {
       const auto target_int = intType(cast.getType());
@@ -986,14 +1242,14 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary(*target_int, "(cast " + *target_int + " " + *value + ")");
+        return temporary(*target_int, "(cast " + *target_int + " " + value->format() + ")");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     case clang::CK_IntegralToBoolean: {
       const auto source_int = intType(source->getType());
@@ -1004,14 +1260,14 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary(*target_int, "(binop ne " + *source_int + " " + *value + " (const 0))");
+        return temporary(*target_int, "(binop ne " + *source_int + " " + value->format() + " (const 0))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), ""));
     }
     case clang::CK_FloatingCast: {
       auto val = evalAny(source);
@@ -1023,7 +1279,7 @@ namespace tbc_lint::core_lowering_detail {
         return val;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     case clang::CK_IntegralToFloating: {
       const auto source_int = intType(source->getType());
@@ -1036,14 +1292,14 @@ namespace tbc_lint::core_lowering_detail {
         const bool is_signed = source->getType().getNonReferenceType()->isSignedIntegerOrEnumerationType();
         const std::string op_name = is_signed ? "sitof" : "uitof";
 
-        return temporary("(int 64 unsigned)", "(binop " + op_name + " " + *source_int + " " + *value + " (const 0))");
+        return temporary("(int 64 unsigned)", "(binop " + op_name + " " + *source_int + " " + value->format() + " (const 0))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     case clang::CK_FloatingToIntegral: {
       const auto target_int = intType(cast.getType());
@@ -1063,7 +1319,7 @@ namespace tbc_lint::core_lowering_detail {
           const bool is_signed = dest_type->isSignedIntegerType();
           const std::string op_name = is_signed ? "ftosi" : "ftoui";
           const std::string mid_type = is_signed ? "(int 64 signed)" : "(int 64 unsigned)";
-          auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + *value + " (const 0))");
+          auto mid = temporary(mid_type, "(binop " + op_name + " (int 64 unsigned) " + value->format() + " (const 0))");
 
           if (bits == 64) {
             return mid;
@@ -1078,17 +1334,17 @@ namespace tbc_lint::core_lowering_detail {
           if (!is_signed) {
             const std::uint64_t max_val = (std::uint64_t{1} << bits) - 1;
             const auto keep = newBlock();
-            const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid + ")");
+            const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid.format() + ")");
 
-            terminate("(branch " + too_hi + " " + std::to_string(clamp_hi) + " " + std::to_string(keep) + ")");
+            terminate("(branch " + too_hi.format() + " " + std::to_string(clamp_hi) + " " + std::to_string(keep) + ")");
             startBlock(clamp_hi);
             emit("(assign " + var(result) + " (use (const " + std::to_string(max_val) + ")))");
             terminate("(goto " + std::to_string(done) + ")");
             startBlock(keep);
-            emit("(assign " + var(result) + " (cast " + *target_int + " " + mid + "))");
+            emit("(assign " + var(result) + " (cast " + *target_int + " " + mid.format() + "))");
             terminate("(goto " + std::to_string(done) + ")");
             startBlock(done);
-            return "(copy " + var(result) + ")";
+            return copyLocal(result);
           }
 
           const auto max_val = static_cast<std::int64_t>((std::uint64_t{1} << (bits - 1)) - 1);
@@ -1096,24 +1352,24 @@ namespace tbc_lint::core_lowering_detail {
           const auto check_lo = newBlock();
           const auto clamp_lo = newBlock();
           const auto keep = newBlock();
-          const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid + ")");
+          const auto too_hi = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " (const " + std::to_string(max_val) + ") " + mid.format() + ")");
 
-          terminate("(branch " + too_hi + " " + std::to_string(clamp_hi) + " " + std::to_string(check_lo) + ")");
+          terminate("(branch " + too_hi.format() + " " + std::to_string(clamp_hi) + " " + std::to_string(check_lo) + ")");
           startBlock(clamp_hi);
           emit("(assign " + var(result) + " (use (const " + std::to_string(max_val) + ")))");
           terminate("(goto " + std::to_string(done) + ")");
           startBlock(check_lo);
-          const auto too_lo = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " " + mid + " (const " + std::to_string(min_val) + "))");
+          const auto too_lo = temporary("(int 1 unsigned)", "(binop lt " + mid_type + " " + mid.format() + " (const " + std::to_string(min_val) + "))");
 
-          terminate("(branch " + too_lo + " " + std::to_string(clamp_lo) + " " + std::to_string(keep) + ")");
+          terminate("(branch " + too_lo.format() + " " + std::to_string(clamp_lo) + " " + std::to_string(keep) + ")");
           startBlock(clamp_lo);
           emit("(assign " + var(result) + " (use (const " + std::to_string(min_val) + ")))");
           terminate("(goto " + std::to_string(done) + ")");
           startBlock(keep);
-          emit("(assign " + var(result) + " (cast " + *target_int + " " + mid + "))");
+          emit("(assign " + var(result) + " (cast " + *target_int + " " + mid.format() + "))");
           terminate("(goto " + std::to_string(done) + ")");
           startBlock(done);
-          return "(copy " + var(result) + ")";
+          return copyLocal(result);
         }
       }
 
@@ -1121,7 +1377,7 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     case clang::CK_FloatingToBoolean: {
       if (floatType(source->getType()) && intType(cast.getType())) {
@@ -1130,33 +1386,33 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary("(int 1 unsigned)", "(binop fne (int 64 unsigned) " + *value + " (const 0))");
+        return temporary("(int 1 unsigned)", "(binop fne (int 64 unsigned) " + value->format() + " (const 0))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_to_bool", generalValueType(cast.getType()), ""));
     }
     case clang::CK_ToVoid: {
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(const 0)";
+      return operand::constant("0");
     }
     default: {
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_cast", generalValueType(cast.getType()), ""));
     }
     }
   }
 
-  std::optional<std::string> lowering::binaryValue(const clang::BinaryOperator& binary) {
+  std::optional<lowering::operand> lowering::binaryValue(const clang::BinaryOperator& binary) {
     if (binary.getOpcode() == clang::BO_LAnd || binary.getOpcode() == clang::BO_LOr) {
       const bool conjunction = binary.getOpcode() == clang::BO_LAnd;
 
@@ -1187,12 +1443,13 @@ namespace tbc_lint::core_lowering_detail {
 
       // C++ sequences the left operand of `<<` / `>>` before the right operand: snapshot its value
       // before lowering RHS so side effects on the right cannot alter the left value.
-      if ((*op == "shl" || *op == "shr") && left->starts_with("(copy ")) {
-        const auto snap_type = operandCoreType(*left).value_or(*lhs_int);
+      if ((*op == "shl" || *op == "shr") && left->isCopy()) {
+        const auto left_ty = left->copyType();
+        const std::string snap_type = left_ty ? std::string(*left_ty) : *lhs_int;
         const auto snap = addLocal(snap_type);
 
         emitAssign(var(snap), snap_type, *left);
-        left = "(copy " + var(snap) + ")";
+        left = copyLocal(snap);
       }
 
       auto right = evalAny(binary.getRHS());
@@ -1200,27 +1457,27 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      const auto left_core = operandCoreType(*left);
-      const auto right_core = operandCoreType(*right);
+      const auto left_core = left->copyType();
+      const auto right_core = right->copyType();
       if ((left_core && *left_core == object_type) || (right_core && *right_core == object_type)) {
-        return "(copy " + var(emitOpaqueCall("__tbc_binop", *res_int, "")) + ")";
+        return copyLocal(emitOpaqueCall("__tbc_binop", *res_int, ""));
       }
 
       if ((left_core && *left_core != *op_type) || (!left_core && *lhs_int != *op_type)) {
-        left = temporary(*op_type, "(cast " + *op_type + " " + *left + ")");
+        left = temporary(*op_type, "(cast " + *op_type + " " + left->format() + ")");
       }
 
-      const std::string effective_rhs = right_core.value_or(*rhs_int);
+      const std::string effective_rhs = right_core ? std::string(*right_core) : *rhs_int;
 
       if (*op == "shl" || *op == "shr") {
         guardShiftCount(*right, effective_rhs, *op_type);
       }
 
       if (effective_rhs != *op_type) {
-        right = temporary(*op_type, "(cast " + *op_type + " " + *right + ")");
+        right = temporary(*op_type, "(cast " + *op_type + " " + right->format() + ")");
       }
 
-      return temporary(*res_int, "(binop " + *op + " " + *op_type + " " + (swap ? *right + " " + *left : *left + " " + *right) + ")");
+      return temporary(*res_int, "(binop " + *op + " " + *op_type + " " + (swap ? right->format() + " " + left->format() : left->format() + " " + right->format()) + ")");
     }
 
     // Native IEEE-754 floating-point binary operators (`+`, `-`, `*`, `/`, `<`, `<=`, `>`, `>=`, `==`, `!=`).
@@ -1272,12 +1529,12 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        const auto left_core = operandCoreType(*left);
-        const auto right_core = operandCoreType(*right);
+        const auto left_core = left->copyType();
+        const auto right_core = right->copyType();
         if ((!left_core || *left_core == "(int 64 unsigned)") && (!right_core || *right_core == "(int 64 unsigned)")) {
           const std::string res_ty = comparison ? "(int 1 unsigned)" : "(int 64 unsigned)";
 
-          return temporary(res_ty, "(binop " + *fop + " (int 64 unsigned) " + (fswap ? *right + " " + *left : *left + " " + *right) + ")");
+          return temporary(res_ty, "(binop " + *fop + " (int 64 unsigned) " + (fswap ? right->format() + " " + left->format() : left->format() + " " + right->format()) + ")");
         }
       }
     }
@@ -1287,10 +1544,10 @@ namespace tbc_lint::core_lowering_detail {
       return std::nullopt;
     }
 
-    return "(copy " + var(emitOpaqueCall("__tbc_binop", generalValueType(binary.getType()), "")) + ")";
+    return copyLocal(emitOpaqueCall("__tbc_binop", generalValueType(binary.getType()), ""));
   }
 
-  std::optional<std::string> lowering::unaryValue(const clang::UnaryOperator& unary) {
+  std::optional<lowering::operand> lowering::unaryValue(const clang::UnaryOperator& unary) {
     const auto* source = unary.getSubExpr();
 
     switch (unary.getOpcode()) {
@@ -1304,7 +1561,7 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary(*type, "(binop sub " + *type + " (const 0) " + *value + ")");
+        return temporary(*type, "(binop sub " + *type + " (const 0) " + value->format() + ")");
       }
 
       if (floatType(unary.getType()) && floatType(source->getType())) {
@@ -1313,14 +1570,14 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary("(int 64 unsigned)", "(binop bitxor (int 64 unsigned) " + *value + " (const 9223372036854775808))");
+        return temporary("(int 64 unsigned)", "(binop bitxor (int 64 unsigned) " + value->format() + " (const 9223372036854775808))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_neg", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_neg", generalValueType(unary.getType()), ""));
     }
     case clang::UO_Not: {
       const auto type = intType(unary.getType());
@@ -1333,14 +1590,14 @@ namespace tbc_lint::core_lowering_detail {
         const auto bits = context_.getIntWidth(unary.getType());
         const std::string mask = unary.getType()->isSignedIntegerType() ? "-1" : llvm::toString(llvm::APInt::getAllOnes(bits), 10, false);
 
-        return temporary(*type, "(binop bitxor " + *type + " " + *value + " (const " + mask + "))");
+        return temporary(*type, "(binop bitxor " + *type + " " + value->format() + " (const " + mask + "))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_bitnot", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_bitnot", generalValueType(unary.getType()), ""));
     }
     case clang::UO_LNot: {
       const auto src_type = intType(source->getType());
@@ -1351,14 +1608,14 @@ namespace tbc_lint::core_lowering_detail {
           return std::nullopt;
         }
 
-        return temporary(*res_type, "(binop eq " + *src_type + " " + *value + " (const 0))");
+        return temporary(*res_type, "(binop eq " + *src_type + " " + value->format() + " (const 0))");
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_lnot", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_lnot", generalValueType(unary.getType()), ""));
     }
     case clang::UO_PreInc:
     case clang::UO_PreDec:
@@ -1379,44 +1636,44 @@ namespace tbc_lint::core_lowering_detail {
         }
 
         emit("(assign " + target_str + " (binop " + op + *type + " (copy " + target_str + ") (const 1)))");
-        return operand::copy(*target).format();
+        return copyPlace(*target);
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_incdec", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_incdec", generalValueType(unary.getType()), ""));
     }
     case clang::UO_AddrOf: {
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_addrof", std::string(object_type), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_addrof", std::string(object_type), ""));
     }
     case clang::UO_Deref: {
       if (const auto designated = trackedPlace(&unary)) {
-        return operand::copy(*designated).format();
+        return copyPlace(*designated);
       }
 
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_deref", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_deref", generalValueType(unary.getType()), ""));
     }
     default: {
       if (!evalAny(source)) {
         return std::nullopt;
       }
 
-      return "(copy " + var(emitOpaqueCall("__tbc_unary", generalValueType(unary.getType()), "")) + ")";
+      return copyLocal(emitOpaqueCall("__tbc_unary", generalValueType(unary.getType()), ""));
     }
     }
   }
 
-  std::optional<std::string> lowering::assignValue(const clang::BinaryOperator& binary) {
+  std::optional<lowering::operand> lowering::assignValue(const clang::BinaryOperator& binary) {
     const auto target = trackedPlace(binary.getLHS());
 
     // Tracked integer pointer reassignment.
@@ -1426,7 +1683,7 @@ namespace tbc_lint::core_lowering_detail {
       if (variable != nullptr && !opaque_pointers_.contains(variable) && target->isVar()) {
         const auto kind = refKind(binary.getLHS()->getType());
         if (kind && tryPointerValue(target->local.index, *kind, binary.getRHS())) {
-          return operand::copy(*target).format();
+          return copyPlace(*target);
         }
       }
     }
@@ -1438,7 +1695,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       emitAssign(target->format(), generalValueType(binary.getLHS()->getType()), *value);
-      return operand::copy(*target).format();
+      return copyPlace(*target);
     }
 
     // Assignment to non-tracked place (member, array element, global, deref).
@@ -1447,10 +1704,10 @@ namespace tbc_lint::core_lowering_detail {
       return std::nullopt;
     }
 
-    return "(copy " + var(emitOpaqueCall("__tbc_store", generalValueType(binary.getType()), "")) + ")";
+    return copyLocal(emitOpaqueCall("__tbc_store", generalValueType(binary.getType()), ""));
   }
 
-  std::optional<std::string> lowering::compoundAssignValue(const clang::CompoundAssignOperator& compound) {
+  std::optional<lowering::operand> lowering::compoundAssignValue(const clang::CompoundAssignOperator& compound) {
     bool swap = false;
     const auto op = binaryOp(clang::BinaryOperator::getOpForCompoundAssignment(compound.getOpcode()), swap);
     const auto target = trackedPlace(compound.getLHS());
@@ -1465,27 +1722,27 @@ namespace tbc_lint::core_lowering_detail {
         return std::nullopt;
       }
 
-      const auto right_core = operandCoreType(*right);
+      const auto right_core = right->copyType();
       if (right_core && *right_core == object_type) {
-        return "(copy " + var(emitOpaqueCall("__tbc_compound_assign", *stored, "")) + ")";
+        return copyLocal(emitOpaqueCall("__tbc_compound_assign", *stored, ""));
       }
 
       const auto target_str = target->format();
       const auto left = temporary(*computed, "(cast " + *computed + " (copy " + target_str + "))");
-      const std::string effective_rhs = right_core.value_or(*rhs_int);
+      const std::string effective_rhs = right_core ? std::string(*right_core) : *rhs_int;
 
       if (*op == "shl" || *op == "shr") {
         guardShiftCount(*right, effective_rhs, *computed);
       }
 
       if (effective_rhs != *computed) {
-        right = temporary(*computed, "(cast " + *computed + " " + *right + ")");
+        right = temporary(*computed, "(cast " + *computed + " " + right->format() + ")");
       }
 
-      const auto result = temporary(*computed, "(binop " + *op + " " + *computed + " " + left + " " + *right + ")");
+      const auto result = temporary(*computed, "(binop " + *op + " " + *computed + " " + left.format() + " " + right->format() + ")");
 
       emit("(assign " + target_str + " " + convert(result, *computed, compound.getLHS()->getType()) + ")");
-      return operand::copy(*target).format();
+      return copyPlace(*target);
     }
 
     if (target && floatType(compound.getLHS()->getType()) && floatType(compound.getRHS()->getType())) {
@@ -1516,8 +1773,8 @@ namespace tbc_lint::core_lowering_detail {
 
         const auto target_str = target->format();
 
-        emit("(assign " + target_str + " (binop " + *fop + " (int 64 unsigned) (copy " + target_str + ") " + *right + "))");
-        return operand::copy(*target).format();
+        emit("(assign " + target_str + " (binop " + *fop + " (int 64 unsigned) (copy " + target_str + ") " + right->format() + "))");
+        return copyPlace(*target);
       }
     }
 
@@ -1525,11 +1782,11 @@ namespace tbc_lint::core_lowering_detail {
       return std::nullopt;
     }
 
-    return "(copy " + var(emitOpaqueCall("__tbc_compound_assign", generalValueType(compound.getType()), "")) + ")";
+    return copyLocal(emitOpaqueCall("__tbc_compound_assign", generalValueType(compound.getType()), ""));
   }
 
   // `condition ? yes : no` into a temporary; a missing branch is `true` or `false` of `&&`/`||`.
-  std::optional<std::string> lowering::choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type) { // NOLINT(bugprone-easily-swappable-parameters)
+  std::optional<lowering::operand> lowering::choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type) { // NOLINT(bugprone-easily-swappable-parameters)
     const bool is_void = type.isNull() || type->isVoidType();
     const std::string core = is_void ? "(int 8 unsigned)" : generalValueType(type);
     const auto local = addLocal(core);
@@ -1564,7 +1821,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     startBlock(join);
-    return "(copy " + var(local) + ")";
+    return copyLocal(local);
   }
 
   bool lowering::branch(const clang::Expr* condition, std::size_t yes, std::size_t no) {
@@ -1607,25 +1864,20 @@ namespace tbc_lint::core_lowering_detail {
       return false;
     }
 
-    if (*value == "(const 0)") {
-      terminate("(goto " + std::to_string(no) + ")");
+    if (value->isConst()) {
+      terminate("(goto " + std::to_string(value->constant_text == "0" ? no : yes) + ")");
       return true;
     }
 
-    if (value->starts_with("(const ")) {
-      terminate("(goto " + std::to_string(yes) + ")");
-      return true;
-    }
-
-    terminate("(branch " + *value + " " + std::to_string(yes) + " " + std::to_string(no) + ")");
+    terminate("(branch " + value->format() + " " + std::to_string(yes) + " " + std::to_string(no) + ")");
     return true;
   }
 
-  std::string lowering::convert(const std::string& value, const std::string& from, clang::QualType to) const {
+  std::string lowering::convert(const operand& value, const std::string& from, clang::QualType to) const {
     if (to->isBooleanType()) {
-      return "(binop ne " + from + " " + value + " (const 0))";
+      return "(binop ne " + from + " " + value.format() + " (const 0))";
     }
 
-    return "(cast " + intType(to).value_or("(int 64 signed)") + " " + value + ")";
+    return "(cast " + intType(to).value_or("(int 64 signed)") + " " + value.format() + ")";
   }
 }

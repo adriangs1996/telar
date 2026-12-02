@@ -161,17 +161,8 @@ namespace tbc_lint::core_lowering_detail {
       markApproximate("__tbc_func_attr");
     }
 
-    // Fast path: non-defaulted, non-polymorphic plain method with exploded `this` fields,
-    // preserving exact call-free lowering for `tbc-verify frame` and differential tests.
-    std::vector<field_path> fields;
-    bool use_exploded_this = false;
-
-    if (self != nullptr && !function.isDefaulted() && function.getBody() != nullptr && !llvm::isa<clang::CXXConstructorDecl>(self) && !llvm::isa<clang::CXXDestructorDecl>(self) && !self->getParent()->isLambda() && !self->getParent()->isPolymorphic() && self->getParent()->getNumVBases() == 0) {
-      if (const auto named = thisFields(*self)) {
-        fields = *named;
-        use_exploded_this = true;
-      }
-    }
+    // Shared caller/callee decision for `this`: exploded fields or a single caller-owned object slot.
+    const auto self_sig = thisSignature(function);
 
     // Parameters: struct parameters whose uses are all plain field accesses explode into per-field
     // referents (like `this`); other reference params get a referent slot + borrowed ref local;
@@ -184,7 +175,7 @@ namespace tbc_lint::core_lowering_detail {
 
       if (const auto exploded = explodedParamFields(function, parameter)) {
         for (const auto& [path, kind] : *exploded) {
-          const auto slot = addLocal(*plainValueType(path.back()->getType()));
+          const auto slot = addLocal(plainValueType(path.back()->getType()).value_or(std::string(object_type)));
 
           param_field_referents.emplace_back(parameter, path, slot, kind);
         }
@@ -194,7 +185,7 @@ namespace tbc_lint::core_lowering_detail {
 
       if (parameter_type->isReferenceType()) {
         const auto inner = parameter_type.getNonReferenceType();
-        const std::string kind = *generalRefKind(parameter_type);
+        const std::string kind = generalRefKind(parameter_type).value_or("unique");
         const auto slot = addLocal(generalValueType(inner));
 
         referents.emplace_back(parameter, slot, kind);
@@ -212,14 +203,12 @@ namespace tbc_lint::core_lowering_detail {
     llvm::SmallVector<std::pair<unsigned, std::string>, 4> field_referents;
     std::optional<std::pair<unsigned, std::string>> self_referent;
 
-    if (use_exploded_this) {
-      for (const auto& field : fields) {
-        field_referents.emplace_back(addLocal(*plainValueType(field.back()->getType())), fieldKind(*self, field));
+    if (self_sig.exploded) {
+      for (const auto& [field, kind] : self_sig.fields) {
+        field_referents.emplace_back(addLocal(plainValueType(field.back()->getType()).value_or(std::string(object_type))), kind);
       }
-    } else if (self != nullptr) {
-      const std::string kind = self->isConst() ? "shared" : "unique";
-
-      self_referent = {addLocal(std::string(object_type)), kind};
+    } else if (self_sig.has_self) {
+      self_referent = {addLocal(std::string(object_type)), self_sig.self_kind};
     }
 
     params_ = types_.size();
@@ -227,17 +216,17 @@ namespace tbc_lint::core_lowering_detail {
     open_ = true;
     scopes_.emplace_back();
 
-    for (std::size_t index = 0; index < fields.size(); ++index) {
+    for (std::size_t index = 0; index < self_sig.fields.size(); ++index) {
       const auto& [referent, kind] = field_referents[index];
-      const auto reference = addLocal("(ref " + kind + ")");
+      const auto reference = addRefLocal(kind, types_[referent]);
 
-      fields_[fields[index]] = reference;
+      fields_[self_sig.fields[index].first] = reference;
       emit("(assign " + var(reference) + " (borrow " + kind + " " + std::to_string(referent) + "))");
     }
 
     if (self_referent) {
       const auto& [referent, kind] = *self_referent;
-      const auto reference = addLocal("(ref " + kind + ")");
+      const auto reference = addRefLocal(kind, std::string(object_type));
 
       self_ref_ = reference;
       self_kind_ = kind;
@@ -245,7 +234,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     for (const auto& [parameter, referent, kind] : referents) {
-      const auto reference = addLocal("(ref " + kind + ")");
+      const auto reference = addRefLocal(kind, types_[referent]);
 
       locals_[parameter] = reference;
       ref_locals_.insert(parameter);
@@ -253,7 +242,7 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     for (const auto& [parameter, path, referent, kind] : param_field_referents) {
-      const auto reference = addLocal("(ref " + kind + ")");
+      const auto reference = addRefLocal(kind, types_[referent]);
 
       param_fields_[parameter][path] = reference;
       emit("(assign " + var(reference) + " (borrow " + kind + " " + std::to_string(referent) + "))");
@@ -330,6 +319,31 @@ namespace tbc_lint::core_lowering_detail {
     return static_cast<unsigned>(types_.size() - 1);
   }
 
+  unsigned lowering::addRefLocal(std::string_view kind, std::string target_type) { // NOLINT(bugprone-easily-swappable-parameters)
+    const auto local = addLocal("(ref " + std::string(kind) + ")");
+
+    ref_target_types_[local] = std::move(target_type);
+    return local;
+  }
+
+  std::string lowering::placeCoreType(const place& target) const {
+    if (target.isVar()) {
+      return target.local.index < types_.size() ? types_[target.local.index] : std::string();
+    }
+
+    const auto found = ref_target_types_.find(target.local.index);
+
+    return found != ref_target_types_.end() ? found->second : std::string();
+  }
+
+  lowering::operand lowering::copyPlace(const place& target) const {
+    return operand::copy(target, placeCoreType(target));
+  }
+
+  lowering::operand lowering::copyLocal(unsigned local) const {
+    return operand::copy(place::var(local), local < types_.size() ? types_[local] : std::string());
+  }
+
   std::size_t lowering::newBlock() {
     blocks_.emplace_back();
     return blocks_.size() - 1;
@@ -368,9 +382,9 @@ namespace tbc_lint::core_lowering_detail {
 
   // Lossy placeholder: any lowering path that invents storage, discards state, or substitutes a
   // value must use this helper so the function becomes approximate by construction.
-  std::string lowering::approximateZero(std::string_view reason) {
+  lowering::operand lowering::approximateZero(std::string_view reason) {
     markApproximate(reason);
-    return "(const 0)";
+    return operand::constant("0");
   }
 
   unsigned lowering::emitOpaqueCall(std::string_view callee, const std::string& result_type, const std::string& args) {
@@ -384,50 +398,38 @@ namespace tbc_lint::core_lowering_detail {
     return local;
   }
 
-  // The tbc-core type of an operand `(copy (var N))` or `(copy (deref N))`, if known.
-  std::optional<std::string> lowering::operandCoreType(const std::string& op) const {
-    if (op.starts_with("(copy (var ")) {
-      const auto idx = std::stoul(op.substr(11, op.size() - 13));
-      if (idx < types_.size()) {
-        return types_[idx];
-      }
-    }
-
-    return std::nullopt;
-  }
-
   // Emits `(assign target_place ...)` with guaranteed type match to `target_type`.
-  void lowering::emitAssign(const std::string& target_place, const std::string& target_type, const std::string& val_operand) {
-    if (val_operand.starts_with("(const ")) {
+  void lowering::emitAssign(const std::string& target_place, const std::string& target_type, const operand& val_operand) {
+    if (val_operand.isConst()) {
       // If target is `(int 0 unsigned)` and constant isn't 0, discarding its value is approximate.
-      if (target_type == object_type && val_operand != "(const 0)") {
+      if (target_type == object_type && val_operand.constant_text != "0") {
         markApproximate("__tbc_lossy_assign");
         emit("(assign " + target_place + " (use (const 0)))");
         return;
       }
 
-      emit("(assign " + target_place + " (use " + val_operand + "))");
+      emit("(assign " + target_place + " (use " + val_operand.format() + "))");
       return;
     }
 
-    const auto src_type = operandCoreType(val_operand);
+    const auto src_type = val_operand.copyType();
     if (src_type && *src_type != target_type) {
       if (src_type->starts_with("(ref ") || target_type.starts_with("(ref ")) {
         const auto coerced = emitOpaqueCall("__tbc_coerce", target_type, "");
 
         emit("(assign " + target_place + " (use (copy " + var(coerced) + ")))");
       } else {
-        if (target_type == object_type) {
+        if (target_type == object_type || *src_type == object_type) {
           markApproximate("__tbc_lossy_cast");
         }
 
-        emit("(assign " + target_place + " (cast " + target_type + " " + val_operand + "))");
+        emit("(assign " + target_place + " (cast " + target_type + " " + val_operand.format() + "))");
       }
 
       return;
     }
 
-    emit("(assign " + target_place + " (use " + val_operand + "))");
+    emit("(assign " + target_place + " (use " + val_operand.format() + "))");
   }
 
   std::string lowering::var(unsigned local) {
@@ -438,11 +440,11 @@ namespace tbc_lint::core_lowering_detail {
     return "(deref " + std::to_string(local) + ")";
   }
 
-  std::string lowering::temporary(const std::string& core_type, const std::string& rvalue) { // NOLINT(bugprone-easily-swappable-parameters)
+  lowering::operand lowering::temporary(const std::string& core_type, const std::string& rvalue) { // NOLINT(bugprone-easily-swappable-parameters)
     const auto local = addLocal(core_type);
 
     emit("(assign " + var(local) + " " + rvalue + ")");
-    return operand::copy(place::var(local)).format();
+    return operand::copy(place::var(local), core_type);
   }
 
   // Classifies owning standard containers from Clang's AST (independent of libc++ vs libstdc++
@@ -482,7 +484,7 @@ namespace tbc_lint::core_lowering_detail {
 }
 
 namespace tbc_lint {
-  std::string coreFileName(std::string source) {
+  std::string coreFileName(std::string_view source) {
     std::string escaped;
 
     escaped.reserve(source.size() + 5);

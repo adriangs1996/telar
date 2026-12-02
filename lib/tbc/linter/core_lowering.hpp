@@ -7,6 +7,7 @@
 #include <llvm/ADT/StringMap.h>
 
 #include <string>
+#include <string_view>
 
 namespace tbc_lint {
   // The tbc-core form of a function (lib/tbc/formal/TbcCore/Text.lean), or `(unsupported NAME
@@ -18,7 +19,7 @@ namespace tbc_lint {
   [[nodiscard]] std::string coreIdentifier(const clang::FunctionDecl& function, clang::ASTContext& context);
 
   // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
-  [[nodiscard]] std::string coreFileName(std::string source);
+  [[nodiscard]] std::string coreFileName(std::string_view source);
 
   // Writes the tbc-core form of every function the main file defines to one file per unit.
   class core_emitter final : public clang::ast_matchers::MatchFinder::MatchCallback {

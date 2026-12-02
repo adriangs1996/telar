@@ -1,4 +1,5 @@
-#pragma once
+#ifndef TBC_LINTER_CORE_LOWERING_INTERNAL_HPP
+#define TBC_LINTER_CORE_LOWERING_INTERNAL_HPP
 
 #include "core_lowering.hpp"
 
@@ -92,18 +93,43 @@ namespace tbc_lint::core_lowering_detail {
       kind tag = kind::constant;
       std::string constant_text;
       place source{};
+      std::string core_type;
+
+      [[nodiscard]] bool isConst() const noexcept {
+        return tag == kind::constant;
+      }
+
+      [[nodiscard]] bool isCopy() const noexcept {
+        return tag == kind::copy;
+      }
+
+      [[nodiscard]] std::optional<std::string_view> copyType() const noexcept {
+        if (isCopy() && !core_type.empty()) {
+          return core_type;
+        }
+
+        return std::nullopt;
+      }
 
       [[nodiscard]] std::string format() const {
         return tag == kind::constant ? "(const " + constant_text + ")" : "(copy " + source.format() + ")";
       }
 
-      [[nodiscard]] static operand constant(std::string value) {
-        return {.tag = kind::constant, .constant_text = std::move(value), .source = {}};
+      [[nodiscard]] static operand constant(std::string value, std::string type = {}) {
+        return {.tag = kind::constant, .constant_text = std::move(value), .source = {}, .core_type = std::move(type)};
       }
 
-      [[nodiscard]] static operand copy(place target) noexcept {
-        return {.tag = kind::copy, .constant_text = {}, .source = target};
+      [[nodiscard]] static operand copy(place target, std::string type) {
+        return {.tag = kind::copy, .constant_text = {}, .source = target, .core_type = std::move(type)};
       }
+    };
+
+    // Shared caller/callee decision for an instance method's `this` parameter(s).
+    struct this_signature {
+      bool has_self = false;
+      bool exploded = false;
+      std::vector<std::pair<field_path, std::string>> fields;
+      std::string self_kind;
     };
 
     struct block {
@@ -148,6 +174,14 @@ namespace tbc_lint::core_lowering_detail {
 
     unsigned addLocal(std::string type);
 
+    unsigned addRefLocal(std::string_view kind, std::string target_type); // NOLINT(bugprone-easily-swappable-parameters)
+
+    [[nodiscard]] std::string placeCoreType(const place& target) const;
+
+    [[nodiscard]] operand copyPlace(const place& target) const;
+
+    [[nodiscard]] operand copyLocal(unsigned local) const;
+
     std::size_t newBlock();
 
     void emit(std::string statement);
@@ -168,21 +202,18 @@ namespace tbc_lint::core_lowering_detail {
 
     // Lossy placeholder: any lowering path that invents storage, discards state, or substitutes a
     // value must use this helper so the function becomes approximate by construction.
-    std::string approximateZero(std::string_view reason);
+    operand approximateZero(std::string_view reason);
 
     unsigned emitOpaqueCall(std::string_view callee, const std::string& result_type, const std::string& args);
 
-    // The tbc-core type of an operand `(copy (var N))` or `(copy (deref N))`, if known.
-    [[nodiscard]] std::optional<std::string> operandCoreType(const std::string& op) const;
-
     // Emits `(assign target_place ...)` with guaranteed type match to `target_type`.
-    void emitAssign(const std::string& target_place, const std::string& target_type, const std::string& val_operand);
+    void emitAssign(const std::string& target_place, const std::string& target_type, const operand& val_operand);
 
     static std::string var(unsigned local);
 
     static std::string deref(unsigned local);
 
-    std::string temporary(const std::string& core_type, const std::string& rvalue); // NOLINT(bugprone-easily-swappable-parameters)
+    operand temporary(const std::string& core_type, const std::string& rvalue); // NOLINT(bugprone-easily-swappable-parameters)
 
     // Classifies owning standard containers from Clang's AST (independent of libc++ vs libstdc++
     // mangling) so tbc-verify's call audit does not rely on ABI-specific symbol prefixes.
@@ -200,6 +231,8 @@ namespace tbc_lint::core_lowering_detail {
     bool thisFields(const clang::CXXMethodDecl& method, std::vector<field_path>& fields, llvm::SmallPtrSetImpl<const clang::CXXMethodDecl*>& visited);
 
     std::optional<std::vector<field_path>> thisFields(const clang::CXXMethodDecl& method);
+
+    this_signature thisSignature(const clang::FunctionDecl& function);
 
     static std::string fieldKind(const clang::CXXMethodDecl& method, const field_path& path);
 
@@ -277,21 +310,21 @@ namespace tbc_lint::core_lowering_detail {
 
     void readFlatLocal(const clang::VarDecl* variable);
 
-    bool initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list);
+    bool initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list, bool zero_missing = true);
 
     // Expression evaluation, calls, and assignment sequencing (core_lowering_expr.cpp).
     // Traps on out-of-range shift counts at their original width before narrowing to the LHS type.
-    void guardShiftCount(const std::string& count, const std::string& count_type, const std::string& lhs_type);
+    void guardShiftCount(const operand& count, const std::string& count_type, const std::string& lhs_type);
 
     static std::optional<std::string> binaryOp(clang::BinaryOperatorKind kind, bool& swap);
 
     static bool callsAtRuntime(const clang::Stmt& statement);
 
     // Evaluate any expression into an operand of its generalValueType (integer or opaque object).
-    std::optional<std::string> evalAny(const clang::Expr* expression);
+    std::optional<operand> evalAny(const clang::Expr* expression);
 
     // Evaluate an expression as an integer operand of `expected_type`.
-    std::optional<std::string> evalInt(const clang::Expr* expression, const std::string& expected_type);
+    std::optional<operand> evalInt(const clang::Expr* expression, const std::string& expected_type);
 
     std::optional<prepared_ref> prepareReferenceArgument(const clang::Expr* argument, bool materialized_temp = false);
 
@@ -301,28 +334,28 @@ namespace tbc_lint::core_lowering_detail {
 
     std::optional<unsigned> callInto(const clang::CallExpr& call);
 
-    std::optional<std::string> callValue(const clang::CallExpr& call);
+    std::optional<operand> callValue(const clang::CallExpr& call);
 
     static bool leavesIndeterminate(const clang::CXXConstructExpr& construct);
 
     std::optional<unsigned> constructObject(const clang::CXXConstructExpr& construct);
 
-    std::optional<std::string> conversion(const clang::CastExpr& cast);
+    std::optional<operand> conversion(const clang::CastExpr& cast);
 
-    std::optional<std::string> binaryValue(const clang::BinaryOperator& binary);
+    std::optional<operand> binaryValue(const clang::BinaryOperator& binary);
 
-    std::optional<std::string> unaryValue(const clang::UnaryOperator& unary);
+    std::optional<operand> unaryValue(const clang::UnaryOperator& unary);
 
-    std::optional<std::string> assignValue(const clang::BinaryOperator& binary);
+    std::optional<operand> assignValue(const clang::BinaryOperator& binary);
 
-    std::optional<std::string> compoundAssignValue(const clang::CompoundAssignOperator& compound);
+    std::optional<operand> compoundAssignValue(const clang::CompoundAssignOperator& compound);
 
     // `condition ? yes : no` into a temporary; a missing branch is `true` or `false` of `&&`/`||`.
-    std::optional<std::string> choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type); // NOLINT(bugprone-easily-swappable-parameters)
+    std::optional<operand> choice(const clang::Expr* condition, const clang::Expr* yes, const clang::Expr* no, clang::QualType type); // NOLINT(bugprone-easily-swappable-parameters)
 
     bool branch(const clang::Expr* condition, std::size_t yes, std::size_t no);
 
-    [[nodiscard]] std::string convert(const std::string& value, const std::string& from, clang::QualType to) const;
+    [[nodiscard]] std::string convert(const operand& value, const std::string& from, clang::QualType to) const;
 
     // Declarations, scopes, and control flow (core_lowering_stmt.cpp).
     bool declaration(const clang::VarDecl& variable);
@@ -347,6 +380,7 @@ namespace tbc_lint::core_lowering_detail {
     llvm::DenseMap<const clang::LabelDecl*, std::size_t> label_depths_;
     llvm::DenseMap<const clang::OpaqueValueExpr*, unsigned> opaque_values_;
     std::vector<std::string> types_;
+    llvm::DenseMap<unsigned, std::string> ref_target_types_;
     std::size_t params_ = 0;
     llvm::DenseMap<const clang::VarDecl*, unsigned> locals_;
     llvm::SmallPtrSet<const clang::VarDecl*, 16> ref_locals_;
@@ -372,3 +406,5 @@ namespace tbc_lint::core_lowering_detail {
     std::string error_;
   };
 }
+
+#endif

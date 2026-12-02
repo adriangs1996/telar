@@ -45,6 +45,39 @@ if(previous)
 endif()
 file(MAKE_DIRECTORY "${output}")
 
+# Record and print the exact unit scope so certification reports never conflate partial builds
+# (e.g., TELAR_BUILD_GUI=OFF) with full-tree runs.
+set(scope_lib 0)
+set(scope_runtime 0)
+set(scope_cli 0)
+set(scope_gateway 0)
+set(scope_gui 0)
+set(scope_other 0)
+set(scope_rel "")
+foreach(src IN LISTS sources)
+  cmake_path(RELATIVE_PATH src BASE_DIRECTORY "${project}" OUTPUT_VARIABLE rel)
+  list(APPEND scope_rel "${rel}")
+  if(rel MATCHES "^lib/")
+    math(EXPR scope_lib "${scope_lib} + 1")
+  elseif(rel MATCHES "^src/runtime/")
+    math(EXPR scope_runtime "${scope_runtime} + 1")
+  elseif(rel MATCHES "^src/cli/")
+    math(EXPR scope_cli "${scope_cli} + 1")
+  elseif(rel MATCHES "^src/gateway/")
+    math(EXPR scope_gateway "${scope_gateway} + 1")
+  elseif(rel MATCHES "^src/gui/")
+    math(EXPR scope_gui "${scope_gui} + 1")
+  else()
+    math(EXPR scope_other "${scope_other} + 1")
+  endif()
+endforeach()
+list(LENGTH sources scope_total)
+set(scope_summary "total=${scope_total} lib=${scope_lib} runtime=${scope_runtime} cli=${scope_cli} gateway=${scope_gateway} gui=${scope_gui} other=${scope_other}")
+message(STATUS "tbc-verify scope: ${scope_summary} (${BUILD_DIRECTORY})")
+list(SORT scope_rel)
+string(JOIN "\n" scope_rel_text ${scope_rel})
+file(WRITE "${output}/scope.txt" "${scope_summary}\n${scope_rel_text}\n")
+
 # The empty safety scope runs no check: the run only lowers.
 set(none "${output}/none.txt")
 file(WRITE "${none}" "")
@@ -111,7 +144,41 @@ if(functions EQUAL 0)
   message(FATAL_ERROR "tbc-verify found no function in ${source_count} units")
 endif()
 
-message(STATUS "tbc-verify: ${accepted_count} precise, ${approximate_count} approximate (synthetic calls or lossy lowering), ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units; every verdict is in ${output}/verdicts.txt")
+message(STATUS "tbc-verify: ${accepted_count} precise, ${approximate_count} approximate (synthetic calls or lossy lowering), ${rejected_count} rejected, ${unsupported_count} outside tbc-core, from ${source_count} units (${scope_summary}); every verdict is in ${output}/verdicts.txt")
+
+# Summarize the most frequent approximation reasons from verdicts.txt when python3 is available.
+find_program(TBC_PYTHON3 NAMES python3)
+if(TBC_PYTHON3)
+  execute_process(
+    COMMAND "${TBC_PYTHON3}" -c "
+import collections, sys
+counts = collections.Counter()
+seen = set()
+for line in open(sys.argv[1], encoding='utf-8'):
+    if not line.startswith('approximate '):
+        continue
+    parts = line.split(None, 2)
+    if len(parts) < 3 or parts[1] in seen:
+        continue
+    seen.add(parts[1])
+    if ': ' in parts[2]:
+        for reason in parts[2].split(': ', 1)[1].strip().split(', '):
+            if reason:
+                counts[reason] += 1
+ordered = counts.most_common()
+with open(sys.argv[2], 'w', encoding='utf-8') as out:
+    for reason, count in ordered:
+        out.write(f'{count}\\t{reason}\\n')
+top = ', '.join(f'{reason}={count}' for reason, count in ordered[:8])
+if top:
+    print(top)
+" "${output}/verdicts.txt" "${output}/approx-reasons.txt"
+    OUTPUT_VARIABLE approx_top
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(approx_top)
+    message(STATUS "tbc-verify top approximate reasons: ${approx_top} (full list in ${output}/approx-reasons.txt)")
+  endif()
+endif()
 
 if(NOT DEFINED MIN_PRECISE)
   set(MIN_PRECISE 500)

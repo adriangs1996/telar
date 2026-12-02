@@ -1449,7 +1449,11 @@ namespace tbc_lint {
         const auto constant_count = right->getIntegerConstantExpr(context_);
         const bool proved_in_range = constant_count && !constant_count->isNegative() && constant_count->ult(bits);
         if (context_.getLangOpts().Sanitize.has(clang::SanitizerKind::ShiftExponent) && !proved_in_range) {
-          const auto amount_type = *memType(amount);
+          const auto amount_type = memType(amount);
+          if (!amount_type) {
+            return std::nullopt;
+          }
+
           const auto trap_block = newBlock();
 
           blocks_[trap_block].end = terminator{.text = "(trap \"shift exponent out of range\")"};
@@ -1459,7 +1463,7 @@ namespace tbc_lint {
             const auto neg = temporary("(int 1 unsigned)");
             const auto non_neg = newBlock();
 
-            emit("(assign " + var(neg) + " (binop lt " + amount_type + " " + *second + " (const 0)))");
+            emit("(assign " + var(neg) + " (binop lt " + *amount_type + " " + *second + " (const 0)))");
             terminate({.kind = terminator::shape::branch, .text = copyOf(neg), .yes = trap_block, .no = non_neg});
             startBlock(non_neg);
           }
@@ -1467,7 +1471,7 @@ namespace tbc_lint {
           const auto too_large = temporary("(int 1 unsigned)");
           const auto ok_block = newBlock();
 
-          emit("(assign " + var(too_large) + " (binop le " + amount_type + " (const " + std::to_string(bits) + ") " + *second + "))");
+          emit("(assign " + var(too_large) + " (binop le " + *amount_type + " (const " + std::to_string(bits) + ") " + *second + "))");
           terminate({.kind = terminator::shape::branch, .text = copyOf(too_large), .yes = trap_block, .no = ok_block});
           startBlock(ok_block);
         }

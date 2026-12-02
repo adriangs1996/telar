@@ -150,6 +150,31 @@ namespace tbc_lint::core_lowering_detail {
     return fields;
   }
 
+  lowering::this_signature lowering::thisSignature(const clang::FunctionDecl& function) {
+    this_signature sig;
+    const auto* self = llvm::dyn_cast<clang::CXXMethodDecl>(&function);
+    if (self == nullptr || !self->isInstance()) {
+      return sig;
+    }
+
+    sig.has_self = true;
+    const bool ctor_or_dtor = llvm::isa<clang::CXXConstructorDecl>(self) || llvm::isa<clang::CXXDestructorDecl>(self);
+    const bool shared_self = !ctor_or_dtor && (self->isConst() || (self->getParent() != nullptr && sharedRecord(*self->getParent())));
+
+    sig.self_kind = shared_self ? "shared" : "unique";
+    if (!function.isDefaulted() && function.getBody() != nullptr && !llvm::isa<clang::CXXConstructorDecl>(self) && !llvm::isa<clang::CXXDestructorDecl>(self) && !self->getParent()->isLambda() && !self->getParent()->isPolymorphic() && self->getParent()->getNumVBases() == 0) {
+      if (const auto named = thisFields(*self)) {
+        sig.exploded = true;
+        sig.fields.reserve(named->size());
+        for (const auto& field : *named) {
+          sig.fields.emplace_back(field, fieldKind(*self, field));
+        }
+      }
+    }
+
+    return sig;
+  }
+
   std::string lowering::fieldKind(const clang::CXXMethodDecl& method, const field_path& path) {
     const bool constant = llvm::any_of(path, [](const clang::FieldDecl* field) {
       return field->getType().isConstQualified();
@@ -356,8 +381,9 @@ namespace tbc_lint::core_lowering_detail {
     }
 
     unsigned bits = 0;
-    const auto [ptr, ec] = std::from_chars(ty.data(), ty.data() + space, bits);
-    if (ec != std::errc{} || ptr != ty.data() + space || bits == 0) {
+    const std::string_view digits = ty.substr(0, space);
+    const auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), bits);
+    if (ec != std::errc{} || ptr != digits.data() + digits.size() || bits == 0) {
       return std::nullopt;
     }
 
@@ -551,7 +577,7 @@ namespace tbc_lint::core_lowering_detail {
             }
 
             const auto type = var->getType();
-            if (const auto* arr_ty = context_.getAsConstantArrayType(type); arr_ty != nullptr && !type.isVolatileQualified()) {
+            if (const auto* arr_ty = context_.getAsConstantArrayType(type); arr_ty != nullptr && !type.isVolatileQualified() && !var->isConstexpr()) {
               const auto size = arr_ty->getZExtSize();
               const auto elem = arr_ty->getElementType();
               if (size > 0 && size <= 16 && (intType(elem) || floatType(elem))) {
@@ -563,23 +589,25 @@ namespace tbc_lint::core_lowering_detail {
             } else if (!type->isReferenceType() && !type->isPointerType() && !type.isVolatileQualified()) {
               if (var->hasInit() && (viewType(type) || viewAnnotation(type, context_).present)) {
                 view_candidates.insert(var);
-              } else if (const auto* record = type->getAsCXXRecordDecl()) {
-                field_path prefix;
-                std::vector<field_path> fields;
-                if (collectFlatFields(*record, prefix, fields)) {
-                  bool ok_init = !var->hasInit();
+              } else if (!var->isConstexpr()) {
+                if (const auto* record = type->getAsCXXRecordDecl()) {
+                  field_path prefix;
+                  std::vector<field_path> fields;
+                  if (collectFlatFields(*record, prefix, fields)) {
+                    bool ok_init = !var->hasInit();
 
-                  if (var->hasInit()) {
-                    const auto* init = withoutNoOp(var->getInit());
-                    if (llvm::isa_and_nonnull<clang::InitListExpr>(init)) {
-                      ok_init = true;
-                    } else if (const auto* ctor = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(init)) {
-                      ok_init = leavesIndeterminate(*ctor) || (ctor->getNumArgs() == 0 && ctor->getConstructor()->isTrivial());
+                    if (var->hasInit()) {
+                      const auto* init = withoutNoOp(var->getInit());
+                      if (llvm::isa_and_nonnull<clang::InitListExpr>(init)) {
+                        ok_init = true;
+                      } else if (const auto* ctor = llvm::dyn_cast_or_null<clang::CXXConstructExpr>(init)) {
+                        ok_init = leavesIndeterminate(*ctor) || (ctor->getNumArgs() == 0 && (ctor->getConstructor()->isTrivial() || ctor->getConstructor()->isDefaulted()));
+                      }
                     }
-                  }
 
-                  if (ok_init) {
-                    flat_candidates.insert(var);
+                    if (ok_init) {
+                      flat_candidates.insert(var);
+                    }
                   }
                 }
               }
@@ -686,7 +714,22 @@ namespace tbc_lint::core_lowering_detail {
           }
         }
 
-        self_visit(self_visit, call->getCallee());
+        bool flat_member_receiver = false;
+
+        if (const auto* member_call = llvm::dyn_cast<clang::CXXMemberCallExpr>(call); member_call != nullptr && callee != nullptr) {
+          const auto* receiver = withoutNoOp(member_call->getImplicitObjectArgument());
+          const auto* recv_ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(receiver);
+          const auto* recv_var = recv_ref == nullptr ? nullptr : llvm::dyn_cast<clang::VarDecl>(recv_ref->getDecl());
+          const auto* def = callee->getDefinition();
+          const bool returns_view = viewType(callee->getReturnType()) || viewAnnotation(callee->getReturnType(), context_).present;
+
+          flat_member_receiver = recv_var != nullptr && flat_candidates.contains(recv_var) && def != nullptr && !returns_view && thisSignature(*def).exploded;
+        }
+
+        if (!flat_member_receiver) {
+          self_visit(self_visit, call->getCallee());
+        }
+
         for (unsigned i = 0; i < call->getNumArgs(); ++i) {
           const auto* arg = call->getArg(i);
           const bool is_const_ref = callee != nullptr && i < callee->getNumParams() && callee->getParamDecl(i)->getType()->isLValueReferenceType() && callee->getParamDecl(i)->getType().getNonReferenceType().isConstQualified();
@@ -1041,7 +1084,7 @@ namespace tbc_lint::core_lowering_detail {
         return false;
       }
 
-      const auto local = addLocal("(ref " + kind + ")");
+      const auto local = addRefLocal(kind, owner_local < types_.size() ? types_[owner_local] : std::string());
 
       locals_[&variable] = local;
       ref_locals_.insert(&variable);
@@ -1068,7 +1111,7 @@ namespace tbc_lint::core_lowering_detail {
         return false;
       }
 
-      const auto local = addLocal(expected_ref);
+      const auto local = addRefLocal(kind, ref_target_types_.lookup(src_ref));
 
       locals_[&variable] = local;
       ref_locals_.insert(&variable);
@@ -1122,20 +1165,27 @@ namespace tbc_lint::core_lowering_detail {
     }
   }
 
-  bool lowering::initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list) {
+  bool lowering::initFlatFields(const std::map<field_path, unsigned>& map, const clang::CXXRecordDecl& record, field_path& prefix, const clang::InitListExpr* init_list, bool zero_missing) {
     unsigned idx = 0;
 
     for (const auto* field : record.fields()) {
       prefix.push_back(field);
       const clang::Expr* item = (init_list != nullptr && idx < init_list->getNumInits()) ? init_list->getInit(idx) : nullptr;
+      if (item == nullptr && field->hasInClassInitializer()) {
+        item = field->getInClassInitializer();
+      }
 
       ++idx;
 
       if (intType(field->getType()) || floatType(field->getType())) {
         const unsigned local = map.at(prefix);
 
-        if (item == nullptr || llvm::isa<clang::ImplicitValueInitExpr>(item)) {
-          emitAssign(var(local), types_[local], "(const 0)");
+        if (item == nullptr) {
+          if (zero_missing) {
+            emitAssign(var(local), types_[local], operand::constant("0", types_[local]));
+          }
+        } else if (llvm::isa<clang::ImplicitValueInitExpr>(item)) {
+          emitAssign(var(local), types_[local], operand::constant("0", types_[local]));
         } else {
           const auto val = evalAny(item);
           if (!val) {
@@ -1160,7 +1210,7 @@ namespace tbc_lint::core_lowering_detail {
           }
         }
 
-        if (!initFlatFields(map, *sub_record, prefix, sub_init)) {
+        if (!initFlatFields(map, *sub_record, prefix, sub_init, zero_missing || sub_init != nullptr)) {
           return false;
         }
       }

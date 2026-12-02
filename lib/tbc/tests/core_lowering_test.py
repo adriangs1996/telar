@@ -39,8 +39,36 @@ def sysroot():
     return ["-isysroot", SYSROOT] if SYSROOT else []
 
 
+_LIBCXX_INCLUDE_FLAGS = None
+
+
+def libcxx_include_flags():
+    global _LIBCXX_INCLUDE_FLAGS
+    if _LIBCXX_INCLUDE_FLAGS is None:
+        probe = subprocess.run(
+            [str(COMPILER), "-stdlib=libc++", *sysroot(), "-E", "-x", "c++", "-", "-v"],
+            input="", capture_output=True, text=True, timeout=30,
+        )
+        flags = []
+        in_search = False
+        for line in probe.stderr.splitlines():
+            if line.startswith("#include <...> search starts here:"):
+                in_search = True
+                continue
+            if in_search:
+                if line.startswith("End of search list."):
+                    break
+                path = line.strip()
+                if path.endswith("/c++/v1") and Path(path).is_dir():
+                    flags += ["-isystem", path]
+        if flags:
+            flags = ["-nostdinc++", *flags]
+        _LIBCXX_INCLUDE_FLAGS = flags
+    return list(_LIBCXX_INCLUDE_FLAGS)
+
+
 def libcxx_compile_flags():
-    return ["-stdlib=libc++"]
+    return ["-stdlib=libc++", *libcxx_include_flags()]
 
 
 def libcxx_link_flags():
@@ -72,12 +100,16 @@ def compile_native(source, output):
     return output
 
 
-def emit_core(source, out_dir, extra_flags=()):
+def emit_core(source, out_dir, extra_flags=(), allow_failure=False):
     cmd = [
         str(LINTER), "--checks=lifetime", f"--emit-core={out_dir}", str(source), "--",
         "-std=c++23", *DEFINED, *libcxx_compile_flags(), *sysroot(), *extra_flags,
     ]
     result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if not allow_failure and result.returncode != 0:
+        raise AssertionError(
+            f"tbc-lint failed ({result.returncode}): {' '.join(cmd)}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
     cores = list(Path(out_dir).glob("*.core"))
     assert len(cores) == 1, f"expected 1 .core file from {' '.join(cmd)}, got {cores}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     return cores[0]
@@ -383,9 +415,10 @@ class CoreLoweringTest(unittest.TestCase):
         body_start = raw.index("namespace telar")
         body_end = raw.rindex("}")
         src = scratch / "real_utf8.cpp"
-        src.write_text("#include <cstddef>\n#include <cstdint>\n#include <string_view>\n" + raw[body_start:body_end] + "\n")
+        src.write_text("#include <cstddef>\n#include <cstdint>\n#include <exception>\n#include <string_view>\n" + raw[body_start:body_end] + "\n")
         utf8_core = emit_core(src, utf8_dir)
-        checked = subprocess.run([str(CORE), "check", str(utf8_core)], check=True, capture_output=True, text=True, timeout=60)
+        checked = subprocess.run([str(CORE), "check", str(utf8_core)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         verdicts = {}
         ids = {}
         for line in checked.stdout.splitlines():
@@ -427,6 +460,56 @@ class CoreLoweringTest(unittest.TestCase):
             native = subprocess.run([str(native_bin), name, *args], check=True, capture_output=True, text=True, timeout=30)
             interpreted = subprocess.run([str(CORE), "run", str(utf8_core), ids[name], *args], check=True, capture_output=True, text=True, timeout=60)
             self.assertEqual(interpreted.stdout.strip(), f"done {native.stdout.strip()}", f"{name} {args}")
+
+    def test_emit_core_fails_on_linter_error(self):
+        scratch = Path(self.scratch.name)
+        bad_src = scratch / "invalid_syntax.cpp"
+        bad_dir = scratch / "invalid_syntax_core"
+        bad_dir.mkdir(exist_ok=True)
+        bad_src.write_text("#include <this_header_does_not_exist_tbc>\nint f() { return 1; }\n")
+        with self.assertRaises(AssertionError) as ctx:
+            emit_core(bad_src, bad_dir)
+        self.assertIn("tbc-lint failed", str(ctx.exception))
+        self.assertIn("this_header_does_not_exist_tbc", str(ctx.exception))
+
+    def test_nested_call_signature_mismatch_is_non_comparable(self):
+        scratch = Path(self.scratch.name)
+        core = scratch / "sig_mismatch.core"
+        # Callee takes 1 int32 param; caller_arity passes 2, caller_repr passes (int 0 unsigned).
+        core.write_text(
+            '(func callee "callee" (locals (int 32 signed) (int 32 signed)) (params 1)\n'
+            '  (block ((assign (var 1) (binop mul (int 32 signed) (copy (var 0)) (const 2)))) (ret (copy (var 1)))))\n'
+            '(func caller_arity "caller_arity" (locals (int 32 signed) (int 0 unsigned) (int 32 signed)) (params 1)\n'
+            '  (block ((assign (var 1) (use (const 0))) (assign (var 2) (call callee (int 32 signed) (copy (var 1)) (copy (var 0))))) (ret (copy (var 2)))))\n'
+            '(func caller_repr "caller_repr" (locals (int 32 signed) (int 0 unsigned) (int 32 signed)) (params 1)\n'
+            '  (block ((assign (var 1) (use (const 0))) (assign (var 2) (call callee (int 32 signed) (copy (var 1))))) (ret (copy (var 2)))))\n'
+        )
+        for fn in ("caller_arity", "caller_repr"):
+            out = subprocess.run([str(CORE), "run", str(core), fn, "5"], check=True, capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip(), "non-comparable", fn)
+
+    def test_cross_tu_method_call_is_missing_callee(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "cross_tu.cpp"
+        out_dir = scratch / "cross_tu_core"
+        out_dir.mkdir(exist_ok=True)
+        src.write_text(
+            "struct CrossTu { int x; int get(int k) const; };\n"
+            "int call_cross_tu(int k) { CrossTu s{1}; return s.get(k); }\n"
+        )
+        core = emit_core(src, out_dir)
+        checked = subprocess.run([str(CORE), "check", str(core)], check=True, capture_output=True, text=True, timeout=60)
+        ids = {line.split()[2].rstrip(":"): line.split()[1] for line in checked.stdout.splitlines()}
+        out = subprocess.run([str(CORE), "run", str(core), ids["call_cross_tu"], "5"], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip(), "missing-callee")
+
+    def test_check_reports_approximation_reasons(self):
+        checked = subprocess.run([str(CORE), "check", str(self.core)], capture_output=True, text=True, timeout=60)
+        lines = {line.split()[2].rstrip(":"): line for line in checked.stdout.splitlines()}
+        self.assertIn(": ", lines["float32_round"], lines["float32_round"])
+        self.assertIn(": ", lines["assume_attr_stmt"], lines["assume_attr_stmt"])
+        self.assertIn("__tbc_const_init", lines["constexpr_struct_approx"], lines["constexpr_struct_approx"])
+        self.assertIn("__tbc_this_arg_mismatch", lines["call_field_box_ref"], lines["call_field_box_ref"])
 
 
 if __name__ == "__main__":

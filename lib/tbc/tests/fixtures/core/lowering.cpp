@@ -499,7 +499,9 @@ struct OwnedText {
   }
 };
 
-// EXPECT: view_borrow_ok accepted
+// OwnedText::append explodes `this->len` while `text` stays a whole-object borrow target for `v`,
+// so `view_borrow_ok` is approximate (not rejected), whereas `view_borrow_invalidated` is rejected.
+// EXPECT: view_borrow_ok approximate
 int view_borrow_ok(int n) {
   OwnedText text;
   auto v = text.view();
@@ -1036,3 +1038,153 @@ int pass_nested_flat_outer(int a, int b) {
   FlatOuter o{FlatPair{a, b}};
   return sum_flat_outer(o);
 }
+
+// Unified caller/callee `this` lowering: field-free methods take no `this` parameter,
+// field-using methods match flattened receivers and fail closed on opaque receivers,
+// and non-exploded methods put `this` after regular parameters.
+struct FieldFree {
+  // EXPECT: FieldFree::get accepted
+  [[nodiscard]] int get(int k) const {
+    return k * 2;
+  }
+};
+
+// EXPECT: call_field_free_ref accepted
+int call_field_free_ref(const FieldFree& s, int k) {
+  return s.get(k);
+}
+
+// EXPECT: wrap_field_free_ref accepted
+// RUN: wrap_field_free_ref 5
+// RUN: wrap_field_free_ref -7
+int wrap_field_free_ref(int k) {
+  FieldFree s;
+  return call_field_free_ref(s, k);
+}
+
+// EXPECT: field_free_receiver_effect accepted
+// RUN: field_free_receiver_effect 4
+int field_free_receiver_effect(int x) {
+  FieldFree s;
+  return (++x, s).get(x);
+}
+
+struct FieldBox {
+  int a;
+  int b;
+
+  // EXPECT: FieldBox::sum_with accepted
+  [[nodiscard]] int sum_with(int k) const {
+    return a + b + k;
+  }
+};
+
+// EXPECT: call_field_box_local accepted
+// RUN: call_field_box_local 3 4 5
+int call_field_box_local(int a, int b, int k) {
+  FieldBox box{a, b};
+  return box.sum_with(k);
+}
+
+// EXPECT: call_field_box_ref approximate
+// FRAME: call_field_box_ref no
+int call_field_box_ref(const FieldBox& box, int k) {
+  return box.sum_with(k);
+}
+
+struct NonExplodedConst {
+  // EXPECT: NonExplodedConst::triple_arg accepted
+  [[nodiscard]] int triple_arg(int k) const {
+    (void)this;
+    return k * 3;
+  }
+};
+
+// EXPECT: call_non_exploded_const_ref accepted
+int call_non_exploded_const_ref(const NonExplodedConst& s, int k) {
+  return s.triple_arg(k);
+}
+
+// EXPECT: wrap_non_exploded_const_ref accepted
+// RUN: wrap_non_exploded_const_ref 4
+// RUN: wrap_non_exploded_const_ref -6
+int wrap_non_exploded_const_ref(int k) {
+  NonExplodedConst s;
+  return call_non_exploded_const_ref(s, k);
+}
+
+// Constant-initialized `constexpr double` emits the evaluated binary64 (`if consteval` true);
+// non-representable constant-initialized locals fail closed as approximate.
+// EXPECT: consteval_double accepted
+constexpr double consteval_double() {
+  if consteval {
+    return 7.0;
+  }
+  return 9.0;
+}
+
+// EXPECT: constexpr_double_if_consteval accepted
+// RUN: constexpr_double_if_consteval 1
+// RUN: constexpr_double_if_consteval -3
+int constexpr_double_if_consteval(int x) {
+  constexpr double d = consteval_double();
+  return static_cast<int>(d + static_cast<double>(x));
+}
+
+// EXPECT: consteval_float32 approximate
+constexpr float consteval_float32() {
+  if consteval {
+    return 7.0f;
+  }
+  return 9.0f;
+}
+
+// EXPECT: constexpr_float32_approx approximate
+// FRAME: constexpr_float32_approx no
+int constexpr_float32_approx(int x) {
+  constexpr float f = consteval_float32();
+  return static_cast<int>(f) + x;
+}
+
+// EXPECT: consteval_pair approximate
+constexpr FlatPair consteval_pair() {
+  if consteval {
+    return {7, 1};
+  }
+  return {9, 2};
+}
+
+// EXPECT: constexpr_struct_approx approximate
+// FRAME: constexpr_struct_approx no
+int constexpr_struct_approx(int x) {
+  constexpr FlatPair p = consteval_pair();
+  return p.a + x;
+}
+
+// Typed operand conversions at call arguments and assignments (dereferenced refs, width changes, bool).
+// EXPECT: combine_typed_args accepted
+int combine_typed_args(unsigned char a, long long b, bool flag) {
+  return static_cast<int>(a) + static_cast<int>(b) + (flag ? 10 : 0);
+}
+
+// EXPECT: call_typed_conversions accepted
+// RUN: call_typed_conversions 300
+// RUN: call_typed_conversions -5
+// RUN: call_typed_conversions 0
+int call_typed_conversions(int x) {
+  const int& ref = x;
+  const unsigned char narrow = static_cast<unsigned char>(ref);
+  const long long wide = static_cast<long long>(ref) * 2;
+  const bool nonzero = ref != 0;
+  return combine_typed_args(narrow, wide, nonzero);
+}
+
+// A [[tbc::shared]] class destructor still takes unique `this` for `__tbc_dtor_fields`.
+struct [[clang::annotate("tbc::shared")]] SharedDtor {
+  int state = 0;
+
+  // EXPECT: SharedDtor::~SharedDtor approximate
+  ~SharedDtor() {
+    (void)state;
+  }
+};

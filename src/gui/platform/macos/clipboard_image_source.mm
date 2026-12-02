@@ -81,10 +81,13 @@ namespace {
 
   // Reads a 64-bit integer property from a live CFDictionaryRef, returning false if absent or non-numeric.
   [[tbc::unchecked("properties is a live non-null CFDictionaryRef")]] bool readCFNumberInt64(CFDictionaryRef properties, CFStringRef key, std::int64_t& out) noexcept {
-    [[tbc::unsafe("precondition: properties is a live non-null CFDictionaryRef; value is checked non-null before CFNumberGetValue writes 8 bytes into out")]] {
-      const auto* const number = static_cast<CFNumberRef>(CFDictionaryGetValue(properties, key));
+    [[tbc::unsafe("precondition: properties is a live non-null CFDictionaryRef; value is checked non-null and CFNumberRef before CFNumberGetValue writes 8 bytes into out")]] {
+      const void* const value = CFDictionaryGetValue(properties, key);
+      if (value == nullptr || CFGetTypeID(value) != CFNumberGetTypeID()) {
+        return false;
+      }
 
-      return number != nullptr && CFNumberGetValue(number, kCFNumberSInt64Type, &out) != 0;
+      return CFNumberGetValue(static_cast<CFNumberRef>(value), kCFNumberSInt64Type, &out) != 0;
     }
   }
 

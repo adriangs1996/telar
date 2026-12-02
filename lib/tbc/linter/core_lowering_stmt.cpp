@@ -98,7 +98,7 @@ namespace tbc_lint::core_lowering_detail {
         }
       }
 
-      const auto local = addLocal("(ref " + kind + ")");
+      const auto local = addRefLocal(kind, generalValueType(type.getNonReferenceType()));
 
       locals_[&variable] = local;
       ref_locals_.insert(&variable);
@@ -143,7 +143,7 @@ namespace tbc_lint::core_lowering_detail {
 
     // Tracked local pointer (`T* p = &x;`).
     if (const auto ptr_kind = refKind(type); type->isPointerType() && ptr_kind && !opaque_pointers_.contains(&variable) && isTrackedPointerInit(variable)) {
-      const auto local = addLocal("(ref " + *ptr_kind + ")");
+      const auto local = addRefLocal(*ptr_kind, generalValueType(type->getPointeeType()));
 
       locals_[&variable] = local;
       scopes_.back().push_back({.local = local, .dtor_name = {}});
@@ -181,7 +181,7 @@ namespace tbc_lint::core_lowering_detail {
         for (std::size_t i = 0; i < count; ++i) {
           const clang::Expr* item = i < init_list->getNumInits() ? init_list->getInit(static_cast<unsigned>(i)) : nullptr;
           if (item == nullptr || llvm::isa<clang::ImplicitValueInitExpr>(item)) {
-            emitAssign(var(elems[i]), elem_core, "(const 0)");
+            emitAssign(var(elems[i]), elem_core, operand::constant("0", elem_core));
           } else {
             const auto val = evalAny(item);
             if (!val) {
@@ -231,7 +231,7 @@ namespace tbc_lint::core_lowering_detail {
         }
 
         prefix.clear();
-        return initFlatFields(map, *record, prefix, nullptr);
+        return initFlatFields(map, *record, prefix, nullptr, ctor->requiresZeroInitialization());
       }
 
       return true;
@@ -274,12 +274,25 @@ namespace tbc_lint::core_lowering_detail {
 
     // Constant-initialized locals usable in constant expressions hold Clang's constant-evaluated
     // value (`if consteval` true), matching EmitAutoVarInit rather than runtime evaluation.
-    if (variable.mightBeUsableInConstantExpressions(context_)) {
+    if (variable.mightBeUsableInConstantExpressions(context_) || variable.isConstexpr()) {
       if (const auto* constant = variable.evaluateValue()) {
         if (constant->isInt() && intType(type)) {
-          emitAssign(var(local), core_type, "(const " + llvm::toString(constant->getInt(), 10) + ")");
+          emitAssign(var(local), core_type, operand::constant(llvm::toString(constant->getInt(), 10), core_type));
           return true;
         }
+
+        if (constant->isFloat() && floatType(type)) {
+          const auto bits = constant->getFloat().bitcastToAPInt().getZExtValue();
+
+          emitAssign(var(local), core_type, operand::constant(std::to_string(bits), core_type));
+          return true;
+        }
+
+        // Clang constant-evaluated this local, but tbc-core cannot emit its value directly:
+        // fail closed as approximate instead of evaluating the initializer as runtime code.
+        markApproximate("__tbc_const_init");
+      } else if (variable.isConstexpr()) {
+        markApproximate("__tbc_const_init");
       }
     }
 
@@ -387,18 +400,18 @@ namespace tbc_lint::core_lowering_detail {
         if (cs->getRHS() == nullptr) {
           const auto cmp = temporary("(int 1 unsigned)", "(binop eq " + *cond_type + " (copy " + var(*cond_slot) + ") (const " + lhs_str + "))");
 
-          terminate("(branch " + cmp + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+          terminate("(branch " + cmp.format() + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
         } else {
           const llvm::APSInt rhs_val = cs->getRHS()->EvaluateKnownConstInt(context_);
           const std::string rhs_str = llvm::toString(rhs_val.extOrTrunc(cond_bits), 10, cond_signed);
           const auto hi_check = newBlock();
           const auto ge_cmp = temporary("(int 1 unsigned)", "(binop le " + *cond_type + " (const " + lhs_str + ") (copy " + var(*cond_slot) + "))");
 
-          terminate("(branch " + ge_cmp + " " + std::to_string(hi_check) + " " + std::to_string(next_check) + ")");
+          terminate("(branch " + ge_cmp.format() + " " + std::to_string(hi_check) + " " + std::to_string(next_check) + ")");
           startBlock(hi_check);
           const auto le_cmp = temporary("(int 1 unsigned)", "(binop le " + *cond_type + " (copy " + var(*cond_slot) + ") (const " + rhs_str + "))");
 
-          terminate("(branch " + le_cmp + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
+          terminate("(branch " + le_cmp.format() + " " + std::to_string(target) + " " + std::to_string(next_check) + ")");
         }
       } else {
         const auto cond_local = emitOpaqueCall("__tbc_case", "(int 1 unsigned)", "");
@@ -472,7 +485,7 @@ namespace tbc_lint::core_lowering_detail {
 
     if (const auto* returned = llvm::dyn_cast<clang::ReturnStmt>(stmt)) {
       const auto* result = returned->getRetValue();
-      std::optional<std::string> value;
+      std::optional<operand> value;
 
       if (result == nullptr) {
         leaveScopes(0);
@@ -487,7 +500,7 @@ namespace tbc_lint::core_lowering_detail {
       if (return_type_->isReferenceType()) {
         const auto designated = trackedPlace(result);
         if (const auto kind = generalRefKind(return_type_); designated && designated->isVar() && kind) {
-          const auto ref_tmp = addLocal("(ref " + *kind + ")");
+          const auto ref_tmp = addRefLocal(*kind, generalValueType(return_type_.getNonReferenceType()));
 
           emit("(assign " + var(ref_tmp) + " (borrow " + *kind + " " + designated->local.str() + "))");
           leaveScopes(0);
@@ -522,9 +535,15 @@ namespace tbc_lint::core_lowering_detail {
       std::string ret_operand;
 
       if (ret_int && intType(result->getType())) {
-        ret_operand = temporary(*ret_int, "(use " + *value + ")");
+        const auto ret_tmp = addLocal(*ret_int);
+
+        emitAssign(var(ret_tmp), *ret_int, *value);
+        ret_operand = "(copy " + var(ret_tmp) + ")";
       } else if (ret_flt && floatType(result->getType())) {
-        ret_operand = temporary(*ret_flt, "(use " + *value + ")");
+        const auto ret_tmp = addLocal(*ret_flt);
+
+        emitAssign(var(ret_tmp), *ret_flt, *value);
+        ret_operand = "(copy " + var(ret_tmp) + ")";
       } else {
         if (!return_type_.isNull() && !return_type_->isVoidType()) {
           markApproximate("non-scalar return");
@@ -939,7 +958,9 @@ namespace tbc_lint::core_lowering_detail {
         for (const auto* decl : decl_stmt->decls()) {
           if (const auto* variable = llvm::dyn_cast<clang::VarDecl>(decl)) {
             if (const auto local = findLocal(variable)) {
-              emitAssign(var(*local), generalValueType(variable->getType()), "(const 0)");
+              const auto elem_type = generalValueType(variable->getType());
+
+              emitAssign(var(*local), elem_type, operand::constant("0", elem_type));
             }
           }
         }
