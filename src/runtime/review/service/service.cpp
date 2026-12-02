@@ -14,6 +14,7 @@ import telar.platform.process;
 import telar.render.document;
 import telar.render.highlight;
 import telar.runtime.review.diff;
+import telar.runtime.review.flags;
 import telar.runtime.review.store;
 import telar.vocabulary;
 import telar.wire.clients;
@@ -198,6 +199,20 @@ namespace telar::runtime {
       const auto written = std::to_chars(digits.viewMut().data(), digits.viewMut().data() + digits.size(), value);
 
       out.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+    }
+
+    // Who a hunk header says wrote it: the agent's turn, `t1`, or `unknown`; nothing when no
+    // agent's write in the worktree is kept.
+    void authorOf(bool tracked, std::uint32_t turn, Text& out) {
+      out.clear();
+      if (!tracked) {
+        return;
+      }
+
+      out.assign(turn == 0 ? std::string_view{"unknown"} : std::string_view{"t"});
+      if (turn != 0) {
+        appendNumber(out, turn);
+      }
     }
 
     // --- JSON read from the editor.
@@ -1002,9 +1017,12 @@ namespace telar::runtime {
 
   }
 
-  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program)
+  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile)
       : memory_(memory),
         program_(memory),
+        configuration_(memory, configuration),
+        profile_(memory, profile),
+        flags_(memory),
         store_(memory, database),
         sessions_(memory),
         panes_(memory),
@@ -1019,15 +1037,22 @@ namespace telar::runtime {
         root(memory),
         source(memory) {}
 
+  ReviewService::Symbol::Symbol(ConcurrentMemory& memory)
+      : name(memory) {}
+
   ReviewService::ShownReview::ShownReview(ConcurrentMemory& memory)
       : key(memory),
         path(memory),
-        toggled(memory) {}
+        toggled(memory),
+        symbols(memory) {}
 
   ReviewService::SentReview::SentReview(ConcurrentMemory& memory)
       : key(memory),
         to(memory),
         hunks(memory) {}
+
+  ReviewService::Flags::Flags(ConcurrentMemory& memory)
+      : names(memory) {}
 
   ReviewService::Snapshot::Snapshot(ConcurrentMemory& memory)
       : root(memory),
@@ -1291,7 +1316,6 @@ namespace telar::runtime {
     }
 
     session.set.classify(folded.view());
-    session.set.order();
 
     // The hunks the index holds against HEAD, by their ids.
     session.staged.clear();
@@ -1305,6 +1329,9 @@ namespace telar::runtime {
       }
     }
 
+    flag(session);
+    session.set.order();
+    session.set.findMoves();
     session.viewed.clear();
     store_.viewed(session.key.view(), session.viewed);
     session.order.clear();
@@ -1314,6 +1341,63 @@ namespace telar::runtime {
     for (std::uint32_t file = 0; file < files.size(); ++file) {
       for (std::uint32_t hunk = 0; hunk < files[file].hunk_count; ++hunk) {
         session.order.push({.file = file, .hunk = hunk});
+      }
+    }
+  }
+
+  void ReviewService::flag(Session& session) {
+    Text source{memory_};
+
+    if (!configuration_.empty() && !readFile(memory_, configuration_.view(), source)) {
+      source.clear();
+    }
+
+    // shortcut: the key holds config.lua but not the local modules it requires, so a change to
+    // one alone shows on the next change of the diff; hash them when flags live in modules.
+    auto hash = fnv1a64(source.view());
+
+    hash = fnv1a64(profile_.view(), hash);
+    for (const auto& file : session.set.files()) {
+      const ds::Array<std::uint32_t, 4> facts{std::to_underlying(file.status), std::to_underlying(file.group), file.old_mode, file.new_mode};
+
+      hash = fnv1a64(session.set.text(file.path), hash);
+      hash = fnv1a64(std::string_view{reinterpret_cast<const char*>(facts.data()), sizeof(facts)}, hash); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the facts' bytes, hashed
+      for (const auto& hunk : session.set.hunks(file)) {
+        hash = fnv1a64(std::string_view{reinterpret_cast<const char*>(&hunk.id), sizeof(hunk.id)}, hash); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the id's bytes, hashed
+      }
+    }
+
+    auto found = std::ranges::find(flags_.view(), hash, &Flags::hash);
+
+    if (found == flags_.view().end()) {
+      Flags made{memory_};
+      const auto path = configuration_.view();
+
+      made.hash = hash;
+      try {
+        flagFiles(memory_, session.set, source.view(), path.substr(0, path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/')), profile_.view(), made.names);
+      } catch (const std::exception&) {
+        // A flag never keeps a review from opening.
+        made.names.clear();
+      }
+
+      if (flags_.size() == kept_flags) {
+        static_cast<void>(flags_.remove(0));
+      }
+
+      flags_.push(std::move(made));
+      found = flags_.view().end() - 1;
+    }
+
+    std::string_view rest = found->names.view();
+
+    for (std::size_t index = 0; index < session.set.files().size() && !rest.empty(); ++index) {
+      const auto end = rest.find('\n');
+      const auto names = rest.substr(0, end);
+
+      rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+      if (!names.empty()) {
+        session.set.flag(index, names, static_cast<std::uint32_t>(std::ranges::count(names, ' ') + 1));
       }
     }
   }
@@ -1476,6 +1560,19 @@ namespace telar::runtime {
       }
 
       json.closeArray();
+      if (hunk.whitespace) {
+        json.flag("whitespace", true);
+      }
+
+      if (const auto moves = session.set.moves(hunk); !moves.empty()) {
+        json.key("moves").openArray();
+        for (const auto& move : moves) {
+          json.open().field("first", move.first_line).field("count", move.line_count).flag("removed", move.removed).field("path", session.set.text(move.path)).field("line", move.line).close();
+        }
+
+        json.closeArray();
+      }
+
       words.clear();
       runsOf(lines, hunk.new_start, runs);
       for (const auto& run : runs.view()) {
@@ -1488,14 +1585,7 @@ namespace telar::runtime {
       }
 
       json.closeArray().close();
-      author.clear();
-      if (tracked) {
-        author.assign(turn == 0 ? std::string_view{"unknown"} : std::string_view{"t"});
-        if (turn != 0) {
-          appendNumber(author, turn);
-        }
-      }
-
+      authorOf(tracked, turn, author);
       hunkCard(session, pane, hunk, index, author.view(), result);
     }
 
@@ -1609,18 +1699,6 @@ namespace telar::runtime {
     return names[std::to_underlying(state)];
   }
 
-  std::string_view ReviewService::groupName(ReviewGroup group) noexcept {
-    constexpr ds::Array<std::string_view, 4> names{"code", "tests", "docs", "folded"};
-
-    return names[std::to_underlying(group)];
-  }
-
-  std::string_view ReviewService::statusName(ReviewStatus status) noexcept {
-    constexpr ds::Array<std::string_view, 5> names{"added", "modified", "deleted", "renamed", "type_changed"};
-
-    return names[std::to_underlying(status)];
-  }
-
   void ReviewService::pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const {
     const auto start = result.cards.size();
 
@@ -1649,10 +1727,39 @@ namespace telar::runtime {
     anchor.push(',');
     appendNumber(anchor, hunk.new_count);
     anchor.append(" @@");
+    for (const auto& shown : panes_.view()) {
+      for (const auto& symbol : shown.pane == pane ? shown.symbols.view() : std::span<const Symbol>{}) {
+        if (symbol.hunk == hunk.id) {
+          anchor.push(' ');
+          anchor.append(symbol.name.view());
+        }
+      }
+    }
+
     detail.append("hunk ");
     appendNumber(detail, index);
     detail.append(" of ");
     appendNumber(detail, session.order.size());
+    if (hunk.whitespace) {
+      detail.append(" · whitespace only");
+    }
+
+    // The first of its moves, by the file's name alone when its path does not fit.
+    if (const auto moves = session.set.moves(hunk); !moves.empty()) {
+      const auto path = session.set.text(moves[0].path);
+      Text moved{memory_};
+
+      for (const auto named : {path, baseName(path)}) {
+        moved.assign(moves[0].removed ? std::string_view{" · moved to "} : std::string_view{" · moved from "});
+        moved.append(named);
+        moved.push(':');
+        appendNumber(moved, moves[0].line);
+        if (detail.size() + moved.size() <= ReviewWireLimits::chip_bytes) {
+          detail.append(moved.view());
+          break;
+        }
+      }
+    }
 
     const Byte flags = static_cast<Byte>((viewed ? NvimCard::viewed : 0) | (staged ? NvimCard::staged : 0));
 
@@ -2107,6 +2214,63 @@ namespace telar::runtime {
 
     if (op.view() == "delivered") {
       delivered(session, parsed, request, result);
+      return;
+    }
+
+    // The editor's tree-sitter named the symbol each hunk of the file is in: the headers say it.
+    if (op.view() == "symbols") {
+      auto* shown = shownIn(request.pane);
+      const auto* file = session.set.find(path.view());
+      const auto symbols = parsed.field("symbols");
+
+      if (shown == nullptr || file == nullptr || !symbols) {
+        return;
+      }
+
+      const auto hunks = session.set.hunks(*file);
+      auto& kept = shown->symbols;
+
+      // The file's symbols replace the ones it had; the oldest of other files go past the cap.
+      for (std::size_t index = kept.size(); index-- > 0;) {
+        if (std::ranges::find(hunks, kept[index].hunk, &ReviewHunk::id) != hunks.end()) {
+          static_cast<void>(kept.remove(index));
+        }
+      }
+
+      symbols->eachMember([&](const JsonValue& key, const JsonValue& value) {
+        const auto quoted = key.encoded();
+        const auto hunk = quoted.size() > 2 ? parseExact<std::uint64_t>(quoted.substr(1, quoted.size() - 2), 16) : ds::none;
+        Symbol symbol{memory_};
+
+        if (hunk && value.encoded().starts_with('"')) {
+          value.string(symbol.name);
+          if (!symbol.name.empty() && symbol.name.size() <= symbol_bytes && inspectUtf8(symbol.name.view()) == Utf8Validation::valid && !std::ranges::any_of(symbol.name.view(), [](char byte) { return static_cast<unsigned char>(byte) < 0x20 || byte == 0x7f; })) {
+            symbol.hunk = *hunk;
+            kept.push(std::move(symbol));
+          }
+        }
+      });
+
+      while (kept.size() > most_symbols) {
+        static_cast<void>(kept.remove(0));
+      }
+
+      Text content{memory_};
+      Text full{memory_};
+      ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
+      Text author{memory_};
+
+      full.assign(session.root.view());
+      full.push('/');
+      full.append(path.view());
+
+      const bool tracked = readFile(memory_, full.view(), content) && turnsOf(session, *file, content.view(), turns);
+
+      for (std::size_t place = 0; place < hunks.size(); ++place) {
+        authorOf(tracked, tracked ? turns[place] : 0, author);
+        hunkCard(session, request.pane, hunks[place], session.indexOf(hunks[place].id), author.view(), result);
+      }
+
       return;
     }
 
@@ -2980,6 +3144,7 @@ namespace telar::runtime {
           .hunks = file.hunk_count,
           .viewed = viewed,
           .blockers = static_cast<std::uint32_t>(std::ranges::count(blockers.view(), session.set.text(file.path))),
+          .flags = session.set.text(file.flags),
       });
     }
 

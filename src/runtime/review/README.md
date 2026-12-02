@@ -7,7 +7,8 @@ through `HardenedGit`), the review database (`review.db`, beside `history.db`), 
 
 | Module | What it hides |
 |---|---|
-| `diff` | `git diff -z --raw --numstat -p -U0` read into files, hunks with stable ids, runs, word ranges, and the patch of one hunk |
+| `diff` | `git diff -z --raw --numstat -p -U0` read into files, hunks with stable ids, runs, word ranges, whitespace-only hunks, moves, and the patch of one hunk |
+| `flags` | The flags of each file: `flags.lua`'s predicates and the configuration's, run in a disposable Lua machine |
 | `source` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`, `pr:N`), checked revs |
 | `store` | `review.db`: viewed hunk ids and comments, by review key |
 | `service` | The worker that owns the three above: answers the editor's and the clients' requests |
@@ -23,6 +24,14 @@ lines to put in place of the comment's. The runtime decodes that document, it pa
 Markdown. A card carries both, with the lines the suggestion replaces and the file's extension,
 which names the language the window colours them in; a file of the change set counts its open
 blockers.
+
+Each time it reads the change set, never on a cursor move or a key: a hunk whose removed and added lines
+are equal but for spaces is `whitespace`; a whole run of at least 3 non-blank removed lines whose
+trimmed text is added unchanged as a whole run elsewhere in the change set is a move, found by
+hashing every run and checking each pair of equal hashes line by line; and `flags` runs the
+predicates over each file. Flags are cached by the configuration's text, the profile and every
+file's path, status, modes and hunk ids, so a request that reads the same change set runs no
+Lua. Flagged files come first in the lens, by flag count.
 
 ## The editor's side
 
@@ -51,6 +60,7 @@ what it asks:
 | `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
 | `expand` | `key`, `id`: `<leader>ro` expands or collapses the open thread | `file` with its `rows`: a collapsed thread takes its header row |
 | `show_all` | `key`, `id`: `<leader>rO` shows the open thread in the document view over the pane | nothing: the window gets the thread's cards with the `show` flag |
+| `symbols` | `key`, `path`, `symbols` (`{ [hunk id] = name }`): the function, class or method tree-sitter found each hunk in, sent when the file is placed and they differ from the last sent | nothing: the window gets the file's hunk headers again, each name after its `@@` range. A name is valid UTF-8 of at most 200 bytes, without control bytes; a pane keeps 512 |
 
 Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are decimal.
 
@@ -60,15 +70,19 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 `receive(json)`. `kind` says what it carries:
 
 - `open`: `{ key, source, label, root, readonly, base, files = [File], hunks, viewed, pending, path?, line? }`.
-  `root` is the worktree's absolute path; `files` are in lens order (code, tests, docs, folded; by path).
+  `root` is the worktree's absolute path; `files` are in lens order (flagged, the most flags first; then code, tests, docs, folded; by path).
   `path`/`line` are where to open: the file and new line of the first unseen hunk, unless the
   request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its `file`.
 - `file`: `{ key, path, hunks = [Hunk], comments = [Comment], summary = Summary }`. One call places
   everything for that file: Lua clears its namespace in that buffer first.
-  - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, turn?, lines = [[mark, text]], words = [[line, from, to]] }`:
+  - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, turn?, lines = [[mark, text]], words = [[line, from, to]], whitespace?, moves? }`:
     `index` counts from 1 across the review; `mark` is `" "`, `"-"` or `"+"`; `words` index `lines`
     from 0, bytes `from` to `to` of that line's text. `turn` is the turn of the agent that wrote
-    the hunk, from 1 (see "Turns"); `]T` `[T` step through the file's hunks by it.
+    the hunk, from 1 (see "Turns"); `]T` `[T` step through the file's hunks by it. `whitespace`
+    is `true` when the hunk changes only spaces: Lua folds it with the unchanged lines. `moves =
+    [{ first, count, removed, path, line }]`: lines `first` (from 0) to `first + count` of `lines`
+    moved; `removed` is the side that took them away, whose rows Lua dims, and `path`/`line` the
+    other side's file and first line (new line for the removed side, old line for the added side).
   - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows, suggestion?, anchored? }`:
     `author` is `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`,
     `dismissed`, `outdated` or `applied`; `rows` is the estimate the runtime reserves for its card,
@@ -77,7 +91,7 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     rendered document; `anchored` the lines `from` to `to` as the file holds them, only while
     they still hash as when the comment was written. `<leader>rp` puts `suggestion` in their place
     when the buffer holds `anchored`, else says `Those lines changed since the suggestion.`
-  - `File` (in `open`) = `{ path, group, status, added, removed, binary, folded, too_large, hunks, viewed }`:
+  - `File` (in `open`) = `{ path, group, status, added, removed, binary, folded, too_large, hunks, viewed }`, flagged first:
     Lua reads `path`, and `folded` to skip a file with `]f` `[f`.
 - `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
   out inside `file` and `open`).

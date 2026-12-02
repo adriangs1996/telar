@@ -1243,6 +1243,41 @@ FocusScope {
                                     color: root.colors.red
                                 }
 
+                                // The flags the runtime's configuration raised on it.
+                                Repeater {
+                                    model: row.record.kind === "review" && (row.record.flags ?? "").length > 0 ? row.record.flags.split(" ") : []
+
+                                    delegate: Item {
+                                        id: flagChip
+
+                                        required property var modelData
+
+                                        objectName: "explorerReviewFlag"
+                                        y: Math.round(((parent?.height ?? height) - height) / 2)
+                                        width: flagText.implicitWidth + 8 * root.ratio
+                                        height: Math.round((root.tinyGrid.cellHeight ?? 14) + 2 * root.ratio)
+
+                                        NativeRoundedRectangle {
+                                            anchors.fill: parent
+                                            radius: 3 * root.ratio
+                                            color: "transparent"
+                                            borderWidth: root.edge
+                                            borderColor: root.colors.yellow
+                                            borderAlpha: 1
+                                        }
+
+                                        CellText {
+                                            id: flagText
+                                            x: 4 * root.ratio
+                                            width: implicitWidth
+                                            height: parent.height
+                                            text: flagChip.modelData.replace(/_/g, " ")
+                                            grid: root.tinyGrid
+                                            color: root.colors.yellow
+                                        }
+                                    }
+                                }
+
                                 CellText {
                                     objectName: "explorerReviewViewed"
                                     width: implicitWidth

@@ -88,6 +88,9 @@ local function paint()
   set(0, "TelarReviewRemovedWord", { bg = blend(red, bg, 0.32) })
   set(0, "TelarReviewRemovedSign", { fg = red, bg = blend(red, bg, 0.11) })
   set(0, "TelarReviewFold", { fg = subtext, italic = true })
+  -- The lines a move took away: dimmed, as the lines it put elsewhere say where they came from.
+  set(0, "TelarReviewMoved", { fg = subtext, bg = blend(subtext or red, bg, 0.06), italic = true })
+  set(0, "TelarReviewMovedSign", { fg = subtext, bg = blend(subtext or red, bg, 0.06) })
 
   -- The README asks for Normal's background; a transparent theme has none, and takes the palette's.
   slot_bg = normal or bg
@@ -233,9 +236,15 @@ local function captures(old, from, to)
 end
 
 -- A removed line as one virtual line: its text in chunks of the old file's captures and the
--- changed words, on the removed tint to the window's edge.
-local function removed_row(text, colors, words, prefix)
+-- changed words, on the removed tint to the window's edge; a moved one, dimmed.
+local function removed_row(text, colors, words, prefix, moved)
   local row = { unpack(prefix) }
+  if moved then
+    row[#row + 1] = { text, "TelarReviewMoved" }
+    row[#row + 1] = { (" "):rep(vim.o.columns), "TelarReviewMoved" }
+    return row
+  end
+
   local from, key, hl = 1, nil, nil
   for byte = 1, #text + 1 do
     local capture = colors and colors[byte]
@@ -297,13 +306,28 @@ end
 
 function _G.TelarReviewFoldText()
   local from, to = vim.v.foldstart, vim.v.foldend
-  return { { ("⋯ %d unchanged lines, %d–%d"):format(to - from + 1, from, to), "TelarReviewFold" } }
+  local state = buffers[api.nvim_get_current_buf()]
+  local spaced = state and state.whitespace and state.whitespace[from]
+  local text = ("⋯ %d unchanged lines, %d–%d"):format(to - from + 1, from, to)
+  if spaced then
+    text = text .. (" · %d %s only whitespace"):format(spaced, spaced == 1 and "hunk changes" or "hunks change")
+  end
+
+  return { { text, "TelarReviewFold" } }
 end
 
--- Every run of unchanged lines longer than folded_run, less `context` lines beside each hunk.
-local function folds_of(hunks, count)
-  local folds, from = {}, 1
-  if #hunks == 0 then
+-- Every run of unchanged lines longer than folded_run, less `context` lines beside each hunk. A
+-- hunk that changes only whitespace counts as unchanged lines; `whitespace` gets, by the first
+-- line of each fold that holds some, how many.
+local function folds_of(all, count, whitespace)
+  local folds, from, hunks = {}, 1, {}
+  for _, hunk in ipairs(all) do
+    if not hunk.whitespace then
+      hunks[#hunks + 1] = hunk
+    end
+  end
+
+  if #hunks == 0 and #all == 0 then
     return folds
   end
 
@@ -319,7 +343,15 @@ local function folds_of(hunks, count)
     from = math.max(from, hunk.bottom + 1)
   end
 
-  gap(from, count, true, false)
+  gap(from, count, from > 1, false)
+  for _, hunk in ipairs(all) do
+    for _, fold in ipairs(hunk.whitespace and folds or {}) do
+      if hunk.top >= fold[1] and hunk.top <= fold[2] then
+        whitespace[fold[1]] = (whitespace[fold[1]] or 0) + 1
+      end
+    end
+  end
+
   return folds
 end
 
@@ -410,6 +442,61 @@ end
 
 local map_keys
 
+-- What a tree-sitter node that defines something is called, and what a name inside it is.
+local function defines(kind)
+  return not kind:find("call") and not kind:find("parameter") and not kind:find("argument") and (kind:find("function") or kind:find("method") or kind:find("class") or kind:find("struct") or kind:find("impl") or kind:find("trait") or kind:find("interface") or kind:find("module") or kind:find("namespace")) ~= nil
+end
+
+local names = { identifier = true, field_identifier = true, qualified_identifier = true, type_identifier = true, property_identifier = true, destructor_name = true, operator_name = true, name = true, constant = true }
+local symbol_bytes = 200
+
+local function name_of(node, buf)
+  local named = node:field("name")[1]
+  local declarator = not named and node:field("declarator")[1]
+  while declarator and not names[declarator:type()] do
+    declarator = declarator:field("declarator")[1]
+  end
+
+  named = named or declarator
+  return named and vim.treesitter.get_node_text(named, buf):gsub("%s+", " "):sub(1, symbol_bytes)
+end
+
+-- The function, class or method each hunk is in, from the buffer's tree-sitter parser, by hunk
+-- id; none without a parser. One parse for the whole file.
+local function symbols_of(buf, hunks)
+  local language = vim.treesitter.language.get_lang(vim.bo[buf].filetype)
+  local found, parser = pcall(vim.treesitter.get_parser, buf, language, { error = false })
+  local tree = found and parser and parser:parse()[1]
+  local symbols = {}
+  if not tree then
+    return symbols
+  end
+
+  local root = tree:root()
+  for _, hunk in ipairs(hunks) do
+    local row = hunk.top - 1
+    local column = #((api.nvim_buf_get_lines(buf, row, row + 1, false)[1] or ""):match("^%s*"))
+    local node = root:named_descendant_for_range(row, column, row, column)
+    while node and not symbols[hunk.id] do
+      symbols[hunk.id] = defines(node:type()) and name_of(node, buf) or nil
+      node = node:parent()
+    end
+  end
+
+  return symbols
+end
+
+-- Tells the runtime the symbols of the file's hunks when they are not the ones it was told.
+local function send_symbols(buf, state)
+  local symbols = symbols_of(buf, state.hunks)
+  if vim.deep_equal(symbols, state.symbols or {}) then
+    return
+  end
+
+  state.symbols = symbols
+  send({ op = "symbols", key = state.key, path = state.path, symbols = next(symbols) and symbols or vim.empty_dict() })
+end
+
 local function first_unseen(state)
   for _, hunk in ipairs(state.hunks) do
     if not hunk.viewed then
@@ -449,6 +536,7 @@ local function place(buf, data)
   local textoff = win ~= -1 and vim.fn.getwininfo(win)[1].textoff or 0
   local indent = textoff > 0 and (" "):rep(textoff) or nil
   local prefix = textoff > 0 and { { "▎", "TelarReviewRemovedSign" }, { (" "):rep(textoff - 1), "TelarReviewRemoved" } } or {}
+  local moved_prefix = textoff > 0 and { { "▎", "TelarReviewMovedSign" }, { (" "):rep(textoff - 1), "TelarReviewMoved" } } or {}
   local old = parse_base(base_of(buf, hunks), buf)
 
   -- Slots take fixed mark ids, so they are placed before the marks Neovim numbers itself.
@@ -492,6 +580,14 @@ local function place(buf, data)
   local marks = {}
   for _, hunk in ipairs(hunks) do
     local runs, new_at, old_at = walk(hunk)
+    -- The removed lines a move took elsewhere, by their place among the hunk's lines.
+    local moved = {}
+    for _, move in ipairs(hunk.moves or {}) do
+      for index = move.first + 1, move.first + move.count do
+        moved[index] = move.removed or nil
+      end
+    end
+
     local words = {}
     for _, word in ipairs(hunk.words or {}) do
       local list = words[word[1] + 1] or {}
@@ -506,7 +602,7 @@ local function place(buf, data)
       local rows = {}
       local colors = old and run.removed > 0 and captures(old, old_at[run.first], old_at[run.first + run.removed - 1])
       for index = run.first, run.first + run.removed - 1 do
-        rows[#rows + 1] = removed_row(hunk.lines[index][2], colors and colors[old_at[index]], words[index] or {}, prefix)
+        rows[#rows + 1] = removed_row(hunk.lines[index][2], colors and colors[old_at[index]], words[index] or {}, moved[index] and moved_prefix or prefix, moved[index])
       end
 
       -- Removed lines stand above the lines that took their place, or above the line after
@@ -538,7 +634,8 @@ local function place(buf, data)
     api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], mark[3])
   end
 
-  state.folds = folds_of(hunks, count)
+  state.whitespace = {}
+  state.folds = folds_of(hunks, count, state.whitespace)
   review.summary = data.summary or review.summary
 
   local line = waiting[buf]
@@ -562,6 +659,7 @@ local function place(buf, data)
     map_keys(buf)
   end
 
+  send_symbols(buf, state)
   refresh(buf)
 end
 

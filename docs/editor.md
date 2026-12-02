@@ -182,9 +182,23 @@ that turn as seen.
 
 Each changed file shows whole: added lines tinted, removed lines between them, the words that
 changed tinted stronger, and the unchanged lines folded (`zR` unfolds the file, `zM` folds it
-back). Above each hunk the window draws its header: `@@ -a,b +c,d @@`, where it is among the
-hunks, and `not viewed` or `✓ viewed`, which a click toggles. The review remembers what you
-viewed by the content of each hunk: a hunk that changes again is unseen again.
+back). Above each hunk the window draws its header: `@@ -a,b +c,d @@`, the function, class or
+method it is in, where it is among the hunks, and `not viewed` or `✓ viewed`, which a click
+toggles. The review remembers what you viewed by the content of each hunk: a hunk that changes
+again is unseen again.
+
+The symbol comes from the buffer's tree-sitter parser, once each time the file is placed; a
+language without a parser shows none. Some changes are noise, and the review says so instead of
+asking you to read them:
+
+- A hunk that changes only whitespace folds with the unchanged lines, its header says
+  `whitespace only`, and the fold's text counts it. `zR` shows it.
+- A block of 3 or more lines removed in one place and added unchanged in another, in the same
+  file or another file of the review, is a move: the header of the side it left says
+  `moved to path:line`, its removed lines are dimmed, and the header of the side it reached says
+  `moved from path:line`. Lines are compared without the spaces at their ends, so a block that
+  moved into another indentation is still one move. Only whole runs of removed and added lines
+  count: a block moved and edited around in one hunk is not detected.
 
 | Key | What it does |
 |---|---|

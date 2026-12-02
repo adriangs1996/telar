@@ -29,6 +29,8 @@ export {
       static constexpr std::size_t document_bytes = std::size_t{64} * 1024;
       static constexpr std::size_t slots = 64;
       static constexpr std::size_t chip_bytes = 128;
+      // A file's flags: at most 16 names of at most 32 bytes, separated by spaces.
+      static constexpr std::size_t flag_bytes = 16 * 33;
     };
 
     // Where a file is listed: code first, then its tests, its docs, and what is listed but never
@@ -122,6 +124,9 @@ export {
       std::uint32_t viewed{};
       // Its comments that are blockers and still open: pending, sent or drafts.
       std::uint32_t blockers{};
+      // The names of the flags the runtime's configuration raised on it, separated by spaces; the
+      // change set lists flagged files first.
+      std::string_view flags;
     };
 
     template <>
@@ -138,7 +143,8 @@ export {
               Field<&ReviewFileRow::too_large, BoolByte, "too_large">,
               Field<&ReviewFileRow::hunks, u32, "hunks">,
               Field<&ReviewFileRow::viewed, u32, "viewed">,
-              Field<&ReviewFileRow::blockers, u32, "blockers">> {};
+              Field<&ReviewFileRow::blockers, u32, "blockers">,
+              Field<&ReviewFileRow::flags, DisplayText16<ReviewWireLimits::flag_bytes>, "flags">> {};
 
     // A hunk, by the index of its file among the change set's; `id` follows its text, not its lines.
     struct ReviewHunkRow {

@@ -64,4 +64,18 @@ export namespace telar::runtime::review_tests {
     }
   };
 
+  // A repository whose uncommitted changes are noise and flags: a hunk that changes only spaces,
+  // a function moved from src/a.c to src/b.c, and a file for each of telar's flags.
+  struct Noise {
+    TemporaryDirectory directory{"/tmp/telar-review-XXXXXX"};
+
+    Noise() {
+      output(std::format("'{}' '{}' --noise", Fixture::tool(), directory.path()));
+    }
+
+    [[nodiscard]] std::string root() const {
+      return std::format("{}/noise", directory.path());
+    }
+  };
+
 }

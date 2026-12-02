@@ -249,6 +249,43 @@ namespace telar::runtime::config {
       tbc::mut_a<LimitNotices> limits_;
     };
 
+    // `review.flags`: predicates by name, or false to turn one of telar's off. Only checked here:
+    // the review evaluates them in a Lua machine of its own.
+    void readReview(const lua::Value& review) {
+      if (!review.present()) {
+        return;
+      }
+
+      review.onlyFields({"flags"});
+
+      const auto flags = review.field("flags");
+      if (!flags.present()) {
+        return;
+      }
+
+      constexpr std::size_t most_flags = 16;
+      constexpr std::size_t longest_name = 32;
+      std::size_t count = 0;
+
+      flags.eachField([&](std::string_view name, const lua::Value& predicate) {
+        const bool named = !name.empty() && name.size() <= longest_name && std::ranges::all_of(name, [](char byte) {
+          return (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '_' || byte == '-';
+        });
+
+        if (!named) {
+          predicate.fail("must be named by at most 32 letters, digits, _ or -");
+        }
+
+        if (!predicate.is(LUA_TFUNCTION) && !(predicate.is(LUA_TBOOLEAN) && !predicate.boolean(true))) {
+          predicate.fail("must be a function of the file, or false");
+        }
+
+        if (++count > most_flags) {
+          flags.fail("names at most 16 flags");
+        }
+      });
+    }
+
   }
 
   template <Allocator Memory>
@@ -261,7 +298,7 @@ namespace telar::runtime::config {
       return;
     }
 
-    runtime.onlyFields({"history", "session", "engine", "agent_descriptions", "graphics", "proxy", "agents", "control_queries", "shell_integration", "ssh_integration", "agent_plans", "shell_completion", "shell_completion_rc"});
+    runtime.onlyFields({"history", "session", "engine", "agent_descriptions", "graphics", "proxy", "agents", "control_queries", "shell_integration", "ssh_integration", "agent_plans", "shell_completion", "shell_completion_rc", "review"});
     values_.shell_integration = runtime.field("shell_integration").boolean(values_.shell_integration);
     values_.ssh_integration = runtime.field("ssh_integration").boolean(values_.ssh_integration);
     values_.agent_plans = runtime.field("agent_plans").boolean(values_.agent_plans);
@@ -275,6 +312,7 @@ namespace telar::runtime::config {
     graphics(runtime.field("graphics"));
     readControlPolicy(runtime.field("control_queries"), values_.control_policy);
     ProxyReader<Memory>::read(runtime.field("proxy"), values_.proxy);
+    readReview(runtime.field("review"));
   }
 
   template <Allocator Memory>

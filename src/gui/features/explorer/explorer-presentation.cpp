@@ -580,6 +580,7 @@ namespace telar::gui::features::explorer {
       look.hunks = file.hunks;
       look.viewed = file.viewed;
       look.blockers = file.blockers;
+      put(look.flags, review.flags(file));
       look.removed = file.status == ReviewStatus::deleted;
       look.added = file.status == ReviewStatus::added;
     }

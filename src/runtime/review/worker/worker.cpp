@@ -7,8 +7,8 @@ import telar.runtime.review.service;
 
 namespace telar::runtime {
 
-  ReviewWorker::ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program)
-      : worker_(std::in_place, memory, database, program),
+  ReviewWorker::ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile)
+      : worker_(std::in_place, memory, database, program, configuration, profile),
         waiting_(memory) {}
 
   bool ReviewWorker::request(tbc::holds<ReviewRequest&&, tbc::lt::a> request) {

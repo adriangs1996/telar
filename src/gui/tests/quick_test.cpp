@@ -2075,11 +2075,19 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       shoot(QStringLiteral("review-palette"));
       client_->commands()->execute(window_actions::Action::cancel);
 
-      // The explorer's review lens, from the file the editor is on.
+      // The explorer's review lens, from the file the editor is on: the docs made executable raise
+      // the mode flag, which puts them first with its chip.
+      const auto docs = worktree + QStringLiteral("/docs/configuration.md");
+
+      QVERIFY(QFile::setPermissions(docs, QFile::permissions(docs) | QFile::ExeOwner));
       editorView()->send(QStringLiteral("<Cmd>Telar explore<CR>"));
       QTRY_VERIFY_WITH_TIMEOUT(explorer->showing(), runtime_wait_ms);
       explorer->type(QStringLiteral("6gt"));
       QTRY_VERIFY2_WITH_TIMEOUT(explorer->rows(0)->rowCount() > 1, qPrintable(explorer->windows().value(0).toMap().value(QStringLiteral("lens")).toString()), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("explorerReviewFlag")), [](const QQuickItem* chip) {
+        return chip->isVisible() && chip->width() > 0;
+      }),
+          runtime_wait_ms);
       shoot(QStringLiteral("review-explorer"));
       explorer->close();
       closeTemporaryTab({.count = tab_count, .pane_id = original_id});

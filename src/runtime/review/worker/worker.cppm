@@ -16,8 +16,9 @@ export namespace telar::runtime {
     // Requests past this wait nowhere: the caller tells whoever asked.
     static constexpr std::size_t most_waiting = 64;
 
-    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments.
-    ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program);
+    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments;
+    // `configuration` the config.lua that flags files, and `profile` its profile selected.
+    ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile);
 
     // False when too many wait: the request is dropped.
     bool request(tbc::holds<ReviewRequest&&, tbc::lt::a> request);

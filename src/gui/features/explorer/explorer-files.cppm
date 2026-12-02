@@ -163,6 +163,9 @@ export namespace telar::gui::features::explorer {
     // Its open comments whose first alert is `[!CAUTION]`.
     std::uint32_t blockers = 0;
     bool folded = false;
+    // The names of its flags, separated by spaces: a piece of the review's text.
+    std::uint32_t flags = 0;
+    std::uint16_t flags_size = 0;
   };
 
   // The review of the worktree the directory asked about is in: its files in the order the
@@ -186,6 +189,7 @@ export namespace telar::gui::features::explorer {
     std::uint64_t waiting = 0;
 
     [[nodiscard]] std::string_view path(const Reviewed& file) const noexcept;
+    [[nodiscard]] std::string_view flags(const Reviewed& file) const noexcept;
     // Whether what is held is the review `path` is in.
     [[nodiscard]] bool covers(std::string_view path) const noexcept;
   };

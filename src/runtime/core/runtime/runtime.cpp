@@ -1979,7 +1979,7 @@ namespace telar::runtime {
         agent_files_(memory),
         file_moves_(memory),
         descriptions_(memory, background_, options.descriptions),
-        reviews_(memory, ds::String<ConcurrentMemory>{memory, options.review.empty() ? std::string_view{":memory:"} : options.review}.data(), options.cli_executable),
+        reviews_(memory, ds::String<ConcurrentMemory>{memory, options.review.empty() ? std::string_view{":memory:"} : options.review}.data(), options.cli_executable, options.review_configuration, options.review_profile),
         telemetry_(options.socket, proxy.status()) {
     model_.cli_executable = options.cli_executable;
     model_.capture_output = options.capture_output;

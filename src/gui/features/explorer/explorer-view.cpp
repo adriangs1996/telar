@@ -682,8 +682,8 @@ namespace telar::gui::features::explorer {
       }
     }
 
-    // The files of the review of the worktree the window's root is in, code first, as the runtime
-    // orders them: each a file to open at its first hunk not viewed.
+    // The files of the review of the worktree the window's root is in, flagged files then code
+    // first, as the runtime orders them: each a file to open at its first hunk not viewed.
     void buildReview(Window& window, const State& state) {
       const auto& review = state.review;
 
@@ -698,7 +698,9 @@ namespace telar::gui::features::explorer {
         return;
       }
 
-      constexpr ds::Array<std::string_view, 4> titles{"Code", "Tests", "Docs", "Folded"};
+      // Flagged files come first, under a title of their own.
+      constexpr ds::Array<std::string_view, 5> titles{"Code", "Tests", "Docs", "Folded", "Flagged"};
+      constexpr std::size_t flagged = 4;
       std::size_t titled = titles.size();
 
       for (std::size_t index = 0; index < review.files.size(); ++index) {
@@ -709,7 +711,7 @@ namespace telar::gui::features::explorer {
           continue;
         }
 
-        if (const auto group = static_cast<std::size_t>(file.group); group != titled && group < titles.size()) {
+        if (const auto group = file.flags_size > 0 ? flagged : static_cast<std::size_t>(file.group); group != titled && group < titles.size()) {
           pushText(window, {.kind = RowKind::header}, titles[group]);
           titled = group;
         }

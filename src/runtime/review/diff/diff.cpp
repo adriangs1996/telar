@@ -129,6 +129,109 @@ namespace telar::runtime {
       return shared;
     }
 
+    bool space(char byte) noexcept {
+      return byte == ' ' || byte == '\t' || byte == '\r' || byte == '\v' || byte == '\f';
+    }
+
+    std::string_view trimmed(std::string_view text) noexcept {
+      while (!text.empty() && space(text.front())) {
+        text.remove_prefix(1);
+      }
+
+      while (!text.empty() && space(text.back())) {
+        text.remove_suffix(1);
+      }
+
+      return text;
+    }
+
+    // A file mode as git's raw record writes it, in octal; zero for anything else.
+    std::uint32_t octal(std::string_view text) noexcept {
+      std::uint32_t value = 0;
+
+      for (const char digit : text) {
+        if (digit < '0' || digit > '7') {
+          return 0;
+        }
+
+        value = value * 8 + static_cast<std::uint32_t>(digit - '0');
+      }
+
+      return value;
+    }
+
+    // The bytes of a hunk's lines of one kind that are not spaces, one after another.
+    struct Spaceless {
+      const ChangeSet& set;
+      std::span<const ReviewLine> lines;
+      ReviewLineKind kind;
+      std::size_t line = 0;
+      std::size_t at = 0;
+
+      // The next byte, or -1 past the last.
+      int next() noexcept {
+        for (; line < lines.size(); ++line) {
+          const auto text = lines[line].kind == kind ? set.text(lines[line].text) : std::string_view{};
+
+          while (at < text.size()) {
+            const char byte = text[at++];
+
+            if (!space(byte)) {
+              return static_cast<unsigned char>(byte);
+            }
+          }
+
+          at = 0;
+        }
+
+        return -1;
+      }
+    };
+
+    // Lines `first` to `first + count` of a hunk, trimmed, blank ones left out, one after another.
+    struct Block {
+      std::uint64_t hash = 0;
+      std::uint32_t hunk = 0;
+      std::uint32_t first_line = 0;
+      std::uint32_t line_count = 0;
+      // The run it is a side of: a run's removed lines are not moved to its added ones.
+      std::uint32_t run = 0;
+      bool removed = false;
+      // Its first line in its file: the old one for removed lines, the new one for added ones.
+      std::uint32_t line = 0;
+      ReviewText path;
+      bool paired = false;
+    };
+
+    bool sameBlock(const ChangeSet& set, const Block& one, const Block& other) {
+      const auto one_lines = set.lines(set.allHunks()[one.hunk]).subspan(one.first_line, one.line_count);
+      const auto other_lines = set.lines(set.allHunks()[other.hunk]).subspan(other.first_line, other.line_count);
+      std::size_t at = 0;
+
+      for (const auto& kept : one_lines) {
+        const auto text = trimmed(set.text(kept.text));
+        if (text.empty()) {
+          continue;
+        }
+
+        while (at < other_lines.size() && trimmed(set.text(other_lines[at].text)).empty()) {
+          ++at;
+        }
+
+        if (at == other_lines.size() || trimmed(set.text(other_lines[at].text)) != text) {
+          return false;
+        }
+
+        ++at;
+      }
+
+      while (at < other_lines.size() && trimmed(set.text(other_lines[at].text)).empty()) {
+        ++at;
+      }
+
+      return at == other_lines.size();
+    }
+
   }
 
   ChangeSet::ChangeSet(ConcurrentMemory& memory)
@@ -136,13 +239,15 @@ namespace telar::runtime {
         text_(memory),
         files_(memory),
         hunks_(memory),
-        lines_(memory) {}
+        lines_(memory),
+        moves_(memory) {}
 
   void ChangeSet::clear() noexcept {
     text_.clear();
     files_.clear();
     hunks_.clear();
     lines_.clear();
+    moves_.clear();
     truncated_ = false;
   }
 
@@ -189,7 +294,9 @@ namespace telar::runtime {
         continue;
       }
 
-      ReviewFile file{.path = keep(*target), .status = statusOf(letter)};
+      // `:old new old-blob new-blob status`.
+      const bool modes = status->size() >= 14;
+      ReviewFile file{.path = keep(*target), .status = statusOf(letter), .old_mode = modes ? octal(status->substr(1, 6)) : 0, .new_mode = modes ? octal(status->substr(8, 6)) : 0};
 
       if (letter == 'R') {
         file.old_path = keep(*path);
@@ -240,7 +347,18 @@ namespace telar::runtime {
       id = fnv1a64("\n", id);
     }
 
+    Spaceless removed{.set = *this, .lines = lines(hunk), .kind = ReviewLineKind::removed};
+    Spaceless added{.set = *this, .lines = lines(hunk), .kind = ReviewLineKind::added};
+    int one = 0;
+    int other = 0;
+
+    do {
+      one = removed.next();
+      other = added.next();
+    } while (one == other && one != -1);
+
     hunk.id = id;
+    hunk.whitespace = one == other;
     hunks_.push(hunk);
     ++files_.atMut(file).hunk_count;
   }
@@ -406,16 +524,129 @@ namespace telar::runtime {
     }
   }
 
+  void ChangeSet::flag(std::size_t file, std::string_view names, std::uint32_t count) {
+    const auto kept = keep(names);
+
+    files_.atMut(file).flags = kept;
+    files_.atMut(file).flag_count = count;
+  }
+
   void ChangeSet::order() {
     const std::string_view all{text_.data(), text_.size()};
 
     std::ranges::stable_sort(files_.viewMut(), [&](const ReviewFile& one, const ReviewFile& other) {
+      if (one.flag_count != other.flag_count) {
+        return one.flag_count > other.flag_count;
+      }
+
       if (one.group != other.group) {
         return one.group < other.group;
       }
 
       return all.substr(one.path.offset, one.path.size) < all.substr(other.path.offset, other.path.size);
     });
+  }
+
+  void ChangeSet::findMoves() {
+    moves_.clear();
+
+    ds::Vec<Block, ConcurrentMemory> blocks{memory_};
+    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory_};
+    std::uint32_t run_number = 0;
+
+    for (const auto& file : files_.view()) {
+      for (std::uint32_t place = 0; place < file.hunk_count; ++place) {
+        const auto index = file.first_hunk + place;
+        const auto& hunk = hunks_[index];
+        const auto kept = lines(hunk);
+
+        const auto add = [&](std::uint32_t first, std::uint32_t count, bool removed, std::uint32_t line) {
+          std::uint64_t hash = fnv1a64_basis;
+          std::uint32_t full = 0;
+
+          for (const auto& one : kept.subspan(first, count)) {
+            const auto piece = trimmed(text(one.text));
+
+            if (!piece.empty()) {
+              hash = fnv1a64(piece, hash);
+              hash = fnv1a64("\n", hash);
+              ++full;
+            }
+          }
+
+          if (full >= ReviewLimits::moved_lines) {
+            blocks.push({.hash = hash, .hunk = index, .first_line = first, .line_count = count, .run = run_number, .removed = removed, .line = line, .path = file.path});
+          }
+        };
+
+        runsOf(kept, hunk.new_start, runs);
+        for (const auto& run : runs.view()) {
+          // The old line of the run's first: the hunk's first, past the old lines before it.
+          auto old_line = hunk.old_start;
+
+          for (std::uint32_t before = 0; before < run.first_line; ++before) {
+            old_line += kept[before].kind != ReviewLineKind::added ? 1U : 0U;
+          }
+
+          ++run_number;
+          if (run.removed > 0) {
+            add(run.first_line, run.removed, true, old_line);
+          }
+
+          if (run.added > 0) {
+            add(run.first_line + run.removed, run.added, false, run.new_start);
+          }
+        }
+      }
+    }
+
+    std::ranges::stable_sort(blocks.viewMut(), {}, &Block::hash);
+
+    // Each removed block goes with the first added block of the same lines elsewhere; equal
+    // hashes are checked line by line, and a few at most, so crafted collisions cost little.
+    constexpr std::size_t most_tries = 8;
+    auto all = blocks.viewMut();
+
+    for (std::size_t group = 0, end = 0; group < all.size(); group = end) {
+      end = group;
+      while (end < all.size() && all[end].hash == all[group].hash) {
+        ++end;
+      }
+
+      for (std::size_t one = group; one < end; ++one) {
+        const Block removed = all[one];
+        std::size_t tries = 0;
+
+        for (std::size_t other = group; removed.removed && other < end && tries < most_tries; ++other) {
+          const Block added = all[other];
+
+          if (added.removed || added.paired || added.run == removed.run) {
+            continue;
+          }
+
+          ++tries;
+          if (!sameBlock(*this, removed, added)) {
+            continue;
+          }
+
+          all[other].paired = true;
+          moves_.push({.hunk = removed.hunk, .first_line = removed.first_line, .line_count = removed.line_count, .removed = true, .path = added.path, .line = added.line});
+          moves_.push({.hunk = added.hunk, .first_line = added.first_line, .line_count = added.line_count, .removed = false, .path = removed.path, .line = removed.line});
+          break;
+        }
+      }
+    }
+
+    std::ranges::sort(moves_.viewMut(), [](const ReviewMove& one, const ReviewMove& other) {
+      return one.hunk != other.hunk ? one.hunk < other.hunk : one.first_line < other.first_line;
+    });
+  }
+
+  std::span<const ReviewMove> ChangeSet::moves(const ReviewHunk& hunk) const noexcept {
+    const auto index = static_cast<std::uint32_t>(&hunk - hunks_.data());
+    const auto [first, last] = std::ranges::equal_range(moves_.view(), index, {}, &ReviewMove::hunk);
+
+    return {first, last};
   }
 
   std::span<const ReviewFile> ChangeSet::files() const noexcept {
@@ -482,6 +713,18 @@ namespace telar::runtime {
     }
 
     return ReviewGroup::code;
+  }
+
+  std::string_view groupName(ReviewGroup group) noexcept {
+    constexpr ds::Array<std::string_view, 4> names{"code", "tests", "docs", "folded"};
+
+    return names[std::to_underlying(group)];
+  }
+
+  std::string_view statusName(ReviewStatus status) noexcept {
+    constexpr ds::Array<std::string_view, 5> names{"added", "modified", "deleted", "renamed", "type_changed"};
+
+    return names[std::to_underlying(status)];
   }
 
   void runsOf(std::span<const ReviewLine> lines, std::uint32_t new_start, ds::Vec<ReviewRun, ConcurrentMemory>& runs) {

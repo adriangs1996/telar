@@ -14,6 +14,7 @@ namespace {
   using namespace telar;
   using namespace telar::runtime;
   using review_tests::Fixture;
+  using review_tests::Noise;
   using review_tests::output;
 
   std::string_view lineText(const ChangeSet& set, const ReviewHunk& hunk, std::size_t index) {
@@ -169,11 +170,44 @@ namespace {
     check(set.find("blob.bin")->folded, "a binary one is folded");
   }
 
+  // A block of 3 or more lines moved inside one file, into another indentation, is one move; 2
+  // lines moved are not, and neither is a hunk whose lines differ but for spaces.
+  void movesInOneFile() {
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    const Noise noise;
+    const auto git = std::format("cd '{}' && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t", noise.root());
+
+    output(std::format("cd '{}' && printf 'int k0;\\nvoid moved(void) {{\\n  one();\\n  two();\\n}}\\nint k1;\\nint k2;\\nint k3;\\nint k4;\\nint k5;\\nint k6;\\nint pa;\\nint pb;\\n' > m.c && {} add m.c && {} commit -qm m -- m.c", noise.root(), git, git));
+    output(std::format("cd '{}' && printf 'int k0;\\nint k1;\\nint pa;\\nint pb;\\nint k2;\\nint k3;\\nint k4;\\nint k5;\\nint k6;\\n  void moved(void) {{\\n    one();\\n    two();\\n  }}\\n' > m.c && true", noise.root()));
+
+    ChangeSet set{memory};
+
+    check(set.parse(output(std::format("{} diff -z --raw --numstat -p -U0 --histogram --inter-hunk-context=3 --no-color --no-ext-diff --no-textconv -M HEAD -- m.c", git))), "the diff reads");
+    set.findMoves();
+
+    const auto hunks = set.allHunks();
+    std::size_t moved = 0;
+
+    for (const auto& hunk : hunks) {
+      for (const auto& move : set.moves(hunk)) {
+        ++moved;
+        check(set.text(move.path) == "m.c" && move.line_count == 4 && move.first_line == (move.removed ? 0U : 2U), std::format("the 4 lines of the function: {} at {}", move.line_count, move.first_line));
+        check(move.removed ? hunk.old_start == 2 && move.line == 10 : hunk.new_start == 10 && move.line == 2, std::format("each side names the other's line: {}", move.line));
+      }
+
+      check(!hunk.whitespace, "no hunk is whitespace only");
+    }
+
+    check(moved == 2, std::format("one move, seen from both sides, the 2 lines moved are not: {} of {} hunks", moved, hunks.size()));
+  }
+
   const telar::testing::Case case_reads_fixture{"diff.readsTheFixture", readsTheFixture};
   const telar::testing::Case case_hunk_ids{"diff.hunkIdsFollowText", hunkIdsFollowText};
   const telar::testing::Case case_runs_words{"diff.runsAndWords", runsAndWords};
   const telar::testing::Case case_patches{"diff.patchesApply", patchesApply};
   const telar::testing::Case case_groups{"diff.groupsByName", groupsByName};
   const telar::testing::Case case_untracked{"diff.untrackedFiles", untrackedFiles};
+  const telar::testing::Case case_moves{"diff.movesInOneFile", movesInOneFile};
 
 }

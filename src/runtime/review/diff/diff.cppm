@@ -20,6 +20,8 @@ export namespace telar::runtime {
     static constexpr std::size_t word_line_bytes = 512;
     // The unchanged lines that keep two runs of changes in one hunk.
     static constexpr std::uint32_t inter_hunk_context = 3;
+    // The lines that are not blank a block needs to be taken for a move.
+    static constexpr std::uint32_t moved_lines = 3;
   };
 
   // A piece of a change set's text.
@@ -52,6 +54,22 @@ export namespace telar::runtime {
     std::uint32_t new_count = 0;
     std::uint32_t first_line = 0;
     std::uint32_t line_count = 0;
+    // Its removed and added lines hold the same bytes once every space is left out.
+    bool whitespace = false;
+  };
+
+  // A block of at least ReviewLimits::moved_lines lines that are not blank, removed in one place
+  // and added unchanged, but for the spaces around each line, in another: one move, seen from
+  // one side. `line` is where the other side is in `path`: its new line for the side that
+  // removed it, its old line for the side that added it.
+  struct ReviewMove {
+    // Its hunk among allHunks(), and its lines among the hunk's.
+    std::uint32_t hunk = 0;
+    std::uint32_t first_line = 0;
+    std::uint32_t line_count = 0;
+    bool removed = false;
+    ReviewText path;
+    std::uint32_t line = 0;
   };
 
   struct ReviewFile {
@@ -69,6 +87,12 @@ export namespace telar::runtime {
     bool too_large = false;
     std::uint32_t first_hunk = 0;
     std::uint32_t hunk_count = 0;
+    // Its mode before and after, as git's raw record says it; zero where it has none.
+    std::uint32_t old_mode = 0;
+    std::uint32_t new_mode = 0;
+    // The names of the flags the configuration raised on it, separated by spaces.
+    ReviewText flags;
+    std::uint32_t flag_count = 0;
   };
 
   // A run of changed lines inside a hunk: the lines it removed and the new lines that took their
@@ -104,14 +128,25 @@ export namespace telar::runtime {
     // attributes mark generated or -diff.
     void classify(std::span<const std::string_view> folded);
 
-    // Code, tests, docs then folded; by path within a group.
+    // Sets the flags of file `file`: names, each ended by a newline.
+    void flag(std::size_t file, std::string_view names, std::uint32_t count);
+
+    // Flagged files first, the most flags first; then code, tests, docs and folded; by path within
+    // a group.
     void order();
+
+    // Finds the blocks of lines moved within the files' hunks, once the files are classified.
+    // shortcut: a block is a whole run of removed or added lines, so a block moved inside a larger
+    // change is not found; hash windows of lines if that matters.
+    void findMoves();
 
     [[nodiscard]] std::string_view text(ReviewText piece) const noexcept;
     [[nodiscard]] std::span<const ReviewFile> files() const noexcept;
     [[nodiscard]] std::span<const ReviewHunk> hunks(const ReviewFile& file) const noexcept;
     [[nodiscard]] std::span<const ReviewHunk> allHunks() const noexcept;
     [[nodiscard]] std::span<const ReviewLine> lines(const ReviewHunk& hunk) const noexcept;
+    // The moves seen from `hunk`, one of allHunks(), by their first line.
+    [[nodiscard]] std::span<const ReviewMove> moves(const ReviewHunk& hunk) const noexcept;
     [[nodiscard]] const ReviewFile* find(std::string_view path) const noexcept;
     [[nodiscard]] bool truncated() const noexcept;
     [[nodiscard]] std::uint32_t added() const noexcept;
@@ -128,11 +163,16 @@ export namespace telar::runtime {
     ds::Vec<ReviewFile, ConcurrentMemory> files_;
     ds::Vec<ReviewHunk, ConcurrentMemory> hunks_;
     ds::Vec<ReviewLine, ConcurrentMemory> lines_;
+    ds::Vec<ReviewMove, ConcurrentMemory> moves_;
     bool truncated_ = false;
   };
 
   // The group a path belongs in by its name alone.
   [[nodiscard]] ReviewGroup groupOf(std::string_view path) noexcept;
+
+  // As the editor, the configuration's flags and `telar review --json` name them.
+  [[nodiscard]] std::string_view groupName(ReviewGroup group) noexcept;
+  [[nodiscard]] std::string_view statusName(ReviewStatus status) noexcept;
 
   // The runs of changes of a hunk, in order.
   void runsOf(std::span<const ReviewLine> lines, std::uint32_t new_start, ds::Vec<ReviewRun, ConcurrentMemory>& runs);

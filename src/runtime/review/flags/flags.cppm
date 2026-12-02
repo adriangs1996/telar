@@ -1,0 +1,19 @@
+// The flags of a change set's files: predicates of telar's (flags.lua) and of the configuration's
+// `runtime.review.flags`, run over each file in a Lua machine made for the call and dropped after
+// it, so no closure of the configuration outlives it.
+export module telar.runtime.review.flags;
+
+import std;
+import telar.base.ds;
+import telar.base.memory.allocators;
+import telar.runtime.review.diff;
+
+export namespace telar::runtime {
+
+  // `source` is config.lua, empty for none, and `directory` where its local modules are; `profile`
+  // the profile selected. Writes, for each file of `set` in its order, the names of the flags
+  // raised on it separated by spaces, and a newline. A predicate that fails, or a configuration
+  // that does not load, raises nothing.
+  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, std::string_view source, std::string_view directory, std::string_view profile, ds::String<ConcurrentMemory>& out);
+
+}

@@ -233,6 +233,19 @@ namespace {
     check(accepted("return {api_version = 2, gui = {window = {background_blur = 255}}}"));
   }
 
+  // `runtime.review.flags` names predicates, or false to turn one of telar's off: anything else,
+  // a name past its bound, or more than 16 is refused.
+  void testReviewFlags() {
+    check(accepted("return {api_version = 2, runtime = {review = {flags = {secret = false, ['my-flag'] = function(file) return true end}}}}"));
+    check(accepted("return {api_version = 2, profiles = {chosen = {runtime = {review = {flags = {ci = false}}}}}}", "chosen"));
+    check(!accepted("return {api_version = 2, runtime = {review = {flags = {secret = true}}}}"), "true is not a predicate");
+    check(!accepted("return {api_version = 2, runtime = {review = {flags = {secret = 'yes'}}}}"));
+    check(!accepted("return {api_version = 2, runtime = {review = {flags = {['a b'] = false}}}}"), "a name with a space");
+    check(!accepted("return {api_version = 2, runtime = {review = {flags = {[string.rep('x', 33)] = false}}}}"), "a name past 32 bytes");
+    check(!accepted("return {api_version = 2, runtime = {review = {other = {}}}}"));
+    check(!accepted("local flags = {} for i = 1, 17 do flags['f' .. i] = false end return {api_version = 2, runtime = {review = {flags = flags}}}"), "more than 16");
+  }
+
   const telar::testing::Case case_binding_keys{"snapshot.binding_rejects_too_many_keys", testBindingRejectsTooManyKeys};
   const telar::testing::Case case_history_filters{"snapshot.history_filter_bounds", testHistoryFilterBounds};
   const telar::testing::Case case_answerback{"snapshot.control_answerback_bound", testControlAnswerbackBound};
@@ -243,5 +256,6 @@ namespace {
   const telar::testing::Case case_theme_colors{"snapshot.theme_rejects_malformed_colors", testThemeRejectsMalformedColors};
   const telar::testing::Case case_named_themes{"snapshot.named_themes_and_theme_picker", testNamedThemesAndThemePicker};
   const telar::testing::Case case_gui_blur{"snapshot.gui_background_blur", testGuiBackgroundBlur};
+  const telar::testing::Case case_review_flags{"snapshot.review_flags", testReviewFlags};
 
 }

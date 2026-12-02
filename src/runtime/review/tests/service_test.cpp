@@ -18,6 +18,7 @@ namespace {
   using namespace telar;
   using namespace telar::runtime;
   using review_tests::Fixture;
+  using review_tests::Noise;
   using review_tests::output;
 
   // The `telar` that renders comments, when the build made it.
@@ -29,9 +30,9 @@ namespace {
 
   // A review service on its own database, asked as the runtime's thread asks it.
   struct Reviewer {
-    explicit Reviewer(const std::string& database, std::string telar = program())
+    explicit Reviewer(const std::string& database, std::string telar = program(), const std::string& configuration = {})
         : memory(adapter),
-          service(memory, database.c_str(), telar) {}
+          service(memory, database.c_str(), telar, configuration) {}
 
     ReviewResult ask(ReviewRequestKind kind, const std::string& path, const std::string& text, std::uint64_t pane = 3) {
       ReviewRequest request{memory};
@@ -797,6 +798,132 @@ namespace {
     check(bytes < 4096, std::format("its bytes are its own hunks: {}", bytes));
   }
 
+  // What a hunk header shows: its anchor and its detail.
+  std::vector<std::pair<std::string, std::string>> hunkHeaders(const ReviewResult& result) {
+    std::vector<std::pair<std::string, std::string>> shown;
+    std::vector<Byte> arena(64 * 1024);
+    std::size_t start = 0;
+
+    for (const auto end : result.card_ends.view()) {
+      DecodeStorage storage{arena};
+      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
+
+      if (card.kind == ReviewSlotKind::hunk) {
+        shown.emplace_back(std::string{card.anchor}, std::string{card.detail});
+      }
+
+      start = end;
+    }
+
+    return shown;
+  }
+
+  // A hunk that changes only spaces says so and is folded by the editor; a function moved to
+  // another file reads as one move from both sides; the symbol the editor names heads its hunk.
+  void foldsNoise() {
+    const Noise noise;
+    Reviewer reviewer{std::format("{}/review.db", noise.directory.path())};
+    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, noise.root(), open("uncommitted", noise.root())), "open"), "key");
+    const auto placed = [&](std::string_view path) {
+      return reviewer.ask(ReviewRequestKind::editor, noise.root(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path));
+    };
+
+    const auto format = placed("src/format.c");
+    const auto file = Reviewer::payload(format, "file");
+    const auto headers = hunkHeaders(format);
+
+    check(file.contains(R"("new_start":6,"new_count":2,"viewed":false,"staged":false,"lines")") && file.contains(R"(["+","  return d;"]],"whitespace":true)"), std::format("the indented hunk is whitespace only: {}", file));
+    check(headers.size() == 2 && headers[0].second.ends_with(" · whitespace only") && !headers[1].second.contains("whitespace"), "its header says so, the other's does not");
+
+    const auto from = placed("src/a.c");
+    const auto to = placed("src/b.c");
+
+    check(Reviewer::payload(from, "file").contains(R"("moves":[{"first":0,"count":6,"removed":true,"path":"src/b.c","line":6}])"), std::format("a.c's removed lines moved to b.c: {}", Reviewer::payload(from, "file")));
+    check(Reviewer::payload(to, "file").contains(R"("moves":[{"first":0,"count":6,"removed":false,"path":"src/a.c","line":3}])"), "b.c's added lines came from a.c");
+    check(hunkHeaders(from).size() == 1 && hunkHeaders(from)[0].second.ends_with(" · moved to src/b.c:6"), "the header of the side it left says where it went");
+    check(hunkHeaders(to).size() == 1 && hunkHeaders(to)[0].second.ends_with(" · moved from src/a.c:3"), "and of the side it reached, where it came from");
+
+    // The editor's tree-sitter names the function each hunk is in: the headers come again with it.
+    const auto ids = hunkIds(file);
+    const auto named = reviewer.ask(ReviewRequestKind::editor, noise.root(), std::format(R"({{"op":"symbols","key":"{}","path":"src/format.c","symbols":{{"{}":"sub","{}":"mul\u0007"}}}})", key, ids.at(0), ids.at(1)));
+
+    check(Reviewer::editor(named).empty(), "the editor is not placed again");
+    check(hunkHeaders(named).size() == 2 && hunkHeaders(named)[0].first == "@@ -6,2 +6,2 @@ sub" && hunkHeaders(named)[1].first == "@@ -20,1 +20,1 @@", std::format("each header names its symbol, a control byte refused: {}", hunkHeaders(named).empty() ? std::string{} : hunkHeaders(named)[0].first));
+    check(hunkHeaders(placed("src/format.c"))[0].first.ends_with(" sub"), "and keeps it when the file is placed again");
+  }
+
+  // Each flag of telar's raises on its file, and flagged files come first in the lens; the
+  // configuration turns one off and adds its own.
+  void flagsOrderTheLens() {
+    const Noise noise;
+    const auto files = [&](Reviewer& reviewer) {
+      std::vector<Byte> arena(1024 * 1024);
+      ReviewRequest request{reviewer.memory};
+      std::vector<std::pair<std::string, std::string>> listed;
+
+      request.kind = ReviewRequestKind::query;
+      request.client = 9;
+      request.request_id = 1;
+      request.path.assign(noise.root());
+
+      const auto answered = reviewer.service.observe(request);
+
+      for (const auto& file : decodeSet(answered, arena).files) {
+        listed.emplace_back(std::string{file.path}, std::string{file.flags});
+      }
+
+      return listed;
+    };
+
+    Reviewer reviewer{std::format("{}/review.db", noise.directory.path())};
+    const std::vector<std::pair<std::string, std::string>> flagged{
+        {".github/workflows/ci.yml", "ci"},
+        {"package.json", "dependencies"},
+        {"run.sh", "mode"},
+        {"src/keys.c", "secret"},
+        {"tests/test_add.py", "test_removed"},
+        {"src/a.c", ""},
+        {"src/b.c", ""},
+        {"src/format.c", ""},
+    };
+
+    check(files(reviewer) == flagged, "one flag on each file it names, flagged files first");
+
+    const auto configuration = std::format("{}/config.lua", noise.directory.path());
+
+    std::ofstream{configuration} << R"(return {
+  api_version = 2,
+  runtime = {
+    review = {
+      flags = {
+        secret = false,
+        clamp = function(file)
+          for _, line in ipairs(file.added) do
+            if line:find("clamp", 1, true) then return true end
+          end
+        end,
+        broken = function(file) error("never raised") end,
+        busy = function(file) while true do end end,
+      },
+    },
+  },
+})";
+
+    Reviewer configured{std::format("{}/configured.db", noise.directory.path()), program(), configuration};
+    const std::vector<std::pair<std::string, std::string>> configured_flags{
+        {".github/workflows/ci.yml", "ci"},
+        {"package.json", "dependencies"},
+        {"run.sh", "mode"},
+        {"src/b.c", "clamp"},
+        {"tests/test_add.py", "test_removed"},
+        {"src/a.c", ""},
+        {"src/format.c", ""},
+        {"src/keys.c", ""},
+    };
+
+    check(files(configured) == configured_flags, "the configuration's flag raises, one set to false does not, and one that fails or never ends raises nothing");
+  }
+
   void parsesSources() {
     check(parseReviewSource("")->kind == ReviewSourceKind::uncommitted);
     check(parseReviewSource("uncommitted")->kind == ReviewSourceKind::uncommitted);
@@ -827,5 +954,7 @@ namespace {
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
   const telar::testing::Case case_suggestions{"e2e.suggestsAndRanks", suggestsAndRanks};
+  const telar::testing::Case case_noise{"e2e.foldsNoise", foldsNoise};
+  const telar::testing::Case case_flags{"e2e.flagsOrderTheLens", flagsOrderTheLens};
 
 }

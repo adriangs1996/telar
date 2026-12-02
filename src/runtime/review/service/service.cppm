@@ -148,8 +148,10 @@ export namespace telar::runtime {
     using Request = ReviewRequest;
     using Result = ReviewResult;
 
-    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments.
-    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program);
+    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments;
+    // `configuration` the config.lua whose `runtime.review.flags` flag files, empty for none, and
+    // `profile` its profile selected.
+    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration = {}, std::string_view profile = {});
 
     [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
     void stop() noexcept;
@@ -170,6 +172,14 @@ export namespace telar::runtime {
       Text source;
     };
 
+    // The name of the function, class or method a hunk is in, as the editor's tree-sitter found it.
+    struct Symbol {
+      explicit Symbol(ConcurrentMemory& memory);
+
+      std::uint64_t hunk = 0;
+      Text name;
+    };
+
     // The review and file an editor pane shows.
     struct ShownReview {
       explicit ShownReview(ConcurrentMemory& memory);
@@ -181,7 +191,13 @@ export namespace telar::runtime {
       // state shows them.
       std::uint64_t open = 0;
       ds::Vec<std::uint64_t, ConcurrentMemory> toggled;
+      // The symbols of the hunks of the files it showed, by hunk id, the oldest first.
+      ds::Vec<Symbol, ConcurrentMemory> symbols;
     };
+
+    // The symbols a pane keeps, and the bytes of one.
+    static constexpr std::size_t most_symbols = 512;
+    static constexpr std::size_t symbol_bytes = 200;
 
     // A review sent to an agent: the hunks it had then, to count what the agent changed since.
     struct SentReview {
@@ -216,6 +232,16 @@ export namespace telar::runtime {
       std::uint32_t number = 1;
     };
 
+    // The flags of a change set, by the hash of what they were raised from: the configuration and
+    // every file's path, status, modes and hunks.
+    struct Flags {
+      explicit Flags(ConcurrentMemory& memory);
+
+      std::uint64_t hash = 0;
+      Text names;
+    };
+
+    static constexpr std::size_t kept_flags = 8;
     static constexpr std::size_t kept_snapshots = 256;
     static constexpr std::size_t kept_turns = 64;
 
@@ -235,6 +261,8 @@ export namespace telar::runtime {
 
     void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
     void load(Session& session);
+    // Raises the configuration's flags on the session's files, once for each change set.
+    void flag(Session& session);
     void remember(const Session& session);
     void reopen(const ReviewRequest& request, std::string_view key, Session& session);
     [[nodiscard]] std::uint32_t pendingOf(std::string_view key);
@@ -252,8 +280,6 @@ export namespace telar::runtime {
     static std::uint32_t threadRows(std::span<const StoredComment> comments, const StoredComment& root);
     static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
     static std::string_view stateName(ReviewCommentState state) noexcept;
-    static std::string_view groupName(ReviewGroup group) noexcept;
-    static std::string_view statusName(ReviewStatus status) noexcept;
 
     void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const;
     // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
@@ -276,6 +302,9 @@ export namespace telar::runtime {
 
     ConcurrentMemory& memory_;
     ds::String<ConcurrentMemory> program_;
+    ds::String<ConcurrentMemory> configuration_;
+    ds::String<ConcurrentMemory> profile_;
+    ds::Vec<Flags, ConcurrentMemory> flags_;
     ReviewStore store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;
     ds::Vec<ShownReview, ConcurrentMemory> panes_;

@@ -21,8 +21,9 @@ Effects: without --json the runtime forwards the request to a window: the one
 editor pane of the tab of the pane the command runs in, or of its active tab; a tab
 without an editor pane gets one. With --json the runtime reads the change set:
 `source`, `label`, `root`, `base`, `readonly`, `truncated`, `files` (path, old_path,
-status, group, added, removed, binary, folded, too_large, hunks, viewed, and blockers:
-its open comments whose first alert is `[!CAUTION]`), `hunks` (path, id, old_start,
+status, group, added, removed, binary, folded, too_large, hunks, viewed, blockers:
+its open comments whose first alert is `[!CAUTION]`, and flags: the names of the
+flags it raised, separated by spaces; flagged files first), `hunks` (path, id, old_start,
 old_count, new_start, new_count, viewed, staged) and `comments` (id, parent, path,
 from, to, author, state, sent_to, created_at, source).
 

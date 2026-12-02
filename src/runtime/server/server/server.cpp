@@ -463,6 +463,8 @@ namespace telar::runtime::cli {
         .configuration_directory = configuration_directory.empty() ? std::string_view{config_home} : configuration_directory,
         .editor_configuration = editor_configuration.view(),
         .review = review.view(),
+        .review_configuration = configuration.configuration_file.view(),
+        .review_profile = options.profile,
     };
 
     Runtime runtime{memory, poller, background, runtime_options, proxy.clientConfiguration()};

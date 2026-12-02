@@ -223,6 +223,10 @@ namespace telar::gui::features::explorer {
     return sliceOf(text, file.path, file.path_size);
   }
 
+  std::string_view Review::flags(const Reviewed& file) const noexcept {
+    return sliceOf(text, file.flags, file.flags_size);
+  }
+
   bool Review::covers(std::string_view path) const noexcept {
     return asked.view() == path;
   }
@@ -649,6 +653,8 @@ namespace telar::gui::features::explorer {
           .viewed = told.viewed,
           .blockers = told.blockers,
           .folded = told.folded,
+          .flags = keep(told.flags),
+          .flags_size = static_cast<std::uint16_t>(told.flags.size()),
       });
     }
 

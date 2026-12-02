@@ -627,6 +627,47 @@ check(table.concat(vim.fn.readfile(bin .. "/gh-args"), " ") == "api --method POS
 check(vim.deep_equal(vim.json.decode(table.concat(vim.fn.readfile(bin .. "/gh-input"), "\n")), payload), "the payload it posts")
 check(vim.tbl_contains(notices, "Exported 3 comments to pull request #7 as a pending review: submit it on GitHub."), "and says so")
 
+-- Noise: a hunk that changes only spaces folds with the unchanged lines, the lines a move took
+-- elsewhere are dimmed, and C's parser names the function each hunk is in.
+local noise = { "int add(int a, int b) {", "  return a + b;", "}", "", "int sub(int a, int b) {", "  int d = a - b;", "  return d;", "}", "" }
+for line = 10, 25 do
+  noise[#noise + 1] = ("int f%d(void) { return %d; }"):format(line, line)
+end
+
+vim.list_extend(noise, { "int mul(int a, int b) {", "  return a * b * 2;", "}" })
+vim.fn.writefile(noise, repo .. "/src/noise.c")
+local function hunk(index, id, old_start, old_count, new_start, new_count, lines, extra)
+  return vim.tbl_extend("force", { id = id, index = index, old_start = old_start, old_count = old_count, new_start = new_start, new_count = new_count, viewed = false, staged = false, lines = lines, words = {} }, extra or {})
+end
+
+local noise_hunks = {
+  hunk(1, "00000000000000a2", 6, 2, 6, 2, { { "-", "    int d = a - b;" }, { "-", "    return d;" }, { "+", "  int d = a - b;" }, { "+", "  return d;" } }, { whitespace = true }),
+  hunk(2, "00000000000000a3", 27, 1, 27, 1, { { "-", "  return a * b;" }, { "+", "  return a * b * 2;" } }),
+  hunk(3, "00000000000000a1", 29, 3, 28, 0, { { "-", "int neg(int a) {" }, { "-", "  return -a;" }, { "-", "}" } }, { moves = { { first = 0, count = 3, removed = true, path = "src/b.c", line = 6 } } }),
+}
+_G.__telar_review(vim.json.encode({ kind = "open", key = "k4", root = repo, files = { { path = "src/noise.c" } }, hunks = 3, viewed = 0, pending = 0, path = "src/noise.c", line = 27 }))
+sent = {}
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k4", path = "src/noise.c", hunks = noise_hunks, comments = {}, summary = summary }))
+local noise_buf = api.nvim_get_current_buf()
+check(vim.fn.foldclosed(6) == 1 and vim.fn.foldclosed(27) == -1, "the whitespace-only hunk at 6 folds with the unchanged lines, the real one at 27 does not")
+check(vim.fn.foldtextresult(1) == "⋯ 23 unchanged lines, 1–23 · 1 hunk changes only whitespace", "the fold says it holds one: " .. vim.fn.foldtextresult(1))
+local moved_rows = 0
+for _, mark in ipairs(api.nvim_buf_get_extmarks(noise_buf, ns, 0, -1, { details = true })) do
+  for _, row in ipairs(mark[4].virt_lines or {}) do
+    local last = row[#row - 1] or {}
+    moved_rows = moved_rows + ((last[1] == "int neg(int a) {" or last[1] == "  return -a;" or last[1] == "}") and last[2] == "TelarReviewMoved" and 1 or 0)
+  end
+end
+
+check(moved_rows == 3, "the 3 removed lines a move took to src/b.c are dimmed: " .. moved_rows)
+local symbols = last_sent("symbols")
+check(symbols and symbols.key == "k4" and symbols.path == "src/noise.c" and symbols.symbols["00000000000000a2"] == "sub" and symbols.symbols["00000000000000a3"] == "mul", "the symbol of each hunk goes to the runtime: " .. vim.inspect(symbols))
+sent = {}
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k4", path = "src/noise.c", hunks = noise_hunks, comments = {}, summary = summary }))
+check(last_sent("symbols") == nil, "placing the file again with the same symbols sends none")
+vim.cmd("normal! zR")
+check(vim.fn.foldclosed(6) == -1, "zR shows the whole file")
+
 for _, entry in ipairs(sent) do
   check(entry.method ~= "telar_review" or type(entry.message.op) == "string", "every send is a JSON object with an op")
 end

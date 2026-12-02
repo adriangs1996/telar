@@ -55,6 +55,9 @@ configure_file(plugins/bootstrap.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/p
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua" TELAR_TRAFFIC_API)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua")
 configure_file(plugins/traffic_api.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/traffic_api.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua" TELAR_REVIEW_FLAGS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua")
+configure_file(review/flags/flags.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/review_flags.inc" @ONLY)
 # The shell integration scripts are compiled in: remote hosts receive only the executables.
 foreach(script IN ITEMS "ZSHENV=zshenv.zsh" "ZSH=telar.zsh" "BASH=telar.bash" "FISH=telar.fish" "SSH=ssh.sh" "REMOTE=remote.sh")
   string(REPLACE "=" ";" script "${script}")

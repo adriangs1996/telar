@@ -947,6 +947,7 @@
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
     "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
+    "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
     "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
     "src/runtime/review/store/store.cppm": "telar.runtime.review.store",
     "src/runtime/review/tests/fixture/fixture.cppm": "telar.runtime.review.tests.fixture",

@@ -144,9 +144,12 @@ says neither, since the heaviest of a part is not the heaviest.
   worktree against where it branched, in an editor tab of its own. A runtime older than schema
   `cqp00017` lists none.
 - **review**: the files of the [review](editor.md#review-changes) of the worktree the root is
-  in, in groups: code, tests, docs, and folded (binary and generated files, listed but not
-  diffed). Each row says the lines it adds and removes, its open
-  [blockers](editor.md#review-changes) when it has any, and how many of its hunks you viewed;
+  in, in groups: flagged, code, tests, docs, and folded (binary and generated files, listed
+  but not diffed). Flagged files come first, the ones with more flags before, each flag a chip
+  on its row: a test removed or skipped, CI configuration, a dependency manifest, a mode bit
+  changed, a likely secret, or one of your own ([Review flags](configuration.md#review-flags)).
+  A flag only orders the lens; it blocks nothing. Each row says the lines it adds and removes,
+  its open [blockers](editor.md#review-changes) when it has any, and how many of its hunks you viewed;
   the number beside the lens counts the files with a hunk you did not. Enter or `l` opens the
   review in the editor of the tab on that file, at its first hunk not viewed. `gr` from the
   lens of changes reviews them. A runtime older than schema `cqp00018` reviews nothing.

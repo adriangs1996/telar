@@ -117,6 +117,27 @@ namespace {
     check(explorer.names() == Names{"bash"}, "a filter narrows the panes by name or directory");
   }
 
+  // The runtime lists flagged files first: they show under a title of their own, with a chip for
+  // each flag, and the groups follow.
+  void testFlaggedFilesComeFirstWithTheirChips() {
+    Explorer explorer;
+
+    explorer.state.reviews = true;
+    explorer.disk.review = {
+        {.path = ".github/workflows/ci.yml", .status = ReviewStatus::added, .group = ReviewGroup::code, .added = 4, .hunks = 1, .flags = "ci secret"},
+        {.path = "src/ring_test.cpp", .status = ReviewStatus::modified, .group = ReviewGroup::tests, .added = 1, .hunks = 1, .flags = "test_removed"},
+        {.path = "src/main.cpp", .status = ReviewStatus::modified, .group = ReviewGroup::code, .added = 6, .removed = 2, .hunks = 3},
+        {.path = "docs/usage.md", .status = ReviewStatus::modified, .group = ReviewGroup::docs, .added = 2, .hunks = 1},
+    };
+
+    explorer.start();
+    explorer.type("6gt");
+    explorer.answer();
+    check(explorer.names() == Names{"Flagged", ".github/workflows/ci.yml", "src/ring_test.cpp", "Code", "src/main.cpp", "Docs", "docs/usage.md"}, "flagged files first, under their own title");
+    check(explorer.row("ci.yml").flags.view() == "ci secret" && explorer.row("ring_test.cpp").flags.view() == "test_removed", "each row names its flags");
+    check(explorer.row("main.cpp").flags.view().empty(), "a file without a flag names none");
+  }
+
   void testTheWorktreesAreTheOnesOfTheRootsRepository() {
     Explorer explorer;
     const std::string nested = "/home/dev/telar/.claude/worktrees/fix-panes";
@@ -283,6 +304,7 @@ namespace {
   const telar::testing::Case case_touched{"lenses.a_filter_narrows_what_was_touched", testAFilterNarrowsWhatWasTouched};
   const telar::testing::Case case_panes{"lenses.the_panes_are_the_ones_of_the_windows_machine", testThePanesAreTheOnesOfTheWindowsMachine};
   const telar::testing::Case case_review{"lenses.the_review_lists_what_changed_by_group", testTheReviewListsWhatChangedByGroup};
+  const telar::testing::Case case_flagged{"lenses.flagged_files_come_first_with_their_chips", testFlaggedFilesComeFirstWithTheirChips};
   const telar::testing::Case case_worktrees{"lenses.the_worktrees_are_the_ones_of_the_roots_repository", testTheWorktreesAreTheOnesOfTheRootsRepository};
 
 }

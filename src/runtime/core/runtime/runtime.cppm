@@ -289,6 +289,10 @@ export {
       // review.db: what the person viewed and wrote in reviews. Empty keeps it in memory, for as
       // long as the runtime runs.
       std::string_view review;
+      // The config.lua whose `runtime.review.flags` flag a review's files, empty for none, and the
+      // profile selected.
+      std::string_view review_configuration;
+      std::string_view review_profile;
     };
 
   }

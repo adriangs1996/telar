@@ -66,7 +66,7 @@ namespace telar::runtime::cli::review {
       for (std::size_t index = 0; index < set.files.size(); ++index) {
         const auto& file = set.files[index];
 
-        ds::formatTo(output, "{}{{\"path\":{},\"old_path\":{},\"status\":{},\"group\":{},\"added\":{},\"removed\":{},\"binary\":{},\"folded\":{},\"too_large\":{},\"hunks\":{},\"viewed\":{},\"blockers\":{}}}", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed, file.blockers);
+        ds::formatTo(output, "{}{{\"path\":{},\"old_path\":{},\"status\":{},\"group\":{},\"added\":{},\"removed\":{},\"binary\":{},\"folded\":{},\"too_large\":{},\"hunks\":{},\"viewed\":{},\"blockers\":{},\"flags\":{}}}", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed, file.blockers, quoteJson(file.flags));
       }
 
       output.append("],\"hunks\":[");
