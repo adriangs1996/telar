@@ -1917,6 +1917,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         }
 
         QTest::qWait(400);
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         QVERIFY(window_->grabWindow().save(QDir{shots}.filePath(name + QStringLiteral(".png"))));
       };
       // `telar WORDS` in the worktree; what it prints goes to `output`.
@@ -2057,6 +2058,81 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       explorer->type(QStringLiteral("6gt"));
       QTRY_VERIFY2_WITH_TIMEOUT(explorer->rows(0)->rowCount() > 1, qPrintable(explorer->windows().value(0).toMap().value(QStringLiteral("lens")).toString()), runtime_wait_ms);
       shoot(QStringLiteral("review-explorer"));
+      explorer->close();
+      closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+      opened = false;
+
+      // An agent in a workspace on the worktree finishes a turn that left changes: its card in the
+      // sidebar, and the notification of its turn, offer its review.
+      const auto workspaces = client_->workspaces()->rows()->rowCount();
+      const auto original_workspace = client_->workspaces()->context().value(QStringLiteral("name")).toString();
+      QByteArray created;
+      QByteArray closed;
+
+      telar({QStringLiteral("workspace"), QStringLiteral("create"), QStringLiteral("--directory"), worktree, QStringLiteral("--json")}, created);
+      const auto made = QJsonDocument::fromJson(created).object();
+      const auto tab_id = QString::number(made.value(QStringLiteral("tab_id")).toInteger());
+      const auto workspace_id = QString::number(made.value(QStringLiteral("workspace_id")).toInteger());
+      const auto show = [&](const QString& name) {
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+        for (const auto* segment : test::visualItems(*window_->contentItem(), QStringLiteral("workspaceSegment"))) {
+          if (segment->property("record").toMap().value(QStringLiteral("name")).toString() == name) {
+            QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, segment->mapRectToScene(segment->boundingRect()).center().toPoint());
+          }
+        }
+
+        QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->context().value(QStringLiteral("name")).toString(), name, runtime_wait_ms);
+      };
+
+      QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->rows()->rowCount(), workspaces + 1, runtime_wait_ms);
+      show(QStringLiteral("fix-scrollback"));
+      QTRY_VERIFY_WITH_TIMEOUT(firstPane() != nullptr && toQString(firstPane()->cwd).endsWith(QStringLiteral("/fix-scrollback")) && terminalReady(), runtime_wait_ms);
+      const auto pane_id = firstPane()->id;
+      const auto agent_ends = qScopeGuard([&] {
+        client_->terminals()->input(pane_id, QByteArrayLiteral("\x04"));
+        telar({QStringLiteral("tab"), QStringLiteral("close"), tab_id, QStringLiteral("--workspace"), workspace_id}, closed);
+      });
+      const auto agent = QStringLiteral("printf '\\033[H\\033[2J'; stty -echo; %1 --report-blocked %2 %3 %4\r").arg(shellLiteral(QCoreApplication::applicationFilePath()), shellLiteral(socket_)).arg(pane_id).arg(firstPane()->generation);
+
+      client_->terminals()->input(pane_id, agent.toUtf8());
+      QTRY_VERIFY2_WITH_TIMEOUT(screenText(client_->pane(pane_id)->screen, ScreenTextLayout::logical).contains(QStringLiteral("GUI_ATTENTION_READY")), qPrintable(screenText(client_->pane(pane_id)->screen)), runtime_wait_ms);
+      // Its turn ends while the window shows another workspace: one it watched end is seen.
+      show(original_workspace);
+
+      for (const auto state : {QStringLiteral("working"), QStringLiteral("ready")}) {
+        QProcess report;
+
+        report.start(runtime_.program(), {QStringLiteral("agent"), QStringLiteral("report-state"), QString::number(pane_id), state, QStringLiteral("--event"), QStringLiteral("» Edit src/ring.hpp"), QStringLiteral("--socket"), socket_});
+        QVERIFY(report.waitForFinished(runtime_wait_ms));
+        QVERIFY2(report.exitCode() == 0, report.readAllStandardError().constData());
+      }
+
+      const auto offered = [&] {
+        const auto chips = test::visualItems(*window_->contentItem(), QStringLiteral("agentReview"));
+
+        return std::ranges::any_of(chips, [](const QQuickItem* chip) {
+          return chip->isVisible();
+        });
+      };
+
+      const auto cards = [&] {
+        QString text;
+
+        for (const auto* card : test::visualItems(*window_->contentItem(), QStringLiteral("agentCard"))) {
+          const auto record = card->property("record").toMap();
+
+          text += QStringLiteral("%1 status=%2 dirty=%3 branch=%4 reviewable=%5 drawn=%6; ").arg(record.value(QStringLiteral("title")).toString(), record.value(QStringLiteral("statusWord")).toString(), record.value(QStringLiteral("dirty")).toString(), record.value(QStringLiteral("branch")).toString(), record.value(QStringLiteral("reviewable")).toString(), card->property("drawn").toString());
+        }
+
+        return text;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(offered(), qPrintable(client_->status()->error() + errors_ + cards()), runtime_wait_ms);
+      // The pointer rests on the agent's card, as it would to click Review.
+      for (const auto* card : test::visualItems(*window_->contentItem(), QStringLiteral("agentCard"))) {
+        QTest::mouseMove(window_, card->mapRectToScene(card->boundingRect()).center().toPoint());
+      }
+      shoot(QStringLiteral("review-agent-done"));
     }
 
     [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
