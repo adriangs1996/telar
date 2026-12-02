@@ -1,0 +1,717 @@
+<title>Editor review mode</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a design proposal for telar's maintainer
+   IDEA the editor pane itself, in Transylvania Conde, switched into review mode, driven with Neovim keys
+   PICTURE a playable pane: explorer review lens, inline diff on the real buffer, threads, picker, float, status line
+   COLOUR Conde night #21222c, text #dadae0, lavender accent #b5a4d7, sage adds, rose removals, gold flags
+   TYPE IBM Plex Sans + JetBrains Mono
+   LAYOUT title across the top, the pane full width beneath with its key strip; then tables, flow, proposals, phases */
+:root{color-scheme:dark;--bg:#21222c;--dim:#191a21;--s0:#282a36;--s1:#3b3e50;--ov:#2e303e;--sub:#9f9fab;--ink:#dadae0;--acc:#b5a4d7;--green:#aac8a3;--yellow:#dfc892;--red:#df7f78;--teal:#96bbca;--peach:#d9ae8a;--mag:#d495b2;--com:#848498;--op:#9494a0;--prop:#c3c3c9;--ns:#c0a3a2}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip;margin:0}
+code,.mono{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em}
+code{background:var(--s0);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--dim);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + 2.5rem)}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;font-weight:700;max-width:18ch}
+h2{font-size:26px;line-height:1.15;letter-spacing:-.01em;margin:0 0 10px}
+h3{font-size:18px;margin:0 0 6px;line-height:1.3}
+.lede{font-size:18px;max-width:68ch;margin:0 0 20px}
+.lede b{color:var(--acc);font-weight:600}
+.sub{color:var(--sub)}
+.headrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end}
+.srcs{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:420px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--s1);border-radius:999px;padding:3px 11px;font-size:13px;color:var(--sub);white-space:nowrap}
+.chip.on{border-color:var(--acc);color:var(--bg);background:var(--acc);font-weight:600}
+/* the pane */
+.ide{margin-top:22px;border:1px solid var(--s1);border-radius:10px;overflow:hidden;background:var(--bg);box-shadow:0 18px 40px -24px #000;outline:none}
+.ide.focused{border-color:var(--acc)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:9px 14px;background:var(--s0);border-bottom:1px solid var(--s1);font-size:13px}
+.bar .br{font-family:"JetBrains Mono",monospace;color:var(--acc)}
+.bar .sp{flex:1}
+#hint{color:var(--yellow)}
+.ide.focused #hint{color:var(--green)}
+.grid{display:grid;grid-template-columns:290px minmax(0,1fr);height:480px}
+.queue{background:var(--dim);border-right:1px solid var(--s1);padding:8px 0;font-size:13px;overflow:auto;position:relative}
+.lens{display:flex;gap:4px;padding:0 10px 6px;font-size:12px;color:var(--sub);flex-wrap:wrap}
+.lens span{padding:1px 6px;border-radius:4px}
+.lens .on{background:var(--acc);color:var(--bg);font-weight:600}
+.qg{padding:10px 14px 4px;color:var(--sub);font-size:12px;display:flex;justify-content:space-between}
+.qi{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:6px 14px;border-left:2px solid transparent;cursor:pointer}
+.qi:hover{background:var(--ov)}
+.qi.cur{background:var(--ov);border-left-color:var(--acc)}
+.qi.sel{outline:1px solid var(--teal);outline-offset:-1px}
+.qi .p{font-family:"JetBrains Mono",monospace;font-size:12px;overflow-wrap:anywhere}
+.qi .p i{color:var(--sub);font-style:normal}
+.qi .n{font-family:"JetBrains Mono",monospace;font-size:12px;white-space:nowrap}
+.qi .m{grid-column:1/-1;color:var(--sub);font-size:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.qi.off{cursor:default;opacity:.7}
+.flag{color:var(--yellow)}
+.add{color:var(--green)}.del{color:var(--red)}
+.ag{display:inline-block;border-radius:4px;padding:0 5px;font-size:11px;font-weight:600;color:var(--bg);background:var(--peach);white-space:nowrap}
+.ag.t3{background:var(--teal)}.ag.you{background:var(--s1);color:var(--ink)}.ag.rv{background:var(--mag)}
+.prog{height:3px;background:var(--s1);border-radius:2px;margin-top:3px;grid-column:1/-1}
+.prog span{display:block;height:100%;background:var(--green);border-radius:2px}
+.gl{margin:2px 10px 6px;padding:8px 10px;border:1px solid var(--s1);border-left:3px solid var(--mag);border-radius:6px;background:var(--s0);font-size:13px;line-height:1.45}
+.gl .h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:4px}
+.edwrap{position:relative;min-height:0}
+.ed{position:absolute;inset:0;overflow:auto;font:13px/1.65 "JetBrains Mono",ui-monospace,monospace;padding-bottom:30px}
+.ln{display:grid;grid-template-columns:40px 40px 4px max-content;white-space:pre;min-height:21px;cursor:text}
+.ln .who{text-align:center;padding-top:2px}
+.ln .no{color:var(--com);text-align:right;padding-right:10px}
+.ln .tx{padding-left:12px;padding-right:24px}
+.ln.a{background:color-mix(in srgb,var(--green) 11%,var(--bg))}
+.ln.a .sg{background:var(--green)}
+.ln.d{background:color-mix(in srgb,var(--red) 11%,var(--bg));cursor:default}
+.ln.d .sg{background:var(--red)}
+.ln.d .tx{opacity:.86}
+.ln.rv{opacity:.4}
+.ln.fo{cursor:pointer}
+.ln.fo .tx{color:var(--sub);font-style:italic}
+.ln.fo:hover .tx{color:var(--ink)}
+.ln.cur{outline:1px solid color-mix(in srgb,var(--acc) 70%,transparent);outline-offset:-1px}
+.ln.cur .no{color:var(--yellow);font-weight:600}
+.ln.sel .tx{background:color-mix(in srgb,var(--acc) 26%,transparent)}
+.ln mark{background:color-mix(in srgb,var(--green) 32%,transparent);color:inherit;border-radius:2px}
+.ln.d mark{background:color-mix(in srgb,var(--red) 34%,transparent)}
+.hk{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:6px 14px 6px 84px;background:var(--s0);border-block:1px solid var(--s1);color:var(--sub);font:12px/1.4 "IBM Plex Sans",sans-serif;margin-top:10px}
+.hk.cur{box-shadow:inset 3px 0 0 var(--acc);background:var(--ov)}
+.hk b{color:var(--ink);font-family:"JetBrains Mono",monospace;font-weight:600}
+.hk .vw{margin-left:auto}
+.hk.seen .vw{color:var(--green)}
+.k{color:var(--mag)}.t{color:var(--teal);font-style:italic}.f{color:var(--green)}.n{color:var(--acc)}.o{color:var(--op)}.c{color:var(--com);font-style:italic}.ns{color:var(--ns)}.pr{color:var(--prop)}.pa{color:var(--peach);font-style:italic}.s{color:var(--yellow)}
+.thread{margin:4px 18px 6px 84px;border:1px solid var(--s1);border-left:3px solid var(--acc);border-radius:6px;background:var(--s0);padding:9px 12px;font:14px/1.5 "IBM Plex Sans",sans-serif;max-width:620px;white-space:normal}
+.thread.open{outline:2px solid var(--acc);outline-offset:1px}
+.thread.draft{border-left-color:var(--mag)}
+.thread.ask{border-left-color:var(--peach)}
+.thread.done{opacity:.55}
+.thread .h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--sub);margin-bottom:4px}
+.thread .act{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center;font-size:12px;color:var(--sub)}
+.reply{margin-top:10px;padding-top:8px;border-top:1px solid var(--s1)}
+.loc{font-size:11px;border:1px solid var(--s1);border-radius:4px;padding:0 5px;color:var(--sub)}
+.btn{font:13px "IBM Plex Sans",sans-serif;border:1px solid var(--s1);background:var(--bg);color:var(--ink);border-radius:6px;padding:5px 10px;cursor:pointer;min-height:30px}
+.btn:hover{border-color:var(--acc)}
+.kb{font:12px "JetBrains Mono",ui-monospace,monospace;color:var(--sub);border:1px solid var(--s1);border-radius:4px;padding:0 5px;margin-left:6px;background:var(--s0)}
+.over{position:absolute;left:50%;top:28px;transform:translateX(-50%);width:min(560px,94%);background:var(--s0);border:1px solid var(--s1);border-radius:8px;box-shadow:0 18px 40px -16px #000;font:14px/1.4 "IBM Plex Sans",sans-serif;overflow:hidden;z-index:3}
+.pt{padding:9px 12px;border-bottom:1px solid var(--s1);display:flex;flex-wrap:wrap;gap:4px 10px}
+.pt b{font-weight:600}
+.po{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;padding:8px 12px;cursor:pointer;min-height:44px;align-items:center}
+.po.sel{background:var(--ov);box-shadow:inset 3px 0 0 var(--acc)}
+.po.dis{cursor:not-allowed;opacity:.5}
+.po .d{grid-column:2/-1;color:var(--sub);font-size:12px}
+.po .mono{font-size:12px;color:var(--sub)}
+.ok2{color:var(--green)}.wk{color:var(--teal)}
+.pf{padding:7px 12px;border-top:1px solid var(--s1);font-size:12px;color:var(--sub)}
+.over textarea{display:block;width:calc(100% - 24px);margin:10px 12px;min-height:90px;background:var(--bg);color:var(--ink);border:1px solid var(--s1);border-radius:6px;padding:8px;font:14px/1.45 "JetBrains Mono",monospace;resize:vertical}
+.over textarea:focus{outline:2px solid var(--acc);outline-offset:0}
+.cmd{position:absolute;left:0;right:0;bottom:0;background:var(--dim);border-top:1px solid var(--s1);padding:6px 14px;font:13px "JetBrains Mono",monospace;color:var(--yellow);z-index:3}
+.toast{position:absolute;right:14px;top:12px;max-width:min(380px,80%);background:var(--s1);color:var(--ink);border-radius:6px;padding:8px 12px;font-size:13px;line-height:1.4;box-shadow:0 12px 24px -12px #000;z-index:4}
+.status{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:0 14px 0 0;background:var(--dim);border-top:1px solid var(--s1);font-size:12px;color:var(--sub);min-height:28px}
+.status .mode{color:var(--bg);font-weight:700;padding:5px 12px;font-family:"JetBrains Mono",monospace;background:var(--acc)}
+.status .ok{color:var(--green)}.status .warn{color:var(--yellow)}
+#showcmd{margin-left:auto;font-family:"JetBrains Mono",monospace;color:var(--ink);min-width:3ch}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.key{font:13px "IBM Plex Sans",sans-serif;border:1px solid var(--s1);background:var(--s0);color:var(--sub);border-radius:6px;padding:5px 9px;cursor:pointer;min-height:34px;display:inline-flex;gap:6px;align-items:center}
+.key b{font-family:"JetBrains Mono",monospace;color:var(--ink);font-weight:600}
+.key:hover{border-color:var(--acc)}
+.key:focus-visible,.btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.cap{font-size:13px;color:var(--sub);margin:10px 0 0}
+/* sections */
+.stories{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px;margin-top:18px}
+.sg2{grid-column:1/-1;display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--s1);padding-bottom:6px;margin-top:14px}
+.sg2 h3{margin:0;font-size:17px}
+.sg2 span{color:var(--sub);font-size:13px}
+.us{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:6px 0}
+.us .num{font:600 13px "JetBrains Mono",monospace;color:var(--bg);background:var(--acc);border-radius:50%;width:26px;height:26px;display:grid;place-items:center}
+.us.later .num{background:var(--s1);color:var(--ink)}
+.us h4{margin:2px 0 2px;font-size:16px;line-height:1.35;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.us p{margin:0;grid-column:2;font-size:14px;color:var(--sub)}
+.us ul{margin:6px 0 0;padding-left:18px;grid-column:2;font-size:14px}
+.us li{margin-bottom:3px}
+@media(max-width:900px){.stories{grid-template-columns:minmax(0,1fr)}}
+
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:clamp(20px,4vw,56px);align-items:start}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;color:var(--sub);font-weight:500;font-size:13px;border-bottom:1px solid var(--s1);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--ov);padding:9px 10px 9px 0;vertical-align:top}
+td:first-child{white-space:nowrap;color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:22px}
+.st{padding:16px 16px 18px;border-top:4px solid var(--acc);background:var(--s0);margin-right:6px;position:relative}
+.st:nth-child(2){border-color:var(--teal)}.st:nth-child(3){border-color:var(--green)}.st:nth-child(4){border-color:var(--peach);margin-right:0}
+.st h3{font-size:16px}
+.st p{margin:0;font-size:14px;color:var(--sub)}
+.st .w{font-size:12px;font-family:"JetBrains Mono",monospace;margin-bottom:6px}
+.props{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:22px}
+.pc{background:var(--s0);border:1px solid var(--ov);border-radius:8px;padding:18px 20px}
+.pc .tag{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pc p{margin:0 0 8px;font-size:15px}
+.pc dl{margin:10px 0 0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:14px}
+.pc dt{color:var(--sub)}
+.pc dd{margin:0}
+.ph{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:22px;border-top:1px solid var(--s1)}
+.ph>div{padding:16px 18px 0 0}
+.ph .bar2{height:6px;border-radius:3px;background:var(--acc);margin-bottom:12px}
+.ph>div:nth-child(2) .bar2{background:var(--teal)}.ph>div:nth-child(3) .bar2{background:var(--green)}.ph>div:nth-child(4) .bar2{background:var(--peach)}
+.ph ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.ph li{margin-bottom:4px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,56px)}
+.cols ul{padding-left:18px;margin:8px 0 0}
+.cols li{margin-bottom:10px}
+.foot{font-size:13px;color:var(--sub);border-top:1px solid var(--s1);padding-top:16px;margin-top:8px}
+@media(max-width:900px){.props{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:minmax(0,1fr)}.flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.st{margin-right:0}.ph{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr);height:auto}.queue{border-right:0;border-bottom:1px solid var(--s1);max-height:190px}.edwrap{height:400px}.headrow{grid-template-columns:minmax(0,1fr)}.srcs{justify-content:flex-start}.hk{padding-left:14px}.thread{margin-left:14px;margin-right:14px}}
+@media(max-width:600px){.flow,.ph,.cols{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ov)}.stack td{border:0;padding:2px 0;white-space:normal}}
+</style>
+
+<section class="band top">
+  <div class="wrap">
+    <div class="headrow">
+      <div>
+        <h1>Review mode for the editor pane</h1>
+        <p class="lede">Still Neovim: the review is the real buffer of the new file, with <b>the diff drawn on it</b>, the explorer as the queue of files, and agents you pick to <b>fix, review or answer</b>, all leaving local comments where you read. Most of the plumbing is already in telar.</p>
+      </div>
+      <div class="srcs" aria-label="Change-set sources">
+        <span class="chip">uncommitted</span>
+        <span class="chip on">worktree:fix-scrollback</span>
+        <span class="chip">main..feat/ring</span>
+        <span class="chip">pr:31</span>
+        <span class="chip">claude · last turn</span>
+      </div>
+    </div>
+
+    <div class="ide" id="ide" tabindex="0" aria-label="Review mockup: click, then use Neovim keys">
+      <div class="bar">
+        <span class="br">fix-scrollback ← main</span>
+        <span class="sub">merge-base 938c9a5 · 6 files · <span class="add">+20</span> <span class="del">−14</span></span>
+        <span class="sp"></span>
+        <span id="hint">Click the pane, then type</span>
+      </div>
+      <div class="grid">
+        <nav class="queue" id="queue" aria-label="Explorer, review lens"></nav>
+        <div class="edwrap">
+          <div class="ed" id="ed" aria-label="Editor"></div>
+          <div class="over" id="pick" hidden></div>
+          <div class="over" id="float" hidden></div>
+          <div class="cmd" id="cmd" hidden></div>
+          <div class="toast" id="toast" hidden></div>
+        </div>
+      </div>
+      <div class="status" id="status"></div>
+    </div>
+    <div class="keys" id="keys" aria-label="Keys"></div>
+    <p class="cap">Mockup with sample code; agents' answers are canned. <b>␣</b> is Space, the leader. <b>Tab</b> stands in for telar's move-to-pane key between the explorer and the editor. Try: <span class="mono">]c</span> through the hunks, <span class="mono">zR</span> for the whole file (line 33 of <span class="mono">scrollback.cpp</span> says trim must shift the pinned line, which the diff alone never shows), <span class="mono">␣rv</span> to mark them viewed, <span class="mono">]t</span> to open a thread and <span class="mono">␣ry</span> to accept the reviewer's draft, <span class="mono">V</span> <span class="mono">jj</span> <span class="mono">␣ra</span> to ask an agent about lines, <span class="mono">␣rf</span> to send your comments.</p>
+  </div>
+</section>
+
+<section class="band" id="start">
+  <div class="wrap">
+    <h2>A review starts when an agent finishes</h2>
+    <p class="sub" style="max-width:72ch">telar already marks the moment: the agent turns <code>done</code>, a notification card appears, and the sidebar groups unseen <code>done</code> agents. Starting a review is one more action there, plus a few entries you open yourself. Every entry opens the same way: the editor at the first unseen hunk, flagged files first, with the explorer's review lens beside it.</p>
+    <div class="scroll" style="margin-top:18px">
+      <table class="stack">
+        <thead><tr><th>Entry point</th><th>Opens</th><th>Already there</th><th>New</th></tr></thead>
+        <tbody>
+          <tr><td>Review on a <code>done</code> agent's card</td><td>its worktree against the merge-base</td><td>notification cards, whose click targets today are a pane, tab, workspace or link; the sidebar's agent order</td><td>a review target for cards, and the sidebar action</td></tr>
+          <tr><td>Explorer worktrees lens, <code>gr</code></td><td>that worktree</td><td>the lens; <code>gr</code> is free in <code>docs/explorer.md</code></td><td>the key</td></tr>
+          <tr><td>Explorer changes lens, <code>gr</code></td><td>uncommitted changes</td><td>the lens</td><td>the key</td></tr>
+          <tr><td>Palette, Review changes…</td><td>a source picker: uncommitted, worktrees ahead of their base, a range, a PR number</td><td>the palette (<code>Ctrl+b</code> <code>g</code>), the picker</td><td>the action</td></tr>
+          <tr><td><code>:Telar review [SOURCE]</code></td><td>the source given</td><td><code>:Telar</code> commands</td><td>the subcommand</td></tr>
+          <tr><td><code>telar review [SOURCE]</code></td><td>the same, for scripts and coordinator agents</td><td>the CLI</td><td>the command</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <h2 style="margin-top:44px">User stories</h2>
+    <p class="sub" style="max-width:72ch">"You" is the person running agents in telar. The <span class="chip on" style="padding:0 8px">first release</span> stories close the main loop: an agent finishes, you review, an agent fixes, you review again.</p>
+    <div class="stories" id="stories"></div>
+    <p class="cap">Checked: a notification card's click opens a pane, tab, workspace or https link (<code>docs/notifications.md</code>), so Review needs a new target kind. Not checked: story 8 needs the runtime to remember which hunks an agent changed after a send, which nothing in the proposal stores yet.</p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap two">
+    <div>
+      <h2>It is still Neovim; telar draws around it</h2>
+      <p class="sub">Every motion, search, <code>gd</code> and the language server work on the buffer as they do today. Review keys live under <code>&lt;leader&gt;r</code> because telar's configuration already takes <code>&lt;leader&gt;f</code>, <code>/</code> and <code>b</code>, and Neovim's <code>gc</code> comments code. <code>]c</code> <code>[c</code> move by change, as in Vim's diff mode and in the explorer.</p>
+    </div>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Part</th><th>Drawn by</th><th>How you move in it</th></tr></thead>
+        <tbody>
+          <tr><td>Code, added lines</td><td>The real buffer, with signs and highlights</td><td>All of Vim</td></tr>
+          <tr><td>Unchanged code</td><td>Neovim folds over the whole file, set from the hunk ranges</td><td><code>zo</code> <code>zc</code> <code>za</code> one region, <code>zR</code> the whole file, <code>zM</code> back to the diff</td></tr>
+          <tr><td>Removed lines</td><td>Neovim virtual lines, highlighted with the old file's parser</td><td>The cursor skips them; <code>gs</code> opens Vim's side by side (<code>:diffthis</code>) to yank or search them</td></tr>
+          <tr><td>Hunk headers, threads</td><td>Neovim reserves virtual lines; telar paints there, as it paints float borders today</td><td><code>]t</code> <code>[t</code> open a thread; <code>␣r</code> keys act on it; the mouse uses its buttons</td></tr>
+          <tr><td>Writing a comment</td><td>A float holding a Neovim buffer</td><td>Vim editing; <code>:w</code> saves it as pending</td></tr>
+          <tr><td>Agent picker</td><td>telar's picker</td><td>Its own keys, as today</td></tr>
+          <tr><td>Queue of files</td><td>The explorer, in a review lens</td><td>Explorer keys; Enter opens a file at its first unseen hunk</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--dim)">
+  <div class="wrap two">
+    <div>
+      <h2>Built from pieces telar already has</h2>
+      <p class="sub">I read the editor, explorer, agent and git docs and the code behind them. The new parts are a change-set request, an extmark layer in the editor's bootstrap, a review lens, and a comment store.</p>
+    </div>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Piece</th><th>Where</th><th>What review takes from it</th></tr></thead>
+        <tbody>
+          <tr><td>Editor pane</td><td><code>src/runtime/nvim</code></td><td>Real buffers, LSP, bundled tree-sitter, native surfaces for picker, floats and notices.</td></tr>
+          <tr><td>Explorer</td><td><code>docs/explorer.md</code></td><td>The changes lens, <code>]c</code> <code>[c</code>, <code>]a</code> <code>[a</code>, <code>=</code> for a diff, <code>ga</code> <code>gu</code> <code>gX</code>; it stands as a pane beside the editor.</td></tr>
+          <tr><td>HardenedGit</td><td><code>lib/git</code></td><td>Runs <code>git diff</code> on hostile repos with no hooks, fsmonitor or filters.</td></tr>
+          <tr><td>Worktree probe</td><td><code>git_probe.cpp</code></td><td>The merge-base of a worktree and its shortstat.</td></tr>
+          <tr><td>Touches</td><td><code>runtime/files/touches</code></td><td>Which agent pane, tool and time touched each file.</td></tr>
+          <tr><td>History</td><td><code>runtime/history</code></td><td>Commands of each pane with their <code>exit_code</code>.</td></tr>
+          <tr><td>Agents</td><td><code>telar agent list</code>, <code>prompt</code></td><td>The picker's rows; delivery to the pane you pick.</td></tr>
+          <tr><td>Worktrees</td><td><code>telar worktree create</code></td><td>A new agent in the change set's worktree.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>The runtime builds the change set; the window only draws hunks</h2>
+    <p class="sub" style="max-width:70ch">Same rule as the picker: work happens beside the files, so a review on a remote machine sends hunks, not repositories.</p>
+    <div class="flow">
+      <div class="st"><div class="w">source</div><h3>Pick what changed</h3><p>Uncommitted, a worktree against its merge-base, <code>A..B</code>, a PR ref fetched into a worktree, or an agent's last turn.</p></div>
+      <div class="st"><div class="w">runtime</div><h3>Diff once, cache by blob pair</h3><p>HardenedGit diff per file. Blob ids are content hashes, so <code>(old, new)</code> is a free cache key; an agent edit re-diffs one file.</p></div>
+      <div class="st"><div class="w">wire</div><h3>Send hunks in view</h3><p>File list with stats up front; hunk bodies for the file on screen and the next one.</p></div>
+      <div class="st"><div class="w">window + nvim</div><h3>Draw on the buffer</h3><p>Signs and word marks on added lines; removed lines and threads in virtual lines.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--dim)">
+  <div class="wrap">
+    <h2>Ten proposals, ordered by what they unlock</h2>
+    <div class="props" id="props"></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Order of work: each phase is usable on its own</h2>
+    <div class="ph">
+      <div><div class="bar2"></div><h3>Phase 1 · read a change</h3><ul><li><code>:Telar review</code> with uncommitted, worktree and range sources</li><li>Inline diff on the buffer, <code>]c</code> <code>[c</code> <code>]f</code> <code>[f</code></li><li>The explorer's review lens, viewed per hunk</li><li>Stage and revert hunk</li></ul></div>
+      <div><div class="bar2"></div><h3>Phase 2 · hand it to an agent</h3><ul><li>Comments in a float, pending until sent</li><li>Fix with Agent, Review with Agent</li><li>Agents comment back on lines, hunks or the review</li><li>Ask Agent on a selection</li><li>Review again: only what changed since a fix</li></ul></div>
+      <div><div class="bar2"></div><h3>Phase 3 · know who and why</h3><ul><li>Snapshots per agent tool call, hunk provenance</li><li>Review one turn at a time</li><li>Risk flags and the evidence line</li></ul></div>
+      <div><div class="bar2"></div><h3>Phase 4 · other people's code</h3><ul><li><code>pr:N</code> fetched into a worktree</li><li>Untrusted mode: no LSP, no project config, for the editor and for new agents</li><li>Optional export of approved comments through <code>gh</code></li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" style="background:var(--dim)">
+  <div class="wrap cols">
+    <div>
+      <h2>Risks to settle first</h2>
+      <ul>
+        <li><b>LSP runs project code.</b> rust-analyzer runs build scripts and proc macros by default; other servers load project plugins. A PR from a fork opens with servers off until the user trusts it.</li>
+        <li><b>A PR can talk to the reviewer.</b> Code and comments in a PR may carry text written to steer an AI reviewer. A reviewer on untrusted code gets no shell and no network, and its findings stay drafts until you accept them.</li>
+        <li><b>Agent comments are untrusted text.</b> A comment only adds text, shown as text: it cannot mark hunks viewed, accept drafts, stage, revert or send. Its chip comes from <code>TELAR_PANE_ID</code>, which any process can set; unless the runtime checks the socket's peer, the chip is a label, not proof.</li>
+        <li><b>Painting over virtual lines.</b> Threads assume telar can paint over the virtual lines Neovim reserves, as it does over float borders. I inferred that from the editor docs, not from the code.</li>
+        <li><b>A prompt sent mid-turn.</b> Whether a provider queues text sent to a <code>working</code> agent or mixes it into the running turn is not checked. If it mixes, those rows should be disabled.</li>
+        <li><b>Touches are names, not writes.</b> A <code>sed -i</code> or a formatter run through a shell tool is invisible to hooks. Provenance falls back to "unknown".</li>
+      </ul>
+    </div>
+    <div>
+      <h2>What I would leave out</h2>
+      <ul>
+        <li><b>A native diff engine.</b> HardenedGit already diffs for the explorer. Write one only if a measured review is slow.</li>
+        <li><b>A new queue surface.</b> The explorer already lists changes, stages and moves with Vim keys; the queue is one more lens.</li>
+        <li><b>A GitHub review clone.</b> Local review that talks to agents is the part a git host cannot do.</li>
+        <li><b>Routing comments by author.</b> The picker asks you once.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap foot">Verified in this repo: the docs of editor, explorer and agents; the leader maps in <code>src/runtime/nvim/config/init.lua</code>; <code>lib/git/README.md</code>; HardenedGit calls in <code>runtime/files/repository</code> and <code>git_probe.cpp</code>; <code>exit_code</code> in history. Not verified: whether agents' own tool commands reach a pane's history, how <code>telar agent prompt</code> behaves on a <code>working</code> agent, whether every provider can start without edit tools, and whether the explorer can show per-hunk state without a new protocol field.</div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
+const RX=/(\/\/.*$)|("(?:[^"\\]|\\.)*")|(\b\d+\b)|(\b(?:return|while|if|const|noexcept|auto|for|void|export|module)\b)|(\bstd\b)|(\b(?:size_t|Scrollback|Line|TEST|EXPECT_TRUE|EXPECT_EQ)\b)|(\b[a-z_]\w*(?=\())|(\b(?:budget|line|count)\b)|(\b\w+_\b)|([{}()\[\];,.<>=!&+\-*:~%?]+)/g;
+const CL=['c','s','n','k','ns','t','f','pa','pr','o'];
+const tok=s=>{let out='',last=0;s.replace(RX,(m,...g)=>{const i=g[g.length-2];out+=esc(s.slice(last,i));const k=g.slice(0,10).findIndex(x=>x!==undefined);out+=`<span class="${CL[k]}">${esc(m)}</span>`;last=i+m.length;return m});return out+esc(s.slice(last))};
+const color=(s,md)=>s.split(/⟦|⟧/).map((p,i)=>{const t=md?esc(p):tok(p);return i%2?`<mark>${t}</mark>`:t}).join('');
+
+const FILES=[
+ {id:'test',dir:'src/runtime/terminal/tests/',name:'scrollback_test.cpp',group:'Flagged',flag:'⚑ removes TEST(trimKeepsCursorLine)',add:5,del:8,hunks:[
+  {sym:'TEST(Scrollback, …)',who:'claude',turn:'t3',ago:'9 min',pre:[
+   'import telar.runtime.terminal.scrollback;',
+   'import telar.testing;',
+   '',
+   'namespace {',
+   '',
+   '  using telar::terminal::Scrollback;',
+   '',
+   '  TEST(Scrollback, trimDropsOldestLines) {',
+   '    Scrollback scrollback{budget(64)};',
+   '    fill(scrollback, 12);',
+   '    scrollback.trim(16);',
+   '    EXPECT_EQ(scrollback.size(), 4);'],
+  lines:[
+   ['c',13,'  }'],
+   ['c',14,''],
+   ['d','','  TEST(Scrollback, ⟦trimKeepsCursorLine⟧) {'],
+   ['d','','    Scrollback scrollback{budget(64)};'],
+   ['d','','    fill(scrollback, 12);'],
+   ['d','','    scrollback.pinCursor(11);'],
+   ['d','','    scrollback.trim(16);'],
+   ['d','','    EXPECT_TRUE(scrollback.holds(11));'],
+   ['d','','  }'],
+   ['d','',''],
+   ['a',15,'  TEST(Scrollback, ⟦trimReturnsDropped⟧) {'],
+   ['a',16,'    Scrollback scrollback{budget(64)};'],
+   ['a',17,'    fill(scrollback, 12);'],
+   ['a',18,'    EXPECT_EQ(scrollback.trim(16), 8);'],
+   ['a',19,'  }']]}],
+  post:['','}  // namespace']},
+ {id:'sb',dir:'src/runtime/terminal/',name:'scrollback.cpp',group:'Code',add:8,del:5,hunks:[
+  {sym:'Scrollback::trim',who:'claude',turn:'t2',ago:'22 min',pre:[
+   'module;',
+   '',
+   '#include <cstddef>',
+   '#include <utility>',
+   '',
+   'module telar.runtime.terminal.scrollback;',
+   '',
+   'namespace telar::terminal {',
+   '',
+   '  Scrollback::Scrollback(std::size_t budget) noexcept : budget_{budget} {}',
+   '',
+   '  std::size_t Scrollback::bytes() const noexcept {',
+   '    return bytes_;',
+   '  }',
+   '',
+   '  std::size_t Scrollback::size() const noexcept {',
+   '    return lines_.size();',
+   '  }',
+   '',
+   '  // Lines are kept oldest first.'],
+  lines:[
+   ['c',21,'  // Drops the oldest lines until the scrollback fits its budget.'],
+   ['d','','  ⟦void⟧ Scrollback::trim(std::size_t budget) noexcept {'],
+   ['a',22,'  ⟦std::size_t⟧ Scrollback::trim(std::size_t budget) noexcept {'],
+   ['d','','    while (bytes_ > budget && ⟦!lines_.empty()⟧) {'],
+   ['d','','      bytes_ -= lines_.⟦front()⟧.size();'],
+   ['d','','      lines_.pop_front();'],
+   ['a',23,'    std::size_t dropped = 0;'],
+   ['a',24,'    while (bytes_ > budget && ⟦dropped < lines_.size()⟧) {'],
+   ['a',25,'      bytes_ -= lines_⟦[dropped]⟧.size();'],
+   ['a',26,'      ++dropped;'],
+   ['c',27,'    }'],
+   ['a',28,'    lines_.eraseFront(dropped);'],
+   ['a',29,'    return dropped;'],
+   ['c',30,'  }']]},
+  {sym:'Scrollback::append',who:'claude',turn:'t3',ago:'9 min',pre:[
+   '',
+   '  void Scrollback::pinCursor(std::size_t index) noexcept {',
+   '    // Counts from the oldest line, so trim must shift it.',
+   '    pinned_ = index;',
+   '  }',
+   '',
+   '  bool Scrollback::holds(std::size_t index) const noexcept {',
+   '    return index < lines_.size();',
+   '  }',
+   '',
+   '  bool Scrollback::empty() const noexcept { return lines_.empty(); }',
+   '',
+   '  // Takes the line; its bytes count against the budget.'],
+  lines:[
+   ['c',44,'  void Scrollback::append(Line line) {'],
+   ['d','','    bytes_ += line.⟦size()⟧;'],
+   ['a',45,'    bytes_ += line.⟦capacity()⟧;'],
+   ['c',46,'    lines_.push_back(std::move(line));'],
+   ['c',47,'  }']]}],
+  post:['','  std::size_t Scrollback::pinned() const noexcept { return pinned_; }','','}  // namespace telar::terminal']},
+ {id:'ring',dir:'lib/base/ds/',name:'ring.cppm',group:'Code',add:6,del:0,hunks:[
+  {sym:'Ring::eraseFront',who:'claude',turn:'t2',ago:'21 min',pre:[
+   'export module telar.base.ds.ring;',
+   '',
+   'import std;',
+   '',
+   'export namespace telar::ds {',
+   '',
+   '  template <typename T>',
+   '  class Ring {',
+   '  public:',
+   '    explicit Ring(std::size_t capacity);',
+   ''],
+  lines:[
+   ['c',12,'    std::size_t size() const noexcept { return size_; }'],
+   ['c',13,''],
+   ['a',14,'    // Drops the first count elements in one step.'],
+   ['a',15,'    void eraseFront(std::size_t count) noexcept {'],
+   ['a',16,'      count = count < size_ ? count : size_;'],
+   ['a',17,'      head_ = (head_ + count) % capacity_;'],
+   ['a',18,'      size_ -= count;'],
+   ['a',19,'    }'],
+   ['c',20,'']]}],
+  post:['  private:','    T* data_ = nullptr;','    std::size_t head_ = 0;','    std::size_t size_ = 0;','    std::size_t capacity_ = 0;','  };','}']},
+ {id:'docs',dir:'docs/',name:'configuration.md',group:'Docs',md:true,add:1,del:1,hunks:[
+  {sym:'Scrollback',who:'you',turn:'',ago:'3 min',pre:['# Configuration','','## Scrollback','','`scrollback.bytes` sets how much text a pane keeps.'],
+  lines:[
+   ['c',6,'Scrollback keeps the newest lines that fit in `scrollback.bytes`.'],
+   ['d','','Lines are dropped ⟦one at a time⟧ when it is full.'],
+   ['a',7,'Lines are dropped ⟦in one step⟧ when it is full.'],
+   ['c',8,'']]}],
+  post:['Set it to 0 to keep no scrollback.']}
+];
+const F=id=>FILES.find(f=>f.id===id);
+let gi=0;FILES.forEach(f=>f.hunks.forEach(h=>{h.gi=gi++;h.f=f;h.viewed=false;h.staged=false;h.reverted=false;f.open=new Set()}));
+const TOTAL=gi;
+const AG=[
+ {n:'claude',c:'',pane:14,s:'ready',d:'wrote 4 of the 5 hunks · idle 4 min'},
+ {n:'codex',c:'rv',pane:22,s:'ready',d:'your reviewer · read-only, cannot edit',ro:true},
+ {n:'pi',c:'t3',pane:9,s:'working',d:'on another task here · the prompt lands mid-turn'},
+ {n:'New agent…',c:'you',nw:true,d:'starts in fix-scrollback · claude, codex, pi, opencode'}
+];
+let nid=10;
+const C=[
+ {id:1,kind:'mine',file:'sb',from:28,line:28,state:'pending',text:'`eraseFront` exists only after the change in `lib/base/ds/ring.cppm`. Keep both in one commit, and add a test that trims more lines than the ring holds.'},
+ {id:2,kind:'draft',hunk:2,state:'draft',text:'This hunk changes what counts against the budget: `capacity()` includes reserved bytes, so the scrollback now trims earlier than it did with `size()`. Intended?'},
+ {id:3,kind:'ask',file:'sb',from:24,line:26,agent:'claude',text:'Why count with an index instead of popping inside the loop?',reply:'To drop every line in one `eraseFront` call instead of one pop per line. The loop stops at the same line as before, so what is kept does not change.'}
+];
+const S={file:'sb',cur:{test:15,sb:22,ring:14,docs:7},focus:'editor',exp:1,vis:null,open:null,picker:null,float:null,confirm:null,seq:'',range:null};
+const ide=$('ide'),ed=$('ed'),queue=$('queue');
+
+const first=h=>h.lines.find(l=>l[0]!=='d')[1];
+const fold=(R,f,id,src,start)=>{if(!src||!src.length)return;if(f.open.has(id))src.forEach((s,j)=>R.push({k:'ln',t:'c',no:start+j,s,h:null,fold:id}));else R.push({k:'ln',t:'f',no:start,n:src.length,h:null,fold:id})};
+const lastNo=h=>h.lines.filter(l=>l[0]!=='d').pop()[1];
+const rows=fid=>{const R=[],f=F(fid);f.hunks.forEach((h,i)=>{fold(R,f,'p'+i,h.pre,h.lines[0][1]-(h.pre?h.pre.length:0));R.push({k:'hdr',h});C.filter(c=>c.hunk===h.gi).forEach(c=>R.push({k:'th',c,h,line:first(h)}));h.lines.forEach(([t,no,s])=>{if(t==='d'){R.push({k:'del',s,h});return}R.push({k:'ln',t,no,s,h});C.filter(c=>c.file===fid&&c.line===no).forEach(c=>R.push({k:'th',c,h,line:no}))})});fold(R,f,'post',f.post,lastNo(f.hunks[f.hunks.length-1])+1);return R};
+const lines=fid=>rows(fid).filter(r=>r.k==='ln');
+const curRow=()=>lines(S.file).find(r=>r.no===S.cur[S.file]);
+const rangeTxt=(a,b)=>a===b?`line ${a}`:`lines ${a}–${b}`;
+const pend=()=>C.filter(c=>(c.kind==='mine'&&c.state==='pending')||(c.kind==='draft'&&c.state==='accepted'));
+const plural=n=>`${n} comment${n===1?'':'s'}`;
+const selected=()=>{if(S.vis===null)return null;const L=lines(S.file).map(r=>r.no);const a=L.indexOf(S.vis),b=L.indexOf(S.cur[S.file]);return L.slice(Math.min(a,b),Math.max(a,b)+1)};
+let tt;
+const note=t=>{const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>{el.hidden=true},3800)};
+
+const thread=(c,h)=>{
+ const o=S.open===c.id?' open':'';
+ if(c.kind==='mine')return `<div class="thread${o}"><div class="h"><span class="ag you">you</span>${c.state==='pending'?'pending':'sent to '+esc(c.to)} · ${rangeTxt(c.from,c.line)}</div>${fmt(c.text)}</div>`;
+ if(c.kind==='draft'){const lab={draft:'draft',accepted:'accepted, pending',dismissed:'dismissed',sent:'sent to '+esc(c.to||'')}[c.state];return `<div class="thread draft${o}${c.state==='dismissed'?' done':''}"><div class="h"><span class="ag rv">codex review</span><span class="loc">hunk</span>${lab} · ${esc(h.sym)}</div>${fmt(c.text)}${c.state==='draft'?`<div class="act"><button class="btn" data-act="acc:${c.id}" title="With the thread open (]t)">Accept <kbd class="kb">␣ry</kbd></button><button class="btn" data-act="dis:${c.id}" title="With the thread open (]t)">Dismiss <kbd class="kb">␣rn</kbd></button></div>`:''}</div>`}
+ return `<div class="thread ask${o}"><div class="h"><span class="ag you">you</span>asked <span class="ag">${esc(c.agent)}</span>· ${rangeTxt(c.from,c.line)}</div>${fmt(c.text)}${c.reply?`<div class="reply"><div class="h"><span class="ag">${esc(c.agent)}</span><span class="loc">local</span>via <code>telar review comment</code></div>${fmt(c.reply)}</div>`:`<div class="reply sub">${esc(c.agent)} is answering…</div>`}</div>`;
+};
+const gut=h=>h.who==='you'?'<span class="ag you">you</span>':`<span class="ag${h.turn==='t3'?' t3':''}">${h.turn==='t3'?'3':'2'}</span>`;
+
+const renderEd=()=>{
+ const f=F(S.file),cr=curRow(),sel=selected();
+ ed.innerHTML=rows(S.file).map(r=>{
+  if(r.k==='hdr'){const h=r.h;return `<div class="hk${cr&&cr.h===h?' cur':''}${h.viewed?' seen':''}"><b>${esc(h.sym)}</b>${h.who==='you'?'<span class="ag you">you</span>':`<span class="ag${h.turn==='t3'?' t3':''}">${h.who} ${h.turn}</span>`}<span>${h.ago} ago</span>${h.staged?'<span class="loc">staged</span>':''}${h.reverted?'<span class="loc">reverted</span>':''}<span class="vw">${h.viewed?'✓ viewed':'not viewed'}</span></div>`}
+  if(r.k==='th')return thread(r.c,r.h);
+  const rv=r.h&&r.h.reverted?' rv':'';
+  if(r.t==='f')return `<div class="ln fo${r.no===S.cur[S.file]?' cur':''}" data-no="${r.no}" data-fold="${r.fold}"><span class="who"></span><span class="no">${r.no}</span><span class="sg"></span><span class="tx">⋯ ${r.n} unchanged lines, ${r.no}–${r.no+r.n-1} <kbd class="kb">zo</kbd></span></div>`;
+  if(r.k==='del')return `<div class="ln d${rv}"><span class="who"></span><span class="no"></span><span class="sg"></span><span class="tx">${color(r.s,f.md)}</span></div>`;
+  const cur=r.no===S.cur[S.file]?' cur':'',sl=sel&&sel.includes(r.no)?' sel':'';
+  return `<div class="ln ${r.t}${cur}${sl}${rv}" data-no="${r.no}"><span class="who">${r.t==='a'?gut(r.h):''}</span><span class="no">${r.no}</span><span class="sg"></span><span class="tx">${color(r.s,f.md)}</span></div>`;
+ }).join('');
+};
+const keep=(box,el)=>{if(!el)return;const top=el.offsetTop,h=el.offsetHeight;if(top<box.scrollTop+24)box.scrollTop=Math.max(0,top-48);else if(top+h>box.scrollTop+box.clientHeight-24)box.scrollTop=top+h-box.clientHeight+48};
+const renderQ=()=>{
+ let html='<div class="lens"><span>tree</span><span>changes</span><span>touched</span><span>panes</span><span>worktrees</span><span class="on">review</span></div><div class="qg"><span>Review</span><span>1</span></div><div class="gl"><div class="h"><span class="ag rv">codex review</span><span class="loc">global</span></div>One blocker: line 28 needs <code>ring.cppm</code> in the same commit. One question on <code>Scrollback::append</code>. The test removed from <code>scrollback_test.cpp</code> covered the cursor line and should come back.</div>';
+ let g='';
+ FILES.forEach((f,i)=>{
+  if(f.group!==g){g=f.group;html+=`<div class="qg"><span>${g}</span><span>${FILES.filter(x=>x.group===g).length}</span></div>`}
+  const v=f.hunks.filter(h=>h.viewed).length,n=f.hunks.length;
+  const chips=[...new Set(f.hunks.map(h=>h.who==='you'?'you':h.turn))].map(t=>t==='you'?'<span class="ag you">you</span>':`<span class="ag${t==='t3'?' t3':''}">claude ${t}</span>`).join('');
+  html+=`<div class="qi${f.id===S.file?' cur':''}${S.focus==='explorer'&&i===S.exp?' sel':''}" data-f="${f.id}"><span class="p"><i>${f.dir}</i>${f.name}</span><span class="n"><span class="add">+${f.add}</span>${f.del?` <span class="del">−${f.del}</span>`:''}</span><span class="m">${f.flag?`<span class="flag">${esc(f.flag)}</span>`:''}${chips}<span>${v} of ${n} viewed</span></span><div class="prog"><span style="width:${v/n*100}%"></span></div></div>`;
+ });
+ html+='<div class="qg"><span>Folded</span><span>2</span></div><div class="qi off"><span class="p sub">2 reference pictures, binary</span><span class="n sub">png</span></div>';
+ queue.innerHTML=html;
+};
+const MODE={editor:['NORMAL','var(--acc)'],vis:['V-LINE','var(--peach)'],explorer:['EXPLORER','var(--teal)'],picker:['PICKER','var(--mag)'],float:['INSERT','var(--green)'],confirm:['CONFIRM','var(--yellow)']};
+const renderStatus=()=>{
+ const m=S.confirm?'confirm':S.float?'float':S.picker?'picker':S.focus==='explorer'?'explorer':S.vis!==null?'vis':'editor';
+ const cr=curRow(),v=FILES.flatMap(f=>f.hunks).filter(h=>h.viewed).length;
+ $('status').innerHTML=`<span class="mode" style="background:${MODE[m][1]}">${MODE[m][0]}</span><span class="mono">${esc(F(S.file).name)}:${S.cur[S.file]}</span><span>hunk ${cr&&cr.h?cr.h.gi+1:'–'} of ${TOTAL}</span><span>${(()=>{const f=F(S.file),n=f.hunks.filter(h=>h.pre).length+(f.post?1:0),o=f.open.size;return o===n?'whole file · zM folds back':`${n-o} of ${n} folds closed · zR whole file`})()}</span><span>viewed ${v} of ${TOTAL}</span><span>${plural(pend().length)} pending</span><span><span class="ok">● ctest -L runtime.terminal passed</span> 14 min ago, <span class="warn">2 files changed since</span></span><span id="showcmd">${esc(S.seq)}</span>`;
+};
+const renderPick=()=>{
+ const p=$('pick');
+ if(!S.picker){p.hidden=true;return}
+ const m=S.picker.mode,t=m==='fix'?`Fix ${plural(pend().length)} with…`:m==='review'?'Review this change with…':`Ask about ${rangeTxt(S.range[0],S.range[1])} with…`;
+ p.innerHTML=`<div class="pt"><b>${t}</b><span class="sub">agents working in fix-scrollback</span></div>`+AG.map((a,i)=>`<div class="po${i===S.picker.sel?' sel':''}${dis(a)?' dis':''}" data-a="${i}"><span class="ag ${a.c}">${esc(a.n)}</span><span>${a.nw?'':`<span class="mono">pane ${a.pane}</span> <span class="${a.s==='ready'?'ok2':'wk'}">${a.s}</span>`}</span><span class="mono">${a.nw?'':'fix-scrollback'}</span><span class="d">${esc(a.d)}</span></div>`).join('')+'<div class="pf">j k move · Enter picks · Esc closes · 1 agent in another worktree is not listed</div>';
+ p.hidden=false;
+};
+const render=()=>{
+ renderEd();renderQ();renderStatus();renderPick();
+ const c=$('cmd');if(S.confirm){c.textContent=S.confirm.text;c.hidden=false}else c.hidden=true;
+ keep(ed,ed.querySelector('.thread.open')||ed.querySelector('.ln.cur'));
+ if(S.focus==='explorer')keep(queue,queue.querySelector('.qi.sel'));
+};
+const dis=a=>S.picker&&S.picker.mode==='fix'&&a.ro;
+
+const move=d=>{const L=lines(S.file);let i=L.findIndex(r=>r.no===S.cur[S.file])+d;i=Math.max(0,Math.min(L.length-1,i));S.cur[S.file]=L[i].no;S.open=null};
+const openFile=fid=>{const f=F(fid),h=f.hunks.find(x=>!x.viewed)||f.hunks[0];S.file=fid;S.cur[fid]=first(h);S.vis=null;S.open=null;S.focus='editor';S.exp=FILES.indexOf(f)};
+const nextHunk=d=>{const hs=F(S.file).hunks,c=S.cur[S.file],h=d>0?hs.find(x=>first(x)>c):hs.filter(x=>first(x)<c).pop();if(!h){note(d>0?'Last hunk of this file. ]f goes to the next file.':'First hunk of this file. [f goes to the previous one.');return}S.cur[S.file]=first(h);S.open=null};
+const onHunk=()=>{const r=curRow();if(r&&r.h)return r.h;note('Not on a hunk. ]c goes to the next one.');return null};
+const foldAt=()=>{const r=curRow();return r&&r.fold};
+const setFold=(id,open)=>{const f=F(S.file);if(!id){note('No fold here. zR opens every fold.');return}if(open)f.open.add(id);else{const r=rows(S.file).find(x=>x.fold===id);f.open.delete(id);S.cur[S.file]=r.no}};
+const allFolds=open=>{const f=F(S.file),r=curRow(),ids=[...f.hunks.map((h,i)=>h.pre?'p'+i:null),f.post?'post':null].filter(Boolean);if(open)ids.forEach(i=>f.open.add(i));else{const id=r&&r.fold;f.open.clear();if(id)S.cur[S.file]=rows(S.file).find(x=>x.fold===id).no}note(open?'Whole file. zM folds back to the diff.':'Diff only. zR shows the whole file.')};
+const nextFile=d=>{const i=FILES.findIndex(f=>f.id===S.file)+d;if(i<0||i>=FILES.length){note(d>0?'Last file of the review.':'First file of the review.');return}openFile(FILES[i].id)};
+const nextThread=d=>{
+ const T=rows(S.file).filter(r=>r.k==='th');if(!T.length){note('No threads in this file.');return}
+ let i=T.findIndex(r=>r.c.id===S.open);const cur=S.cur[S.file];
+ if(i<0)i=d>0?T.findIndex(r=>r.line>=cur):T.map(r=>r.line<=cur).lastIndexOf(true);else i+=d;
+ if(i<0||i>=T.length){note('No more threads this way in this file.');return}
+ S.open=T[i].c.id;S.cur[S.file]=T[i].line;
+};
+const viewed=()=>{const h=onHunk();if(!h)return;h.viewed=!h.viewed;if(!h.viewed){note('Hunk marked not viewed.');return}const n=F(S.file).hunks.find(x=>!x.viewed&&x.gi>h.gi);if(n)S.cur[S.file]=first(n);note(n?'Viewed. Moved to the next unseen hunk.':'Viewed. ]f goes to the next file.')};
+const range=()=>{const s=selected();return s?[s[0],s[s.length-1]]:[S.cur[S.file],S.cur[S.file]]};
+const openPicker=mode=>{S.picker={mode,sel:AG.findIndex(a=>!(mode==='fix'&&a.ro))}};
+const pickMove=d=>{let i=S.picker.sel;do{i=(i+d+AG.length)%AG.length}while(dis(AG[i]));S.picker.sel=i};
+const choose=i=>{
+ const a=AG[i];if(dis(a))return;const mode=S.picker.mode;S.picker=null;
+ const who=a.nw?'a new agent in fix-scrollback':`${a.n} · pane ${a.pane}`;
+ if(mode==='fix'){const P=pend();P.forEach(c=>{c.state='sent';c.to=a.nw?'a new agent':a.n});note(`Sent ${plural(P.length)} to ${who}, each with its file, line and hunk.`)}
+ else if(mode==='review')note(`Asked ${who} to review fix-scrollback. Its findings arrive as drafts.`+(a.n==='claude'?' It wrote most of this change; a fresh agent reviews better.':''));
+ else openFloat('ask',a.nw?'a new agent':a.n);
+};
+const openFloat=(mode,agent)=>{
+ S.float={mode,agent,file:S.file,r:S.range};
+ const t=mode==='ask'?`Ask ${esc(agent)} about ${rangeTxt(S.range[0],S.range[1])}`:`Comment on ${rangeTxt(S.range[0],S.range[1])}`;
+ const hint=mode==='ask'?'Enter sends · Shift+Enter new line · Esc cancels':'Ctrl+Enter saves it as pending (in telar, :w) · Esc cancels';
+ const el=$('float');el.innerHTML=`<div class="pt"><b>${t}</b><span class="sub">${mode==='ask'?'the answer arrives as a local comment':'a float holding a Neovim buffer'}</span></div><textarea id="ta" aria-label="${t}"></textarea><div class="pf">${hint}</div>`;
+ el.hidden=false;render();$('ta').focus();
+};
+const closeFloat=()=>{S.float=null;$('float').hidden=true;render();ide.focus()};
+const submit=()=>{
+ const text=$('ta').value.trim(),fl=S.float;if(!text){closeFloat();return}
+ if(fl.mode==='comment'){C.push({id:nid++,kind:'mine',file:fl.file,from:fl.r[0],line:fl.r[1],state:'pending',text});note('Saved as pending. ␣rf sends the pending comments.')}
+ else{const c={id:nid++,kind:'ask',file:fl.file,from:fl.r[0],line:fl.r[1],agent:fl.agent,text,reply:null};C.push(c);note(`Asked ${fl.agent}. The answer arrives under the lines.`);setTimeout(()=>{c.reply=`Sample answer: in telar, ${fl.agent} reads ${rangeTxt(c.from,c.line)} of this file and answers here with \`telar review comment --reply ${c.id}\`.`;render()},1600)}
+ S.vis=null;closeFloat();
+};
+const draftAct=(id,ok)=>{const c=C.find(x=>x.id===id);if(!c||c.kind!=='draft'||c.state!=='draft'){note('Open a draft first with ]t.');return}c.state=ok?'accepted':'dismissed';note(ok?'Accepted: it joins your pending comments.':'Dismissed.')};
+
+const ED={
+ j:()=>move(1),k:()=>move(-1),ArrowDown:()=>move(1),ArrowUp:()=>move(-1),
+ gg:()=>{S.cur[S.file]=lines(S.file)[0].no},G:()=>{const L=lines(S.file);S.cur[S.file]=L[L.length-1].no},
+ ']c':()=>nextHunk(1),'[c':()=>nextHunk(-1),']f':()=>nextFile(1),'[f':()=>nextFile(-1),']t':()=>nextThread(1),'[t':()=>nextThread(-1),
+ zo:()=>setFold(foldAt(),true),zc:()=>{const id=foldAt();if(id&&F(S.file).open.has(id))setFold(id,false);else note('No open fold here.')},za:()=>{const id=foldAt();if(id)setFold(id,!F(S.file).open.has(id));else note('No fold here.')},zR:()=>allFolds(true),zM:()=>allFolds(false),
+ V:()=>{S.vis=S.vis===null?S.cur[S.file]:null},
+ gs:()=>note("gs opens Vim's side-by-side diff (:diffthis) in a split. Not drawn in this mockup."),
+ '␣rv':viewed,
+ '␣rc':()=>{S.range=range();openFloat('comment')},
+ '␣ra':()=>{S.range=range();openPicker('ask')},
+ '␣rf':()=>{if(!pend().length){note('No pending comments. ␣rc writes one; ␣ry accepts a draft.');return}openPicker('fix')},
+ '␣rr':()=>openPicker('review'),
+ '␣rs':()=>{const h=onHunk();if(!h)return;h.staged=!h.staged;note(h.staged?'Hunk staged.':'Hunk unstaged.')},
+ '␣rx':()=>{const h=onHunk();if(!h)return;if(h.reverted){note('Already reverted.');return}S.confirm={text:`Revert hunk ${h.sym}? It changes the worktree. y/n`,yes:()=>{h.reverted=true;h.viewed=true;note('Hunk reverted in the worktree.')}}},
+ '␣ry':()=>draftAct(S.open,true),'␣rn':()=>draftAct(S.open,false)
+};
+const EX={
+ j:()=>{S.exp=Math.min(FILES.length-1,S.exp+1)},k:()=>{S.exp=Math.max(0,S.exp-1)},ArrowDown:()=>{S.exp=Math.min(FILES.length-1,S.exp+1)},ArrowUp:()=>{S.exp=Math.max(0,S.exp-1)},
+ gg:()=>{S.exp=0},G:()=>{S.exp=FILES.length-1},Enter:()=>openFile(FILES[S.exp].id),l:()=>openFile(FILES[S.exp].id)
+};
+let st;
+const key=k=>{
+ if(S.float)return;
+ if(S.confirm){if(k==='y'){const y=S.confirm.yes;S.confirm=null;y()}else if(k==='n'||k==='Escape')S.confirm=null;render();return}
+ if(S.picker){if(k==='j'||k==='ArrowDown')pickMove(1);else if(k==='k'||k==='ArrowUp')pickMove(-1);else if(k==='Enter')choose(S.picker.sel);else if(k==='Escape')S.picker=null;render();return}
+ if(k==='Tab'){S.focus=S.focus==='editor'?'explorer':'editor';S.seq='';render();return}
+ if(k==='Escape'){S.vis=null;S.open=null;S.seq='';render();return}
+ S.seq+=k===' '?'␣':k;
+ const map=S.focus==='explorer'?EX:ED;
+ clearTimeout(st);
+ if(map[S.seq]){const f=map[S.seq];S.seq='';f();render();return}
+ if(Object.keys(map).some(s=>s.startsWith(S.seq))){st=setTimeout(()=>{S.seq='';renderStatus()},1500);renderStatus();return}
+ S.seq='';renderStatus();
+};
+const SPECIAL=['Escape','Enter','Tab','ArrowDown','ArrowUp'];
+ide.addEventListener('keydown',e=>{
+ if(e.target.id==='ta'){
+  e.stopPropagation();
+  if(e.key==='Escape'){e.preventDefault();closeFloat()}
+  else if(e.key==='Enter'&&((S.float.mode==='ask'&&!e.shiftKey)||e.ctrlKey||e.metaKey)){e.preventDefault();submit()}
+  return;
+ }
+ if(e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.key.length>1&&!SPECIAL.includes(e.key))return;
+ e.preventDefault();key(e.key);
+});
+ide.addEventListener('focusin',()=>{ide.classList.add('focused');$('hint').textContent='Focused: Neovim keys work'});
+ide.addEventListener('focusout',e=>{if(!ide.contains(e.relatedTarget)){ide.classList.remove('focused');$('hint').textContent='Click the pane, then type'}});
+ide.addEventListener('click',e=>{
+ if(e.target.id==='ta')return;
+ const b=e.target.closest('[data-act]'),q=e.target.closest('[data-f]'),l=e.target.closest('.ln[data-no]'),p=e.target.closest('[data-a]');
+ if(b){const[a,id]=b.dataset.act.split(':');draftAct(+id,a==='acc');render()}
+ else if(p)choose(+p.dataset.a),render();
+ else if(q){openFile(q.dataset.f);render()}
+ else if(l&&!S.picker){S.cur[S.file]=+l.dataset.no;if(l.dataset.fold&&l.classList.contains('fo'))F(S.file).open.add(l.dataset.fold);S.focus='editor';S.open=null;render()}
+ if(!S.float)ide.focus({preventScroll:true});
+});
+const KEYS=[['Tab','Tab','explorer ⇄ editor'],['j','j','down'],['k','k','up'],[']c',']c','next hunk'],['[c','[c','previous hunk'],[']f',']f','next file'],[']t',']t','next thread'],['zR','zR','whole file'],['zM','zM','diff only'],['zo','zo','open fold'],['V','V','select lines'],['␣rv',' rv','viewed'],['␣rc',' rc','comment'],['␣ra',' ra','ask agent'],['␣rf',' rf','fix with agent'],['␣rr',' rr','review with agent'],['␣ry',' ry','accept draft'],['␣rs',' rs','stage'],['␣rx',' rx','revert'],['Enter','Enter','pick / open'],['Esc','Escape','cancel']];
+$('keys').innerHTML=KEYS.map(([l,k,d])=>`<button class="key" data-k="${esc(k)}"><b>${esc(l)}</b>${d}</button>`).join('');
+$('keys').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(!b)return;const k=b.dataset.k;ide.focus({preventScroll:true});if(SPECIAL.includes(k))key(k);else [...k].forEach(key)});
+render();
+
+const US=[
+ {g:'Phase 1',gt:'read a change'},
+ {n:1,f:1,t:'Review a finished agent',w:'When an agent finishes in a worktree, you open its changes in one action.',a:['Its notification and sidebar card show Review.','Opening the review acknowledges the turn: <code>done</code> becomes <code>ready</code>, as <code>telar agent acknowledge</code> does.']},
+ {n:2,f:1,t:'Review your own changes before committing',w:'You review what is uncommitted before you commit it.',a:['<code>gr</code> in the changes lens or the palette opens it.','<code>␣rs</code> stages into the same index as the explorer\'s <code>ga</code>, so you commit with <code>gc</code> there.']},
+ {n:3,f:1,t:'Pick up where you left off',w:'Closing a review, or restarting the runtime, loses nothing.',a:['Viewed state is kept per worktree.','A review opens at the first unseen hunk; a hunk changed since you saw it is unseen again.']},
+ {n:4,f:1,t:'See the context',w:'You read the code around a hunk, or the whole file, without leaving the review.',a:['<code>zo</code> opens one unchanged block, <code>zR</code> the whole file, <code>zM</code> goes back to the diff.','Removed lines stay drawn while the file is unfolded.']},
+ {g:'Phase 2',gt:'hand it to an agent'},
+ {n:5,f:1,t:'Get it fixed',w:'You write comments and send them to an agent in one prompt.',a:['<code>␣rc</code> writes a comment; <code>␣rf</code> opens the picker on the agents in that worktree and New agent….','Each comment then says who it was sent to, and the hunks that agent changes become unseen.']},
+ {n:6,t:'Get a second opinion',w:'An agent reviews the change and you decide what to keep.',a:['<code>␣rr</code> opens the same picker; findings arrive as drafts on lines, hunks or the whole review.','No draft leaves your machine or reaches another agent until you accept it.']},
+ {n:7,t:'Ask about a selection',w:'You ask an agent about lines you do not understand.',a:['<code>V</code>, select, <code>␣ra</code>, pick, type the question.','The answer arrives under those lines as a local comment.']},
+ {n:8,t:'Review again after a fix',w:'After a fix you read only what changed.',a:['The fixing agent\'s card says Review again: N hunks changed since.','Only those hunks are unseen; your comments show as addressed or outdated.']},
+ {g:'Phase 3',gt:'know who and why'},
+ {n:9,t:'See who wrote a hunk',w:'You know which agent and which turn wrote each hunk.',a:['Each hunk shows its agent\'s chip and turn.','You can step through an agent\'s work one turn at a time.']},
+ {g:'Phase 4',gt:'other people\'s code'},
+ {n:10,t:'Review a pull request',w:'You review a PR the same way as a worktree.',a:['<code>telar review pr:31</code>, or the number in the palette, fetches it into its own worktree.','It opens with language servers off until you trust that worktree.']},
+ {n:11,t:'Let a coordinator agent run the loop',w:'An agent that dispatches work starts reviews and hands comments to fixers.',a:['It uses <code>telar review</code> and <code>telar review comment</code>, as the <code>telar-coordinator</code> skill uses the agent commands.','It never accepts drafts or sends fixes on its own.']},
+ {g:'Any phase',gt:'finish'},
+ {n:12,f:1,t:'Close a review',w:'You know when you are done and what is left to do.',a:['When every hunk is viewed, the status line says so.','You commit from the explorer (<code>gc</code>), keep reviewing, or remove the worktree with <code>telar worktree remove</code>.']}
+];
+$('stories').innerHTML=US.map(u=>u.g?`<div class="sg2"><h3>${u.g}</h3><span>${u.gt}</span></div>`:`<article class="us${u.f?'':' later'}"><span class="num">${u.n}</span><h4>${u.t}${u.f?'<span class="chip on" style="padding:0 8px;font-size:12px">first release</span>':''}</h4><p>${u.w}</p><ul>${u.a.map(x=>`<li>${x}</li>`).join('')}</ul></article>`).join('');
+const P=[
+ {t:'One review command, any source',ph:'Phase 1',sz:'M',
+  p:'<code>:Telar review</code> in the editor and <code>telar review [SOURCE]</code> on the CLI open the same session. Sources: uncommitted (default), <code>worktree:NAME</code> against its merge-base, <code>A..B</code>, <code>pr:N</code>, and an agent\'s last turn.',
+  on:'HardenedGit, git_probe\'s merge-base, the worktrees lens',nw:'A change-set request in the protocol (the recipe in <code>docs/build/recipes.md</code>)'},
+ {t:'The diff drawn on the real buffer',ph:'Phase 1',sz:'M',
+  p:'The buffer is the new file: editable, with LSP and go to definition while you review. Removed lines are <code>virt_lines</code> highlighted with the old blob\'s parser, added lines get a sign and word-level marks, and hunk headers and threads take virtual lines that telar paints. The buffer is always the whole file: unchanged code is folded, not left out, so <code>zo</code> opens the context around a hunk, <code>zR</code> shows the whole file and <code>zM</code> folds back to the diff. <code>gs</code> opens Vim\'s side by side.',
+  on:'Editor pane, bundled tree-sitter, telar\'s theme engine',nw:'A Lua module in the editor bootstrap that places extmarks from hunks'},
+ {t:'The explorer is the queue',ph:'Phase 1',sz:'M',
+  p:'A sixth explorer lens, <b>review</b>: global comments on top, then files grouped flagged, code, docs and folded (binary, lockfiles, <code>linguist-generated</code>), each with how many hunks are viewed. Enter opens a file at its first unseen hunk. Viewed state is keyed by a hash of the hunk\'s text, so a hunk an agent edits again comes back unseen. In the editor: <code>]c</code> <code>[c</code>, <code>]f</code> <code>[f</code>, <code>␣rv</code> viewed, <code>␣rs</code> stage, <code>␣rx</code> revert after a confirmation.',
+  on:'The explorer: its changes lens, <code>]c</code> <code>[c</code>, <code>=</code>, <code>ga</code> <code>gu</code> <code>gX</code>',nw:'The lens and per-worktree review state kept by the runtime'},
+ {t:'Fix with Agent: you pick who fixes',ph:'Phase 2',sz:'S',
+  p:'<code>␣rc</code> writes a comment in a float that is a Neovim buffer; <code>:w</code> keeps it pending. <code>␣rf</code> opens the picker on the agents working in the change set\'s worktree, with their status, and <b>New agent…</b>. The prompt carries each comment with its file, line and hunk. Same command for local changes, worktrees and PRs.',
+  on:'<code>telar agent list</code> and <code>prompt</code>, <code>telar worktree create</code>, the native picker',nw:'Prompt composition and a comment store; comments also fill the quickfix list'},
+ {t:'Review with Agent: the same picker, a fresh reviewer',ph:'Phase 2',sz:'S',
+  p:'<code>␣rr</code> asks an agent for a review. Its findings land as drafts that you accept or dismiss (<code>]t</code>, then <code>␣ry</code> or <code>␣rn</code>). Prefer a fresh session, ideally another provider, over the agent that wrote the code: LLM judges favor their own output (Panickssery et al., NeurIPS 2024). The reviewer starts read-only.',
+  on:'The picker above, the comment store',nw:'Drafts as a comment state; read-only start per provider'},
+ {t:'Agents write back as local comments',ph:'Phase 2',sz:'S',
+  p:'Any agent in the review runs <code>telar review comment</code> and chooses where it sits: on lines with <code>FILE:LINE[-END]</code>, on the hunk that holds a line with <code>--hunk FILE:LINE</code>, or on the whole review with <code>--global</code>; <code>--reply ID</code> answers a thread. Line comments follow their lines, a hunk comment is marked outdated when its hunk changes, global ones head the review lens. Nothing is posted anywhere.',
+  on:'The agent command family, which already reports from inside a pane; the comment store',nw:'One command with three anchors; path, line and hunk checked against the change set, text capped'},
+ {t:'Ask about a selection',ph:'Phase 2',sz:'S',
+  p:'<code>V</code>, select, then <code>␣ra</code>: the same picker, then a question. The prompt carries the file, the range, the selected text, the hunk around it and your question, and ends with the exact <code>telar review comment</code> line to answer with, so the answer lands under the code.',
+  on:'The picker and prompt of Fix with Agent, <code>vim.ui.input</code> drawn natively',nw:'A visual-mode mapping and the prompt template'},
+ {t:'Who wrote each hunk, as information',ph:'Phase 3',sz:'L',
+  p:'Recording the file\'s blob id after each agent write gives snapshots; diffing consecutive ones assigns each hunk to a turn. The gutter shows the chip, and the review can play an agent\'s work back one turn at a time; in a PR the chip is the commit\'s author. It routes nothing: you pick the agent.',
+  on:'Touches, agent hooks, agent colors',nw:'Snapshot on each hook event; "unknown" when a shell tool wrote the file'},
+ {t:'Fold the noise, flag the risk',ph:'Phase 3',sz:'S',
+  p:'Whitespace-only hunks fold, renames are detected (<code>-M</code>), and a moved block shows as one move. Flags mark what agents tend to get wrong: a test removed or skipped, CI config, a dependency manifest, a mode bit, a likely secret. Rules are Lua predicates; a flag orders the lens and says why, and never blocks.',
+  on:'HardenedGit diff flags, bundled parsers, the Lua configuration',nw:'Block hashing for moves, a small rule set and its tests'},
+ {t:'Evidence next to the change',ph:'Phase 3',sz:'S',
+  p:'The status line shows the last build or test command run in the worktree\'s panes, its exit code, and how many files changed after it ran. A green run on older code stops looking like a green run.',
+  on:'History with <code>exit_code</code>, touches timestamps',nw:'A query joining both for one worktree'}
+];
+const sz={S:'small',M:'medium',L:'large'};
+$('props').innerHTML=P.map(x=>`<article class="pc"><div class="tag"><span class="chip">${x.ph}</span><span class="chip">${sz[x.sz]}</span></div><h3>${x.t}</h3><p>${x.p}</p><dl><dt>Built on</dt><dd>${x.on}</dd><dt>New</dt><dd>${x.nw}</dd></dl></article>`).join('');
+}
+</script>
