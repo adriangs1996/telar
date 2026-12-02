@@ -283,6 +283,7 @@ if(TELAR_GUI_NATIVE)
   endif()
   telar_add_test(gui-quick-test QT NO_TEST SOURCES quick_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test gui-test-window-activation gui-test-fixtures)
   telar_add_qt_test_moc(gui-quick-test)
+  target_compile_definitions(gui-quick-test PRIVATE TELAR_REVIEW_FIXTURE="${CMAKE_SOURCE_DIR}/src/runtime/review/tools/review-fixture.sh")
   qt_add_resources(gui-quick-test gui-machine-wizard-fixtures
     PREFIX "/telar/machine-wizard"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/machine-wizard"
@@ -309,7 +310,7 @@ if(TELAR_GUI_NATIVE)
     # The cases of the explorer, which the program skips unless they are named: the whole
     # program runs close to its time, so they have a test of their own. The one with an editor
     # needs a Neovim.
-    telar_add_test(gui-quick-explorer COMMAND gui-quick-test ARGS explorerListsAndChangesFiles editorAndExplorerKnowOfEachOther
+    telar_add_test(gui-quick-explorer COMMAND gui-quick-test ARGS explorerListsAndChangesFiles editorAndExplorerKnowOfEachOther reviewCardMarkdown
       LABELS gui.ui ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}" "PATH=${gui_test_runtime_directory}:$ENV{PATH}" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 90)
   endif()
 endif()

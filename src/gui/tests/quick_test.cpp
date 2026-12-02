@@ -12,6 +12,9 @@ static_assert(true);
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -1905,6 +1908,139 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
     // them; `:Telar explore` shows that file in the explorer; a file the explorer renames is
     // followed by its buffer, with its changes; and the focus leaves the editor's last window
     // for the pane the explorer stands as.
+    // A review in an editor: the window draws a header above each hunk and an agent's draft as a
+    // card whose Markdown is a document, with a button for each key that acts on it; the palette
+    // and the explorer list it. With TELAR_REVIEW_SHOTS set to a directory, the window is saved
+    // there at each step.
+    [[qt::slot]] void reviewCardMarkdown() {
+      if (!QCoreApplication::arguments().contains(QStringLiteral("reviewCardMarkdown"))) {
+        QSKIP("Runs when asked for by its name, as the test gui-quick-explorer does");
+      }
+
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+        QSKIP("Neovim or git is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      auto* explorer = client_->explorer();
+      const auto original_id = firstPane()->id;
+      const auto tab_count = client_->tabs()->rows()->rowCount();
+      const auto shots = qEnvironmentVariable("TELAR_REVIEW_SHOTS");
+      const auto fixture = QFileInfo{directory_.path()}.canonicalFilePath() + QStringLiteral("/review");
+      const auto worktree = fixture + QStringLiteral("/fix-scrollback");
+      bool opened = false;
+      const auto restore = qScopeGuard([&] {
+        if (explorer->showing()) {
+          explorer->close();
+        }
+
+        if (opened) {
+          closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+        }
+
+        static_cast<void>(QDir{fixture}.removeRecursively());
+      });
+      const auto shoot = [&](const QString& name) {
+        if (shots.isEmpty()) {
+          return;
+        }
+
+        QTest::qWait(400);
+        QVERIFY(window_->grabWindow().save(QDir{shots}.filePath(name + QStringLiteral(".png"))));
+      };
+      // `telar WORDS` in the worktree; what it prints goes to `output`.
+      const auto telar = [&](const QStringList& words, QByteArray& output) {
+        QProcess process;
+
+        process.setWorkingDirectory(worktree);
+        process.start(runtime_.program(), words + QStringList{QStringLiteral("--socket"), socket_});
+        QVERIFY(process.waitForFinished(runtime_wait_ms));
+        QVERIFY2(process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, process.readAllStandardError().constData());
+        output = process.readAllStandardOutput();
+      };
+
+      // The repository of the review's tests, and an agent's finding on its first hunk.
+      QProcess built;
+
+      built.start(QStringLiteral(TELAR_REVIEW_FIXTURE), {fixture, QStringLiteral("--git-only")});
+      QVERIFY(built.waitForFinished(runtime_wait_ms));
+      QVERIFY2(built.exitCode() == 0, built.readAllStandardError().constData());
+
+      QByteArray listed;
+      QByteArray commented;
+
+      telar({QStringLiteral("review"), QStringLiteral("--json")}, listed);
+      const auto hunk = QJsonDocument::fromJson(listed).object().value(QStringLiteral("hunks")).toArray().first().toObject();
+      const auto place = hunk.value(QStringLiteral("path")).toString() + QLatin1Char(':') + QString::number(hunk.value(QStringLiteral("new_start")).toInt());
+
+      telar({QStringLiteral("review"), QStringLiteral("comment"), QStringLiteral("--hunk"), place, QStringLiteral("**Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)")}, commented);
+
+      const auto editorView = [&] {
+        const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
+
+        return views.empty() ? nullptr : qobject_cast<NvimItem*>(views.front());
+      };
+      // The slots the editor keeps for the window, by kind.
+      const auto kept = [&](const QString& kind) {
+        QVariantList found;
+        const auto* view = editorView();
+
+        for (const auto& slot : view == nullptr ? QVariantList{} : view->property("review").toList()) {
+          if (slot.toMap().value(QStringLiteral("kind")) == kind) {
+            found.append(slot);
+          }
+        }
+
+        return found;
+      };
+
+      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      QTRY_VERIFY2_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
+      opened = true;
+      QTRY_VERIFY2_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR><Cmd>cd ") + worktree + QStringLiteral("<CR><Cmd>Telar review<CR>"));
+
+      // A header above each hunk the file shows, and the agent's draft under its hunk.
+      // Every row the editor shows, for a failure to say what it shows.
+      const auto shown = [&] {
+        QString text;
+        const auto* view = editorView();
+        const auto* editor = view == nullptr ? nullptr : view->editorState();
+
+        if (editor != nullptr) {
+          for (const auto& grid : editor->grids) {
+            text += screenText(grid->screen) + QLatin1Char('\n');
+          }
+        }
+
+        return text;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(!kept(QStringLiteral("hunk")).isEmpty(), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+
+      const auto card = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("cards")).toList().first().toMap();
+
+      QCOMPARE(card.value(QStringLiteral("state")).toString(), QStringLiteral("draft"));
+      QVERIFY2(!card.value(QStringLiteral("plain")).toBool(), "the comment's Markdown is a document");
+      QTRY_VERIFY_WITH_TIMEOUT(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_accept")).empty(), runtime_wait_ms);
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
+      shoot(QStringLiteral("review-editor"));
+
+      // The palette's sources of a review.
+      client_->commands()->execute(window_actions::Action::review_changes);
+      QTRY_VERIFY_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("count")).toInt() >= 1, runtime_wait_ms);
+      shoot(QStringLiteral("review-palette"));
+      client_->commands()->execute(window_actions::Action::cancel);
+
+      // The explorer's review lens, from the file the editor is on.
+      editorView()->send(QStringLiteral("<Cmd>Telar explore<CR>"));
+      QTRY_VERIFY_WITH_TIMEOUT(explorer->showing(), runtime_wait_ms);
+      explorer->type(QStringLiteral("6gt"));
+      QTRY_VERIFY2_WITH_TIMEOUT(explorer->rows(0)->rowCount() > 1, qPrintable(explorer->windows().value(0).toMap().value(QStringLiteral("lens")).toString()), runtime_wait_ms);
+      shoot(QStringLiteral("review-explorer"));
+    }
+
     [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
       // The whole program runs close to the time its test is given: this case runs when it is
       // asked for by its name, as the test `gui-quick-explorer` asks.

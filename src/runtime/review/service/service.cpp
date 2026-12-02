@@ -1686,11 +1686,6 @@ namespace telar::runtime {
       return;
     }
 
-    // The window reads a slot's column from the grid; nothing here depends on it.
-    if (op.view() == "indent") {
-      return;
-    }
-
     throw Refusal{"The review was asked something it does not know."};
   }
 

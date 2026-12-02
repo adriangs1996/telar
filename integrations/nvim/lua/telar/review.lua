@@ -27,6 +27,8 @@ local heights = {}
 local latest = nil
 -- By buffer: the line an `open` asked for, until its `file` places it.
 local waiting = {}
+-- By buffer: the review whose `file` it asked for and was not placed yet.
+local asked = {}
 
 local function notify(message, level)
   vim.notify(message, level or info)
@@ -404,16 +406,6 @@ local function refresh(buf)
   end
 end
 
--- The window's text offset, which the runtime takes as a slot's column.
-local function tell_indent(win)
-  local found, wininfo = pcall(vim.fn.getwininfo, win)
-  local textoff = found and wininfo[1] and wininfo[1].textoff
-  if textoff and textoff ~= vim.w[win].telar_review_indent then
-    vim.w[win].telar_review_indent = textoff
-    send({ op = "indent", window = win, columns = textoff })
-  end
-end
-
 -- Placing a file ---------------------------------------------------------------------------
 
 local map_keys
@@ -551,13 +543,13 @@ local function place(buf, data)
 
   local line = waiting[buf]
   waiting[buf] = nil
+  asked[buf] = nil
   if first and not line then
     line = first_unseen(state)
   end
 
   for _, window in ipairs(vim.fn.win_findbuf(buf)) do
     apply_window(window, state)
-    tell_indent(window)
     if line then
       api.nvim_win_set_cursor(window, { math.min(line, count), 0 })
       api.nvim_win_call(window, function()
@@ -1077,31 +1069,8 @@ api.nvim_create_autocmd("BufWinEnter", {
     local state = buffers[event.buf]
     if state then
       apply_window(win, state)
-      tell_indent(win)
     else
       restore_window(win)
-    end
-  end,
-})
-
-api.nvim_create_autocmd("WinResized", {
-  group = group,
-  callback = function()
-    for _, win in ipairs(vim.v.event.windows or {}) do
-      if api.nvim_win_is_valid(win) and buffers[api.nvim_win_get_buf(win)] then
-        tell_indent(win)
-      end
-    end
-  end,
-})
-
-api.nvim_create_autocmd("OptionSet", {
-  group = group,
-  pattern = { "number", "relativenumber", "signcolumn", "foldcolumn" },
-  callback = function()
-    local win = api.nvim_get_current_win()
-    if buffers[api.nvim_win_get_buf(win)] then
-      tell_indent(win)
     end
   end,
 })
@@ -1205,6 +1174,36 @@ end
 
 local levels = { info = info, warn = warn, error = vim.log.levels.ERROR }
 
+-- A buffer of a file of the latest review asks for its hunks once, however it was opened.
+local function ask_file(buf)
+  local review = latest and reviews[latest]
+  if not review or asked[buf] == review.key or (buffers[buf] and buffers[buf].key == review.key) then
+    return
+  end
+
+  local root = vim.uv.fs_realpath(review.root) or review.root
+  local name = vim.uv.fs_realpath(api.nvim_buf_get_name(buf))
+  if not name or name:sub(1, #root + 1) ~= root .. "/" then
+    return
+  end
+
+  local path = name:sub(#root + 2)
+  for _, file in ipairs(review.files or {}) do
+    if file.path == path then
+      asked[buf] = review.key
+      send({ op = "file", key = review.key, path = path })
+      return
+    end
+  end
+end
+
+api.nvim_create_autocmd("BufEnter", {
+  group = group,
+  callback = function(event)
+    ask_file(event.buf)
+  end,
+})
+
 local handlers = {
   open = function(data)
     data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0 }
@@ -1216,10 +1215,11 @@ local handlers = {
 
     vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(data.root, data.path)))
     local buf = api.nvim_get_current_buf()
-    if buffers[buf] and data.line then
+    if buffers[buf] and buffers[buf].key == data.key and data.line then
       jump(data.line)
     else
       waiting[buf] = data.line
+      ask_file(buf)
     end
   end,
   file = function(data)

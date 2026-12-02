@@ -522,6 +522,7 @@ press("]f")
 check(api.nvim_buf_get_name(0) == repo .. "/tests/scrollback_test.cpp" and last_sent("file").path == "tests/scrollback_test.cpp", "]f opens the next file and asks for it")
 vim.cmd("buffer " .. buf)
 _G.__telar_review(vim.json.encode({ kind = "open", key = "k1", root = repo, files = { { path = "src/ring.hpp" }, { path = "src/scrollback.cpp" } }, hunks = 5, viewed = 0, pending = 0, path = "src/ring.hpp", line = 14 }))
+check(last_sent("file").path == "src/ring.hpp" and last_sent("file").key == "k1", "open asks for the file it opens")
 _G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "ring.hpp opens on new line 14, hunk 1")
 

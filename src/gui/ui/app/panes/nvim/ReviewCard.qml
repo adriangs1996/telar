@@ -85,7 +85,7 @@ Item {
             Repeater {
                 model: document.blocks
                 delegate: DocumentBlock {
-                    width: parent.width
+                    width: body.width
                     theme: card.theme
                     document: document
                 }

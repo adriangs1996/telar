@@ -42,7 +42,6 @@ what it asks:
 | `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
 | `expand` | `key`, `id`: `<leader>ro` expands or collapses the open thread | `file` with its `rows`: a collapsed thread takes its header row |
 | `show_all` | `key`, `id`: `<leader>rO` shows the open thread in the document view over the pane | nothing: the window gets the thread's cards with the `show` flag |
-| `indent` | `window` (handle), `columns` (its `textoff`): sent when a window showing a review buffer first shows it, and on `WinResized` and `OptionSet` of `number`, `relativenumber`, `signcolumn`, `foldcolumn`, when it changed | nothing: the runtime reads a slot's column from the grid |
 
 Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are decimal.
 
