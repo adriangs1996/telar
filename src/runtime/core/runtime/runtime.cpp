@@ -820,7 +820,7 @@ namespace telar::runtime {
           throw RequestError{FailureCode::invalid_request, "working directory is too long"};
         }
 
-        ds::Array<char, launch_directory_bytes> joined;
+        ds::Array<char, launch_directory_bytes> joined{};
 
         std::ranges::copy(below, std::ranges::copy(home, joined.viewMut().begin()).out);
         launch.cwd = ownDirectory(directory, {joined.data(), home.size() + below.size()});
