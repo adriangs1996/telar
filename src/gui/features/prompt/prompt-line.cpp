@@ -203,7 +203,8 @@ namespace telar::gui::features::prompt {
         delivery_(memory),
         walk_(memory),
         correction_(memory),
-        ranked_(memory) {}
+        ranked_(memory),
+        held_(memory) {}
 
   Editor& Line::editorMut() noexcept {
     return editor_;
@@ -495,6 +496,27 @@ namespace telar::gui::features::prompt {
     editor_.clear();
     history_index_.reset();
     ++revision_;
+  }
+
+  void Line::hold(std::string_view command, std::uint16_t column) {
+    held_.assign(command);
+    held_column_ = column;
+    ++revision_;
+  }
+
+  void Line::release() noexcept {
+    if (!held_.empty()) {
+      held_.clear();
+      ++revision_;
+    }
+  }
+
+  std::string_view Line::held() const noexcept {
+    return held_.view();
+  }
+
+  ds::Option<std::uint16_t> Line::heldColumn() const noexcept {
+    return held_.empty() ? ds::none : ds::Option{held_column_};
   }
 
   void Line::countSecretKey() noexcept {

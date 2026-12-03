@@ -132,6 +132,8 @@ export namespace telar::gui::features::prompt {
     bool succeeded = false;
     // The line ran a command the recall remembers, whose end the shell has not reported yet.
     bool awaiting_end = false;
+    // Since when the line holds the command it sent (Line::hold), as `now` reads the clock.
+    ds::Option<std::int64_t> held_since;
     // What the shell's own line editor held when a command cleared it (PaneTypeahead), for the
     // line to take at the next prompt.
     Name typeahead;
@@ -212,6 +214,16 @@ export namespace telar::gui::features::prompt {
 
     [[nodiscard]] [[tbc::hot_path]] inline std::size_t cursor() const noexcept {
       return line_.editor().text().cursor();
+    }
+
+    // The command sent, which an empty line shows until the shell runs it, and the column the
+    // line stays at meanwhile (Line::hold).
+    [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> held() const noexcept {
+      return line_.held();
+    }
+
+    [[nodiscard]] [[tbc::hot_path]] inline ds::Option<std::uint16_t> heldColumn() const noexcept {
+      return line_.heldColumn();
     }
 
     // The other end of the selection; the cursor without one.
@@ -454,9 +466,25 @@ export namespace telar::gui::features::prompt {
   inline constexpr std::size_t sent_commands_limit = 64;
 
   // The line's `command` went out under `request_id`, for a runtime that answers it: the line
-  // clears at once, as the shell's would, but remembers nothing until the runtime typed it.
+  // clears at once (hold shows the command meanwhile), but remembers nothing until the runtime
+  // typed it.
   // `kept` when the history filters keep it. False when too many wait: the caller commits it.
   [[nodiscard]] bool sent(State& state, PaneLine& line, std::uint64_t request_id, std::string_view command, bool kept);
+
+  // The line cleared for `command`, sent to the shell at `now` with its cursor at `column`: the
+  // line shows it, and stands for the shell's prompt, until the shell reports it left the prompt
+  // (follow), or from the first frame past `Held::limit`, for a shell that runs nothing for the
+  // line. Without it the line blanks for the round trip and the shell's echo shows through.
+  void hold(PaneLine& line, std::string_view command, std::uint16_t column, std::int64_t now);
+
+  struct Held {
+    static constexpr std::chrono::milliseconds limit{1000};
+  };
+
+  void release(PaneLine& line) noexcept;
+
+  // Whether pane `pane_id`'s line holds the command it sent.
+  [[nodiscard]] bool holds(const Lines& lines, std::uint64_t pane_id) noexcept;
 
   // The pane that sent the command waiting under `request_id`; none when no command waits there.
   [[nodiscard]] ds::Option<std::uint64_t> sentFrom(const State& state, std::uint64_t request_id) noexcept;
@@ -787,6 +815,9 @@ namespace telar::gui::features::prompt {
   void output(Lines& lines, std::uint64_t pane_id, Now&& now) noexcept {
     if (auto* line = find(lines, pane_id)) {
       line->output = std::forward<Now>(now)();
+      if (line->held_since && std::chrono::nanoseconds{line->output - *line->held_since} >= Held::limit) {
+        release(*line);
+      }
     }
   }
 

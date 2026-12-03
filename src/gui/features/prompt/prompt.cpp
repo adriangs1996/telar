@@ -312,6 +312,22 @@ namespace telar::gui::features::prompt {
     return true;
   }
 
+  void hold(PaneLine& line, std::string_view command, std::uint16_t column, std::int64_t now) {
+    line.line.hold(command, column);
+    line.held_since = now;
+  }
+
+  void release(PaneLine& line) noexcept {
+    line.line.release();
+    line.held_since.reset();
+  }
+
+  bool holds(const Lines& lines, std::uint64_t pane_id) noexcept {
+    const auto* found = lines.find(pane_id);
+
+    return found != nullptr && std::as_const(**found).held_since.hasValue();
+  }
+
   ds::Option<std::uint64_t> sentFrom(const State& state, std::uint64_t request_id) noexcept {
     const auto* found = state.sent_commands.find(request_id);
 
@@ -342,6 +358,9 @@ namespace telar::gui::features::prompt {
     auto taken = state.sent_commands.remove(request_id);
     // Written back only into an empty line: what was typed since is the person's.
     auto* line = taken ? lineOf(lines, taken->pane_id) : nullptr;
+    if (line != nullptr) {
+      release(*line);
+    }
 
     if (line != nullptr && line->line.editor().text().empty()) {
       line->line.write(taken->command.view());
@@ -443,6 +462,10 @@ namespace telar::gui::features::prompt {
   }
 
   ds::Option<Outcome> follow(PaneLine& line, const PaneShell& previous, const PaneShell& current, std::int64_t now) {
+    if (current.phase != previous.phase || current.commands != previous.commands) {
+      release(line);
+    }
+
     auto& typed = line.line;
 
     if (current.phase != ShellPhase::running || current.echo) {

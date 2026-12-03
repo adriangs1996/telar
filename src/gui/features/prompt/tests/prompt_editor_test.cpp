@@ -124,6 +124,25 @@ namespace {
       static_cast<void>(feature::follow(line(), previous, current, 0));
     }
 
+    // `command` sent under `request_id` at `now`, the shell's cursor at `column`, as the owner
+    // sends a command the runtime answers.
+    [[nodiscard]] bool send(std::string_view command, std::uint64_t request_id, std::uint16_t column, std::int64_t now) {
+      if (!feature::sent(state_, line(), request_id, command, true)) {
+        return false;
+      }
+
+      feature::hold(line(), command, column, now);
+      return true;
+    }
+
+    void refuse(std::uint64_t request_id) {
+      static_cast<void>(feature::refused(state_, lines_, request_id));
+    }
+
+    [[nodiscard]] bool holds() const {
+      return feature::holds(lines_, pane_id);
+    }
+
     // A key while a program runs, as the queue reads it.
     Outcome pressRunning(const KeyPress& key) {
       return feature::press(state_, line(), Surface::running, key, {.configuration = configuration_, .dialect = telar::shell::Dialect::posix});
@@ -1651,6 +1670,41 @@ namespace {
     require(rejected("cat --bogus ").empty(), "a spec not marked complete marks nothing");
   }
 
+  // A command sent stays shown where the shell's line started until the shell reports it left its
+  // prompt. A shell that runs nothing for the line lets go after the limit, and a command the
+  // runtime refuses comes back to the line.
+  void sentCommandStaysUntilTheShellRunsIt() {
+    constexpr std::int64_t moment = 1'000'000;
+    constexpr std::int64_t limit = std::chrono::nanoseconds{Held::limit}.count();
+    constexpr std::uint16_t column = 2;
+    const telar::PaneShell prompt{.pane_id = 1, .shell = telar::IntegratedShell::zsh, .phase = telar::ShellPhase::prompt, .shell_foreground = true};
+    auto running = prompt;
+
+    running.phase = telar::ShellPhase::running;
+    Editor editor;
+
+    editor.write("ls -la");
+    require(editor.send("ls -la", 1, column, 0), "the command waits for the runtime's answer");
+    require(editor.view().text().empty() && editor.holds(), "the line clears and holds the command");
+    require(editor.view().held() == std::string_view{"ls -la"} && editor.view().heldColumn().hasValue() && *editor.view().heldColumn() == column, "it shows the command where the shell's line started");
+    editor.output(moment);
+    require(editor.holds(), "a frame of the shell still at its prompt keeps it");
+    editor.follow(prompt, running);
+    require(!editor.holds() && editor.view().held().empty() && !editor.view().heldColumn().hasValue(), "the shell running it lets it go");
+
+    editor.follow(running, prompt);
+    require(editor.send("# nothing", 2, column, 0), "the command waits for the runtime's answer");
+    editor.output(limit - 1);
+    require(editor.holds(), "a shell that reports nothing keeps it for the limit");
+    editor.output(limit);
+    require(!editor.holds(), "and no longer");
+
+    require(editor.send("make", 3, column, 0), "the command waits for the runtime's answer");
+    editor.refuse(3);
+    require(!editor.holds() && editor.view().text() == std::string_view{"make"}, "a refused command comes back to the line, no longer held");
+  }
+
+  const telar::testing::Case case_sent_command_stays_until_the_shell_runs_it{"prompt_editor.sent_command_stays_until_the_shell_runs_it", sentCommandStaysUntilTheShellRunsIt};
   const telar::testing::Case case_write_starts_history_over{"prompt_editor.write_starts_history_over", writeStartsHistoryOver};
   const telar::testing::Case case_grapheme_motions{"prompt_editor.grapheme_motions", graphemeMotions};
   const telar::testing::Case case_vim_fixes{"prompt_editor.vim_fixes", vimFixes};

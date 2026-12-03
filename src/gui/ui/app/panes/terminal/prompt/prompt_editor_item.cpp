@@ -585,9 +585,12 @@ namespace telar::gui::qt {
     maximum_rows_ = std::max<int>(1, controller_->configuration().prompt.max_lines);
 
     const auto line = controller_->line(pane_id_);
-    const auto text = !line ? std::string_view{} : line->text();
-    const auto cursor = !line ? 0 : line->cursor();
-    const auto anchor = !line ? 0 : line->anchor();
+    const auto typed = !line ? std::string_view{} : line->text();
+    // An empty line shows the command it sent until the shell runs it, the caret at its end.
+    const bool holding = typed.empty() && line && !line->held().empty();
+    const auto text = holding ? line->held() : typed;
+    const auto cursor = !line || holding ? text.size() : line->cursor();
+    const auto anchor = !line || holding ? text.size() : line->anchor();
     const auto composing = preedit_.toUtf8();
     const auto composed = compose(text, cursor, std::string_view{composing.constData(), static_cast<std::size_t>(composing.size())});
 

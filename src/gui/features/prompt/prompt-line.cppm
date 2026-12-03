@@ -156,6 +156,18 @@ namespace telar::gui::features::prompt {
     // `command` unless it is empty. Until then the text stays, for a delivery that fails.
     void committed(std::string_view command);
 
+    // The command sent from the line, which the line shows while empty until the shell is seen
+    // running it, so it does not blank while the shell takes it. `column` is where the shell's
+    // cursor stood: a kept prompt's editor stays there while the shell echoes the command.
+    void hold(std::string_view command, std::uint16_t column);
+
+    void release() noexcept;
+
+    // Empty when the line holds nothing.
+    [[nodiscard]] std::string_view held() const noexcept;
+
+    [[nodiscard]] ds::Option<std::uint16_t> heldColumn() const noexcept;
+
     void countSecretKey() noexcept;
 
     void clearSecret() noexcept;
@@ -235,6 +247,9 @@ namespace telar::gui::features::prompt {
     tbc::val_a<ds::String<Memory>> correction_;
     // The runtime's ranked suggestion and its history entry, and the entry a key took whole.
     tbc::val_a<ds::String<Memory>> ranked_;
+    // The command sent, shown until the shell runs it (hold).
+    tbc::val_a<ds::String<Memory>> held_;
+    std::uint16_t held_column_ = 0;
     std::uint64_t ranked_id_ = 0;
     std::uint64_t chosen_ = 0;
     // How many commands back Up went; none at the line being written, or once what Up brought

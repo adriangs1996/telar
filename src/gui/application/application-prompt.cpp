@@ -212,8 +212,9 @@ namespace telar::gui::application::prompt {
     // Sends what pane `pane_id`'s line decided: a command to run, a line for the running program,
     // or raw bytes the shell reads as keys. Commands are validated like a pasted history entry,
     // and the line lets go of one only once it is sent: one that cannot be stays in the editor.
-    // A runtime that answers a command has the line clear at once, as the shell's would, and
-    // nothing remember it until it says it typed it: one it refuses comes back (refused).
+    // A runtime that answers a command has the line clear at once, showing the command until the
+    // shell runs it (hold), and nothing remember it until it says it typed it: one it refuses
+    // comes back (refused).
     // The text is copied first: sending it reaches the line again, for a secret prompt's dots.
     void deliver(Session& session, std::uint64_t pane_id, Outcome outcome) {
       const auto* pane = findPane(session.panes, pane_id);
@@ -234,6 +235,8 @@ namespace telar::gui::application::prompt {
         // What the history does not keep, the suggestions do not offer.
         const bool kept = session.configuration.history_filters.allowsPane(text.view(), std::string_view{pane->cwd});
 
+        // Where the shell's line starts, read before sending: the shell's echo moves its cursor.
+        const auto column = pane->screen.cursor().x;
         const auto request_id = session.runCommand(pane_id, text.view());
         // Sending reaches the session, so the line is found again.
         auto* sent = features::prompt::find(session.prompt_lines, pane_id);
@@ -241,15 +244,14 @@ namespace telar::gui::application::prompt {
           break;
         }
 
-        if (*request_id != 0 && features::prompt::sent(session.prompt, *sent, *request_id, text.view(), kept)) {
-          break;
+        if (*request_id == 0 || !features::prompt::sent(session.prompt, *sent, *request_id, text.view(), kept)) {
+          features::prompt::committed(*sent, kept ? text.view() : std::string_view{});
+          if (kept) {
+            features::prompt::remember(session.prompt, text.view(), place(session, pane_id));
+          }
         }
 
-        features::prompt::committed(*sent, kept ? text.view() : std::string_view{});
-        if (kept) {
-          features::prompt::remember(session.prompt, text.view(), place(session, pane_id));
-        }
-
+        features::prompt::hold(*sent, text.view(), column, static_cast<std::int64_t>(Access::now(session)));
         break;
       }
       case Outcome::answer: {
@@ -361,6 +363,11 @@ namespace telar::gui::application::prompt {
     // telar's editor stays while copy mode, which owns the keys, reads the scrollback.
     if (pane == nullptr || !pane->attached || pane->exited || (features::terminal::copy_mode::view(session.copy_mode).active() && mode != PromptMode::telar)) {
       return Surface::none;
+    }
+
+    // The line stands for the prompt until the shell reports it runs the command it sent.
+    if (features::prompt::holds(session.prompt_lines, pane_id)) {
+      return Surface::editor;
     }
 
     return features::prompt::surface(pane->shell, pane->screen.modes().alternate_screen, mode == PromptMode::telar);

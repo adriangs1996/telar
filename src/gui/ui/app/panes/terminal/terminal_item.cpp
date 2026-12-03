@@ -1088,10 +1088,24 @@ namespace telar::gui::qt {
       auto prompt = promptRows(screen, editing, GuiSession::liveFrom(*current));
 
       prompt.kept = keep;
-      prompt_cut_ = promptCut(drawn, prompt, screen.cursor());
+      // The line holds the command it sent: it stays where the shell's line started while the
+      // shell echoes the command, which moves its cursor.
+      const auto line = editing ? controller_->prompt().line(pane_id_) : ds::none;
+      const auto held = line ? line->heldColumn() : ds::none;
+      auto cursor = screen.cursor();
+
+      if (held) {
+        cursor.x = *held;
+      }
+
+      prompt_cut_ = promptCut(drawn, prompt, cursor);
       hideShellPrompt(hidden_rows_, drawn, prompt, *current, editing);
 
       places = rowPlaces(*current, drawn, prompt, top_row_);
+      if (held && places.cursor_column >= 0) {
+        places.cursor_column = *held;
+      }
+
       const bool telar = controller_->configuration().prompt.mode == PromptMode::telar && current->shell.shell != IntegratedShell::none && !screen.modes().alternate_screen;
       if (telar) {
         const auto host = shellHost(*current);
