@@ -115,6 +115,7 @@ Item {
                     required property var modelData
                     required property int index
 
+                    objectName: "reviewCardBlock"
                     width: body.width
                     sourceComponent: modelData.kind === "code" && modelData.info === "suggestion" ? suggestion : block
 
@@ -171,6 +172,15 @@ Item {
                     }
                 }
             }
+        }
+
+        // A comment whose render failed or was too large: its source, said so.
+        ChromeText {
+            objectName: "reviewCardUnrendered"
+            visible: !card.record.collapsed && card.record.plain
+            text: "could not render"
+            pixelSize: card.typography.small
+            color: card.colors.subtext0 ?? card.colors.text
         }
 
         Text {
