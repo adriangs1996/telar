@@ -3553,9 +3553,11 @@ namespace telar::runtime {
     delivery.directory.assign(session.root.view());
   }
 
-  // Read, search and `telar review` only: any other command, the web and MCP servers are denied,
-  // never asked. It loads no settings file, whose allow rules could give it more, and reads no file
-  // outside its worktree. Only the user's sign-in reaches it, as --settings.
+  // Read, search and `telar review`. Under dontAsk a shell command runs only when an allow rule
+  // names it or Claude Code judges it read-only inside the worktree (`git log`, `git diff`); one
+  // that reads outside it, writes or reaches the network (`curl`), the web and MCP servers are
+  // denied, never asked. It loads no settings file, whose allow rules could give it more, and its
+  // file tools read nothing outside its worktree. Only the user's sign-in reaches it, as --settings.
   void ReviewService::restrictClaude(const Session& session, ReviewDelivery& delivery) {
     Text listing{memory_};
     Text sign_in{memory_};

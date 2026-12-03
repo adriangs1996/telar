@@ -269,10 +269,13 @@ claude --restricted --tools Read,Grep,Glob,Bash \
   --permission-mode dontAsk --strict-mcp-config [--settings SIGN_IN] -- PROMPT
 ```
 
-It reads and searches files, lists the review and files drafts. Any other command, a compound
-one such as `telar review comment … && curl …`, a command substitution, the web and MCP servers
-are denied, not asked. `--restricted` loads no Claude Code settings file, yours or the
-project's, so no allow rule gives it more, and its file tools read nothing outside the worktree.
+It reads and searches files, lists the review and files drafts, and runs the shell commands
+Claude Code judges read-only inside the worktree, such as `git log`, `git diff` or `wc -l`. A
+command that reads outside the worktree (`cat /etc/hosts`, `ls ~`), writes (`touch`) or reaches
+the network (`curl`), a compound one such as `telar review comment … && curl …`, a command
+substitution, the web and MCP servers are denied, not asked. `--restricted` loads no Claude Code
+settings file, yours or the project's, so no allow rule gives it more, and its file tools read
+nothing outside the worktree.
 Your sign-in still reaches it: telar reads your own settings file (`$CLAUDE_CONFIG_DIR/settings.json`,
 else `~/.claude/settings.json`, never the project's) and passes `--settings` with only
 `apiKeyHelper`, `proxyAuthHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,
