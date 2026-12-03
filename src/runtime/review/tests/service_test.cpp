@@ -500,12 +500,37 @@ namespace {
     ask(std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Why?"}})", key));
     check(Reviewer::payload(ask(std::format(R"({{"op":"fix","key":"{}"}})", key)), "agents").contains(R"("reviewers":[])"), "a fix offers no reviewer");
 
-    const auto started = ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
+    // The user's own Claude Code settings, which --restricted does not load: none yet.
+    const auto claude_directory = std::format("{}/claude-config", fixture.directory.path());
+    const auto start_claude = [&] {
+      return ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
+    };
+
+    ::setenv("CLAUDE_CONFIG_DIR", claude_directory.c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
+
+    const auto started = start_claude();
     const std::vector<std::string> expected{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json worktree:fix-scrollback)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
 
     check(started.delivery.hasValue() && started.delivery->program.view() == "claude" && started.delivery->directory.view() == field(opened, "root"), "claude, in the review's worktree");
-    check(arguments(*started.delivery) == expected, "restricted to reading and telar review");
+    check(arguments(*started.delivery) == expected, "restricted to reading and telar review, with no settings file no --settings");
     check(started.delivery->text.view().starts_with("Review the changes on worktree:fix-scrollback"), "with the review prompt");
+
+    // Only the sign-in of the user's settings reaches it, re-encoded as one argument: never their
+    // permissions, hooks, MCP servers, or a variable of env that does not sign in.
+    const auto settings = claude_directory + "/settings.json";
+    auto signed_in = expected;
+
+    std::filesystem::create_directories(claude_directory);
+    std::ofstream{settings} << R"json({"permissions":{"allow":["Bash(curl *)"]},"apiKeyHelper":"~/bin/key \"a\"","hooks":{"SessionStart":[]},"mcpServers":{"web":{"command":"web"}},"awsAuthRefresh":"aws sso login","model":"opus","env":{"ANTHROPIC_BASE_URL":"https://gateway.example","CLAUDE_CODE_USE_BEDROCK":"1","CLAUDE_CODE_SHELL_PREFIX":"/bin/sh -c","NODE_OPTIONS":"--require x"}})json" << "\n";
+    std::filesystem::permissions(settings, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write | std::filesystem::perms::group_read | std::filesystem::perms::others_read);
+    signed_in.insert(signed_in.end() - 1, {"--settings", R"({"apiKeyHelper":"~/bin/key \"a\"","awsAuthRefresh":"aws sso login","env":{"ANTHROPIC_BASE_URL":"https://gateway.example","CLAUDE_CODE_USE_BEDROCK":"1"}})"});
+    check(arguments(*start_claude().delivery) == signed_in, "the sign-in alone");
+    std::filesystem::permissions(settings, std::filesystem::perms::group_write, std::filesystem::perm_options::add);
+    check(arguments(*start_claude().delivery) == expected, "a settings file others may write is not read");
+    std::ofstream{settings} << R"({"apiKeyHelper":)" << "\n";
+    std::filesystem::permissions(settings, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+    check(arguments(*start_claude().delivery) == expected, "nor an invalid one");
+    std::filesystem::remove(settings);
     check(Reviewer::payload(ask(std::format(R"({{"op":"new_reviewer","key":"{}","provider":"codex"}})", key)), "notify").contains("cannot keep that agent"), "a CLI telar cannot restrict is refused");
 
     // With Pi installed too, the reviewer of a provider that did not write the change comes first;
@@ -819,6 +844,9 @@ namespace {
     static_cast<void>(fixture.git(fixture.worktree(), std::format("push -q '{}' HEAD:refs/pull/7/head", remote)));
     static_cast<void>(fixture.git(fixture.main(), std::format("remote add origin '{}'", remote)));
     fixture.hostile();
+
+    // No settings file of the user's, whatever the machine has.
+    ::setenv("CLAUDE_CONFIG_DIR", std::format("{}/claude-config", fixture.directory.path()).c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
 
     Reviewer reviewer{database(fixture)};
     const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open");

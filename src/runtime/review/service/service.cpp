@@ -529,11 +529,10 @@ namespace telar::runtime {
       }
     }
 
-    // Telar's state extension for Pi, as `telar integration install pi` writes it, when it is there:
-    // loaded beside the reviewer's so the sidebar still sees the reviewer work. Empty when it is
-    // not, or the file there is not telar's.
-    void piStateExtension(ConcurrentMemory& memory, Text& out) {
-      const auto provider = config::IntegrationProvider::describe(AgentProvider::pi);
+    // The user's own file of `agent` that `telar integration install` writes, in the agent's
+    // directory override when set, else under HOME.
+    void agentFile(ConcurrentMemory& memory, AgentProvider agent, Text& out) {
+      const auto provider = config::IntegrationProvider::describe(agent);
       const auto* variable = std::getenv(provider.environment); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
       // Copied out of the environment, as installed() does: another thread may change it.
       const Text directory{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
@@ -548,6 +547,117 @@ namespace telar::runtime {
 
       out.push('/');
       out.append(provider.file);
+    }
+
+    // The settings that sign Claude Code in, which --restricted would not load from the user's own
+    // settings file: the helpers and the variables of `env` that reach the model, as one JSON object
+    // for --settings. Never a permission, hook, MCP server or plugin. Empty when there are none, or
+    // the file is missing, invalid, too large, or someone else's or writable by others.
+    void claudeSignIn(ConcurrentMemory& memory, Text& out) {
+      constexpr std::size_t settings_limit = 1024 * 1024;
+      constexpr mode_t writable_by_others = 0022;
+      constexpr ds::Array<std::string_view, 6> helpers{"apiKeyHelper", "proxyAuthHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper"};
+      constexpr ds::Array<std::string_view, 3> prefixes{"ANTHROPIC_", "AWS_", "VERTEX_REGION_"};
+      constexpr ds::Array<std::string_view, 23> variables{
+          "CLAUDE_CODE_USE_BEDROCK",
+          "CLAUDE_CODE_USE_VERTEX",
+          "CLAUDE_CODE_USE_FOUNDRY",
+          "CLAUDE_CODE_USE_GATEWAY",
+          "CLAUDE_CODE_USE_MANTLE",
+          "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+          "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+          "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+          "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+          "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+          "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+          "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+          "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+          "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+          "CLAUDE_CODE_CLIENT_CERT",
+          "CLAUDE_CODE_CLIENT_KEY",
+          "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+          "CLOUD_ML_REGION",
+          "GOOGLE_APPLICATION_CREDENTIALS",
+          "HTTPS_PROXY",
+          "HTTP_PROXY",
+          "NO_PROXY",
+          "NODE_EXTRA_CA_CERTS",
+      };
+
+      const auto signs_in = [&](std::string_view name) {
+        return std::ranges::contains(variables.view(), name) || std::ranges::any_of(prefixes.view(), [&](std::string_view prefix) {
+          return name.starts_with(prefix);
+        });
+      };
+
+      Text path{memory};
+      JsonWriter json{memory};
+      Text text{memory};
+      bool kept = false;
+
+      out.clear();
+      agentFile(memory, AgentProvider::claude, path);
+      try {
+        // Followed when it is a link, as Claude Code follows it; what it opens must be the user's alone to write.
+        const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        struct stat metadata{};
+
+        if (!file || ::fstat(file.get(), &metadata) != 0 || metadata.st_uid != ::geteuid() || (metadata.st_mode & writable_by_others) != 0) {
+          return;
+        }
+
+        const auto contents = readFileContents(memory, file.get(), settings_limit);
+        const auto settings = JsonValue::parse(contents.view());
+
+        json.open();
+        for (const auto name : helpers.view()) {
+          if (const auto value = settings.field(name); value && value->encoded().starts_with('"')) {
+            value->string(text);
+            json.field(name, text.view());
+            kept = true;
+          }
+        }
+
+        if (const auto env = settings.field("env"); env && env->encoded().starts_with('{')) {
+          bool opened = false;
+
+          env->eachMember([&](const JsonValue& key, const JsonValue& value) {
+            key.string(text);
+            if (!signs_in(text.view()) || !value.encoded().starts_with('"')) {
+              return;
+            }
+
+            if (!opened) {
+              json.key("env").open();
+              opened = true;
+            }
+
+            json.key(text.view());
+            value.string(text);
+            json.string(text.view());
+          });
+
+          if (opened) {
+            json.close();
+            kept = true;
+          }
+        }
+
+        json.close();
+      } catch (const std::exception&) {
+        return;
+      }
+
+      if (kept) {
+        out.assign(json.view());
+      }
+    }
+
+    // Telar's state extension for Pi, as `telar integration install pi` writes it, when it is there:
+    // loaded beside the reviewer's so the sidebar still sees the reviewer work. Empty when it is
+    // not, or the file there is not telar's.
+    void piStateExtension(ConcurrentMemory& memory, Text& out) {
+      agentFile(memory, AgentProvider::pi, out);
 
       const FileDescriptor file{::open(out.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       ds::Array<char, pi_state_marker.size()> head{};
@@ -2961,19 +3071,28 @@ namespace telar::runtime {
 
       // Read, search and `telar review` only: any other command, the web and MCP servers are
       // denied, never asked. It loads no settings file, whose allow rules could give it more, and
-      // reads no file outside its worktree.
+      // reads no file outside its worktree. Only the user's sign-in reaches it, as --settings.
       if (reviewer && provider.view() == "claude") {
         Text listing{memory_};
+        Text sign_in{memory_};
 
         listing.assign("Bash(telar review --json ");
         listing.append(session.source.view());
         listing.push(')');
+        claudeSignIn(memory_, sign_in);
 
-        const ds::Array<std::string_view, 10> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+        const ds::Array<std::string_view, 9> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config"};
 
         for (const auto argument : arguments.view()) {
           delivery.arguments.emplace(memory_, argument);
         }
+
+        if (!sign_in.empty()) {
+          delivery.arguments.emplace(memory_, "--settings");
+          delivery.arguments.emplace(memory_, sign_in.view());
+        }
+
+        delivery.arguments.emplace(memory_, "--");
       }
 
       // Pi has no allow rule for one command, so no shell at all: read, search, and the two tools

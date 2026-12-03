@@ -264,15 +264,23 @@ of the review's worktree with the review prompt. Claude Code gets these flags:
 ```sh
 claude --restricted --tools Read,Grep,Glob,Bash \
   --allowedTools 'Bash(telar review comment *)' 'Bash(telar review --json SOURCE)' \
-  --permission-mode dontAsk --strict-mcp-config -- PROMPT
+  --permission-mode dontAsk --strict-mcp-config [--settings SIGN_IN] -- PROMPT
 ```
 
 It reads and searches files, lists the review and files drafts. Any other command, a compound
 one such as `telar review comment … && curl …`, a command substitution, the web and MCP servers
 are denied, not asked. `--restricted` loads no Claude Code settings file, yours or the
 project's, so no allow rule gives it more, and its file tools read nothing outside the worktree.
-A sign-in kept in a settings file, such as `apiKeyHelper`, does not reach it either: sign in to
-Claude Code itself.
+Your sign-in still reaches it: telar reads your own settings file (`$CLAUDE_CONFIG_DIR/settings.json`,
+else `~/.claude/settings.json`, never the project's) and passes `--settings` with only
+`apiKeyHelper`, `proxyAuthHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,
+`otelHeadersHelper` and the variables of `env` that pick and reach the model provider
+(`ANTHROPIC_*`, `AWS_*`, `VERTEX_REGION_*`, `CLAUDE_CODE_USE_BEDROCK` and the other provider
+switches, their `CLAUDE_CODE_SKIP_*_AUTH`, client certificates, `CLOUD_ML_REGION`,
+`GOOGLE_APPLICATION_CREDENTIALS`, the proxy variables and `NODE_EXTRA_CA_CERTS`). Permissions,
+hooks, MCP servers, plugins and every other key stay out. telar reads the file only when it is
+yours, no one else may write it, and it is valid JSON of at most 1 MiB; otherwise the reviewer
+starts without `--settings`.
 
 Pi has no rule that allows one command and not another, so its reviewer gets no shell at all:
 
