@@ -330,7 +330,8 @@ export namespace telar::runtime {
     static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
     static std::string_view stateName(ReviewCommentState state) noexcept;
 
-    static void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result);
+    // Each part of `card` with `document`, as NvimCard sends it: one message for a card without one.
+    static void pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result);
     // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
     void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const;
     // The shown file's content shows the lines a suggestion replaces.

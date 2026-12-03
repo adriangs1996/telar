@@ -26,8 +26,9 @@ export {
       // a frame.
       static constexpr std::size_t comments = 128;
       static constexpr std::size_t comment_bytes = std::size_t{16} * 1024;
-      // A card's document: a comment that renders larger shows its source instead.
-      static constexpr std::size_t document_bytes = std::size_t{64} * 1024;
+      // A card's document: a comment that renders larger shows its source instead. A source of
+      // `comment_bytes` renders to a few hundred KiB at most.
+      static constexpr std::size_t document_bytes = std::size_t{1024} * 1024;
       static constexpr std::size_t slots = 64;
       static constexpr std::size_t chip_bytes = 128;
       // A file's flags: at most 16 names of at most 32 bytes, separated by spaces.
@@ -284,12 +285,14 @@ export {
               Field<&NvimReview::path, Text16<ReviewWireLimits::path_bytes>, "path">> {};
 
     // Rows of a grid that an editor keeps for a card or a hunk header: from `row`, `rows` of them,
-    // the cells from column `indent` on, which the client paints in place of their cells.
+    // the cells from column `indent` on, which the client paints in place of their cells. A slot
+    // the grid's top cuts keeps `hidden_above` more rows above it, scrolled out of view.
     struct NvimSlot {
       ReviewSlotKind kind{};
       std::uint64_t id{};
       std::uint16_t row{};
       std::uint16_t rows{};
+      std::uint16_t hidden_above{};
       std::uint16_t indent{};
 
       friend bool operator==(const NvimSlot&, const NvimSlot&) = default;
@@ -302,6 +305,7 @@ export {
               Field<&NvimSlot::id, u64, "id">,
               Field<&NvimSlot::row, u16, "row">,
               Field<&NvimSlot::rows, u16, "rows">,
+              Field<&NvimSlot::hidden_above, u16, "hidden_above">,
               Field<&NvimSlot::indent, u16, "indent">> {};
 
     // The slots of a grid sent in frame `frame_id`, which take effect with that NvimFrame. Sent
@@ -329,16 +333,22 @@ export {
       reviewer,
     };
 
-    // What a card shows: its header chips, the actions it offers, and its body.
+    // What a card shows: its header chips, the actions it offers, and its body, in parts as
+    // PaneDocument sends a document. A comment's card sends `size` bytes of document from
+    // `offset` 0 on, one part after another, each with the same chips; the client shows it once
+    // `offset + bytes` reaches `size`. A hunk's header has no document. Size 0 withdraws a
+    // comment's card.
     struct NvimCard {
+      static constexpr auto max_size = static_cast<std::uint32_t>(ReviewWireLimits::document_bytes);
+      // Small enough that a part never holds a pane's frames back for long.
+      static constexpr std::uint32_t chunk_bytes = std::uint32_t{64} * 1024;
+
       // Bits of `flags`.
       static constexpr Byte open = 1;
       static constexpr Byte collapsed = 2;
       static constexpr Byte viewed = 4;
       static constexpr Byte staged = 8;
-      // The card is gone: the client forgets it.
-      static constexpr Byte withdrawn = 16;
-      // `document` is the comment's source, as text: it could not be rendered.
+      // The document is the comment's source, as text: it could not be rendered.
       static constexpr Byte plain = 32;
       // Show the whole thread in the document view over the pane, once.
       static constexpr Byte show = 64;
@@ -366,8 +376,12 @@ export {
       // The extension of the file the comment is on, which names the language its suggestion's
       // lines are coloured in (telar.render.highlight); empty when it has none.
       std::string_view language;
-      // What telar.render.document encodes, or plain text.
-      std::span<const Byte> document;
+      // The document telar.render.document encodes, or plain text: `bytes` of it from `offset`.
+      std::uint32_t size{};
+      std::uint32_t offset{};
+      std::span<const Byte> bytes;
+
+      void validate() const;
     };
 
     template <>
@@ -391,7 +405,9 @@ export {
               Field<&NvimCard::severity, EnumByte<ReviewSeverity, std::to_underlying(ReviewSeverity::blocker)>, "severity">,
               Field<&NvimCard::removed, MessageText16<ReviewWireLimits::comment_bytes>, "removed">,
               Field<&NvimCard::language, DisplayText16<ReviewWireLimits::chip_bytes>, "language">,
-              Field<&NvimCard::document, SizedBytes<u32, ReviewWireLimits::document_bytes, 0>, "document">> {};
+              Field<&NvimCard::size, u32, "size">,
+              Field<&NvimCard::offset, u32, "offset">,
+              Field<&NvimCard::bytes, SizedBytes<u32, NvimCard::chunk_bytes, 0>, "bytes">> {};
 
     // How many rows a card takes at the width the client drew it.
     struct NvimSlotMeasured {

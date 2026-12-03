@@ -336,7 +336,8 @@ namespace telar::gui::features::nvim {
         link(made_in),
         files(made_in),
         explore(made_in),
-        cards(made_in) {}
+        cards(made_in),
+        card_parts(made_in) {}
 
   OpenFiles::OpenFiles(Memory& memory)
       : text(memory),
@@ -809,14 +810,28 @@ namespace telar::gui::features::nvim {
       return card->kind == message.kind && card->id == message.id && card->comment == message.comment;
     };
 
-    if ((message.flags & NvimCard::withdrawn) != 0) {
+    if (message.kind == ReviewSlotKind::card && message.size == 0) {
       // A thread's first comment withdrawn takes its replies with it.
       static_cast<void>(editor->cards.retain([&](const auto& card) {
-        return !same(card) && !(message.kind == ReviewSlotKind::card && message.comment == message.id && card->kind == ReviewSlotKind::card && card->id == message.id);
+        return !same(card) && !(message.comment == message.id && card->kind == ReviewSlotKind::card && card->id == message.id);
       }));
 
       ++editor->review_revision;
       return Received::presented;
+    }
+
+    // A document comes in parts, in order from offset 0: the card shows once it is whole.
+    if (message.offset == 0) {
+      editor->card_parts.clear();
+    }
+
+    if (message.offset != editor->card_parts.size()) {
+      return Received::ignored;
+    }
+
+    editor->card_parts.extend(message.bytes);
+    if (editor->card_parts.size() < message.size) {
+      return Received::ignored;
     }
 
     auto& card = cardFor(*editor, message);
@@ -839,13 +854,19 @@ namespace telar::gui::features::nvim {
     card.text.clear();
 
     // What does not decode as a document shows as the text it is.
-    const bool plain = (message.flags & NvimCard::plain) != 0 || render::decode(message.document, card.document) != render::DecodeError::none;
+    const bool plain = (message.flags & NvimCard::plain) != 0 || render::decode(editor->card_parts.view(), card.document) != render::DecodeError::none;
 
     if (plain) {
       card.flags |= NvimCard::plain;
       card.document.clear();
-      card.text.assign(std::string_view{reinterpret_cast<const char*>(message.document.data()), message.document.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the source's bytes, as text
+
+      const auto source = editor->card_parts.view();
+
+      card.text.assign(std::string_view{reinterpret_cast<const char*>(source.data()), source.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the source's bytes, as text
     }
+
+    editor->card_parts.clear();
+    editor->card_parts.shrinkToFit();
 
     card.document_key = ++editor->next_document;
     if ((message.flags & NvimCard::show) != 0) {

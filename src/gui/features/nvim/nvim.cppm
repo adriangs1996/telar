@@ -390,6 +390,8 @@ export namespace telar::gui::features::nvim {
     ds::String<Memory> explore;
     // The cards of the review it shows, in the order the runtime sent them.
     ds::Vec<ds::Box<ReviewCard, Memory>, Memory> cards;
+    // The document of the card whose parts are coming, until it is whole.
+    ds::Vec<Byte, Memory> card_parts;
     std::uint64_t next_document = 0;
     // The thread `<leader>rO` shows whole over the pane, by its first comment; zero for none.
     std::uint64_t shown_thread = 0;

@@ -320,6 +320,39 @@ namespace {
 
     check(Reviewer::payload(refused, "notify").contains("16 KiB"), "a comment past 16 KiB is refused");
     check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file").contains("\"pending\":1"), "and nothing is stored");
+
+    // One that renders past a part's 64 KiB goes in parts, in order from offset 0, all rendered.
+    if (!program().empty()) {
+      std::string paragraphs;
+
+      for (int index = 0; index < 5000; ++index) {
+        paragraphs += "a\\n\\n";
+      }
+
+      const auto large = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"{}"}})", key, paragraphs));
+      std::vector<Byte> arena(256 * 1024);
+      std::size_t start = 0;
+      std::uint32_t size = 0;
+      std::uint32_t reached = 0;
+      std::size_t parts = 0;
+      bool ordered = true;
+
+      for (const auto end : large.card_ends.view()) {
+        DecodeStorage storage{arena};
+        const auto card = Codec::decode<NvimCard>(large.cards.view().subspan(start, end - start), storage);
+
+        if (card.kind == ReviewSlotKind::card && card.size > NvimCard::chunk_bytes) {
+          ordered = ordered && card.offset == reached && (card.flags & NvimCard::plain) == 0 && (size == 0 || card.size == size);
+          size = card.size;
+          reached += static_cast<std::uint32_t>(card.bytes.size());
+          ++parts;
+        }
+
+        start = end;
+      }
+
+      check(parts > 1 && ordered && reached == size, std::format("a large document in {} ordered parts of {} bytes", parts, size));
+    }
   }
 
   // E2E-5: Fix with Agent lists the worktree's agents and sends the prompt of the issue, exactly.

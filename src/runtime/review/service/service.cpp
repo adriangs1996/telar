@@ -448,7 +448,7 @@ namespace telar::runtime {
       render::Document<Memory> document{memory};
 
       suggestion.clear();
-      bytes.resize(std::min(encoded.size(), ReviewWireLimits::document_bytes));
+      bytes.resize(std::min((encoded.size() + 3) / 4 * 3, ReviewWireLimits::document_bytes));
 
       const auto decoded = encoded.empty() ? ds::none : base64::decode(encoded, bytes.viewMut());
       if (!decoded || render::decode(bytes.view().first(*decoded), document) != render::DecodeError::none) {
@@ -2389,13 +2389,20 @@ namespace telar::runtime {
     return names[std::to_underlying(state)];
   }
 
-  void ReviewService::pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) {
-    const auto start = result.cards.size();
+  void ReviewService::pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result) {
+    card.size = static_cast<std::uint32_t>(document.size());
 
-    result.cards.resize(start + Codec::encodedSize(card));
-    static_cast<void>(Codec::encode(card, result.cards.viewMut().subspan(start)));
-    result.card_ends.push(static_cast<std::uint32_t>(result.cards.size()));
-    result.card_panes.push(pane);
+    // A card without a document is one part of size 0.
+    for (bool more = true; more; more = card.offset < card.size) {
+      const auto start = result.cards.size();
+
+      card.bytes = document.subspan(card.offset, std::min<std::size_t>(document.size() - card.offset, NvimCard::chunk_bytes));
+      result.cards.resize(start + Codec::encodedSize(card));
+      static_cast<void>(Codec::encode(card, result.cards.viewMut().subspan(start)));
+      result.card_ends.push(static_cast<std::uint32_t>(result.cards.size()));
+      result.card_panes.push(pane);
+      card.offset += static_cast<std::uint32_t>(card.bytes.size());
+    }
   }
 
   void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const {
@@ -2468,6 +2475,7 @@ namespace telar::runtime {
             .flags = flags,
             .actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::toggle_viewed)),
         },
+        {},
         result
     );
   }
@@ -2518,7 +2526,7 @@ namespace telar::runtime {
 
     Byte flags = thread;
 
-    document.resize(ReviewWireLimits::document_bytes);
+    document.resize(std::min((comment.document.size() + 3) / 4 * 3, ReviewWireLimits::document_bytes));
 
     const auto decoded = comment.document.empty() ? ds::none : base64::decode(comment.document, document.viewMut());
 
@@ -2553,8 +2561,8 @@ namespace telar::runtime {
             .severity = facts.severity,
             .removed = removed.view(),
             .language = render::highlight::language(extension) == nullptr ? std::string_view{} : extension,
-            .document = std::span<const Byte>{document.view()},
         },
+        document.view(),
         result
     );
   }
@@ -2564,7 +2572,7 @@ namespace telar::runtime {
       return;
     }
 
-    pushCard(pane, NvimCard{.pane_id = pane, .kind = ReviewSlotKind::card, .id = id, .comment = comment, .flags = NvimCard::withdrawn}, result);
+    pushCard(pane, NvimCard{.pane_id = pane, .kind = ReviewSlotKind::card, .id = id, .comment = comment}, {}, result);
   }
 
   void ReviewService::showing(std::uint64_t pane, const Session& session, std::string_view path) {
@@ -2708,7 +2716,7 @@ namespace telar::runtime {
 
       ds::Vec<std::uint8_t, ConcurrentMemory> bytes{memory_};
 
-      bytes.resize(ReviewWireLimits::document_bytes);
+      bytes.resize(std::min((body.size() + 3) / 4 * 3, ReviewWireLimits::document_bytes));
 
       const auto decoded = base64::decode(body, bytes.viewMut());
       if (!decoded) {
