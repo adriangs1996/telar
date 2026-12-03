@@ -31,9 +31,9 @@ namespace telar::runtime {
       // Room for the eleven octal digits of any 32-bit mode.
       constexpr std::size_t mode_room = 12;
       ds::Array<char, mode_room> digits{};
-      const auto* const written = std::format_to_n(digits.dataMut(), digits.size(), "{:06o}", mode).out;
+      const auto written = std::format_to_n(digits.dataMut(), digits.size(), "{:06o}", mode);
 
-      lua::setField(state, name, mode == 0 ? std::string_view{} : std::string_view{digits.data(), static_cast<std::size_t>(written - digits.data())});
+      lua::setField(state, name, mode == 0 ? std::string_view{} : std::string_view{digits.data(), std::min<std::size_t>(static_cast<std::size_t>(written.size), digits.size())});
     }
 
     // Pushes the list of `file`'s lines of `kind`, and gives how many of the added ones hold a

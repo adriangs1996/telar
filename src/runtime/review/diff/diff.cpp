@@ -729,7 +729,19 @@ namespace telar::runtime {
   }
 
   std::span<const ReviewMove> ChangeSet::moves(const ReviewHunk& hunk) const noexcept {
-    const auto index = static_cast<std::uint32_t>(&hunk - hunks_.data());
+    // Hunks are in the order of their lines, so the search lands on `hunk` or on empty hunks just before it.
+    const auto hunks = hunks_.view();
+    auto place = std::ranges::lower_bound(hunks, hunk.first_line, {}, &ReviewHunk::first_line);
+
+    while (place != hunks.end() && &*place != &hunk && place->first_line == hunk.first_line) {
+      ++place;
+    }
+
+    if (place == hunks.end() || &*place != &hunk) {
+      return {};
+    }
+
+    const auto index = static_cast<std::uint32_t>(std::distance(hunks.begin(), place));
     const auto all = moves_.view();
     const auto found = std::ranges::equal_range(all, index, {}, &ReviewMove::hunk);
 

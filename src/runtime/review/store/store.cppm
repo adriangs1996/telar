@@ -32,7 +32,15 @@ export namespace telar::runtime {
     std::uint64_t anchor_hash = 0;
   };
 
-  class ReviewStore {
+  // Send, as Rust's `unsafe impl Send` would say: the review's worker owns the service that owns
+  // one its owner built, and only that worker's thread calls it after.
+  // - memory_ is a ConcurrentMemory, which any thread may call.
+  // - database_ is a connection only this store uses, one call at a time; SQLite lets a
+  //   connection move between threads that do not use it at once.
+  // - comments_ views only the store's own text_, never another object's data nor a thread's
+  //   state, and the store cannot move, so the views stay valid on whichever thread holds it.
+  // Not Sync: every call, the reads among them, rewrites text_ and comments_.
+  class [[tbc::send]] ReviewStore {
   public:
     // `path` is a file, created private to the user, or `:memory:`.
     ReviewStore(ConcurrentMemory& memory, const char* path);

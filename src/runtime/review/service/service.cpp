@@ -349,11 +349,10 @@ namespace telar::runtime {
     // --- Files.
 
     // Reads at most `file_bytes` of a regular file, never through a link; false when it cannot.
-    bool readFile(ConcurrentMemory& memory, std::string_view path, Text& out) {
+    bool readFile(std::string_view path, Text& out) {
       out.clear();
 
-      const Text file{memory, path};
-      const FileDescriptor descriptor{::open(file.data(), combineFlags(O_RDONLY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor descriptor{openPath(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NOFOLLOW))};
       if (!descriptor) {
         return false;
       }
@@ -361,7 +360,7 @@ namespace telar::runtime {
       ds::Array<char, read_chunk> buffer{};
 
       while (out.size() < file_bytes) {
-        const auto count = ::read(descriptor.get(), buffer.dataMut(), buffer.size());
+        const auto count = sys::read(descriptor.get(), buffer.viewMut());
         if (count < 0) {
           return false;
         }
@@ -658,9 +657,7 @@ namespace telar::runtime {
     void realDirectory(std::string_view path, Text& out) {
       ds::Array<char, PATH_MAX> resolved{};
 
-      // `out` holds the path NUL-terminated for realpath, then what it resolved to.
-      out.assign(path);
-      out.assign(::realpath(out.data(), resolved.dataMut()) != nullptr ? std::string_view{resolved.data()} : path);
+      out.assign(realpathOf(path, resolved.viewMut()) ? std::string_view{resolved.data()} : path);
     }
 
     // The agent CLIs telar starts as a reviewer that only reads and comments, each restriction
@@ -714,9 +711,8 @@ namespace telar::runtime {
     // directory override when set, else under HOME.
     void agentFile(ConcurrentMemory& memory, AgentProvider agent, Text& out) {
       const auto provider = config::IntegrationProvider::describe(agent);
-      const auto* variable = std::getenv(provider.environment); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
       // Copied out of the environment, as installed() does: another thread may change it.
-      const Text directory{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+      const Text directory{memory, ProcessEnvironment{}.lookup(provider.environment)};
 
       if (!directory.empty()) {
         out.assign(directory.view());
@@ -810,10 +806,10 @@ namespace telar::runtime {
       agentFile(memory, AgentProvider::claude, path);
       try {
         // Followed when it is a link, as Claude Code follows it; what it opens must be the user's alone to write.
-        const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor file{openPath(path.view(), combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC, O_NOCTTY))};
         struct stat metadata{};
 
-        if (!file || ::fstat(file.get(), &metadata) != 0 || metadata.st_uid != ::geteuid() || (metadata.st_mode & writable_by_others) != 0) {
+        if (!file || sys::fstat(file.get(), metadata) != 0 || metadata.st_uid != ::geteuid() || (metadata.st_mode & writable_by_others) != 0) {
           return;
         }
 
@@ -849,20 +845,19 @@ namespace telar::runtime {
     void piStateExtension(ConcurrentMemory& memory, Text& out) {
       agentFile(memory, AgentProvider::pi, out);
 
-      const FileDescriptor file{::open(out.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(out.view(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))};
       ds::Array<char, pi_state_marker.size()> head{};
       struct stat metadata{};
 
-      if (!file || ::fstat(file.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) || ::read(file.get(), head.dataMut(), head.size()) != static_cast<ssize_t>(head.size()) || std::string_view{head.data(), head.size()} != pi_state_marker) {
+      if (!file || sys::fstat(file.get(), metadata) != 0 || !S_ISREG(metadata.st_mode) || sys::read(file.get(), head.viewMut()) != static_cast<ssize_t>(head.size()) || std::string_view{head.data(), head.size()} != pi_state_marker) {
         out.clear();
       }
     }
 
     // Whether `program` is on the runtime's PATH, where a pane it starts looks for it.
     bool installed(ConcurrentMemory& memory, std::string_view program) {
-      const auto* variable = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
       // Copied out of the environment, as std::env::var does: another thread may change it.
-      const Text path{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+      const Text path{memory, ProcessEnvironment{}.lookup("PATH")};
       ds::Array<char, PATH_MAX> found{};
 
       return findExecutable({.path = path.view(), .program = program}, found.viewMut());
@@ -1581,14 +1576,15 @@ namespace telar::runtime {
 
         file.append("/");
         file.append(paths.view().substr(start, end - start));
-        if (::unlink(file.data()) != 0 && sys::lastError() != ENOENT) {
+        if (unlinkPath(file.view()) != 0 && sys::lastError() != ENOENT) {
           throw Refusal{"Could not keep the pull request's project configuration off disk; nothing was opened."};
         }
 
         start = end + 1;
       }
 
-      if (::ftruncate(marker, 0) != 0 || writeDescriptor(marker, byteView(paths.view())) != 0) {
+      [[tbc::unsafe("ftruncate acts on marker, the descriptor the caller opened and keeps open across this call")]] const auto truncated = ::ftruncate(marker, 0);
+      if (truncated != 0 || writeDescriptor(marker, byteView(paths.view())) != 0) {
         throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
       }
     }
@@ -1623,7 +1619,7 @@ namespace telar::runtime {
         throw Refusal{"Could not fetch that pull request from origin."};
       }
 
-      if (::access(path.data(), F_OK) == 0) {
+      if (accessPath(path.view(), F_OK) == 0) {
         Git checkout{memory, path.view()};
 
         if (!checkout.run({"checkout", "--quiet", "--detach", ref.view()})) {
@@ -1646,8 +1642,8 @@ namespace telar::runtime {
 
       trusted.append(trusted_marker);
       untrusted.append(untrusted_marker);
-      if (::access(trusted.data(), F_OK) != 0) {
-        const FileDescriptor descriptor{::open(untrusted.data(), combineFlags(O_WRONLY, O_CREAT, O_CLOEXEC, O_NOFOLLOW), 0600)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      if (accessPath(trusted.view(), F_OK) != 0) {
+        const FileDescriptor descriptor{openPath(untrusted.view(), combineFlags(O_WRONLY, O_CREAT, O_CLOEXEC, O_NOFOLLOW), 0600)};
         if (!descriptor) {
           throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
         }
@@ -1733,7 +1729,7 @@ namespace telar::runtime {
         full.assign(root);
         full.push('/');
         full.append(path);
-        if (readFile(memory, full.view(), content)) {
+        if (readFile(full.view(), content)) {
           set.addUntracked(path, content.view());
         }
       }
@@ -1816,7 +1812,7 @@ namespace telar::runtime {
       full.assign(root);
       full.push('/');
       full.append(set.text(file.path));
-      if (::lstat(full.data(), &status) != 0) {
+      if (lstatPath(full.view(), status) != 0) {
         return true;
       }
 
@@ -2134,7 +2130,7 @@ namespace telar::runtime {
       path.assign(session.root.view());
       path.push('/');
       path.append(session.set.text(file.path));
-      if (::stat(path.data(), &status) == 0 && modifiedMs(status) > evidence.finished) {
+      if (statPath(path.view(), status) == 0 && modifiedMs(status) > evidence.finished) {
         ++evidence.changed;
       }
     }
@@ -2377,7 +2373,7 @@ namespace telar::runtime {
   void ReviewService::flag(Session& session) {
     Text source{memory_};
 
-    if (!configuration_.empty() && !readFile(memory_, configuration_.view(), source)) {
+    if (!configuration_.empty() && !readFile(configuration_.view(), source)) {
       source.clear();
     }
 
@@ -2388,11 +2384,14 @@ namespace telar::runtime {
     hash = fnv1a64(profile_.view(), hash);
     for (const auto& file : session.set.files()) {
       const ds::Array<std::uint32_t, 4> facts{std::to_underlying(file.status), std::to_underlying(file.group), file.old_mode, file.new_mode};
+      const auto facts_bytes = std::bit_cast<ds::Array<char, sizeof(facts)>>(facts);
 
       hash = fnv1a64(session.set.text(file.path), hash);
-      hash = fnv1a64(std::string_view{reinterpret_cast<const char*>(facts.data()), sizeof(facts)}, hash); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the facts' bytes, hashed
+      hash = fnv1a64(std::string_view{facts_bytes.data(), facts_bytes.size()}, hash);
       for (const auto& hunk : session.set.hunks(file)) {
-        hash = fnv1a64(std::string_view{reinterpret_cast<const char*>(&hunk.id), sizeof(hunk.id)}, hash); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the id's bytes, hashed
+        const auto id_bytes = std::bit_cast<ds::Array<char, sizeof(hunk.id)>>(hunk.id);
+
+        hash = fnv1a64(std::string_view{id_bytes.data(), id_bytes.size()}, hash);
       }
     }
 
@@ -2557,7 +2556,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(path);
-    if (!readFile(memory_, full.view(), content)) {
+    if (!readFile(full.view(), content)) {
       content.clear();
     }
 
@@ -2931,7 +2930,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(found->path);
-    static_cast<void>(readFile(memory_, full.view(), content));
+    static_cast<void>(readFile(full.view(), content));
 
     const ShownFile shown{.pane = request.pane, .comments = comments, .content = content.view(), .now = request.now};
     const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())) | extra);
@@ -3209,7 +3208,7 @@ namespace telar::runtime {
     full.push('/');
     full.append(path);
 
-    const bool tracked = readFile(memory_, full.view(), content) && turnsOf(session, *file, content.view(), turns);
+    const bool tracked = readFile(full.view(), content) && turnsOf(session, *file, content.view(), turns);
 
     for (std::size_t place = 0; place < hunks.size(); ++place) {
       authorOf(tracked, tracked ? turns[place] : 0, author);
@@ -3290,7 +3289,7 @@ namespace telar::runtime {
     const bool changed = diff && current.parse(*diff) && hunkPatch(current, *id, patch);
     const bool whole = !changed && untracked != nullptr && untracked->status == ReviewStatus::added && session.set.hunks(*untracked).size() == 1 && session.set.hunks(*untracked)[0].id == *id && !session.isStaged(*id);
 
-    if (whole) {
+    if (whole && untracked != nullptr) {
       patchOf(session.set, *untracked, session.set.hunks(*untracked)[0], patch);
     } else if (!changed) {
       throw Refusal{unstage ? "That hunk is not staged as it is now; it was not unstaged." : "Hunk changed since; it was not staged."};
@@ -3348,7 +3347,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(path.view());
-    static_cast<void>(readFile(memory_, full.view(), content));
+    static_cast<void>(readFile(full.view(), content));
     if (parent != 0) {
       bool known = false;
 
@@ -3748,7 +3747,7 @@ namespace telar::runtime {
     struct stat status{};
 
     realDirectory(full.view(), real);
-    if (::lstat(real.data(), &status) != 0 || !S_ISREG(status.st_mode)) {
+    if (lstatPath(real.view(), status) != 0 || !S_ISREG(status.st_mode)) {
       return;
     }
 
@@ -3892,7 +3891,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(path);
-    static_cast<void>(readFile(memory_, full.view(), content));
+    static_cast<void>(readFile(full.view(), content));
 
     const ReviewHunk* found = nullptr;
 
@@ -3907,27 +3906,28 @@ namespace telar::runtime {
       }
     }
 
-    const auto context = [&](std::uint32_t first, std::uint32_t last) {
+    // Takes the excerpt per call: the hunk's lines go into it between calls.
+    const auto context = [&content](Text& into, std::uint32_t first, std::uint32_t last) {
       for (auto line = first; line <= last && line != 0; ++line) {
         if (line > static_cast<std::uint32_t>(std::ranges::count(content.view(), '\n')) + 1) {
           break;
         }
 
-        out.push(' ');
-        out.append(lineOf(content.view(), line));
-        out.push('\n');
+        into.push(' ');
+        into.append(lineOf(content.view(), line));
+        into.push('\n');
       }
     };
 
     if (found == nullptr) {
-      context(first_line > prompt_context ? first_line - prompt_context : 1, last_line + prompt_context);
+      context(out, first_line > prompt_context ? first_line - prompt_context : 1, last_line + prompt_context);
       return;
     }
 
     const auto start = found->new_count == 0 ? found->new_start + 1 : found->new_start;
     const auto end = found->new_count == 0 ? found->new_start : found->new_start + found->new_count - 1;
 
-    context(start > prompt_context ? start - prompt_context : 1, start - 1);
+    context(out, start > prompt_context ? start - prompt_context : 1, start - 1);
     for (const auto& line : session.set.lines(*found)) {
       constexpr ds::Array<char, 3> marks{' ', '-', '+'};
 
@@ -3936,7 +3936,7 @@ namespace telar::runtime {
       out.push('\n');
     }
 
-    context(end + 1, end + prompt_context);
+    context(out, end + 1, end + prompt_context);
   }
 
   void ReviewService::fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
@@ -3951,21 +3951,26 @@ namespace telar::runtime {
 
     for (const auto& file : session.set.files()) {
       const auto path = session.set.text(file.path);
-      ds::Vec<const StoredComment*, ConcurrentMemory> picked{memory_};
+      // By their place among the comments.
+      ds::Vec<std::size_t, ConcurrentMemory> picked{memory_};
 
-      for (const auto& comment : comments) {
+      for (std::size_t index = 0; index < comments.size(); ++index) {
+        const auto& comment = comments[index];
+
         if (comment.path == path && comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you) {
-          picked.push(&comment);
+          picked.push(index);
         }
       }
 
-      std::ranges::stable_sort(picked.viewMut(), [](const StoredComment* one, const StoredComment* other) {
-        return one->from < other->from;
+      std::ranges::stable_sort(picked.viewMut(), {}, [&](std::size_t index) {
+        return comments[index].from;
       });
 
-      for (const auto* comment : picked.view()) {
+      for (const auto index : picked.view()) {
+        const auto& comment = comments[index];
+
         excerpt.clear();
-        hunkExcerpt(session, path, comment->from, comment->to, excerpt);
+        hunkExcerpt(session, path, comment.from, comment.to, excerpt);
 
         const auto ticks = std::max<std::size_t>(3, longestTicks(excerpt.view()) + 1);
 
@@ -3974,19 +3979,19 @@ namespace telar::runtime {
         out.append(". ");
         out.append(path);
         out.push(':');
-        appendNumber(out, comment->from);
-        if (comment->to != comment->from) {
+        appendNumber(out, comment.from);
+        if (comment.to != comment.from) {
           out.push('-');
-          appendNumber(out, comment->to);
+          appendNumber(out, comment.to);
         }
 
         out.push('\n');
         appendFence(out, ticks, "diff");
         out.append(excerpt.view());
         appendFence(out, ticks, "");
-        out.append(comment->source);
+        out.append(comment.source);
         out.push('\n');
-        sent.push(comment->id);
+        sent.push(comment.id);
       }
     }
 
@@ -4029,7 +4034,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(path.view());
-    static_cast<void>(readFile(memory_, full.view(), content));
+    static_cast<void>(readFile(full.view(), content));
 
     // The question is kept as a comment of its own, so the answer has a thread to land in.
     const auto id = store_.add(
@@ -4261,7 +4266,7 @@ namespace telar::runtime {
     full.assign(session.root.view());
     full.push('/');
     full.append(path.view());
-    if (!path.empty() && readFile(memory_, full.view(), content)) {
+    if (!path.empty() && readFile(full.view(), content)) {
       stored.anchor_hash = linesHash(content.view(), stored.from, stored.to);
     }
 

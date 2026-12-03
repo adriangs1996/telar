@@ -3067,7 +3067,11 @@ namespace telar::runtime {
     ds::Array<CommandBlockRecord, PaneBlocks::capacity> blocks; // NOLINT(cppcoreguidelines-pro-type-member-init): records writes each block it counts before it is read
 
     for (const auto* pane : model_.panes.items()) {
-      const auto* terminal = pane == nullptr ? nullptr : pane->template as<TerminalBody>();
+      if (pane == nullptr) {
+        continue;
+      }
+
+      const auto* terminal = pane->template as<TerminalBody>();
       if (terminal == nullptr || !terminal->blocks) {
         continue;
       }

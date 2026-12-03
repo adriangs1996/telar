@@ -32,7 +32,8 @@ namespace telar::runtime::cli::review {
     // The directory the command runs in: the review is of the worktree it is in.
     tbc::val_a<Text> workingDirectory(tbc::mut_a<Memory> memory) {
       ds::Array<char, PATH_MAX> directory{};
-      if (::getcwd(directory.dataMut(), directory.size()) == nullptr) {
+      [[tbc::unsafe("getcwd writes at most directory.size() bytes, a NUL among them, into directory")]] const auto* const resolved = ::getcwd(directory.dataMut(), directory.size());
+      if (resolved == nullptr) {
         usage("NoWorkingDirectory");
       }
 
@@ -113,8 +114,7 @@ namespace telar::runtime::cli::review {
       }
 
       // The pane the command says it runs in: a label of the comment, which any process can set.
-      const char* named = std::getenv("TELAR_PANE_ID"); // NOLINT(concurrency-mt-unsafe): the CLI reads its environment on its one thread
-      const auto pane = named == nullptr ? 0 : parseExact<std::uint64_t>(named).valueOr(0);
+      const auto pane = parseExact<std::uint64_t>(ProcessEnvironment{}.lookup("TELAR_PANE_ID")).valueOr(0);
       const auto commented = session.template exchange<ReviewCommented>(ReviewComment{
           .path = directory.view(),
           .source = options.source,

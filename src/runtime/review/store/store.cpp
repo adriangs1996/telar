@@ -194,11 +194,12 @@ namespace telar::runtime {
     comments_.clear();
     statement.bind(1, key);
 
-    const auto keep = [&](int column) {
-      const auto value = statement.text(column);
-      const Piece piece{.offset = text_.size(), .size = value.size()};
+    // Takes the row per call: the loop advances the statement between calls.
+    const auto keep = [&text = text_](const Statement& row, int column) {
+      const auto value = row.text(column);
+      const Piece piece{.offset = text.size(), .size = value.size()};
 
-      text_.extend(std::span<const char>{value});
+      text.extend(std::span<const char>{value});
       return piece;
     };
 
@@ -218,11 +219,11 @@ namespace telar::runtime {
           .anchor_hash = loaded(statement.integer(comment_column::anchor_hash)),
       });
 
-      const auto path = keep(comment_column::path);
-      const auto author = keep(comment_column::author);
-      const auto sent_to = keep(comment_column::sent_to);
-      const auto source = keep(comment_column::source);
-      const auto document = keep(comment_column::document);
+      const auto path = keep(statement, comment_column::path);
+      const auto author = keep(statement, comment_column::author);
+      const auto sent_to = keep(statement, comment_column::sent_to);
+      const auto source = keep(statement, comment_column::source);
+      const auto document = keep(statement, comment_column::document);
 
       pieces.push({.path = path, .author = author, .sent_to = sent_to, .source = source, .document = document});
     }
