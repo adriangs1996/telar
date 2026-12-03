@@ -356,6 +356,27 @@ namespace telar::runtime::cli {
       return directory;
     }
 
+    // The socket of a service of the runtime's: the runtime's own, then `suffix`.
+    tbc::val_a<ds::String<ConcurrentMemory>> besideSocket(tbc::mut_a<ConcurrentMemory> memory, const RuntimePaths<ConcurrentMemory>& paths, std::string_view suffix) {
+      ds::String<ConcurrentMemory> endpoint{memory, paths.socket};
+
+      endpoint.append(suffix);
+      return endpoint;
+    }
+
+    // review.db, beside the history; empty, and the reviews kept in memory, for a history kept
+    // there too.
+    tbc::val_a<ds::String<ConcurrentMemory>> reviewDatabase(tbc::mut_a<ConcurrentMemory> memory, std::string_view history) {
+      ds::String<ConcurrentMemory> review{memory};
+
+      if (history != ":memory:" && history.contains('/')) {
+        review.assign(history.substr(0, history.rfind('/') + 1));
+        review.append("review.db");
+      }
+
+      return review;
+    }
+
   }
 
   void runRuntime(ConcurrentMemory& memory, const ServerOptions& options, const RuntimePaths<ConcurrentMemory>& paths, const config::RuntimeValues<ConcurrentMemory>& configuration) {
@@ -375,10 +396,7 @@ namespace telar::runtime::cli {
     ds::Option<traffic::Service> traffic_service;
 
     if (configuration.proxy.network_capture) {
-      ds::String<ConcurrentMemory> endpoint{memory, paths.socket};
-
-      endpoint.append(traffic::socket_suffix);
-      traffic_service.emplace(memory, endpoint, configuration.proxy.stream_interception);
+      traffic_service.emplace(memory, besideSocket(memory, paths, traffic::socket_suffix), configuration.proxy.stream_interception);
     }
 
     // The plugins, the tap and the control backend share the one traffic service.
@@ -405,10 +423,7 @@ namespace telar::runtime::cli {
     ds::Option<traffic::control::Service<ConcurrentMemory, decltype(network_backend)>> network_control;
 
     if (shared_traffic != nullptr) {
-      ds::String<ConcurrentMemory> endpoint{memory, paths.socket};
-
-      endpoint.append(traffic::control::socket_suffix);
-      network_control.emplace(memory, endpoint, network_backend);
+      network_control.emplace(memory, besideSocket(memory, paths, traffic::control::socket_suffix), network_backend);
       shared_traffic->packageControl(&network_control.getMut());
     }
 
@@ -432,14 +447,7 @@ namespace telar::runtime::cli {
     const auto configuration_directory = configuration.configuration_directory.view();
     const auto editor_configuration = editorConfiguration(memory, config_home.view());
 
-    // review.db sits beside the history; a history kept in memory keeps the reviews there too.
-    const std::string_view history = paths.history;
-    ds::String<ConcurrentMemory> review{memory};
-
-    if (history != ":memory:" && history.contains('/')) {
-      review.assign(history.substr(0, history.rfind('/') + 1));
-      review.append("review.db");
-    }
+    const auto review = reviewDatabase(memory, paths.history);
 
     // The runtime keeps views of these options, so they live as long as it does.
     const RuntimeOptions runtime_options{

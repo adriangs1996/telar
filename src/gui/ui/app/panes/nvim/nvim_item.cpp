@@ -155,6 +155,21 @@ namespace telar::gui::qt {
       return cards;
     }
 
+    // The cards a slot shows: a hunk's header, or a comment's thread.
+    QVariantList slotCards(const nvim::Editor& editor, nvim::ReviewSlotKind kind, std::uint64_t id) {
+      if (kind != nvim::ReviewSlotKind::hunk) {
+        return threadCards(editor, id);
+      }
+
+      QVariantList cards;
+
+      if (const auto* header = nvim::card(editor, kind, id, 0)) {
+        cards.append(cardRecord(*header));
+      }
+
+      return cards;
+    }
+
     // The bytes of a path the query matched that fall in its part from `start` to `end`, counted
     // from `start`. A match names at most max_match_positions of them, which the wire bounds.
     QVariantMap textRun(std::string_view text, bool matched) {
@@ -628,16 +643,6 @@ namespace telar::gui::qt {
       review_bounds_.append(bounds);
 
       for (const auto& slot : grid->slots) {
-        QVariantList cards;
-
-        if (slot.kind == nvim::ReviewSlotKind::hunk) {
-          if (const auto* header = nvim::card(editor, slot.kind, slot.id, 0)) {
-            cards.append(cardRecord(*header));
-          }
-        } else {
-          cards = threadCards(editor, slot.id);
-        }
-
         const auto indent = slot.indent * cell.width();
 
         slots.append(QVariantMap{
@@ -645,11 +650,11 @@ namespace telar::gui::qt {
             {u"kind"_s, slotName(slot.kind)},
             {u"id"_s, static_cast<qulonglong>(slot.id)},
             {u"x"_s, bounds.x() + indent},
-            {u"y"_s, bounds.y() + slot.row * cell.height()},
+            {u"y"_s, bounds.y() + (slot.row * cell.height())},
             {u"width"_s, std::max<qreal>(0, bounds.width() - indent)},
             {u"height"_s, slot.rows * cell.height()},
             {u"rows"_s, static_cast<int>(slot.rows)},
-            {u"cards"_s, cards},
+            {u"cards"_s, slotCards(editor, slot.kind, slot.id)},
         });
       }
     }

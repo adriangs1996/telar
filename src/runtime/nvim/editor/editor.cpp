@@ -435,15 +435,20 @@ end
         pulse_.navigated = sideOf(*side);
       }
     } else if (method == "telar_pick") {
-      const auto source = reader.tuple(1) ? reader.string() : ds::none;
+      picked(reader);
+    }
+  }
 
-      if (source && *source == "files") {
-        pulse_.pick = NvimPickSource::files;
-      } else if (source && *source == "grep") {
-        pulse_.pick = NvimPickSource::text;
-      } else if (source && *source == "buffers") {
-        pulse_.pick = NvimPickSource::buffers;
-      }
+  // `[source]`: the picker a key of the editor asked for.
+  void NvimEditor::picked(msgpack::Reader& reader) {
+    const auto source = reader.tuple(1) ? reader.string() : ds::none;
+
+    if (source && *source == "files") {
+      pulse_.pick = NvimPickSource::files;
+    } else if (source && *source == "grep") {
+      pulse_.pick = NvimPickSource::text;
+    } else if (source && *source == "buffers") {
+      pulse_.pick = NvimPickSource::buffers;
     }
   }
 
@@ -627,7 +632,7 @@ end
   // `[json]`: what the review module asks the runtime. Kept as it came, to the review's worker,
   // which reads it: here only its size and count are bounded.
   void NvimEditor::reviewed(msgpack::Reader& reader) {
-    constexpr std::size_t most_bytes = 64 * 1024;
+    constexpr std::size_t most_bytes = std::size_t{64} * 1024;
     constexpr std::size_t most_waiting = 32;
     const auto json = reader.tuple(1) ? reader.string() : ds::none;
 

@@ -164,16 +164,25 @@ export namespace telar::runtime {
     ds::Vec<Byte, ConcurrentMemory> notification;
   };
 
+  // What a review service is made with.
+  struct ReviewOptions {
+    // review.db's path, or `:memory:`.
+    const char* database = nullptr;
+    // The `telar` that renders comments.
+    std::string_view program;
+    // The config.lua whose `runtime.review.flags` flag files, empty for none, and its profile selected.
+    std::string_view configuration;
+    std::string_view profile;
+    // Where telar keeps its own files, where a new Pi reviewer's extension is written.
+    std::string_view data_home;
+  };
+
   class ReviewService {
   public:
     using Request = ReviewRequest;
     using Result = ReviewResult;
 
-    // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments;
-    // `configuration` the config.lua whose `runtime.review.flags` flag files, empty for none, and
-    // `profile` its profile selected; `data_home` where telar keeps its own files, where a new Pi
-    // reviewer's extension is written.
-    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration = {}, std::string_view profile = {}, std::string_view data_home = {});
+    ReviewService(ConcurrentMemory& memory, const ReviewOptions& options);
 
     [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
     void stop() noexcept;
@@ -282,6 +291,11 @@ export namespace telar::runtime {
     [[nodiscard]] bool turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns);
 
     void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
+    // Where a review of each kind of source starts and what its head is called; `root` becomes
+    // the worktree reviewed.
+    void basePull(std::string_view number, Text& root, Session& session);
+    void baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session);
+    void baseCommits(const ReviewSource& source, std::string_view root, Session& session);
     void load(Session& session);
     void evidence(const ReviewRequest& request, Session& session);
     // Raises the configuration's flags on the session's files, once for each change set.
@@ -295,32 +309,57 @@ export namespace telar::runtime {
     void sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result);
     void sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result);
     void refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result);
-    void showing(std::uint64_t pane, std::string_view key, std::string_view path);
+    void showing(std::uint64_t pane, const Session& session, std::string_view path);
+
+    // What the cards of a file a pane shows are made of: the review's comments, the file as it is
+    // now, and the time.
+    struct ShownFile {
+      std::uint64_t pane = 0;
+      std::span<const StoredComment> comments;
+      std::string_view content;
+      std::uint64_t now = 0;
+    };
+
     // How pane `pane` shows thread `root`, in NvimCard flags: open, collapsed.
     [[nodiscard]] Byte threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept;
-    void threadCards(const Session& session, std::uint64_t pane, std::uint64_t root, Byte extra, std::uint64_t now, ReviewResult& result);
+    // The flags of the thread `comment` is in, as the file's pane shows it.
+    [[nodiscard]] Byte threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const;
+    void threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, Byte extra, ReviewResult& result);
     [[nodiscard]] ShownReview* shownIn(std::uint64_t pane) noexcept;
     static std::uint32_t threadRows(std::span<const StoredComment> comments, const StoredComment& root);
     static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
     static std::string_view stateName(ReviewCommentState state) noexcept;
 
-    void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const;
+    static void pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result);
     // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
-    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, std::string_view author, ReviewResult& result) const;
-    // `content` is the file's, to show the lines a suggestion replaces.
-    void commentCard(const Session& session, std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::string_view content, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const;
-    void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const;
+    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const;
+    // The shown file's content shows the lines a suggestion replaces.
+    void commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const;
+    static void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result);
     void render(std::string_view source, Text& document);
 
+    void openReview(const ReviewRequest& request, const JsonValue& parsed, std::string_view path, ReviewResult& result);
+    void markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    void judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
+    void applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
+    void nameSymbols(const Session& session, const JsonValue& parsed, std::string_view path, const ReviewRequest& request, ReviewResult& result);
+    void showThread(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
     void stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
-    void pickAgent(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result);
-    void deliver(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result);
+    void pickAgent(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
+    void deliver(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
+    // Who a delivery to a new agent goes to: the provider picked, kept to reading and commenting
+    // when it is a new reviewer.
+    void newAgent(const Session& session, const JsonValue& parsed, bool reviewer, ReviewDelivery& delivery);
+    void restrictClaude(const Session& session, ReviewDelivery& delivery);
+    void restrictPi(const Session& session, ReviewDelivery& delivery);
+    [[nodiscard]] bool keptIn(const ReviewAgent& agent, std::string_view root) const noexcept;
+    void replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored);
     void delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
-    void promptHeader(const Session& session, std::string_view what, Text& out) const;
-    void hunkExcerpt(const Session& session, std::string_view path, std::uint32_t from, std::uint32_t to, Text& out) const;
+    static void promptHeader(const Session& session, std::string_view what, Text& out);
+    void hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const;
     void fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent);
-    void reviewPrompt(const Session& session, Text& out);
+    static void reviewPrompt(const Session& session, Text& out);
     void askPrompt(const Session& session, const JsonValue& ask, const ReviewRequest& request, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent);
 
     ConcurrentMemory& memory_;

@@ -107,9 +107,12 @@ namespace telar::render::highlight {
       return byte >= 'a' && byte <= 'z';
     }
 
+    // The first byte past ASCII.
+    constexpr unsigned char ascii_end = 0x80;
+
     // Bytes past ASCII belong to words, so a token never ends inside a UTF-8 character.
     constexpr bool wordStart(char byte) noexcept {
-      return upper(byte) || lower(byte) || byte == '_' || static_cast<unsigned char>(byte) >= 0x80;
+      return upper(byte) || lower(byte) || byte == '_' || static_cast<unsigned char>(byte) >= ascii_end;
     }
 
     constexpr bool wordPart(char byte) noexcept {
@@ -130,7 +133,7 @@ namespace telar::render::highlight {
 
   }
 
-  const Language* language(std::string_view name) noexcept {
+  const Language* language(std::string_view name) noexcept { // NOLINT(bugprone-exception-escape): substr is given offsets within the name, which cannot throw
     // A fence's first word, and of a file name its extension.
     constexpr std::size_t longest = 16;
     auto word = name.substr(0, name.find_first_of(" \t,{"));
@@ -184,8 +187,22 @@ namespace telar::render::highlight {
     return true;
   }
 
+  std::string_view Lexer::slice(std::size_t begin, std::size_t end) const noexcept { // NOLINT(bugprone-exception-escape): substr is given offsets within the text, which cannot throw
+    return text_.substr(begin, end - begin);
+  }
+
   bool Lexer::at(std::size_t index, std::string_view prefix) const noexcept {
-    return !prefix.empty() && text_.substr(index).starts_with(prefix);
+    return !prefix.empty() && slice(index, text_.size()).starts_with(prefix);
+  }
+
+  std::size_t Lexer::lineEnd(std::size_t from) const noexcept {
+    return std::min(text_.find('\n', from), text_.size());
+  }
+
+  std::size_t Lexer::closed(std::string_view close, std::size_t from) const noexcept {
+    const auto found = text_.find(close, from);
+
+    return found == std::string_view::npos ? text_.size() : found + close.size();
   }
 
   bool Lexer::lineStart(std::size_t index) const noexcept {
@@ -221,89 +238,123 @@ namespace telar::render::highlight {
       ++end;
     }
 
-    const auto text = text_.substr(begin, end - begin);
+    return {.begin = begin, .end = end, .role = wordRole(begin, end)};
+  }
+
+  Role Lexer::wordRole(std::size_t begin, std::size_t end) const noexcept {
+    const auto text = slice(begin, end);
     const auto after = end < text_.size() ? text_[end] : '\n';
-    Role role = Role::plain;
 
     if (listed(language_->keywords, text)) {
-      role = Role::keyword;
-    } else if (listed(language_->types, text)) {
-      role = Role::type;
-    } else if (listed(language_->constants, text)) {
-      role = Role::constant;
-    } else if (language_->keys && after == ':' && (end + 1 == text_.size() || blank(text_[end + 1]))) {
-      role = Role::keyword;
-    } else if (after == '(') {
-      role = Role::function;
-    } else if (language_->cased && !text.empty() && upper(text.front())) {
-      role = text.size() > 1 && std::ranges::none_of(text, lower) ? Role::constant : Role::type;
+      return Role::keyword;
     }
 
-    return {.begin = begin, .end = end, .role = role};
+    if (listed(language_->types, text)) {
+      return Role::type;
+    }
+
+    if (listed(language_->constants, text)) {
+      return Role::constant;
+    }
+
+    if (language_->keys && after == ':' && (end + 1 == text_.size() || blank(text_[end + 1]))) {
+      return Role::keyword;
+    }
+
+    if (after == '(') {
+      return Role::function;
+    }
+
+    if (language_->cased && !text.empty() && upper(text.front())) {
+      return text.size() > 1 && std::ranges::none_of(text, lower) ? Role::constant : Role::type;
+    }
+
+    return Role::plain;
   }
 
   Token Lexer::scan() noexcept {
     const auto begin = at_;
-    const auto line_end = [&](std::size_t from) {
-      return std::min(text_.find('\n', from), text_.size());
-    };
+    Token token{.begin = begin, .end = text_.size()};
 
-    const auto closed = [&](std::string_view close, std::size_t from) {
-      const auto found = text_.find(close, from);
-
-      return found == std::string_view::npos ? text_.size() : found + close.size();
-    };
-
-    Token token{.begin = begin, .end = begin + 1};
-
-    if (language_ == nullptr) {
-      token.end = text_.size();
-    } else if (const char byte = text_[begin]; language_->diff) {
-      const auto line = text_.substr(begin, line_end(begin) - begin);
-
-      token.end = byte == '\n' ? begin + 1 : begin + line.size();
-      if (line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") || line.starts_with("diff ") || line.starts_with("index ")) {
-        token.role = Role::meta;
-      } else if (byte == '+') {
-        token.role = Role::inserted;
-      } else if (byte == '-') {
-        token.role = Role::deleted;
-      }
-    } else if (at(begin, language_->block_open)) {
-      token = {.begin = begin, .end = closed(language_->block_close, begin + language_->block_open.size()), .role = Role::comment};
-    } else if (at(begin, language_->line_comment) && (!language_->word_comments || begin == 0 || blank(text_[begin - 1]))) {
-      token = {.begin = begin, .end = line_end(begin), .role = Role::comment};
-    } else if (language_->long_strings && at(begin, "[[")) {
-      token = {.begin = begin, .end = closed("]]", begin + 2), .role = Role::string};
-    } else if (language_->triple_quotes && (at(begin, R"(""")") || at(begin, "'''"))) {
-      token = {.begin = begin, .end = quoted(begin + 3, text_.substr(begin, 3), true), .role = Role::string};
-    } else if (language_->multiline_quotes.contains(byte)) {
-      token = {.begin = begin, .end = quoted(begin + 1, text_.substr(begin, 1), true), .role = Role::string};
-    } else if (language_->quotes.contains(byte)) {
-      const bool lifetime = language_->lifetimes && byte == '\'' && begin + 2 < text_.size() && wordStart(text_[begin + 1]) && text_[begin + 2] != '\'';
-
-      if (!lifetime) {
-        token = {.begin = begin, .end = quoted(begin + 1, text_.substr(begin, 1), false), .role = Role::string};
-      }
-    } else if (language_->directives && byte == '#' && lineStart(begin)) {
-      token = word(begin + 1);
-      token = {.begin = begin, .end = token.end, .role = Role::keyword};
-    } else if (language_->symbols && byte == ':' && begin + 1 < text_.size() && wordStart(text_[begin + 1])) {
-      token = word(begin + 1);
-      token = {.begin = begin, .end = token.end, .role = Role::constant};
-    } else if (digit(byte)) {
-      token.role = Role::number;
-      while (token.end < text_.size() && (wordPart(text_[token.end]) || text_[token.end] == '.')) {
-        ++token.end;
-      }
-    } else if (wordStart(byte)) {
-      token = word(begin);
+    if (language_ != nullptr) {
+      token = language_->diff ? diffLine(begin) : code(begin);
     }
 
     // Every token takes a byte at least, and none runs past the text.
     token.end = std::clamp(token.end, begin + 1, text_.size());
     at_ = token.end;
     return token;
+  }
+
+  Token Lexer::diffLine(std::size_t begin) const noexcept {
+    const char byte = text_[begin];
+    const auto line = slice(begin, lineEnd(begin));
+    Token token{.begin = begin, .end = byte == '\n' ? begin + 1 : begin + line.size()};
+
+    if (line.starts_with("+++") || line.starts_with("---") || line.starts_with("@@") || line.starts_with("diff ") || line.starts_with("index ")) {
+      token.role = Role::meta;
+    } else if (byte == '+') {
+      token.role = Role::inserted;
+    } else if (byte == '-') {
+      token.role = Role::deleted;
+    }
+
+    return token;
+  }
+
+  Token Lexer::code(std::size_t begin) const noexcept {
+    const char byte = text_[begin];
+
+    if (at(begin, language_->block_open)) {
+      return {.begin = begin, .end = closed(language_->block_close, begin + language_->block_open.size()), .role = Role::comment};
+    }
+
+    if (at(begin, language_->line_comment) && (!language_->word_comments || begin == 0 || blank(text_[begin - 1]))) {
+      return {.begin = begin, .end = lineEnd(begin), .role = Role::comment};
+    }
+
+    if (language_->long_strings && at(begin, "[[")) {
+      return {.begin = begin, .end = closed("]]", begin + 2), .role = Role::string};
+    }
+
+    if (language_->triple_quotes && (at(begin, R"(""")") || at(begin, "'''"))) {
+      return {.begin = begin, .end = quoted(begin + 3, slice(begin, begin + 3), true), .role = Role::string};
+    }
+
+    if (language_->multiline_quotes.contains(byte)) {
+      return {.begin = begin, .end = quoted(begin + 1, slice(begin, begin + 1), true), .role = Role::string};
+    }
+
+    if (language_->quotes.contains(byte)) {
+      const bool lifetime = language_->lifetimes && byte == '\'' && begin + 2 < text_.size() && wordStart(text_[begin + 1]) && text_[begin + 2] != '\'';
+
+      // A lifetime stays one plain byte.
+      return lifetime ? Token{.begin = begin, .end = begin + 1} : Token{.begin = begin, .end = quoted(begin + 1, slice(begin, begin + 1), false), .role = Role::string};
+    }
+
+    if (language_->directives && byte == '#' && lineStart(begin)) {
+      return {.begin = begin, .end = word(begin + 1).end, .role = Role::keyword};
+    }
+
+    if (language_->symbols && byte == ':' && begin + 1 < text_.size() && wordStart(text_[begin + 1])) {
+      return {.begin = begin, .end = word(begin + 1).end, .role = Role::constant};
+    }
+
+    if (digit(byte)) {
+      auto end = begin + 1;
+
+      while (end < text_.size() && (wordPart(text_[end]) || text_[end] == '.')) {
+        ++end;
+      }
+
+      return {.begin = begin, .end = end, .role = Role::number};
+    }
+
+    if (wordStart(byte)) {
+      return word(begin);
+    }
+
+    return {.begin = begin, .end = begin + 1};
   }
 
 }

@@ -10,10 +10,19 @@ import telar.runtime.review.diff;
 
 export namespace telar::runtime {
 
-  // `source` is config.lua, empty for none, and `directory` where its local modules are; `profile`
-  // the profile selected. Writes, for each file of `set` in its order, the names of the flags
-  // raised on it separated by spaces, and a newline. A predicate that fails, or a configuration
-  // that does not load, raises nothing.
-  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, std::string_view source, std::string_view directory, std::string_view profile, ds::String<ConcurrentMemory>& out);
+  // The configuration the flags come from.
+  struct FlagsConfiguration {
+    // config.lua, empty for none.
+    std::string_view source;
+    // Where its local modules are.
+    std::string_view directory;
+    // The profile selected.
+    std::string_view profile;
+  };
+
+  // Writes, for each file of `set` in its order, the names of the flags raised on it separated by
+  // spaces, and a newline. A predicate that fails, or a configuration that does not load, raises
+  // nothing.
+  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const FlagsConfiguration& configuration, ds::String<ConcurrentMemory>& out);
 
 }

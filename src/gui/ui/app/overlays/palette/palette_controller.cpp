@@ -443,7 +443,7 @@ namespace telar::gui::qt {
     };
 
     // A query that names two revisions, or a pull request, is the source it types, first.
-    if (query.find("..") != std::string_view::npos || query.starts_with("pr:")) {
+    if (query.contains("..") || query.starts_with("pr:")) {
       add({.range = true});
     }
 

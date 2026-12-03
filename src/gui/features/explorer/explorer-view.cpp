@@ -701,10 +701,9 @@ namespace telar::gui::features::explorer {
       // What last built or tested the worktree comes first, in the tone of its exit; the
       // presentation writes it, with how long ago it was.
       if (!review.files.empty()) {
-        const auto tone = !review.ran ? DiffTone::context : review.exit_code == 0 ? DiffTone::added
-                                                                                  : DiffTone::removed;
+        const auto exited = review.exit_code == 0 ? DiffTone::added : DiffTone::removed;
 
-        pushText(window, {.kind = RowKind::note, .tone = tone, .item = evidence_note}, {});
+        pushText(window, {.kind = RowKind::note, .tone = review.ran ? exited : DiffTone::context, .item = evidence_note}, {});
       }
 
       const auto listed = window.rows.size();
@@ -730,8 +729,9 @@ namespace telar::gui::features::explorer {
       }
 
       if (window.rows.size() == listed) {
-        pushText(window, {.kind = RowKind::note}, review.refused ? "not in a git repository" : review.files.empty() ? "nothing to review: no changes"
-                                                                                                                    : "no file matches");
+        const std::string_view unlisted = review.files.empty() ? "nothing to review: no changes" : "no file matches";
+
+        pushText(window, {.kind = RowKind::note}, review.refused ? "not in a git repository" : unlisted);
       } else if (review.truncated) {
         pushText(window, {.kind = RowKind::note}, "the review lists more files than shown");
       }
@@ -3098,7 +3098,7 @@ namespace telar::gui::features::explorer {
     // `gr`: the review of what changed, from the lens of changes, or of the selected worktree
     // against where it branched, from the lens of worktrees. The window goes to its lens.
     Action review(View& view, const State& state, const Context& context) {
-      auto& window = windowAt(view.windows, view.current);
+      const auto& window = windowAt(view.windows, view.current);
 
       if (!state.reviews) {
         say(view, "The runtime of this machine reviews nothing; update telar there", Tone::error);

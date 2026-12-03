@@ -276,7 +276,9 @@ namespace telar::runtime::config {
           predicate.fail("must be named by at most 32 letters, digits, _ or -");
         }
 
-        if (!predicate.is(LUA_TFUNCTION) && !(predicate.is(LUA_TBOOLEAN) && !predicate.boolean(true))) {
+        const bool turned_off = predicate.is(LUA_TBOOLEAN) && !predicate.boolean(true);
+
+        if (!predicate.is(LUA_TFUNCTION) && !turned_off) {
           predicate.fail("must be a function of the file, or false");
         }
 

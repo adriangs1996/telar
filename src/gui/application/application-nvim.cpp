@@ -106,11 +106,11 @@ namespace telar::gui::application::nvim {
       return false;
     }
 
-    feature::awaitReview(session.nvim, location.tab_id, location.workspace.id, source, path);
+    feature::awaitReview(session.nvim, {.tab = location.tab_id, .workspace = location.workspace.id, .source = source, .path = path});
     return true;
   }
 
-  bool reviewIn(Session& session, std::string_view directory, std::string_view source) {
+  bool reviewIn(Session& session, std::string_view directory, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, then what to review in it, as the explorer's action names them
     if (!available(session) || !session.speaks(ClientTag::nvim_review) || source.size() > ReviewWireLimits::source_bytes) {
       return false;
     }
@@ -119,7 +119,7 @@ namespace telar::gui::application::nvim {
       return false;
     }
 
-    feature::awaitReview(session.nvim, 0, 0, source, {});
+    feature::awaitReview(session.nvim, {.source = source});
     return true;
   }
 

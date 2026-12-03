@@ -1917,7 +1917,7 @@ namespace telar::gui::features::explorer {
       return file.viewed < file.hunks;
     }));
 
-    result.atMut(5) = {.name = "review", .count = unviewed, .counted = review.known && !review.files.empty(), .current = current == Lens::review};
+    result.atMut(std::to_underlying(Lens::review)) = {.name = "review", .count = unviewed, .counted = review.known && !review.files.empty(), .current = current == Lens::review};
     return result;
   }
 

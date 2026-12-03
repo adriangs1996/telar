@@ -12,6 +12,7 @@ import telar.platform.fs;
 import telar.platform.paths;
 import telar.platform.primitives;
 import telar.sys.posix;
+import telar.tbc;
 import telar.platform.process;
 import telar.render.document;
 import telar.render.highlight;
@@ -49,6 +50,17 @@ namespace telar::runtime {
     constexpr std::string_view empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     // A file read for its lines, or as an untracked file's content, is cut here.
     constexpr std::size_t file_bytes = std::size_t{4} * 1024 * 1024;
+    // What one read of a file asks for.
+    constexpr std::size_t read_chunk = std::size_t{16} * 1024;
+    // A commit as a prompt's header shows it: its first hex digits, as git abbreviates it.
+    constexpr std::size_t short_commit = 7;
+    // Where git keeps a main checkout's repository, under its root.
+    constexpr std::string_view git_directory = "/.git";
+    // Ids travel as hex; other numbers as decimal.
+    constexpr int hex_base = 16;
+    // The bytes below space, and delete, are control bytes.
+    constexpr unsigned char space_byte = 0x20;
+    constexpr unsigned char delete_byte = 0x7f;
 
     // Writes `message` into `out`, which then holds exactly its bytes.
     template <typename Message>
@@ -64,9 +76,27 @@ namespace telar::runtime {
     }
 
     // A refusal the person reads: what an editor request is answered with when it cannot be done.
-    struct Refusal {
-      const char* message;
+    struct Refusal final : std::exception {
+      explicit Refusal(const char* message) noexcept
+          : message_(message) {}
+
+      [[nodiscard]] const char* what() const noexcept override {
+        return message_;
+      }
+
+    private:
+      const char* message_;
     };
+
+    // Writes `value` in decimal at the end of `out`.
+    template <std::integral Integer>
+    void appendNumber(Text& out, Integer value) {
+      // Room for any 64-bit integer, sign included.
+      ds::Array<char, std::numeric_limits<std::uint64_t>::digits10 + 2> digits{};
+      const char* const end = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value).ptr;
+
+      out.append(std::string_view{digits.data(), end});
+    }
 
     // --- JSON written for the editor.
 
@@ -127,13 +157,10 @@ namespace telar::runtime {
         return *this;
       }
 
-      JsonWriter& number(std::uint64_t value) {
+      template <std::integral Integer>
+      JsonWriter& number(Integer value) {
         separate();
-
-        ds::Array<char, 24> digits{};
-        const auto written = std::to_chars(digits.viewMut().data(), digits.viewMut().data() + digits.size(), value);
-
-        out_.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+        appendNumber(out_, value);
         return *this;
       }
 
@@ -168,10 +195,10 @@ namespace telar::runtime {
       bool first_ = true;
     };
 
-    // `text` as the JSON array `name` of its lines: empty text is one empty line, or none when
+    // `text` as a JSON array of its lines: empty text is one empty line, or none when
     // `empty_is_none`.
-    void appendLines(JsonWriter& json, std::string_view name, std::string_view text, bool empty_is_none) {
-      json.key(name).openArray();
+    void appendLines(JsonWriter& json, std::string_view text, bool empty_is_none) {
+      json.openArray();
       for (std::size_t start = 0; start <= text.size() && !(text.empty() && empty_is_none);) {
         const auto end = std::min(text.find('\n', start), text.size());
 
@@ -184,23 +211,17 @@ namespace telar::runtime {
 
     // A hunk id as the editor and `telar review --json` spell it: 16 lowercase hex digits.
     void appendId(Text& out, std::uint64_t id) {
-      ds::Array<char, 16> digits{};
+      constexpr unsigned nibble_bits = 4;
+      constexpr std::uint64_t nibble = (1U << nibble_bits) - 1;
+      ds::Array<char, sizeof(id) * 2> digits{};
 
       for (std::size_t index = 0; index < digits.size(); ++index) {
         constexpr std::string_view hex = "0123456789abcdef";
-        constexpr unsigned nibble_bits = 4;
 
-        digits.atMut(digits.size() - 1 - index) = hex[(id >> (index * nibble_bits)) & 0xfU];
+        digits.atMut(digits.size() - 1 - index) = hex[(id >> (index * nibble_bits)) & nibble];
       }
 
       out.append(std::string_view{digits.data(), digits.size()});
-    }
-
-    void appendNumber(Text& out, std::uint64_t value) {
-      ds::Array<char, 24> digits{};
-      const auto written = std::to_chars(digits.viewMut().data(), digits.viewMut().data() + digits.size(), value);
-
-      out.append(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
     }
 
     // The last build or test command of a review, a session's evidence.
@@ -222,10 +243,7 @@ namespace telar::runtime {
         return;
       }
 
-      ds::Array<char, 12> digits{};
-      const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), evidence.exit_code);
-
-      json.key("evidence").open().field("command", evidence.command.view()).key("exit_code").raw(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+      json.key("evidence").open().field("command", evidence.command.view()).key("exit_code").number(evidence.exit_code);
       json.field("finished", evidence.finished).field("changed", evidence.changed).close();
     }
 
@@ -270,9 +288,7 @@ namespace telar::runtime {
         text = text.substr(1, text.size() - 2);
       }
 
-      constexpr int hex_base = 16;
-
-      return parseExact<std::uint64_t>(text, hex ? hex_base : 10);
+      return parseExact<std::uint64_t>(text, hex ? hex_base : decimal_base);
     }
 
     bool readFlag(const JsonValue& object, std::string_view name) {
@@ -293,10 +309,8 @@ namespace telar::runtime {
 
       for (const char byte : source) {
         const auto code = static_cast<unsigned char>(byte);
-        constexpr unsigned char delete_byte = 0x7f;
-        constexpr unsigned char space = 0x20;
 
-        if ((code < space && byte != '\n' && byte != '\t') || code == delete_byte) {
+        if ((code < space_byte && byte != '\n' && byte != '\t') || code == delete_byte) {
           continue;
         }
 
@@ -339,12 +353,12 @@ namespace telar::runtime {
       out.clear();
 
       const Text file{memory, path};
-      const FileDescriptor descriptor{::open(file.data(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor descriptor{::open(file.data(), combineFlags(O_RDONLY, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       if (!descriptor) {
         return false;
       }
 
-      ds::Array<char, 16384> buffer{};
+      ds::Array<char, read_chunk> buffer{};
 
       while (out.size() < file_bytes) {
         const auto count = ::read(descriptor.get(), buffer.dataMut(), buffer.size());
@@ -367,16 +381,16 @@ namespace telar::runtime {
       for (std::uint32_t line = 1; line < number && !text.empty(); ++line) {
         const auto end = text.find('\n');
 
-        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        text = end == std::string_view::npos ? std::string_view{} : textAfter(text, end + 1);
       }
 
-      return text.substr(0, text.find('\n'));
+      return textPrefix(text, text.find('\n'));
     }
 
-    std::uint64_t linesHash(std::string_view text, std::uint32_t from, std::uint32_t to) noexcept {
+    std::uint64_t linesHash(std::string_view text, std::uint32_t first, std::uint32_t last) noexcept { // NOLINT(bugprone-easily-swappable-parameters): a range's two ends, in order
       auto hash = fnv1a64_basis;
 
-      for (auto line = from; line <= to && line != 0; ++line) {
+      for (auto line = first; line <= last && line != 0; ++line) {
         hash = fnv1a64(lineOf(text, line), hash);
         hash = fnv1a64("\n", hash);
       }
@@ -458,6 +472,164 @@ namespace telar::runtime {
       return facts;
     }
 
+    // The lines a comment suggests, and the lines they replace while `content` still holds them:
+    // `<leader>rp` puts the one in place of the other.
+    void appendSuggestion(ConcurrentMemory& memory, JsonWriter& json, const StoredComment& comment, std::string_view content) {
+      Text suggestion{memory};
+      Text anchored{memory};
+
+      if (!factsOf(memory, comment.document, suggestion).suggests || comment.from == 0) {
+        return;
+      }
+
+      json.key("suggestion");
+      appendLines(json, suggestion.view(), true);
+      if (anchoredLines(content, comment, anchored)) {
+        json.key("anchored");
+        appendLines(json, anchored.view(), false);
+      }
+    }
+
+    // A hunk's lines as the editor places them, with its moves and its changed words.
+    void appendHunkLines(JsonWriter& json, const ChangeSet& set, const ReviewHunk& hunk, ds::Vec<ReviewRun, ConcurrentMemory>& runs, ds::Vec<ReviewWord, ConcurrentMemory>& words) {
+      const auto lines = set.lines(hunk);
+
+      json.key("lines").openArray();
+      for (const auto& line : lines) {
+        constexpr ds::Array<std::string_view, 3> marks{" ", "-", "+"};
+
+        json.openArray().string(marks[std::to_underlying(line.kind)]).string(set.text(line.text)).closeArray();
+      }
+
+      json.closeArray();
+      if (hunk.whitespace) {
+        json.flag("whitespace", true);
+      }
+
+      if (const auto moves = set.moves(hunk); !moves.empty()) {
+        json.key("moves").openArray();
+        for (const auto& move : moves) {
+          json.open().field("first", move.first_line).field("count", move.line_count).flag("removed", move.removed).field("path", set.text(move.path)).field("line", move.line).close();
+        }
+
+        json.closeArray();
+      }
+
+      words.clear();
+      runsOf(lines, hunk.new_start, runs);
+      for (const auto& run : runs.view()) {
+        wordsOf(set, lines, run, words);
+      }
+
+      json.key("words").openArray();
+      for (const auto& word : words.view()) {
+        json.openArray().number(word.line).number(word.from).number(word.to).closeArray();
+      }
+
+      json.closeArray();
+    }
+
+    // The rows a comment's source takes on its card, its lines wrapped at the card's width.
+    std::uint32_t sourceRows(std::string_view source) {
+      std::uint32_t rows = 1;
+
+      for (std::string_view rest = source; !rest.empty();) {
+        const auto end = rest.find('\n');
+        const auto line = rest.substr(0, end);
+
+        rows += static_cast<std::uint32_t>(std::max<std::size_t>(1, (line.size() + card_columns - 1) / card_columns));
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+      }
+
+      return rows;
+    }
+
+    // How long ago a comment was written, as its card says it: now, or in minutes, hours or days.
+    void appendAge(std::uint64_t seconds, Text& out) {
+      constexpr std::uint64_t minute = 60;
+      constexpr std::uint64_t hour = 60 * minute;
+      constexpr std::uint64_t day = 24 * hour;
+
+      out.clear();
+      if (seconds < minute) {
+        out.append("now");
+        return;
+      }
+
+      std::uint64_t unit = day;
+      char mark = 'd';
+
+      if (seconds < hour) {
+        unit = minute;
+        mark = 'm';
+      } else if (seconds < day) {
+        unit = hour;
+        mark = 'h';
+      }
+
+      appendNumber(out, seconds / unit);
+      out.push(mark);
+    }
+
+    // The actions a comment's card offers: open always; reply and expand on a thread's first
+    // comment; edit and remove on a pending one of yours; accept and dismiss on a draft; apply when
+    // `applies`.
+    std::uint16_t actionsOf(const StoredComment& comment, ReviewCommentState state, bool applies) {
+      auto actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
+
+      const auto offer = [&](ReviewAction action) {
+        actions |= static_cast<std::uint16_t>(1U << std::to_underlying(action));
+      };
+
+      if (comment.parent == 0) {
+        offer(ReviewAction::reply);
+        offer(ReviewAction::expand);
+      }
+
+      if (comment.author_kind == ReviewAuthor::you && state == ReviewCommentState::pending) {
+        offer(ReviewAction::edit);
+        offer(ReviewAction::remove);
+      }
+
+      if (state == ReviewCommentState::draft) {
+        offer(ReviewAction::accept);
+        offer(ReviewAction::dismiss);
+      }
+
+      if (applies) {
+        offer(ReviewAction::apply);
+      }
+
+      return actions;
+    }
+
+    // The title of the agents a review can send to.
+    void pickerTitle(bool asking, std::string_view operation, std::uint32_t pending, Text& out) {
+      if (asking) {
+        out.assign("Ask about lines with…");
+      } else if (operation == "fix") {
+        out.assign("Fix ");
+        appendNumber(out, pending);
+        out.append(pending == 1 ? " comment with…" : " comments with…");
+      } else {
+        out.assign("Review with…");
+      }
+    }
+
+    // What the agent picked is asked for: a fix or a review.
+    std::string_view purposeOf(std::string_view operation) noexcept {
+      return operation == "fix" ? std::string_view{"fix"} : std::string_view{"review"};
+    }
+
+    // Whether `text` holds a control byte.
+    bool hasControl(std::string_view text) noexcept {
+      return std::ranges::any_of(text, [](char byte) {
+        const auto code = static_cast<unsigned char>(byte);
+
+        return code < space_byte || code == delete_byte;
+      });
+    }
+
     std::string_view baseName(std::string_view path) noexcept {
       while (path.size() > 1 && path.ends_with('/')) {
         path.remove_suffix(1);
@@ -465,7 +637,16 @@ namespace telar::runtime {
 
       const auto slash = path.find_last_of('/');
 
-      return slash == std::string_view::npos ? path : path.substr(slash + 1);
+      return slash == std::string_view::npos ? path : textAfter(path, slash + 1);
+    }
+
+    // The repository's directory, from git's common directory: without its `/.git`.
+    std::string_view repositoryOf(std::string_view common) noexcept {
+      if (common.ends_with(git_directory)) {
+        common.remove_suffix(git_directory.size());
+      }
+
+      return common;
     }
 
     bool inside(std::string_view path, std::string_view root) noexcept {
@@ -549,16 +730,11 @@ namespace telar::runtime {
       out.append(provider.file);
     }
 
-    // The settings that sign Claude Code in, which --restricted would not load from the user's own
-    // settings file: the helpers and the variables of `env` that reach the model, as one JSON object
-    // for --settings. Never a permission, hook, MCP server or plugin. Empty when there are none, or
-    // the file is missing, invalid, too large, or someone else's or writable by others.
-    void claudeSignIn(ConcurrentMemory& memory, Text& out) {
-      constexpr std::size_t settings_limit = 1024 * 1024;
-      constexpr mode_t writable_by_others = 0022;
-      constexpr ds::Array<std::string_view, 6> helpers{"apiKeyHelper", "proxyAuthHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper"};
-      constexpr ds::Array<std::string_view, 3> prefixes{"ANTHROPIC_", "AWS_", "VERTEX_REGION_"};
-      constexpr ds::Array<std::string_view, 23> variables{
+    // The settings of Claude Code that sign it in: its helpers, and the variables of `env` that
+    // reach the model, by name or by prefix.
+    constexpr ds::Array<std::string_view, 6> claude_helpers{"apiKeyHelper", "proxyAuthHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper"};
+    constexpr ds::Array<std::string_view, 3> claude_prefixes{"ANTHROPIC_", "AWS_", "VERTEX_REGION_"};
+    constexpr ds::Array<std::string_view, 23> claude_variables{
           "CLAUDE_CODE_USE_BEDROCK",
           "CLAUDE_CODE_USE_VERTEX",
           "CLAUDE_CODE_USE_FOUNDRY",
@@ -582,14 +758,49 @@ namespace telar::runtime {
           "HTTP_PROXY",
           "NO_PROXY",
           "NODE_EXTRA_CA_CERTS",
-      };
+    };
 
-      const auto signs_in = [&](std::string_view name) {
-        return std::ranges::contains(variables.view(), name) || std::ranges::any_of(prefixes.view(), [&](std::string_view prefix) {
-          return name.starts_with(prefix);
-        });
-      };
+    bool signsIn(std::string_view name) {
+      return std::ranges::contains(claude_variables.view(), name) || std::ranges::any_of(claude_prefixes.view(), [&](std::string_view prefix) {
+        return name.starts_with(prefix);
+      });
+    }
 
+    // The variables of `env` that reach the model, as the object `env` of `json`; false when none
+    // does. `text` is where each name and value is unescaped.
+    bool appendSignInEnv(const JsonValue& env, JsonWriter& json, Text& text) {
+      bool opened = false;
+
+      env.eachMember([&](const JsonValue& key, const JsonValue& value) {
+        key.string(text);
+        if (!signsIn(text.view()) || !value.encoded().starts_with('"')) {
+          return;
+        }
+
+        if (!opened) {
+          json.key("env").open();
+          opened = true;
+        }
+
+        json.key(text.view());
+        value.string(text);
+        json.string(text.view());
+      });
+
+      if (opened) {
+        json.close();
+      }
+
+      return opened;
+    }
+
+    // The settings that sign Claude Code in, which --restricted would not load from the user's own
+    // settings file: the helpers and the variables of `env` that reach the model, as one JSON object
+    // for --settings. Never a permission, hook, MCP server or plugin. Empty when there are none, or
+    // the file is missing, invalid, too large, or someone else's or writable by others.
+    void claudeSignIn(ConcurrentMemory& memory, Text& out) {
+      constexpr std::size_t settings_limit = std::size_t{1024} * 1024;
+      constexpr mode_t writable_by_others = 0022;
       Text path{memory};
       JsonWriter json{memory};
       Text text{memory};
@@ -610,7 +821,7 @@ namespace telar::runtime {
         const auto settings = JsonValue::parse(contents.view());
 
         json.open();
-        for (const auto name : helpers.view()) {
+        for (const auto name : claude_helpers.view()) {
           if (const auto value = settings.field(name); value && value->encoded().starts_with('"')) {
             value->string(text);
             json.field(name, text.view());
@@ -618,29 +829,8 @@ namespace telar::runtime {
           }
         }
 
-        if (const auto env = settings.field("env"); env && env->encoded().starts_with('{')) {
-          bool opened = false;
-
-          env->eachMember([&](const JsonValue& key, const JsonValue& value) {
-            key.string(text);
-            if (!signs_in(text.view()) || !value.encoded().starts_with('"')) {
-              return;
-            }
-
-            if (!opened) {
-              json.key("env").open();
-              opened = true;
-            }
-
-            json.key(text.view());
-            value.string(text);
-            json.string(text.view());
-          });
-
-          if (opened) {
-            json.close();
-            kept = true;
-          }
+        if (const auto env = settings.field("env"); env && env->encoded().starts_with('{') && appendSignInEnv(*env, json, text)) {
+          kept = true;
         }
 
         json.close();
@@ -684,7 +874,7 @@ namespace telar::runtime {
     }
 
     // Whether `path` is in the checkout at `root`, and not in a worktree telar made nested under it.
-    bool inCheckout(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view root, std::string_view path) {
+    bool inCheckout(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view root, std::string_view path) { // NOLINT(bugprone-easily-swappable-parameters): the checkout's root, then the path asked about, as inside() takes them
       Text directory{memory};
       Text nested{memory};
 
@@ -698,6 +888,52 @@ namespace telar::runtime {
       }
 
       return here;
+    }
+
+    // The agents working in the checkout at `root`, as the picker's rows; how many others it left out.
+    std::uint32_t appendAgentRows(ConcurrentMemory& memory, JsonWriter& json, const ReviewRequest& request, std::string_view root) {
+      std::uint32_t left_out = 0;
+
+      for (const auto& agent : request.agents.view()) {
+        if (!inCheckout(memory, request, root, agent.directory.view())) {
+          ++left_out;
+          continue;
+        }
+
+        json.open().field("pane", agent.pane).field("generation", agent.generation).field("provider", agent.provider.view()).field("status", agent.status.view());
+        json.field("worktree", baseName(root)).field("last_event", agent.last_event.view()).flag("busy", agent.status.view() == "working").close();
+      }
+
+      return left_out;
+    }
+
+    // The hunk of `file` whose lines, or the context around them, hold the lines a request comments on.
+    ds::Option<ReviewHunk> heldHunk(const ChangeSet& set, const ReviewFile& file, const ReviewRequest& request) {
+      for (const auto& hunk : set.hunks(file)) {
+        const auto first = hunk.new_start > prompt_context ? hunk.new_start - prompt_context : 1;
+        const auto last = hunk.new_start + hunk.new_count + prompt_context;
+
+        if (request.from >= first && std::max(request.to, request.from) <= last) {
+          return hunk;
+        }
+      }
+
+      return ds::none;
+    }
+
+    // The running agent a delivery goes to, as the picker named it.
+    void runningAgent(const JsonValue& parsed, const ReviewRequest& request, ReviewDelivery& delivery) {
+      delivery.pane = readNumber(parsed, "pane").valueOr(0);
+      delivery.generation = readNumber(parsed, "generation").valueOr(0);
+      for (const auto& agent : request.agents.view()) {
+        if (agent.pane == delivery.pane) {
+          delivery.provider.assign(agent.provider.view());
+        }
+      }
+
+      if (delivery.pane == 0) {
+        throw Refusal{"Pick an agent."};
+      }
     }
 
     // When a file was last modified, in milliseconds since the epoch.
@@ -717,8 +953,6 @@ namespace telar::runtime {
     // spaces, no byte of a broken character, and cut to what the lens shows, `…` where it was.
     void cleanCommand(std::string_view command, Text& out) {
       constexpr std::string_view ellipsis = "…";
-      constexpr unsigned char space = 0x20;
-      constexpr unsigned char delete_byte = 0x7f;
       const bool valid = inspectUtf8(command) == Utf8Validation::valid;
 
       out.clear();
@@ -729,7 +963,7 @@ namespace telar::runtime {
           continue;
         }
 
-        out.push(code < space || code == delete_byte ? ' ' : byte);
+        out.push(code < space_byte || code == delete_byte ? ' ' : byte);
       }
 
       if (out.size() > ReviewWireLimits::evidence_bytes) {
@@ -751,31 +985,27 @@ namespace telar::runtime {
         git_.inspect([&](Command<ConcurrentMemory>& command) {
           return std::pair{output_.run(command, deadline_), output_.text()};
         },
-            [] {
+            [] [[noreturn]] {
               throw Refusal{"Git refused this repository's settings; nothing was read."};
             });
       }
 
       // What the command printed, or none when it failed.
       ds::Option<std::string_view> run(std::span<const std::string_view> arguments) {
-        const auto status = git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
+        return printed(git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
           return output_.run(command, deadline_);
-        });
-
-        if (status != 0 || output_.truncated()) {
-          return ds::none;
-        }
-
-        return output_.text();
+        }));
       }
 
       ds::Option<std::string_view> run(std::initializer_list<std::string_view> arguments) {
-        return run(std::span{arguments.begin(), arguments.size()});
+        return printed(git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
+          return output_.run(command, deadline_);
+        }));
       }
 
       // The first line of what the command printed, or none.
       ds::Option<std::string_view> line(std::initializer_list<std::string_view> arguments) {
-        auto text = run(arguments);
+        const auto text = run(arguments);
         if (!text) {
           return ds::none;
         }
@@ -793,6 +1023,15 @@ namespace telar::runtime {
       }
 
     private:
+      // What a command that exited with `status` printed, or none when it failed.
+      [[nodiscard]] ds::Option<std::string_view> printed(int status) const {
+        if (status != 0 || output_.truncated()) {
+          return ds::none;
+        }
+
+        return output_.text();
+      }
+
       CommandOutput<ConcurrentMemory> output_;
       HardenedGit<ConcurrentMemory> git_;
       Clock::time_point deadline_;
@@ -826,7 +1065,7 @@ namespace telar::runtime {
       const std::uint32_t before = new_count == 0 ? new_start : new_start - 1;
       const std::uint32_t after = before + new_count + 1;
       std::size_t from = 0;
-      std::size_t to = content.size();
+      std::size_t until = content.size();
       bool started = before <= 1;
       bool ended = false;
       std::uint32_t line = 1;
@@ -843,7 +1082,7 @@ namespace telar::runtime {
         }
 
         if (line == after + 1) {
-          to = at + 1;
+          until = at + 1;
           ended = true;
         }
       }
@@ -852,7 +1091,7 @@ namespace telar::runtime {
         return ds::none;
       }
 
-      return Block{.text = content.substr(from, to - from), .start = before == 0, .end = !ended};
+      return Block{.text = substring(content, from, until - from), .start = before == 0, .end = !ended};
     }
 
     // Whether `snapshot` holds the block as whole lines.
@@ -862,9 +1101,9 @@ namespace telar::runtime {
       }
 
       if (block.end) {
-        const auto at = snapshot.size() - block.text.size();
+        const auto offset = snapshot.size() - block.text.size();
 
-        return snapshot.ends_with(block.text) && (at == 0 || snapshot[at - 1] == '\n');
+        return snapshot.ends_with(block.text) && (offset == 0 || snapshot[offset - 1] == '\n');
       }
 
       for (auto at = snapshot.find(block.text); at != std::string_view::npos; at = snapshot.find(block.text, at + 1)) {
@@ -876,88 +1115,8 @@ namespace telar::runtime {
       return false;
     }
 
-  }
-
-  // --- Sources.
-
-  ds::Option<ReviewSource> parseReviewSource(std::string_view text) noexcept {
-    const auto acceptable = [](std::string_view rev) {
-      return !rev.empty() && !rev.starts_with('-') && std::ranges::none_of(rev, [](char byte) {
-        return static_cast<unsigned char>(byte) <= ' ' || byte == '\x7f' || byte == ':';
-      });
-    };
-
-    if (text.empty() || text == "uncommitted") {
-      return ReviewSource{};
-    }
-
-    if (text.starts_with("pr:")) {
-      const auto number = text.substr(3);
-      const bool valid = !number.empty() && number.size() <= 9 && !number.starts_with('0') && std::ranges::all_of(number, [](char byte) {
-        return byte >= '0' && byte <= '9';
-      });
-
-      return valid ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::pull, .name = number}} : ds::none;
-    }
-
-    if (text.starts_with("worktree:")) {
-      const auto name = text.substr(std::string_view{"worktree:"}.size());
-
-      return acceptable(name) || (!name.empty() && !name.starts_with('-') && !name.contains('\n')) ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::worktree, .name = name}} : ds::none;
-    }
-
-    const auto dots = text.find("..");
-    if (dots == std::string_view::npos || text.substr(dots + 2).starts_with('.')) {
-      return ds::none;
-    }
-
-    const auto from = text.substr(0, dots);
-    const auto to = text.substr(dots + 2);
-
-    if (!acceptable(from) || !acceptable(to)) {
-      return ds::none;
-    }
-
-    return ReviewSource{.kind = ReviewSourceKind::range, .from = from, .to = to};
-  }
-
-  std::string_view writtenPath(std::string_view event) noexcept {
-    constexpr std::string_view mark = "» ";
-    // Every agent names its tools that write files with one of these: Edit, Write, MultiEdit,
-    // write_to_file, replace_file_content, apply_patch.
-    constexpr ds::Array<std::string_view, 4> writes{"edit", "write", "patch", "replace"};
-
-    if (!event.starts_with(mark)) {
-      return {};
-    }
-
-    event.remove_prefix(mark.size());
-
-    const auto space = event.find(' ');
-    if (space == std::string_view::npos) {
-      return {};
-    }
-
-    const auto tool = event.substr(0, space);
-    const bool writer = std::ranges::any_of(writes.view(), [&](std::string_view word) {
-      return !std::ranges::search(tool, word, [](char left, char right) {
-        return asciiLower(left) == right;
-      }).empty();
-    });
-
-    if (!writer) {
-      return {};
-    }
-
-    auto path = event.substr(space + 1);
-
-    path.remove_prefix(std::min(path.size(), path.find_first_not_of(' ')));
-    return path;
-  }
-
-  bool buildsOrTests(std::string_view command) noexcept {
     // A program and the words that must follow it; `run test` also takes `run test:unit`.
-    static constexpr ds::Array<std::string_view, 52> known{
+    constexpr ds::Array<std::string_view, 52> builds_and_tests{
         "make",
         "gmake",
         "ninja",
@@ -1012,52 +1171,149 @@ namespace telar::runtime {
         "meson compile",
     };
 
-    const auto matches = [](std::string_view word, std::string_view wanted) {
+    // `word` is `wanted`, or `wanted:` and more.
+    bool matchesWord(std::string_view word, std::string_view wanted) noexcept {
       return word == wanted || (word.starts_with(wanted) && word.size() > wanted.size() && word[wanted.size()] == ':');
-    };
+    }
 
     // `NAME=value`, which sets the environment of the program after it.
-    const auto assignment = [](std::string_view word) {
+    bool assignment(std::string_view word) noexcept {
       const auto equals = word.find('=');
 
-      return equals != 0 && equals != std::string_view::npos && std::ranges::all_of(word.substr(0, equals), [](char byte) {
+      return equals != 0 && equals != std::string_view::npos && std::ranges::all_of(textPrefix(word, equals), [](char byte) {
         return byte == '_' || (byte >= '0' && byte <= '9') || (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z');
       });
-    };
+    }
 
-    for (std::size_t start = 0; start < command.size();) {
-      const auto end = std::min(command.find_first_of(";&|()\n", start), command.size());
-      const auto simple = command.substr(start, end - start);
-      ds::Array<std::string_view, 3> words{};
+    // The first words of a simple command: its program's name without its directory, past the
+    // assignments, `time` and `env` before it, then the words after it.
+    using CommandWords = ds::Array<std::string_view, 3>;
+
+    // How many of `words` the simple command fills.
+    std::size_t commandWords(tbc::val_a<std::string_view> simple, tbc::mut_a<CommandWords> words) noexcept {
       std::size_t count = 0;
 
       for (std::size_t from = 0; from < simple.size() && count < words.size();) {
         const auto until = std::min(simple.find_first_of(" \t", from), simple.size());
-        const auto word = simple.substr(from, until - from);
+        const auto word = substring(simple, from, until - from);
 
         from = until + 1;
         if (word.empty() || (count == 0 && (assignment(word) || word == "time" || word == "env"))) {
           continue;
         }
 
-        words.atMut(count) = count == 0 ? word.substr(word.find_last_of('/') + 1) : word;
+        words.atMut(count) = count == 0 ? textAfter(word, word.find_last_of('/') + 1) : word;
         ++count;
       }
 
-      const bool found = count != 0 && std::ranges::any_of(known.view(), [&](std::string_view pattern) {
-        std::size_t index = 0;
+      return count;
+    }
 
-        for (std::size_t from = 0; from <= pattern.size(); ++index) {
-          const auto until = std::min(pattern.find(' ', from), pattern.size());
+    // Whether `words` start as `pattern` does: its program, then each word it names.
+    bool startsAs(std::span<const std::string_view> words, std::string_view pattern) noexcept {
+      std::size_t index = 0;
 
-          if (index == count || (index == 0 ? words[0] != pattern.substr(from, until - from) : !matches(words[index], pattern.substr(from, until - from)))) {
-            return false;
-          }
+      for (std::size_t from = 0; from <= pattern.size(); ++index) {
+        const auto until = std::min(pattern.find(' ', from), pattern.size());
+        const auto wanted = substring(pattern, from, until - from);
 
-          from = until + 1;
+        if (index == words.size() || (index == 0 ? words[0] != wanted : !matchesWord(words[index], wanted))) {
+          return false;
         }
 
-        return true;
+        from = until + 1;
+      }
+
+      return true;
+    }
+
+  }
+
+  // --- Sources.
+
+  ds::Option<ReviewSource> parseReviewSource(std::string_view text) noexcept {
+    const auto acceptable = [](std::string_view rev) {
+      return !rev.empty() && !rev.starts_with('-') && std::ranges::none_of(rev, [](char byte) {
+        return static_cast<unsigned char>(byte) <= ' ' || byte == '\x7f' || byte == ':';
+      });
+    };
+
+    if (text.empty() || text == "uncommitted") {
+      return ReviewSource{};
+    }
+
+    if (text.starts_with("pr:")) {
+      const auto number = textAfter(text, std::string_view{"pr:"}.size());
+      const bool valid = !number.empty() && number.size() <= 9 && !number.starts_with('0') && std::ranges::all_of(number, [](char byte) {
+        return byte >= '0' && byte <= '9';
+      });
+
+      return valid ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::pull, .name = number}} : ds::none;
+    }
+
+    if (text.starts_with("worktree:")) {
+      const auto name = textAfter(text, std::string_view{"worktree:"}.size());
+
+      return acceptable(name) || (!name.empty() && !name.starts_with('-') && !name.contains('\n')) ? ds::Option<ReviewSource>{ReviewSource{.kind = ReviewSourceKind::worktree, .name = name}} : ds::none;
+    }
+
+    const auto dots = text.find("..");
+    if (dots == std::string_view::npos || textAfter(text, dots + 2).starts_with('.')) {
+      return ds::none;
+    }
+
+    const auto base = textPrefix(text, dots);
+    const auto head = textAfter(text, dots + 2);
+
+    if (!acceptable(base) || !acceptable(head)) {
+      return ds::none;
+    }
+
+    return ReviewSource{.kind = ReviewSourceKind::range, .from = base, .to = head};
+  }
+
+  std::string_view writtenPath(std::string_view event) noexcept {
+    constexpr std::string_view mark = "» ";
+    // Every agent names its tools that write files with one of these: Edit, Write, MultiEdit,
+    // write_to_file, replace_file_content, apply_patch.
+    constexpr ds::Array<std::string_view, 4> writes{"edit", "write", "patch", "replace"};
+
+    if (!event.starts_with(mark)) {
+      return {};
+    }
+
+    event.remove_prefix(mark.size());
+
+    const auto space = event.find(' ');
+    if (space == std::string_view::npos) {
+      return {};
+    }
+
+    const auto tool = textPrefix(event, space);
+    const bool writer = std::ranges::any_of(writes.view(), [&](std::string_view word) {
+      return !std::ranges::search(tool, word, [](char left, char right) {
+        return asciiLower(left) == right;
+      }).empty();
+    });
+
+    if (!writer) {
+      return {};
+    }
+
+    auto path = textAfter(event, space + 1);
+
+    path.remove_prefix(std::min(path.size(), path.find_first_not_of(' ')));
+    return path;
+  }
+
+  bool buildsOrTests(std::string_view command) noexcept {
+    for (std::size_t start = 0; start < command.size();) {
+      const auto end = std::min(command.find_first_of(";&|()\n", start), command.size());
+      CommandWords words{};
+      const auto count = commandWords(substring(command, start, end - start), words);
+      const auto first = words.view().first(count);
+      const bool found = count != 0 && std::ranges::any_of(builds_and_tests.view(), [&](std::string_view pattern) {
+        return startsAs(first, pattern);
       });
 
       if (found) {
@@ -1238,6 +1494,38 @@ namespace telar::runtime {
       return false;
     }
 
+    // The patch of the last hunk of `set` whose id is `id`, into `patch`; false when no hunk has it.
+    bool hunkPatch(const ChangeSet& set, std::uint64_t id, Text& patch) {
+      const ReviewFile* found_file = nullptr;
+      const ReviewHunk* found = nullptr;
+
+      for (const auto& file : set.files()) {
+        for (const auto& hunk : set.hunks(file)) {
+          if (hunk.id == id) {
+            found_file = &file;
+            found = &hunk;
+          }
+        }
+      }
+
+      if (found == nullptr || found_file == nullptr) {
+        return false;
+      }
+
+      patchOf(set, *found_file, *found, patch);
+      return true;
+    }
+
+    // Where HEAD left the commit `base`, into `out`; refused with `none` when they share no commit.
+    void mergeBase(Git& git, std::string_view base, const char* none, Text& out) {
+      const auto found = git.line({"merge-base", "--end-of-options", base, "HEAD"});
+      if (!found || found->empty()) {
+        throw Refusal{none};
+      }
+
+      out.assign(*found);
+    }
+
     // What an agent or an editor started in a worktree loads as the project's own configuration:
     // settings, hooks, MCP servers and instructions of the agents telar knows, and Neovim's exrc.
     bool projectConfiguration(std::string_view path) noexcept {
@@ -1246,7 +1534,7 @@ namespace telar::runtime {
 
       for (std::size_t start = 0; start <= path.size();) {
         const auto end = std::min(path.find('/', start), path.size());
-        const auto component = path.substr(start, end - start);
+        const auto component = substring(path, start, end - start);
 
         if (std::ranges::find(directories.view(), component) != directories.view().end()) {
           return true;
@@ -1300,9 +1588,7 @@ namespace telar::runtime {
         start = end + 1;
       }
 
-      const std::span bytes{reinterpret_cast<const std::uint8_t*>(paths.data()), paths.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the paths' bytes, as write takes them
-
-      if (::ftruncate(marker, 0) != 0 || writeDescriptor(marker, bytes) != 0) {
+      if (::ftruncate(marker, 0) != 0 || writeDescriptor(marker, byteView(paths.view())) != 0) {
         throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
       }
     }
@@ -1318,11 +1604,7 @@ namespace telar::runtime {
         throw Refusal{"Not in a git repository."};
       }
 
-      Text path{memory, *common};
-
-      if (baseName(path.view()) == ".git") {
-        path.assign(path.view().substr(0, path.size() - 5));
-      }
+      Text path{memory, repositoryOf(*common)};
 
       path.append("-worktrees/pr-");
       path.append(number);
@@ -1365,7 +1647,7 @@ namespace telar::runtime {
       trusted.append(trusted_marker);
       untrusted.append(untrusted_marker);
       if (::access(trusted.data(), F_OK) != 0) {
-        const FileDescriptor descriptor{::open(untrusted.data(), O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor descriptor{::open(untrusted.data(), combineFlags(O_WRONLY, O_CREAT, O_CLOEXEC, O_NOFOLLOW), 0600)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (!descriptor) {
           throw Refusal{"Could not mark the pull request's worktree untrusted; nothing was opened."};
         }
@@ -1422,22 +1704,104 @@ namespace telar::runtime {
       return false;
     }
 
+    // The files git does not track under `root`, each read up to `file_bytes`, as added files.
+    void addUntracked(ConcurrentMemory& memory, Git& git, std::string_view root, ChangeSet& set) {
+      Text paths{memory};
+      Text content{memory};
+      Text full{memory};
+
+      if (const auto untracked = git.run({"ls-files", "-z", "--others", "--exclude-standard"})) {
+        paths.assign(*untracked);
+      }
+
+      for (std::string_view rest = paths.view(); !rest.empty();) {
+        const auto end = rest.find('\0');
+        const auto path = rest.substr(0, end);
+
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        if (path.empty()) {
+          continue;
+        }
+
+        full.assign(root);
+        full.push('/');
+        full.append(path);
+        if (readFile(memory, full.view(), content)) {
+          set.addUntracked(path, content.view());
+        }
+      }
+    }
+
+    // Folds what git's attributes mark generated or -diff: it is listed, never diffed.
+    void foldAttributed(ConcurrentMemory& memory, Git& git, ChangeSet& set) {
+      Text attributes{memory};
+      ds::Vec<std::string_view, ConcurrentMemory> folded{memory};
+
+      if (!set.files().empty()) {
+        ds::Vec<std::string_view, ConcurrentMemory> arguments{memory};
+
+        for (const std::string_view word : {"check-attr", "-z", "linguist-generated", "diff", "--"}) {
+          arguments.push(word);
+        }
+
+        for (const auto& file : set.files()) {
+          arguments.push(set.text(file.path));
+        }
+
+        if (const auto checked = git.run(arguments.view())) {
+          attributes.assign(*checked);
+        }
+      }
+
+      // Records of path, attribute and value.
+      for (std::string_view rest = attributes.view(); !rest.empty();) {
+        ds::Array<std::string_view, 3> fields{};
+
+        for (auto& field : fields.viewMut()) {
+          const auto end = rest.find('\0');
+
+          field = rest.substr(0, end);
+          rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+        }
+
+        const bool generated = fields[1] == "linguist-generated" && (fields[2] == "set" || fields[2] == "true");
+        const bool no_diff = fields[1] == "diff" && fields[2] == "unset";
+
+        if (generated || no_diff) {
+          folded.push(fields[0]);
+        }
+      }
+
+      set.classify(folded.view());
+    }
+
+    // The ids of the hunks the index holds against HEAD.
+    void stagedHunks(ConcurrentMemory& memory, Git& git, ds::Vec<std::uint64_t, ConcurrentMemory>& staged) {
+      ChangeSet cached{memory};
+
+      if (const auto diff = git.run({"diff", "--cached", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--"}); diff && cached.parse(*diff)) {
+        for (const auto& hunk : cached.allHunks()) {
+          staged.push(hunk.id);
+        }
+      }
+    }
+
   }
 
-  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile, std::string_view data_home)
+  ReviewService::ReviewService(ConcurrentMemory& memory, const ReviewOptions& options)
       : memory_(memory),
         program_(memory),
-        configuration_(memory, configuration),
-        profile_(memory, profile),
-        data_home_(memory, data_home),
+        configuration_(memory, options.configuration),
+        profile_(memory, options.profile),
+        data_home_(memory, options.data_home),
         flags_(memory),
-        store_(memory, database),
+        store_(memory, options.database),
         sessions_(memory),
         panes_(memory),
         sent_(memory),
         snapshots_(memory),
         turns_(memory) {
-    program_.assign(program);
+    program_.assign(options.program);
   }
 
   ReviewService::KnownReview::KnownReview(ConcurrentMemory& memory)
@@ -1481,13 +1845,18 @@ namespace telar::runtime {
     result.pane = request.pane;
     result.client = request.client;
     try {
-      answer(request, result);
-    } catch (const Refusal& refusal) {
-      fail(request, result, FailureCode::invalid_request, refusal.message);
-    } catch (const RequestError& error) {
-      fail(request, result, error.code(), error.what());
-    } catch (const std::exception& error) {
-      fail(request, result, FailureCode::internal, "The review failed; see the runtime's log.");
+      try {
+        answer(request, result);
+      } catch (const Refusal& refusal) {
+        fail(request, result, FailureCode::invalid_request, refusal.what());
+      } catch (const RequestError& error) {
+        fail(request, result, error.code(), error.what());
+      } catch (const std::exception&) {
+        fail(request, result, FailureCode::internal, "The review failed; see the runtime's log.");
+      }
+    } catch (const std::exception&) {
+      // Not even the failure could be written, for want of memory: no reply goes half-written.
+      result.reply.clear();
     }
 
     return result;
@@ -1527,7 +1896,7 @@ namespace telar::runtime {
 
   // --- Sessions.
 
-  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session) {
+  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session) { // NOLINT(bugprone-easily-swappable-parameters): the directory, then the source written there, as every request carries them
     auto source_text = written;
     Text root{memory_};
 
@@ -1548,77 +1917,20 @@ namespace telar::runtime {
       throw Refusal{"Not a review source: uncommitted, worktree:NAME, A..B or pr:N."};
     }
 
+    const auto named = source->kind == ReviewSourceKind::uncommitted ? std::string_view{"uncommitted"} : source_text;
+
     session.readonly = source->kind == ReviewSourceKind::range || source->kind == ReviewSourceKind::pull;
+    session.label.assign(named);
     if (source->kind == ReviewSourceKind::pull) {
-      pullWorktree(memory_, source->name, root);
-
-      Git git{memory_, root.view()};
-      Text base_branch{memory_};
-      Text base_commit{memory_};
-
-      if (!defaultBase(git, base_branch, memory_) || !commitOf(git, base_branch.view(), base_commit, memory_)) {
-        throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
-      }
-
-      const auto merge_base = git.line({"merge-base", "--end-of-options", base_commit.view(), "HEAD"});
-      if (!merge_base || merge_base->empty()) {
-        throw Refusal{"The pull request shares no commit with the base branch."};
-      }
-
-      session.base.assign(*merge_base);
-      session.label.assign(source_text);
-      session.head_label.assign("pr-");
-      session.head_label.append(source->name);
+      basePull(source->name, root, session);
     } else if (source->kind == ReviewSourceKind::worktree) {
-      Text base_branch{memory_};
-
-      if (!findWorktree(memory_, request, source->name, root, base_branch)) {
-        throw Refusal{"No worktree of this repository has that branch or title."};
-      }
-
-      Git git{memory_, root.view()};
-
-      if (base_branch.empty() && !defaultBase(git, base_branch, memory_)) {
-        throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
-      }
-
-      Text base_commit{memory_};
-
-      if (!commitOf(git, base_branch.view(), base_commit, memory_)) {
-        throw Refusal{"The worktree's base branch does not name a commit."};
-      }
-
-      const auto merge_base = git.line({"merge-base", "--end-of-options", base_commit.view(), "HEAD"});
-      if (!merge_base || merge_base->empty()) {
-        throw Refusal{"The worktree shares no commit with its base branch."};
-      }
-
-      session.base.assign(*merge_base);
-      session.label.assign("worktree:");
-      session.label.append(source->name);
-      session.head_label.assign(source->name);
+      baseWorktree(request, source->name, root, session);
     } else {
-      Git git{memory_, root.view()};
-
-      if (source->kind == ReviewSourceKind::range) {
-        if (!commitOf(git, source->from, session.base, memory_) || !commitOf(git, source->to, session.head, memory_)) {
-          throw Refusal{"That range does not name two commits."};
-        }
-
-        session.label.assign(source_text);
-        session.head_label.assign(std::string_view{session.head.view()}.substr(0, 7));
-      } else {
-        if (!commitOf(git, "HEAD", session.base, memory_)) {
-          session.base.assign(empty_tree);
-        }
-
-        session.label.assign("uncommitted");
-        session.head_label.assign("working tree");
-      }
+      baseCommits(*source, root.view(), session);
     }
 
     session.root.assign(root.view());
-    session.source.assign(source->kind == ReviewSourceKind::uncommitted ? std::string_view{"uncommitted"} : source_text);
+    session.source.assign(named);
     session.key.assign(session.source.view());
     session.key.push('@');
     session.key.append(session.root.view());
@@ -1626,18 +1938,73 @@ namespace telar::runtime {
     Git git{memory_, session.root.view()};
 
     if (const auto common = git.line({"rev-parse", "--path-format=absolute", "--git-common-dir"})) {
-      auto name = std::string_view{*common};
-
-      if (baseName(name) == ".git") {
-        name = name.substr(0, name.size() - 5);
-      }
-
-      session.repository.assign(baseName(name));
+      session.repository.assign(baseName(repositoryOf(*common)));
     }
 
     load(session);
     remember(session);
     evidence(request, session);
+  }
+
+  // `pr:N` compares the pull request's worktree with where it left the base branch.
+  void ReviewService::basePull(std::string_view number, Text& root, Session& session) {
+    pullWorktree(memory_, number, root);
+
+    Git git{memory_, root.view()};
+    Text base_branch{memory_};
+    Text base_commit{memory_};
+
+    if (!defaultBase(git, base_branch, memory_) || !commitOf(git, base_branch.view(), base_commit, memory_)) {
+      throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
+    }
+
+    mergeBase(git, base_commit.view(), "The pull request shares no commit with the base branch.", session.base);
+    session.head_label.assign("pr-");
+    session.head_label.append(number);
+  }
+
+  // `worktree:NAME` compares the worktree with where it left its base branch.
+  void ReviewService::baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session) {
+    Text base_branch{memory_};
+
+    if (!findWorktree(memory_, request, name, root, base_branch)) {
+      throw Refusal{"No worktree of this repository has that branch or title."};
+    }
+
+    Git git{memory_, root.view()};
+
+    if (base_branch.empty() && !defaultBase(git, base_branch, memory_)) {
+      throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
+    }
+
+    Text base_commit{memory_};
+
+    if (!commitOf(git, base_branch.view(), base_commit, memory_)) {
+      throw Refusal{"The worktree's base branch does not name a commit."};
+    }
+
+    mergeBase(git, base_commit.view(), "The worktree shares no commit with its base branch.", session.base);
+    session.head_label.assign(name);
+  }
+
+  // `A..B` compares two commits; uncommitted changes, the worktree's files with HEAD.
+  void ReviewService::baseCommits(const ReviewSource& source, std::string_view root, Session& session) {
+    Git git{memory_, root};
+
+    if (source.kind == ReviewSourceKind::range) {
+      if (!commitOf(git, source.from, session.base, memory_) || !commitOf(git, source.to, session.head, memory_)) {
+        throw Refusal{"That range does not name two commits."};
+      }
+
+      session.head_label.assign(textPrefix(session.head.view(), short_commit));
+      return;
+    }
+
+    if (!commitOf(git, "HEAD", session.base, memory_)) {
+      session.base.assign(empty_tree);
+    }
+
+    session.head_label.assign("working tree");
   }
 
   // The last build or test command a pane in the session's worktree ran, and the files of the
@@ -1691,85 +2058,16 @@ namespace telar::runtime {
       throw Refusal{"git could not list what changed."};
     }
 
-    Text paths{memory_};
-    Text content{memory_};
-
     if (session.head.empty()) {
-      if (const auto untracked = git.run({"ls-files", "-z", "--others", "--exclude-standard"})) {
-        paths.assign(*untracked);
-      }
-
-      for (std::string_view rest = paths.view(); !rest.empty();) {
-        const auto end = rest.find('\0');
-        const auto path = rest.substr(0, end);
-
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-        if (path.empty()) {
-          continue;
-        }
-
-        Text full{memory_};
-
-        full.assign(session.root.view());
-        full.push('/');
-        full.append(path);
-        if (readFile(memory_, full.view(), content)) {
-          session.set.addUntracked(path, content.view());
-        }
-      }
+      addUntracked(memory_, git, session.root.view(), session.set);
     }
 
-    // What git's attributes mark generated or -diff is listed and folded.
-    Text attributes{memory_};
-    ds::Vec<std::string_view, ConcurrentMemory> folded{memory_};
-
-    if (!session.set.files().empty()) {
-      ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
-
-      for (const std::string_view word : {"check-attr", "-z", "linguist-generated", "diff", "--"}) {
-        arguments.push(word);
-      }
-
-      for (const auto& file : session.set.files()) {
-        arguments.push(session.set.text(file.path));
-      }
-
-      if (const auto checked = git.run(arguments.view())) {
-        attributes.assign(*checked);
-      }
-    }
-
-    // Records of path, attribute and value.
-    for (std::string_view rest = attributes.view(); !rest.empty();) {
-      ds::Array<std::string_view, 3> fields{};
-
-      for (auto& field : fields.viewMut()) {
-        const auto end = rest.find('\0');
-
-        field = rest.substr(0, end);
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-      }
-
-      const bool generated = fields[1] == "linguist-generated" && (fields[2] == "set" || fields[2] == "true");
-      const bool no_diff = fields[1] == "diff" && fields[2] == "unset";
-
-      if (generated || no_diff) {
-        folded.push(fields[0]);
-      }
-    }
-
-    session.set.classify(folded.view());
+    foldAttributed(memory_, git, session.set);
 
     // The hunks the index holds against HEAD, by their ids.
     session.staged.clear();
     if (!session.readonly) {
-      ChangeSet cached{memory_};
-
-      if (const auto staged = git.run({"diff", "--cached", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--"}); staged && cached.parse(*staged)) {
-        for (const auto& hunk : cached.allHunks()) {
-          session.staged.push(hunk.id);
-        }
-      }
+      stagedHunks(memory_, git, session.staged);
     }
 
     flag(session);
@@ -1818,7 +2116,7 @@ namespace telar::runtime {
 
       made.hash = hash;
       try {
-        flagFiles(memory_, session.set, source.view(), path.substr(0, path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/')), profile_.view(), made.names);
+        flagFiles(memory_, session.set, {.source = source.view(), .directory = path.substr(0, path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/')), .profile = profile_.view()}, made.names);
       } catch (const std::exception&) {
         // A flag never keeps a review from opening.
         made.names.clear();
@@ -1951,7 +2249,7 @@ namespace telar::runtime {
     store_.setActive(session.root.view(), session.source.view());
     // A review lens on the worktree lists the source opened now.
     result.changed.assign(session.root.view());
-    showing(pane, session.key.view(), path);
+    showing(pane, session, path);
   }
 
   // Everything the editor places for one file, and the cards of its hunks and threads.
@@ -1978,6 +2276,7 @@ namespace telar::runtime {
     ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
     const bool tracked = turnsOf(session, *file, content.view(), turns);
     Text author{memory_};
+    Text id{memory_};
 
     json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
     json.key("hunks").openArray();
@@ -1985,108 +2284,53 @@ namespace telar::runtime {
 
     for (std::size_t place = 0; place < hunks.size(); ++place) {
       const auto& hunk = hunks[place];
-      const auto lines = session.set.lines(hunk);
-      const auto index = session.indexOf(hunk.id);
       const auto turn = tracked ? turns[place] : 0;
-      Text id{memory_};
 
+      id.clear();
       appendId(id, hunk.id);
-      json.open().field("id", id.view()).field("index", index).field("old_start", hunk.old_start).field("old_count", hunk.old_count);
+      json.open().field("id", id.view()).field("index", session.indexOf(hunk.id)).field("old_start", hunk.old_start).field("old_count", hunk.old_count);
       json.field("new_start", hunk.new_start).field("new_count", hunk.new_count).flag("viewed", session.isViewed(hunk.id)).flag("staged", session.isStaged(hunk.id));
       if (turn != 0) {
         json.field("turn", turn);
       }
 
-      json.key("lines").openArray();
-      for (const auto& line : lines) {
-        constexpr ds::Array<std::string_view, 3> marks{" ", "-", "+"};
-
-        json.openArray().string(marks[std::to_underlying(line.kind)]).string(session.set.text(line.text)).closeArray();
-      }
-
-      json.closeArray();
-      if (hunk.whitespace) {
-        json.flag("whitespace", true);
-      }
-
-      if (const auto moves = session.set.moves(hunk); !moves.empty()) {
-        json.key("moves").openArray();
-        for (const auto& move : moves) {
-          json.open().field("first", move.first_line).field("count", move.line_count).flag("removed", move.removed).field("path", session.set.text(move.path)).field("line", move.line).close();
-        }
-
-        json.closeArray();
-      }
-
-      words.clear();
-      runsOf(lines, hunk.new_start, runs);
-      for (const auto& run : runs.view()) {
-        wordsOf(session.set, lines, run, words);
-      }
-
-      json.key("words").openArray();
-      for (const auto& word : words.view()) {
-        json.openArray().number(word.line).number(word.from).number(word.to).closeArray();
-      }
-
-      json.closeArray().close();
+      appendHunkLines(json, session.set, hunk, runs, words);
+      json.close();
       authorOf(tracked, turn, author);
-      hunkCard(session, pane, hunk, index, author.view(), result);
+      hunkCard(session, pane, hunk, author.view(), result);
     }
 
     json.closeArray();
     json.key("comments").openArray();
 
     const auto pending = pendingOf(session.key.view());
-    const auto comments = store_.comments(session.key.view());
-    Text suggestion{memory_};
-    Text anchored{memory_};
+    const ShownFile shown{.pane = pane, .comments = store_.comments(session.key.view()), .content = content.view(), .now = now};
 
-    // A thread shows as its root does.
-    const auto flagsOf = [&](const StoredComment& comment) {
-      for (const auto& root : comments) {
-        if (root.id == (comment.parent == 0 ? comment.id : comment.parent)) {
-          return threadFlags(pane, root, shownState(root, content.view()));
-        }
-      }
-
-      return Byte{};
-    };
-
-    for (const auto& comment : comments) {
+    for (const auto& comment : shown.comments) {
       if (comment.path != path) {
         continue;
       }
 
-      const auto state = shownState(comment, content.view());
-      const auto thread = flagsOf(comment);
-      Text id{memory_};
+      const auto thread = threadFlagsOf(shown, comment);
 
+      id.clear();
       appendNumber(id, comment.id);
       json.open().field("id", id.view());
       if (comment.parent != 0) {
-        Text parent{memory_};
-
-        appendNumber(parent, comment.parent);
-        json.field("parent", parent.view());
+        id.clear();
+        appendNumber(id, comment.parent);
+        json.field("parent", id.view());
       }
 
-      json.field("from", comment.from).field("to", comment.to).field("author", comment.author).field("state", stateName(state));
+      json.field("from", comment.from).field("to", comment.to).field("author", comment.author).field("state", stateName(shownState(comment, content.view())));
       if (!comment.sent_to.empty()) {
         json.field("to_label", comment.sent_to);
       }
 
-      const auto rows = (thread & NvimCard::collapsed) != 0 ? 1 : threadRows(comments, comment);
+      const auto rows = (thread & NvimCard::collapsed) != 0 ? 1 : threadRows(shown.comments, comment);
 
       json.field("source", comment.source).field("rows", comment.parent == 0 ? rows : 0);
-      // `<leader>rp` puts `suggestion` in place of `anchored`, while the buffer still holds those.
-      if (factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0) {
-        appendLines(json, "suggestion", suggestion.view(), true);
-        if (anchoredLines(content.view(), comment, anchored)) {
-          appendLines(json, "anchored", anchored.view(), false);
-        }
-      }
-
+      appendSuggestion(memory_, json, comment, content.view());
       json.close();
     }
 
@@ -2096,37 +2340,36 @@ namespace telar::runtime {
     json.close();
     json.close();
     pushEditor(result, pane, json.view());
-    for (const auto& comment : comments) {
+    for (const auto& comment : shown.comments) {
       if (comment.path == path) {
-        commentCard(session, comments, comment, shownState(comment, content.view()), flagsOf(comment), content.view(), pane, now, result);
+        commentCard(session, shown, comment, threadFlagsOf(shown, comment), result);
       }
     }
 
-    showing(pane, session.key.view(), path);
+    showing(pane, session, path);
+  }
+
+  // A thread shows as its root does.
+  Byte ReviewService::threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const {
+    const auto root = comment.parent == 0 ? comment.id : comment.parent;
+
+    for (const auto& first : shown.comments) {
+      if (first.id == root) {
+        return threadFlags(shown.pane, first, shownState(first, shown.content));
+      }
+    }
+
+    return Byte{};
   }
 
   // The rows a thread is first given: a header, its source's lines wrapped at the card's width
   // and an action row, for its first comment and each reply.
   std::uint32_t ReviewService::threadRows(std::span<const StoredComment> comments, const StoredComment& root) {
-    const auto rowsOf = [](std::string_view source) {
-      std::uint32_t rows = 1;
-
-      for (std::string_view rest = source; !rest.empty();) {
-        const auto end = rest.find('\n');
-        const auto line = rest.substr(0, end);
-
-        rows += static_cast<std::uint32_t>(std::max<std::size_t>(1, (line.size() + card_columns - 1) / card_columns));
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-      }
-
-      return rows;
-    };
-
-    std::uint32_t rows = rowsOf(root.source) + 1;
+    std::uint32_t rows = sourceRows(root.source) + 1;
 
     for (const auto& reply : comments) {
       if (reply.parent == root.id) {
-        rows += rowsOf(reply.source);
+        rows += sourceRows(reply.source);
       }
     }
 
@@ -2146,7 +2389,7 @@ namespace telar::runtime {
     return names[std::to_underlying(state)];
   }
 
-  void ReviewService::pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) const {
+  void ReviewService::pushCard(std::uint64_t pane, const NvimCard& card, ReviewResult& result) {
     const auto start = result.cards.size();
 
     result.cards.resize(start + Codec::encodedSize(card));
@@ -2155,7 +2398,8 @@ namespace telar::runtime {
     result.card_panes.push(pane);
   }
 
-  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::uint32_t index, std::string_view author, ReviewResult& result) const {
+  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const {
+    const auto index = session.indexOf(hunk.id);
     if (pane == 0 || index == 0) {
       return;
     }
@@ -2208,7 +2452,7 @@ namespace telar::runtime {
       }
     }
 
-    const Byte flags = static_cast<Byte>((viewed ? NvimCard::viewed : 0) | (staged ? NvimCard::staged : 0));
+    const Byte flags = static_cast<Byte>((viewed ? NvimCard::viewed : 0U) | (staged ? NvimCard::staged : 0U));
 
     pushCard(
         pane,
@@ -2228,11 +2472,12 @@ namespace telar::runtime {
     );
   }
 
-  void ReviewService::commentCard(const Session& session, std::span<const StoredComment> comments, const StoredComment& comment, ReviewCommentState state, Byte thread, std::string_view content, std::uint64_t pane, std::uint64_t now, ReviewResult& result) const {
-    if (pane == 0) {
+  void ReviewService::commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const {
+    if (shown.pane == 0) {
       return;
     }
 
+    const auto state = shownState(comment, shown.content);
     Text suggestion{memory_};
     Text anchored{memory_};
     Text removed{memory_};
@@ -2240,7 +2485,7 @@ namespace telar::runtime {
     const bool suggests = facts.suggests && comment.from != 0;
 
     // The removed side is only shown: as a comment's source, it is UTF-8 without control bytes.
-    if (suggests && anchoredLines(content, comment, anchored)) {
+    if (suggests && anchoredLines(shown.content, comment, anchored)) {
       static_cast<void>(cleanSource(anchored.view(), removed));
     }
 
@@ -2248,11 +2493,7 @@ namespace telar::runtime {
     Text anchor{memory_};
     Text age{memory_};
     ds::Vec<std::uint8_t, ConcurrentMemory> document{memory_};
-    std::uint16_t replies = 0;
-
-    for (const auto& reply : comments) {
-      replies += reply.parent == comment.id ? 1 : 0;
-    }
+    const auto replies = static_cast<std::uint16_t>(std::ranges::count(shown.comments, comment.id, &StoredComment::parent));
 
     label.assign(stateName(state));
     if (state == ReviewCommentState::sent && !comment.sent_to.empty()) {
@@ -2271,19 +2512,9 @@ namespace telar::runtime {
       appendNumber(anchor, comment.to);
     }
 
-    const auto elapsed = now > comment.created_at ? (now - comment.created_at) / 1000 : 0;
-    constexpr std::uint64_t minute = 60;
-    constexpr std::uint64_t hour = 60 * minute;
-    constexpr std::uint64_t day = 24 * hour;
+    const auto elapsed = shown.now > comment.created_at ? (shown.now - comment.created_at) / 1000 : 0;
 
-    if (elapsed < minute) {
-      age.assign("now");
-    } else {
-      const auto [amount, unit] = elapsed < hour ? std::pair{elapsed / minute, 'm'} : elapsed < day ? std::pair{elapsed / hour, 'h'} : std::pair{elapsed / day, 'd'};
-
-      appendNumber(age, amount);
-      age.push(unit);
-    }
+    appendAge(elapsed, age);
 
     Byte flags = thread;
 
@@ -2294,45 +2525,19 @@ namespace telar::runtime {
     if (decoded) {
       document.truncate(*decoded);
     } else {
+      // The source's bytes go as they are.
       document.clear();
-      document.extend(std::span{reinterpret_cast<const std::uint8_t*>(comment.source.data()), comment.source.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the source's bytes go as they are
+      document.extend(byteView(comment.source));
       flags |= NvimCard::plain;
     }
 
-    const bool mine = comment.author_kind == ReviewAuthor::you && state == ReviewCommentState::pending;
-    const bool draft = state == ReviewCommentState::draft;
-    std::uint16_t actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
-
-    const auto offer = [&](ReviewAction action) {
-      actions |= static_cast<std::uint16_t>(1U << std::to_underlying(action));
-    };
-
-    if (comment.parent == 0) {
-      offer(ReviewAction::reply);
-      offer(ReviewAction::expand);
-    }
-
-    if (mine) {
-      offer(ReviewAction::edit);
-      offer(ReviewAction::remove);
-    }
-
-    if (draft) {
-      offer(ReviewAction::accept);
-      offer(ReviewAction::dismiss);
-    }
-
-    if (suggests && !session.readonly && state != ReviewCommentState::applied) {
-      offer(ReviewAction::apply);
-    }
-
     // The file's extension names the language its suggestion is coloured in, when it names one.
-    const auto extension = comment.path.substr(comment.path.find_last_of("./") + 1);
+    const auto extension = textAfter(comment.path, comment.path.find_last_of("./") + 1);
 
     pushCard(
-        pane,
+        shown.pane,
         NvimCard{
-            .pane_id = pane,
+            .pane_id = shown.pane,
             .kind = ReviewSlotKind::card,
             .id = comment.parent == 0 ? comment.id : comment.parent,
             .comment = comment.id,
@@ -2343,7 +2548,7 @@ namespace telar::runtime {
             .anchor = anchor.view(),
             .detail = age.view(),
             .flags = flags,
-            .actions = actions,
+            .actions = actionsOf(comment, state, suggests && !session.readonly && state != ReviewCommentState::applied),
             .replies = replies,
             .severity = facts.severity,
             .removed = removed.view(),
@@ -2354,7 +2559,7 @@ namespace telar::runtime {
     );
   }
 
-  void ReviewService::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) const {
+  void ReviewService::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) {
     if (pane == 0) {
       return;
     }
@@ -2362,14 +2567,14 @@ namespace telar::runtime {
     pushCard(pane, NvimCard{.pane_id = pane, .kind = ReviewSlotKind::card, .id = id, .comment = comment, .flags = NvimCard::withdrawn}, result);
   }
 
-  void ReviewService::showing(std::uint64_t pane, std::string_view key, std::string_view path) {
+  void ReviewService::showing(std::uint64_t pane, const Session& session, std::string_view path) {
     if (pane == 0) {
       return;
     }
 
     for (auto& shown : panes_.viewMut()) {
       if (shown.pane == pane) {
-        shown.key.assign(key);
+        shown.key.assign(session.key.view());
         shown.path.assign(path);
         return;
       }
@@ -2378,7 +2583,7 @@ namespace telar::runtime {
     ShownReview shown{memory_};
 
     shown.pane = pane;
-    shown.key.assign(key);
+    shown.key.assign(session.key.view());
     shown.path.assign(path);
     panes_.push(std::move(shown));
   }
@@ -2404,39 +2609,36 @@ namespace telar::runtime {
       }
     }
 
-    return static_cast<Byte>(flags | (collapsed ? NvimCard::collapsed : 0));
+    return static_cast<Byte>(flags | (collapsed ? NvimCard::collapsed : 0U));
   }
 
-  // The cards of one thread of the file pane `pane` shows, with `extra` flags.
-  void ReviewService::threadCards(const Session& session, std::uint64_t pane, std::uint64_t root, Byte extra, std::uint64_t now, ReviewResult& result) {
-    Text full{memory_};
-    Text content{memory_};
-
+  // The cards of thread `root` of the file the request's pane shows, with `extra` flags.
+  void ReviewService::threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, Byte extra, ReviewResult& result) {
     if (root == 0) {
       return;
     }
 
     const auto comments = store_.comments(session.key.view());
-    const auto found = std::ranges::find_if(comments, [&](const StoredComment& comment) {
-      return comment.id == root;
-    });
+    const auto found = std::ranges::find(comments, root, &StoredComment::id);
 
     if (found == comments.end()) {
       return;
     }
 
-    const auto* first = &*found;
+    Text full{memory_};
+    Text content{memory_};
 
     full.assign(session.root.view());
     full.push('/');
-    full.append(first->path);
+    full.append(found->path);
     static_cast<void>(readFile(memory_, full.view(), content));
 
-    const auto flags = static_cast<Byte>(threadFlags(pane, *first, shownState(*first, content.view())) | extra);
+    const ShownFile shown{.pane = request.pane, .comments = comments, .content = content.view(), .now = request.now};
+    const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())) | extra);
 
     for (const auto& comment : comments) {
       if (comment.id == root || comment.parent == root) {
-        commentCard(session, comments, comment, shownState(comment, content.view()), flags, content.view(), pane, now, result);
+        commentCard(session, shown, comment, flags, result);
       }
     }
   }
@@ -2445,7 +2647,7 @@ namespace telar::runtime {
   void ReviewService::refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result) {
     Text path{memory_};
 
-    for (std::size_t index = 0; index < panes_.size(); ++index) {
+    for (std::size_t index = 0; index < panes_.size(); ++index) { // NOLINT(modernize-loop-convert): tbc rejects a borrow of panes_ held across sendFile, which names the pane's file again
       if (panes_[index].key.view() != session.key.view()) {
         continue;
       }
@@ -2470,14 +2672,12 @@ namespace telar::runtime {
     }
 
     try {
-      const ds::Array<std::string_view, 7> words{program_.view(), "render", "markdown", "--format", "native", "--width", "80"};
-      ds::Array<std::string_view, 8> arguments{};
-
-      std::ranges::copy(words.view(), arguments.viewMut().begin());
-      arguments.atMut(7) = "-";
+      // What surrounds the sequence's body in what `telar render` prints: its introducer and end.
+      constexpr std::size_t sequence_framing = 64;
+      const ds::Array<std::string_view, 8> arguments{program_.view(), "render", "markdown", "--format", "native", "--width", "80", "-"};
 
       Command<ConcurrentMemory> command{memory_, Launch{.cwd = "/", .arguments = arguments.view()}, CommandPurpose::administration};
-      CommandOutput<ConcurrentMemory> output{memory_, render::max_sequence_body + 64};
+      CommandOutput<ConcurrentMemory> output{memory_, render::max_sequence_body + sequence_framing};
       const ds::Array<std::string_view, 1> input{source};
 
       if (output.runWithInput(command, Clock::now() + render_time, input.view()) != 0) {
@@ -2532,243 +2732,230 @@ namespace telar::runtime {
 
   void ReviewService::editor(const ReviewRequest& request, ReviewResult& result) {
     const auto parsed = JsonValue::parse(request.text.view());
-    Text op{memory_};
+    Text operation{memory_};
     Text key{memory_};
     Text path{memory_};
 
-    if (!readText(parsed, "op", op)) {
+    if (!readText(parsed, "op", operation)) {
       throw Refusal{"The review was asked something it does not know."};
     }
 
     readText(parsed, "key", key);
     readText(parsed, "path", path);
 
-    Session session{memory_};
-    const auto now = request.now;
+    const auto asked = operation.view();
 
-    if (op.view() == "open") {
-      Text source{memory_};
-      Text cwd{memory_};
-
-      readText(parsed, "source", source);
-      readText(parsed, "cwd", cwd);
-      resolve(request, cwd.empty() ? request.path.view() : cwd.view(), source.view(), session);
-      if (session.set.files().empty()) {
-        notify(result, request.pane, "Nothing changed: there is nothing to review.", "info");
-        return;
-      }
-
-      sendOpen(session, request.pane, path.view(), result);
-      result.changed.assign(session.root.view());
+    if (asked == "open") {
+      openReview(request, parsed, path.view(), result);
       return;
     }
+
+    Session session{memory_};
 
     reopen(request, key.view(), session);
-
-    if (op.view() == "file") {
-      sendFile(session, request.pane, path.view(), now, result);
-      return;
-    }
-
-    if (op.view() == "viewed") {
-      const auto id = readNumber(parsed, "id", true);
-
-      if (id && session.indexOf(*id) != 0) {
-        store_.markViewed(session.key.view(), *id, readFlag(parsed, "viewed"));
-        session.viewed.clear();
-        store_.viewed(session.key.view(), session.viewed);
-      }
-
-      refreshPanes(session, now, result);
-      return;
-    }
-
-    if (op.view() == "stage") {
+    if (asked == "file") {
+      sendFile(session, request.pane, path.view(), request.now, result);
+    } else if (asked == "viewed") {
+      markViewed(session, parsed, request, result);
+    } else if (asked == "stage") {
       stage(session, parsed, request, result);
-      return;
-    }
-
-    if (op.view() == "comment") {
+    } else if (asked == "comment") {
       addComment(session, parsed, request, result);
+    } else if (asked == "delete" || asked == "accept" || asked == "dismiss") {
+      judgeComment(session, parsed, asked, request, result);
+    } else if (asked == "applied") {
+      applied(session, parsed, request, result);
+    } else if (asked == "fix" || asked == "review_agent") {
+      pickAgent(session, parsed, asked, request, result);
+    } else if (asked == "send" || asked == "new_agent" || asked == "new_reviewer") {
+      deliver(session, parsed, asked, request, result);
+    } else if (asked == "delivered") {
+      delivered(session, parsed, request, result);
+    } else if (asked == "symbols") {
+      nameSymbols(session, parsed, path.view(), request, result);
+    } else if (asked == "open_thread" || asked == "expand" || asked == "show_all") {
+      showThread(session, parsed, asked, request, result);
+    } else {
+      throw Refusal{"The review was asked something it does not know."};
+    }
+  }
+
+  void ReviewService::openReview(const ReviewRequest& request, const JsonValue& parsed, std::string_view path, ReviewResult& result) {
+    Session session{memory_};
+    Text source{memory_};
+    Text cwd{memory_};
+
+    readText(parsed, "source", source);
+    readText(parsed, "cwd", cwd);
+    resolve(request, cwd.empty() ? request.path.view() : cwd.view(), source.view(), session);
+    if (session.set.files().empty()) {
+      notify(result, request.pane, "Nothing changed: there is nothing to review.", "info");
       return;
     }
 
-    if (op.view() == "delete" || op.view() == "accept" || op.view() == "dismiss") {
-      const auto id = readNumber(parsed, "id");
-      if (!id || !owns(session, *id)) {
-        throw Refusal{"No such comment in this review."};
-      }
+    sendOpen(session, request.pane, path, result);
+    result.changed.assign(session.root.view());
+  }
 
-      if (op.view() == "delete") {
-        Text shown_path{memory_};
-        std::uint64_t parent = 0;
+  void ReviewService::markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+    const auto id = readNumber(parsed, "id", true);
 
-        for (const auto& comment : store_.comments(session.key.view())) {
-          if (comment.id == *id) {
-            shown_path.assign(comment.path);
-            parent = comment.parent;
-          }
-        }
-
-        store_.remove(*id);
-        for (std::size_t index = 0; index < panes_.size(); ++index) {
-          const auto pane = panes_[index].pane;
-
-          if (panes_[index].key.view() == session.key.view()) {
-            withdrawCard(pane, parent == 0 ? *id : parent, *id, result);
-          }
-        }
-      } else {
-        store_.setState(*id, op.view() == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
-      }
-
-      refreshPanes(session, now, result);
-      return;
+    if (id && session.indexOf(*id) != 0) {
+      store_.markViewed(session.key.view(), *id, readFlag(parsed, "viewed"));
+      session.viewed.clear();
+      store_.viewed(session.key.view(), session.viewed);
     }
 
-    // The editor put a suggestion in the buffer.
-    if (op.view() == "applied") {
-      const auto id = readNumber(parsed, "id");
-      Text suggestion{memory_};
-      Text sent_to{memory_};
-      bool suggests = false;
+    refreshPanes(session, request.now, result);
+  }
+
+  // Deletes, accepts or dismisses a comment.
+  void ReviewService::judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+    const auto id = readNumber(parsed, "id");
+    if (!id || !owns(session, *id)) {
+      throw Refusal{"No such comment in this review."};
+    }
+
+    if (operation == "delete") {
+      std::uint64_t parent = 0;
 
       for (const auto& comment : store_.comments(session.key.view())) {
-        if (id && comment.id == *id) {
-          suggests = factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0;
-          sent_to.assign(comment.sent_to);
+        if (comment.id == *id) {
+          parent = comment.parent;
         }
       }
 
-      if (session.readonly || !suggests) {
-        throw Refusal{"No suggestion of this review has that id."};
+      store_.remove(*id);
+      for (const auto& shown : panes_.view()) {
+        if (shown.key.view() == session.key.view()) {
+          withdrawCard(shown.pane, parent == 0 ? *id : parent, *id, result);
+        }
       }
+    } else {
+      store_.setState(*id, operation == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
+    }
 
-      store_.setState(*id, ReviewCommentState::applied, sent_to.view());
-      refreshPanes(session, now, result);
+    refreshPanes(session, request.now, result);
+  }
+
+  // The editor put a suggestion in the buffer.
+  void ReviewService::applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+    const auto id = readNumber(parsed, "id");
+    Text suggestion{memory_};
+    Text sent_to{memory_};
+    bool suggests = false;
+
+    for (const auto& comment : store_.comments(session.key.view())) {
+      if (id && comment.id == *id) {
+        suggests = factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0;
+        sent_to.assign(comment.sent_to);
+      }
+    }
+
+    if (session.readonly || !suggests) {
+      throw Refusal{"No suggestion of this review has that id."};
+    }
+
+    store_.setState(*id, ReviewCommentState::applied, sent_to.view());
+    refreshPanes(session, request.now, result);
+  }
+
+  // The editor's tree-sitter named the symbol each hunk of the file is in: the headers say it.
+  void ReviewService::nameSymbols(const Session& session, const JsonValue& parsed, std::string_view path, const ReviewRequest& request, ReviewResult& result) {
+    auto* shown = shownIn(request.pane);
+    const auto* file = session.set.find(path);
+    const auto symbols = parsed.field("symbols");
+
+    if (shown == nullptr || file == nullptr || !symbols) {
       return;
     }
 
-    if (op.view() == "fix" || op.view() == "review_agent") {
-      pickAgent(session, parsed, op.view(), request, result);
-      return;
+    const auto hunks = session.set.hunks(*file);
+    auto& kept = shown->symbols;
+
+    // The file's symbols replace the ones it had; the oldest of other files go past the cap.
+    for (std::size_t index = kept.size(); index-- > 0;) {
+      if (std::ranges::find(hunks, kept[index].hunk, &ReviewHunk::id) != hunks.end()) {
+        static_cast<void>(kept.remove(index));
+      }
     }
 
-    if (op.view() == "send" || op.view() == "new_agent" || op.view() == "new_reviewer") {
-      deliver(session, parsed, op.view(), request, result);
-      return;
-    }
+    symbols->eachMember([&](const JsonValue& key, const JsonValue& value) {
+      const auto quoted = key.encoded();
+      const auto hunk = quoted.size() > 2 ? parseExact<std::uint64_t>(quoted.substr(1, quoted.size() - 2), hex_base) : ds::none;
+      Symbol symbol{memory_};
 
-    if (op.view() == "delivered") {
-      delivered(session, parsed, request, result);
-      return;
-    }
-
-    // The editor's tree-sitter named the symbol each hunk of the file is in: the headers say it.
-    if (op.view() == "symbols") {
-      auto* shown = shownIn(request.pane);
-      const auto* file = session.set.find(path.view());
-      const auto symbols = parsed.field("symbols");
-
-      if (shown == nullptr || file == nullptr || !symbols) {
+      if (!hunk || !value.encoded().starts_with('"')) {
         return;
       }
 
-      const auto hunks = session.set.hunks(*file);
-      auto& kept = shown->symbols;
-
-      // The file's symbols replace the ones it had; the oldest of other files go past the cap.
-      for (std::size_t index = kept.size(); index-- > 0;) {
-        if (std::ranges::find(hunks, kept[index].hunk, &ReviewHunk::id) != hunks.end()) {
-          static_cast<void>(kept.remove(index));
-        }
+      value.string(symbol.name);
+      if (!symbol.name.empty() && symbol.name.size() <= symbol_bytes && inspectUtf8(symbol.name.view()) == Utf8Validation::valid && !hasControl(symbol.name.view())) {
+        symbol.hunk = *hunk;
+        kept.push(std::move(symbol));
       }
+    });
 
-      symbols->eachMember([&](const JsonValue& key, const JsonValue& value) {
-        const auto quoted = key.encoded();
-        const auto hunk = quoted.size() > 2 ? parseExact<std::uint64_t>(quoted.substr(1, quoted.size() - 2), 16) : ds::none;
-        Symbol symbol{memory_};
-
-        if (hunk && value.encoded().starts_with('"')) {
-          value.string(symbol.name);
-          if (!symbol.name.empty() && symbol.name.size() <= symbol_bytes && inspectUtf8(symbol.name.view()) == Utf8Validation::valid && !std::ranges::any_of(symbol.name.view(), [](char byte) { return static_cast<unsigned char>(byte) < 0x20 || byte == 0x7f; })) {
-            symbol.hunk = *hunk;
-            kept.push(std::move(symbol));
-          }
-        }
-      });
-
-      while (kept.size() > most_symbols) {
-        static_cast<void>(kept.remove(0));
-      }
-
-      Text content{memory_};
-      Text full{memory_};
-      ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
-      Text author{memory_};
-
-      full.assign(session.root.view());
-      full.push('/');
-      full.append(path.view());
-
-      const bool tracked = readFile(memory_, full.view(), content) && turnsOf(session, *file, content.view(), turns);
-
-      for (std::size_t place = 0; place < hunks.size(); ++place) {
-        authorOf(tracked, tracked ? turns[place] : 0, author);
-        hunkCard(session, request.pane, hunks[place], session.indexOf(hunks[place].id), author.view(), result);
-      }
-
-      return;
+    while (kept.size() > most_symbols) {
+      static_cast<void>(kept.remove(0));
     }
 
-    if (op.view() == "open_thread" || op.view() == "expand" || op.view() == "show_all") {
-      const auto id = readNumber(parsed, "id");
-      auto* shown = shownIn(request.pane);
+    Text content{memory_};
+    Text full{memory_};
+    ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
+    Text author{memory_};
 
-      if (!id || shown == nullptr || !owns(session, *id)) {
-        throw Refusal{"No such comment in this review."};
+    full.assign(session.root.view());
+    full.push('/');
+    full.append(path);
+
+    const bool tracked = readFile(memory_, full.view(), content) && turnsOf(session, *file, content.view(), turns);
+
+    for (std::size_t place = 0; place < hunks.size(); ++place) {
+      authorOf(tracked, tracked ? turns[place] : 0, author);
+      hunkCard(session, request.pane, hunks[place], author.view(), result);
+    }
+  }
+
+  // Opens a thread, expands or collapses it, or shows it whole.
+  void ReviewService::showThread(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+    const auto id = readNumber(parsed, "id");
+    auto* shown = shownIn(request.pane);
+
+    if (!id || shown == nullptr || !owns(session, *id)) {
+      throw Refusal{"No such comment in this review."};
+    }
+
+    if (operation == "open_thread") {
+      const auto closed = shown->open;
+
+      shown->open = *id;
+      if (closed != *id) {
+        threadCards(session, closed, request, 0, result);
       }
 
-      if (op.view() == "open_thread") {
-        const auto closed = shown->open;
+      threadCards(session, *id, request, 0, result);
+    } else if (operation == "expand") {
+      auto& toggled = shown->toggled;
+      const auto found = static_cast<std::size_t>(std::ranges::find(toggled.view(), *id) - toggled.view().begin());
+      Text path{memory_};
 
-        shown->open = *id;
-        if (closed != *id) {
-          threadCards(session, request.pane, closed, 0, now, result);
-        }
-
-        threadCards(session, request.pane, *id, 0, now, result);
-      } else if (op.view() == "expand") {
-        auto& toggled = shown->toggled;
-        const auto found = static_cast<std::size_t>(std::ranges::find(toggled.view(), *id) - toggled.view().begin());
-
-        if (found < toggled.size()) {
-          toggled.atMut(found) = toggled.back();
-          static_cast<void>(toggled.pop());
-        } else {
-          toggled.push(*id);
-        }
-
-        path.assign(shown->path.view());
-        sendFile(session, request.pane, path.view(), now, result);
+      if (found < toggled.size()) {
+        toggled.atMut(found) = toggled.back();
+        static_cast<void>(toggled.pop());
       } else {
-        threadCards(session, request.pane, *id, NvimCard::show, now, result);
+        toggled.push(*id);
       }
 
-      return;
+      path.assign(shown->path.view());
+      sendFile(session, request.pane, path.view(), request.now, result);
+    } else {
+      threadCards(session, *id, request, NvimCard::show, result);
     }
-
-    throw Refusal{"The review was asked something it does not know."};
   }
 
   bool ReviewService::owns(const Session& session, std::uint64_t id) {
-    for (const auto& comment : store_.comments(session.key.view())) {
-      if (comment.id == id) {
-        return true;
-      }
-    }
-
-    return false;
+    return std::ranges::contains(store_.comments(session.key.view()), id, &StoredComment::id);
   }
 
   // Stages or unstages one hunk: the patch is the runtime's own, from git's diff of the index,
@@ -2799,27 +2986,13 @@ namespace telar::runtime {
 
     // A file git does not track yet is staged whole, from its own lines.
     const auto* untracked = unstage ? nullptr : session.set.find(path.view());
-    const ReviewHunk* found = nullptr;
-    const ReviewFile* file = nullptr;
-
-    if (diff && current.parse(*diff)) {
-      for (const auto& candidate : current.files()) {
-        for (const auto& hunk : current.hunks(candidate)) {
-          if (hunk.id == *id) {
-            found = &hunk;
-            file = &candidate;
-          }
-        }
-      }
-    }
-
     ds::String<ConcurrentMemory> patch{memory_};
+    const bool changed = diff && current.parse(*diff) && hunkPatch(current, *id, patch);
+    const bool whole = !changed && untracked != nullptr && untracked->status == ReviewStatus::added && session.set.hunks(*untracked).size() == 1 && session.set.hunks(*untracked)[0].id == *id && !session.isStaged(*id);
 
-    if (found != nullptr && file != nullptr) {
-      patchOf(current, *file, *found, patch);
-    } else if (untracked != nullptr && untracked->status == ReviewStatus::added && session.set.hunks(*untracked).size() == 1 && session.set.hunks(*untracked)[0].id == *id && !session.isStaged(*id)) {
+    if (whole) {
       patchOf(session.set, *untracked, session.set.hunks(*untracked)[0], patch);
-    } else {
+    } else if (!changed) {
       throw Refusal{unstage ? "That hunk is not staged as it is now; it was not unstaged." : "Hunk changed since; it was not staged."};
     }
 
@@ -2868,8 +3041,8 @@ namespace telar::runtime {
       return;
     }
 
-    auto from = static_cast<std::uint32_t>(readNumber(parsed, "from").valueOr(0));
-    auto to = static_cast<std::uint32_t>(readNumber(parsed, "to").valueOr(from));
+    auto first = static_cast<std::uint32_t>(readNumber(parsed, "from").valueOr(0));
+    auto last = static_cast<std::uint32_t>(readNumber(parsed, "to").valueOr(first));
     const auto parent = readNumber(parsed, "parent").valueOr(0);
 
     full.assign(session.root.view());
@@ -2881,8 +3054,8 @@ namespace telar::runtime {
 
       for (const auto& comment : store_.comments(session.key.view())) {
         if (comment.id == parent && comment.parent == 0) {
-          from = comment.from;
-          to = comment.to;
+          first = comment.from;
+          last = comment.to;
           known = true;
         }
       }
@@ -2892,7 +3065,7 @@ namespace telar::runtime {
       }
     }
 
-    if (from == 0 || to < from) {
+    if (first == 0 || last < first) {
       throw Refusal{"A comment is on a line of the file."};
     }
 
@@ -2901,15 +3074,15 @@ namespace telar::runtime {
         StoredComment{
             .parent = parent,
             .path = path.view(),
-            .from = from,
-            .to = to,
+            .from = first,
+            .to = last,
             .author_kind = ReviewAuthor::you,
             .author = "you",
             .state = ReviewCommentState::pending,
             .created_at = request.now,
             .source = source.view(),
             .document = document.view(),
-            .anchor_hash = linesHash(content.view(), from, to),
+            .anchor_hash = linesHash(content.view(), first, last),
         }
     );
     refreshPanes(session, request.now, result);
@@ -2917,24 +3090,19 @@ namespace telar::runtime {
 
   // The agents a review can send to: those working in its worktree. For a review of a main
   // checkout, those inside it and not inside one of its linked worktrees.
-  void ReviewService::pickAgent(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result) {
-    std::uint32_t pending = 0;
-
-    for (const auto& comment : store_.comments(session.key.view())) {
-      pending += comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you ? 1U : 0U;
-    }
-
+  void ReviewService::pickAgent(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+    const auto pending = pendingOf(session.key.view());
     const auto ask = parsed.field("ask");
     const bool asking = ask && ask->encoded().starts_with('{');
 
-    if (op == "fix" && !asking && pending == 0) {
+    if (operation == "fix" && !asking && pending == 0) {
       notify(result, request.pane, "No pending comments. <leader>rc writes one.", "info");
       return;
     }
 
     // A fresh session judges a change more fairly than its author, and one of another provider more
     // fairly still. A pull request's reviewer is only one of these: a running agent has a shell.
-    const bool reviewing = op == "review_agent";
+    const bool reviewing = operation == "review_agent";
     const bool restricted = reviewing && untrusted(session.source.view());
     ds::Vec<NewReviewer, ConcurrentMemory> fresh{memory_};
     Text root{memory_};
@@ -2945,11 +3113,7 @@ namespace telar::runtime {
     // worktree, or one working in it.
     const auto wrote = [&](std::string_view provider) {
       return std::ranges::any_of(request.agents.view(), [&](const ReviewAgent& agent) {
-        const auto turn = [&](const Snapshot& snapshot) {
-          return snapshot.pane == agent.pane && snapshot.generation == agent.generation && snapshot.root.view() == root.view();
-        };
-
-        return agent.provider.view() == provider && (std::ranges::any_of(snapshots_.view(), turn) || inCheckout(memory_, request, session.root.view(), agent.directory.view()));
+        return agent.provider.view() == provider && (keptIn(agent, root.view()) || inCheckout(memory_, request, session.root.view(), agent.directory.view()));
       });
     };
 
@@ -2968,19 +3132,9 @@ namespace telar::runtime {
 
     JsonWriter json{memory_};
     Text title{memory_};
-    std::uint32_t left_out = 0;
 
-    if (asking) {
-      title.assign("Ask about lines with…");
-    } else if (op == "fix") {
-      title.assign("Fix ");
-      appendNumber(title, pending);
-      title.append(pending == 1 ? " comment with…" : " comments with…");
-    } else {
-      title.assign("Review with…");
-    }
-
-    json.open().field("kind", "agents").field("key", session.key.view()).field("title", title.view()).field("purpose", asking ? std::string_view{"ask"} : op == "fix" ? std::string_view{"fix"} : std::string_view{"review"});
+    pickerTitle(asking, operation, pending, title);
+    json.open().field("kind", "agents").field("key", session.key.view()).field("title", title.view()).field("purpose", asking ? std::string_view{"ask"} : purposeOf(operation));
     if (asking) {
       Text ask_text{memory_};
 
@@ -2996,20 +3150,13 @@ namespace telar::runtime {
 
     json.closeArray();
     json.key("rows").openArray();
-    for (const auto& agent : restricted ? decltype(request.agents.view()){} : request.agents.view()) {
-      if (!inCheckout(memory_, request, session.root.view(), agent.directory.view())) {
-        ++left_out;
-        continue;
-      }
 
-      json.open().field("pane", agent.pane).field("generation", agent.generation).field("provider", agent.provider.view()).field("status", agent.status.view());
-      json.field("worktree", baseName(session.root.view())).field("last_event", agent.last_event.view()).flag("busy", agent.status.view() == "working").close();
-    }
+    const auto left_out = restricted ? 0 : appendAgentRows(memory_, json, request, session.root.view());
 
     json.closeArray().field("left_out", left_out);
     json.key("providers").openArray();
-    for (const std::string_view provider : {"claude", "codex", "pi", "cursor", "opencode", "antigravity"}) {
-      if (!restricted) {
+    if (!restricted) {
+      for (const std::string_view provider : {"claude", "codex", "pi", "cursor", "opencode", "antigravity"}) {
         json.string(provider);
       }
     }
@@ -3018,8 +3165,15 @@ namespace telar::runtime {
     pushEditor(result, request.pane, json.view());
   }
 
+  // Whether a turn of `agent` kept a snapshot of a file in the worktree at `root`.
+  bool ReviewService::keptIn(const ReviewAgent& agent, std::string_view root) const noexcept {
+    return std::ranges::any_of(snapshots_.view(), [&](const Snapshot& snapshot) {
+      return snapshot.pane == agent.pane && snapshot.generation == agent.generation && snapshot.root.view() == root;
+    });
+  }
+
   // The prompt of what is sent, and to whom: the runtime's thread types it into the agent's pane.
-  void ReviewService::deliver(Session& session, const JsonValue& parsed, std::string_view op, const ReviewRequest& request, ReviewResult& result) {
+  void ReviewService::deliver(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
     Text purpose{memory_};
 
     readText(parsed, "purpose", purpose);
@@ -3027,7 +3181,7 @@ namespace telar::runtime {
       purpose.assign("fix");
     }
 
-    const bool reviewer = op == "new_reviewer";
+    const bool reviewer = operation == "new_reviewer";
     const bool restricted = untrusted(session.source.view());
 
     if (reviewer) {
@@ -3057,85 +3211,10 @@ namespace telar::runtime {
       }
     }
 
-    if (op == "new_agent" || reviewer) {
-      Text provider{memory_};
-
-      readText(parsed, "provider", provider);
-      if (provider.empty() || provider.view().contains('/') || provider.view().starts_with('-')) {
-        throw Refusal{"Pick a provider telar knows."};
-      }
-
-      if (reviewer && std::ranges::find(new_reviewers.view(), provider.view(), &NewReviewer::provider) == new_reviewers.view().end()) {
-        throw Refusal{"telar cannot keep that agent to reading and commenting."};
-      }
-
-      // Read, search and `telar review` only: any other command, the web and MCP servers are
-      // denied, never asked. It loads no settings file, whose allow rules could give it more, and
-      // reads no file outside its worktree. Only the user's sign-in reaches it, as --settings.
-      if (reviewer && provider.view() == "claude") {
-        Text listing{memory_};
-        Text sign_in{memory_};
-
-        listing.assign("Bash(telar review --json ");
-        listing.append(session.source.view());
-        listing.push(')');
-        claudeSignIn(memory_, sign_in);
-
-        const ds::Array<std::string_view, 9> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config"};
-
-        for (const auto argument : arguments.view()) {
-          delivery.arguments.emplace(memory_, argument);
-        }
-
-        if (!sign_in.empty()) {
-          delivery.arguments.emplace(memory_, "--settings");
-          delivery.arguments.emplace(memory_, sign_in.view());
-        }
-
-        delivery.arguments.emplace(memory_, "--");
-      }
-
-      // Pi has no allow rule for one command, so no shell at all: read, search, and the two tools
-      // of telar's extension, which run `telar review` and keep its file tools in the worktree. No
-      // extension, MCP server, skill, template or project file of its own loads; nor do AGENTS.md
-      // and CLAUDE.md, written for the author, which a pull request may carry under a name telar
-      // does not keep off disk.
-      if (reviewer && provider.view() == "pi") {
-        Text extension{memory_};
-        Text state{memory_};
-
-        writePiReviewer(data_home_.view(), extension);
-        piStateExtension(memory_, state);
-        delivery.arguments.emplace(memory_, "--no-extensions");
-        delivery.arguments.emplace(memory_, "-e");
-        delivery.arguments.emplace(memory_, extension.view());
-        if (!state.empty()) {
-          delivery.arguments.emplace(memory_, "-e");
-          delivery.arguments.emplace(memory_, state.view());
-        }
-
-        const ds::Array<std::string_view, 12> arguments{"--no-mcp", "--no-skills", "--no-prompt-templates", "--no-approve", "--no-context-files", "--tools", "read,grep,find,ls,telar_review,telar_review_comment", "--telar-review", session.source.view(), "--append-system-prompt", pi_reviewer_prompt, "--"};
-
-        for (const auto argument : arguments.view()) {
-          delivery.arguments.emplace(memory_, argument);
-        }
-      }
-
-      delivery.provider.assign(provider.view());
-      delivery.program.assign(provider.view());
-      delivery.directory.assign(session.root.view());
+    if (operation == "new_agent" || reviewer) {
+      newAgent(session, parsed, reviewer, delivery);
     } else {
-      delivery.pane = readNumber(parsed, "pane").valueOr(0);
-      delivery.generation = readNumber(parsed, "generation").valueOr(0);
-      for (const auto& agent : request.agents.view()) {
-        if (agent.pane == delivery.pane) {
-          delivery.provider.assign(agent.provider.view());
-        }
-      }
-
-      if (delivery.pane == 0) {
-        throw Refusal{"Pick an agent."};
-      }
+      runningAgent(parsed, request, delivery);
     }
 
     receipt_json.open().field("op", "delivered").field("key", session.key.view()).field("purpose", purpose.view());
@@ -3149,12 +3228,89 @@ namespace telar::runtime {
     result.delivery.emplace(std::move(delivery));
   }
 
+  void ReviewService::newAgent(const Session& session, const JsonValue& parsed, bool reviewer, ReviewDelivery& delivery) {
+    Text provider{memory_};
+
+    readText(parsed, "provider", provider);
+    if (provider.empty() || provider.view().contains('/') || provider.view().starts_with('-')) {
+      throw Refusal{"Pick a provider telar knows."};
+    }
+
+    if (reviewer && std::ranges::find(new_reviewers.view(), provider.view(), &NewReviewer::provider) == new_reviewers.view().end()) {
+      throw Refusal{"telar cannot keep that agent to reading and commenting."};
+    }
+
+    if (reviewer && provider.view() == "claude") {
+      restrictClaude(session, delivery);
+    }
+
+    if (reviewer && provider.view() == "pi") {
+      restrictPi(session, delivery);
+    }
+
+    delivery.provider.assign(provider.view());
+    delivery.program.assign(provider.view());
+    delivery.directory.assign(session.root.view());
+  }
+
+  // Read, search and `telar review` only: any other command, the web and MCP servers are denied,
+  // never asked. It loads no settings file, whose allow rules could give it more, and reads no file
+  // outside its worktree. Only the user's sign-in reaches it, as --settings.
+  void ReviewService::restrictClaude(const Session& session, ReviewDelivery& delivery) {
+    Text listing{memory_};
+    Text sign_in{memory_};
+
+    listing.assign("Bash(telar review --json ");
+    listing.append(session.source.view());
+    listing.push(')');
+    claudeSignIn(memory_, sign_in);
+
+    const ds::Array<std::string_view, 9> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config"};
+
+    for (const auto argument : arguments.view()) {
+      delivery.arguments.emplace(memory_, argument);
+    }
+
+    if (!sign_in.empty()) {
+      delivery.arguments.emplace(memory_, "--settings");
+      delivery.arguments.emplace(memory_, sign_in.view());
+    }
+
+    delivery.arguments.emplace(memory_, "--");
+  }
+
+  // Pi has no allow rule for one command, so no shell at all: read, search, and the two tools of
+  // telar's extension, which run `telar review` and keep its file tools in the worktree. No
+  // extension, MCP server, skill, template or project file of its own loads; nor do AGENTS.md and
+  // CLAUDE.md, written for the author, which a pull request may carry under a name telar does not
+  // keep off disk.
+  void ReviewService::restrictPi(const Session& session, ReviewDelivery& delivery) {
+    Text extension{memory_};
+    Text state{memory_};
+
+    writePiReviewer(data_home_.view(), extension);
+    piStateExtension(memory_, state);
+    delivery.arguments.emplace(memory_, "--no-extensions");
+    delivery.arguments.emplace(memory_, "-e");
+    delivery.arguments.emplace(memory_, extension.view());
+    if (!state.empty()) {
+      delivery.arguments.emplace(memory_, "-e");
+      delivery.arguments.emplace(memory_, state.view());
+    }
+
+    const ds::Array<std::string_view, 12> arguments{"--no-mcp", "--no-skills", "--no-prompt-templates", "--no-approve", "--no-context-files", "--tools", "read,grep,find,ls,telar_review,telar_review_comment", "--telar-review", session.source.view(), "--append-system-prompt", pi_reviewer_prompt, "--"};
+
+    for (const auto argument : arguments.view()) {
+      delivery.arguments.emplace(memory_, argument);
+    }
+  }
+
   void ReviewService::delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
-    Text to{memory_};
+    Text recipient{memory_};
     Text purpose{memory_};
     std::uint32_t count = 0;
 
-    readText(parsed, "to", to);
+    readText(parsed, "to", recipient);
     readText(parsed, "purpose", purpose);
 
     const auto ids = parsed.field("ids");
@@ -3162,7 +3318,7 @@ namespace telar::runtime {
     if (ids) {
       ids->eachElement([&](const JsonValue& value) {
         if (const auto id = parseExact<std::uint64_t>(value.encoded()); id && owns(session, *id)) {
-          store_.setState(*id, ReviewCommentState::sent, to.view());
+          store_.setState(*id, ReviewCommentState::sent, recipient.view());
           ++count;
         }
       });
@@ -3178,7 +3334,7 @@ namespace telar::runtime {
       message.assign(purpose.view() == "ask" ? "Asked " : "Asked for a review: ");
     }
 
-    message.append(to.view());
+    message.append(recipient.view());
     message.push('.');
     refreshPanes(session, request.now, result);
     notify(result, request.pane, message.view(), "info");
@@ -3202,7 +3358,7 @@ namespace telar::runtime {
     sent.pane = agent;
     sent.generation = readNumber(parsed, "generation").valueOr(0);
     sent.key.assign(session.key.view());
-    sent.to.assign(to.view());
+    sent.to.assign(recipient.view());
     for (const auto& hunk : session.set.allHunks()) {
       sent.hunks.push(hunk.id);
     }
@@ -3330,7 +3486,7 @@ namespace telar::runtime {
   }
 
   // One snapshot of a file for each turn that wrote it: the last write of the turn replaces it.
-  void ReviewService::keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob) {
+  void ReviewService::keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, the file's path in it, then its blob, as a Snapshot holds them
     for (auto& snapshot : snapshots_.viewMut()) {
       if (snapshot.pane == turn.pane && snapshot.generation == turn.generation && snapshot.turn == turn.number && snapshot.root.view() == root && snapshot.path.view() == path) {
         snapshot.blob.assign(blob);
@@ -3411,22 +3567,22 @@ namespace telar::runtime {
 
   // --- Prompts.
 
-  void ReviewService::promptHeader(const Session& session, std::string_view what, Text& out) const {
+  void ReviewService::promptHeader(const Session& session, std::string_view what, Text& out) {
     out.append(what);
     out.append(" on ");
     out.append(session.label.view());
     out.append(" in ");
     out.append(session.repository.empty() ? baseName(session.root.view()) : session.repository.view());
     out.append(" (");
-    out.append(std::string_view{session.base.view()}.substr(0, 7));
+    out.append(textPrefix(session.base.view(), short_commit));
     out.append("..");
     out.append(session.head_label.view());
     out.append(").\n");
   }
 
-  // The hunk that holds lines `from` to `to`, with 3 lines of context from the file around it; the
-  // lines alone with their context when no hunk holds them.
-  void ReviewService::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t from, std::uint32_t to, Text& out) const {
+  // The hunk that holds lines `first_line` to `last_line`, with 3 lines of context from the file
+  // around it; the lines alone with their context when no hunk holds them.
+  void ReviewService::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const {
     const auto* file = session.set.find(path);
     Text content{memory_};
     Text full{memory_};
@@ -3440,10 +3596,9 @@ namespace telar::runtime {
 
     if (file != nullptr) {
       for (const auto& hunk : session.set.hunks(*file)) {
-        const auto first = hunk.new_count == 0 ? hunk.new_start : hunk.new_start;
         const auto last = hunk.new_count == 0 ? hunk.new_start + 1 : hunk.new_start + hunk.new_count - 1;
 
-        if (to >= first && from <= last) {
+        if (last_line >= hunk.new_start && first_line <= last) {
           found = &hunk;
           break;
         }
@@ -3463,7 +3618,7 @@ namespace telar::runtime {
     };
 
     if (found == nullptr) {
-      context(from > prompt_context ? from - prompt_context : 1, to + prompt_context);
+      context(first_line > prompt_context ? first_line - prompt_context : 1, last_line + prompt_context);
       return;
     }
 
@@ -3562,10 +3717,10 @@ namespace telar::runtime {
     readText(ask, "path", path);
     readText(ask, "question", question);
 
-    const auto from = static_cast<std::uint32_t>(readNumber(ask, "from").valueOr(0));
-    const auto to = static_cast<std::uint32_t>(readNumber(ask, "to").valueOr(from));
+    const auto first = static_cast<std::uint32_t>(readNumber(ask, "from").valueOr(0));
+    const auto last = static_cast<std::uint32_t>(readNumber(ask, "to").valueOr(first));
 
-    if (session.set.find(path.view()) == nullptr || from == 0 || to < from || !cleanSource(question.view(), clean)) {
+    if (session.set.find(path.view()) == nullptr || first == 0 || last < first || !cleanSource(question.view(), clean)) {
       throw Refusal{"Ask about lines of a file in this review, with a question."};
     }
 
@@ -3579,14 +3734,14 @@ namespace telar::runtime {
         session.key.view(),
         StoredComment{
             .path = path.view(),
-            .from = from,
-            .to = to,
+            .from = first,
+            .to = last,
             .author_kind = ReviewAuthor::you,
             .author = "you",
             .state = ReviewCommentState::sent,
             .created_at = request.now,
             .source = clean.view(),
-            .anchor_hash = linesHash(content.view(), from, to),
+            .anchor_hash = linesHash(content.view(), first, last),
         }
     );
 
@@ -3596,14 +3751,14 @@ namespace telar::runtime {
     out.append("\n");
     out.append(path.view());
     out.push(':');
-    appendNumber(out, from);
-    if (to != from) {
+    appendNumber(out, first);
+    if (last != first) {
       out.push('-');
-      appendNumber(out, to);
+      appendNumber(out, last);
     }
 
     excerpt.clear();
-    for (auto line = from; line <= to; ++line) {
+    for (auto line = first; line <= last; ++line) {
       excerpt.append(lineOf(content.view(), line));
       excerpt.push('\n');
     }
@@ -3616,7 +3771,7 @@ namespace telar::runtime {
     appendFence(out, ticks, "");
     out.append("The hunk around it:\n");
     excerpt.clear();
-    hunkExcerpt(session, path.view(), from, to, excerpt);
+    hunkExcerpt(session, path.view(), first, last, excerpt);
     ticks = std::max<std::size_t>(3, longestTicks(excerpt.view()) + 1);
     appendFence(out, ticks, "diff");
     out.append(excerpt.view());
@@ -3726,6 +3881,28 @@ namespace telar::runtime {
     );
   }
 
+  // A reply goes on its thread's lines, in the thread's first comment.
+  void ReviewService::replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored) {
+    bool known = false;
+
+    for (const auto& comment : store_.comments(session.key.view())) {
+      if (comment.id == request.reply_to) {
+        path.assign(comment.path);
+        stored.from = comment.from;
+        stored.to = comment.to;
+        stored.parent = comment.parent == 0 ? comment.id : comment.parent;
+        known = true;
+      }
+    }
+
+    if (!known) {
+      throw Refusal{"No comment of this review has that id."};
+    }
+
+    // An answer to a question is the asker's to read, not a draft to accept.
+    stored.state = ReviewCommentState::pending;
+  }
+
   // A comment an agent or a script files: a draft, on lines a hunk of the change set holds or
   // the context around it, on a hunk, on the whole review, or a reply. It can only add text.
   void ReviewService::comment(const ReviewRequest& request, ReviewResult& result) {
@@ -3755,24 +3932,7 @@ namespace telar::runtime {
     Text path{memory_};
 
     if (request.target == ReviewCommentTarget::reply) {
-      bool known = false;
-
-      for (const auto& comment : store_.comments(session.key.view())) {
-        if (comment.id == request.reply_to) {
-          path.assign(comment.path);
-          stored.from = comment.from;
-          stored.to = comment.to;
-          stored.parent = comment.parent == 0 ? comment.id : comment.parent;
-          known = true;
-        }
-      }
-
-      if (!known) {
-        throw Refusal{"No comment of this review has that id."};
-      }
-
-      // An answer to a question is the asker's to read, not a draft to accept.
-      stored.state = ReviewCommentState::pending;
+      replyTo(session, request, path, stored);
     } else if (request.target != ReviewCommentTarget::global) {
       const auto* file = session.set.find(request.file.view());
       if (file == nullptr) {
@@ -3781,19 +3941,8 @@ namespace telar::runtime {
 
       path.assign(request.file.view());
 
-      const ReviewHunk* held = nullptr;
-
-      for (const auto& hunk : session.set.hunks(*file)) {
-        const auto first = hunk.new_start > prompt_context ? hunk.new_start - prompt_context : 1;
-        const auto last = hunk.new_start + hunk.new_count + prompt_context;
-
-        if (request.from >= first && std::max(request.to, request.from) <= last) {
-          held = &hunk;
-          break;
-        }
-      }
-
-      if (held == nullptr) {
+      const auto held = heldHunk(session.set, *file, request);
+      if (!held) {
         throw Refusal{"That line is outside the change set."};
       }
 

@@ -1114,6 +1114,7 @@ namespace telar::gui::qt {
     case Action::monitor:
     case Action::process_picker:
     case Action::theme_picker:
+    case Action::review_changes:
       return false;
     }
 

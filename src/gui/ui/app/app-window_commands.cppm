@@ -190,6 +190,8 @@ export namespace telar::gui::qt {
     bool executeMachineAction(window_actions::Action action);
     // Hands the action to the overlay that owns it: the explorer or the theme picker.
     bool requestOverlay(window_actions::Action action);
+    // Opens the palette in the mode the action names: all, navigate, suggest or review.
+    bool requestPalette(window_actions::Action action);
     void cancelCurrentInteraction();
     [[nodiscard]] bool insideTakes(window_actions::Action action);
     [[nodiscard]] static bool answerConfiguration(tbc::mut_a<WindowCommands> commands, const ClientCommand& message, tbc::mut_a<CompleteClientCommand> reply);

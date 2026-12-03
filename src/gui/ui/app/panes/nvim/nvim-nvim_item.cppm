@@ -154,7 +154,7 @@ export namespace telar::gui::qt {
       return review_;
     }
 
-    [[tbc::hot_path]] [[nodiscard]] inline QVariantList thread() const {
+    [[tbc::hot_path]] [[nodiscard]] inline QVariantList shownThread() const {
       return thread_;
     }
 
@@ -355,7 +355,7 @@ export namespace telar::gui::qt {
         telar::qt::property("statusLine", &NvimItem::statusLine).withNotify(&NvimItem::statusLineChanged),
         telar::qt::property("prompt", &NvimItem::prompt).withNotify(&NvimItem::promptChanged),
         telar::qt::property("review", &NvimItem::review).withNotify(&NvimItem::reviewChanged),
-        telar::qt::property("thread", &NvimItem::thread).withNotify(&NvimItem::reviewChanged),
+        telar::qt::property("thread", &NvimItem::shownThread).withNotify(&NvimItem::reviewChanged),
         telar::qt::property("picker", &NvimItem::picker).withNotify(&NvimItem::pickerChanged),
         telar::qt::property("prediction", &NvimItem::prediction).withNotify(&NvimItem::predictionChanged),
         telar::qt::property("predictionOrigin", &NvimItem::predictionOrigin).withNotify(&NvimItem::predictionChanged)

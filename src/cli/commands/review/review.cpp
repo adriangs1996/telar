@@ -51,22 +51,22 @@ namespace telar::runtime::cli::review {
       const auto lines = place.substr(colon + 1);
       const auto dash = lines.find('-');
       const auto from = parseExact<std::uint32_t>(lines.substr(0, dash));
-      const auto to = dash == std::string_view::npos ? from : parseExact<std::uint32_t>(lines.substr(dash + 1));
+      const auto through = dash == std::string_view::npos ? from : parseExact<std::uint32_t>(lines.substr(dash + 1));
 
-      if (!from || !to || *from == 0 || *to < *from) {
+      if (!from || !through || *from == 0 || *through < *from) {
         usage("InvalidLines");
       }
 
       options.from = *from;
-      options.to = *to;
+      options.to = *through;
     }
 
     void appendJson(Text& output, const ReviewChangeSet& set) {
-      ds::formatTo(output, "{{\"source\":{},\"label\":{},\"root\":{},\"base\":{},\"readonly\":{},\"truncated\":{},\"files\":[", quoteJson(set.source), quoteJson(set.label), quoteJson(set.root), quoteJson(set.base), set.readonly, set.truncated);
+      ds::formatTo(output, R"({{"source":{},"label":{},"root":{},"base":{},"readonly":{},"truncated":{},"files":[)", quoteJson(set.source), quoteJson(set.label), quoteJson(set.root), quoteJson(set.base), set.readonly, set.truncated);
       for (std::size_t index = 0; index < set.files.size(); ++index) {
         const auto& file = set.files[index];
 
-        ds::formatTo(output, "{}{{\"path\":{},\"old_path\":{},\"status\":{},\"group\":{},\"added\":{},\"removed\":{},\"binary\":{},\"folded\":{},\"too_large\":{},\"hunks\":{},\"viewed\":{},\"blockers\":{},\"flags\":{}}}", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed, file.blockers, quoteJson(file.flags));
+        ds::formatTo(output, R"({}{{"path":{},"old_path":{},"status":{},"group":{},"added":{},"removed":{},"binary":{},"folded":{},"too_large":{},"hunks":{},"viewed":{},"blockers":{},"flags":{}}})", index == 0 ? "" : ",", quoteJson(file.path), quoteJson(file.old_path), quoteJson(nameOf(file.status, status_names)), quoteJson(nameOf(file.group, group_names)), file.added, file.removed, file.binary, file.folded, file.too_large, file.hunks, file.viewed, file.blockers, quoteJson(file.flags));
       }
 
       output.append("],\"hunks\":[");
@@ -74,19 +74,19 @@ namespace telar::runtime::cli::review {
         const auto& hunk = set.hunks[index];
         const auto path = hunk.file < set.files.size() ? set.files[hunk.file].path : std::string_view{};
 
-        ds::formatTo(output, "{}{{\"path\":{},\"id\":\"{:016x}\",\"old_start\":{},\"old_count\":{},\"new_start\":{},\"new_count\":{},\"viewed\":{},\"staged\":{}}}", index == 0 ? "" : ",", quoteJson(path), hunk.id, hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count, hunk.viewed, hunk.staged);
+        ds::formatTo(output, R"({}{{"path":{},"id":"{:016x}","old_start":{},"old_count":{},"new_start":{},"new_count":{},"viewed":{},"staged":{}}})", index == 0 ? "" : ",", quoteJson(path), hunk.id, hunk.old_start, hunk.old_count, hunk.new_start, hunk.new_count, hunk.viewed, hunk.staged);
       }
 
       output.append("],\"comments\":[");
       for (std::size_t index = 0; index < set.comments.size(); ++index) {
         const auto& comment = set.comments[index];
 
-        ds::formatTo(output, "{}{{\"id\":{},\"parent\":{},\"path\":{},\"from\":{},\"to\":{},\"author\":{},\"state\":{},\"sent_to\":{},\"created_at\":{},\"source\":{}}}", index == 0 ? "" : ",", comment.id, comment.parent, quoteJson(comment.path), comment.from, comment.to, quoteJson(comment.author), quoteJson(nameOf(comment.state, state_names)), quoteJson(comment.sent_to), comment.created_at, quoteJson(comment.source));
+        ds::formatTo(output, R"({}{{"id":{},"parent":{},"path":{},"from":{},"to":{},"author":{},"state":{},"sent_to":{},"created_at":{},"source":{}}})", index == 0 ? "" : ",", comment.id, comment.parent, quoteJson(comment.path), comment.from, comment.to, quoteJson(comment.author), quoteJson(nameOf(comment.state, state_names)), quoteJson(comment.sent_to), comment.created_at, quoteJson(comment.source));
       }
 
       output.append("],\"evidence\":");
       if (const auto& evidence = set.evidence) {
-        ds::formatTo(output, "{{\"command\":{},\"exit_code\":{},\"finished\":{},\"changed\":{}}}", quoteJson(evidence->command), evidence->exit_code, evidence->finished, evidence->changed);
+        ds::formatTo(output, R"({{"command":{},"exit_code":{},"finished":{},"changed":{}}})", quoteJson(evidence->command), evidence->exit_code, evidence->finished, evidence->changed);
       } else {
         output.append("null");
       }
@@ -137,6 +137,32 @@ namespace telar::runtime::cli::review {
       return 0;
     }
 
+    // The comment a reply is to: a positive id.
+    std::uint64_t commentId(std::string_view word) {
+      const auto id = parseExact<std::uint64_t>(word).valueOr(0);
+
+      if (id == 0) {
+        usage("InvalidComment");
+      }
+
+      return id;
+    }
+
+    // A comment names its lines, unless it is of a hunk, global or a reply, and has a text that fits.
+    void checkComment(const Options& options) {
+      if (options.target == ReviewCommentTarget::lines && options.file.empty()) {
+        usage("MissingLines");
+      }
+
+      if (options.text.empty()) {
+        usage("MissingText");
+      }
+
+      if (options.text.size() > ReviewWireLimits::comment_bytes) {
+        usage("CommentTooLong");
+      }
+    }
+
   }
 
   Options Options::parse(Arguments words) {
@@ -165,10 +191,7 @@ namespace telar::runtime::cli::review {
         options.target = ReviewCommentTarget::global;
       } else if (argument == "--reply" && options.command == Command::comment) {
         options.target = ReviewCommentTarget::reply;
-        options.reply_to = parseExact<std::uint64_t>(cursor.take("MissingComment")).valueOr(0);
-        if (options.reply_to == 0) {
-          usage("InvalidComment");
-        }
+        options.reply_to = commentId(cursor.take("MissingComment"));
       } else if (argument.starts_with("--")) {
         usage("UnknownOption");
       } else if (options.command == Command::show && options.source.empty()) {
@@ -183,17 +206,7 @@ namespace telar::runtime::cli::review {
     }
 
     if (options.command == Command::comment) {
-      if (options.target == ReviewCommentTarget::lines && options.file.empty()) {
-        usage("MissingLines");
-      }
-
-      if (options.text.empty()) {
-        usage("MissingText");
-      }
-
-      if (options.text.size() > ReviewWireLimits::comment_bytes) {
-        usage("CommentTooLong");
-      }
+      checkComment(options);
     }
 
     return options;

@@ -303,6 +303,42 @@ namespace telar::runtime {
       }
     }
 
+    // Names highlight `id` by the group of one part ext_hlstate says it is made of: a map whose
+    // `hi_name` names it.
+    bool highlightPart(NvimScreen& screen, msgpack::Reader& reader, std::uint32_t id) {
+      std::uint32_t fields = 0;
+
+      if (!reader.map(fields)) {
+        return false;
+      }
+
+      for (std::uint32_t field = 0; field < fields; ++field) {
+        const auto key = reader.string();
+
+        if (!key) {
+          return false;
+        }
+
+        if (*key != "hi_name") {
+          if (!reader.skip()) {
+            return false;
+          }
+
+          continue;
+        }
+
+        const auto name = reader.string();
+
+        if (!name) {
+          return false;
+        }
+
+        screen.highlightName(id, *name);
+      }
+
+      return true;
+    }
+
     bool highlightDefine(Context& context, Arguments& arguments) {
       std::uint32_t id = 0;
       std::uint32_t pairs = 0;
@@ -336,37 +372,9 @@ namespace telar::runtime {
         return !arguments.failed();
       }
 
-      auto& reader = arguments.reader();
-
       for (std::uint32_t part = 0; part < parts; ++part) {
-        std::uint32_t fields = 0;
-
-        if (!reader.map(fields)) {
+        if (!highlightPart(context.screen, arguments.reader(), id)) {
           return false;
-        }
-
-        for (std::uint32_t field = 0; field < fields; ++field) {
-          const auto key = reader.string();
-
-          if (!key) {
-            return false;
-          }
-
-          if (*key != "hi_name") {
-            if (!reader.skip()) {
-              return false;
-            }
-
-            continue;
-          }
-
-          const auto name = reader.string();
-
-          if (!name) {
-            return false;
-          }
-
-          context.screen.highlightName(id, *name);
         }
       }
 

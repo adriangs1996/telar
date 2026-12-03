@@ -1066,11 +1066,56 @@ namespace telar::gui::features::explorer {
       return ours;
     }
 
+    // The repository's changes, the review, the worktrees and the inspections the runtime refused:
+    // true when `request` asked for one of them.
+    bool failListings(State& state, std::uint64_t request) {
+      bool ours = false;
+
+      if (state.repository.waiting == request) {
+        state.repository.waiting = 0;
+        state.repository.known = true;
+        state.repository.stale = false;
+        state.repository.root.clear();
+        state.repository.changes.clear();
+        ours = true;
+      }
+
+      // A review the runtime refused lists nothing, until the window asks again.
+      if (request != 0 && state.review.waiting == request) {
+        state.review.waiting = 0;
+        state.review.known = true;
+        state.review.stale = false;
+        state.review.refused = true;
+        state.review.root.clear();
+        state.review.files.clear();
+        ours = true;
+      }
+
+      // Worktrees the runtime refused are none, until the window asks again.
+      if (request != 0 && state.worktrees.waiting == request) {
+        state.worktrees.waiting = 0;
+        state.worktrees.known = true;
+        state.worktrees.stale = false;
+        state.worktrees.items.clear();
+        ours = true;
+      }
+
+      for (auto& inspection : state.inspections.viewMut()) {
+        if (inspection->waiting == request) {
+          inspection.getMut().waiting = 0;
+          inspection.getMut().known = true;
+          inspection.getMut().path.clear();
+          ours = true;
+        }
+      }
+
+      return ours;
+    }
+
   }
 
   bool fail(State& state, const RequestFailed& failure) {
     const auto request = failure.request_id;
-    bool ours = false;
 
     // A failure that answers no request is none of the explorer's: what waits for no answer
     // would take it for its own.
@@ -1109,45 +1154,9 @@ namespace telar::gui::features::explorer {
       return true;
     }
 
-    ours = failDirectory(state, request);
+    bool ours = failDirectory(state, request);
 
-    if (state.repository.waiting == request) {
-      state.repository.waiting = 0;
-      state.repository.known = true;
-      state.repository.stale = false;
-      state.repository.root.clear();
-      state.repository.changes.clear();
-      ours = true;
-    }
-
-    // A review the runtime refused lists nothing, until the window asks again.
-    if (request != 0 && state.review.waiting == request) {
-      state.review.waiting = 0;
-      state.review.known = true;
-      state.review.stale = false;
-      state.review.refused = true;
-      state.review.root.clear();
-      state.review.files.clear();
-      ours = true;
-    }
-
-    // Worktrees the runtime refused are none, until the window asks again.
-    if (request != 0 && state.worktrees.waiting == request) {
-      state.worktrees.waiting = 0;
-      state.worktrees.known = true;
-      state.worktrees.stale = false;
-      state.worktrees.items.clear();
-      ours = true;
-    }
-
-    for (auto& inspection : state.inspections.viewMut()) {
-      if (inspection->waiting == request) {
-        inspection.getMut().waiting = 0;
-        inspection.getMut().known = true;
-        inspection.getMut().path.clear();
-        ours = true;
-      }
-    }
+    ours = failListings(state, request) || ours;
 
     // A runtime that does not say its home is not asked again: `~` stands for nothing there.
     if (request != 0 && state.locating == request) {

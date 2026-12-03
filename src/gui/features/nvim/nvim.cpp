@@ -603,14 +603,14 @@ namespace telar::gui::features::nvim {
         editors_(memory),
         awaited_(memory) {}
 
-  void awaitReview(State& state, std::uint64_t tab, std::uint64_t workspace, std::string_view source, std::string_view path) {
+  void awaitReview(State& state, const ReviewToAwait& review) {
     auto& awaited = Access::awaited(state);
 
     awaited.waiting = true;
-    awaited.tab = tab;
-    awaited.workspace = workspace;
-    awaited.source.assign(source);
-    awaited.path.assign(path);
+    awaited.tab = review.tab;
+    awaited.workspace = review.workspace;
+    awaited.source.assign(review.source);
+    awaited.path.assign(review.path);
   }
 
   const AwaitedReview& awaitedReview(const State& state) noexcept {
@@ -784,7 +784,7 @@ namespace telar::gui::features::nvim {
     tbc::val_a<ReviewCard&> cardFor(tbc::mut_a<Editor> editor, const NvimCard& message) {
       std::size_t index = 0;
 
-      while (index < editor.cards.size() && !(editor.cards[index]->kind == message.kind && editor.cards[index]->id == message.id && editor.cards[index]->comment == message.comment)) {
+      while (index < editor.cards.size() && (editor.cards[index]->kind != message.kind || editor.cards[index]->id != message.id || editor.cards[index]->comment != message.comment)) {
         ++index;
       }
 

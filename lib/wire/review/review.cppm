@@ -31,7 +31,7 @@ export {
       static constexpr std::size_t slots = 64;
       static constexpr std::size_t chip_bytes = 128;
       // A file's flags: at most 16 names of at most 32 bytes, separated by spaces.
-      static constexpr std::size_t flag_bytes = 16 * 33;
+      static constexpr std::size_t flag_bytes = std::size_t{16} * 33;
       // The command line an evidence names, cut to what a line of the lens shows.
       static constexpr std::size_t evidence_bytes = 80;
     };

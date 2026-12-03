@@ -379,7 +379,7 @@ export {
 
       // A tab launched without a client, in the colors of its workspace's geometry owner. The
       // clients that view its workspace, but `origin` (zero for none), are told of it.
-      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request, std::uint64_t origin);
+      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ClientStore& clients, const LaunchTab& request, std::uint64_t origin);
 
       void launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request);
 
@@ -932,17 +932,27 @@ export {
       // Hands the review's worker a request, with the worktrees and agents only this thread
       // knows; whoever asked is told when too many wait.
       void askReview(ReviewRequest&& request);
+      // Adds each shell's last build or test command that ended, the review's evidence.
+      void reviewEvidence(ReviewRequest& request);
       // Delivers what the review's worker answered: to editors, windows, the client that asked,
       // and the agent a prompt is for.
       void reviewed(ReviewResult& result);
       // Types a review's prompt into an agent's pane, or starts a new agent with it.
       void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Starts the new agent a review's prompt is for, in a tab of the worktree's workspace or else
+      // the editor's; none when it did not start, which the editor's person is told.
+      ds::Option<std::uint64_t> startReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Types a review's prompt into its agent's pane, as the window that drives the editor would;
+      // false when it could not, which the editor's person is told.
+      bool promptReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
       // Asks the review's worker what each agent whose turn just ended changed of a review sent to it.
       void reviewFinishedTurns();
       // Hands the review's worker the file an agent's tool line says it wrote, to give its hunks a turn.
       void reviewWrite(std::uint64_t pane_id, std::string_view event);
       // Hands the review module of an editor pane a JSON object.
       void tellReview(std::uint64_t pane_id, std::string_view json);
+      // Shows the person at an editor pane a warning of the review's.
+      void noticeReview(std::uint64_t pane_id, std::string_view message);
 
       // A completion's words, or a command's spec, for the client that asked.
       void deliverWords(const WordResult& result);

@@ -498,9 +498,17 @@ export namespace telar::gui::features::nvim {
     AwaitedReview awaited_;
   };
 
-  // The review the next editor of tab `tab` opens, or of the next tab when it is zero; the one
-  // awaited; and forgets it, once it opened.
-  void awaitReview(State& state, std::uint64_t tab, std::uint64_t workspace, std::string_view source, std::string_view path);
+  // A review for awaitReview: of tab `tab` of workspace `workspace`, or of the next tab when `tab`
+  // is zero.
+  struct ReviewToAwait {
+    std::uint64_t tab = 0;
+    std::uint64_t workspace = 0;
+    std::string_view source;
+    std::string_view path;
+  };
+
+  // The review the next editor of its tab opens; the one awaited; and forgets it, once it opened.
+  void awaitReview(State& state, const ReviewToAwait& review);
   [[nodiscard]] const AwaitedReview& awaitedReview(const State& state) noexcept;
   void forgetReview(State& state) noexcept;
 

@@ -153,6 +153,32 @@ namespace telar::runtime {
 
     // What a cell is of a character two cells wide: its left half, the empty right one, or
     // neither.
+    // Adds row `row` of `grid` to the first `count` slots of `found`, which has room for one
+    // more, when it has a slot cell: a slot is the rows in a run whose first slot cell names it,
+    // its column the indent. Gives how many slots `found` has then.
+    std::size_t slotRow(const NvimScreen& screen, const NvimScreenGrid& grid, std::uint16_t row, std::span<NvimSlot> found, std::size_t count) {
+      for (std::uint16_t column = 0; const auto& cell : grid.row(row)) {
+        const auto mark = cell.highlight != 0 ? screen.slotOf(cell.highlight) : ds::none;
+
+        if (!mark) {
+          ++column;
+          continue;
+        }
+
+        auto* last = count == 0 ? nullptr : &found[count - 1];
+
+        if (last != nullptr && last->kind == mark->kind && last->id == mark->id && last->row + last->rows == row) {
+          ++last->rows;
+          return count;
+        }
+
+        found[count] = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .indent = column};
+        return count + 1;
+      }
+
+      return count;
+    }
+
     constexpr CellWidth widthOf(const NvimCell& cell) noexcept {
       if ((cell.flags & NvimCell::continuation) != 0) {
         return CellWidth::continuation;
@@ -631,25 +657,8 @@ namespace telar::runtime {
       ds::Array<NvimSlot, ReviewWireLimits::slots> found{};
       std::size_t count = 0;
 
-      // A slot is the rows in a run whose first slot cell names it; its column is the indent.
       for (std::uint16_t row = 0; row < grid.rows && count < found.size(); ++row) {
-        for (std::uint16_t column = 0; const auto& cell : grid.row(row)) {
-          const auto mark = cell.highlight != 0 ? screen.slotOf(cell.highlight) : ds::none;
-
-          if (mark) {
-            auto* last = count == 0 ? nullptr : &found.atMut(count - 1);
-
-            if (last != nullptr && last->kind == mark->kind && last->id == mark->id && last->row + last->rows == row) {
-              ++last->rows;
-            } else {
-              found.atMut(count++) = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .indent = column};
-            }
-
-            break;
-          }
-
-          ++column;
-        }
+        count = slotRow(screen, grid, row, found.viewMut(), count);
       }
 
       write(payload_, NvimSlots{.pane_id = pane_, .frame_id = frame_, .grid = grid.id, .slots = found.view().first(count)});

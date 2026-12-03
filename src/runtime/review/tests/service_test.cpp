@@ -35,7 +35,7 @@ namespace {
   struct Reviewer {
     explicit Reviewer(const std::string& database, std::string telar = program(), const std::string& configuration = {})
         : memory(adapter),
-          service(memory, database.c_str(), telar, configuration, {}, std::filesystem::path{database}.parent_path().string()) {}
+          service(memory, ReviewOptions{.database = database.c_str(), .program = telar, .configuration = configuration, .data_home = std::filesystem::path{database}.parent_path().string()}) {}
 
     ReviewResult ask(ReviewRequestKind kind, const std::string& path, const std::string& text, std::uint64_t pane = 3) {
       ReviewRequest request{memory};

@@ -12,7 +12,7 @@ namespace telar::gui::qt {
     return store_.session().findPane(pane_id);
   }
 
-  const application::nvim::ReviewCard* DocumentsController::card(std::uint64_t pane_id, std::uint64_t key) const noexcept {
+  const application::nvim::ReviewCard* DocumentsController::card(std::uint64_t pane_id, std::uint64_t key) const noexcept { // NOLINT(bugprone-easily-swappable-parameters): the pane, then what of it, as every use case of the feature takes them
     const auto* editor = application::nvim::editor(store_.session(), pane_id);
 
     return editor == nullptr ? nullptr : application::nvim::cardOfDocument(*editor, key);

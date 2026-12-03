@@ -329,6 +329,20 @@ namespace telar::gui::qt {
       return rows;
     }
 
+    // What a block of code or HTML shows: its source and info string, and code of a language
+    // the highlighter knows in that language's colours.
+    void putSource(QVariantMap& item, const Document& document, const render::Block& block, const QVariantMap& colors) {
+      const auto text = document.view(render::Span{.offset = block.first, .size = block.count});
+      const auto info = document.view(block.info);
+      const auto* language = block.kind == BlockKind::code ? render::highlight::language(info) : nullptr;
+
+      item.insert(u"text"_s, fromUtf8(text));
+      item.insert(u"info"_s, fromUtf8(info));
+      if (language != nullptr) {
+        item.insert(u"code"_s, codeLines(text, language, colors).join(u"<br/>"_s));
+      }
+    }
+
   }
 
   DocumentView::DocumentView(QObject* parent)
@@ -487,19 +501,9 @@ namespace telar::gui::qt {
         item.insert(u"html"_s, rich.runs(document.runsOf(block)));
         break;
       case BlockKind::code:
-      case BlockKind::html: {
-        const auto text = document.view(render::Span{.offset = block.first, .size = block.count});
-        const auto info = document.view(block.info);
-        const auto* language = block.kind == BlockKind::code ? render::highlight::language(info) : nullptr;
-
-        item.insert(u"text"_s, fromUtf8(text));
-        item.insert(u"info"_s, fromUtf8(info));
-        if (language != nullptr) {
-          item.insert(u"code"_s, codeLines(text, language, colors_).join(u"<br/>"_s));
-        }
-
+      case BlockKind::html:
+        putSource(item, document, block, colors_);
         break;
-      }
       case BlockKind::table:
         item.insert(u"columns"_s, block.columns);
         item.insert(u"rows"_s, tableRows(document, block, rich));

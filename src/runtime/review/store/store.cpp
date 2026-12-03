@@ -49,6 +49,42 @@ namespace telar::runtime {
       return std::bit_cast<std::uint64_t>(value);
     }
 
+    // The parameters of the comment's INSERT.
+    namespace comment_parameter {
+      constexpr int review = 1;
+      constexpr int parent = 2;
+      constexpr int path = 3;
+      constexpr int line_from = 4;
+      constexpr int line_to = 5;
+      constexpr int author_kind = 6;
+      constexpr int author = 7;
+      constexpr int author_pane = 8;
+      constexpr int state = 9;
+      constexpr int sent_to = 10;
+      constexpr int created_at = 11;
+      constexpr int source = 12;
+      constexpr int document = 13;
+      constexpr int anchor_hash = 14;
+    }
+
+    // The columns of the comments' SELECT.
+    namespace comment_column {
+      constexpr int id = 0;
+      constexpr int parent = 1;
+      constexpr int path = 2;
+      constexpr int line_from = 3;
+      constexpr int line_to = 4;
+      constexpr int author_kind = 5;
+      constexpr int author = 6;
+      constexpr int author_pane = 7;
+      constexpr int state = 8;
+      constexpr int sent_to = 9;
+      constexpr int created_at = 10;
+      constexpr int source = 11;
+      constexpr int document = 12;
+      constexpr int anchor_hash = 13;
+    }
+
   }
 
   ReviewStore::ReviewStore(ConcurrentMemory& memory, const char* path)
@@ -84,20 +120,20 @@ namespace telar::runtime {
         "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
     };
 
-    statement.bind(1, key);
-    statement.bind(2, stored(comment.parent));
-    statement.bind(3, comment.path);
-    statement.bind(4, std::int64_t{comment.from});
-    statement.bind(5, std::int64_t{comment.to});
-    statement.bind(6, std::int64_t{std::to_underlying(comment.author_kind)});
-    statement.bind(7, comment.author);
-    statement.bind(8, stored(comment.author_pane));
-    statement.bind(9, std::int64_t{std::to_underlying(comment.state)});
-    statement.bind(10, comment.sent_to);
-    statement.bind(11, stored(comment.created_at));
-    statement.bind(12, comment.source);
-    statement.bind(13, comment.document);
-    statement.bind(14, stored(comment.anchor_hash));
+    statement.bind(comment_parameter::review, key);
+    statement.bind(comment_parameter::parent, stored(comment.parent));
+    statement.bind(comment_parameter::path, comment.path);
+    statement.bind(comment_parameter::line_from, std::int64_t{comment.from});
+    statement.bind(comment_parameter::line_to, std::int64_t{comment.to});
+    statement.bind(comment_parameter::author_kind, std::int64_t{std::to_underlying(comment.author_kind)});
+    statement.bind(comment_parameter::author, comment.author);
+    statement.bind(comment_parameter::author_pane, stored(comment.author_pane));
+    statement.bind(comment_parameter::state, std::int64_t{std::to_underlying(comment.state)});
+    statement.bind(comment_parameter::sent_to, comment.sent_to);
+    statement.bind(comment_parameter::created_at, stored(comment.created_at));
+    statement.bind(comment_parameter::source, comment.source);
+    statement.bind(comment_parameter::document, comment.document);
+    statement.bind(comment_parameter::anchor_hash, stored(comment.anchor_hash));
     static_cast<void>(statement.next());
 
     Statement last{database_, "SELECT last_insert_rowid()"};
@@ -106,7 +142,7 @@ namespace telar::runtime {
     return loaded(last.integer(0));
   }
 
-  void ReviewStore::edit(std::uint64_t id, std::string_view source, std::string_view document) {
+  void ReviewStore::edit(std::uint64_t id, std::string_view source, std::string_view document) { // NOLINT(bugprone-easily-swappable-parameters): a comment's Markdown, then the document it renders to
     Statement statement{database_, "UPDATE comments SET source = ?2, document = ?3 WHERE id = ?1"};
 
     statement.bind(1, stored(id));
@@ -167,26 +203,26 @@ namespace telar::runtime {
     };
 
     while (statement.next()) {
-      const auto kind = statement.integer(5);
-      const auto state = statement.integer(8);
+      const auto kind = statement.integer(comment_column::author_kind);
+      const auto state = statement.integer(comment_column::state);
 
       comments_.push({
-          .id = loaded(statement.integer(0)),
-          .parent = loaded(statement.integer(1)),
-          .from = static_cast<std::uint32_t>(statement.integer(3)),
-          .to = static_cast<std::uint32_t>(statement.integer(4)),
-          .author_kind = kind >= 0 && kind <= std::to_underlying(ReviewAuthor::reviewer) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
-          .author_pane = loaded(statement.integer(7)),
-          .state = state >= 0 && state <= std::to_underlying(ReviewCommentState::applied) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
-          .created_at = loaded(statement.integer(10)),
-          .anchor_hash = loaded(statement.integer(13)),
+          .id = loaded(statement.integer(comment_column::id)),
+          .parent = loaded(statement.integer(comment_column::parent)),
+          .from = static_cast<std::uint32_t>(statement.integer(comment_column::line_from)),
+          .to = static_cast<std::uint32_t>(statement.integer(comment_column::line_to)),
+          .author_kind = kind >= 0 && std::cmp_less_equal(kind, std::to_underlying(ReviewAuthor::reviewer)) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
+          .author_pane = loaded(statement.integer(comment_column::author_pane)),
+          .state = state >= 0 && std::cmp_less_equal(state, std::to_underlying(ReviewCommentState::applied)) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
+          .created_at = loaded(statement.integer(comment_column::created_at)),
+          .anchor_hash = loaded(statement.integer(comment_column::anchor_hash)),
       });
 
-      const auto path = keep(2);
-      const auto author = keep(6);
-      const auto sent_to = keep(9);
-      const auto source = keep(11);
-      const auto document = keep(12);
+      const auto path = keep(comment_column::path);
+      const auto author = keep(comment_column::author);
+      const auto sent_to = keep(comment_column::sent_to);
+      const auto source = keep(comment_column::source);
+      const auto document = keep(comment_column::document);
 
       pieces.push({.path = path, .author = author, .sent_to = sent_to, .source = source, .document = document});
     }
@@ -219,7 +255,7 @@ namespace telar::runtime {
     return {text_.data(), text_.size()};
   }
 
-  void ReviewStore::setActive(std::string_view root, std::string_view source) {
+  void ReviewStore::setActive(std::string_view root, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): a worktree, then the source it reviews
     Statement statement{database_, "INSERT OR REPLACE INTO active (root, source) VALUES (?1, ?2)"};
 
     statement.bind(1, root);

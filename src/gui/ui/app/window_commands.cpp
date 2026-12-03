@@ -639,11 +639,9 @@ namespace telar::gui::qt {
     } else if (const auto argv = command->argv(); argv.size() == 2 && argv[0] == "telar" && argv[1] == "review") {
       // `telar.action.review()` without a source: the palette lists them.
       dialogs_.showPalette(application::palette::PaletteMode::review);
-    } else if (application::nvim::reviewCommand(store_.sessionMut(), command->argv())) {
-      // `telar.action.review(SOURCE)`: the window opened the review itself.
-      return;
-    } else if (application::nvim::editCommand(store_.sessionMut(), command->argv())) {
-      // `telar.action.edit`: the window opened the file itself, without a tab for the command.
+    } else if (application::nvim::reviewCommand(store_.sessionMut(), command->argv()) || application::nvim::editCommand(store_.sessionMut(), command->argv())) {
+      // `telar.action.review(SOURCE)` and `telar.action.edit`: the window opened the review or the
+      // file itself, without a tab for the command.
       return;
     } else if (application::workbench::createCommandTab(store_.sessionMut(), *command) == application::TabCreationOutcome::busy) {
       notified(u"tabs.one_operation_in_flight: limit 1 tab operation reached"_s);
@@ -847,6 +845,7 @@ namespace telar::gui::qt {
     case ClientAction::plugin_list:
     case ClientAction::plugin_get:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       application::UnsupportedClientCommand{}(message, reply);
       return;
     }
@@ -1031,7 +1030,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    if (requestOverlay(action)) {
+    if (requestOverlay(action) || requestPalette(action)) {
       return;
     }
 
@@ -1046,14 +1045,8 @@ namespace telar::gui::qt {
     } else if (action == window_actions::Action::history) {
       dialogs_.show(Dialog::history);
       history_.open();
-    } else if (action == window_actions::Action::palette || action == window_actions::Action::goto_picker) {
-      dialogs_.showPalette(action == window_actions::Action::palette ? application::palette::PaletteMode::all : application::palette::PaletteMode::navigate);
     } else if (action == window_actions::Action::path_picker) {
       dialogs_.showPaths();
-    } else if (action == window_actions::Action::suggest_command) {
-      dialogs_.showPalette(application::palette::PaletteMode::suggest);
-    } else if (action == window_actions::Action::review_changes) {
-      dialogs_.showPalette(application::palette::PaletteMode::review);
     } else if (action == window_actions::Action::new_workspace || action == window_actions::Action::rename_tab || action == window_actions::Action::rename_workspace) {
       dialogs_.show(dialogFor(action));
     } else if (action == window_actions::Action::copy_mode) {
@@ -1085,6 +1078,24 @@ namespace telar::gui::qt {
     }
 
     return false;
+  }
+
+  bool WindowCommands::requestPalette(window_actions::Action action) {
+    using application::palette::PaletteMode;
+
+    if (action == window_actions::Action::palette) {
+      dialogs_.showPalette(PaletteMode::all);
+    } else if (action == window_actions::Action::goto_picker) {
+      dialogs_.showPalette(PaletteMode::navigate);
+    } else if (action == window_actions::Action::suggest_command) {
+      dialogs_.showPalette(PaletteMode::suggest);
+    } else if (action == window_actions::Action::review_changes) {
+      dialogs_.showPalette(PaletteMode::review);
+    } else {
+      return false;
+    }
+
+    return true;
   }
 
   void WindowCommands::cancelCurrentInteraction() {

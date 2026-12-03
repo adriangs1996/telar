@@ -28,15 +28,49 @@ namespace telar::runtime {
     constexpr auto whole_budget = std::chrono::seconds{2};
 
     void setMode(lua_State* state, const char* name, std::uint32_t mode) {
-      ds::Array<char, 12> digits{};
-      const auto written = std::format_to_n(digits.dataMut(), digits.size(), "{:06o}", mode).out;
+      // Room for the eleven octal digits of any 32-bit mode.
+      constexpr std::size_t mode_room = 12;
+      ds::Array<char, mode_room> digits{};
+      const auto* const written = std::format_to_n(digits.dataMut(), digits.size(), "{:06o}", mode).out;
 
       lua::setField(state, name, mode == 0 ? std::string_view{} : std::string_view{digits.data(), static_cast<std::size_t>(written - digits.data())});
     }
 
+    // Pushes the list of `file`'s lines of `kind`, and gives how many of the added ones hold a
+    // secret.
+    lua_Integer pushLines(lua_State* state, const ChangeSet& set, const ReviewFile& file, ReviewLineKind kind) {
+      lua_Integer count = 0;
+      lua_Integer secrets = 0;
+
+      lua_createtable(state, 0, 0);
+      for (const auto& hunk : set.hunks(file)) {
+        for (const auto& line : set.lines(hunk)) {
+          const auto text = set.text(line.text);
+
+          if (line.kind != kind) {
+            continue;
+          }
+
+          lua_pushlstring(state, text.data(), text.size());
+          lua_rawseti(state, -2, ++count);
+          // Secrets count in the added lines only: a removed one leaves.
+          if (kind == ReviewLineKind::added) {
+            const auto found = findSecret(text);
+
+            secrets += (found && found->kind == SecretKind::token) || text.contains("PRIVATE KEY-----") ? 1 : 0;
+          }
+        }
+      }
+
+      return secrets;
+    }
+
     // Pushes the table a predicate gets for `file`.
     void pushFile(lua_State* state, const ChangeSet& set, const ReviewFile& file) {
-      lua_createtable(state, 0, 10);
+      // The fields below, for the table's room.
+      constexpr int fields = 10;
+
+      lua_createtable(state, 0, fields);
       lua::setField(state, "path", set.text(file.path));
       if (!set.text(file.old_path).empty()) {
         lua::setField(state, "old_path", set.text(file.old_path));
@@ -48,39 +82,20 @@ namespace telar::runtime {
       setMode(state, "old_mode", file.old_mode);
       setMode(state, "new_mode", file.new_mode);
 
-      lua_Integer secrets = 0;
+      const auto secrets = pushLines(state, set, file, ReviewLineKind::added);
 
-      for (const auto kind : {ReviewLineKind::added, ReviewLineKind::removed}) {
-        lua_Integer count = 0;
-
-        lua_createtable(state, 0, 0);
-        for (const auto& hunk : set.hunks(file)) {
-          for (const auto& line : set.lines(hunk)) {
-            const auto text = set.text(line.text);
-
-            if (line.kind != kind) {
-              continue;
-            }
-
-            lua_pushlstring(state, text.data(), text.size());
-            lua_rawseti(state, -2, ++count);
-            if (kind == ReviewLineKind::added) {
-              const auto found = findSecret(text);
-
-              secrets += (found && found->kind == SecretKind::token) || text.contains("PRIVATE KEY-----") ? 1 : 0;
-            }
-          }
-        }
-
-        lua_setfield(state, -2, kind == ReviewLineKind::added ? "added" : "removed");
-      }
-
+      lua_setfield(state, -2, "added");
+      static_cast<void>(pushLines(state, set, file, ReviewLineKind::removed));
+      lua_setfield(state, -2, "removed");
       lua::setField(state, "secrets", secrets);
     }
 
   }
 
-  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, std::string_view source, std::string_view directory, std::string_view profile, ds::String<ConcurrentMemory>& out) {
+  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const FlagsConfiguration& configuration, ds::String<ConcurrentMemory>& out) {
+    const auto source = configuration.source;
+    const auto profile = configuration.profile;
+
     out.clear();
 
     lua::Vm machine{memory};
@@ -89,7 +104,7 @@ namespace telar::runtime {
     machine.resetBudget();
     machine.execute(config_bootstrap, "@telar/bootstrap.lua", 0);
 
-    const lua::LocalModules<lua::ModuleDomain::configuration> modules{state, directory};
+    const lua::LocalModules<lua::ModuleDomain::configuration> modules{state, configuration.directory};
 
     // The merge flags.lua returns, then the configuration, or nil when it does not load.
     machine.execute(review_flags, "@telar/review_flags.lua", 1);
@@ -131,7 +146,7 @@ namespace telar::runtime {
       const auto table = lua_gettop(state);
 
       for (std::size_t index = 0; index < count && std::chrono::steady_clock::now() - started < whole_budget; ++index) {
-        lua_rawgeti(state, names, static_cast<lua_Integer>(index + 1));
+        lua_rawgeti(state, names, static_cast<lua_Integer>(index) + 1);
 
         std::size_t size = 0;
         const char* bytes = lua_tolstring(state, -1, &size);

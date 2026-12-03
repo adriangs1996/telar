@@ -284,7 +284,7 @@ namespace {
     check(!reused.created && reused.pane_id == pane.core.id);
     check(owner.session().attachment(pane.core.id) == attachment && pane.body.terminal.screen().revision == revision);
 
-    const auto background = requireTerminal(model.panes, workspaces.launchBackground(model, panes, decltype(workspaces)::ownerColors(model.workspaces, clients, opened.location.workspace.id), false, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .label = "Background", .size = size, .launch = launch}, 0));
+    const auto background = requireTerminal(model.panes, workspaces.launchBackground(model, panes, clients, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .label = "Background", .size = size, .launch = launch}, 0));
     GhosttyColorRgb foreground;
 
     checkGhostty(ghostty_terminal_get(background.body.terminal.handle(), GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, &foreground));
@@ -317,7 +317,7 @@ namespace {
         FailureCode::spawn_failed,
         "could not start the command");
     expectFailure([&] {
-      workspaces.launchBackground(model, panes, nullptr, false, LaunchTab{.request_id = 4, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0);
+      workspaces.launchBackground(model, panes, clients, LaunchTab{.request_id = 4, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0);
     },
         FailureCode::spawn_failed,
         "could not start the command");
@@ -342,7 +342,7 @@ namespace {
 
     workspaces.deliverNotices(clients);
     window.session().workspace_resync.reset();
-    static_cast<void>(workspaces.launchBackground(model, panes, nullptr, false, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0));
+    static_cast<void>(workspaces.launchBackground(model, panes, clients, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0));
     workspaces.deliverNotices(clients);
     check(window.session().workspace_resync && window.session().workspace_resync->workspace.id == opened.location.workspace.id && !window.session().workspace_resync->workspace_closed, "the window that shows the workspace is told of its new tab");
   }

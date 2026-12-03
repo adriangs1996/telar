@@ -154,8 +154,18 @@ export namespace telar::runtime {
 
   private:
     ReviewText keep(std::string_view piece);
+    struct Patch;
+
     bool parseRecords(std::string_view& output);
+    bool parseRaw(std::string_view& output);
+    void parseCounts(std::string_view& output);
     bool parsePatch(std::string_view patch);
+    [[nodiscard]] bool keeps(const Patch& read) const noexcept;
+    void closeHunk(Patch& read);
+    void startFile(Patch& read);
+    bool startHunk(Patch& read, std::string_view text);
+    // Reads `text` as a line of the hunk read; false when it is not one.
+    bool hunkLine(Patch& read, std::string_view text);
     void finishHunk(std::size_t file, ReviewHunk& hunk, std::uint64_t path_hash);
 
     ConcurrentMemory& memory_;

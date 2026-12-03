@@ -340,6 +340,26 @@ namespace telar::gui::application::explorer {
       }
     }
 
+    // Asks the runtime of `machine` to undo the changes the view wrote there, unless a change is
+    // still on its way.
+    void undo(Session& session, const View& view, std::uint64_t machine) {
+      if (session.explorer.applying == 0 && std::ranges::contains(view.wrote, machine)) {
+        if (const auto request = session.link.ask(UndoFileChanges{})) {
+          feature::applying(session.explorer, *request, true);
+        }
+      }
+    }
+
+    // Commits the window's worktree with the typed message, when the action is of this machine and
+    // no commit is on its way.
+    void commit(Session& session, const View& view, const Context& context, const Action& action) {
+      if (action.machine == context.host && session.explorer.committing == 0 && !view.windows.empty()) {
+        if (const auto request = session.link.ask(CommitChanges{.path = feature::window(view).root.view(), .message = view.text.view()})) {
+          feature::committing(session.explorer, *request);
+        }
+      }
+    }
+
   }
 
   Scene::Scene(Memory& made_in)
@@ -1066,20 +1086,10 @@ namespace telar::gui::application::explorer {
       apply(session, view, context.host, action.overwrite);
       return true;
     case ActionKind::undo:
-      if (session.explorer.applying == 0 && std::ranges::contains(view.wrote, context.host)) {
-        if (const auto request = session.link.ask(UndoFileChanges{})) {
-          feature::applying(session.explorer, *request, true);
-        }
-      }
-
+      undo(session, view, context.host);
       return true;
     case ActionKind::commit:
-      if (action.machine == context.host && session.explorer.committing == 0 && !view.windows.empty()) {
-        if (const auto request = session.link.ask(CommitChanges{.path = feature::window(view).root.view(), .message = view.text.view()})) {
-          feature::committing(session.explorer, *request);
-        }
-      }
-
+      commit(session, view, context, action);
       return true;
     }
 
