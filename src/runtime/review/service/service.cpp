@@ -1782,6 +1782,89 @@ namespace telar::runtime {
       set.classify(folded.view());
     }
 
+    // The seconds within which a file written again may keep its size and times, as git's racy
+    // check counts them: its hunks are read again rather than kept.
+    constexpr std::int64_t racy_seconds = 2;
+
+    // Into `key`, what names a file's content: its raw record and paths and, for a file of the
+    // worktree at `root` (empty for a commit) git did not hash, its device, inode, size and times,
+    // which a write moves. False when the file was written too recently for its hunks to be kept.
+    bool hunkKey(ConcurrentMemory& memory, const ChangeSet& set, const ReviewFile& file, std::string_view root, Text& key) {
+      const auto record = set.text(file.record);
+
+      key.assign(record);
+      key.push('\0');
+      key.append(set.text(file.old_path));
+      key.push('\0');
+      key.append(set.text(file.path));
+
+      // `:old-mode new-mode old-blob new-blob status`: git names no blob for what it did not hash.
+      auto blob = record;
+
+      for (int field = 0; field < 3; ++field) {
+        blob.remove_prefix(std::min(blob.size(), blob.find(' ') + 1));
+      }
+
+      blob = blob.substr(0, blob.find(' '));
+      if (root.empty() || blob.find_first_not_of('0') != std::string_view::npos) {
+        return true;
+      }
+
+      Text full{memory};
+      struct stat status{};
+
+      full.assign(root);
+      full.push('/');
+      full.append(set.text(file.path));
+      if (::lstat(full.data(), &status) != 0) {
+        return true;
+      }
+
+#ifdef __APPLE__
+      const auto& modified = status.st_mtimespec;
+      const auto& changed = status.st_ctimespec;
+#else
+      const auto& modified = status.st_mtim;
+      const auto& changed = status.st_ctim;
+#endif
+      const auto now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+
+      key.push('\0');
+      ds::formatTo(key, "{} {} {} {}.{} {}.{}", status.st_dev, status.st_ino, status.st_size, modified.tv_sec, modified.tv_nsec, changed.tv_sec, changed.tv_nsec);
+      return now - std::max(modified.tv_sec, changed.tv_sec) > racy_seconds;
+    }
+
+    // Reads the records of what `git diff -z --raw -p` wrote into `set` and cuts its patch into
+    // each file's section, in the records' order; false when they do not pair up.
+    bool splitDiff(std::string_view output, ChangeSet& set, ds::Vec<ReviewText, ConcurrentMemory>& sections) {
+      if (output.empty()) {
+        return set.parse(output);
+      }
+
+      // The patch comes after an empty record, the first two NULs in a row: no path is empty.
+      const auto end = output.find(std::string_view{"\0\0", 2});
+      if (end == std::string_view::npos || !set.parse(output.substr(0, end + 1))) {
+        return false;
+      }
+
+      constexpr std::string_view start = "diff --git ";
+
+      for (auto at = end + 2; at < output.size();) {
+        if (!output.substr(at).starts_with(start)) {
+          return false;
+        }
+
+        // A line of a hunk starts with its mark, so only a section starts with `diff`.
+        const auto next = output.find("\ndiff --git ", at);
+        const auto cut = next == std::string_view::npos ? output.size() : next + 1;
+
+        sections.push({.offset = static_cast<std::uint32_t>(at), .size = static_cast<std::uint32_t>(cut - at)});
+        at = cut;
+      }
+
+      return sections.size() >= set.files().size();
+    }
+
     // The ids of the hunks the index holds against HEAD.
     void stagedHunks(ConcurrentMemory& memory, Git& git, ds::Vec<std::uint64_t, ConcurrentMemory>& staged) {
       ChangeSet cached{memory};
@@ -1802,6 +1885,7 @@ namespace telar::runtime {
         profile_(memory, options.profile),
         data_home_(memory, options.data_home),
         flags_(memory),
+        hunks_(memory),
         store_(memory, options.database),
         sessions_(memory),
         panes_(memory),
@@ -1830,6 +1914,10 @@ namespace telar::runtime {
         to(memory),
         hunks(memory) {}
 
+  ReviewService::CachedHunks::CachedHunks(ConcurrentMemory& memory)
+      : key(memory),
+        section(memory) {}
+
   ReviewService::Flags::Flags(ConcurrentMemory& memory)
       : names(memory) {}
 
@@ -1840,6 +1928,10 @@ namespace telar::runtime {
 
   std::uint64_t ReviewService::rendered() const noexcept {
     return rendered_;
+  }
+
+  std::uint64_t ReviewService::diffed() const noexcept {
+    return diffed_;
   }
 
   void ReviewService::stop() noexcept {
@@ -2048,20 +2140,94 @@ namespace telar::runtime {
     }
   }
 
-  // Reads what changed: one git diff for every file and hunk, the files git does not track, the
-  // files git's attributes fold, and the hunks the index holds.
+  struct ReviewService::Listing {
+    static constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+
+    explicit Listing(ConcurrentMemory& memory)
+        : keys(memory),
+          cached(memory),
+          read(memory),
+          keepable(memory),
+          fresh(memory),
+          fresh_sections(memory),
+          fill(memory) {}
+
+    ds::Vec<Text, ConcurrentMemory> keys;
+    // Each file's section among the kept ones, or among the diff's, or none.
+    ds::Vec<std::uint32_t, ConcurrentMemory> cached;
+    ds::Vec<std::uint32_t, ConcurrentMemory> read;
+    ds::Vec<bool, ConcurrentMemory> keepable;
+    std::size_t missing = 0;
+    std::size_t missing_bytes = 0;
+    // What the diff of the missing files listed, where it wrote each one's section, and the files
+    // whose section may be kept.
+    ChangeSet fresh;
+    ds::Vec<ReviewText, ConcurrentMemory> fresh_sections;
+    ds::Vec<std::uint32_t, ConcurrentMemory> fill;
+  };
+
+  // Reads what changed: the files and their blobs, then each file's hunks as the cache keeps them
+  // for its content, else from one git diff of the files it does not keep; the files git does not
+  // track, the files git's attributes fold, and the hunks the index holds.
+  // shortcut: the key names a file's content, not the attributes or settings git diffs it with, so a
+  // change to those alone shows once the file changes; key on .gitattributes' blob if that matters.
   void ReviewService::load(Session& session) {
     Git git{memory_, session.root.view()};
     const std::string_view base = session.base.view();
-    ds::Option<std::string_view> diff;
+    const std::string_view head = session.head.view();
+    const auto listed = head.empty() ? git.run({"diff", "-z", "--raw", "--no-abbrev", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"})
+                                     : git.run({"diff", "-z", "--raw", "--no-abbrev", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, head, "--"});
+    Text raw{memory_};
 
-    if (session.head.empty()) {
-      diff = git.run({"diff", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"});
-    } else {
-      diff = git.run({"diff", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, session.head.view(), "--"});
+    if (listed) {
+      raw.assign(*listed);
     }
 
-    if (!diff || !session.set.parse(*diff)) {
+    if (!listed || !session.set.parse(raw.view())) {
+      throw Refusal{"git could not list what changed."};
+    }
+
+    Listing listing{memory_};
+    std::string_view written;
+
+    lookUp(session, listing);
+    if (listing.missing > 0) {
+      ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
+
+      diffArguments(session, listing, arguments);
+
+      const auto diff = git.run(arguments.view());
+
+      diffed_ += listing.missing;
+      if (!diff || !splitDiff(*diff, listing.fresh, listing.fresh_sections)) {
+        throw Refusal{"git could not list what changed."};
+      }
+
+      written = *diff;
+      pairSections(session, listing);
+    }
+
+    // The records, an empty one in place of the counts, which the hunks' lines give, then each
+    // file's section in order.
+    Text combined{memory_};
+
+    combined.append(raw.view());
+    combined.push('\0');
+    for (std::size_t index = 0; index < listing.keys.size(); ++index) {
+      if (listing.cached[index] != Listing::none) {
+        combined.append(hunks_[listing.cached[index]].section.view());
+      } else if (listing.read[index] != Listing::none) {
+        const auto section = listing.fresh_sections[listing.read[index]];
+
+        combined.append(written.substr(section.offset, section.size));
+      } else {
+        combined.append("diff --git \n");
+      }
+    }
+
+    // Kept once copied: keeping evicts the oldest sections, which the listing names by place.
+    cacheHunks(listing, written);
+    if (!session.set.parse(combined.view())) {
       throw Refusal{"git could not list what changed."};
     }
 
@@ -2090,6 +2256,121 @@ namespace telar::runtime {
       for (std::uint32_t hunk = 0; hunk < files[file].hunk_count; ++hunk) {
         session.order.push({.file = file, .hunk = hunk});
       }
+    }
+  }
+
+  void ReviewService::lookUp(const Session& session, Listing& listing) const {
+    const auto& set = session.set;
+    // Only a file of the worktree is named by its stat.
+    const std::string_view root = session.head.empty() ? session.root.view() : std::string_view{};
+
+    for (const auto& file : set.files()) {
+      auto& key = listing.keys.emplace(memory_);
+      const bool kept = hunkKey(memory_, set, file, root, key);
+      const auto cached = kept ? cachedHunks(key.view()) : ds::none;
+
+      listing.keepable.push(kept);
+      listing.cached.push(cached.valueOr(Listing::none));
+      listing.read.push(Listing::none);
+      if (!cached) {
+        ++listing.missing;
+        listing.missing_bytes += set.text(file.path).size() + set.text(file.old_path).size() + 2;
+      }
+    }
+  }
+
+  ds::Option<std::uint32_t> ReviewService::cachedHunks(std::string_view key) const noexcept {
+    const auto hash = fnv1a64(key);
+
+    for (std::uint32_t index = 0; index < hunks_.size(); ++index) {
+      if (hunks_[index].hash == hash && hunks_[index].key.view() == key) {
+        return index;
+      }
+    }
+
+    return ds::none;
+  }
+
+  void ReviewService::diffArguments(tbc::ref_a<Session> session, const Listing& listing, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> arguments) {
+    const auto& set = session.set;
+    const auto files = set.files();
+
+    for (const std::string_view word : {"--literal-pathspecs", "diff", "-z", "--raw", "--no-abbrev", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options"}) {
+      arguments.push(word);
+    }
+
+    arguments.push(session.base.view());
+    if (!session.head.empty()) {
+      arguments.push(session.head.view());
+    }
+
+    arguments.push("--");
+    // Every file missing, or too many paths for one command line: the whole diff.
+    if (listing.missing == files.size() || listing.missing_bytes > ReviewLimits::pathspec_bytes) {
+      return;
+    }
+
+    for (std::size_t index = 0; index < files.size(); ++index) {
+      if (listing.cached[index] != Listing::none) {
+        continue;
+      }
+
+      arguments.push(set.text(files[index].path));
+      // A rename is named by both its paths, or git sees an added file.
+      if (files[index].old_path.size > 0) {
+        arguments.push(set.text(files[index].old_path));
+      }
+    }
+  }
+
+  // A file the diff does not name changed back since it was listed: it shows no hunks now.
+  void ReviewService::pairSections(const Session& session, Listing& listing) {
+    const auto& set = session.set;
+    const auto& fresh = listing.fresh;
+    const auto files = set.files();
+
+    for (std::uint32_t index = 0; index < files.size(); ++index) {
+      const auto& file = files[index];
+
+      for (std::uint32_t other = 0; other < fresh.files().size() && listing.cached[index] == Listing::none && listing.read[index] == Listing::none; ++other) {
+        const auto& read = fresh.files()[other];
+        const bool same = fresh.text(read.path) == set.text(file.path) && fresh.text(read.old_path) == set.text(file.old_path);
+
+        if (!same) {
+          continue;
+        }
+
+        listing.read.atMut(index) = other;
+        if (listing.keepable[index] && fresh.text(read.record) == set.text(file.record)) {
+          listing.fill.push(index);
+        }
+      }
+    }
+  }
+
+  void ReviewService::cacheHunks(const Listing& listing, std::string_view diff) {
+    for (const auto index : listing.fill.view()) {
+      const auto key = listing.keys[index].view();
+      const auto place = listing.fresh_sections[listing.read[index]];
+      const auto section = diff.substr(place.offset, place.size);
+      const auto bytes = key.size() + section.size();
+
+      if (bytes > ReviewLimits::cached_hunk_bytes) {
+        continue;
+      }
+
+      while (!hunks_.empty() && hunk_bytes_ + bytes > ReviewLimits::cached_hunk_bytes) {
+        hunk_bytes_ -= hunks_[0].key.size() + hunks_[0].section.size();
+        static_cast<void>(hunks_.remove(0));
+      }
+
+      CachedHunks made{memory_};
+
+      made.hash = fnv1a64(key);
+      made.key.assign(key);
+      made.section.assign(section);
+      hunks_.push(std::move(made));
+      hunk_bytes_ += bytes;
     }
   }
 

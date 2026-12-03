@@ -1287,6 +1287,47 @@ namespace {
     check(!parseReviewSource("a...b"), "nor a symmetric range");
   }
 
+  // A file's hunks are read once for its content: asked again, an unchanged file is not diffed, a
+  // written one is, alone, and again while it was written too recently for its stat to tell, unless
+  // git named its blob. A renamed file read alone stays a rename.
+  void keepsHunksByContent() {
+    const Fixture fixture;
+
+    // Past git's racy window, so the fixture's files may be kept.
+    std::this_thread::sleep_for(std::chrono::seconds{3});
+
+    Reviewer reviewer{database(fixture)};
+    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto ring = std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key);
+
+    check(reviewer.service.diffed() == 5, std::format("each file diffed once: {}", reviewer.service.diffed()));
+    check(hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 1, "the ring's hunk");
+    check(reviewer.service.diffed() == 5, "asked again, no file is diffed");
+
+    output(std::format("cd '{}' && printf '// one\\n// two\\n// three\\n' | cat - src/ring.hpp > ring && mv ring src/ring.hpp", fixture.worktree()));
+    static_cast<void>(fixture.git(fixture.worktree(), "mv docs/configuration.md docs/config.md"));
+    output(std::format("cd '{}' && echo end >> docs/config.md", fixture.worktree()));
+    check(hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 2, "the written file's new hunks");
+    check(reviewer.service.diffed() == 7, std::format("only the two written files are diffed: {}", reviewer.service.diffed()));
+
+    std::vector<Byte> arena(1024 * 1024);
+    ReviewRequest request{reviewer.memory};
+
+    request.kind = ReviewRequestKind::query;
+    request.client = 9;
+    request.request_id = 1;
+    request.path.assign(fixture.main());
+    request.source.assign("worktree:fix-scrollback");
+
+    const auto answered = reviewer.service.observe(request);
+    const auto set = decodeSet(answered, arena);
+    const auto renamed = std::ranges::find(set.files, std::string_view{"docs/config.md"}, &ReviewFileRow::path);
+
+    check(renamed != set.files.end() && renamed->status == ReviewStatus::renamed && renamed->old_path == "docs/configuration.md" && renamed->hunks == 1, "the rename, its line added joined to its hunk");
+    check(set.hunks.size() == 6, "6 hunks in all");
+    check(reviewer.service.diffed() == 8, std::format("the ring, written too recently, is diffed again; git named the rename's blob: {}", reviewer.service.diffed()));
+  }
+
   const telar::testing::Case case_finished{"e2e.reviewsAFinishedAgent", reviewsAFinishedAgent};
   const telar::testing::Case case_stage{"e2e.stagesOneHunk", stagesOneHunk};
   const telar::testing::Case case_viewed{"e2e.viewedFollowsText", viewedFollowsText};
@@ -1303,6 +1344,7 @@ namespace {
   const telar::testing::Case case_evidence{"e2e.showsTheLastBuildOrTest", showsTheLastBuildOrTest};
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
+  const telar::testing::Case case_kept{"service.keepsHunksByContent", keepsHunksByContent};
   const telar::testing::Case case_suggestions{"e2e.suggestsAndRanks", suggestsAndRanks};
   const telar::testing::Case case_noise{"e2e.foldsNoise", foldsNoise};
   const telar::testing::Case case_flags{"e2e.flagsOrderTheLens", flagsOrderTheLens};

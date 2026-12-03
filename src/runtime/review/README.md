@@ -7,11 +7,20 @@ through `HardenedGit`), the review database (`review.db`, beside `history.db`), 
 
 | Module | What it hides |
 |---|---|
-| `diff` | `git diff -z --raw --numstat -p -U0` read into files, hunks with stable ids, runs, word ranges, whitespace-only hunks, moves, and the patch of one hunk |
+| `diff` | `git diff -z --raw [--numstat] -p -U0` read into files, hunks with stable ids, runs, word ranges, whitespace-only hunks, moves, and the patch of one hunk |
 | `flags` | The flags of each file: `flags.lua`'s predicates and the configuration's, run in a disposable Lua machine |
-| `source` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`, `pr:N`), checked revs |
 | `store` | `review.db`: viewed hunk ids and comments, by review key |
-| `service` | The worker that owns the three above: answers the editor's and the clients' requests |
+| `service` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`, `pr:N`) and its checked revs, the files' hunks it keeps between requests, and the prompts; it owns the three above and answers the editor's and the clients' requests |
+| `worker` | The service's thread, as the runtime's thread sees it: requests in order, results handed back |
+
+Each request reads the change set again, from one `git diff -z --raw --no-abbrev -M`: its files
+and the blobs they hold. A file's hunks are kept, at most 16 MiB of them, under its raw record and
+paths and, for a file of the worktree git did not hash, its device, inode, size and times; a file
+written less than 2 seconds ago is never kept, as git's racy check would not trust its stat. The
+files no kept hunks name are read with one `git diff -p` of those paths alone (of every path when
+they are all missing, or their names pass 64 KiB), so an unchanged file is diffed once. Every
+file's hunks are read before the editor is answered, not when it opens the file: the status line's
+`hunk i of n`, each hunk's index, the lens's `viewed` counts, moves and flags need them all.
 
 One worker thread owns the change sets, the database and the child processes. The runtime's
 thread hands it the editor's requests and the clients' queries, one at a time, with what only the

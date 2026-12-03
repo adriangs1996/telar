@@ -16,6 +16,10 @@ export namespace telar::runtime {
     static constexpr std::size_t file_hunk_bytes = std::size_t{256} * 1024;
     // The bytes of the whole diff one change set reads.
     static constexpr std::size_t diff_bytes = std::size_t{16} * 1024 * 1024;
+    // The bytes of the files' hunks kept between requests, by the content they were read from.
+    static constexpr std::size_t cached_hunk_bytes = diff_bytes;
+    // The bytes of the paths one git diff names; past it, the diff reads every file.
+    static constexpr std::size_t pathspec_bytes = std::size_t{64} * 1024;
     // A line longer than this is not compared word by word.
     static constexpr std::size_t word_line_bytes = 512;
     // The unchanged lines that keep two runs of changes in one hunk.
@@ -76,6 +80,9 @@ export namespace telar::runtime {
     ReviewText path;
     // Where a renamed file was; empty for the others.
     ReviewText old_path;
+    // Its raw record, `:old-mode new-mode old-blob new-blob status`: with its paths, what names
+    // its content, so its hunks.
+    ReviewText record;
     ReviewStatus status = ReviewStatus::modified;
     ReviewGroup group = ReviewGroup::code;
     std::uint32_t added = 0;
@@ -118,7 +125,8 @@ export namespace telar::runtime {
 
     void clear() noexcept;
 
-    // Reads what `git diff -z --raw --numstat -p -U0` wrote. False when it is not that.
+    // Reads what `git diff -z --raw --numstat -p -U0` wrote, or the same without `--numstat`, when
+    // the hunks' lines count what each file added and removed. False when it is not that.
     bool parse(std::string_view output);
 
     // A file git does not track yet, all of whose lines are new.
@@ -156,10 +164,10 @@ export namespace telar::runtime {
     ReviewText keep(std::string_view piece);
     struct Patch;
 
-    bool parseRecords(std::string_view& output);
     bool parseRaw(std::string_view& output);
-    void parseCounts(std::string_view& output);
-    bool parsePatch(std::string_view patch);
+    // False when the output holds no counts.
+    bool parseCounts(std::string_view& output);
+    bool parsePatch(std::string_view patch, bool count);
     [[nodiscard]] bool keeps(const Patch& read) const noexcept;
     void closeHunk(Patch& read);
     void startFile(Patch& read);

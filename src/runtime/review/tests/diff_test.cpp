@@ -116,6 +116,24 @@ namespace {
     check(set.text(set.lines(append)[1].text).substr(words[1].from, words[1].to - words[1].from) == "capacity", "the new word");
   }
 
+  // Without numstat's records, the hunks' lines count what each file added and removed, as
+  // numstat does.
+  void countsWithoutNumstat() {
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    const Fixture fixture;
+    ChangeSet counted{memory};
+    ChangeSet read{memory};
+
+    check(counted.parse(fixture.diff()) && read.parse(fixture.git(fixture.worktree(), "diff -z --raw -p -U0 --histogram --inter-hunk-context=3 --no-color --no-ext-diff --no-textconv -M main")), "both read");
+    check(read.files().size() == counted.files().size() && read.added() == 20 && read.removed() == 14, "+20 -14");
+    for (std::size_t index = 0; index < read.files().size(); ++index) {
+      check(read.files()[index].added == counted.files()[index].added && read.files()[index].removed == counted.files()[index].removed, read.text(read.files()[index].path));
+    }
+
+    check(read.find("assets/ref.png")->binary, "the picture is binary");
+  }
+
   // The patch of one hunk stages it, and its reverse unstages it.
   void patchesApply() {
     telar::testing::TestMemory adapter;
@@ -205,6 +223,7 @@ namespace {
   const telar::testing::Case case_reads_fixture{"diff.readsTheFixture", readsTheFixture};
   const telar::testing::Case case_hunk_ids{"diff.hunkIdsFollowText", hunkIdsFollowText};
   const telar::testing::Case case_runs_words{"diff.runsAndWords", runsAndWords};
+  const telar::testing::Case case_counts{"diff.countsWithoutNumstat", countsWithoutNumstat};
   const telar::testing::Case case_patches{"diff.patchesApply", patchesApply};
   const telar::testing::Case case_groups{"diff.groupsByName", groupsByName};
   const telar::testing::Case case_untracked{"diff.untrackedFiles", untrackedFiles};

@@ -7,6 +7,7 @@ import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.base.text.json;
+import telar.tbc;
 import telar.vocabulary;
 import telar.runtime.review.diff;
 import telar.runtime.review.store;
@@ -187,8 +188,9 @@ export namespace telar::runtime {
     [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
     void stop() noexcept;
 
-    // The comments `telar render` rendered, for the tests.
+    // The comments `telar render` rendered, and the files whose hunks git diffed, for the tests.
     [[nodiscard]] std::uint64_t rendered() const noexcept;
+    [[nodiscard]] std::uint64_t diffed() const noexcept;
 
   private:
     struct Session;
@@ -272,6 +274,16 @@ export namespace telar::runtime {
       Text names;
     };
 
+    // The section `git diff -p` wrote for one file, by what names the file's content: its raw
+    // record, its paths and, for a file of the worktree git did not hash, its stat.
+    struct CachedHunks {
+      explicit CachedHunks(ConcurrentMemory& memory);
+
+      std::uint64_t hash = 0;
+      Text key;
+      Text section;
+    };
+
     static constexpr std::size_t kept_flags = 8;
     static constexpr std::size_t kept_snapshots = 256;
     static constexpr std::size_t kept_turns = 64;
@@ -297,6 +309,17 @@ export namespace telar::runtime {
     void baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session);
     void baseCommits(const ReviewSource& source, std::string_view root, Session& session);
     void load(Session& session);
+    // What a load knows of each file it listed: its key, and its hunks' section once found.
+    struct Listing;
+    // Finds each file's section among the kept ones, and counts those it misses.
+    void lookUp(const Session& session, Listing& listing) const;
+    // The kept section of key `key`, by its place among them.
+    [[nodiscard]] ds::Option<std::uint32_t> cachedHunks(std::string_view key) const noexcept;
+    // The git diff of the files missing, and their sections paired with them, from what it wrote.
+    static void diffArguments(tbc::ref_a<Session> session, const Listing& listing, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> arguments);
+    static void pairSections(const Session& session, Listing& listing);
+    // Keeps the sections of `diff` that may be kept, the oldest evicted past the cap.
+    void cacheHunks(const Listing& listing, std::string_view diff);
     void evidence(const ReviewRequest& request, Session& session);
     // Raises the configuration's flags on the session's files, once for each change set.
     void flag(Session& session);
@@ -369,6 +392,9 @@ export namespace telar::runtime {
     ds::String<ConcurrentMemory> profile_;
     ds::String<ConcurrentMemory> data_home_;
     ds::Vec<Flags, ConcurrentMemory> flags_;
+    // The oldest first, at most ReviewLimits::cached_hunk_bytes of them.
+    ds::Vec<CachedHunks, ConcurrentMemory> hunks_;
+    std::size_t hunk_bytes_ = 0;
     ReviewStore store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;
     ds::Vec<ShownReview, ConcurrentMemory> panes_;
@@ -378,6 +404,7 @@ export namespace telar::runtime {
     ds::Vec<Snapshot, ConcurrentMemory> snapshots_;
     ds::Vec<AgentTurn, ConcurrentMemory> turns_;
     std::uint64_t rendered_ = 0;
+    std::uint64_t diffed_ = 0;
     std::atomic<bool> stopping_{false};
   };
 

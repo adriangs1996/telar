@@ -394,17 +394,14 @@ namespace telar::runtime {
       return true;
     }
 
-    return parseRecords(output) && parsePatch(output);
-  }
-
-  // The raw records, then the numstat ones, then an empty record before the patch.
-  bool ChangeSet::parseRecords(std::string_view& output) {
+    // The raw records, then the numstat ones, then an empty record before the patch.
     if (!parseRaw(output)) {
       return false;
     }
 
-    parseCounts(output);
-    return true;
+    const bool counted = parseCounts(output);
+
+    return parsePatch(output, !counted);
   }
 
   bool ChangeSet::parseRaw(std::string_view& output) {
@@ -435,7 +432,7 @@ namespace telar::runtime {
       }
 
       const bool modes = status->size() >= with_modes;
-      ReviewFile file{.path = keep(*target), .status = statusOf(letter), .old_mode = modes ? octal(status->substr(1, mode_digits)) : 0, .new_mode = modes ? octal(status->substr(new_mode_at, mode_digits)) : 0};
+      ReviewFile file{.path = keep(*target), .record = keep(*status), .status = statusOf(letter), .old_mode = modes ? octal(status->substr(1, mode_digits)) : 0, .new_mode = modes ? octal(status->substr(new_mode_at, mode_digits)) : 0};
 
       if (letter == 'R') {
         file.old_path = keep(*path);
@@ -447,11 +444,11 @@ namespace telar::runtime {
     return true;
   }
 
-  void ChangeSet::parseCounts(std::string_view& output) {
+  bool ChangeSet::parseCounts(std::string_view& output) {
     for (std::size_t index = 0;; ++index) {
       const auto counts = record(output);
       if (!counts || counts->empty()) {
-        break;
+        return index > 0;
       }
 
       // A rename names its paths in records of their own after the counts.
@@ -507,10 +504,12 @@ namespace telar::runtime {
     std::uint32_t old_left = 0;
     std::uint32_t new_left = 0;
     bool in_hunk = false;
+    // No counts came before the patch: its lines are counted.
+    bool count = false;
   };
 
-  bool ChangeSet::parsePatch(std::string_view patch) {
-    Patch read;
+  bool ChangeSet::parsePatch(std::string_view patch, bool count) {
+    Patch read{.count = count};
 
     while (!patch.empty()) {
       const auto text = line(patch);
@@ -605,6 +604,13 @@ namespace telar::runtime {
 
     if (kind != ReviewLineKind::removed) {
       read.new_left -= read.new_left > 0 ? 1 : 0;
+    }
+
+    if (read.count && read.file != Patch::none) {
+      auto& file = files_.atMut(read.file);
+
+      file.added += kind == ReviewLineKind::added ? 1U : 0U;
+      file.removed += kind == ReviewLineKind::removed ? 1U : 0U;
     }
 
     read.file_bytes += text.size();
