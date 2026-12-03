@@ -377,8 +377,9 @@ export {
       void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateTab& request);
       void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreateTab& request);
 
-      // A tab launched without a client, in the colors of its workspace's geometry owner.
-      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request);
+      // A tab launched without a client, in the colors of its workspace's geometry owner. The
+      // clients that view its workspace, but `origin` (zero for none), are told of it.
+      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request, std::uint64_t origin);
 
       void launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request);
 

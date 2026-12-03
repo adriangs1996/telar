@@ -2092,6 +2092,26 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         reviewer_panes.clear();
         return closed;
       };
+      // Whether the window's tab list shows the tab of the reviewer in `pane`.
+      const auto tabShown = [&](const QJsonObject& pane) {
+        const auto* rows = client_->tabs()->rows();
+        const auto key = QString::number(pane.value(QStringLiteral("tab_id")).toInteger());
+
+        for (int row = 0; row < rows->rowCount(); ++row) {
+          if (rows->data(rows->index(row, 0), ListModel::record_role).toMap().value(QStringLiteral("key")).toString() == key) {
+            return true;
+          }
+        }
+
+        return false;
+      };
+      // Closes the reviewer's tab with `telar tab close`, and waits for the window to show it no more.
+      const auto closeReviewer = [&] {
+        const auto pane = reviewer_panes.value(0);
+
+        QVERIFY(closeReviewers());
+        QTRY_VERIFY_WITH_TIMEOUT(!tabShown(pane), runtime_wait_ms);
+      };
       const auto reviewers_removed = qScopeGuard([&] {
         static_cast<void>(closeReviewers());
         for (const auto& name : fakes) {
@@ -2109,7 +2129,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       // Presses <leader>rr, picks the reviewer `label`, waits for the fake `name` to start, and
       // leaves its arguments in `argv`, after checking it runs in the review's root, in a new pane
-      // that shows what it printed.
+      // that shows what it printed, in a tab the window lists.
       const auto startReviewer = [&](const QString& name, const QString& label, QStringList& argv) {
         QByteArray before;
         QByteArray after;
@@ -2144,7 +2164,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
           }
         }
 
-        QVERIFY2(reviewer_panes.size() == (name == fakes[0] ? 1 : 2), after.constData());
+        QVERIFY2(reviewer_panes.size() == 1, after.constData());
+        QTRY_VERIFY2_WITH_TIMEOUT(tabShown(reviewer_panes.first()), after.constData(), runtime_wait_ms);
         const auto pane_id = QString::number(reviewer_panes.last().value(QStringLiteral("pane_id")).toInteger());
 
         QTRY_VERIFY_WITH_TIMEOUT(([&] {
@@ -2164,6 +2185,12 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       }
 
       QCOMPARE(argv.sliced(0, argv.size() - 1), (QStringList{QStringLiteral("--restricted"), QStringLiteral("--tools"), QStringLiteral("Read,Grep,Glob,Bash"), QStringLiteral("--allowedTools"), QStringLiteral("Bash(telar review comment *)"), QStringLiteral("Bash(telar review --json %1)").arg(source), QStringLiteral("--permission-mode"), QStringLiteral("dontAsk"), QStringLiteral("--strict-mcp-config"), QStringLiteral("--")}));
+      // The editor's next prompt reaches the window after a tab of its workspace closed.
+      closeReviewer();
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
       startReviewer(fakes[1], QStringLiteral("New reviewer · Pi (read-only)"), argv);
       if (QTest::currentTestFailed()) {
         return;
@@ -2177,9 +2204,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QVERIFY(argv.value(13).startsWith(QStringLiteral("You have no shell")));
       QCOMPARE(argv.value(14), QStringLiteral("--"));
       QCOMPARE(std::filesystem::status(extension.toStdString()).permissions() & std::filesystem::perms::all, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
-      // Closed once both started: after a tab of its workspace closed, the editor's next prompt
-      // did not reach the window.
-      QVERIFY(closeReviewers());
+      closeReviewer();
+      if (QTest::currentTestFailed()) {
+        return;
+      }
 
       // The palette's sources of a review.
       client_->commands()->execute(window_actions::Action::review_changes);

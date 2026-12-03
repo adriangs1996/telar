@@ -284,7 +284,7 @@ namespace {
     check(!reused.created && reused.pane_id == pane.core.id);
     check(owner.session().attachment(pane.core.id) == attachment && pane.body.terminal.screen().revision == revision);
 
-    const auto background = requireTerminal(model.panes, workspaces.launchBackground(model, panes, decltype(workspaces)::ownerColors(model.workspaces, clients, opened.location.workspace.id), false, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .label = "Background", .size = size, .launch = launch}));
+    const auto background = requireTerminal(model.panes, workspaces.launchBackground(model, panes, decltype(workspaces)::ownerColors(model.workspaces, clients, opened.location.workspace.id), false, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .label = "Background", .size = size, .launch = launch}, 0));
     GhosttyColorRgb foreground;
 
     checkGhostty(ghostty_terminal_get(background.body.terminal.handle(), GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, &foreground));
@@ -317,12 +317,34 @@ namespace {
         FailureCode::spawn_failed,
         "could not start the command");
     expectFailure([&] {
-      workspaces.launchBackground(model, panes, nullptr, false, LaunchTab{.request_id = 4, .workspace = opened.location.workspace.id, .size = size, .launch = launch});
+      workspaces.launchBackground(model, panes, nullptr, false, LaunchTab{.request_id = 4, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0);
     },
         FailureCode::spawn_failed,
         "could not start the command");
     check(model.workspaces.size() == 1 && model.panes.size() == 1);
     check(model.workspaces.find(opened.location.workspace.id)->tabs.size() == 1);
+  }
+
+  // A tab no client asked for, as a new agent's or a worktree command's, is told to the window
+  // that shows its workspace, which then asks for the workspace and shows the tab.
+  void testBackgroundTabIsTold(ConcurrentMemory& memory) {
+    RuntimeModel model{memory};
+    ClientStore clients{memory};
+    LimitService limits;
+    NativeEventLoop<ConcurrentMemory> poller{memory};
+    PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
+    WorkspaceService<decltype(poller)> workspaces{memory};
+    ClientPeer window{memory, model, clients, ClientRole::interactive};
+    const Launch launch{.cwd = "/", .arguments = arguments};
+
+    workspaces.open(model, panes, clients, window.session().id, OpenPane{.request_id = 1, .size = size, .launch = launch});
+    const auto opened = window.receive<PaneOpened>();
+
+    workspaces.deliverNotices(clients);
+    window.session().workspace_resync.reset();
+    static_cast<void>(workspaces.launchBackground(model, panes, nullptr, false, LaunchTab{.request_id = 2, .workspace = opened.location.workspace.id, .size = size, .launch = launch}, 0));
+    workspaces.deliverNotices(clients);
+    check(window.session().workspace_resync && window.session().workspace_resync->workspace.id == opened.location.workspace.id && !window.session().workspace_resync->workspace_closed, "the window that shows the workspace is told of its new tab");
   }
 
   void testLaunchDirectory() {
@@ -334,6 +356,7 @@ namespace {
     testFailedLaunchLease(memory);
     testPaneReuseAndBackgroundColors(memory);
     testExhaustedTabIdentities(memory);
+    testBackgroundTabIsTold(memory);
   }
 
   const telar::testing::Case case_launch_directory{"launch_directory.launch_directory", testLaunchDirectory};

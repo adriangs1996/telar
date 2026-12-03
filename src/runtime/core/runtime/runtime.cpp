@@ -1040,7 +1040,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request) {
+  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request, std::uint64_t origin) {
     if (request.launch.cwd_source != 0) {
       throw RequestError{FailureCode::invalid_request, "A background tab requires an explicit working directory"};
     }
@@ -1066,6 +1066,7 @@ namespace telar::runtime {
       require(model.workspaces, WorkspaceLocation{.id = request.workspace}).tabs.backMut().panes.push(pane);
       ++model.next_tab_id;
       ++model.workspace_revision;
+      notify(request.workspace, origin);
       return pane;
     } catch (...) {
       if (auto* current = model.workspaces.find(request.workspace)) {
@@ -1078,10 +1079,9 @@ namespace telar::runtime {
 
   template <EventLoop Poller, HistoryEventSink History>
   void WorkspaceService<Poller, History>::launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request) {
-    const auto pane = launchBackground(model, panes, ownerColors(model.workspaces, clients, request.workspace), ownerBarePrompt(model.workspaces, clients, request.workspace), request);
+    const auto pane = launchBackground(model, panes, ownerColors(model.workspaces, clients, request.workspace), ownerBarePrompt(model.workspaces, clients, request.workspace), request, client_id);
     const auto& launched = Panes::require(model.panes, pane);
 
-    notify(launched.location.workspace.id, client_id);
     sendOpened(requireClient(clients, client_id), request.request_id, launched, false);
   }
 
@@ -1774,7 +1774,7 @@ namespace telar::runtime {
 
       launch.cwd = ownDirectory(directory, require(model.worktrees, request.worktree).path);
       launch.cwd_source = 0;
-      pane = services.workspaces.launchBackground(model, services.panes, Workspaces::ownerColors(model.workspaces, clients, workspace), Workspaces::ownerBarePrompt(model.workspaces, clients, workspace), LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch});
+      pane = services.workspaces.launchBackground(model, services.panes, Workspaces::ownerColors(model.workspaces, clients, workspace), Workspaces::ownerBarePrompt(model.workspaces, clients, workspace), LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch}, client_id);
     } catch (...) {
       if (created) {
         model.workspaces.erase(workspace);
@@ -3271,7 +3271,8 @@ namespace telar::runtime {
             panes_,
             Workspaces::ownerColors(model_.workspaces, clients_, workspace),
             Workspaces::ownerBarePrompt(model_.workspaces, clients_, workspace),
-            LaunchTab{.request_id = 1, .workspace = workspace, .label = manifest->name.view(), .size = {.cols = 120, .rows = 40, .cell_width_px = 0, .cell_height_px = 0}, .launch = {.cwd = delivery.directory.view(), .arguments = arguments.view()}}
+            LaunchTab{.request_id = 1, .workspace = workspace, .label = manifest->name.view(), .size = {.cols = 120, .rows = 40, .cell_width_px = 0, .cell_height_px = 0}, .launch = {.cwd = delivery.directory.view(), .arguments = arguments.view()}},
+            0
         );
         ++model_.workspace_revision;
       } catch (const RequestError& error) {
