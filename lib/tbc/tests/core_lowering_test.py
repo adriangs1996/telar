@@ -510,6 +510,74 @@ class CoreLoweringTest(unittest.TestCase):
         self.assertIn(": ", lines["assume_attr_stmt"], lines["assume_attr_stmt"])
         self.assertIn("__tbc_const_init", lines["constexpr_struct_approx"], lines["constexpr_struct_approx"])
         self.assertIn("__tbc_this_arg_mismatch", lines["call_field_box_ref"], lines["call_field_box_ref"])
+        self.assertIn("__tbc_static_local", lines["static_const_dtor_approx"], lines["static_const_dtor_approx"])
+
+    def test_fp_contraction_and_fast_math_are_approximate_and_excluded_from_frame(self):
+        scratch = Path(self.scratch.name)
+        src = scratch / "fp_contract.cpp"
+        src.write_text("double fma_expr(double a, double b, double c) { return a * b + c; }\n")
+        strict_dir = scratch / "fp_strict_core"
+        strict_dir.mkdir(exist_ok=True)
+        strict_core = emit_core(src, strict_dir)
+        strict_checked = subprocess.run([str(CORE), "check", str(strict_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("accepted ", strict_checked.stdout)
+        strict_framed = subprocess.run([str(CORE), "frame", str(strict_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("fma_expr", strict_framed.stdout)
+
+        for label, extra, reason in (
+            ("contract_on", ("-ffp-contract=on",), "__tbc_fp_contract"),
+            ("contract_fast", ("-ffp-contract=fast",), "__tbc_fp_contract"),
+            ("fast_math", ("-ffast-math",), "__tbc_fp_options"),
+        ):
+            out_dir = scratch / f"fp_{label}_core"
+            out_dir.mkdir(exist_ok=True)
+            core = emit_core(src, out_dir, extra_flags=extra)
+            checked = subprocess.run([str(CORE), "check", str(core)], check=True, capture_output=True, text=True, timeout=60)
+            self.assertIn("approximate ", checked.stdout, f"{label}: {checked.stdout}")
+            self.assertIn(reason, checked.stdout, f"{label}: {checked.stdout}")
+            framed = subprocess.run([str(CORE), "frame", str(core)], check=True, capture_output=True, text=True, timeout=60)
+            self.assertEqual(framed.stdout.strip(), "", label)
+
+        pragma_src = scratch / "fp_pragma.cpp"
+        pragma_dir = scratch / "fp_pragma_core"
+        pragma_dir.mkdir(exist_ok=True)
+        pragma_src.write_text(
+            "#pragma STDC FP_CONTRACT ON\n"
+            "double fma_pragma(double a, double b, double c) { return a * b + c; }\n"
+        )
+        pragma_core = emit_core(pragma_src, pragma_dir)
+        pragma_checked = subprocess.run([str(CORE), "check", str(pragma_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("approximate ", pragma_checked.stdout)
+        self.assertIn("__tbc_fp_contract", pragma_checked.stdout)
+        pragma_framed = subprocess.run([str(CORE), "frame", str(pragma_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertEqual(pragma_framed.stdout.strip(), "")
+
+    def test_calls_audit_excludes_incompatible_cross_tu_calls_from_verified(self):
+        scratch = Path(self.scratch.name)
+        def_src = scratch / "cross_audit_def.cpp"
+        call_src = scratch / "cross_audit_call.cpp"
+        def_dir = scratch / "cross_audit_def_core"
+        call_dir = scratch / "cross_audit_call_core"
+        def_dir.mkdir(exist_ok=True)
+        call_dir.mkdir(exist_ok=True)
+        def_src.write_text(
+            "struct CrossPair { int a; int b; int sum(int k) const { return a + b + k; } };\n"
+            "struct CrossOne { int a; int get() const { return a; } };\n"
+            "int add_one(int x) { return x + 1; }\n"
+        )
+        call_src.write_text(
+            "struct CrossPair { int a; int b; int sum(int k) const; };\n"
+            "struct CrossOne { int a; int get() const; };\n"
+            "int add_one(int x);\n"
+            "int call_pair(const CrossPair& p, int k) { return p.sum(k); }\n"
+            "int call_one(const CrossOne& o) { return o.get(); }\n"
+            "int call_add(int x) { return add_one(x); }\n"
+        )
+        def_core = emit_core(def_src, def_dir)
+        call_core = emit_core(call_src, call_dir)
+        audit = subprocess.run([str(CORE), "calls", str(def_core), str(call_core)], check=True, capture_output=True, text=True, timeout=60)
+        self.assertIn("verified=1", audit.stdout, audit.stdout)
+        self.assertIn("incompatible=2", audit.stdout, audit.stdout)
 
 
 if __name__ == "__main__":

@@ -158,12 +158,19 @@ def hasUniqueArg (args : List CallArg) : Bool :=
     | .unique _ => true
     | _ => false
 
-/-- Validate that a nested call passes the callee's exact parameter count and matching integer
-representations for each argument, so signature mismatches fail closed as `non-comparable`. -/
-def callArgsCompatible (caller callee : Func) (mem : Mem) (callArgs : List CallArg) : Bool :=
+/-- Check that a call passes the callee's exact parameter count and matching integer representations
+for each argument. `target unique r` names the local reference `r` points to, or `none` when it
+cannot be resolved or, for `unique`, must not be accepted. -/
+def callArgsMatch (caller callee : Func) (target : Bool → Local → Option Local) (callArgs : List CallArg) : Bool :=
   if callArgs.length != callee.params then
     false
   else
+    let sameInt (paramTy : IntTy) : Option Local → Bool
+      | some x =>
+        match caller.locals[x]? with
+        | some (.int argTy) => argTy == paramTy
+        | _ => false
+      | none => false
     let rec go (idx : Nat) : List CallArg → Bool
       | [] => true
       | arg :: rest =>
@@ -172,21 +179,21 @@ def callArgsCompatible (caller callee : Func) (mem : Mem) (callArgs : List CallA
           | some (.int paramTy) =>
             match arg with
             | .value (.const n) => paramTy.bits > 0 || n == 0
-            | .value (.copy (.var x)) =>
-              match caller.locals[x]? with
-              | some (.int argTy) => argTy == paramTy
-              | _ => false
-            | .value (.copy (.deref r)) | .shared r =>
-              match (mem.allocs r).cell with
-              | some (.ptr blk _) =>
-                match caller.locals[blk]? with
-                | some (.int argTy) => argTy == paramTy
-                | _ => false
-              | _ => false
-            | .unique _ => false
+            | .value (.copy (.var x)) => sameInt paramTy (some x)
+            | .value (.copy (.deref r)) | .shared r => sameInt paramTy (target false r)
+            | .unique r => sameInt paramTy (target true r)
           | _ => false
         ok && go (idx + 1) rest
     go 0 callArgs
+
+/-- Runtime check for a nested call, so signature mismatches fail closed as `non-comparable`;
+dynamically executed `&mut` arguments are never comparable. -/
+def callArgsCompatible (caller callee : Func) (mem : Mem) (callArgs : List CallArg) : Bool :=
+  callArgsMatch caller callee (fun unique r =>
+    if unique then none
+    else match (mem.allocs r).cell with
+      | some (.ptr blk _) => some blk
+      | _ => none) callArgs
 
 /-- Step a function up to `steps` steps and `depth` nested calls. Call statements are intercepted so
 missing callees, call-depth exhaustion, signature mismatches, callee UB, and dynamically executed
@@ -347,16 +354,26 @@ def isTelarDsOrMemory (callee : String) : Bool :=
   isSubstr callee "telar2ds" || isSubstr callee "W2ds" ||
   isSubstr callee "telar6memory" || isSubstr callee "W6memory"
 
+/-- Static check of a call site against a verified callee definition, resolving references through
+the checker's abstract state before the call. -/
+def callSiteCompatible (caller callee : Func) (a? : Option AState) (callArgs : List CallArg) : Bool :=
+  callArgsMatch caller callee (fun unique r =>
+    match a?.map (fun a => a.refs r) with
+    | some (RState.valid k t) => if !unique || k == .unique then some t else none
+    | _ => none) callArgs
+
 /-- Audits every `(call ...)` in all accepted/approximate functions, partitioning callees into:
-verified safe functions, functions present in the `TbcHeap` lowered fixtures (`in_heap_fixture`),
-other `telar::ds`/`telar::memory`, `std::` views/utilities, banned `std::` owning containers,
-other `telar::` templates/headers, FFI/external, and synthetic `__tbc_*`. -/
+verified safe functions with compatible call signatures, incompatible calls to verified symbols,
+functions present in the `TbcHeap` lowered fixtures (`in_heap_fixture`), other `telar::ds`/`telar::memory`,
+`std::` views/utilities, banned `std::` owning containers, other `telar::` templates/headers,
+FFI/external, and synthetic `__tbc_*`. -/
 def auditCalls (args : List String) : IO UInt32 := do
   let (denyStdContainers, paths) := match args with
     | "--deny-std-containers" :: rest => (true, rest)
     | rest => (false, rest)
-  let mut verified : Std.HashMap String Unit := {}
+  let mut verified : Std.HashMap String Func := {}
   let mut nonPreciseNames : Std.HashMap String Unit := {}
+  let mut conflictNames : Std.HashMap String Unit := {}
   let mut skippedDefs : Std.HashMap String Unit := {}
   let mut funcs : Array Func := #[]
   let mut preciseFuncs : Array Func := #[]
@@ -369,6 +386,7 @@ def auditCalls (args : List String) : IO UInt32 := do
         let existing := seen.getD f.name #[]
         if !existing.any (fun (g, a, _) => g == f && a == approx) then
           if let some (_, _, firstPath) := existing[0]? then
+            conflictNames := conflictNames.insert f.name ()
             conflicts := conflicts.push s!"  conflict {f.name} ({f.display}): {firstPath} vs {path}"
           seen := seen.insert f.name (existing.push (f, approx, path))
           match verdict f approx with
@@ -384,14 +402,15 @@ def auditCalls (args : List String) : IO UInt32 := do
         skippedDefs := skippedDefs.insert name ()
       | .unsupported .. => pure ()
   for f in preciseFuncs do
-    if !nonPreciseNames.contains f.name then
-      verified := verified.insert f.name ()
+    if !nonPreciseNames.contains f.name && !conflictNames.contains f.name then
+      verified := verified.insert f.name f
   let mut inHeapFixture : Std.HashMap String Unit := {}
   for item in TbcHeap.Lowered.DsInt.items ++ TbcHeap.Lowered.MapInt.items do
     match item with
     | .func hf => inHeapFixture := inHeapFixture.insert hf.name ()
     | _ => pure ()
   let mut nVerified : Nat := 0
+  let mut nIncompatible : Nat := 0
   let mut nSkipped : Nat := 0
   let mut nInHeapFixture : Nat := 0
   let mut nDsOther : Nat := 0
@@ -402,33 +421,49 @@ def auditCalls (args : List String) : IO UInt32 := do
   let mut nSynthetic : Nat := 0
   let mut stdViolations : Array String := #[]
   for f in funcs do
-    for blk in f.blocks do
-      for st in blk.stmts do
-        match st with
-        | .assign _ (.call callee _ _) =>
-          if isBannedStdContainer callee then
-            nStdContainer := nStdContainer + 1
-            if stdViolations.size < 20 then
-              stdViolations := stdViolations.push s!"  {f.display} -> {callee}"
-          else if verified.contains callee then
-            nVerified := nVerified + 1
-          else if skippedDefs.contains callee then
-            nSkipped := nSkipped + 1
-          else if isSyntheticCallee callee then
-            nSynthetic := nSynthetic + 1
-          else if inHeapFixture.contains callee then
-            nInHeapFixture := nInHeapFixture + 1
-          else if isTelarDsOrMemory callee then
-            nDsOther := nDsOther + 1
-          else if isStdSymbol callee then
-            nStdUtil := nStdUtil + 1
-          else if isSubstr callee "5telar" then
-            nTelarOther := nTelarOther + 1
-          else
-            nFfi := nFfi + 1
-        | _ => pure ()
-  let total := nVerified + nSkipped + nInHeapFixture + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
-  IO.println s!"calls total={total} verified={nVerified} skipped={nSkipped} skipped_defs={skippedDefs.size} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic} conflicts={conflicts.size}"
+    let hasVerifiedCall := f.blocks.any fun blk =>
+      blk.stmts.any fun
+        | .assign _ (.call callee _ _) => verified.contains callee
+        | _ => false
+    let cert := if hasVerifiedCall then f.analyze else []
+    for b in List.range f.blocks.length do
+      match f.blocks[b]? with
+      | none => pure ()
+      | some blk =>
+        let mut cur? : Option AState :=
+          match cert[b]? with
+          | some (some a0) => some a0
+          | _ => none
+        for st in blk.stmts do
+          match st with
+          | .assign _ (.call callee _ callArgs) =>
+            if isBannedStdContainer callee then
+              nStdContainer := nStdContainer + 1
+              if stdViolations.size < 20 then
+                stdViolations := stdViolations.push s!"  {f.display} -> {callee}"
+            else if let some calleeFunc := verified[callee]? then
+              if callSiteCompatible f calleeFunc cur? callArgs then
+                nVerified := nVerified + 1
+              else
+                nIncompatible := nIncompatible + 1
+            else if skippedDefs.contains callee then
+              nSkipped := nSkipped + 1
+            else if isSyntheticCallee callee then
+              nSynthetic := nSynthetic + 1
+            else if inHeapFixture.contains callee then
+              nInHeapFixture := nInHeapFixture + 1
+            else if isTelarDsOrMemory callee then
+              nDsOther := nDsOther + 1
+            else if isStdSymbol callee then
+              nStdUtil := nStdUtil + 1
+            else if isSubstr callee "5telar" then
+              nTelarOther := nTelarOther + 1
+            else
+              nFfi := nFfi + 1
+          | _ => pure ()
+          cur? := cur?.bind fun cur => f.stmt cur st
+  let total := nVerified + nIncompatible + nSkipped + nInHeapFixture + nDsOther + nStdUtil + nStdContainer + nTelarOther + nFfi + nSynthetic
+  IO.println s!"calls total={total} verified={nVerified} incompatible={nIncompatible} skipped={nSkipped} skipped_defs={skippedDefs.size} in_heap_fixture={nInHeapFixture} ds_other={nDsOther} std_util={nStdUtil} std_container={nStdContainer} telar_other={nTelarOther} ffi={nFfi} synthetic={nSynthetic} conflicts={conflicts.size}"
   if !conflicts.isEmpty then
     for c in conflicts do
       IO.eprintln c

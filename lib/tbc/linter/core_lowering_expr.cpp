@@ -620,7 +620,17 @@ namespace tbc_lint::core_lowering_detail {
     return "(" + kind + " " + std::to_string(reference) + ")";
   }
 
-  std::optional<std::string> lowering::callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch) {
+  void lowering::checkStrictFloat(clang::FPOptions fp) {
+    if (fp.getFPContractMode() != clang::LangOptions::FPM_Off) {
+      markApproximate("__tbc_fp_contract");
+    }
+
+    if (fp.getAllowFPReassociate() || fp.getNoHonorNaNs() || fp.getNoHonorInfs() || fp.getNoSignedZero() || fp.getAllowReciprocal() || fp.getAllowApproxFunc() || fp.isFPConstrained()) {
+      markApproximate("__tbc_fp_options");
+    }
+  }
+
+  std::optional<std::string> lowering::callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch, bool rhs_first) {
     struct arg_slot {
       const clang::Expr* expr = nullptr;
       std::optional<std::string> kind;
@@ -745,6 +755,7 @@ namespace tbc_lint::core_lowering_detail {
           .expected_type = std::move(expected_type),
           .prep = std::nullopt,
           .value = {},
+          .evaluate_first = rhs_first && (receiver != nullptr || index > 0),
       });
     }
 
@@ -833,7 +844,7 @@ namespace tbc_lint::core_lowering_detail {
               .expected_type = {},
               .prep = std::nullopt,
               .value = {},
-              .evaluate_first = true,
+              .evaluate_first = !rhs_first,
               .discard = true,
           });
         }
@@ -914,7 +925,7 @@ namespace tbc_lint::core_lowering_detail {
               .expected_type = {},
               .prep = std::nullopt,
               .value = {},
-              .evaluate_first = true,
+              .evaluate_first = !rhs_first,
           });
         }
       } else if (callee_this.has_self) {
@@ -935,7 +946,7 @@ namespace tbc_lint::core_lowering_detail {
             .expected_type = {},
             .prep = std::nullopt,
             .value = {},
-            .evaluate_first = true,
+            .evaluate_first = !rhs_first,
         });
       }
     }
@@ -990,8 +1001,9 @@ namespace tbc_lint::core_lowering_detail {
       return true;
     };
 
-    // Pass 1: evaluate receiver expressions first (C++17 sequencing), then all remaining arguments,
-    // before emitting any borrows so `bytes = bytes.subspan(...)` finishes reading before `&mut`.
+    // Pass 1: evaluate C++17-sequenced-first operands (receiver for member calls, RHS for overloaded
+    // assignments), then all remaining arguments, before emitting any borrows so
+    // `bytes = bytes.subspan(...)` finishes reading before `&mut`.
     for (auto& slot : slots) {
       if (slot.evaluate_first && !eval_slot(slot)) {
         return std::nullopt;
@@ -1071,8 +1083,11 @@ namespace tbc_lint::core_lowering_detail {
     const auto* chosen_member = member == nullptr ? nullptr : llvm::dyn_cast<clang::MemberExpr>(member->getCallee()->IgnoreParens());
     const bool dynamic_virtual = method != nullptr && method->isInstance() && method->isVirtual() && !method->hasAttr<clang::FinalAttr>() && !method->getParent()->hasAttr<clang::FinalAttr>() && (chosen_member == nullptr || !chosen_member->hasQualifier());
 
+    const auto* op_call = llvm::dyn_cast<clang::CXXOperatorCallExpr>(&call);
+    const bool rhs_first = op_call != nullptr && op_call->isAssignmentOp();
+
     bool signature_mismatch = false;
-    auto arguments = callArguments(callee, receiver, receiver_kind, passed, &signature_mismatch);
+    auto arguments = callArguments(callee, receiver, receiver_kind, passed, &signature_mismatch, rhs_first);
     if (!arguments) {
       return std::nullopt;
     }
@@ -1284,6 +1299,7 @@ namespace tbc_lint::core_lowering_detail {
     case clang::CK_IntegralToFloating: {
       const auto source_int = intType(source->getType());
       if (source_int && floatType(cast.getType())) {
+        checkStrictFloat(cast.getFPFeaturesInEffect(context_.getLangOpts()));
         const auto value = evalAny(source);
         if (!value) {
           return std::nullopt;
@@ -1311,6 +1327,7 @@ namespace tbc_lint::core_lowering_detail {
 
         const unsigned bits = context_.getIntWidth(dest_type);
         if (bits <= 64) {
+          checkStrictFloat(cast.getFPFeaturesInEffect(context_.getLangOpts()));
           const auto value = evalAny(source);
           if (!value) {
             return std::nullopt;
@@ -1381,6 +1398,7 @@ namespace tbc_lint::core_lowering_detail {
     }
     case clang::CK_FloatingToBoolean: {
       if (floatType(source->getType()) && intType(cast.getType())) {
+        checkStrictFloat(cast.getFPFeaturesInEffect(context_.getLangOpts()));
         const auto value = evalAny(source);
         if (!value) {
           return std::nullopt;
@@ -1523,6 +1541,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       if (fop) {
+        checkStrictFloat(binary.getFPFeaturesInEffect(context_.getLangOpts()));
         auto left = evalAny(binary.getLHS());
         auto right = left ? evalAny(binary.getRHS()) : std::nullopt;
         if (!left || !right) {
@@ -1565,6 +1584,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       if (floatType(unary.getType()) && floatType(source->getType())) {
+        checkStrictFloat(unary.getFPFeaturesInEffect(context_.getLangOpts()));
         const auto value = evalAny(source);
         if (!value) {
           return std::nullopt;
@@ -1766,6 +1786,7 @@ namespace tbc_lint::core_lowering_detail {
       }
 
       if (fop) {
+        checkStrictFloat(compound.getFPFeaturesInEffect(context_.getLangOpts()));
         const auto right = evalAny(compound.getRHS());
         if (!right) {
           return std::nullopt;

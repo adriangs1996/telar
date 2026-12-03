@@ -39,9 +39,12 @@ namespace tbc_lint::core_lowering_detail {
       markApproximate("__tbc_vla");
     }
 
-    // Static or thread_local variables live outside the frame; stateful or dynamic ones are approximate.
+    // Static or thread_local variables live outside the frame; stateful, mutable, dynamic, or
+    // non-trivially destructible ones (which register __cxa_atexit) are approximate.
     if (!variable.hasLocalStorage()) {
-      const bool constant_immutable = variable.getTLSKind() == clang::VarDecl::TLS_None && variable.getType().isConstQualified() && (!variable.hasInit() || variable.hasConstantInitialization());
+      const auto canonical = variable.getType().getCanonicalType();
+      const auto* record = canonical->getBaseElementTypeUnsafe()->getAsCXXRecordDecl();
+      const bool constant_immutable = variable.getTLSKind() == clang::VarDecl::TLS_None && canonical.isConstant(context_) && !canonical.isVolatileQualified() && (record == nullptr || !record->hasMutableFields()) && (!variable.hasInit() || variable.hasConstantInitialization()) && variable.needsDestruction(context_) == clang::QualType::DK_none;
       if (!constant_immutable) {
         markApproximate("__tbc_static_local");
         if (variable.hasInit()) {

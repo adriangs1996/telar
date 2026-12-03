@@ -8,6 +8,7 @@
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
 #include <clang/AST/Stmt.h>
+#include <clang/Basic/LangOptions.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
@@ -330,7 +331,10 @@ namespace tbc_lint::core_lowering_detail {
 
     std::string finishReferenceArgument(const prepared_ref& prep, const std::string& kind);
 
-    std::optional<std::string> callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch = nullptr);
+    // Marks approximate when FP contraction, fast-math, or non-default FP environment can diverge from strict IEEE-754 binary64.
+    void checkStrictFloat(clang::FPOptions fp);
+
+    std::optional<std::string> callArguments(const clang::FunctionDecl* callee, const clang::Expr* receiver, const std::string& receiver_kind, llvm::ArrayRef<const clang::Expr*> passed, bool* signature_mismatch = nullptr, bool rhs_first = false);
 
     std::optional<unsigned> callInto(const clang::CallExpr& call);
 

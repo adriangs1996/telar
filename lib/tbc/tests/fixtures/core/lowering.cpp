@@ -1188,3 +1188,60 @@ struct [[clang::annotate("tbc::shared")]] SharedDtor {
     (void)state;
   }
 };
+
+// Overloaded assignment operators sequence RHS before LHS (C++17 [expr.ass]).
+struct AssignOrder {
+  // EXPECT: AssignOrder::operator= accepted
+  int operator=(int rhs) const {
+    (void)this;
+    return rhs;
+  }
+};
+
+enum class AssignTag : int {
+};
+
+// EXPECT: operator+= accepted
+int operator+=(AssignTag lhs, int rhs) {
+  return static_cast<int>(lhs) * 10 + rhs;
+}
+
+// A precise receiver is a place without side effects, so only the RHS's are observable.
+// EXPECT: overloaded_assign_rhs_first accepted
+// RUN: overloaded_assign_rhs_first 4
+// RUN: overloaded_assign_rhs_first -2
+int overloaded_assign_rhs_first(int x) {
+  AssignOrder a;
+  const int r = (a = (x = x + 3, x));
+  return x * 100 + r;
+}
+
+// LHS first would return 1191 for 4; RHS first returns 1547.
+// EXPECT: overloaded_compound_assign_rhs_first accepted
+// RUN: overloaded_compound_assign_rhs_first 4
+// RUN: overloaded_compound_assign_rhs_first -2
+int overloaded_compound_assign_rhs_first(int x) {
+  const int r = (static_cast<AssignTag>(x = x * 2) += (x = x + 3, x));
+  return x * 100 + r;
+}
+
+// Static const locals with non-trivial destructors register __cxa_atexit and must not be framed.
+struct StaticConstDtor {
+  int v = 1;
+
+  // EXPECT: StaticConstDtor::StaticConstDtor approximate
+  constexpr StaticConstDtor() = default;
+
+  // EXPECT: StaticConstDtor::~StaticConstDtor approximate
+  ~StaticConstDtor() {
+    (void)v;
+  }
+};
+
+// EXPECT: static_const_dtor_approx approximate
+// FRAME: static_const_dtor_approx no
+int static_const_dtor_approx(int x) {
+  static const StaticConstDtor guard;
+  (void)guard;
+  return x + 1;
+}
