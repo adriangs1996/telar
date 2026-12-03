@@ -6,6 +6,8 @@ telar_add_qml_sources(gui-quick
     BarPill.qml
     BarRing.qml
     BarSparkline.qml
+    DocumentBlock.qml
+    DocumentTheme.qml
     HistoryHint.qml
     KeyHint.qml
     KeyHintBar.qml

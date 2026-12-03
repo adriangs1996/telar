@@ -3,7 +3,5 @@ telar_add_qml_sources(gui-quick
     document_view.cpp
     documents_controller.cpp
   QML_FILES
-    DocumentBlock.qml
-    DocumentTheme.qml
     DocumentView.qml
     InlineDocuments.qml)
