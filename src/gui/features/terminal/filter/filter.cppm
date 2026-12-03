@@ -106,7 +106,7 @@ export namespace telar::gui::features::terminal::filter {
     explicit State(Memory& memory);
 
   private:
-    Memory* memory_;
+    Memory& memory_;
     bool open_ = false;
     std::uint64_t pane_id_ = 0;
     std::uint64_t block_ = 0;

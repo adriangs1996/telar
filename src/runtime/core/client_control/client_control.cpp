@@ -12,7 +12,7 @@ namespace telar::runtime {
     std::size_t count = 0;
 
     for (const auto* client : clients.items()) {
-      if (!routable(client)) {
+      if (client == nullptr || !routable(client)) {
         continue;
       }
 
@@ -40,7 +40,9 @@ namespace telar::runtime {
 
     requester.connection.send(RequestCompleted{.request_id = request.request_id});
     // Found again: answering the requester borrowed the store both clients lie in.
-    resolve(clients, route)->connection.flagsMut().closing = true;
+    if (auto* const target = resolve(clients, route); target != nullptr) {
+      target->connection.flagsMut().closing = true;
+    }
   }
 
   void ClientControl::requestCommand(ClientStore& clients, std::uint64_t requester_id, const RequestClientCommand& request) {
@@ -52,7 +54,7 @@ namespace telar::runtime {
     }
 
     auto* target = resolve(clients, request.route);
-    if (!routable(target)) {
+    if (target == nullptr || !routable(target)) {
       throw RequestError{FailureCode::invalid_request, "Interactive client is absent, closing, or stale"};
     }
 

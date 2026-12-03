@@ -145,6 +145,24 @@ namespace {
       }
     }
 
+    // DECCOLM narrows libghostty's terminal to 80 columns without telar's resize; an image wider
+    // than what is left of the row wraps within those 80, so the cursor is never placed past them.
+    void cursorStaysWithinColumnMode(auto& memory) {
+      constexpr TerminalSize size{200, 24, 9, 18};
+      Terminal terminal{memory, size, TerminalPurpose::separate_media};
+      GraphicsCursor cursor;
+
+      cursor.feed(terminal.handle(), bytes("\x1b[?40h\x1b[?3l"), size);
+      cursor.feed(terminal.handle(), bytes("\x1b_Ga=T,f=24,s=1,v=1,c=100,r=1;AAAA\x1b\\"), size);
+
+      std::uint16_t columns = 0;
+      std::uint16_t x = 0;
+
+      checkGhostty(ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_COLS, &columns));
+      checkGhostty(ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_CURSOR_X, &x));
+      check(columns == 80 && x < columns);
+    }
+
     void localMedia(auto& memory) {
       ds::Array<char, 64> directory;
 
@@ -1202,6 +1220,12 @@ namespace {
       "control_graphics.cursor_chunk_interleaving",
       budgeted<[](auto& memory) {
         cursorChunkInterleaving(memory);
+      }>,
+  };
+  const telar::testing::Case case_cursor_stays_within_column_mode{
+      "control_graphics.cursor_stays_within_column_mode",
+      budgeted<[](auto& memory) {
+        cursorStaysWithinColumnMode(memory);
       }>,
   };
   const telar::testing::Case case_local_media{

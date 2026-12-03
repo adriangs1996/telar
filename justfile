@@ -126,6 +126,24 @@ qt-moc:
     "{{ cpp }}" build qt-moc -B tools/qt_moc/out/release -- --target telar-qt-plugin telar-moc qt-moc-emit-test
     "{{ cpp }}" exec -- ctest --test-dir tools/qt_moc/out/release --output-on-failure
 
+# Lower the code the lifetime check covers to tbc-core and check every function with the checker
+# lib/tbc/formal proves sound: `just certify`. Fails when it rejects one; what tbc-core cannot
+# express yet is counted as unsupported. Needs Lean's lake; where it is installed, `just test` runs
+# the same as the test tbc.certify.
+certify preset="dev": lifetime-checker (configure preset)
+    "{{ cpp }}" build {{ preset }}
+    "{{ cpp }}" exec -- cmake -DBUILD_DIRECTORY="{{ build_dir }}/{{ preset }}" -DLAKE="$(command -v lake || echo "$HOME/.elan/bin/lake")" -P cmake/scripts/certify.cmake
+
+# The certified functions that make no call get LLVM's memory(argmem: readwrite) and nofree, which
+# lib/tbc/formal/TbcCore/Frame.lean justifies, from the list the certification between the two builds
+# writes. Extra arguments go to CMake: `just certified-build release -DBUILD_TESTING=ON`.
+# Build the tree of PRESET in out/PRESET-certified, certify it, and build it again with the attributes.
+certified-build preset="release" *args: lifetime-checker tbc-plugin
+    "{{ cpp }}" configure {{ preset }} -B "{{ build_dir }}/{{ preset }}-certified" -- -DTELAR_EMIT_CERTIFIED_ATTRIBUTES=ON {{ args }}
+    "{{ cpp }}" build {{ preset }} -B "{{ build_dir }}/{{ preset }}-certified"
+    "{{ cpp }}" exec -- cmake -DBUILD_DIRECTORY="{{ build_dir }}/{{ preset }}-certified" -DLAKE="$(command -v lake || echo "$HOME/.elan/bin/lake")" -P cmake/scripts/certify.cmake
+    "{{ cpp }}" build {{ preset }} -B "{{ build_dir }}/{{ preset }}-certified"
+
 # Build the optimized lifetime checker that the repository's .tbc.json names.
 lifetime-checker: tbc-configure
     "{{ cpp }}" build tbc -B lib/tbc/out/release -- --target tbc-lint

@@ -150,17 +150,19 @@ namespace telar::gui::qt {
       }
 
       void render(const RenderState* state) override {
-        auto* painter = static_cast<QPainter*>(window_.rendererInterface()->getResource(&window_, QSGRendererInterface::PainterResource));
-        if (painter == nullptr || matrix() == nullptr) {
+        [[tbc::unsafe("the software renderer's PainterResource is the QPainter it renders with, or null, checked next")]] auto* painter = static_cast<QPainter*>(window_.rendererInterface()->getResource(&window_, QSGRendererInterface::PainterResource));
+        const auto* const transform = matrix();
+        const auto* const device = painter == nullptr ? nullptr : painter->device();
+        if (painter == nullptr || device == nullptr || transform == nullptr || state == nullptr) {
           return;
         }
 
         painter->resetTransform();
-        if (state->clipRegion() != nullptr) {
-          painter->setClipRegion(*state->clipRegion(), Qt::IntersectClip);
+        if (const auto* const clip = state->clipRegion(); clip != nullptr) {
+          painter->setClipRegion(*clip, Qt::IntersectClip);
         }
 
-        painter->setWorldTransform(matrix()->toTransform());
+        painter->setWorldTransform(transform->toTransform());
         painter->translate(static_cast<qreal>(origin_.x) / density_, static_cast<qreal>(origin_.y) / density_);
         const auto item_to_device = devicePixelTransform(painter->deviceTransform());
         if (!item_to_device.isInvertible()) {
@@ -169,7 +171,7 @@ namespace telar::gui::qt {
 
         const Point raster_size{.x = (origin_.x + shape_.size.x) - origin_.x, .y = (origin_.y + shape_.size.y) - origin_.y};
         const QRectF local_bounds{0, 0, static_cast<qreal>(raster_size.x) / density_, static_cast<qreal>(raster_size.y) / density_};
-        const auto bounds = item_to_device.mapRect(local_bounds).toAlignedRect().intersected(QRect{0, 0, painter->device()->width(), painter->device()->height()});
+        const auto bounds = item_to_device.mapRect(local_bounds).toAlignedRect().intersected(QRect{0, 0, device->width(), device->height()});
 
         painter->resetTransform();
         painter->setWorldTransform(painter->deviceTransform().inverted());

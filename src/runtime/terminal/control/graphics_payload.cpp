@@ -31,7 +31,8 @@ namespace telar::runtime::control {
       const Bytes digit = __builtin_bit_cast(Bytes, (bytes >= '0') & (bytes <= '9'));
       const Bytes plus = __builtin_bit_cast(Bytes, bytes == '+');
       const Bytes slash = __builtin_bit_cast(Bytes, bytes == '/');
-      if (__builtin_reduce_and(upper | lower | digit | plus | slash) != std::numeric_limits<std::uint8_t>::max()) {
+      [[tbc::unsafe("__builtin_reduce_and folds a vector value and touches no memory")]] const auto alphabet = __builtin_reduce_and(upper | lower | digit | plus | slash);
+      if (alphabet != std::numeric_limits<std::uint8_t>::max()) {
         return false;
       }
 
@@ -94,12 +95,12 @@ namespace telar::runtime::control {
     }();
 
     GraphicsBase64Lanes graphicsBase64Lanes(uint8x16_t bytes) noexcept {
-      const auto high = vshrq_n_u8(bytes, 4);
+      [[tbc::unsafe("vshrq_n_u8 shifts a register and touches no memory")]] const auto high = vshrq_n_u8(bytes, 4);
       const auto low = vandq_u8(bytes, vdupq_n_u8(15));
-      const auto high_groups = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.high.data()), high);
-      const auto low_groups = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.low.data()), low);
+      [[tbc::unsafe("vld1q_u8 loads 16 bytes, and the high table holds 16")]] const auto high_groups = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.high.data()), high);
+      [[tbc::unsafe("vld1q_u8 loads 16 bytes, and the low table holds 16")]] const auto low_groups = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.low.data()), low);
       const auto valid = vmvnq_u8(vceqq_u8(vandq_u8(high_groups, low_groups), vdupq_n_u8(0)));
-      const auto offset = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.offset.data()), high);
+      [[tbc::unsafe("vld1q_u8 loads 16 bytes, and the offset table holds 16")]] const auto offset = vqtbl1q_u8(vld1q_u8(graphics_base64_tables.offset.data()), high);
       constexpr auto slash_correction = static_cast<std::uint8_t>('/' - '+' - 1);
       const auto correction = vandq_u8(vceqq_u8(bytes, vdupq_n_u8('/')), vdupq_n_u8(slash_correction));
 
@@ -111,26 +112,28 @@ namespace telar::runtime::control {
     // all columns before storing exactly48bytes; rejection leaves output untouched.
     bool decodeGraphicsWideBlock(std::span<const char, graphics_base64_wide_input> input, std::span<std::uint8_t, graphics_base64_wide_output> output) noexcept {
 #if defined(__aarch64__) && defined(__AARCH64EL__)
-      const auto columns = vld4q_u8(reinterpret_cast<const std::uint8_t*>(input.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): vld4q_u8 loads from a pointer to bytes, which may alias the chars
-      const auto first = graphicsBase64Lanes(columns.val[0]);
-      const auto second = graphicsBase64Lanes(columns.val[1]);
-      const auto third = graphicsBase64Lanes(columns.val[2]);
-      const auto fourth = graphicsBase64Lanes(columns.val[3]);
-      const auto valid = vreinterpretq_u64_u8(vandq_u8(vandq_u8(first.valid, second.valid), vandq_u8(third.valid, fourth.valid)));
-      if ((vgetq_lane_u64(valid, 0) & vgetq_lane_u64(valid, 1)) != std::numeric_limits<std::uint64_t>::max()) {
-        return false;
+      [[tbc::unsafe("vld4q_u8 loads 64 bytes from input, which holds 64 chars a byte may alias; vst3q_u8 stores 48 into output, which holds 48; the lane reads and shifts compute on registers")]] {
+        const auto columns = vld4q_u8(reinterpret_cast<const std::uint8_t*>(input.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): vld4q_u8 loads from a pointer to bytes, which may alias the chars
+        const auto first = graphicsBase64Lanes(columns.val[0]);
+        const auto second = graphicsBase64Lanes(columns.val[1]);
+        const auto third = graphicsBase64Lanes(columns.val[2]);
+        const auto fourth = graphicsBase64Lanes(columns.val[3]);
+        const auto valid = vreinterpretq_u64_u8(vandq_u8(vandq_u8(first.valid, second.valid), vandq_u8(third.valid, fourth.valid)));
+        if ((vgetq_lane_u64(valid, 0) & vgetq_lane_u64(valid, 1)) != std::numeric_limits<std::uint64_t>::max()) {
+          return false;
+        }
+
+        const uint8x16x3_t decoded{
+            {
+                vorrq_u8(vshlq_n_u8(first.values, 2), vshrq_n_u8(second.values, 4)),
+                vorrq_u8(vshlq_n_u8(second.values, 4), vshrq_n_u8(third.values, 2)),
+                vorrq_u8(vshlq_n_u8(third.values, 6), fourth.values),
+            },
+        };
+
+        vst3q_u8(output.data(), decoded);
+        return true;
       }
-
-      const uint8x16x3_t decoded{
-          {
-              vorrq_u8(vshlq_n_u8(first.values, 2), vshrq_n_u8(second.values, 4)),
-              vorrq_u8(vshlq_n_u8(second.values, 4), vshrq_n_u8(third.values, 2)),
-              vorrq_u8(vshlq_n_u8(third.values, 6), fourth.values),
-          },
-      };
-
-      vst3q_u8(output.data(), decoded);
-      return true;
 #else
       static_cast<void>(input);
       static_cast<void>(output);

@@ -112,7 +112,7 @@ namespace telar::runtime::traffic {
         memory_(memory),
         completion_((signals.completion != nullptr) ? *signals.completion : wake_),
         request_signal_((signals.requests != nullptr) ? *signals.requests : requests_) {
-    randomBytes(&next_, sizeof(next_));
+    randomBytes(std::as_writable_bytes(std::span{&next_, 1}));
     next_ >>= 1U;
   }
 
@@ -496,7 +496,9 @@ namespace telar::runtime::traffic {
     append(": ");
     append(message);
     append("\n");
-    static_cast<void>(::write(STDERR_FILENO, line.data(), line.size() - output.size()));
+    [[tbc::unsafe("output is the unwritten tail of line, so write reads the line.size() - output.size() bytes append filled")]] {
+      static_cast<void>(::write(STDERR_FILENO, line.data(), line.size() - output.size()));
+    }
   }
 
   int PackageChannel::get() const noexcept {
@@ -547,10 +549,12 @@ namespace telar::runtime::traffic {
         analysis_(memory),
         recordings_(memory),
         allow_interception_(allow_interception) {
-    randomBytes(&session_, sizeof(session_));
-    thread_ = startThread("Start traffic service", [this] {
-      run();
-    });
+    randomBytes(std::as_writable_bytes(std::span{&session_, 1}));
+    [[tbc::unsafe("the thread borrows the service, which neither moves nor copies, and whose destructor joins the thread before any member is destroyed")]] {
+      thread_ = startThread("Start traffic service", [&service = *this] {
+        service.run();
+      });
+    }
   }
 
   Service::~Service() {
@@ -592,7 +596,8 @@ namespace telar::runtime::traffic {
     }
 
     ds::Array<int, 2> descriptors{};
-    if (::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors.dataMut()) != 0) {
+    [[tbc::unsafe("socketpair writes two descriptors into descriptors, which holds two")]] const bool paired = ::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors.dataMut()) == 0;
+    if (!paired) {
       throw SystemError{"Create package traffic channel"};
     }
 
@@ -765,7 +770,7 @@ namespace telar::runtime::traffic {
     }
 
     constexpr int heartbeat_ms = 1000;
-    const auto result = ::poll(descriptors.dataMut(), descriptors.size(), heartbeat_ms);
+    [[tbc::unsafe("poll reads and updates descriptors.size() entries of descriptors")]] const auto result = ::poll(descriptors.dataMut(), descriptors.size(), heartbeat_ms);
     if (result < 0 && sys::lastError() != EINTR) {
       throw SystemError{"Poll traffic sockets"};
     }
@@ -957,7 +962,7 @@ namespace telar::runtime::traffic {
 
       peer.input.resize(peer.expected);
       const auto space = peer.input.viewMut().subspan(previous);
-      const auto count = ::recv(peer.socket.get(), space.data(), space.size(), 0);
+      [[tbc::unsafe("recv writes at most space.size() bytes into space, a subspan of peer.input")]] const auto count = ::recv(peer.socket.get(), space.data(), space.size(), 0);
       if (count <= 0) {
         peer.input.resize(previous);
         if (count == 0 || !socketWouldBlock(sys::lastError())) {
@@ -1266,7 +1271,7 @@ namespace telar::runtime::traffic {
       const auto prefix = std::span<const Byte>{delivery.prefix};
       const auto body = std::span<const Byte>{delivery.frame->bytes.bytes()};
       const auto bytes = delivery.offset < prefix.size() ? prefix.subspan(delivery.offset) : body.subspan(delivery.offset - prefix.size());
-      const auto count = ::send(peer.socket.get(), bytes.data(), bytes.size(), 0);
+      [[tbc::unsafe("send reads at most bytes.size() bytes of bytes, a subspan of the delivery's prefix or frame")]] const auto count = ::send(peer.socket.get(), bytes.data(), bytes.size(), 0);
       if (count <= 0) {
         if (count == 0 || !socketWouldBlock(sys::lastError())) {
           peer.failed = true;

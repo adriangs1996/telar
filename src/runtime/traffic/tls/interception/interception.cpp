@@ -41,7 +41,7 @@ namespace telar::runtime {
   AlpnOffer::AlpnOffer() noexcept {} // NOLINT(modernize-use-equals-default,cppcoreguidelines-pro-type-member-init): peek and parse write the bytes before they are read
 
   auto AlpnOffer::peek(int socket) noexcept -> Read {
-    const auto count = ::recv(socket, bytes_.dataMut(), bytes_.size(), MSG_PEEK);
+    [[tbc::unsafe("recv writes at most bytes_.size() bytes into bytes_")]] const auto count = ::recv(socket, bytes_.dataMut(), bytes_.size(), MSG_PEEK);
     if (count <= 0) {
       return count < 0 && socketWouldBlock(sys::lastError()) ? Read::pending : Read::ended;
     }
@@ -164,7 +164,8 @@ namespace telar::runtime {
       return;
     }
 
-    const auto extensions = readExtensions(extension_bytes, static_cast<std::size_t>(extension_bytes.data() - handshake.data()), server_name_);
+    // The record is empty past the extensions, so they end the handshake.
+    const auto extensions = readExtensions(extension_bytes, handshake.size() - extension_bytes.size(), server_name_);
 
     protocols_offset_ = extensions.protocols_offset;
     protocols_size_ = extensions.protocols_size;
@@ -192,7 +193,8 @@ namespace telar::runtime {
         }
 
         seen_alpn = true;
-        result.protocols_offset = offset + static_cast<std::size_t>(body.data() - extension_bytes.data()) + 2;
+        // The body ends where the unread extensions begin.
+        result.protocols_offset = offset + (extension_bytes.size() - extensions.remaining() - body.size()) + 2;
         result.protocols_size = body.size() - 2;
       } else if (kind == server_name_extension) {
         if (seen_name || !serverName(body, name)) {
@@ -315,14 +317,14 @@ namespace telar::runtime {
   }
 
   int AlpnSelection::select(SSL* connection, const unsigned char** selected, unsigned char* length, const unsigned char* offered, unsigned offered_length, [[maybe_unused]] void* argument) noexcept { // NOLINT(readability-function-size): OpenSSL's ALPN callback takes six parameters
-    const auto* selection = static_cast<const AlpnSelection*>(SSL_get_app_data(connection));
+    [[tbc::unsafe("only child connections carry this callback, and initialize sets each one's app data to its session's selection, which outlives the connection")]] const auto* selection = static_cast<const AlpnSelection*>(SSL_get_app_data(connection));
     if (selection == nullptr || selection->length_ == 0) {
       return SSL_TLSEXT_ERR_NOACK;
     }
 
 #pragma clang unsafe_buffer_usage begin
     // OpenSSL hands the offer as a pointer and its length.
-    std::span<const unsigned char> names{offered, offered_length};
+    [[tbc::unsafe("OpenSSL's ALPN callback hands offered as the client's protocol list, offered_length bytes it keeps through the call")]] std::span<const unsigned char> names{offered, offered_length};
 #pragma clang unsafe_buffer_usage end
 
     while (!names.empty()) {
@@ -334,6 +336,10 @@ namespace telar::runtime {
       }
 
       if (std::ranges::equal(names.first(size), selection->protocol())) {
+        if (selected == nullptr || length == nullptr) {
+          return SSL_TLSEXT_ERR_NOACK;
+        }
+
         // OpenSSL keeps the name by address while the selection, the connection's app data, lives.
         *selected = tbc::raw(selection->name_.data());
         *length = selection->length_;
@@ -348,24 +354,29 @@ namespace telar::runtime {
 
   TlsTrustStore::TlsTrustStore(ConcurrentMemory& memory, const TlsLibrary& library) {
     requireTls(library.uses(memory), "TLS trust allocator does not match its library");
-    store_.reset(X509_STORE_new());
+    [[tbc::unsafe("X509_STORE_new takes no argument, and store_ owns what it returns")]] {
+      store_.reset(X509_STORE_new());
+    }
+
     requireTls(store_ != nullptr, "Allocate TLS trust store");
   }
 
   void TlsTrustStore::addDer(std::span<const unsigned char> encoded) {
     requireTls(!encoded.empty() && encoded.size() <= maximum_certificate_bytes, "Invalid TLS root certificate size");
     const auto* position = encoded.data();
-    TlsCertificate certificate{d2i_X509(nullptr, &position, static_cast<long>(encoded.size()))}; // NOLINT(misc-const-correctness): an owning handle stays mutable, as tbc reads const as deep and OpenSSL writes through it
+    [[tbc::unsafe("d2i_X509 reads at most encoded.size() bytes from position, encoded's start, and certificate owns what it returns")]] TlsCertificate certificate{d2i_X509(nullptr, &position, static_cast<long>(encoded.size()))}; // NOLINT(misc-const-correctness): an owning handle stays mutable, as tbc reads const as deep and OpenSSL writes through it
 
     requireTls(certificate != nullptr && position == std::to_address(encoded.end()), "Decode TLS root certificate");
-    add(certificate.get());
+    [[tbc::unsafe("certificate is the live X509 decoded above, checked non-null")]] {
+      add(certificate.get());
+    }
   }
 
   void TlsTrustStore::add(X509* certificate) {
-    TlsHandle<ASN1_TIME, ASN1_TIME_free> now{ASN1_TIME_set(nullptr, std::time(nullptr))}; // NOLINT(misc-const-correctness): an owning handle stays mutable, as tbc reads const as deep
+    [[tbc::unsafe("now owns the time ASN1_TIME_set allocates and frees it once with ASN1_TIME_free")]] TlsHandle<ASN1_TIME, ASN1_TIME_free> now{ASN1_TIME_set(nullptr, std::time(nullptr))}; // NOLINT(misc-const-correctness): an owning handle stays mutable, as tbc reads const as deep
 
     requireTls(now != nullptr, "Read TLS trust validation time");
-    const int expiration = ASN1_TIME_compare(X509_get0_notAfter(certificate), now.get());
+    [[tbc::unsafe("certificate is a live X509 by the precondition, and now is checked non-null")]] const int expiration = ASN1_TIME_compare(X509_get0_notAfter(certificate), now.get());
 
     requireTls(expiration != -2, "Invalid TLS root expiration");
     if (expiration < 0) {
@@ -373,22 +384,25 @@ namespace telar::runtime {
     }
 
     // A copy of the store's object list, taken under its lock; get0 handed out the store's own list.
-    const TlsObjects objects{X509_STORE_get1_objects(store_.get())};
+    [[tbc::unsafe("store_ is the live store this object owns, and objects owns the copy get1 returns")]] const TlsObjects objects{X509_STORE_get1_objects(store_.get())};
 
     requireTls(objects != nullptr, "Read TLS trust anchors");
     for (int index = 0; index < sk_X509_OBJECT_num(objects.get()); ++index) {
       const auto* object = sk_X509_OBJECT_value(objects.get(), index);
-      if (X509_OBJECT_get_type(object) != X509_LU_X509) {
+      [[tbc::unsafe("index is below the list's count, so object is one of its live objects")]] const auto type = X509_OBJECT_get_type(object);
+      if (type != X509_LU_X509) {
         continue;
       }
 
-      const auto* existing = X509_OBJECT_get0_X509(object);
-      if (X509_cmp(existing, certificate) == 0) {
+      [[tbc::unsafe("object holds a certificate, checked above, which the list keeps alive, and certificate is a live X509 by the precondition")]] const bool same = X509_cmp(X509_OBJECT_get0_X509(object), certificate) == 0;
+      if (same) {
         return;
       }
     }
 
-    requireTls(X509_STORE_add_cert(store_.get(), certificate) == 1, "Add TLS trust anchor");
+    [[tbc::unsafe("store_ is the live store this object owns, and X509_STORE_add_cert takes its own reference to certificate, a live X509 by the precondition")]] const auto added = X509_STORE_add_cert(store_.get(), certificate);
+
+    requireTls(added == 1, "Add TLS trust anchor");
     ++count_;
   }
 
@@ -402,23 +416,27 @@ namespace telar::runtime {
 
   TlsContexts::TlsContexts(ConcurrentMemory& memory, const TlsLibrary& library, const TlsTrustStore& trust) {
     requireTls(library.uses(memory), "TLS contexts allocator does not match its library");
-    origin_.reset(SSL_CTX_new(TLS_client_method()));
-    child_.reset(SSL_CTX_new(TLS_server_method()));
-    requireTls(origin_ != nullptr && child_ != nullptr, "Allocate TLS contexts");
-
-    for (auto* context : {origin_.get(), child_.get()}) {
-      requireTls(SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) == 1, "Set TLS minimum version");
-      // A TCP half-close ends only the receiving direction. HTTP framing
-      // determines whether that EOF truncates an unfinished message.
-      SSL_CTX_set_options(context, SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
-      SSL_CTX_set_mode(context, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
-      SSL_CTX_set_session_cache_mode(context, SSL_SESS_CACHE_OFF);
+    [[tbc::unsafe("SSL_CTX_new takes the static methods OpenSSL returns, and origin_ and child_ own the contexts it makes")]] {
+      origin_.reset(SSL_CTX_new(TLS_client_method()));
+      child_.reset(SSL_CTX_new(TLS_server_method()));
     }
 
-    SSL_CTX_set_verify(origin_.get(), SSL_VERIFY_PEER, nullptr);
-    requireTls(SSL_CTX_set1_verify_cert_store(origin_.get(), trust.native()) == 1, "Set TLS origin trust");
-    requireTls(SSL_CTX_set_num_tickets(child_.get(), 0) == 1, "Disable TLS session tickets");
-    SSL_CTX_set_alpn_select_cb(child_.get(), &AlpnSelection::select, nullptr);
+    requireTls(origin_ != nullptr && child_ != nullptr, "Allocate TLS contexts");
+    [[tbc::unsafe("origin_ and child_ are the live contexts this object owns, checked non-null above; the trust store outlives them, and select has the signature OpenSSL's ALPN callback takes")]] {
+      for (auto* context : {origin_.get(), child_.get()}) {
+        requireTls(SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) == 1, "Set TLS minimum version");
+        // A TCP half-close ends only the receiving direction. HTTP framing
+        // determines whether that EOF truncates an unfinished message.
+        SSL_CTX_set_options(context, SSL_OP_NO_COMPRESSION | SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
+        SSL_CTX_set_mode(context, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER);
+        SSL_CTX_set_session_cache_mode(context, SSL_SESS_CACHE_OFF);
+      }
+
+      SSL_CTX_set_verify(origin_.get(), SSL_VERIFY_PEER, nullptr);
+      requireTls(SSL_CTX_set1_verify_cert_store(origin_.get(), trust.native()) == 1, "Set TLS origin trust");
+      requireTls(SSL_CTX_set_num_tickets(child_.get(), 0) == 1, "Disable TLS session tickets");
+      SSL_CTX_set_alpn_select_cb(child_.get(), &AlpnSelection::select, nullptr);
+    }
   }
 
   SSL_CTX* TlsContexts::origin() const noexcept {
@@ -441,12 +459,14 @@ namespace telar::runtime {
   }
 
   TlsSession::~TlsSession() {
-    if (child_) {
-      SSL_shutdown(child_.get());
-    }
+    [[tbc::unsafe("each connection is shut down only when the session owns it, checked non-null")]] {
+      if (child_) {
+        SSL_shutdown(child_.get());
+      }
 
-    if (origin_) {
-      SSL_shutdown(origin_.get());
+      if (origin_) {
+        SSL_shutdown(origin_.get());
+      }
     }
   }
 
@@ -499,7 +519,9 @@ namespace telar::runtime {
 
     failure_ = Failure::origin_handshake;
     // OpenSSL copies the protocols, so the offer is done with.
-    requireTls(SSL_set_alpn_protos(origin_.get(), names.data(), static_cast<unsigned>(names.size())) == 0, "Set TLS origin ALPN offer");
+    [[tbc::unsafe("origin_ is open since initialize, and SSL_set_alpn_protos copies names.size() bytes of names")]] const auto offered = SSL_set_alpn_protos(origin_.get(), names.data(), static_cast<unsigned>(names.size()));
+
+    requireTls(offered == 0, "Set TLS origin ALPN offer");
     offer_.reset();
     state_ = State::origin;
     return true;
@@ -562,10 +584,13 @@ namespace telar::runtime {
       return {.state = StreamResult::State::failed};
     }
 
-    ERR_clear_error();
+    [[tbc::unsafe("ERR_clear_error takes no argument and clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
     std::size_t sent = 0;
     auto* connection = endpoint(side);
-    const int result = SSL_write_ex(connection, bytes.data(), bytes.size(), &sent);
+    [[tbc::unsafe("an established session's connections are open, and SSL_write_ex reads at most bytes.size() bytes of bytes and writes sent")]] const int result = SSL_write_ex(connection, bytes.data(), bytes.size(), &sent);
 
     return result == 1 ? StreamResult{.state = StreamResult::State::data, .bytes = sent} : ioFailure(connection, result);
   }
@@ -591,12 +616,15 @@ namespace telar::runtime {
 
   bool TlsSession::buffered(TlsSide side) const noexcept {
     const auto& buffer = side == TlsSide::child ? child_input_ : origin_input_;
+    [[tbc::unsafe("SSL_pending is read only once the session is established, when its connections are open")]] const bool buffered = state_ == State::established && (!buffer.empty() || SSL_pending(endpoint(side)) > 0);
 
-    return state_ == State::established && (!buffer.empty() || SSL_pending(endpoint(side)) > 0);
+    return buffered;
   }
 
   void TlsSession::halfClose(TlsSide side) noexcept {
-    ::shutdown(side == TlsSide::child ? sockets_.child : sockets_.origin, SHUT_WR);
+    [[tbc::unsafe("shutdown takes a descriptor and a flag, and reads no memory")]] {
+      ::shutdown(side == TlsSide::child ? sockets_.child : sockets_.origin, SHUT_WR);
+    }
   }
 
   StreamResult TlsSession::readNative(TlsSide side, std::span<std::uint8_t> destination) noexcept {
@@ -604,44 +632,61 @@ namespace telar::runtime {
       return {.state = StreamResult::State::failed};
     }
 
-    ERR_clear_error();
+    [[tbc::unsafe("ERR_clear_error takes no argument and clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
     std::size_t received = 0;
     auto* connection = endpoint(side);
-    const int result = SSL_read_ex(connection, destination.data(), destination.size(), &received);
+    [[tbc::unsafe("an established session's connections are open, and SSL_read_ex writes at most destination.size() bytes into destination and writes received")]] const int result = SSL_read_ex(connection, destination.data(), destination.size(), &received);
 
     return result == 1 ? StreamResult{.state = StreamResult::State::data, .bytes = received} : ioFailure(connection, result);
   }
 
   void TlsSession::initialize() {
     failure_ = Failure::context;
-    origin_.reset(SSL_new(contexts_.origin()));
-    child_.reset(SSL_new(contexts_.child()));
+    [[tbc::unsafe("contexts_ owns both contexts, live while it outlives the session, and origin_ and child_ own the connections SSL_new makes")]] {
+      origin_.reset(SSL_new(contexts_.origin()));
+      child_.reset(SSL_new(contexts_.child()));
+    }
+
     requireTls(origin_ != nullptr && child_ != nullptr, "Allocate TLS connections");
-    requireTls(SSL_set_fd(origin_.get(), sockets_.origin) == 1 && SSL_set_fd(child_.get(), sockets_.child) == 1, "Attach TLS sockets");
-    SSL_set_connect_state(origin_.get());
-    SSL_set_accept_state(child_.get());
-    SSL_set_app_data(child_.get(), &selection_);
+    // The selection is a field of the session, which does not move and drops the connections first.
+    [[tbc::unsafe("origin_ and child_ are the connections the session owns, checked non-null above, and selection_ outlives child_")]] {
+      requireTls(SSL_set_fd(origin_.get(), sockets_.origin) == 1 && SSL_set_fd(child_.get(), sockets_.child) == 1, "Attach TLS sockets");
+      SSL_set_connect_state(origin_.get());
+      SSL_set_accept_state(child_.get());
+      SSL_set_app_data(child_.get(), &selection_);
+    }
 
     ds::Array<char, ProxyHostname::maximum_bytes + 1> terminated{};
 
     std::copy(hostname_.view().begin(), hostname_.view().end(), terminated.dataMut());
-    if (TlsHostname::numeric(hostname_.view())) {
-      requireTls(X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(origin_.get()), terminated.data()) == 1, "Set TLS origin IP verification");
-    } else {
-      requireTls(SSL_set1_dnsname(origin_.get(), terminated.data()) == 1, "Set TLS origin hostname verification");
-      requireTls(SSL_set_tlsext_host_name(origin_.get(), terminated.data()) == 1, "Set TLS origin server name");
+    [[tbc::unsafe("terminated starts zeroed and holds a hostname of at most maximum_bytes, one byte short of its size, so it ends with a NUL; origin_ is open, checked above")]] {
+      if (TlsHostname::numeric(hostname_.view())) {
+        requireTls(X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(origin_.get()), terminated.data()) == 1, "Set TLS origin IP verification");
+      } else {
+        requireTls(SSL_set1_dnsname(origin_.get(), terminated.data()) == 1, "Set TLS origin hostname verification");
+        requireTls(SSL_set_tlsext_host_name(origin_.get(), terminated.data()) == 1, "Set TLS origin server name");
+      }
     }
 
     failure_ = Failure::mint;
     const auto leaf = authority_->mint(hostname_.view());
 
-    requireTls(SSL_use_certificate(child_.get(), leaf.certificate.get()) == 1 && SSL_use_PrivateKey(child_.get(), leaf.key.get()) == 1 && SSL_add1_chain_cert(child_.get(), authority_->certificate()) == 1, "Configure TLS child certificate");
+    [[tbc::unsafe("child_ is open, checked above, and each call takes its own reference to the certificate or key, which leaf and the authority keep alive meanwhile")]] {
+      requireTls(SSL_use_certificate(child_.get(), leaf.certificate.get()) == 1 && SSL_use_PrivateKey(child_.get(), leaf.key.get()) == 1 && SSL_add1_chain_cert(child_.get(), authority_->certificate()) == 1, "Configure TLS child certificate");
+    }
+
     state_ = State::offer;
   }
 
   bool TlsSession::handshake(SSL* connection, StreamReadiness& waiting) {
-    ERR_clear_error();
-    const int result = SSL_do_handshake(connection);
+    [[tbc::unsafe("ERR_clear_error takes no argument and clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
+    [[tbc::unsafe("advance passes one of the session's connections, which initialize opened")]] const int result = SSL_do_handshake(connection);
     if (result == 1) {
       waiting = StreamReadiness::none;
       return true;
@@ -658,7 +703,10 @@ namespace telar::runtime {
     const unsigned char* selected = nullptr;
     unsigned length = 0;
 
-    SSL_get0_alpn_selected(origin_.get(), &selected, &length);
+    [[tbc::unsafe("origin_ is open since initialize, and SSL_get0_alpn_selected writes selected and length, locals of this frame")]] {
+      SSL_get0_alpn_selected(origin_.get(), &selected, &length);
+    }
+
 #pragma clang unsafe_buffer_usage begin
     // OpenSSL hands the selection as a pointer and its length.
     const std::span<const unsigned char> protocol{selected, length};
@@ -668,7 +716,9 @@ namespace telar::runtime {
   }
 
   StreamResult TlsSession::ioFailure(SSL* connection, int result) noexcept {
-    switch (SSL_get_error(connection, result)) {
+    [[tbc::unsafe("the session passes one of its connections, which initialize opened, with the result of its last call")]] const auto error = SSL_get_error(connection, result);
+
+    switch (error) {
     case SSL_ERROR_WANT_READ:
       return {.state = StreamResult::State::blocked, .bytes = 0, .waiting = StreamReadiness::readable};
     case SSL_ERROR_WANT_WRITE:

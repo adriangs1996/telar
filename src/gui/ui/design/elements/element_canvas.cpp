@@ -260,7 +260,11 @@ namespace telar::gui::qt {
     return true;
   }
 
-  void ElementCanvas::paint(QPainter* painter) {
+  void ElementCanvas::paint(QPainter* painter) { // NOLINT(readability-function-size): one pass over the shapes, which the guard of the painter Qt hands in takes past the threshold
+    if (painter == nullptr) {
+      return;
+    }
+
     painter->setRenderHint(QPainter::Antialiasing);
     painter->scale(ratio_, ratio_);
     QPainterPath path;

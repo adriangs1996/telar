@@ -92,7 +92,9 @@ namespace telar::runtime::traffic {
 
     const auto index = static_cast<std::size_t>(kind);
     if (index >= names.size()) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
 
     return names[index];
@@ -216,15 +218,19 @@ namespace telar::runtime::traffic::control {
 
   Request Protocol::action(std::string_view name) {
     constexpr ds::Array names{"status", "capture.start", "capture.stop", "redirect.start", "redirect.stop", "ca.certificate", "ca.install", "ca.uninstall", "ca.rotate"};
-    const auto* const found = std::ranges::find(names, name);
-    if (found != names.end()) {
-      return {.operation = static_cast<Operation>(found - names.begin())};
+
+    for (std::size_t index = 0; index < names.size(); ++index) {
+      if (names[index] == name) {
+        return {.operation = static_cast<Operation>(index)};
+      }
     }
 
     constexpr ds::Array recordings{"recording.start", "recording.query", "recording.stop", "recording.remove", "recording.export", "recording.list"};
-    const auto* const recording = std::ranges::find(recordings, name);
-    if (recording != recordings.end()) {
-      return {.operation = Operation::recording, .recording = recording::Request{.operation = static_cast<recording::Operation>(recording - recordings.begin())}};
+
+    for (std::size_t index = 0; index < recordings.size(); ++index) {
+      if (recordings[index] == name) {
+        return {.operation = Operation::recording, .recording = recording::Request{.operation = static_cast<recording::Operation>(index)}};
+      }
     }
 
     throw EncodingError{"Unknown network control action"};
@@ -474,7 +480,9 @@ namespace telar::runtime::traffic {
   }
 
   FilterProgram::~FilterProgram() {
-    pcap_freecode(&value);
+    [[tbc::unsafe("value starts zeroed and only pcap_compile fills it, so pcap_freecode frees instructions pcap allocated or none")]] {
+      pcap_freecode(&value);
+    }
   }
 
   Filter::Filter(std::string_view expression) {
@@ -514,7 +522,7 @@ namespace telar::runtime::traffic {
   }
 
   void Filter::compile(std::string_view filter, int link_type, Program& program) {
-    const std::unique_ptr<pcap_t, decltype(&pcap_close)> dead{pcap_open_dead(link_type, Limits::packet_bytes), &pcap_close};
+    [[tbc::unsafe("pcap_open_dead reads no memory, and dead closes the handle it returns once, with pcap_close")]] const std::unique_ptr<pcap_t, decltype(&pcap_close)> dead{pcap_open_dead(link_type, Limits::packet_bytes), &pcap_close};
     if (!dead) {
       throw std::runtime_error{"Unable to compile traffic filter for link type"};
     }
@@ -522,8 +530,11 @@ namespace telar::runtime::traffic {
     ds::Array<char, Limits::filter_bytes + 1> expression{};
 
     std::ranges::copy(filter, expression.viewMut().begin());
-    if (pcap_compile(dead.get(), &program.value, expression.data(), 1, PCAP_NETMASK_UNKNOWN) < 0) {
-      throw std::invalid_argument{pcap_geterr(dead.get())};
+    [[tbc::unsafe("the copied filter, at most filter_bytes and free of NUL, is followed by the zeroed last byte of expression, and dead is an open handle")]] const bool compiled = pcap_compile(dead.get(), &program.value, expression.data(), 1, PCAP_NETMASK_UNKNOWN) >= 0;
+    if (!compiled) {
+      [[tbc::unsafe("pcap_geterr returns the NUL-terminated message dead holds, which the exception copies before dead closes")]] {
+        throw std::invalid_argument{pcap_geterr(dead.get())};
+      }
     }
   }
 
@@ -532,7 +543,9 @@ namespace telar::runtime::traffic {
 
     header.caplen = static_cast<bpf_u_int32>(event.bytes.size());
     header.len = event.original_bytes;
-    return pcap_offline_filter(&program.value, &header, event.bytes.data()) != 0;
+    [[tbc::unsafe("pcap_offline_filter reads at most header.caplen, event.bytes.size(), bytes of event.bytes, and runs the instructions pcap_compile put in program.value, or none")]] {
+      return pcap_offline_filter(&program.value, &header, event.bytes.data()) != 0;
+    }
   }
 
   FlowIdentity FlowIdentity::of(const FlowEvent& event) noexcept {
@@ -544,7 +557,9 @@ namespace telar::runtime::traffic {
       identity.server.assign(event.server.substr(0, endpoint_bytes));
       identity.host.assign(event.host.substr(0, ProxyHostname::maximum_bytes));
     } catch (...) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
 
     return identity;

@@ -86,8 +86,24 @@ export {
     // Paths in storage reserved whole when it is built, which never moves: one builder appends while
     // readers read the prefix it published, and a path handed out stays where it is until the index is
     // reset for another root, between queries, which send their answers before then.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when Memory is: the builder's worker, the
+    // query's worker and their owner share it.
+    // - bytes_ and entries_ are storage it owns, reserved by the constructor; the builder writes
+    //   an entry and its bytes before it stores `published` past it with release, and a reader
+    //   reads only the entries below `published`, which it loads with acquire.
+    // - count and bytes_used are the builder's while it builds; truncated and failure too, and a
+    //   reader reads them only once it loaded `complete` with acquire, which finish stores with
+    //   release after the builder's last write.
+    // - changes_ is the builder's until publishChanges stores `changes_published` with release;
+    //   change reads it only once it loaded that flag with acquire.
+    // - published, complete, cancelled and changes_published are atomic.
+    // - reset writes every member, called by the owner only while no worker holds the index:
+    //   after a build's and a query's results were collected, under the workers' mutex.
+    // - memory_ is the allocator the constructor and the destructor call, which is why Memory
+    //   must have the trait asked of the storage.
     template <Allocator Memory>
-    class [[tbc::shared]] PathIndexStorage {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] PathIndexStorage {
     public:
       static constexpr std::size_t maximum_entries = std::size_t{512} * 1024;
       static constexpr std::size_t maximum_bytes = std::size_t{32} * 1024 * 1024;
@@ -160,7 +176,7 @@ export {
       // Builds into the storage it is given; the directories it tracks view it, region `a`.
       explicit PathIndexBuilder(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<PathIndexStorage<ConcurrentMemory>> storage);
 
-      void build(const char* root) noexcept;
+      void build(std::string_view root) noexcept;
 
     private:
       // A set of the directories appended, viewing the storage: each maps to nothing.
@@ -179,14 +195,14 @@ export {
       bool appendTracked(std::string_view relative, tbc::mut_a<Directories> directories);
 
       // Lists the repository at `root`, then each repository inside it.
-      void tracked(const char* root);
+      void tracked(std::string_view root);
 
       // Lists what git holds or would add of the repository at `directory`, `prefix` from the
       // root, and notes each repository inside it in `repositories`.
       void listTracked(std::string_view directory, std::string_view prefix, tbc::mut_a<Directories> directories, tbc::mut_a<Repositories> repositories);
 
       // Reads what git says of the paths under `root` that are not as committed.
-      void changes(const char* root);
+      void changes(std::string_view root);
 
       static FileDescriptor openRelative(int root, std::string_view relative);
 

@@ -22,8 +22,11 @@ namespace telar::runtime {
 
       // A family's sockaddr into sockaddr_storage, which holds any.
 #pragma clang unsafe_buffer_usage begin
-      std::memcpy(&result.storage, &address, sizeof(address));
+      [[tbc::unsafe("Address is sockaddr_in or sockaddr_in6, plain bytes that sockaddr_storage is sized and aligned to hold")]] {
+        std::memcpy(&result.storage, &address, sizeof(address));
+      }
 #pragma clang unsafe_buffer_usage end
+
       result.length = sizeof(address);
       return result;
     }
@@ -40,12 +43,14 @@ namespace telar::runtime {
   void suppressSocketSignals(int descriptor) {
 #ifdef __APPLE__
     const int enabled = 1;
-    if (::setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled)) != 0) {
+    const int configured = sys::setSocketOption(descriptor, SOL_SOCKET, SO_NOSIGPIPE, enabled);
+    if (configured != 0) {
       throw SystemError{"Disable socket SIGPIPE"};
     }
 #else
     (void)descriptor;
-    if (::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+    [[tbc::unsafe("SIG_IGN installs no handler, so nothing runs in signal context")]] const auto previous = ::signal(SIGPIPE, SIG_IGN);
+    if (previous == SIG_ERR) {
       throw SystemError{"Disable socket SIGPIPE"};
     }
 #endif
@@ -53,19 +58,24 @@ namespace telar::runtime {
 
   bool socketSignalsSuppressed(int descriptor) noexcept {
 #ifdef __APPLE__
-    return ::fcntl(descriptor, F_GETNOSIGPIPE) == 1; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    [[tbc::unsafe("F_GETNOSIGPIPE takes no third argument and only reads the descriptor's flag")]] {
+      return ::fcntl(descriptor, F_GETNOSIGPIPE) == 1; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    }
 #else
     (void)descriptor;
     struct sigaction current{};
 
-    return ::sigaction(SIGPIPE, nullptr, &current) == 0 && sys::signalHandler(current) == SIG_IGN;
+    [[tbc::unsafe("sigaction, given no new action, only writes one struct sigaction into current")]] {
+      return ::sigaction(SIGPIPE, nullptr, &current) == 0 && sys::signalHandler(current) == SIG_IGN;
+    }
 #endif
   }
 
   ds::Option<PeerCredentials> peerCredentials(int socket) noexcept {
 #ifdef __APPLE__
     PeerCredentials credentials{};
-    if (::getpeereid(socket, &credentials.user, &credentials.group) != 0) {
+    [[tbc::unsafe("getpeereid writes one uid and one gid into credentials")]] const int found = ::getpeereid(socket, &credentials.user, &credentials.group);
+    if (found != 0) {
       return ds::none;
     }
 
@@ -73,7 +83,8 @@ namespace telar::runtime {
 #else
     ucred credentials{};
     socklen_t length = sizeof(credentials);
-    if (::getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 || length != sizeof(credentials)) {
+    [[tbc::unsafe("getsockopt writes at most length bytes, credentials' size, into credentials")]] const int found = ::getsockopt(socket, SOL_SOCKET, SO_PEERCRED, &credentials, &length);
+    if (found != 0 || length != sizeof(credentials)) {
       return ds::none;
     }
 
@@ -120,22 +131,29 @@ namespace telar::runtime {
     address.length = static_cast<socklen_t>(expected);
     // A family's sockaddr, whose size `size` covers, into sockaddr_storage.
 #pragma clang unsafe_buffer_usage begin
-    std::memcpy(&address.storage, source, expected);
+    [[tbc::unsafe("source points at size bytes by the precondition, size is checked to cover expected, and sockaddr_storage holds either family's sockaddr")]] {
+      std::memcpy(&address.storage, source, expected);
+    }
 #pragma clang unsafe_buffer_usage end
+
     address.setPort(0);
     return address;
   }
 
   void NetworkAddress::setPort(std::uint16_t port) noexcept {
-    if (storage.ss_family == AF_INET) {
-      reinterpret_cast<sockaddr_in*>(&storage)->sin_port = htons(port); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
-    } else if (storage.ss_family == AF_INET6) {
-      reinterpret_cast<sockaddr_in6*>(&storage)->sin6_port = htons(port); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    [[tbc::unsafe("sockaddr_storage is sized and aligned for every family's sockaddr, and ss_family is checked to name the one each cast views")]] {
+      if (storage.ss_family == AF_INET) {
+        reinterpret_cast<sockaddr_in*>(&storage)->sin_port = htons(port); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      } else if (storage.ss_family == AF_INET6) {
+        reinterpret_cast<sockaddr_in6*>(&storage)->sin6_port = htons(port); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      }
     }
   }
 
   const sockaddr* NetworkAddress::address() const noexcept {
-    return reinterpret_cast<const sockaddr*>(&storage); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    [[tbc::unsafe("sockaddr_storage starts with the family every sockaddr does, the view the socket API takes, and length says how much of it is set")]] {
+      return reinterpret_cast<const sockaddr*>(&storage); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    }
   }
 
   void configureProxySocket(int socket) {
@@ -145,7 +163,7 @@ namespace telar::runtime {
   }
 
   FileDescriptor openOriginSocket(int family) {
-    FileDescriptor socket{::socket(family, SOCK_STREAM, IPPROTO_TCP)};
+    FileDescriptor socket{sys::socket(family, SOCK_STREAM, IPPROTO_TCP)};
     if (!socket) {
       throw SystemError{"Create proxy origin socket"};
     }
@@ -175,7 +193,8 @@ namespace telar::runtime {
     };
 
     for (const auto& option : options) {
-      if (::setsockopt(socket.get(), option.level, option.name, &option.value, sizeof(option.value)) != 0) {
+      const int configured = sys::setSocketOption(socket.get(), option.level, option.name, option.value);
+      if (configured != 0) {
         throw SystemError{"Configure proxy origin keepalive"};
       }
     }
@@ -187,23 +206,25 @@ namespace telar::runtime {
       : descriptor_(descriptor) {}
 
   StreamResult SocketStream::read(std::span<std::uint8_t> destination) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    const auto received = ::read(descriptor_, destination.data(), destination.size());
+    const auto received = sys::read(descriptor_, std::as_writable_bytes(destination));
 
     return result(received, StreamReadiness::readable);
   }
 
   StreamResult SocketStream::peek(std::span<std::uint8_t> destination) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    return result(::recv(descriptor_, destination.data(), destination.size(), MSG_PEEK), StreamReadiness::readable);
+    const auto received = sys::recv(descriptor_, std::as_writable_bytes(destination), MSG_PEEK);
+
+    return result(received, StreamReadiness::readable);
   }
 
   StreamResult SocketStream::write(std::span<const std::uint8_t> bytes) noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    const auto sent = ::write(descriptor_, bytes.data(), bytes.size());
+    const auto sent = sys::write(descriptor_, std::as_bytes(bytes));
 
     return result(sent, StreamReadiness::writable);
   }
 
   void SocketStream::halfClose() noexcept { // NOLINT(readability-make-member-function-const): it reads or writes the socket, a mutation tbc sees through the descriptor
-    ::shutdown(descriptor_, SHUT_WR);
+    sys::shutdown(descriptor_, SHUT_WR);
   }
 
   StreamResult SocketStream::result(ssize_t count, StreamReadiness waiting) noexcept {

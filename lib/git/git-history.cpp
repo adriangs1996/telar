@@ -35,7 +35,8 @@ namespace telar::git {
       return true;
     }
 
-    if (readWhole(common, "shallow", bytes_, limits.shallow_file) != ReadStatus::ok) {
+    const auto read = readWhole(common, "shallow", bytes_, limits.shallow_file);
+    if (read != ReadStatus::ok) {
       valid_ = false;
       return false;
     }

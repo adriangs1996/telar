@@ -14,12 +14,21 @@ export namespace telar::gui::qt {
 #pragma clang unsafe_buffer_usage end
   }
 
-  // The first `count` vertices of a geometry whose vertices are `Vertex`.
+  // The first `count` vertices of a geometry whose vertices are `Vertex`. None for a geometry
+  // of other vertices or of fewer, rather than bytes past its own.
   template <typename Vertex>
   [[tbc::generic]] std::span<Vertex> geometryVertices(QSGGeometry& geometry, std::size_t count) noexcept {
+    static_assert(alignof(Vertex) <= alignof(float), "Qt aligns a geometry's vertices for floats");
+
+    if (std::cmp_not_equal(geometry.sizeOfVertex(), sizeof(Vertex)) || std::cmp_greater(count, geometry.vertexCount())) {
+      return {};
+    }
+
+    [[tbc::unsafe("the geometry holds count or more vertices of sizeof(Vertex) bytes, checked above, in storage Qt aligns for floats")]] {
 #pragma clang unsafe_buffer_usage begin
-    return {static_cast<Vertex*>(geometry.vertexData()), count};
+      return {static_cast<Vertex*>(geometry.vertexData()), count};
 #pragma clang unsafe_buffer_usage end
+    }
   }
 
   [[tbc::hot_path]] inline std::span<uchar> imageBytes(QImage& image) {

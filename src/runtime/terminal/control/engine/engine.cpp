@@ -680,9 +680,14 @@ namespace telar::runtime::control {
   void Engine::privateModes(const Parameters& parameters) {
     for (std::size_t index = 0; index < parameters.count; ++index) {
       const auto mode = parameters.values[index];
-      const auto* const owned = std::ranges::find(desktop_modes, mode);
-      if (owned != desktop_modes.end()) {
-        const auto slot = static_cast<std::size_t>(owned - desktop_modes.begin());
+      if (mode == column_switch_mode) {
+        continue;
+      }
+
+      const auto modes = desktop_modes.view();
+      const auto owned = std::ranges::find(modes, mode);
+      if (owned != modes.end()) {
+        const auto slot = static_cast<std::size_t>(owned - modes.begin());
 
         if (parameters.final == 's') {
           saved_desktop_modes_.atMut(slot) = state_.mode(mode);
@@ -785,7 +790,7 @@ namespace telar::runtime::control {
   bool Engine::knownMode(std::uint16_t value, bool ansi) noexcept {
     // KAM, IRM, SRM and LNM.
     constexpr ds::Array<std::uint16_t, 4> ansi_modes{2, 4, 12, 20};
-    constexpr ds::Array<std::uint16_t, 38> private_modes{1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 40, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2033, 2048};
+    constexpr ds::Array<std::uint16_t, 37> private_modes{1, 3, 4, 5, 6, 7, 8, 9, 12, 25, 45, 47, 66, 67, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1007, 1015, 1016, 1035, 1036, 1039, 1045, 1047, 1048, 1049, 2004, 2026, 2027, 2031, 2033, 2048};
 
     if (ansi) {
       return std::ranges::contains(ansi_modes, value);
@@ -817,7 +822,7 @@ namespace telar::runtime::control {
       report = paste_events_ ? ModeStatus::set : ModeStatus::reset;
     } else if (knownMode(value, ansi)) {
       report = state_.mode(value, ansi) ? ModeStatus::set : ModeStatus::reset;
-    } else if ((!ansi && value == erase_color_mode) || (ansi && std::ranges::contains(permanently_reset_ansi_modes, value))) {
+    } else if ((!ansi && (value == erase_color_mode || value == column_switch_mode)) || (ansi && std::ranges::contains(permanently_reset_ansi_modes, value))) {
       report = ModeStatus::permanently_reset;
     }
 
@@ -992,7 +997,7 @@ namespace telar::runtime::control {
 
     reply_.append(";");
     if (color.tag == GHOSTTY_STYLE_COLOR_PALETTE) {
-      const auto index = color.value.palette;
+      [[tbc::unsafe("the tag is PALETTE, so value holds palette")]] const auto index = color.value.palette;
       if (index < ansi_colors) {
         reply_.number(sgrColor(background, index >= standard_colors) + (index % standard_colors));
       } else {
@@ -1000,12 +1005,14 @@ namespace telar::runtime::control {
         reply_.number(index);
       }
     } else if (color.tag == GHOSTTY_STYLE_COLOR_RGB) {
+      [[tbc::unsafe("the tag is RGB, so value holds rgb")]] const auto rgb = color.value.rgb;
+
       reply_.append(background ? "48:2::" : "38:2::");
-      reply_.number(color.value.rgb.r);
+      reply_.number(rgb.r);
       reply_.append(":");
-      reply_.number(color.value.rgb.g);
+      reply_.number(rgb.g);
       reply_.append(":");
-      reply_.number(color.value.rgb.b);
+      reply_.number(rgb.b);
     }
   }
 

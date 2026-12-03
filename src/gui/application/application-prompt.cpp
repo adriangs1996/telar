@@ -90,7 +90,7 @@ namespace telar::gui::application::prompt {
       const auto* pane = findPane(session.panes, pane_id);
       const auto* line = session.prompt_lines.find(pane_id);
 
-      return pane != nullptr && line != nullptr && afterCommand(session, *pane) && features::prompt::BetweenCommands::now(**line, static_cast<std::int64_t>(Access::clock(session)()));
+      return pane != nullptr && line != nullptr && afterCommand(session, *pane) && features::prompt::BetweenCommands::now(**line, static_cast<std::int64_t>(Access::now(session)));
     }
 
     // Pane `pane_id`'s line changed when it is not 0, for its view to redraw.
@@ -379,14 +379,19 @@ namespace telar::gui::application::prompt {
 
     static_cast<void>(open(session, pane_id));
 
-    const auto question = asked(*findPane(session.panes, pane_id));
-    auto& line = *features::prompt::find(session.prompt_lines, pane_id);
+    const auto* pane = findPane(session.panes, pane_id);
+    auto* line = features::prompt::find(session.prompt_lines, pane_id);
+    if (pane == nullptr || line == nullptr) {
+      return false;
+    }
+
+    const auto question = asked(*pane);
     const auto clock = Access::clock(session);
     const auto now = [clock] {
       return clock();
     };
 
-    return features::prompt::toProgram(line, text, question.view(), now);
+    return features::prompt::toProgram(*line, text, question.view(), now);
   }
 
   bool hidesTerminalCursor(const Session& session, std::uint64_t pane_id) noexcept {
@@ -452,6 +457,10 @@ namespace telar::gui::application::prompt {
     }
 
     const auto* pane = findPane(session.panes, pane_id);
+    if (pane == nullptr) {
+      return Outcome::terminal;
+    }
+
     auto& line = *features::prompt::find(session.prompt_lines, pane_id);
     const auto clock = Access::clock(session);
     const auto now = [clock] {
@@ -640,12 +649,13 @@ namespace telar::gui::application::prompt {
       }
     }
 
+    const auto now = static_cast<std::int64_t>(Access::now(session));
     auto* line = features::prompt::find(session.prompt_lines, pane_id);
     if (line == nullptr) {
       return;
     }
 
-    if (const auto outcome = features::prompt::follow(*line, previous, current, static_cast<std::int64_t>(Access::clock(session)()))) {
+    if (const auto outcome = features::prompt::follow(*line, previous, current, now)) {
       deliver(session, pane_id, *outcome);
     }
 

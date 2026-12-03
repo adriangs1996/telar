@@ -41,17 +41,16 @@ namespace {
 
     Variables variables;
 
-    [[nodiscard]] std::string_view lookup(const char* name) const noexcept override {
-      const std::string_view key{name};
-      if (key == "TELAR_SOCKET") {
+    [[nodiscard]] std::string_view lookup(std::string_view name) const noexcept override {
+      if (name == "TELAR_SOCKET") {
         return variables.socket;
       }
 
-      if (key == "TELAR_SOCKET_PATH") {
+      if (name == "TELAR_SOCKET_PATH") {
         return variables.pane_socket;
       }
 
-      return key == "XDG_RUNTIME_DIR" ? variables.runtime_directory : std::string_view{};
+      return name == "XDG_RUNTIME_DIR" ? variables.runtime_directory : std::string_view{};
     }
   };
 

@@ -155,24 +155,25 @@ namespace telar::gui::qt {
       QVariantList result;
       QVariantList keys;
       std::string_view group;
-      const auto close = [&] {
-        if (!keys.isEmpty()) {
-          result.push_back(QVariantMap{{u"title"_s, toQString(group)}, {u"keys"_s, keys}});
-          keys.clear();
+      // The state comes per call: the loop reads and writes it between calls.
+      const auto close = [](QVariantList& groups, QVariantList& lines, std::string_view title) {
+        if (!lines.isEmpty()) {
+          groups.push_back(QVariantMap{{u"title"_s, toQString(title)}, {u"keys"_s, lines}});
+          lines.clear();
         }
       };
 
       // The lines of a group follow one another.
       for (const auto& line : help.lines.view().first(help.count)) {
         if (std::string_view{line.group} != group) {
-          close();
+          close(result, keys, group);
           group = line.group;
         }
 
         keys.push_back(QVariantMap{{u"keys"_s, fixedText(line.keys)}, {u"label"_s, toQString(line.label)}});
       }
 
-      close();
+      close(result, keys, group);
       return result;
     }
 
@@ -1381,7 +1382,7 @@ namespace telar::gui::qt {
 
     // Qt owns the drag from here and deletes it when it ends. It starts once the handler that
     // asked for it returned, since it runs its own loop until the rows are let go.
-    auto* drag = new QDrag{this}; // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it until Qt deletes it when the drag ends.
+    [[tbc::unsafe("the drag's parent, this controller, owns it until Qt deletes it as the drag ends")]] auto* drag = new QDrag{this}; // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it until Qt deletes it when the drag ends.
 
     drag->setMimeData(data.release());
     QTimer::singleShot(0, drag, [drag] {

@@ -51,7 +51,7 @@ namespace telar::runtime::cli::integration {
   }
 
   tbc::val_a<ds::Option<ds::String<Memory>>> read(tbc::mut_a<Memory> memory, const ds::String<Memory>& path, std::size_t maximum_bytes) {
-    const FileDescriptor file{::open(path.data(), combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))};
     if (!file) {
       if (sys::lastError() == ENOENT) {
         return ds::none;
@@ -61,7 +61,8 @@ namespace telar::runtime::cli::integration {
     }
 
     struct stat state{};
-    if (::fstat(file.get(), &state) == 0 && std::cmp_greater_equal(state.st_size, maximum_bytes)) {
+    const bool described = sys::fstat(file.get(), state) == 0;
+    if (described && std::cmp_greater_equal(state.st_size, maximum_bytes)) {
       throw CommandError{"StreamTooLong"};
     }
 
@@ -72,20 +73,17 @@ namespace telar::runtime::cli::integration {
 
     void createParents(const ds::String<Memory>& path) {
       constexpr mode_t directory_mode = 0777;
-      ds::Array<char, PATH_MAX> directory{};
-      if (path.size() >= directory.size() || path.view().contains('\0')) {
+
+      if (path.size() >= PATH_MAX || path.view().contains('\0')) {
         throw std::length_error{"Invalid integration file path"};
       }
 
-      std::ranges::copy(path.view(), directory.dataMut());
       for (std::size_t index = 1; index < path.size(); ++index) {
-        if (directory[index] == '/') {
-          directory.atMut(index) = '\0';
-          if (::mkdir(directory.data(), directory_mode) != 0 && sys::lastError() != EEXIST) {
+        if (path[index] == '/') {
+          const bool failed = mkdirPath(path.view().substr(0, index), directory_mode) != 0 && sys::lastError() != EEXIST;
+          if (failed) {
             throw SystemError{"Create integration directory"};
           }
-
-          directory.atMut(index) = '/';
         }
       }
     }
@@ -97,12 +95,12 @@ namespace telar::runtime::cli::integration {
 
       if (preserve_settings) {
         ds::Array<char, PATH_MAX> resolved{};
-        if (::realpath(path.data(), resolved.dataMut()) != nullptr) {
+        if (realpathOf(path, resolved.viewMut())) {
           target.assign(resolved.data());
         }
 
         struct stat state{};
-        if (::stat(target.data(), &state) == 0) {
+        if (statPath(target, state) == 0) {
           permissions = static_cast<mode_t>(state.st_mode & permission_bits);
         }
       }
@@ -110,22 +108,19 @@ namespace telar::runtime::cli::integration {
       resolveAbsolutePath(target);
       createParents(target);
       const auto separator = target.view().rfind('/');
-      const ds::String<Memory> parent{memory, std::string_view{target.data(), separator == 0 ? 1 : separator}};
-      const FileDescriptor directory{::open(parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(std::string_view{target.data(), separator == 0 ? 1 : separator}, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         throw SystemError{"Open integration directory"};
       }
 
       const auto name = std::string_view{target}.substr(separator + 1);
       // The file takes the text as bytes, whose size the text gives.
-#pragma clang unsafe_buffer_usage begin
-      const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(source.data()), source.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): bytes may alias text, and no cast-free view reads text as bytes
-#pragma clang unsafe_buffer_usage end
+      const auto bytes = ds::asBytes(source);
       if (const int error = writePrivateFile(directory.get(), name, bytes, PrivateFileMode::replace)) {
         throw SystemError{"Publish integration file", error};
       }
 
-      if (permissions && ::chmod(target.data(), *permissions) != 0) {
+      if (permissions && chmodPath(target, *permissions) != 0) {
         throw SystemError{"Restore integration settings permissions"};
       }
     }
@@ -146,7 +141,8 @@ namespace telar::runtime::cli::integration {
         return "foreign";
       }
 
-      std::unreachable();
+      // Ownership's fixed underlying type holds values that name no ownership.
+      std::terminate();
     }
 
     Ownership ownershipOf(bool present, bool owned) noexcept {
@@ -191,7 +187,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       // Enough of a skill file to hold its header and telar's marker.
       constexpr std::size_t skill_head_bytes = 1024;
       struct stat state{};
-      if (::stat(path.data(), &state) != 0) {
+      if (statPath(path, state) != 0) {
         return sys::lastError() == ENOENT ? Ownership::absent : Ownership::foreign;
       }
 
@@ -239,9 +235,11 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       for (const auto& skill : skills) {
         try {
           const auto path = skillPath(memory, root, skill);
-          if (skillOwnership(path, skill) == Ownership::owned) {
-            ::unlink(path.data());
+          if (skillOwnership(path, skill) != Ownership::owned) {
+            continue;
           }
+
+          unlinkPath(path);
         } catch (...) { // NOLINT(bugprone-empty-catch): removing the skills is best effort; one that stays is the user's to delete.
         }
       }
@@ -325,7 +323,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     }
 
     if (existing) {
-      if (::unlink(path.data()) != 0) {
+      if (unlinkPath(path) != 0) {
         throw SystemError{"Remove integration extension"};
       }
 
@@ -348,7 +346,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     constexpr std::size_t maximum_settings_bytes = std::size_t{4} * 1024 * 1024;
 
     tbc::val_a<ds::Option<ds::String<Memory>>> legacySettings(tbc::mut_a<Memory> memory, Provider provider, const EnvironmentSource& environment) {
-      if (provider.environment == nullptr || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty()) {
+      const bool unset = provider.environment.empty() || environment.lookup(provider.environment).empty() || environment.lookup("HOME").empty();
+      if (unset) {
         return ds::none;
       }
 
@@ -357,11 +356,12 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       ds::Array<char, PATH_MAX> legacy_path{};
       ds::Array<char, PATH_MAX> current_path{};
 
-      if (::realpath(legacy.data(), legacy_path.dataMut()) == nullptr) {
+      if (!realpathOf(legacy, legacy_path.viewMut())) {
         return ds::none;
       }
 
-      if (::realpath(current.data(), current_path.dataMut()) != nullptr && std::string_view{legacy_path.data()} == current_path.data()) {
+      const bool resolved = realpathOf(current, current_path.viewMut());
+      if (resolved && std::string_view{legacy_path.data()} == current_path.data()) {
         return ds::none;
       }
 
@@ -460,7 +460,8 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
       reportHookEvents(hooks, *settings, provider);
       reportSkills(memory, root);
       if (options.settings.empty()) {
-        if (const auto legacy = legacySettings(memory, provider, environment)) {
+        const auto legacy = legacySettings(memory, provider, environment);
+        if (legacy) {
           reportLegacy(memory, *legacy, hooks, provider);
         }
       }
@@ -531,6 +532,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
 
       if (!data.view().starts_with('/')) {
         data.assign(environment.lookup("HOME"));
+
         if (data.empty()) {
           throw std::invalid_argument{"Home directory unavailable for integration"};
         }
@@ -551,7 +553,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
     void removeStaleNeovimFilesIn(Memory& memory, std::string_view site, std::string_view directory) {
       const auto path = joinPath(memory, {.directory = site, .name = directory});
       // A directory that cannot be opened or read throws, and the caller skips it.
-      DirectoryStream listing{FileDescriptor{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      DirectoryStream listing{FileDescriptor{openPath(path, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}};
 
       while (const auto* entry = listing.next()) {
         const std::string_view name{std::data(entry->d_name)};
@@ -562,7 +564,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         const auto stale = joinPath(memory, {.directory = path, .name = name});
         const auto existing = packagedNeovimFile(directory, name) ? ds::Option<ds::String<Memory>>{} : read(memory, stale, maximum_neovim_file_bytes);
         if (existing && existing->view().starts_with(neovim_marker)) {
-          ::unlink(stale.data());
+          unlinkPath(stale);
           std::println("telar integration: neovim {} removed, no longer part of the plugin", stale.view());
         }
       }
@@ -608,7 +610,7 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         }
 
         if (options.action == IntegrationAction::uninstall) {
-          if (existing && ::unlink(path.data()) != 0) {
+          if (existing && unlinkPath(path) != 0) {
             throw SystemError{"Remove integration file"};
           }
 
@@ -663,7 +665,10 @@ description: Delegate tasks to agents in their own Git worktrees and steer them 
         nullptr,
     };
 
-    ::execv("/bin/sh", words.dataMut());
+    [[tbc::unsafe("the path is a literal, and words ends with a null after C strings each followed by its NUL: literals, a string_view of a literal and c_str's; execv writes none of them")]] {
+      ::execv("/bin/sh", words.dataMut());
+    }
+
     std::println(stderr, "telar integration: /bin/sh could not be started");
     return 1;
   }

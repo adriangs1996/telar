@@ -34,7 +34,9 @@ export {
       template <typename Consumer>
       [[tbc::generic]] inline static void read(Consumer consume) {
         readBundle(std::addressof(consume), [](void* target, std::span<const std::uint8_t> bytes) {
-          (*static_cast<Consumer*>(target))(bytes);
+          [[tbc::unsafe("readBundle hands this function only the target read passed it, the address of a live Consumer")]] {
+            (*static_cast<Consumer*>(target))(bytes);
+          }
         });
       }
     };
@@ -56,17 +58,21 @@ export {
       template <typename Consumer>
       [[tbc::generic]] inline static void read(Consumer consume) {
         const auto sink = [](void* target, std::span<const std::uint8_t> bytes) {
-          (*static_cast<Consumer*>(target))(bytes);
+          [[tbc::unsafe("readKeychain hands this function only the target read passed it, the address of a live Consumer")]] {
+            (*static_cast<Consumer*>(target))(bytes);
+          }
         };
 
         for (const auto* const path : keychains) {
-          readKeychain(path, std::addressof(consume), sink);
+          [[tbc::unsafe("path is one of keychains' string literals")]] {
+            readKeychain(path, std::addressof(consume), sink);
+          }
         }
       }
 
     private:
       // Reads one keychain and hands each certificate to `consume`, which calls the caller's consumer at `target`.
-      static void readKeychain(const char* path, void* target, void (*consume)(void*, std::span<const std::uint8_t>));
+      [[tbc::unchecked("path is a NUL-terminated string")]] static void readKeychain(const char* path, void* target, void (*consume)(void*, std::span<const std::uint8_t>));
 
       static constexpr ds::Array<const char*, 2> keychains{
           "/System/Library/Keychains/SystemRootCertificates.keychain",

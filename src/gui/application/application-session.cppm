@@ -201,7 +201,7 @@ export {
       private:
         void storeArguments(std::span<const std::string_view> arguments);
 
-        tbc::val_a<Memory*> memory_;
+        tbc::mut_a<Memory> memory_;
         tbc::val_a<ds::String<Memory>> cwd_;
         tbc::val_a<ds::Vec<ds::String<Memory>, Memory>> storage_;
         // The arguments view the strings stored beside them; the protocol allows at most 64.

@@ -377,7 +377,9 @@ export {
       inline ~SlotStore() {
         for (auto* value : items_) {
           if (value != nullptr) {
-            ds::Box<Value, Memory>::fromRaw(value, memory_).reset();
+            [[tbc::unsafe("items_ holds values the store boxed from memory_ and took as raw pointers, each once")]] {
+              ds::Box<Value, Memory>::fromRaw(value, memory_).reset();
+            }
           }
         }
       }
@@ -450,7 +452,9 @@ export {
         identities_.atMut(slot) = 0;
         items_.atMut(slot) = nullptr;
         --count_;
-        ds::Box<Value, Memory>::fromRaw(value, memory_).reset();
+        [[tbc::unsafe("items_ holds values the store boxed from memory_ and took as raw pointers, each once")]] {
+          ds::Box<Value, Memory>::fromRaw(value, memory_).reset();
+        }
       }
 
       [[nodiscard]] inline std::size_t size() const noexcept {

@@ -1,0 +1,24 @@
+name = "tbc-formal"
+version = "0.1.0"
+defaultTargets = ["TbcCore", "TbcDs", "TbcConc", "TbcHeap", "tbc-verify"]
+
+# A library's root does not import its Audit, which imports the root to check every module of it.
+[[lean_lib]]
+name = "TbcCore"
+globs = ["TbcCore", "TbcCore.Audit"]
+
+[[lean_lib]]
+name = "TbcDs"
+globs = ["TbcDs", "TbcDs.Audit"]
+
+[[lean_lib]]
+name = "TbcConc"
+globs = ["TbcConc", "TbcConc.Audit"]
+
+[[lean_lib]]
+name = "TbcHeap"
+globs = ["TbcHeap", "TbcHeap.Audit"]
+
+[[lean_exe]]
+name = "tbc-verify"
+root = "Main"

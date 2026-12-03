@@ -74,6 +74,7 @@ endif()
 
 if(TBC_BUILD_LINTER)
   include(cmake/linter.cmake)
+  include(cmake/formal.cmake)
 endif()
 
 if(PROJECT_IS_TOP_LEVEL)

@@ -24,7 +24,9 @@ namespace telar::runtime::diagnostics {
         return false;
       }
 
-      return ::kill(static_cast<pid_t>(process), 0) == 0 || sys::lastError() != ESRCH;
+      [[tbc::unsafe("kill with signal 0 sends nothing, and reads no memory")]] {
+        return ::kill(static_cast<pid_t>(process), 0) == 0 || sys::lastError() != ESRCH;
+      }
     }
 
     // Removes the entry when it is a regular log file of this endpoint, or of any socket, whose writer is gone.
@@ -36,12 +38,15 @@ namespace telar::runtime::diagnostics {
       }
 
       struct stat status{};
-      if (::fstatat(directory, name_bytes.data(), &status, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(status.st_mode)) {
+      [[tbc::unsafe("readdir ends d_name with a NUL, and fstatat fills status, a struct stat of this frame")]] const bool described = ::fstatat(directory, name_bytes.data(), &status, AT_SYMLINK_NOFOLLOW) == 0;
+      if (!described || !S_ISREG(status.st_mode)) {
         return;
       }
 
       if (!writerAlive(name->process)) {
-        ::unlinkat(directory, name_bytes.data(), 0);
+        [[tbc::unsafe("readdir ends d_name with a NUL")]] {
+          ::unlinkat(directory, name_bytes.data(), 0);
+        }
       }
     }
 
@@ -128,7 +133,7 @@ namespace telar::runtime::diagnostics {
 
     const auto digits = path.subspan(digits_at);
     const auto converted = std::to_chars(digits.data(), std::to_address(digits.end()), process);
-    const auto suffix_at = digits_at + static_cast<std::size_t>(converted.ptr - digits.data());
+    const auto suffix_at = digits_at + std::string_view{digits.data(), converted.ptr}.size();
     if (converted.ec == std::errc::value_too_large || suffix_at + suffix.size() >= path.size()) {
       return;
     }
@@ -162,7 +167,7 @@ namespace telar::runtime::diagnostics {
     }
 
     while (!bytes.empty()) {
-      const auto count = ::write(file_.get(), bytes.data(), bytes.size());
+      [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] const auto count = ::write(file_.get(), bytes.data(), bytes.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -192,7 +197,7 @@ namespace telar::runtime::diagnostics {
     directory_path.atMut(directory_length) = '\0';
 
     try {
-      DirectoryStream directory{FileDescriptor{::open(directory_path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      [[tbc::unsafe("directory_path holds the NUL written after the directory above, and open reads no mode without O_CREAT")]] DirectoryStream directory{FileDescriptor{::open(directory_path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
       const auto endpoint_name = endpoint.substr(slash + 1);
 
       for (std::size_t scanned = 0; scanned < cleanup_limit; ++scanned) {
@@ -210,7 +215,9 @@ namespace telar::runtime::diagnostics {
   void LogSink::open() noexcept {
     constexpr mode_t owner_read_write = 0600;
 
-    file_.reset(::open(path_.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_CLOEXEC, O_NOFOLLOW), owner_read_write)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("path_ ends with the NUL the constructor writes before it opens, and O_CREAT reads the mode passed after the flags")]] {
+      file_.reset(::open(path_.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_CLOEXEC, O_NOFOLLOW), owner_read_write)); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    }
   }
 
   bool LogSink::rotate() noexcept {
@@ -219,7 +226,8 @@ namespace telar::runtime::diagnostics {
 
     std::ranges::copy(rotated_suffix, std::ranges::copy(path(), previous.dataMut()).out);
     file_.reset();
-    if (::rename(path_.data(), previous.data()) != 0) {
+    [[tbc::unsafe("path_ ends with the NUL the constructor wrote, and previous with the one of rotated_suffix")]] const bool renamed = ::rename(path_.data(), previous.data()) == 0;
+    if (!renamed) {
       return false;
     }
 
@@ -266,7 +274,9 @@ namespace telar::runtime::diagnostics {
 #ifdef __APPLE__
     task_vm_info_data_t information{};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
-    if (::task_info(::mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&information), &count) != KERN_SUCCESS) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): task_info returns every flavor through an integer array
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): task_info returns every flavor through an integer array
+    [[tbc::unsafe("count is TASK_VM_INFO_COUNT, the integers of information, the most task_info writes of that flavor")]] const auto result = ::task_info(::mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&information), &count);
+    if (result != KERN_SUCCESS) {
       return 0;
     }
 

@@ -137,7 +137,8 @@ namespace telar::runtime::cli {
     Memory& memory = budget_memory;
     const auto family = parseFamily(first);
     // SSH uses no PTY, so the remote CLI cannot see whether this stdout is a terminal.
-    if (family == Family::clipboard && (::isatty(STDOUT_FILENO) != 0)) {
+    [[tbc::unsafe("isatty takes a descriptor and reads no memory")]] const bool terminal = family == Family::clipboard && ::isatty(STDOUT_FILENO) != 0;
+    if (terminal) {
       std::println(stderr, "telar clipboard: pipe clipboard content to a consumer or redirect stdout to a file");
       return 1;
     }

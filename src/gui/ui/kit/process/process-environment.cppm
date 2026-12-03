@@ -8,13 +8,13 @@ export namespace telar::gui::qt {
 
   class ProcessEnvironment {
   public:
-    [[tbc::hot_path]] [[nodiscard]] inline ds::Option<std::string_view> operator()(const char* name) const {
-      const QByteArray key{name};
+    [[tbc::hot_path]] [[nodiscard]] inline ds::Option<std::string_view> operator()(std::string_view name) const {
+      const QByteArray key{name.data(), static_cast<qsizetype>(name.size())};
       if (const auto found = values_.entries.constFind(key); found != values_.entries.cend()) {
         return view(found.value());
       }
 
-      const auto value = qgetenv(name);
+      const auto value = qgetenv(key.constData());
       if (value.isNull()) {
         return {};
       }

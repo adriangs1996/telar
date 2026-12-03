@@ -234,16 +234,16 @@ namespace {
 
 }
 
-TelarGuiFileDrag* telarGuiFileDragCreate(void) {
+TelarGuiFileDrag* telarGuiFileDragCreate(void) noexcept {
   return std::make_unique<TelarGuiFileDrag>().release();
 }
 
-void telarGuiFileDragDestroy(TelarGuiFileDrag* self) {
+void telarGuiFileDragDestroy(TelarGuiFileDrag* self) noexcept {
   if (self == nullptr) {
     return;
   }
 
-  const std::unique_ptr<TelarGuiFileDrag> owned{self};
+  [[tbc::unsafe("by the precondition self is a drag telarGuiFileDragCreate released from a unique_ptr, destroyed once, here")]] const std::unique_ptr<TelarGuiFileDrag> owned{self};
 
   forsake(owned->source);
   const std::string_view closed{"the window closed before the file arrived"};
@@ -253,7 +253,7 @@ void telarGuiFileDragDestroy(TelarGuiFileDrag* self) {
   }
 }
 
-void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size) {
+void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size) noexcept {
   if (self == nullptr) {
     return;
   }
@@ -270,7 +270,7 @@ void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const ch
   handler(failure.empty() ? nil : failureOf(textOf(failure)));
 }
 
-bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) {
+bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) noexcept {
   if (self == nullptr || request == nullptr) {
     return false;
   }
@@ -284,7 +284,7 @@ bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest*
     source.rows = self;
     source.view = view;
 #pragma clang unsafe_buffer_usage begin
-    const std::span<const TelarGuiDraggedOut> row_span{request->rows, request->rows == nullptr ? 0 : request->row_count};
+    [[tbc::unsafe("by the precondition rows holds row_count entries that live through the call, or is null")]] const std::span<const TelarGuiDraggedOut> row_span{request->rows, request->rows == nullptr ? 0 : request->row_count};
 #pragma clang unsafe_buffer_usage end
 
     for (const auto& row : row_span) {
@@ -319,6 +319,6 @@ bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest*
   }
 }
 
-const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self) {
+const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self) noexcept {
   return self == nullptr ? nullptr : (__bridge const void*)self->writers;
 }

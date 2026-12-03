@@ -2948,7 +2948,22 @@ namespace tbc_lint {
       // Each initializer of an aggregate's fields holds its contents at that field.
       loans aggregateContents(const clang::InitListExpr& list, const state& current) {
         const auto* initializer = list.isSyntacticForm() && list.getSemanticForm() != nullptr ? list.getSemanticForm() : &list;
-        const auto* record = recordOf(initializer->getType());
+        llvm::SmallVector<const clang::Expr*, 8> inits(initializer->inits().begin(), initializer->inits().end());
+
+        return aggregateContents(initializer->getType(), inits, current);
+      }
+
+      // An aggregate initialized with parentheses, as C++20 allows: its fields are bound as braces bind
+      // them, but a temporary a reference member binds is not extended, so it dies with the full
+      // expression.
+      loans aggregateContents(const clang::CXXParenListInitExpr& list, const state& current) {
+        llvm::SmallVector<const clang::Expr*, 8> inits(list.getInitExprs().begin(), list.getInitExprs().end());
+
+        return aggregateContents(list.getType(), inits, current);
+      }
+
+      loans aggregateContents(clang::QualType type, llvm::ArrayRef<const clang::Expr*> inits, const state& current) {
+        const auto* record = recordOf(type);
         llvm::SmallVector<const clang::FieldDecl*, 8> fields;
 
         if (record != nullptr && !record->isUnion() && record->getNumBases() == 0) {
@@ -2959,16 +2974,16 @@ namespace tbc_lint {
           }
         }
 
-        const bool positioned = fields.size() == initializer->getNumInits();
+        const bool positioned = fields.size() == inits.size();
         loans result;
 
-        for (unsigned index = 0; index < initializer->getNumInits(); ++index) {
+        for (unsigned index = 0; index < inits.size(); ++index) {
           // A reference member holds where its referent lies, as a constructor's initializer gives it.
           const bool binds = positioned && fields[index]->getType()->isReferenceType();
-          auto contents = binds ? reference(initializer->getInit(index), current) : value(initializer->getInit(index), current);
+          auto contents = binds ? reference(inits[index], current) : value(inits[index], current);
 
           if (positioned && staticField(*fields[index])) {
-            checkStatic(contents, initializer->getInit(index)->getBeginLoc());
+            checkStatic(contents, inits[index]->getBeginLoc());
             continue;
           }
 
@@ -3803,6 +3818,11 @@ namespace tbc_lint {
           return call.getNumArgs() == 0 ? loans{} : reference(call.getArg(0), current);
         }
 
+        // `std::ref` and `std::cref` wrap their argument itself, as `&argument` does, or copy a wrapper.
+        if ((standardFunction(callee, "ref") || standardFunction(callee, "cref")) && call.getNumArgs() == 1) {
+          return standardType(call.getArg(0)->getType(), "reference_wrapper") ? value(call.getArg(0), current) : reference(call.getArg(0), current);
+        }
+
         if (object != nullptr && libraryRecord(objectType(*object)) && !standardType(objectType(*object), "function")) {
           if (const auto modeled = standardMember(call, *callee, *object, current)) {
             return unplaced(*modeled);
@@ -4484,6 +4504,11 @@ namespace tbc_lint {
           loans result;
 
           if (viewType(construction->getType()) && construction->getNumArgs() != 0) {
+            // A reference_wrapper designates its argument itself, as `&argument` does.
+            if (standardType(construction->getType(), "reference_wrapper") && !construction->getConstructor()->isCopyOrMoveConstructor()) {
+              return reference(construction->getArg(0), current);
+            }
+
             return storage(construction->getArg(0), current);
           }
 
@@ -4573,6 +4598,10 @@ namespace tbc_lint {
         }
 
         if (const auto* initializer = llvm::dyn_cast<clang::InitListExpr>(expression)) {
+          return aggregateContents(*initializer, current);
+        }
+
+        if (const auto* initializer = llvm::dyn_cast<clang::CXXParenListInitExpr>(expression)) {
           return aggregateContents(*initializer, current);
         }
 
@@ -5118,6 +5147,7 @@ namespace tbc_lint {
       void applyCall(const clang::CallExpr& call, state& current) {
         const auto* callee = call.getDirectCallee();
         if (callee == nullptr) {
+          applyIndirectCall(call, current);
           return;
         }
 
@@ -5414,6 +5444,9 @@ namespace tbc_lint {
               // element itself or what the element's constructor receives, a pointer included.
               if (pointerLike(argument->getType()) && !forwarded && !sameType(argument->getType(), element)) {
                 incoming.merge(referencedContents(value(argument, current), current));
+              } else if (forwarded && standardType(element, "reference_wrapper") && !sameType(argument->getType(), element)) {
+                // A reference_wrapper emplaced from an object designates that object.
+                incoming.merge(reference(argument, current));
               } else {
                 incoming.merge(copiedValue(argument, current));
               }
@@ -5505,6 +5538,49 @@ namespace tbc_lint {
         }
 
         applyInferredWrites(call, current);
+      }
+
+      // A call through a function pointer or a function reference has the effects its pointee type
+      // declares, as a call through a Rust `fn` pointer does: it uses every argument, and may mutate,
+      // whole, what an argument bound to a mutable reference designates.
+      void applyIndirectCall(const clang::CallExpr& call, state& current) {
+        const auto* target = call.getCallee();
+        if (target == nullptr || llvm::isa<clang::CXXMemberCallExpr>(call) || llvm::isa<clang::CXXOperatorCallExpr>(call)) {
+          return;
+        }
+
+        auto type = target->getType();
+        if (type->isPointerType() || type->isReferenceType()) {
+          type = type->getPointeeType();
+        }
+
+        const auto* prototype = type->getAs<clang::FunctionProtoType>();
+        if (prototype == nullptr) {
+          return;
+        }
+
+        for (unsigned index = 0; index < call.getNumArgs(); ++index) {
+          const auto* argument = call.getArg(index);
+
+          checkUse(value(argument, current), call);
+          if (index >= prototype->getNumParams()) {
+            continue;
+          }
+
+          const auto parameter = prototype->getParamType(index);
+          if (parameter->isReferenceType() && !parameter.getNonReferenceType().isConstQualified() && !sharedType(parameter)) {
+            for (const auto& place : invalidationTargets(*argument, current)) {
+              invalidate(place, &call, current);
+            }
+          } else if (parameter->isPointerType() && !parameter->getPointeeType().isConstQualified() && !parameter->getPointeeType()->isFunctionType() && !sharedType(parameter)) {
+            // A mutable pointer argument may be written through, whole, as a mutable reference is.
+            for (const auto& source : value(argument, current).values) {
+              if (source.variable != nullptr) {
+                invalidate({.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, &call, current);
+              }
+            }
+          }
+        }
       }
 
       // A by-reference capture of an enclosing parameter is not one of the lambda's own parameters.
@@ -5640,13 +5716,16 @@ namespace tbc_lint {
         return ownVariable(receiver(call));
       }
 
-      // The variable a call's receiver is reached through, along fields, dereferences and the methods
-      // that lend parts of it: `item` in `item.mutate()`, `slot` in `slot->graphics.stage()`, `client`
-      // in `client.roster()->open()`, or a field of this object. A call through it reborrows that
+      // The variable a call's receiver is reached through, along fields, dereferences, the methods that
+      // lend parts of it and the functions of one argument: `item` in `item.mutate()`, `slot` in
+      // `slot->graphics.stage()`, `client` in `client.roster()->open()`, or a field of this object. A call through it reborrows that
       // variable, as a Rust `&mut` does, so it never ends the variable's own borrows.
       [[nodiscard]] const clang::ValueDecl* receiverBorrower(const clang::CallExpr& call) const {
-        const auto* object = receiver(call);
+        return borrowerOf(receiver(call));
+      }
 
+      // The variable an object is reached through, as receiverBorrower walks it.
+      [[nodiscard]] const clang::ValueDecl* borrowerOf(const clang::Expr* object) const {
         while (object != nullptr) {
           object = clean(object);
           if (const auto* member = llvm::dyn_cast<clang::MemberExpr>(object)) {
@@ -5661,6 +5740,10 @@ namespace tbc_lint {
             object = lent->getImplicitObjectArgument();
           } else if (const auto* access = llvm::dyn_cast<clang::CXXOperatorCallExpr>(object); access != nullptr && (access->getOperator() == clang::OO_Arrow || access->getOperator() == clang::OO_Star) && access->getNumArgs() != 0) {
             object = access->getArg(0);
+          } else if (const auto* checked = llvm::dyn_cast<clang::CallExpr>(object); checked != nullptr && !llvm::isa<clang::CXXOperatorCallExpr>(checked) && checked->getDirectCallee() != nullptr && checked->getNumArgs() == 1) {
+            // A function of one argument lends its result from it, as Rust's elision gives the result
+            // the one input's lifetime: `client` in `held(client.roster()).open()`.
+            object = checked->getArg(0);
           } else {
             break;
           }
@@ -6053,6 +6136,8 @@ namespace tbc_lint {
         }
 
         const auto offset = argumentOffset(call);
+        // What each pointer argument designates, with the variable it is lent through.
+        llvm::SmallVector<std::pair<llvm::SmallVector<invalidation, 4>, const clang::ValueDecl*>, 2> lent_places;
 
         for (unsigned index = 0; index < callee->getNumParams() && index + offset < call.getNumArgs(); ++index) {
           const auto* parameter = callee->getParamDecl(index);
@@ -6069,9 +6154,13 @@ namespace tbc_lint {
               places.push_back({.target = target, .range = owned_storage});
             }
           } else {
+            // A pointer lent by a variable reborrows it, as a receiver reached through it does: the
+            // call ends other borrows of what it designates, never that variable's own.
+            auto& lent = lent_places.emplace_back(llvm::SmallVector<invalidation, 4>{}, borrowerOf(argument)).first;
+
             for (const auto& source : actual.values) {
               if (source.variable != nullptr) {
-                places.push_back({.target = {.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, .range = owned_storage});
+                lent.push_back({.target = {.variable = source.variable, .level = source.storage, .path = source.path, .designated = standsForInput(source), .select = source.select}, .range = owned_storage});
               }
             }
           }
@@ -6091,7 +6180,7 @@ namespace tbc_lint {
           reachedThrough(actual, select, by_reference ? type.getNonReferenceType() : type->getPointeeType(), {.variable = parameter, .level = storage_kind::inherited, .designated = true}, std::to_underlying(path_bound::dereferences), current, designated);
 
           if (!designated.empty()) {
-            invalidateAll(designated, &call, current, false, by_reference ? ownVariable(argument) : nullptr);
+            invalidateAll(designated, &call, current, false, by_reference ? ownVariable(argument) : borrowerOf(argument));
           }
         }
 
@@ -6100,6 +6189,10 @@ namespace tbc_lint {
         }
 
         invalidateAll(places, &call, current);
+        for (const auto& [lent, lender] : lent_places) {
+          invalidateAll(lent, &call, current, false, lender);
+        }
+
         if (!reached.empty()) {
           const auto* holder = receiverVariable(call);
 
@@ -6508,7 +6601,8 @@ namespace tbc_lint {
       : implementation_(std::make_unique<implementation>()),
         errors_(options.errors),
         check_lifetime_(options.check_lifetime),
-        check_bounds_(options.check_bounds) {}
+        check_bounds_(options.check_bounds),
+        check_safety_(options.check_safety) {}
 
   lifetime_analysis::~lifetime_analysis() = default;
 
@@ -6702,10 +6796,10 @@ namespace tbc_lint {
         function_analysis analysis(*entry->definition, context, errors_, reported_, cache);
 
         analysis.run(*entry->graph, true);
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_}, reported_);
-        checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = check_bounds_, .safe_subset = check_safety_}, reported_);
+        checkExclusiveBorrowsAndMoves(*entry->definition, *entry->graph, context, errors_, reported_, check_safety_);
       } else if (check_bounds_) {
-        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true}, reported_);
+        checkAccessValidity(*entry->definition, *entry->graph, context, {.errors = errors_, .check_bounds = true, .safe_subset = check_safety_}, reported_);
       }
     }
   }

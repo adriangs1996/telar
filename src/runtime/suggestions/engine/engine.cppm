@@ -14,7 +14,13 @@ import telar.base.ds;
 export {
   namespace telar::runtime {
 
-    struct SuggestionOptions {
+    // Send and Sync, as Rust's `unsafe impl` would say: the options go to the suggestions' worker,
+    // and the runtime's thread asks whether they name an agent while it runs.
+    // - arguments views texts its caller keeps unchanged until the worker holding the options is
+    //   joined, the server's engine arguments, as Rust's `&'a [&'a str]` is Send and Sync; the
+    //   span and its views are standard types the rule does not see into (D9).
+    // - timeout and idle_timeout are counts.
+    struct [[tbc::send]] [[tbc::sync]] SuggestionOptions {
       static constexpr std::chrono::milliseconds default_timeout{30'000};
       static constexpr std::chrono::milliseconds default_idle_timeout{300'000};
 

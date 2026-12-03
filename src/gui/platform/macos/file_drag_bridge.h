@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/c_abi.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -30,7 +31,7 @@ typedef struct TelarGuiPromiseRequest {
   size_t name_size;
 } TelarGuiPromiseRequest;
 
-typedef void (*TelarGuiPromiseAskedCallback)(void* context, const TelarGuiPromiseRequest* request);
+typedef void (*TelarGuiPromiseAskedCallback)(void* context, const TelarGuiPromiseRequest* request) TELAR_GUI_NOEXCEPT;
 
 typedef struct TelarGuiFileDragRequest {
   const void* ns_view;
@@ -43,27 +44,27 @@ typedef struct TelarGuiFileDragRequest {
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-TelarGuiFileDrag* telarGuiFileDragCreate(void);
+TelarGuiFileDrag* telarGuiFileDragCreate(void) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void telarGuiFileDragDestroy(TelarGuiFileDrag* self);
+TELAR_GUI_UNCHECKED("self is null or a drag telarGuiFileDragCreate made, destroyed once") void telarGuiFileDragDestroy(TelarGuiFileDrag* self) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request);
+TELAR_GUI_UNCHECKED("self is a live drag, and request's rows hold row_count entries and its view is a live NSView, through the call") bool telarGuiFileDragGive(TelarGuiFileDrag* self, const TelarGuiFileDragRequest* request) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size);
+void telarGuiFileDragEnd(const TelarGuiFileDrag* self, uint64_t ticket, const char* failure_data, size_t failure_size) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self);
+const void* telarGuiFileDragWriters(const TelarGuiFileDrag* self) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 }

@@ -313,16 +313,16 @@ export {
     class PackageCopyStorage {
     public:
       [[tbc::generic]] explicit PackageCopyStorage(Memory& memory) noexcept
-          : memory_(&memory) {}
+          : memory_(memory) {}
 
       [[tbc::generic]] auto copy(const Package& package, int destination, std::string_view path) -> Package {
-        return copyPackage<Memory>(*memory_, package, destination, path, [](Memory& memory, std::string_view copied) {
+        return copyPackage<Memory>(memory_, package, destination, path, [](Memory& memory, std::string_view copied) {
           return Inspector::inspect(memory, copied);
         });
       }
 
     private:
-      Memory* memory_;
+      Memory& memory_;
     };
 
   }
@@ -389,10 +389,14 @@ export {
         return {
             .hash = std::addressof(hash),
             .update = [](void* target, std::string_view bytes) {
-              static_cast<Hash*>(target)->update(bytes);
+              [[tbc::unsafe("target is this PackageHashing's hash, a Hash of the caller that outlives the inspection, which passes it back unchanged")]] {
+                static_cast<Hash*>(target)->update(bytes);
+              }
             },
             .finish = [](void* target) -> PackageDigest {
-              return static_cast<Hash*>(target)->finish();
+              [[tbc::unsafe("target is this PackageHashing's hash, a Hash of the caller that outlives the inspection, which passes it back unchanged")]] {
+                return static_cast<Hash*>(target)->finish();
+              }
             },
         };
       }
@@ -437,7 +441,7 @@ export {
       void install(const Package& package, std::string_view destination);
 
     private:
-      bool existing(const Package& package, const char* path);
+      bool existing(const Package& package, std::string_view path);
 
       static constexpr const char* staged_package = "package";
       Memory& memory_;

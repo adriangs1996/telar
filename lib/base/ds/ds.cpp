@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.base.ds;
 
 import std;
@@ -26,6 +29,7 @@ namespace telar::ds {
 
       void flush() {
         if (used_ != 0) {
+          TELAR_CHECK(append_ != nullptr);
           append_(target_, {bytes_.data(), used_});
           used_ = 0;
         }

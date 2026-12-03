@@ -51,7 +51,9 @@ namespace telar::gui::qt {
   }
 
   ScrollTime NvimGridItem::now() const {
-    return {.nanoseconds = window() == nullptr ? 0 : static_cast<std::int64_t>(WindowAnimationClock::forWindow(*window()).now())};
+    auto* const scene_window = window();
+
+    return {.nanoseconds = scene_window == nullptr ? 0 : static_cast<std::int64_t>(WindowAnimationClock::forWindow(*scene_window).now())};
   }
 
   void NvimGridItem::itemChange(ItemChange change, const ItemChangeData& data) {
@@ -63,13 +65,13 @@ namespace telar::gui::qt {
     QQuickItem::itemChange(change, data);
   }
 
-  void NvimGridItem::slide(double distance, const application::nvim::Grid& current) {
+  void NvimGridItem::slide(double distance, const application::nvim::Grid& current, QQuickWindow& scene_window, const ScrollConfiguration& scroll) {
     const auto reach = static_cast<double>(current.screen.rows()) * editor_->cellHeight();
     const auto from = motion_.moving() ? motion_.position() - reach_ : 0.0;
 
     // A view each way is as far as rows are kept to slide.
     reach_ = reach;
-    motion_.tune({.wheel_ms = static_cast<double>(editor_->controller()->configuration().scroll.wheel_ms)});
+    motion_.tune({.wheel_ms = static_cast<double>(scroll.wheel_ms)});
     motion_.setLimit(2 * reach);
     motion_.place(reach + from + distance);
     motion_.wheel(reach - motion_.position(), now());
@@ -80,12 +82,12 @@ namespace telar::gui::qt {
 
     setClip(true);
     if (!counting_) {
-      frames_ = connect(window(), &QQuickWindow::afterAnimating, this, &NvimGridItem::advance);
+      frames_ = connect(&scene_window, &QQuickWindow::afterAnimating, this, &NvimGridItem::advance);
       counting_ = true;
     }
 
     composeRows();
-    window()->update();
+    scene_window.update();
   }
 
   void NvimGridItem::advance() {
@@ -96,7 +98,9 @@ namespace telar::gui::qt {
 
     composeRows();
     update();
-    window()->update();
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      scene_window->update();
+    }
   }
 
   void NvimGridItem::rest() {
@@ -203,9 +207,11 @@ namespace telar::gui::qt {
       const auto before = moved_seen_.valueOr(moved);
 
       moved_seen_ = moved;
+      auto* const scene_window = window();
+      const auto* const controller = editor_->controller();
       // The setting a terminal's rows follow: without it they arrive at once.
-      if (moved != before && isVisible() && window() != nullptr && editor_->controller() != nullptr && editor_->controller()->configuration().scroll.smooth) {
-        slide(static_cast<double>(moved - before) * editor_->cellHeight(), *current);
+      if (moved != before && isVisible() && scene_window != nullptr && controller != nullptr && controller->configuration().scroll.smooth) {
+        slide(static_cast<double>(moved - before) * editor_->cellHeight(), *current, *scene_window, controller->configuration().scroll);
       } else {
         // The rows drawn view the grid's cells, which this frame changed; at rest, the editor
         // hears again that they are in place.
@@ -222,8 +228,8 @@ namespace telar::gui::qt {
       next = Drawn{
           .revision = current->screen.revision(),
           .appearance = editor_->appearance(),
-          .layout = base ? shown->layout_revision : 0,
-          .status_row = base && shown->status_row ? static_cast<std::int32_t>(*shown->status_row) : -1,
+          .layout = base && shown != nullptr ? shown->layout_revision : 0,
+          .status_row = base && shown != nullptr && shown->status_row ? static_cast<std::int32_t>(*shown->status_row) : -1,
       };
     }
 
@@ -344,7 +350,9 @@ namespace telar::gui::qt {
   QSGNode* NvimGridItem::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
     const auto* current = grid();
     const auto* pane = editor_ == nullptr ? nullptr : editor_->pane();
-    if (current == nullptr || pane == nullptr || editor_->controller() == nullptr || window() == nullptr || !editor_->fontCollection() || current->screen.columns() == 0) {
+    const auto* const controller = editor_ == nullptr ? nullptr : editor_->controller();
+    auto* const scene_window = window();
+    if (current == nullptr || pane == nullptr || controller == nullptr || scene_window == nullptr || !editor_->fontCollection() || current->screen.columns() == 0) {
       const std::unique_ptr<QSGNode> discarded{previous};
 
       return nullptr;
@@ -355,8 +363,8 @@ namespace telar::gui::qt {
     // draws its own rows.
     QList<TerminalRow> covered;
 
-    if (grid_id_ == 1 && drawn_rows_.isEmpty()) {
-      coverRows(covered, *editor_->editorState(), *current, covered_cells_, blank_row_, covered_);
+    if (const auto* const state = editor_->editorState(); grid_id_ == 1 && drawn_rows_.isEmpty() && state != nullptr) {
+      coverRows(covered, *state, *current, covered_cells_, blank_row_, covered_);
     }
 
     [[clang::no_destroy]] static const QString no_preedit;
@@ -364,14 +372,14 @@ namespace telar::gui::qt {
         .screen = current->screen,
         // An editor shows no images: its pane's store is the empty one a scene asks for.
         .graphics = pane->graphics,
-        .configuration = editor_->controller()->configuration(),
+        .configuration = controller->configuration(),
         .font = editor_->font(),
         .preedit = no_preedit,
         .fonts = editor_->fontCollection(),
         .grid = editor_->fontGrid(),
         // A slide draws one row past the grid's last, partly shown, which the item clips.
         .bounds = drawn_rows_.isEmpty() ? boundingRect() : boundingRect().adjusted(0, 0, 0, editor_->cellHeight()),
-        .scale = window()->effectiveDevicePixelRatio(),
+        .scale = scene_window->effectiveDevicePixelRatio(),
         .appearance = editor_->appearance(),
         .box_stroke = editor_->fontGrid().box_stroke,
         // The pane draws the cursor in a layer of its own, which moves and blinks without the
@@ -386,7 +394,7 @@ namespace telar::gui::qt {
         .shift = shift_,
     };
 
-    return TerminalScene::synchronizeNode(previous, *window(), frame);
+    return TerminalScene::synchronizeNode(previous, *scene_window, frame);
   }
 
 }

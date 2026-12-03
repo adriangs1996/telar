@@ -16,7 +16,7 @@ namespace telar::gui::qt {
     ds::Option<system::FileStamp> fileStamp(const QString& path) {
       const auto encoded = QFile::encodeName(path);
 
-      return system::FileStamp::read(encoded.constData());
+      return system::FileStamp::read({encoded.constData(), static_cast<std::size_t>(encoded.size())});
     }
 
   }
@@ -33,7 +33,8 @@ namespace telar::gui::qt {
     observed.root = request.selection.path.isEmpty() ? ds::none : fileStamp(request.selection.path);
     const auto trust_path = QFile::encodeName(request.selection.trust_path);
 
-    observed.trust = trust_path.isEmpty() ? ds::none : system::PrivateFileStamp::read(trust_path.constData());
+    observed.trust = trust_path.isEmpty() ? ds::none : system::PrivateFileStamp::read({trust_path.constData(), static_cast<std::size_t>(trust_path.size())});
+
     for (auto iterator = request.watch.modules.cbegin(); iterator != request.watch.modules.cend(); ++iterator) {
       const auto stamp = fileStamp(iterator->path);
       if (stamp != iterator->stamp) {
@@ -126,14 +127,15 @@ namespace telar::gui::qt {
 
   void ConfigurationLoader::snapshot(tbc::mut_a<ApplicationAllocator> memory, const application::ConfigurationGeneration<ApplicationAllocator>& generation, tbc::mut_a<ConfigurationSnapshot> result) {
     result.commands = ds::makeBox<runtime::config::RetainedCommandTabRegistry>(memory, generation.commandTabs());
-    const auto store = [&](int reference, const char* field) {
+    // The closure borrows only the arguments, so the loops below may still fill the fixed bars.
+    const auto store = [&arguments_by_field = result.arguments, &generation](int reference, const char* field) {
       QList<QByteArray> arguments;
 
       generation.visitArguments(reference, field, [&](std::string_view argument) {
         arguments.append(QByteArray{argument.data(), static_cast<qsizetype>(argument.size())});
       });
 
-      result.arguments.insert({reference, QByteArray{field}}, arguments);
+      arguments_by_field.insert({.reference = reference, .field = QByteArray{field}}, arguments);
     };
 
     const auto& definitions = generation.components().definitions();

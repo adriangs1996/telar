@@ -5,6 +5,7 @@ import telar.gui.qt;
 import telar.tbc;
 import :alpha_mask;
 import :qt_buffers;
+import :scene_nodes;
 import telar.gui.foundation.fonts;
 import telar.base.ds;
 import telar.gui.foundation.core;
@@ -80,7 +81,7 @@ export namespace telar::gui::qt {
     [[tbc::generic]] ChromeGlyphImages(tbc::mut_a<QQuickWindow> window, tbc::val_a<std::shared_ptr<FontSet>> fonts, [[maybe_unused]] fonts::GlyphRasterization rasterization = {})
         : window_(window),
           fonts_(std::move(fonts)),
-          software_(window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+          software_(softwareRendered(window)) {
       if constexpr (optical) {
         rasterization_.settings = rasterization;
       }
@@ -145,7 +146,8 @@ export namespace telar::gui::qt {
         texture = createTexture(window_, alpha.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
       }
 
-      const auto mask = AlphaMaskRef{new AlphaMask{std::move(alpha), std::move(texture)}};
+      auto created_mask = std::make_unique<AlphaMask>(std::move(alpha), std::move(texture));
+      const auto mask = AlphaMaskRef{created_mask.release()};
       CachedGlyph created;
 
       created.mask = mask;
@@ -178,7 +180,8 @@ export namespace telar::gui::qt {
         painter.fillRect(image.rect(), color);
       }
 
-      auto mask = AlphaMaskRef{new AlphaMask{glyph.mask->alpha, createTexture(window, image)}};
+      auto colored_mask = std::make_unique<AlphaMask>(glyph.mask->alpha, createTexture(window, image));
+      auto mask = AlphaMaskRef{colored_mask.release()};
 
       glyph.colors.atMut(glyph.next_color) = {.color = color, .mask = mask};
       glyph.next_color = (glyph.next_color + 1) % glyph.colors.size();

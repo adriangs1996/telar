@@ -24,7 +24,9 @@ export {
       int limit;
     };
 
-    void closeChildDescriptors(RetainedDescriptor kept) noexcept;
+    // Closes every descriptor past the standard streams but the retained one: the owners a forked
+    // child copied from its parent still name them, so only such a child may call it.
+    [[tbc::unchecked("the caller is a forked child that ends in execve or _exit, so no copied owner closes a descriptor again")]] void closeChildDescriptors(RetainedDescriptor kept) noexcept;
 
   }
 }
@@ -33,6 +35,10 @@ export {
 export {
   namespace telar::runtime {
 
+    // What a process is spawned from. Its fields are raw pointers whose validity only the maker
+    // knows, so the constructors that spawn from one are unchecked: the executable, the working
+    // directory and the entries of the two null-ended arrays are NUL-terminated texts, all alive
+    // while a process is spawned from the specification.
     struct SpawnSpec {
       const char* executable;
       const char* cwd;
@@ -43,7 +49,7 @@ export {
 
     class PtyProcess {
     public:
-      explicit PtyProcess(const SpawnSpec& specification);
+      [[tbc::unchecked("specification's executable and cwd are NUL-terminated, and its arguments and environment null-ended arrays of NUL-terminated strings, all alive through the call")]] explicit PtyProcess(const SpawnSpec& specification);
       ~PtyProcess();
       PtyProcess(const PtyProcess&) = delete;
       PtyProcess& operator=(const PtyProcess&) = delete;
@@ -168,7 +174,7 @@ export {
 
     class PipeProcess {
     public:
-      explicit PipeProcess(const SpawnSpec& specification, ProcessInput input = ProcessInput::pipe);
+      [[tbc::unchecked("specification's executable and cwd are NUL-terminated, and its arguments and environment null-ended arrays of NUL-terminated strings, all alive through the call")]] explicit PipeProcess(const SpawnSpec& specification, ProcessInput input = ProcessInput::pipe);
       ~PipeProcess();
       PipeProcess(const PipeProcess&) = delete;
       PipeProcess& operator=(const PipeProcess&) = delete;
@@ -211,7 +217,7 @@ export {
       [[tbc::generic]] BytesConsumer(Consumer&& consumer) noexcept // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a call passes its lambda where it takes a BytesConsumer, as Rust passes a closure as `&mut dyn FnMut`
           : consumer_(erasedAddress(std::forward<Consumer>(consumer))),
             consume_([](void* target, std::span<const Byte> bytes) {
-              auto& consume = *static_cast<std::remove_reference_t<Consumer>*>(target);
+              [[tbc::unsafe("this trampoline is stored beside the address erasedAddress took of a Consumer, which outlives the call it is borrowed for")]] auto& consume = *static_cast<std::remove_reference_t<Consumer>*>(target);
 
               if constexpr (std::is_void_v<std::invoke_result_t<Consumer&, std::span<const Byte>>>) {
                 consume(bytes);
@@ -268,7 +274,8 @@ export {
 
       ByteQueue<Memory> output_;
       std::size_t limit_;
-      const std::atomic<bool>* cancelled_;
+      // What cancels every run; a flag never set when the owner gave none.
+      const std::atomic<bool>& cancelled_;
       bool truncated_ = false;
     };
 
@@ -297,7 +304,7 @@ export {
       [[nodiscard]] std::string_view view() const noexcept;
 
     private:
-      static bool exactlyNamed(const char* path) noexcept;
+      static bool exactlyNamed(std::string_view path) noexcept;
 
       ds::Array<char, PATH_MAX> path_{};
     };
@@ -339,7 +346,7 @@ export {
       SpawnOptions& operator=(SpawnOptions&&) = delete;
 
       void redirect(int source, int destination);
-      void changeDirectory(const char* path);
+      void changeDirectory(std::string_view path);
 
       // The child keeps only the standard streams and what `redirect` placed.
       // musl has no addclosefrom, so there every descriptor above stderr is

@@ -8,6 +8,10 @@ namespace telar::gui::features::terminal::graphics {
 
   template <typename Result>
   Result GraphicsPauses::PaneCall<Result>::operator()(std::uint64_t pane_id) const {
+    if (call == nullptr) {
+      return Result();
+    }
+
     return call(context, pane_id);
   }
 

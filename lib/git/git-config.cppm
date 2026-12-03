@@ -30,7 +30,9 @@ namespace telar::git {
     auto&& visitor = std::forward<Visitor>(visit);
 
     return parseConfigEntries(text, scratch, tbc::raw(const_cast<std::remove_const_t<Target>*>(std::addressof(visitor))), [](void* target, const ConfigEntry& entry) -> bool {
-      return (*static_cast<Target*>(target))(entry);
+      [[tbc::unsafe("target is the visitor's address, which parseConfigEntries hands back unchanged while it runs")]] {
+        return (*static_cast<Target*>(target))(entry);
+      }
     });
   }
 

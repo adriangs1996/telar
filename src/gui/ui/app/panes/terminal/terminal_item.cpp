@@ -207,7 +207,8 @@ namespace telar::gui::qt {
     try {
       link_gesture_.cancel();
       link_stamp_.reset();
-      const auto scale = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+      const auto* const scene_window = window();
+      const auto scale = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
       auto resolved = controller_->host().resolveFont(scale);
 
       font_ = std::move(resolved.font);
@@ -262,13 +263,14 @@ namespace telar::gui::qt {
     update();
     refreshLinkHover();
 
-    if (hasActiveFocus()) {
-      QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+    if (auto* const input = QGuiApplication::inputMethod(); input != nullptr && hasActiveFocus()) {
+      input->update(Qt::ImCursorRectangle);
     }
   }
 
   void TerminalItem::refreshFonts() {
-    auto* catalog = window() == nullptr ? nullptr : &WindowFontCatalog::forWindow(*window());
+    auto* const scene_window = window();
+    auto* catalog = scene_window == nullptr ? nullptr : &WindowFontCatalog::forWindow(*scene_window);
     if (font_catalog_ != catalog) {
       QObject::disconnect(font_catalog_connection_);
       font_catalog_ = catalog;
@@ -380,8 +382,8 @@ namespace telar::gui::qt {
   void TerminalItem::setPromptCaret(const QRectF& caret) {
     if (prompt_caret_ != caret) {
       prompt_caret_ = caret;
-      if (hasActiveFocus()) {
-        QGuiApplication::inputMethod()->update(Qt::ImCursorRectangle);
+      if (auto* const input = QGuiApplication::inputMethod(); input != nullptr && hasActiveFocus()) {
+        input->update(Qt::ImCursorRectangle);
       }
 
       promptCaretChanged();
@@ -1299,7 +1301,8 @@ namespace telar::gui::qt {
 
   QSGNode* TerminalItem::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* update_data) {
     const auto* current = pane();
-    if (current == nullptr || controller_ == nullptr || window() == nullptr || !font_collection_) {
+    auto* const scene_window = window();
+    if (current == nullptr || controller_ == nullptr || scene_window == nullptr || !font_collection_) {
       prepared_frame_.pane = {};
       prepared_frame_.links.reset();
       const std::unique_ptr<QSGNode> discarded{previous};
@@ -1359,7 +1362,7 @@ namespace telar::gui::qt {
         .selection = copy.selection,
         .selection_drawn = mapped,
         .bounds = boundingRect(),
-        .scale = window()->effectiveDevicePixelRatio(),
+        .scale = scene_window->effectiveDevicePixelRatio(),
         .appearance = appearance_,
         .box_stroke = font_grid_.box_stroke,
         .pane_focused = hasActiveFocus(),
@@ -1382,7 +1385,7 @@ namespace telar::gui::qt {
         .link_screen = mapped && link_hover_.current() ? drawnScreen() : nullptr,
     };
 
-    auto* node = TerminalScene::synchronizeNode(previous, *window(), frame);
+    auto* node = TerminalScene::synchronizeNode(previous, *scene_window, frame);
 
     prepared_frame_ = {
         .pane = {.pane_id = current->id, .frame_id = current->screen.frameId(), .attached = current->attached, .attachment_generation = current->attachment_generation, .graphics_revision = current->graphics.revision()},
@@ -1417,6 +1420,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::keyPressEvent(QKeyEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     input_method_bypassed_ = false;
     if (pane() == nullptr || controller_ == nullptr) {
       return;
@@ -1491,8 +1498,8 @@ namespace telar::gui::qt {
       controller_->copyBlock(pane_id_, *block, application::BlockCopy::output);
     } else if (clipboard_shortcut && blocks && (event.key() == Qt::Key_Up || event.key() == Qt::Key_Down)) {
       controller_->stepBlock(pane_id_, event.key() == Qt::Key_Up ? application::BlockStep::up : application::BlockStep::down);
-    } else if (clipboard_shortcut && event.key() == Qt::Key_V) {
-      controller_->paste(pane_id_, QGuiApplication::clipboard()->text());
+    } else if (const auto* const clipboard = QGuiApplication::clipboard(); clipboard_shortcut && event.key() == Qt::Key_V && clipboard != nullptr) {
+      controller_->paste(pane_id_, clipboard->text());
     } else {
       return false;
     }
@@ -1551,6 +1558,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::keyReleaseEvent(QKeyEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     input_method_bypassed_ = false;
     if (controller_ != nullptr && controller_->host().releaseKey(*this, *event)) {
       event->accept();
@@ -1560,8 +1571,8 @@ namespace telar::gui::qt {
 
     const auto* current = pane();
     const auto keys = pressed_keys_.viewMut();
-    const auto entry = std::ranges::find_if(keys, [&](const auto& key) {
-      return key.matches(*event);
+    const auto entry = std::ranges::find_if(keys, [&key_event = *event](const auto& key) {
+      return key.matches(key_event);
     });
     if (current != nullptr && entry != keys.end() && !event->isAutoRepeat()) {
       const auto released = std::exchange(*entry, PressedKey{});
@@ -1573,6 +1584,10 @@ namespace telar::gui::qt {
   }
 
   void TerminalItem::inputMethodEvent(QInputMethodEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     // A reconversion replaces text around the caret that the editor answered with (promptText).
     if (event->replacementLength() != 0 && controller_ != nullptr && controller_->prompt().edits(pane_id_)) {
       if (const auto around = promptText(); around.text.hasValue()) {
@@ -1744,7 +1759,8 @@ namespace telar::gui::qt {
 
   void TerminalItem::synchronizeFocus() {
     const auto* current = pane();
-    const auto window_active = window() != nullptr && window()->isActive();
+    const auto* const scene_window = window();
+    const auto window_active = scene_window != nullptr && scene_window->isActive();
     const auto keyboard = hasActiveFocus() && window_active;
     if (keyboard != keyboard_) {
       keyboard_ = keyboard;

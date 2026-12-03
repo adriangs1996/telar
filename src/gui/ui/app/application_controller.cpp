@@ -629,7 +629,9 @@ namespace telar::gui::qt {
     }
 
     // Keep every chrome action reachable, independent of the desktop's text-only Tab policy.
-    QGuiApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
+    if (auto* const hints = QGuiApplication::styleHints(); hints != nullptr) {
+      hints->setTabFocusBehavior(Qt::TabFocusAllControls);
+    }
 
     window_ = &window;
     display_.setWindow(window);
@@ -691,6 +693,10 @@ namespace telar::gui::qt {
   }
 
   bool ApplicationController::eventFilter(QObject* watched, QEvent* event) {
+    if (event == nullptr) {
+      return false;
+    }
+
     if (watched == window_ && frames_.pacing() && event->type() == QEvent::UpdateRequest) {
       return frames_.defer();
     }
@@ -703,11 +709,16 @@ namespace telar::gui::qt {
   }
 
   void ApplicationController::synchronizeCadence() {
-    if (window_ == nullptr || window_->screen() == nullptr) {
+    if (window_ == nullptr) {
       return;
     }
 
-    const auto rate = window_->screen()->refreshRate();
+    const auto* const screen = window_->screen();
+    if (screen == nullptr) {
+      return;
+    }
+
+    const auto rate = screen->refreshRate();
     if (std::isfinite(rate) && rate > 0) {
       const auto fps = static_cast<std::uint16_t>(std::clamp(std::round(rate), qreal{Configuration::minimum_fps}, qreal{Configuration::maximum_fps}));
 
@@ -852,8 +863,8 @@ namespace telar::gui::qt {
       }
 
       // The clipboard the editor reads is the one of this window's machine.
-      if (application::nvim::readsClipboard(session(), session().changedPane())) {
-        const auto text = QGuiApplication::clipboard()->text().toUtf8();
+      if (const auto* const clipboard = QGuiApplication::clipboard(); clipboard != nullptr && application::nvim::readsClipboard(session(), session().changedPane())) {
+        const auto text = clipboard->text().toUtf8();
 
         application::nvim::giveClipboard(sessionMut(), session().changedPane(), {text.constData(), static_cast<std::size_t>(text.size())});
       }
@@ -880,7 +891,10 @@ namespace telar::gui::qt {
 
       break;
     case application::Change::clipboard:
-      QGuiApplication::clipboard()->setText(toQString(session().clipboard()));
+      if (auto* const clipboard = QGuiApplication::clipboard(); clipboard != nullptr) {
+        clipboard->setText(toQString(session().clipboard()));
+      }
+
       break;
     case application::Change::history:
     case application::Change::notification:

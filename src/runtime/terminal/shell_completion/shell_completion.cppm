@@ -159,9 +159,12 @@ export namespace telar::runtime {
     tbc::val_a<ds::String<ConcurrentMemory>> dump_;
     bool dump_checked_ = false;
 
-    // The runtime's locale, so a shell reads the names of files as the pane's does.
+    // The runtime's locale, so a shell reads the names of files as the pane's does: a variable, by
+    // its index in locale_names, and its value.
+    static constexpr ds::Array<std::string_view, 3> locale_names{"LANG", "LC_ALL", "LC_CTYPE"};
+
     struct LocaleVariable {
-      std::string_view name;
+      std::uint8_t name = 0;
       tbc::val_a<ds::String<ConcurrentMemory>> value;
     };
 

@@ -429,7 +429,7 @@ export {
       // Frames it records come from its allocator, region `a`.
       inline explicit Recordings(tbc::mut_a<ConcurrentMemory> memory) noexcept
           : memory_(memory) {
-        randomBytes(&next_id_, sizeof(next_id_));
+        randomBytes(std::as_writable_bytes(std::span{&next_id_, 1}));
       }
 
       inline bool selects(Selection selection) const noexcept {
@@ -777,7 +777,18 @@ export {
   namespace telar::runtime::traffic {
 
     // The traffic control service: its own thread serves clients while proxy threads report flows to it.
-    class [[tbc::shared]] Service : public FlowControl, public HttpControl, public PackagePort { // NOLINT(misc-multiple-inheritance): one service is what proxy threads report flows, HTTP and packages to, and the ports' default hooks are what other implementations keep
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say: the traffic thread, the proxy threads, the
+    // package workers and the runtime share it, and each member is one side's alone or synchronized.
+    // - peers_, heartbeat_, producer_, analysis_ and listener_'s accepts are the traffic thread's
+    //   alone; thread_ is the owner's, and the destructor joins it before any member is destroyed.
+    // - upstream_ and memory_ allocate from a ConcurrentMemory; allow_interception_ and session_
+    //   are written before the thread starts and only read after.
+    // - interception_, http_interception_ and recordings_ lock their own mutex; injections_ and
+    //   attachments_ are channels that lock; a Frame is written before it is published and only
+    //   read after, its owners counted atomically; capture_status_ is read and written under
+    //   capture_mutex_; wake_ is a pipe; the counters and package_control_ are atomic.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] Service : public FlowControl, public HttpControl, public PackagePort { // NOLINT(misc-multiple-inheritance): one service is what proxy threads report flows, HTTP and packages to, and the ports' default hooks are what other implementations keep
       using SensitiveMemory = ErasingAllocator<ConcurrentMemory>;
       using Bytes = ds::Vec<Byte, SensitiveMemory>;
       static constexpr std::size_t maximum_peers = (Limits::subscribers * 2) + 1;
@@ -1017,9 +1028,23 @@ export {
       bool administration = false;
     };
 
-    // Generic over the caller's proxy.
+    // Send, as Rust's `unsafe impl Send` would say, when Proxy is: the owner builds it and the
+    // control service's worker runs it, calling handle and tick.
+    // - memory_ is a ConcurrentMemory, which any thread may call.
+    // - proxy_ is lent by an owner whose thread runs the proxy beside the worker, so the real
+    //   condition on Proxy is Sync, which ProxyControl, the runtime's Proxy, declares: the marker
+    //   asks Proxy for Send only, the trait it asks of the class.
+    // - capture_ is null or a traffic::Service, which is Send and Sync and outlives the backend.
+    // - configuration_ views texts its owner keeps unchanged while the backend lives; the views
+    //   are standard types the rule does not see into (D9).
+    // - selection_, process_arguments_, the children and the cancel flags are written by the
+    //   worker alone once the constructor built them; the destructor, on the owner's thread,
+    //   reads and writes them only after the service that runs the worker joined it.
+    // Not Sync: handle writes what the worker's next call reads.
+    //
+    // Generic over the caller's proxy: ProxyControl, or a test's own.
     template <typename Proxy>
-    class [[tbc::generic]] Backend {
+    class [[tbc::send]] [[tbc::generic]] Backend {
       using Clock = std::chrono::steady_clock;
 
       // How long a helper gets to stop or start, and how often it is checked meanwhile.
@@ -1054,7 +1079,7 @@ export {
 
         while ((capture_child_ > 0 || redirect_child_ > 0) && Clock::now() < deadline) {
           tick();
-          ::poll(nullptr, 0, helper_poll_ms);
+          std::this_thread::sleep_for(std::chrono::milliseconds{helper_poll_ms});
         }
       }
 
@@ -1141,9 +1166,8 @@ export {
     private:
       [[nodiscard]] inline Status status() const noexcept {
         Status status{.proxy = configuration_.proxy, .transparent_tls = configuration_.transparent_tls, .interception = configuration_.interception, .administration = configuration_.administration};
-        const auto proxy = proxy_.clientConfiguration().status();
 
-        status.port = proxy.port.valueOr(0);
+        status.port = proxy_.proxyPort().valueOr(0);
         if (capture_ != nullptr) {
           const auto capture = capture_->captureStatus();
 
@@ -1228,10 +1252,12 @@ export {
           return;
         }
 
+        auto& capture = *capture_;
+
         capture_cancelled_ = true;
-        const auto revision = capture_->stopCapture();
+        const auto revision = capture.stopCapture();
         if (!wait([&] {
-              return capture_->captureStopped(revision) && capture_child_ <= 0;
+              return capture.captureStopped(revision) && capture_child_ <= 0;
             },
                 cancelled)) {
           reply.result = Result::busy;
@@ -1305,11 +1331,14 @@ export {
           return;
         }
 
-        if (capture && capture_->captureStatus().state == traffic::Service::CaptureState::live) {
+        // The capture service when this start asks for it, which the check above found.
+        auto* const service = capture ? capture_ : nullptr;
+
+        if (service != nullptr && service->captureStatus().state == traffic::Service::CaptureState::live) {
           return;
         }
 
-        if ((capture && capture_->captureStatus().state == traffic::Service::CaptureState::offline) || (!capture && proxy_.redirectStatus() != redirect::MonitorState::idle && proxy_.redirectStatus() != redirect::MonitorState::cleanup_required)) {
+        if ((service != nullptr && service->captureStatus().state == traffic::Service::CaptureState::offline) || (!capture && proxy_.redirectStatus() != redirect::MonitorState::idle && proxy_.redirectStatus() != redirect::MonitorState::cleanup_required)) {
           reply.result = Result::busy;
           reply.message = "An existing helper must stop before its selection changes";
           return;
@@ -1350,7 +1379,7 @@ export {
         Command command{memory_, Launch{.arguments = std::span{arguments}.first(count - 1)}, CommandPurpose::administration};
         const auto specification = command.specification({});
         SpawnOptions spawn{0};
-        const FileDescriptor input{::open("/dev/null", combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        [[tbc::unsafe("the path is a NUL-terminated literal, and without O_CREAT open reads no mode")]] const FileDescriptor input{::open("/dev/null", combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (!input) {
           throw SystemError{"Prepare privileged helper input"};
         }
@@ -1360,10 +1389,13 @@ export {
 
         pid_t started = 0;
 
-        checkSpawn(::posix_spawn(&started, specification.executable, &spawn.actions, &spawn.attributes, specification.arguments, specification.environment));
+        [[tbc::unsafe("specification views command's NUL-terminated texts and null-ended arrays of them, alive through the call; spawn holds initialized actions and attributes, and started receives the child's id")]] {
+          checkSpawn(::posix_spawn(&started, specification.executable, &spawn.actions, &spawn.attributes, specification.arguments, specification.environment));
+        }
+
         child = started;
         const auto ready = [&] {
-          return capture ? capture_->captureStatus().state == traffic::Service::CaptureState::live : proxy_.redirectStatus() == redirect::MonitorState::active;
+          return service != nullptr ? service->captureStatus().state == traffic::Service::CaptureState::live : proxy_.redirectStatus() == redirect::MonitorState::active;
         };
 
         wait([&] {
@@ -1374,8 +1406,8 @@ export {
           reply.result = Result::failed;
           reply.message = "The privileged helper did not confirm activation; authorization_argv also provides its terminal diagnostics";
           (capture ? capture_cancelled_ : redirect_cancelled_) = true;
-          if (capture) {
-            capture_->stopCapture();
+          if (service != nullptr) {
+            service->stopCapture();
           } else {
             proxy_.stopRedirect();
           }
@@ -1401,7 +1433,7 @@ export {
           }
 
           tick();
-          ::poll(nullptr, 0, helper_poll_ms);
+          std::this_thread::sleep_for(std::chrono::milliseconds{helper_poll_ms});
         }
 
         return true;
@@ -1413,7 +1445,7 @@ export {
         }
 
         int status = 0;
-        const auto waited = ::waitpid(child, &status, WNOHANG);
+        [[tbc::unsafe("waitpid writes one int, into status, a local")]] const auto waited = ::waitpid(child, &status, WNOHANG);
         if (waited == child || (waited < 0 && sys::lastError() == ECHILD)) {
           child = -1;
         }
@@ -1443,9 +1475,19 @@ export {
     // Administration has its own worker; certificate-store operations never run on
     // the packet, proxy, or terminal workers. Each authenticated connection issues
     // one bounded request. Closing a client only cancels delivery of its reply.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when Memory and Handler are: its worker, its
+    // owner and the package workers that open channels share it.
+    // - memory_ is a ConcurrentAllocator. listener_, peers_ and handler_ are the worker's alone
+    //   once the constructor built them: the owner lends the handler for the service's life and
+    //   does not touch it meanwhile. worker_ is the owner's, and the destructor joins it before
+    //   any member is destroyed.
+    // - attachments_ is a channel that locks; wake_ is a pipe, which the kernel serializes;
+    //   stopping_ is atomic.
+    //
     // Generic over the caller's handler.
     template <ConcurrentAllocator Memory, typename Handler>
-    class [[tbc::generic]] Service : public PackagePort {
+    class [[tbc::send]] [[tbc::sync]] [[tbc::generic]] Service : public PackagePort {
       using Clock = std::chrono::steady_clock;
 
       // How long a peer gets to send its request, and to read its reply.
@@ -1477,10 +1519,14 @@ export {
       inline explicit Service(Memory& memory, std::string_view path, Handler& handler)
           : memory_(memory),
             listener_(path),
-            handler_(handler),
-            worker_([this] {
-              run();
-            }) {}
+            handler_(handler) {
+        // Started once every member it reads is built, as worker_ comes last.
+        [[tbc::unsafe("the worker borrows the service, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
+          worker_ = std::thread([&service = *this] {
+            service.run();
+          });
+        }
+      }
 
       inline ~Service() override {
         stopping_.store(true, std::memory_order_release);
@@ -1499,7 +1545,8 @@ export {
         }
 
         ds::Array<int, 2> descriptors{};
-        if (::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors.dataMut()) != 0) {
+        [[tbc::unsafe("socketpair writes two descriptors into descriptors, which holds two")]] const bool paired = ::socketpair(AF_UNIX, SOCK_STREAM, 0, descriptors.dataMut()) == 0;
+        if (!paired) {
           throw SystemError{"Create package control channel"};
         }
 
@@ -1539,7 +1586,8 @@ export {
           descriptors.atMut(index + 2) = {.fd = peer ? peer->socket.get() : -1, .events = static_cast<short>(peer && peer->reply_bytes ? POLLOUT : POLLIN)};
         }
 
-        if (::poll(descriptors.dataMut(), descriptors.size(), poll_ms) < 0 && sys::lastError() != EINTR) {
+        [[tbc::unsafe("poll reads and updates the descriptors.size() pollfds of descriptors")]] const auto polled = ::poll(descriptors.dataMut(), descriptors.size(), poll_ms);
+        if (polled < 0 && sys::lastError() != EINTR) {
           throw SystemError{"Poll network control"};
         }
 
@@ -1615,7 +1663,8 @@ export {
       // Moves one peer's exchange on; the handler and the stop flag are lent apart from it.
       inline static bool advance(Peer& peer, Handler& handler, const std::atomic<bool>& stopping) {
         if (peer.reply_bytes != 0) {
-          const auto count = ::send(peer.socket.get(), peer.output.bytes().data() + peer.sent, peer.reply_bytes - peer.sent, 0);
+          const auto unsent = peer.output.bytes().subspan(peer.sent, peer.reply_bytes - peer.sent);
+          [[tbc::unsafe("send reads unsent.size() bytes, what unsent views of the peer's output")]] const auto count = ::send(peer.socket.get(), unsent.data(), unsent.size(), 0);
           if (count < 0 && socketWouldBlock(sys::lastError())) {
             return false;
           }
@@ -1629,7 +1678,8 @@ export {
         }
 
         for (std::size_t round = 0; round < 2; ++round) {
-          const auto count = ::recv(peer.socket.get(), peer.input.bytesMut().data() + peer.received, peer.expected - peer.received, 0);
+          const auto missing = peer.input.bytesMut().subspan(peer.received, peer.expected - peer.received);
+          [[tbc::unsafe("recv writes at most missing.size() bytes, what missing views of the peer's input")]] const auto count = ::recv(peer.socket.get(), missing.data(), missing.size(), 0);
           if (count < 0 && socketWouldBlock(sys::lastError())) {
             return false;
           }

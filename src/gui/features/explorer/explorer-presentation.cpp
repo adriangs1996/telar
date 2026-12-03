@@ -307,7 +307,7 @@ namespace telar::gui::features::explorer {
         }
 
         const bool again = std::ranges::any_of(shown.view().first(look.actor_count), [&](const Touch* earlier) {
-          return earlier->actor == touch.actor && earlier->pane == touch.pane;
+          return earlier != nullptr && earlier->actor == touch.actor && earlier->pane == touch.pane;
         });
 
         if (!again && touches.path(touch) == path) {
@@ -640,7 +640,7 @@ namespace telar::gui::features::explorer {
       const auto path = worktrees.path(checkout);
       const auto branch = worktrees.branch(checkout);
       const auto& roster = seen.context.roster;
-      const auto* own = std::ranges::find(worktrees.items, true, &Checkout::main);
+      const auto* const own = std::ranges::find(worktrees.items, true, &Checkout::main);
       const auto base = own == worktrees.items.end() ? std::string_view{} : parentOf(worktrees.path(*own));
       bool tilde = false;
       const auto below = base.size() > 1 && within(path, base) ? path.substr(base.size() + 1) : withoutHome(path, seen.context.home, tilde);
@@ -1685,7 +1685,7 @@ namespace telar::gui::features::explorer {
       addHint(result, keysOf(keymap, Command::pin), {.text = "over the panes"});
     }
 
-    addHint(result, keysOf(keymap, Command::toggle_diff), {.text = "diff", .enabled = entry && !row->directory});
+    addHint(result, keysOf(keymap, Command::toggle_diff), {.text = "diff", .enabled = entry && row != nullptr && !row->directory});
     addHint(result, keysOf(keymap, Command::stage), {.text = "stage", .enabled = entry});
     addHint(result, keysOf(keymap, Command::unstage), {.text = "unstage", .enabled = entry});
 
@@ -1833,11 +1833,11 @@ namespace telar::gui::features::explorer {
       ds::Array<char, help_keys_bytes> written{};
       std::size_t length = 0;
       std::string_view last;
-      const auto add = [&](std::string_view piece) {
-        const auto fits = std::min(piece.size(), written.size() - length);
+      const auto add = [](ds::Array<char, help_keys_bytes>& into, std::size_t& position, std::string_view piece) {
+        const auto fits = std::min(piece.size(), into.size() - position);
 
-        std::ranges::copy(piece.substr(0, fits), written.viewMut().subspan(length).begin());
-        length += fits;
+        std::ranges::copy(piece.substr(0, fits), into.viewMut().subspan(position).begin());
+        position += fits;
       };
 
       for (const auto& shown : text.keys) {
@@ -1849,14 +1849,14 @@ namespace telar::gui::features::explorer {
 
         // `<C-w>j` after `<C-w>h` is its `j` alone.
         if (shown.joins && !last.empty() && sequence.size() == last.size() && sequence.substr(0, sequence.size() - 1) == last.substr(0, last.size() - 1)) {
-          add(sequence.substr(sequence.size() - 1));
+          add(written, length, sequence.substr(sequence.size() - 1));
         } else {
-          add(length == 0 ? std::string_view{} : std::string_view{" "});
-          add(sequence);
+          add(written, length, length == 0 ? std::string_view{} : std::string_view{" "});
+          add(written, length, sequence);
         }
 
         if (shown.letter != '\0') {
-          add({&shown.letter, 1});
+          add(written, length, {&shown.letter, 1});
         }
 
         last = sequence;

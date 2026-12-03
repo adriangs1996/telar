@@ -217,19 +217,14 @@ export namespace telar::runtime::control {
       } else {
         const auto remaining = input.subspan(consumed);
 
+        // libc++ lowers a find over bytes to memchr.
         if (!search.searched || consumed > search.next) {
-          const auto* found = static_cast<const std::uint8_t*>(std::memchr(remaining.data(), escape, remaining.size()));
-
-          search.next = found == nullptr ? input.size() : static_cast<std::size_t>(found - input.data());
+          search.next = consumed + static_cast<std::size_t>(std::ranges::find(remaining, escape) - remaining.begin());
           search.searched = true;
         }
 
-        auto count = search.next - consumed;
-        const auto* first_enquiry = static_cast<const std::uint8_t*>(std::memchr(remaining.data(), enquiry, count));
-        if (first_enquiry != nullptr) {
-          count = static_cast<std::size_t>(first_enquiry - remaining.data());
-        }
-
+        const auto run = remaining.first(search.next - consumed);
+        const auto count = static_cast<std::size_t>(std::ranges::find(run, enquiry) - run.begin());
         if (count == 0) {
           return Step::proceed;
         }
@@ -627,8 +622,8 @@ export namespace telar::runtime::control {
       }
 
       const auto sequence = remaining.first(length);
-      const auto* separator = static_cast<const std::uint8_t*>(std::memchr(sequence.data(), ';', sequence.size()));
-      if (separator == nullptr || !consumer.borrowableApc(Sequence{.kind = Kind::apc, .bytes = sequence.first(separator + 1 - sequence.data()), .ending = Ending::final_byte})) {
+      const auto separator = std::ranges::find(sequence, std::uint8_t{';'});
+      if (separator == sequence.end() || !consumer.borrowableApc(Sequence{.kind = Kind::apc, .bytes = sequence.first(static_cast<std::size_t>(separator - sequence.begin()) + 1), .ending = Ending::final_byte})) {
         return ds::none;
       }
 
@@ -754,7 +749,7 @@ export namespace telar::runtime::control {
         if (size_ < inline_.size()) {
           const auto count = std::min(input.size(), inline_.size() - size_);
 
-          std::memcpy(inline_.dataMut() + size_, input.data(), count);
+          std::ranges::copy(input.first(count), inline_.viewMut().subspan(size_, count).begin());
           size_ += count;
           input = input.subspan(count);
           continue;

@@ -194,7 +194,7 @@ namespace telar::gui::qt {
     std::unique_ptr<QSGNode> detachText(Row& row) {
       std::unique_ptr<QSGNode> previous{std::exchange(row.text_content, nullptr)};
       if (previous) {
-        row.text->removeChildNode(previous.get());
+        row.text.get().removeChildNode(previous.get());
       }
 
       return previous;
@@ -212,7 +212,7 @@ namespace telar::gui::qt {
         rows_(appendSceneNode<QSGTransformNode>(*this)),
         above_text_(appendSceneNode<QSGTransformNode>(*this)),
         overlay_(appendSceneNode<QSGTransformNode>(*this)),
-        images_({.below_background = &below_background_, .below_text = &below_text_, .above_text = &above_text_}),
+        images_({.below_background = below_background_, .below_text = below_text_, .above_text = above_text_}),
         glyphs_(window),
         text_(window),
         overlay_text_(window) {}
@@ -245,10 +245,10 @@ namespace telar::gui::qt {
     row_nodes_.reserve(visible.height);
     for (std::size_t index = 0; index < visible.height; ++index) {
       // Each row can fade and rise into place on its own, for a command's first output.
-      QSGOpacityNode* text_opacity = &appendSceneNode<QSGOpacityNode>(rows_);
-      QSGOpacityNode* background_opacity = &appendSceneNode<QSGOpacityNode>(cell_backgrounds_);
+      auto& text_opacity = appendSceneNode<QSGOpacityNode>(rows_);
+      auto& background_opacity = appendSceneNode<QSGOpacityNode>(cell_backgrounds_);
 
-      row_nodes_.append({.text = &appendSceneNode<QSGTransformNode>(*text_opacity), .background = &appendSceneNode<QSGTransformNode>(*background_opacity), .text_opacity = text_opacity, .background_opacity = background_opacity});
+      row_nodes_.append({.text = appendSceneNode<QSGTransformNode>(text_opacity), .background = appendSceneNode<QSGTransformNode>(background_opacity), .text_opacity = text_opacity, .background_opacity = background_opacity});
     }
 
     columns_ = visible.width;
@@ -258,9 +258,9 @@ namespace telar::gui::qt {
     auto& row = row_nodes_[static_cast<qsizetype>(row_index)];
     auto previous = detachText(row);
 
-    clearSceneChildren(*row.text);
-    clearSceneChildren(*row.background);
-    auto& shapes = appendSceneNode<QSGNode>(*row.text);
+    clearSceneChildren(row.text.get());
+    clearSceneChildren(row.background.get());
+    auto& shapes = appendSceneNode<QSGNode>(row.text.get());
     const QRectF row_bounds{0, static_cast<qreal>(row_index) * frame.font.cell.height(), columns_ * frame.font.cell.width(), frame.font.cell.height()};
 
     text_.begin(row_bounds, frame.scale, frame.bounds, std::move(previous));
@@ -279,7 +279,7 @@ namespace telar::gui::qt {
         inline_ink = std::make_unique<QSGNode>();
       }
 
-      const RowLayers layers{.shapes = inline_ink ? *inline_ink : shapes, .backgrounds = *row.background, .decorations = inline_ink ? *inline_ink : *decorations, .window = window_};
+      const RowLayers layers{.shapes = inline_ink ? *inline_ink : shapes, .backgrounds = row.background.get(), .decorations = inline_ink ? *inline_ink : *decorations, .window = window_};
       const QPointF origin{static_cast<qreal>(column) * frame.font.cell.width(), static_cast<qreal>(row_index) * frame.font.cell.height()};
 
       paintRun(layers, run, frame, origin, glyphs_);
@@ -305,8 +305,8 @@ namespace telar::gui::qt {
       }
     }
 
-    row.text_content = text_.append(*row.text, cells);
-    adoptSceneNode(*row.text, std::move(decorations));
+    row.text_content = text_.append(row.text.get(), cells);
+    adoptSceneNode(row.text.get(), std::move(decorations));
     row.revision = frame.rowRevision(row_index);
     row.source = frame.rowSource(row_index);
     row.appearance = frame.appearance;
@@ -345,8 +345,8 @@ namespace telar::gui::qt {
       if (frame.hidden(position)) {
         if (!row.hidden) {
           detachText(row);
-          clearSceneChildren(*row.text);
-          clearSceneChildren(*row.background);
+          clearSceneChildren(row.text.get());
+          clearSceneChildren(row.background.get());
           row.hidden = true;
         }
 
@@ -365,10 +365,10 @@ namespace telar::gui::qt {
         QMatrix4x4 lift;
 
         lift.translate(0, (static_cast<float>(frame.font.cell.height()) * reveal_drop_cells * (1.0F - settled)) + offset);
-        row.text->setMatrix(lift);
-        row.background->setMatrix(lift);
-        row.text_opacity->setOpacity(static_cast<qreal>(revealed));
-        row.background_opacity->setOpacity(static_cast<qreal>(revealed));
+        row.text.get().setMatrix(lift);
+        row.background.get().setMatrix(lift);
+        row.text_opacity.get().setOpacity(static_cast<qreal>(revealed));
+        row.background_opacity.get().setOpacity(static_cast<qreal>(revealed));
       }
 
       const bool shown = std::exchange(row.hidden, false);
@@ -389,7 +389,10 @@ namespace telar::gui::qt {
       image_rows.revision = frame.view_revision;
     }
 
-    images_.synchronize(frame.owner != nullptr ? *frame.owner : *window.contentItem(), frame.graphics, image_rows, frame.font.cell, frame.scale);
+    if (auto* const image_owner = frame.owner != nullptr ? frame.owner : window.contentItem(); image_owner != nullptr) {
+      images_.synchronize(*image_owner, frame.graphics, image_rows, frame.font.cell, frame.scale);
+    }
+
     paintMatches(frame);
     clearSceneChildren(overlay_);
     paintCursor(frame);

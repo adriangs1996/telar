@@ -153,7 +153,8 @@ namespace telar::gui::qt {
   }
 
   void NativeModeLayout::refreshLayout() {
-    const auto density = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto density = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     ChromeMetrics chrome;
 
     chrome.ratio = static_cast<float>(ratio_ * density);

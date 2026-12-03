@@ -246,7 +246,9 @@ export namespace telar::runtime {
   private:
     void feedCommands(GhosttyTerminal terminal, std::span<const Byte> bytes, TerminalSize size);
 
-    static void advance(GhosttyTerminal terminal, DisplayCells cells, TerminalSize size);
+    // Moves the cursor past an image of `cells`, within the size libghostty holds now: DECCOLM
+    // resizes it without telar's resize, and CURSOR_X is not bounded past it.
+    static void advance(GhosttyTerminal terminal, DisplayCells cells);
 
     KittyCommandScanner scanner_;
     KittyCursor cursor_;
@@ -260,7 +262,7 @@ export namespace telar::runtime {
 
     static ds::Option<GraphicsChildFile> openDecoded(std::span<const std::uint8_t> decoded_path) noexcept;
 
-    static ds::Option<GraphicsChildFile> openPath(const char* decoded) noexcept;
+    static ds::Option<GraphicsChildFile> openPath(std::string_view decoded) noexcept;
 
     [[nodiscard]] bool read(std::span<std::uint8_t> bytes, std::uint64_t offset) const noexcept;
   };

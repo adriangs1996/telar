@@ -140,7 +140,7 @@ namespace telar::gui::features::prompt {
   }
 
   bool Recall::failed(std::string_view command) const noexcept {
-    const auto* found = std::ranges::find_if(entries_, [command](const Entry& entry) {
+    const auto* const found = std::ranges::find_if(entries_, [command](const Entry& entry) {
       return entry.command() == command;
     });
 

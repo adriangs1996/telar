@@ -70,19 +70,27 @@ export {
         }
 
         if (!text.empty()) {
-          std::memmove(storage_.dataMut() + length_, text.data(), text.size());
+          const auto destination = storage_.viewMut().subspan(length_, text.size());
+
+          if (std::less<const char*>{}(text.data(), destination.data())) {
+            std::ranges::copy_backward(text, destination.end());
+          } else if (text.data() != destination.data()) {
+            std::ranges::copy(text, destination.begin());
+          }
+
           length_ += text.size();
         }
       }
 
       template <std::unsigned_integral Number>
       inline void appendDecimal(Number number) {
-        const auto result = std::to_chars(storage_.dataMut() + length_, storage_.dataMut() + Capacity, number);
+        const auto free = storage_.viewMut().subspan(length_);
+        const auto result = std::to_chars(free.data(), std::to_address(free.end()), number);
         if (result.ec == std::errc::value_too_large) {
           throw std::length_error{"Text capacity exceeded"};
         }
 
-        length_ = static_cast<std::size_t>(result.ptr - storage_.data());
+        length_ = std::string_view{storage_.data(), result.ptr}.size();
       }
 
       inline void truncate(std::size_t length) {
@@ -283,7 +291,7 @@ export {
 
       // Generic over the caller's random source, so it stays here and hands the work to draw.
       template <MachineIdentityRandom Random>
-      [[nodiscard]] [[tbc::generic]] static MachineId generate(Random& random) {
+      [[tbc::unsafe("draw hands the lambda back the address it is given, of random, a Random")]] [[nodiscard]] [[tbc::generic]] static MachineId generate(Random& random) {
         return draw(std::addressof(random), [](void* source, std::span<std::uint8_t> bytes) {
           static_cast<Random*>(source)->fill(bytes);
         });

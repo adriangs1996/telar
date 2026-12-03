@@ -27,6 +27,21 @@ namespace telar::gui::features::activity {
       return AgentOrder::Attention::unknown;
     }
 
+    template <Allocator Memory>
+    ds::Option<std::size_t> worktreeIndex(std::span<const Worktree<Memory>> worktrees, const Worktree<Memory>* row) noexcept {
+      if (row == nullptr) {
+        return ds::none;
+      }
+
+      for (std::size_t index = 0; index < worktrees.size(); ++index) {
+        if (&worktrees[index] == row) {
+          return index;
+        }
+      }
+
+      return ds::none;
+    }
+
   }
 
   auto AgentOrder::attention(AgentStatus status) noexcept -> Attention {
@@ -122,11 +137,9 @@ namespace telar::gui::features::activity {
         auto& entry = output_.entries.atMut(output_.count++);
 
         entry = {.source = source_index, .agent = index, .project = projectOf(source.workspaces, agent)};
-        if (row != nullptr) {
-          const auto row_index = static_cast<std::size_t>(row - worktrees.data());
-
-          entry.worktree = row_index;
-          represented.atMut(row_index) = true;
+        if (const auto row_index = worktreeIndex(worktrees.view(), row)) {
+          entry.worktree = *row_index;
+          represented.atMut(*row_index) = true;
         }
       }
 

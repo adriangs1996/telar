@@ -190,7 +190,12 @@ namespace telar::gui::features::nvim {
         editor.grids.push(ds::makeBox<Grid>(made_in, made_in, message.grid));
       }
 
-      const auto drawn = draw(*gridOf(editor, message.grid), message);
+      auto* grid = gridOf(editor, message.grid);
+      if (grid == nullptr) {
+        return lose(editor);
+      }
+
+      const auto drawn = draw(*grid, message);
       if (drawn == Drawn::lost) {
         return lose(editor);
       }
@@ -1430,7 +1435,7 @@ namespace telar::gui::features::nvim {
     };
 
     const bool folded = std::ranges::none_of(query, capital);
-    const auto rest = line.substr(from);
+    const std::span rest{line.substr(from)};
     const auto found = std::ranges::search(rest, query, [&](char left, char right) {
       return folded ? lower(left) == lower(right) : left == right;
     });

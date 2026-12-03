@@ -177,54 +177,54 @@ namespace telar::gui::features::paths {
   }
 
   PathPickerPage::PathPickerPage(const PathPicker& picker) noexcept
-      : picker_(&picker) {}
+      : picker_(picker) {}
 
   std::span<const PathPickerMatch> PathPickerPage::matches() const noexcept {
-    return picker_->matches();
+    return picker_.matches();
   }
 
   std::string_view PathPickerPage::path(const PathPickerMatch& match) const noexcept {
-    return picker_->path(match);
+    return picker_.path(match);
   }
 
   std::string_view PathPickerPage::root() const noexcept {
-    return picker_->root();
+    return picker_.root();
   }
 
   std::string_view PathPickerPage::anchor() const noexcept {
-    return picker_->anchor();
+    return picker_.anchor();
   }
 
   std::string_view PathPickerPage::error() const noexcept {
-    return picker_->error();
+    return picker_.error();
   }
 
   PathPickerPhase PathPickerPage::phase() const noexcept {
-    return picker_->phase();
+    return picker_.phase();
   }
 
   std::uint64_t PathPickerPage::paneId() const noexcept {
-    return picker_->paneId();
+    return picker_.paneId();
   }
 
   std::uint64_t PathPickerPage::pendingRequest() const noexcept {
-    return picker_->pendingRequest();
+    return picker_.pendingRequest();
   }
 
   std::uint64_t PathPickerPage::revision() const noexcept {
-    return picker_->revision();
+    return picker_.revision();
   }
 
   std::uint32_t PathPickerPage::scanned() const noexcept {
-    return picker_->scanned();
+    return picker_.scanned();
   }
 
   bool PathPickerPage::complete() const noexcept {
-    return picker_->complete();
+    return picker_.complete();
   }
 
   bool PathPickerPage::truncated() const noexcept {
-    return picker_->truncated();
+    return picker_.truncated();
   }
 
   PathPickerPage page(const State& state) noexcept {

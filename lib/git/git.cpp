@@ -84,15 +84,16 @@ namespace telar::git {
     // HEAD and either commondir or objects/ and refs/, before anything is read.
     bool looksLikeGitDirectory(int directory) noexcept {
       struct stat status{};
-      if (::fstatat(directory, "HEAD", &status, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(status.st_mode)) {
+
+      if (runtime::fstatAtPath(directory, "HEAD", status, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISREG(status.st_mode)) {
         return false;
       }
 
-      if (::fstatat(directory, "commondir", &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(status.st_mode)) {
+      if (runtime::fstatAtPath(directory, "commondir", status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(status.st_mode)) {
         return true;
       }
 
-      return ::fstatat(directory, "objects", &status, 0) == 0 && S_ISDIR(status.st_mode) && ::fstatat(directory, "refs", &status, 0) == 0 && S_ISDIR(status.st_mode);
+      return runtime::fstatAtPath(directory, "objects", status, 0) == 0 && S_ISDIR(status.st_mode) && runtime::fstatAtPath(directory, "refs", status, 0) == 0 && S_ISDIR(status.st_mode);
     }
 
     // A remote's HEAD names its default branch: it is no branch of its own.
@@ -104,6 +105,10 @@ namespace telar::git {
     // order and at most `maximum_depth` directories deep; `name` holds the ref name of the entry
     // being read.
     void looseBranches(int heads, ds::String<Memory>& name, BranchWalk& walk) {
+      if (walk.visit == nullptr) {
+        return;
+      }
+
       constexpr std::size_t maximum_depth = 16;
       // The open directories from refs/heads down, and the length of `name` where each one's
       // entries start.
@@ -130,14 +135,14 @@ namespace telar::git {
           return;
         }
 
-        const char* const child_name = std::data(entry->d_name);
-        const std::string_view child{child_name};
+        const std::string_view child{std::data(entry->d_name)};
         if (child == "." || child == "..") {
           continue;
         }
 
         struct stat state{};
-        if (::fstatat(directory, child_name, &state, AT_SYMLINK_NOFOLLOW) != 0) {
+        const auto stated = runtime::fstatAtPath(directory, child, state, AT_SYMLINK_NOFOLLOW);
+        if (stated != 0) {
           continue;
         }
 
@@ -146,7 +151,7 @@ namespace telar::git {
         name.push('/');
         name.append(child);
         if (S_ISDIR(state.st_mode) && depth < maximum_depth) {
-          auto nested = openDirectory(directory, child_name, FinalLink::refuse);
+          auto nested = openDirectory(directory, child, FinalLink::refuse);
           if (nested) {
             name_sizes.atMut(depth) = size;
             ++depth;
@@ -168,7 +173,7 @@ namespace telar::git {
       : branch(memory),
         upstream_name(memory) {}
 
-  StatusReader::StatusReader(Memory& memory, Limits limits)
+  StatusReader::StatusReader(ConcurrentMemory& memory, Limits limits)
       : memory_(memory),
         limits_(limits),
         status_(memory),
@@ -231,7 +236,7 @@ namespace telar::git {
 
     try {
       static_cast<void>(parseConfig(std::string_view{config_bytes_}, config_scratch_, [&](const ConfigEntry& entry) {
-        if (asciiEqualIgnoreCase(entry.section, "remote") && asciiEqualIgnoreCase(entry.key, "url") && !entry.subsection.empty()) {
+        if (visit != nullptr && asciiEqualIgnoreCase(entry.section, "remote") && asciiEqualIgnoreCase(entry.key, "url") && !entry.subsection.empty()) {
           visit(target, entry.subsection);
         }
 
@@ -248,7 +253,8 @@ namespace telar::git {
 
     try {
       ds::String<Memory> log{memory_};
-      if (readWhole(common_.get(), "logs/refs/stash", log, limits_.packed_refs, nullptr) != ReadStatus::ok) {
+      const auto read = readWhole(common_.get(), "logs/refs/stash", log, limits_.packed_refs, nullptr);
+      if (read != ReadStatus::ok) {
         return 0;
       }
 
@@ -259,7 +265,7 @@ namespace telar::git {
   }
 
   void StatusReader::visitReferences(std::string_view space, std::size_t limit, void* target, void (*visit)(void*, std::string_view)) const noexcept {
-    if (status_.repository != RepositoryState::ready || !common_) {
+    if (status_.repository != RepositoryState::ready || !common_ || visit == nullptr) {
       return;
     }
 
@@ -267,8 +273,7 @@ namespace telar::git {
 
     try {
       ds::String<Memory> name{memory_, space};
-      PathName terminated;
-      const auto heads = terminated.assign({space}) ? openDirectory(common_.get(), terminated.cString(), FinalLink::refuse) : FileDescriptor{};
+      const auto heads = openDirectory(common_.get(), space, FinalLink::refuse);
       if (heads) {
         looseBranches(heads.get(), name, walk);
       }
@@ -350,19 +355,19 @@ namespace telar::git {
     inputs.config = fingerprintAt(common_.get(), "config");
     inputs.worktree_config = config_.worktree_config ? fingerprintAt(gitdir_.get(), "config.worktree") : Fingerprint{};
     inputs.packed_refs = fingerprintAt(common_.get(), "packed-refs");
+    inputs.shallow = fingerprintAt(common_.get(), "shallow");
+
     inputs.branch = referenceFingerprint(head_reference_);
     inputs.upstream = referenceFingerprint(upstream_reference_);
-    inputs.shallow = fingerprintAt(common_.get(), "shallow");
     return inputs;
   }
 
   Fingerprint StatusReader::referenceFingerprint(std::string_view name) const noexcept {
-    PathName path;
-    if (name.empty() || !path.assign({name})) {
+    if (name.empty()) {
       return {};
     }
 
-    return fingerprintAt(perWorktreeReference(name) ? gitdir_.get() : common_.get(), path.cString());
+    return fingerprintAt(perWorktreeReference(name) ? gitdir_.get() : common_.get(), name);
   }
 
   void StatusReader::readRepository(std::string_view directory, bool refs_only) {
@@ -397,7 +402,8 @@ namespace telar::git {
 
     struct stat gitdir_status{};
     struct stat common_status{};
-    if (::fstat(found.gitdir.get(), &gitdir_status) != 0 || ::fstat(found.common.get(), &common_status) != 0) {
+    const bool stated = sys::fstat(found.gitdir.get(), gitdir_status) == 0 && sys::fstat(found.common.get(), common_status) == 0;
+    if (!stated) {
       forget();
       reset(RepositoryState::unknown);
       return;
@@ -475,7 +481,8 @@ namespace telar::git {
     }
 
     struct stat current_status{};
-    if (::fstat(current.get(), &current_status) != 0) {
+    const auto stated = sys::fstat(current.get(), current_status);
+    if (stated != 0) {
       return Discovered::error;
     }
 
@@ -497,7 +504,8 @@ namespace telar::git {
 
       auto parent = openDirectory(current.get(), "..");
       struct stat parent_status{};
-      if (!parent || ::fstat(parent.get(), &parent_status) != 0) {
+      const bool parent_stated = parent && sys::fstat(parent.get(), parent_status) == 0;
+      if (!parent_stated) {
         return Discovered::error;
       }
 
@@ -514,7 +522,8 @@ namespace telar::git {
 
   ds::Option<Discovered> StatusReader::discoverDotGit(FileDescriptor& current, const struct stat& current_status, Discovery& found) const {
     struct stat dot{};
-    if (::fstatat(current.get(), ".git", &dot, 0) != 0) {
+    const auto stated = runtime::fstatAtPath(current.get(), ".git", dot, 0);
+    if (stated != 0) {
       return sys::lastError() == ENOENT || sys::lastError() == ENOTDIR ? ds::none : ds::Option{Discovered::error};
     }
 
@@ -555,7 +564,8 @@ namespace telar::git {
   Discovered StatusReader::readGitFile(FileDescriptor& current, Discovery& found) const {
     ds::Array<char, small_file_capacity> bytes{};
     std::string_view contents;
-    if (readSmall(current.get(), ".git", bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents) != ReadStatus::ok) {
+    const auto read = readSmall(current.get(), ".git", bytes.viewMut().first(std::min(bytes.size(), limits_.small_file)), contents);
+    if (read != ReadStatus::ok) {
       return Discovered::invalid;
     }
 
@@ -587,7 +597,8 @@ namespace telar::git {
 
   Discovered StatusReader::checkGitDirectory(int directory, FileDescriptor& common) const {
     struct stat status{};
-    if (::fstat(directory, &status) != 0) {
+    const auto stated = sys::fstat(directory, status);
+    if (stated != 0) {
       return Discovered::error;
     }
 
@@ -617,7 +628,8 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    if (::fstat(common.get(), &status) != 0) {
+    const auto common_stated = sys::fstat(common.get(), status);
+    if (common_stated != 0) {
       return Discovered::error;
     }
 
@@ -625,7 +637,8 @@ namespace telar::git {
       return Discovered::not_owned;
     }
 
-    if (readSmall(directory, "HEAD", small, contents) != ReadStatus::ok) {
+    const auto head = readSmall(directory, "HEAD", small, contents);
+    if (head != ReadStatus::ok) {
       return Discovered::invalid;
     }
 
@@ -635,7 +648,8 @@ namespace telar::git {
       return Discovered::invalid;
     }
 
-    if (::fstatat(common.get(), "objects", &status, 0) != 0 || !S_ISDIR(status.st_mode) || ::fstatat(common.get(), "refs", &status, 0) != 0 || !S_ISDIR(status.st_mode)) {
+    const bool directories = runtime::fstatAtPath(common.get(), "objects", status, 0) == 0 && S_ISDIR(status.st_mode) && runtime::fstatAtPath(common.get(), "refs", status, 0) == 0 && S_ISDIR(status.st_mode);
+    if (!directories) {
       return Discovered::invalid;
     }
 
@@ -650,7 +664,8 @@ namespace telar::git {
 
     auto directory = openDirectory(gitdir_.get(), path.cString());
     struct stat status{};
-    if (!directory || ::fstat(directory.get(), &status) != 0) {
+    const bool stated = directory && sys::fstat(directory.get(), status) == 0;
+    if (!stated) {
       return RepositoryState::invalid;
     }
 
@@ -683,11 +698,12 @@ namespace telar::git {
       return config_state_;
     }
 
+    // Each visitor borrows `valid` for its own parse alone, so the checks between the parses read it.
     bool valid = true;
-    const auto visit = [&](bool worktree_file) {
-      return [&, worktree_file](const ConfigEntry& entry) {
+    const auto visit = [this](bool worktree_file, bool& verdict) {
+      return [this, worktree_file, &verdict](const ConfigEntry& entry) {
         if (asciiEqualIgnoreCase(entry.section, "core") && entry.subsection.empty()) {
-          valid = coreVariable(entry, worktree_file) && valid;
+          verdict = coreVariable(entry, worktree_file) && verdict;
         } else if (asciiEqualIgnoreCase(entry.section, "extensions") && entry.subsection.empty() && !worktree_file) {
           extension(entry);
         }
@@ -695,7 +711,7 @@ namespace telar::git {
         return true;
       };
     };
-    if (read == ReadStatus::ok && !parseConfig(std::string_view{config_bytes_}, config_scratch_, visit(false))) {
+    if (read == ReadStatus::ok && !parseConfig(std::string_view{config_bytes_}, config_scratch_, visit(false, valid))) {
       valid = false;
     }
 
@@ -708,7 +724,7 @@ namespace telar::git {
     if (valid && config_.worktree_config) {
       const auto worktree_read = readWhole(gitdir_.get(), "config.worktree", worktree_config_bytes_, limits_.config_file, &inputs_.worktree_config);
       if (worktree_read == ReadStatus::invalid ||
-          (worktree_read == ReadStatus::ok && !parseConfig(std::string_view{worktree_config_bytes_}, config_scratch_, visit(true)))) {
+          (worktree_read == ReadStatus::ok && !parseConfig(std::string_view{worktree_config_bytes_}, config_scratch_, visit(true, valid)))) {
         valid = false;
       }
     } else {
@@ -820,12 +836,14 @@ namespace telar::git {
     if (!packed_loaded_ || packed != inputs_.packed_refs) {
       packed_loaded_ = true;
       packed_state_ = readWhole(common_.get(), "packed-refs", packed_refs_, limits_.packed_refs, &inputs_.packed_refs);
+
       if (packed_state_ == ReadStatus::missing) {
         inputs_.packed_refs = {};
       }
     }
 
-    if (readSmall(gitdir_.get(), "HEAD", small, contents, &inputs_.head) != ReadStatus::ok) {
+    const auto head_read = readSmall(gitdir_.get(), "HEAD", small, contents, &inputs_.head);
+    if (head_read != ReadStatus::ok) {
       inputs_.head = {};
       return;
     }

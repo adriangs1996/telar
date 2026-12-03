@@ -57,7 +57,8 @@ namespace telar::remote {
         ds::Array<char, digits> text{};
         const auto* const end = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), number).ptr;
 
-        append({text.data(), static_cast<std::size_t>(end - text.data())});
+        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
+        append(std::string_view{text.data(), end});
       }
 
       [[nodiscard]] std::string_view view() const noexcept {
@@ -89,7 +90,7 @@ namespace telar::remote {
         return;
       }
 
-      ::unlink(file.data());
+      runtime::unlinkPath(file.data());
     }
 
     bool ownedByUser(int socket) noexcept {
@@ -100,7 +101,7 @@ namespace telar::remote {
 
     // A socket listening on `address`; none when the address is taken or its family is absent.
     FileDescriptor listenOn(const runtime::NetworkAddress& address) noexcept {
-      FileDescriptor socket{::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
+      FileDescriptor socket{sys::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
 
       if (!socket) {
         return socket;
@@ -116,13 +117,15 @@ namespace telar::remote {
       const int only = 1;
 
       if (address.storage.ss_family == AF_INET6) {
-        static_cast<void>(::setsockopt(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY, &only, sizeof(only)));
+        static_cast<void>(sys::setSocketOption(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY, only));
       }
 
       // A port a forward just left is taken again at once, not after its last connections
       // have been forgotten.
-      static_cast<void>(::setsockopt(socket.get(), SOL_SOCKET, SO_REUSEADDR, &only, sizeof(only)));
-      if (::bind(socket.get(), address.address(), address.length) != 0 || ::listen(socket.get(), listen_backlog) != 0) {
+      static_cast<void>(sys::setSocketOption(socket.get(), SOL_SOCKET, SO_REUSEADDR, only));
+
+      [[tbc::unsafe("bind reads address.length bytes of the address's own storage, the length of its family")]] const bool listening = ::bind(socket.get(), address.address(), address.length) == 0 && ::listen(socket.get(), listen_backlog) == 0;
+      if (!listening) {
         socket.reset();
       }
 
@@ -133,7 +136,8 @@ namespace telar::remote {
       sockaddr_in address{};
       socklen_t length = sizeof(address);
 
-      if (::getsockname(socket, reinterpret_cast<sockaddr*>(&address), &length) != 0) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      [[tbc::unsafe("getsockname writes at most length bytes, the size of the local sockaddr_in the socket API takes as a sockaddr")]] const auto named = ::getsockname(socket, reinterpret_cast<sockaddr*>(&address), &length); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      if (named != 0) {
         return 0;
       }
 
@@ -201,8 +205,8 @@ namespace telar::remote {
         return true;
       }
 
-      char byte = 0;
-      const auto count = ::read(socket, &byte, 1);
+      ds::Array<char, 1> byte{};
+      const auto count = sys::read(socket, byte.viewMut());
 
       return count > 0 || (count < 0 && runtime::socketWouldBlock(sys::lastError()));
     }
@@ -212,19 +216,24 @@ namespace telar::remote {
     public:
       explicit RawTerminal(int terminal) noexcept
           : terminal_(terminal) {
-        if (::tcgetattr(terminal_, &saved_) != 0) {
+        [[tbc::unsafe("tcgetattr fills saved_, this object's termios")]] const auto fetched = ::tcgetattr(terminal_, &saved_);
+        if (fetched != 0) {
           return;
         }
 
         termios raw = saved_;
 
-        ::cfmakeraw(&raw);
-        active_ = ::tcsetattr(terminal_, TCSAFLUSH, &raw) == 0;
+        [[tbc::unsafe("cfmakeraw and tcsetattr take raw, a local termios")]] {
+          ::cfmakeraw(&raw);
+          active_ = ::tcsetattr(terminal_, TCSAFLUSH, &raw) == 0;
+        }
       }
 
       ~RawTerminal() {
         if (active_) {
-          ::tcsetattr(terminal_, TCSAFLUSH, &saved_);
+          [[tbc::unsafe("tcsetattr reads saved_, the termios the constructor filled")]] {
+            ::tcsetattr(terminal_, TCSAFLUSH, &saved_);
+          }
         }
       }
 
@@ -300,7 +309,8 @@ namespace telar::remote {
 
     std::ranges::copy(control.view(), control_file_.viewMut().begin());
     control_ = listenUnix(control.view());
-    if (::pipe(wake_.dataMut()) != 0) {
+    const auto piped = sys::pipe(wake_.viewMut());
+    if (piped != 0) {
       throw SystemError{"Create the gateway's wake pipe"};
     }
 
@@ -316,17 +326,21 @@ namespace telar::remote {
       std::this_thread::sleep_for(poll_interval);
     }
 
-    for (const auto end : wake_) {
-      ::close(end);
+    // The constructor threw unless pipe filled wake_ and control() fit the path in control_file_,
+    // shorter than the zeroed array.
+    [[tbc::unsafe("wake_ holds the pipe's two ends, which only this link closes")]] {
+      for (const auto end : wake_) {
+        ::close(end);
+      }
     }
 
-    ::unlink(control_file_.data());
+    runtime::unlinkPath(control_file_.data());
   }
 
   void Link::wake() const noexcept {
-    const char byte = 0;
+    constexpr ds::Array<char, 1> byte{};
 
-    static_cast<void>(::write(wake_[1], &byte, 1));
+    static_cast<void>(sys::write(wake_[1], byte.view()));
   }
 
   void Link::stop() noexcept {
@@ -397,9 +411,11 @@ namespace telar::remote {
       try {
         // The descriptor crosses as a number, and is the thread's once the thread has started:
         // one that could not start leaves the connection here, which closes it.
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get(), role] {
-          answer(FileDescriptor{descriptor}, role);
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&link = *this, descriptor = socket.get(), role] {
+          link.answer(FileDescriptor{descriptor}, role);
+        });
+
+        thread.detach();
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -423,18 +439,20 @@ namespace telar::remote {
         // A link nobody has used for a while ends, and so does one whose socket was removed,
         // with the directory it lived in or by a newer link: nothing could reach it again.
         last_used = busy() ? Clock::now() : last_used;
-        if (Clock::now() - last_used >= idle_lifetime || ::access(control_file_.data(), F_OK) != 0) {
+        const bool ended = Clock::now() - last_used >= idle_lifetime || runtime::accessPath(control_file_.data(), F_OK) != 0;
+        if (ended) {
           return;
         }
       }
 
-      if (::poll(waits.entries.dataMut(), static_cast<nfds_t>(waits.count), wait_ms) < 0 && sys::lastError() != EINTR) {
+      const auto ready = sys::poll(waits.entries.viewMut().first(waits.count), wait_ms);
+      if (ready < 0 && sys::lastError() != EINTR) {
         return;
       }
 
       ds::Array<char, wake_bytes> drained{};
 
-      while (::read(wake_[0], drained.dataMut(), drained.size()) > 0) {
+      while (sys::read(wake_[0], drained.viewMut()) > 0) {
       }
 
       for (std::size_t index = 1; index < waits.count; ++index) {
@@ -591,9 +609,11 @@ namespace telar::remote {
     entry.watched = true;
     threads_.fetch_add(1);
     try {
-      runtime::startThread("Start a gateway connection", [this, machine] {
-        watch(machine);
-      }).detach();
+      [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&link = *this, machine] {
+        link.watch(machine);
+      });
+
+      thread.detach();
     } catch (const SystemError&) {
       entry.watched = false;
       threads_.fetch_sub(1);
@@ -736,26 +756,28 @@ namespace telar::remote {
     }
 
     try {
-      runtime::startThread("Start a gateway connection", [this, machine, endpoint] {
+      [[tbc::unsafe("the thread is detached, but uses the link only until it counts itself out of threads_, its last access to it, and the destructor waits for threads_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&link = *this, machine, endpoint] {
         ds::Option<Channel> channel;
 
         try {
-          channel.emplace(Channel::dial(contexts_, endpoint, Service::run, Clock::now() + dial_timeout));
+          channel.emplace(Channel::dial(link.contexts_, endpoint, Service::run, Clock::now() + dial_timeout));
         } catch (const std::exception&) {
           channel.reset();
         }
 
         {
-          const std::scoped_lock lock{mutex_};
-          auto& entry = machines_.atMut(machine);
+          const std::scoped_lock lock{link.mutex_};
+          auto& entry = link.machines_.atMut(machine);
 
           entry.ready = std::move(channel);
           entry.ready_since = Clock::now();
           entry.readying = false;
         }
 
-        threads_.fetch_sub(1);
-      }).detach();
+        link.threads_.fetch_sub(1);
+      });
+
+      thread.detach();
     } catch (const SystemError&) {
       const std::scoped_lock lock{mutex_};
 
@@ -1371,7 +1393,8 @@ namespace telar::remote {
       RunRequest request{.terminal = remote.terminal};
       winsize size{};
 
-      if (remote.terminal && ::ioctl(remote.streams.input, TIOCGWINSZ, &size) == 0 && size.ws_row != 0 && size.ws_col != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      [[tbc::unsafe("TIOCGWINSZ writes one winsize, to size, a local")]] const bool sized = remote.terminal && ::ioctl(remote.streams.input, TIOCGWINSZ, &size) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      if (sized && size.ws_row != 0 && size.ws_col != 0) {
         request.rows = size.ws_row;
         request.columns = size.ws_col;
       }

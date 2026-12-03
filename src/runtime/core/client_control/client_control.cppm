@@ -254,7 +254,7 @@ export {
           const auto* pane = findPane(panes, {.id = report.reporter.pane, .generation = report.reporter.generation});
           const bool gone = pane == nullptr || pane->exit_status;
           const bool timed_out = now.nanoseconds - report.observed.nanoseconds >= report_timeout.count();
-          const bool rechecked = !gone && report.rechecked(pane->process_rechecks);
+          const bool rechecked = !gone && pane != nullptr && report.rechecked(pane->process_rechecks);
           const bool accepted = !gone && accepts(agents, report.reporter);
           if (gone || timed_out || rechecked || accepted) {
             report.answer_rechecked = rechecked || accepted;
@@ -269,7 +269,9 @@ export {
         });
 
         for (std::size_t index = 0; index < due.count; ++index) {
-          due.clients.atMut(index) = ordered[index]->id;
+          if (const auto* const client = ordered[index]; client != nullptr) {
+            due.clients.atMut(index) = client->id;
+          }
         }
 
         return due;
@@ -975,7 +977,7 @@ export {
           const auto slot = next_slot_++ % panes.size();
           // What a terminal prints is read for the agent in it; another kind of pane prints nothing.
           auto* const pane = panes[slot];
-          if (!asTerminal(pane)) {
+          if (pane == nullptr || !asTerminal(pane)) {
             continue;
           }
 

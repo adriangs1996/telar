@@ -179,7 +179,9 @@ export {
         };
 
         const auto forward = [](void* target, std::string_view text, PaletteRole color) {
-          (*static_cast<decltype(call)*>(target))(text, color);
+          [[tbc::unsafe("target is call's address, which visitErased hands back unchanged while it runs")]] {
+            (*static_cast<decltype(call)*>(target))(text, color);
+          }
         };
 
         visitErased(data, {.target = &call, .call = forward});

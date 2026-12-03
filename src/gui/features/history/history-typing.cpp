@@ -148,12 +148,18 @@ namespace telar::gui::features::history {
         continue;
       }
 
-      const auto amount = count(value.substr(0, value.size() - unit.suffix.size()), std::numeric_limits<std::int64_t>::max() / unit.nanoseconds);
+      // Every unit is positive, but the guard is what shows the division cannot overflow.
+      const auto per_unit = unit.nanoseconds;
+      if (per_unit <= 0) {
+        return {};
+      }
+
+      const auto amount = count(value.substr(0, value.size() - unit.suffix.size()), std::numeric_limits<std::int64_t>::max() / per_unit);
       if (!amount) {
         return {};
       }
 
-      result.nanoseconds = *amount * unit.nanoseconds;
+      result.nanoseconds = *amount * per_unit;
       return result;
     }
 
@@ -189,9 +195,15 @@ namespace telar::gui::features::history {
           continue;
         }
 
-        const auto amount = count(value.substr(1, value.size() - 2), farthest / unit.milliseconds);
+        // Every unit is positive, but the guard is what shows the division cannot overflow.
+        const auto per_unit = unit.milliseconds;
+        if (per_unit <= 0) {
+          return {};
+        }
 
-        return amount ? ds::Option{sampled.now_ms - (*amount * unit.milliseconds)} : ds::none;
+        const auto amount = count(value.substr(1, value.size() - 2), farthest / per_unit);
+
+        return amount ? ds::Option{sampled.now_ms - (*amount * per_unit)} : ds::none;
       }
 
       return {};

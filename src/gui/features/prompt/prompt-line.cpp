@@ -700,9 +700,10 @@ namespace telar::gui::features::prompt {
 
     for (const auto& choice : choices) {
       const auto text = choice.text.view();
-      const auto [ends, _] = std::ranges::mismatch(common, text);
+      const std::span shared{common};
+      const auto [ends, _] = std::ranges::mismatch(shared, text);
 
-      common = common.substr(0, static_cast<std::size_t>(ends - common.begin()));
+      common = common.substr(0, static_cast<std::size_t>(ends - shared.begin()));
     }
 
     // Whole characters only: a common start may end inside one.

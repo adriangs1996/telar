@@ -15,6 +15,7 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.shell.syntax;
 import telar.base.ds;
+import :access;
 
 namespace telar::gui::application {
 
@@ -50,15 +51,16 @@ namespace telar::gui::application {
     }
 
     const auto key = blockKey(*pane, index);
-    const auto* const found = std::ranges::find(pane->folded, key);
-    if (fold == (found != pane->folded.end())) {
+    const auto folded = pane->folded.view();
+    const auto found = std::ranges::find(folded, key);
+    if (fold == (found != folded.end())) {
       return;
     }
 
     if (fold) {
       pane->folded.push(key);
     } else {
-      static_cast<void>(pane->folded.remove(static_cast<std::size_t>(found - pane->folded.begin())));
+      static_cast<void>(pane->folded.remove(static_cast<std::size_t>(found - folded.begin())));
     }
 
     refreshFolds(*pane);
@@ -958,7 +960,7 @@ namespace telar::gui::application {
       if (features::notifications::CommandAlerts::alerts(configuration.long_commands, finished, watched)) {
         features::notifications::CommandAlerts::Message message;
 
-        notifications::publish(*this, features::notifications::CommandAlerts::input(finished, message), now_());
+        notifications::publish(*this, features::notifications::CommandAlerts::input(finished, message), Access::now(*this));
       }
     }
   }

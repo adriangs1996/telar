@@ -629,7 +629,9 @@ export {
         // broken invariant, which stops the runtime as the throw out of this noexcept function did.
         auto* const found = model.panes.find(identity);
         if (found == nullptr) {
-          std::abort();
+          [[tbc::unsafe("abort takes no argument and does not return")]] {
+            std::abort();
+          }
         }
 
         visitPaneAs(*found, [&](auto kind) {
@@ -1208,9 +1210,9 @@ export {
         constexpr std::size_t identity_text_bytes = 32;
         const auto set_identity = [&](std::string_view name, std::uint64_t value) {
           ds::Array<char, identity_text_bytes> text{};
-          const auto converted = std::to_chars(text.dataMut(), text.dataMut() + text.size(), value);
+          const auto converted = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), value);
 
-          command.setEnvironment({.name = name, .value = {text.data(), static_cast<std::size_t>(converted.ptr - text.data())}});
+          command.setEnvironment({.name = name, .value = std::string_view{text.data(), converted.ptr}});
         };
 
         set_identity("TELAR_PANE_ID", identity.id);

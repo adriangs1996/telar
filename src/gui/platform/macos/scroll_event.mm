@@ -33,7 +33,7 @@ namespace {
 
 }
 
-bool telarGuiReadNativeScrollInput(const void* event_message, const void* ns_view, TelarGuiNativeScrollInput* out) {
+bool telarGuiReadNativeScrollInput(const void* event_message, const void* ns_view, TelarGuiNativeScrollInput* out) noexcept {
   if (event_message == nullptr || ns_view == nullptr || out == nullptr) {
     return false;
   }

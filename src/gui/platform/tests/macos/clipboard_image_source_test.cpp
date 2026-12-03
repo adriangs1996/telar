@@ -74,10 +74,10 @@ namespace {
     }
   }
 
-  void encodedFormatsAndRevisionChanges(void* board, ApplicationAllocator& memory) {
+  void encodedFormatsAndSnapshots(void* board, ApplicationAllocator& memory) {
     for (const std::uint8_t format : {telar_test_image_png, telar_test_image_tiff, telar_test_image_jpeg}) {
       check(telarTestPasteboardSetSampleImage(board, format, sample_pixels.data(), image_width, image_height), "the private board must accept fixture data");
-      const auto source = ClipboardImageSource::retainPasteboard(board);
+      const auto source = ClipboardImageSource::copyPasteboard(memory, board);
       const auto captured = source.read(memory, request);
 
       check(captured.request.capture == request.capture && captured.width == image_width && captured.height == image_height && captured.png.size() != 0, "supported formats must produce an owned PNG with exact capture identity");
@@ -85,7 +85,11 @@ namespace {
 
       check(telarTestBytesArePng(bytes.data(), bytes.size()), "the worker must normalize each source to PNG");
       telarTestPasteboardClear(board);
-      expectFailure(source, memory, ClipboardImageError::changed);
+      check(source.read(memory, request).width == image_width, "a snapshot keeps what it copied after the pasteboard changes");
+
+      const auto cleared = ClipboardImageSource::copyPasteboard(memory, board);
+
+      expectFailure(cleared, memory, ClipboardImageError::no_image);
     }
   }
 
@@ -97,7 +101,7 @@ namespace {
 
     check(telarTestPasteboardWritePngFile(path.toUtf8().constData(), sample_pixels.data(), image_width, image_height), "the owned fixture PNG must be written");
     check(telarTestPasteboardSetFileUrl(board, path.toUtf8().constData()), "the private board must hold a file URL");
-    const auto source = ClipboardImageSource::retainPasteboard(board);
+    const auto source = ClipboardImageSource::copyPasteboard(memory, board);
     const auto captured = source.read(memory, request);
 
     check(captured.width == image_width && captured.height == image_height, "owned regular files must capture");
@@ -110,7 +114,7 @@ namespace {
     check(::mkfifo(fifo.toUtf8().constData(), S_IRUSR | S_IWUSR) == 0, "the FIFO fixture must exist");
     for (const auto& rejected : {link, fifo}) {
       check(telarTestPasteboardSetFileUrl(board, rejected.toUtf8().constData()), "the private board must accept a rejected URL");
-      const auto unsafe = ClipboardImageSource::retainPasteboard(board);
+      const auto unsafe = ClipboardImageSource::copyPasteboard(memory, board);
 
       expectFailure(unsafe, memory, ClipboardImageError::no_image);
     }
@@ -120,14 +124,14 @@ namespace {
     check(large.open(QIODevice::WriteOnly) && large.resize(static_cast<qint64>(AttachmentLimits::maximum_source_bytes) + 1), "the oversized sparse fixture must exist");
     large.close();
     check(telarTestPasteboardSetFileUrl(board, large.fileName().toUtf8().constData()), "the private board must accept an oversized URL");
-    const auto oversized = ClipboardImageSource::retainPasteboard(board);
+    const auto oversized = ClipboardImageSource::copyPasteboard(memory, board);
 
     expectFailure(oversized, memory, ClipboardImageError::source_bytes);
   }
 
   void emptyBoard(void* board, ApplicationAllocator& memory) {
     telarTestPasteboardClear(board);
-    const auto empty = ClipboardImageSource::retainPasteboard(board);
+    const auto empty = ClipboardImageSource::copyPasteboard(memory, board);
 
     expectFailure(empty, memory, ClipboardImageError::no_image);
   }
@@ -141,7 +145,7 @@ namespace {
   }
 
   const telar::testing::Case case_empty_board{"clipboard_image_source.empty_board", onPrivateBoard<emptyBoard>};
-  const telar::testing::Case case_encoded_formats_and_revision_changes{"clipboard_image_source.encoded_formats_and_revision_changes", onPrivateBoard<encodedFormatsAndRevisionChanges>};
+  const telar::testing::Case case_encoded_formats_and_snapshots{"clipboard_image_source.encoded_formats_and_snapshots", onPrivateBoard<encodedFormatsAndSnapshots>};
   const telar::testing::Case case_bounded_owned_files_and_nonregular_sources{"clipboard_image_source.bounded_owned_files_and_nonregular_sources", onPrivateBoard<boundedOwnedFilesAndNonregularSources>};
 
 }

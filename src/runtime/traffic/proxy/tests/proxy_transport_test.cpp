@@ -203,7 +203,7 @@ namespace {
 
   class LoopbackResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress> addresses) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress> addresses) noexcept {
       sockaddr_in6 unavailable{};
 
 #if defined(__APPLE__)
@@ -211,7 +211,9 @@ namespace {
 #endif
       unavailable.sin6_family = AF_INET6;
       unavailable.sin6_addr = in6addr_loopback;
-      addresses[0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&unavailable), sizeof(unavailable));
+      [[tbc::unsafe("unavailable is a sockaddr_in6 of this frame, sizeof(unavailable) bytes, whose start a sockaddr may alias")]] {
+        addresses[0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&unavailable), sizeof(unavailable));
+      }
 
       sockaddr_in loopback{};
 
@@ -220,7 +222,10 @@ namespace {
 #endif
       loopback.sin_family = AF_INET;
       loopback.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-      addresses[1] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&loopback), sizeof(loopback));
+      [[tbc::unsafe("loopback is a sockaddr_in of this frame, sizeof(loopback) bytes, whose start a sockaddr may alias")]] {
+        addresses[1] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&loopback), sizeof(loopback));
+      }
+
       return {.found = 2};
     }
   };
@@ -246,7 +251,7 @@ namespace {
 
   class FailedResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress>) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress>) noexcept {
       return {.error = EAI_NONAME};
     }
   };
@@ -543,7 +548,7 @@ namespace {
   // Answers only once released, as a resolver stuck on an unreachable DNS server would.
   class StalledResolver {
   public:
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress>) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress>) noexcept {
       while (!released.load()) {
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
       }

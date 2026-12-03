@@ -85,7 +85,9 @@ namespace telar::gui::qt {
 
     layout_dirty_ = false;
     try {
-      scale_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+      const auto* const scene_window = window();
+
+      scale_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
       resolved_ = CellTextGrid::resolve(grid_, scale_);
       refreshFonts();
       const auto utf8 = text_.toUtf8();
@@ -124,7 +126,8 @@ namespace telar::gui::qt {
   }
 
   void NativeCellText::refreshFonts() {
-    auto* catalog = window() == nullptr ? nullptr : &WindowFontCatalog::forWindow(*window());
+    auto* const scene_window = window();
+    auto* catalog = scene_window == nullptr ? nullptr : &WindowFontCatalog::forWindow(*scene_window);
     if (catalog_ != catalog) {
       QObject::disconnect(catalog_connection_);
       catalog_ = catalog;
@@ -174,7 +177,8 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativeCellText::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    if (window() == nullptr || !available_ || width() <= 0 || height() <= 0) {
+    auto* const scene_window = window();
+    if (scene_window == nullptr || !available_ || width() <= 0 || height() <= 0) {
       const std::unique_ptr<QSGNode> discarded{previous};
 
       return nullptr;
@@ -198,7 +202,7 @@ namespace telar::gui::qt {
       paint.role = fonts::FontRole::primary;
       paint.style.bold = bold_;
 
-      return paintChromeText(previous, *window(), paint, collection_);
+      return paintChromeText(previous, *scene_window, paint, collection_);
     } catch (const std::exception&) {
       QMetaObject::invokeMethod(this, [this] {
         setAvailable(false);

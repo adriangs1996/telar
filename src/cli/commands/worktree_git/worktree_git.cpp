@@ -7,6 +7,8 @@ import telar.sys.posix;
 import telar.base.memory.containers;
 import telar.cli.session.server;
 import telar.platform.error;
+import telar.platform.paths;
+import telar.platform.primitives;
 import telar.wire.pane_io;
 import telar.wire.runtime;
 import telar.base.ds;
@@ -207,9 +209,11 @@ namespace telar::runtime::cli::sessions {
     }
 
     // Git's output, handed on as it arrives; a write the terminal refuses does not fail the command.
-    void forward(std::FILE* stream, std::span<const Byte> bytes) {
+    [[tbc::unchecked("stream is an open stream")]] void forward(std::FILE* stream, std::span<const Byte> bytes) {
 #pragma clang unsafe_buffer_usage begin
-      static_cast<void>(std::fwrite(bytes.data(), 1, bytes.size(), stream));
+      [[tbc::unsafe("stream is open by the precondition, and fwrite reads bytes.size() bytes of bytes")]] {
+        static_cast<void>(std::fwrite(bytes.data(), 1, bytes.size(), stream));
+      }
 #pragma clang unsafe_buffer_usage end
     }
 
@@ -271,18 +275,19 @@ namespace telar::runtime::cli::sessions {
   }
 
   tbc::val_a<Text> realDirectory(tbc::mut_a<Memory> memory, std::string_view path) {
-    const Text given{memory, path};
     ds::Array<char, PATH_MAX> resolved{};
-    if (::realpath(given.data(), resolved.dataMut()) == nullptr) {
+    if (!realpathOf(path, resolved.viewMut())) {
       throw Failure{sys::errorName(sys::lastError())};
     }
 
+    const std::string_view resolved_path{resolved.data()};
     struct stat state{};
-    if (::stat(resolved.data(), &state) != 0 || !S_ISDIR(state.st_mode)) {
+    const bool described = statPath(resolved_path, state) == 0;
+    if (!described || !S_ISDIR(state.st_mode)) {
       throw Failure{"NotDir"};
     }
 
-    return Text{memory, std::string_view{resolved.data()}};
+    return Text{memory, resolved_path};
   }
 
   void wireTabLabel(std::string_view value, bool empty) {
@@ -594,17 +599,17 @@ namespace telar::runtime::cli::sessions {
     return {.id = value == "--current" ? ds::none : ds::Option{positive(value, "InvalidIdentity")}};
   }
 
-  std::uint64_t Target::resolve(const char* variable) const {
+  std::uint64_t Target::resolve(std::string_view variable) const {
     if (id) {
       return *id;
     }
 
-    const auto* const value = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    if (value == nullptr) {
+    const auto value = process_environment.lookupOption(variable);
+    if (!value) {
       throw std::runtime_error{"MissingCurrentIdentity"};
     }
 
-    const auto number = maybeUnsigned(value);
+    const auto number = maybeUnsigned(*value);
     if (!number || *number == 0) {
       throw std::runtime_error{"InvalidIdentity"};
     }
@@ -957,7 +962,9 @@ namespace telar::runtime::cli::sessions {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{git_timeout_seconds};
     const auto status = output.streamDiagnostics(command, deadline, [&](std::span<const Byte> bytes) {
       if (stream) {
-        forward(stdout, bytes);
+        [[tbc::unsafe("stdout is the process's standard output stream, open for its life")]] {
+          forward(stdout, bytes);
+        }
       } else {
         if (bytes.size() > listing_bytes - kept.size()) {
           throw Failure{"StreamTooLong"};
@@ -970,7 +977,9 @@ namespace telar::runtime::cli::sessions {
     },
         [&](std::span<const Byte> bytes) {
           if (stream) {
-            forward(stderr, bytes);
+            [[tbc::unsafe("stderr is the process's standard error stream, open for its life")]] {
+              forward(stderr, bytes);
+            }
           } else {
             diagnostics.append(bytes);
           }
@@ -985,7 +994,9 @@ namespace telar::runtime::cli::sessions {
           std::println(stderr, "({} earlier bytes of Git's output omitted)", diagnostics.retainedOffset());
         }
 
-        forward(stderr, tail);
+        [[tbc::unsafe("stderr is the process's standard error stream, open for its life")]] {
+          forward(stderr, tail);
+        }
       }
 
       throw Failure{failure};

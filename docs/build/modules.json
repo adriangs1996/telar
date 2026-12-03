@@ -1016,6 +1016,7 @@
     "src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm": "telar.runtime.traffic.proxy.intercepted_relay",
     "src/runtime/traffic/proxy/relay_direction/relay_direction.cppm": "telar.runtime.traffic.proxy.relay_direction",
     "src/runtime/traffic/proxy/runtime/runtime.cppm": "telar.runtime.traffic.proxy.runtime",
+    "src/runtime/traffic/proxy_control/proxy_control.cppm": "telar.runtime.traffic.proxy_control",
     "src/runtime/traffic/redirect/direction/direction.cppm": "telar.runtime.traffic.redirect.direction",
     "src/runtime/traffic/redirect/ingress/ingress.cppm": "telar.runtime.traffic.redirect.ingress",
     "src/runtime/traffic/redirect/pf_rules/pf_rules.cppm": "telar.runtime.traffic.redirect.pf_rules",
@@ -1054,10 +1055,15 @@
     "lib/tbc/linter/blank_lines.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/checked_definitions.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/const_overloads.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/core_lowering.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/core_lowering_internal.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/exclusive_borrows.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/frame_attributes.hpp": "Private Clang AST and LLVM pass adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/heap_lowering.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/interface_bodies.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/lifetime_analysis.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/pipeline.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
+    "lib/tbc/linter/safety_checks.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/shared_access.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/soundness_checks.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
     "lib/tbc/linter/standard_containers.hpp": "Private Clang AST adapter; must use the SDK declarations of the selected linter toolchain",
@@ -1070,6 +1076,7 @@
     "lib/tbc/tests/spec/units/cross_unit/stream.hpp": "Textual spec fixture shared by the cross-unit cases and the unit that defines their bodies",
     "lib/wire/include/telar_wire/codecs/telar_annotations.hpp": "Project macro header: the codec annotations TELAR_THROWS and TELAR_CHANGES; includes nothing",
     "src/gui/features/explorer/tests/explorer_fixture.hpp": "Test or tool support (local textual fixture)",
+    "src/gui/platform/c_abi.h": "Project macro header: TELAR_GUI_NOEXCEPT, noexcept under C++ for the GUI's C bridges; includes nothing",
     "src/gui/platform/clipboard_image_file.h": "Objective-C++ ABI",
     "src/gui/platform/clipboard_image_monitor.hpp": "Objective-C++ ABI",
     "src/gui/platform/file_drag.hpp": "Objective-C++ ABI",
@@ -1105,9 +1112,10 @@
   },
   "macro_headers": [
     "lib/base/include/telar_base/diagnostics/config.hpp",
-    "lib/wire/include/telar_wire/codecs/telar_annotations.hpp",
     "lib/ghostty/include/telar_ghostty/modes.hpp",
-    "lib/platform/include/telar_platform/trace_macro.hpp"
+    "lib/platform/include/telar_platform/trace_macro.hpp",
+    "lib/wire/include/telar_wire/codecs/telar_annotations.hpp",
+    "src/gui/platform/c_abi.h"
   ],
   "implicit_uses": [
     {
@@ -1599,6 +1607,7 @@
       "telar.runtime.traffic.proxy.client_configuration",
       "telar.runtime.traffic.proxy.http2_capture_streams",
       "telar.runtime.traffic.proxy.runtime",
+      "telar.runtime.traffic.proxy_control",
       "telar.runtime.traffic.redirect.direction",
       "telar.runtime.traffic.redirect.ingress",
       "telar.runtime.traffic.redirect.pf_rules",

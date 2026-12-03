@@ -64,7 +64,7 @@ export {
 #undef inflateInit2
 
 export {
-  int deflateInit2(z_stream* stream, int level, int method, int window_bits, int memory_level, int strategy);
-  int inflateInit(z_stream* stream);
-  int inflateInit2(z_stream* stream, int window_bits);
+  [[tbc::unchecked("stream's zalloc and zfree are null, or allocators that take its opaque as theirs, and the stream stays in place until its end call")]] int deflateInit2(z_stream* stream, int level, int method, int window_bits, int memory_level, int strategy);
+  [[tbc::unchecked("stream's zalloc and zfree are null, or allocators that take its opaque as theirs, and the stream stays in place until its end call")]] int inflateInit(z_stream* stream);
+  [[tbc::unchecked("stream's zalloc and zfree are null, or allocators that take its opaque as theirs, and the stream stays in place until its end call")]] int inflateInit2(z_stream* stream, int window_bits);
 }

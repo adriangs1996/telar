@@ -1190,6 +1190,17 @@ namespace {
       check(!terminal.hasPendingControl() && terminal.responses().empty());
     }
 
+    // Mode 40 is never set, so DECCOLM cannot resize a pane, and DECRQM says it cannot be.
+    void columnSwitchModeStaysReset(ConcurrentMemory& memory) {
+      Terminal terminal{memory, TerminalSize{200, 24, 9, 18}, TerminalPurpose::separate_media};
+      std::uint16_t columns = 0;
+
+      terminal.feed(bytes("\x1b[?1;40h\x1b[?3l\x1b[?40$p"));
+      check(drain(terminal) == "\x1b[?40;4$y");
+      checkGhostty(ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_COLS, &columns));
+      check(columns == 200);
+    }
+
     void reportLifecycle(ConcurrentMemory& memory) {
       Terminal terminal{memory, TerminalSize{80, 24, 9, 18}, TerminalPurpose::separate_media};
       constexpr std::string_view modes = "\x1b[?2031;2033;1004;2048;5522";
@@ -1712,6 +1723,7 @@ namespace {
     check(budget.liveBytes() == 0);
   }
 
+  const telar::testing::Case case_column_switch_mode_stays_reset{"control_engine.column_switch_mode_stays_reset", budgeted<columnSwitchModeStaysReset>};
   const telar::testing::Case case_ignored_control_security{"control_engine.ignored_control_security", budgeted<ignoredControlSecurity>};
   const telar::testing::Case case_no_foreign_queries{"control_engine.no_foreign_queries", budgeted<noForeignQueries>};
   const telar::testing::Case case_deferred_effects{"control_engine.deferred_effects", budgeted<deferredEffects>};

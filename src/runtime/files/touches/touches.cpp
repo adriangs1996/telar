@@ -2,6 +2,7 @@ module telar.runtime.files.touches;
 
 import std;
 import telar.sys.posix;
+import telar.platform.primitives;
 import telar.runtime.files.entry;
 import telar.runtime.transport.connection;
 import telar.wire.files;
@@ -179,7 +180,8 @@ namespace telar::runtime {
     }
 
     struct stat status{};
-    if (::lstat(path_.data(), &status) != 0 || kindOf(status.st_mode) != FileKind::file) {
+
+    if (lstatPath(path_.view(), status) != 0 || kindOf(status.st_mode) != FileKind::file) {
       return false;
     }
 

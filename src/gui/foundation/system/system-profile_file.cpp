@@ -29,7 +29,7 @@ namespace telar::gui::inline foundation::inline system {
 
     void requirePrivateRegularFile(int descriptor) {
       struct stat state{};
-      if (::fstat(descriptor, &state) != 0) {
+      if (sys::fstat(descriptor, state) != 0) {
         throw runtime::SystemError{"Inspect machine profile file"};
       }
 
@@ -71,7 +71,7 @@ namespace telar::gui::inline foundation::inline system {
           throw ProfileOperationCancelled{};
         }
 
-        if (::flock(descriptor, combineFlags(LOCK_EX, LOCK_NB)) == 0) {
+        if (sys::flock(descriptor, combineFlags(LOCK_EX, LOCK_NB)) == 0) {
           return;
         }
 
@@ -111,7 +111,7 @@ namespace telar::gui::inline foundation::inline system {
 
       ~TemporaryProfileFile() {
         if (!committed_) {
-          ::unlinkat(parent_, name_.data(), 0);
+          runtime::unlinkAtPath(parent_, std::string_view{name_.data()}, 0);
         }
       }
 
@@ -120,17 +120,19 @@ namespace telar::gui::inline foundation::inline system {
       TemporaryProfileFile(TemporaryProfileFile&&) = delete;
       TemporaryProfileFile& operator=(TemporaryProfileFile&&) = delete;
 
-      void replace(const char* destination, std::string_view source) {
+      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): destination filename, then file contents
+      void replace(std::string_view destination, std::string_view source) {
         if (const auto failure = runtime::writeDescriptor(file_.get(), byteView(source)); failure != 0) {
           throw runtime::SystemError{"Write machine profiles", failure};
         }
 
-        if (::fsync(file_.get()) != 0) {
+        [[tbc::unsafe("fsync takes the descriptor file_ owns and touches no memory")]] const auto synced = ::fsync(file_.get()) == 0;
+        if (!synced) {
           throw runtime::SystemError{"Sync machine profiles"};
         }
 
         file_.reset();
-        if (::renameat(parent_, name_.data(), parent_, destination) != 0) {
+        if (runtime::renameAtPath(parent_, std::string_view{name_.data()}, parent_, destination) != 0) {
           throw runtime::SystemError{"Replace machine profiles"};
         }
 
@@ -218,7 +220,8 @@ namespace telar::gui::inline foundation::inline system {
 
     if (!path.starts_with('/')) {
       ds::Array<char, PathLimits::path_bytes> current{};
-      if (::getcwd(current.dataMut(), current.size()) == nullptr) {
+      [[tbc::unsafe("getcwd writes at most current.size() bytes, a NUL among them, into current")]] const auto* const resolved = ::getcwd(current.dataMut(), current.size());
+      if (resolved == nullptr) {
         throw runtime::SystemError{"Resolve machine profile directory"};
       }
 
@@ -270,7 +273,7 @@ namespace telar::gui::inline foundation::inline system {
   void ProfileFileTransaction::replace(std::string_view source) const {
     TemporaryProfileFile temporary{parent_.get()};
 
-    temporary.replace(name_.data(), source);
+    temporary.replace(std::string_view{name_.data()}, source);
   }
 
 }

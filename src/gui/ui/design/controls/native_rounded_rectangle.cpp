@@ -146,7 +146,14 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativeRoundedRectangle::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    const auto density = window() == nullptr ? 0 : window()->effectiveDevicePixelRatio();
+    auto* const scene_window = window();
+    if (scene_window == nullptr) {
+      const auto retired = std::unique_ptr<QSGNode>{previous};
+
+      return nullptr;
+    }
+
+    const auto density = scene_window->effectiveDevicePixelRatio();
     const auto physical_width = static_cast<float>(width() * density);
     const auto physical_height = static_cast<float>(height() * density);
     const auto transparent = !replace_background_ && color_.alphaF() <= 0 && (border_color_.alphaF() <= 0 || std::equal_to<>{}(border_alpha_, 0.0F) || border_width_ <= 0);
@@ -179,7 +186,7 @@ namespace telar::gui::qt {
       }
     }
 
-    return paintRoundedRectangleAt(*window(), previous, paint, density);
+    return paintRoundedRectangleAt(*scene_window, previous, paint, density);
   }
 
   void NativeRoundedRectangle::geometryChange(const QRectF& current, const QRectF& previous) {

@@ -277,8 +277,9 @@ namespace telar::gui::features::activity {
     constexpr auto decimal_digits = std::numeric_limits<std::uint32_t>::digits10 + 1;
     ds::Array<char, decimal_digits> digits{};
     const auto result = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
+    const std::string_view written{digits.data(), result.ptr};
 
-    append(storage, {digits.data(), static_cast<std::size_t>(result.ptr - digits.data())});
+    append(storage, written);
   }
 
   template tbc::val_a<ProjectActivity> ProjectActivity::derive<Memory>(tbc::ref_a<WorkspaceReplica<Memory>> workspaces, std::span<const Agent<Memory>> agents, std::uint64_t project) noexcept;

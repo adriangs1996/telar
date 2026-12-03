@@ -4,6 +4,7 @@ static_assert(true);
 #endif
 
 #include "platform/window.hpp"
+#include "telar_base/diagnostics/config.hpp"
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QFont>
@@ -35,6 +36,16 @@ import telar.gui.ui.app;
 import telar.gui.ui.kit.fonts;
 
 namespace {
+
+  // What a Qt accessor hands out that is never null: the controller's parts are its own members, an
+  // engine's root context lives as long as the engine, and Qt documents a window's renderer interface
+  // as never null.
+  template <typename Object>
+  Object& held(Object* object) noexcept {
+    TELAR_CHECK(object != nullptr);
+
+    return *object;
+  }
 
   void configureParser(QCommandLineParser& parser) {
     parser.setApplicationDescription(QStringLiteral("Telar Qt Quick client"));
@@ -202,8 +213,8 @@ namespace {
         return;
       }
 
-      std::cout << "connected=" << client.status()->connected() << " panes=" << client.panes()->rows()->rowCount() << " graphics_api=" << static_cast<int>(window.rendererInterface()->graphicsApi()) << " background_opacity=" << client.configuration().background_opacity << " clear_alpha=" << window.color().alphaF() << " alpha_buffer_bits=" << window.format().alphaBufferSize() << " error=" << client.status()->error().toStdString() << '\n';
-      const auto healthy = client.status()->connected() && client.panes()->rows()->rowCount() > 0 && client.status()->error().isEmpty();
+      std::cout << "connected=" << held(client.status()).connected() << " panes=" << held(held(client.panes()).rows()).rowCount() << " graphics_api=" << static_cast<int>(held(window.rendererInterface()).graphicsApi()) << " background_opacity=" << client.configuration().background_opacity << " clear_alpha=" << window.color().alphaF() << " alpha_buffer_bits=" << window.format().alphaBufferSize() << " error=" << held(client.status()).error().toStdString() << '\n';
+      const auto healthy = held(client.status()).connected() && held(held(client.panes()).rows()).rowCount() > 0 && held(client.status()).error().isEmpty();
 
       QGuiApplication::exit(healthy ? EXIT_SUCCESS : EXIT_FAILURE);
     });
@@ -244,16 +255,16 @@ int main(int argc, char** argv) {
       QGuiApplication::exit(EXIT_FAILURE);
     });
 
-    client.roster()->configureLaunch(parser.value(QStringLiteral("cwd")), remote ? QStringList{} : parser.positionalArguments(), !parser.isSet(QStringLiteral("fresh")));
+    held(client.roster()).configureLaunch(parser.value(QStringLiteral("cwd")), remote ? QStringList{} : parser.positionalArguments(), !parser.isSet(QStringLiteral("fresh")));
     if (remote) {
-      client.roster()->configureRemoteLaunch(*remote, parser.positionalArguments());
+      held(client.roster()).configureRemoteLaunch(*remote, parser.positionalArguments());
     }
 
     client.loadConfiguration(configurationPath(parser), parser.value(QStringLiteral("profile")), parser.value(QStringLiteral("theme")), trustStorePath(), themeChoicePath());
-    client.history()->setPinsPath(historyPinsPath());
+    held(client.history()).setPinsPath(historyPinsPath());
     QQmlApplicationEngine engine;
 
-    engine.rootContext()->setContextProperty(QStringLiteral("telar"), &client);
+    held(engine.rootContext()).setContextProperty(QStringLiteral("telar"), &client);
     engine.loadFromModule(QStringLiteral("Telar.Gui"), QStringLiteral("Main"));
 
     if (engine.rootObjects().isEmpty()) {
@@ -266,8 +277,8 @@ int main(int argc, char** argv) {
     }
 
     client.setWindow(*window);
-    client.machines()->open(runtimeEndpoint(parser, memory));
-    client.roster()->openProfiles(machineProfilesPath());
+    held(client.machines()).open(runtimeEndpoint(parser, memory));
+    held(client.roster()).openProfiles(machineProfilesPath());
     scheduleSmokeTest(parser, client, *window);
 
     return QGuiApplication::exec();

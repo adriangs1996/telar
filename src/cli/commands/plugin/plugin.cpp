@@ -60,7 +60,7 @@ namespace telar::runtime::cli {
     const char* const path = path_text.data();
     const ExecutablePath target;
     ds::Array<char, PATH_MAX> buffer{};
-    const auto count = ::readlink(path, buffer.dataMut(), buffer.size());
+    const auto count = readlinkPath(path, buffer.viewMut());
     if (count < 0 && sys::lastError() != ENOENT) {
       if (sys::lastError() == EINVAL && action != "status") {
         std::println(stderr, "telar cli: {} exists and is not a symlink; refusing to replace it", path);
@@ -79,12 +79,14 @@ namespace telar::runtime::cli {
       return 0;
     }
 
-    if (count >= 0 && ::unlink(path) != 0) {
+    const bool unlink_failed = count >= 0 && unlinkPath(path) != 0;
+    if (unlink_failed) {
       throw fileError(sys::lastError());
     }
 
     if (action == "install") {
-      if (::symlink(target.cStr(), path) != 0) {
+      [[tbc::unsafe("an ExecutablePath ends its path with a NUL, and so does path")]] const bool linked = ::symlink(target.cStr(), path) == 0;
+      if (!linked) {
         const auto failure = sys::lastError();
         if (failure == EACCES || failure == EPERM) {
           std::println(stderr, "telar cli: cannot write {}; rerun with sudo or pass --dir ~/.local/bin", path);
@@ -213,7 +215,7 @@ namespace telar::runtime::cli {
 #endif
     const auto destination = paths.nativeDestination(memory, environment, selected);
     const TlsLibrary library{memory};
-    proxy_trust::SystemCommand command{memory, stdout};
+    [[tbc::unsafe("stdout is the standard output stream, which the CLI never closes")]] proxy_trust::SystemCommand command{memory, stdout};
     proxy_trust::Service service{memory, library, paths, command, destination};
     const auto current = service.inspect();
     const auto certificate = paths.file(AuthorityFiles::forKind(AuthorityKind::system_trust).certificate);
@@ -443,12 +445,13 @@ namespace telar::runtime::cli {
     const auto name = bytes.viewMut().first(static_cast<std::size_t>(written.size));
 
     std::ranges::replace(name, '-', '_');
-    const auto* const found = std::ranges::find(client_action_names, std::string_view{name.data(), name.size()});
-    if (found == client_action_names.end()) {
+    const auto actions = client_action_names.view();
+    const auto found = std::ranges::find(actions, std::string_view{name.data(), name.size()});
+    if (found == actions.end()) {
       return ds::none;
     }
 
-    return static_cast<ClientAction>(found - client_action_names.begin());
+    return static_cast<ClientAction>(found - actions.begin());
   }
 
   bool RoutedOptions::excluded(ClientAction action, Arguments rest) {

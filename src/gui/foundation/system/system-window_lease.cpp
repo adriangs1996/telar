@@ -37,14 +37,14 @@ namespace telar::gui::inline foundation::inline system {
 
       const auto* end = std::ranges::copy(suffix, next).out;
 
-      return {output.data(), static_cast<std::size_t>(end - output.data())};
+      return std::string_view{output.data(), end};
     }
 
     void validateFile(int descriptor) {
       struct stat metadata{};
       constexpr mode_t permission_mask = 07777;
       constexpr mode_t required_permissions = 0600;
-      if (::fstat(descriptor, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::geteuid() || metadata.st_nlink != 1 || (metadata.st_mode & permission_mask) != required_permissions) {
+      if (sys::fstat(descriptor, metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::geteuid() || metadata.st_nlink != 1 || (metadata.st_mode & permission_mask) != required_permissions) {
         throw std::runtime_error{"Unsafe GUI identity lock file"};
       }
     }
@@ -59,12 +59,9 @@ namespace telar::gui::inline foundation::inline system {
     const auto separator = endpoint.rfind('/');
     const auto directory_name = endpoint.substr(0, separator == 0 ? 1 : separator);
     const auto basename = endpoint.substr(separator + 1);
-    ds::Array<char, PATH_MAX> directory_path{};
-
-    std::ranges::copy(directory_name, directory_path.viewMut().begin());
     const auto directory = runtime::openPrivateParent(endpoint);
 
-    if (::realpath(directory_path.dataMut(), canonical_endpoint_.dataMut()) == nullptr) {
+    if (!runtime::realpathOf(directory_name, canonical_endpoint_.viewMut())) {
       throw std::runtime_error{"Cannot resolve runtime endpoint directory"};
     }
 
@@ -86,7 +83,7 @@ namespace telar::gui::inline foundation::inline system {
       auto file = runtime::openBeneath(directory.get(), name, {.flags = combineFlags(O_RDWR, O_CREAT), .permissions = private_file_permissions});
 
       validateFile(file.get());
-      if (::flock(file.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
+      if (sys::flock(file.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
         if (sys::lastError() == EWOULDBLOCK) {
           continue;
         }
@@ -95,18 +92,12 @@ namespace telar::gui::inline foundation::inline system {
       }
 
       slot_ = slot;
-      descriptor_ = file.release();
+      descriptor_ = std::move(file);
 
       return;
     }
 
     throw std::runtime_error{"No free GUI window identity slot"};
-  }
-
-  WindowLease::~WindowLease() {
-    if (descriptor_ >= 0) {
-      ::close(descriptor_);
-    }
   }
 
   unsigned WindowLease::slot() const noexcept {

@@ -3,6 +3,7 @@ module telar.cli.commands.history.sources;
 import std;
 import telar.tbc;
 import telar.sys.posix;
+import telar.platform.fs;
 import telar.platform.primitives;
 import telar.cli.console.command_limit;
 import telar.base.text.json;
@@ -446,10 +447,11 @@ namespace telar::runtime::cli::history {
       std::uint64_t size;
     };
 
-    RegularFile openRegular(const char* path) {
-      FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    RegularFile openRegular(std::string_view path) {
+      FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
       struct stat inode{};
-      if (!file || ::fstat(file.get(), &inode) != 0) {
+      const bool described = file && sys::fstat(file.get(), inode) == 0;
+      if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -462,7 +464,7 @@ namespace telar::runtime::cli::history {
 
   }
 
-  tbc::val_a<Histfile> readHistfile(tbc::mut_a<Memory> memory, const char* path) {
+  tbc::val_a<Histfile> readHistfile(tbc::mut_a<Memory> memory, std::string_view path) {
     const auto file = openRegular(path);
     const auto offset = file.size > max_histfile_bytes ? file.size - max_histfile_bytes : 0;
     Histfile result{.text = ds::String<Memory>{memory}};
@@ -471,7 +473,7 @@ namespace telar::runtime::cli::history {
     result.text.resizeForOverwrite(static_cast<std::size_t>(file.size - offset));
     while (used < result.text.size()) {
       const auto rest = result.text.viewMut().subspan(used);
-      const auto count = ::pread(file.descriptor.get(), rest.data(), rest.size(), static_cast<off_t>(offset + used));
+      const auto count = sys::pread(file.descriptor.get(), rest, static_cast<off_t>(offset + used));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -626,9 +628,10 @@ namespace telar::runtime::cli::history {
 
   }
 
-  void readXonsh(Memory& memory, const char* path, ImportSink& sink) {
+  void readXonsh(Memory& memory, std::string_view path, ImportSink& sink) {
     struct stat inode{};
-    if (::lstat(path, &inode) != 0) {
+    const bool described = lstatPath(path, inode) == 0;
+    if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
@@ -642,16 +645,19 @@ namespace telar::runtime::cli::history {
       return;
     }
 
-    std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(path), &::closedir};
-    if (!directory) {
+    FileDescriptor directory_descriptor{openPath(path, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
+    if (!directory_descriptor) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
+
+    DirectoryStream directory{std::move(directory_descriptor)};
 
     // Sessions are read oldest first: xonsh names each by its id, so their times order them.
     ds::Vec<ds::String<Memory>, Memory> names{memory};
     std::size_t visited = 0;
 
-    while (const auto* entry = ::readdir(directory.get())) { // NOLINT(concurrency-mt-unsafe): this stream is the call's own
+    while (const auto* entry = directory.next()) {
+      // readdir ends d_name with a NUL.
       const std::string_view name{std::data(entry->d_name)};
       if (!name.ends_with(".json") || entry->d_type != DT_REG) {
         continue;
@@ -674,7 +680,7 @@ namespace telar::runtime::cli::history {
 
     for (std::size_t index = 0; index < names.size(); ++index) {
       try {
-        const auto file = readHistfile(memory, names[index].data());
+        const auto file = readHistfile(memory, names[index]);
 
         sessions.push({.name = index, .started = sessionStart(file.text.view())});
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): a session xonsh cannot be read is skipped; the others still import
@@ -684,7 +690,7 @@ namespace telar::runtime::cli::history {
     std::ranges::stable_sort(sessions.viewMut(), {}, &Session::started);
     for (const auto& session : sessions) {
       try {
-        const auto file = readHistfile(memory, names[session.name].data());
+        const auto file = readHistfile(memory, names[session.name]);
 
         parseXonshSession(memory, file.text.view(), sink);
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): a session xonsh left half written is skipped; the others still import

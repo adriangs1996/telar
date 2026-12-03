@@ -83,13 +83,13 @@ export {
 // IOBlockStorageDriver.h is a kernel header; these are the keys it names for user space.
 export namespace telar::runtime::block_storage_keys {
   inline constexpr const char* driver_class = "IOBlockStorageDriver";
-  inline const CFStringRef statistics = CFSTR("Statistics");
-  inline const CFStringRef bytes_read = CFSTR("Bytes (Read)");
-  inline const CFStringRef bytes_written = CFSTR("Bytes (Write)");
+  [[tbc::unsafe("CFSTR builds a constant CFString of a literal, typed as the CFStringRef it is, which lives for the whole program and is never released")]] inline const CFStringRef statistics = CFSTR("Statistics");
+  [[tbc::unsafe("CFSTR builds a constant CFString of a literal, typed as the CFStringRef it is, which lives for the whole program and is never released")]] inline const CFStringRef bytes_read = CFSTR("Bytes (Read)");
+  [[tbc::unsafe("CFSTR builds a constant CFString of a literal, typed as the CFStringRef it is, which lives for the whole program and is never released")]] inline const CFStringRef bytes_written = CFSTR("Bytes (Write)");
 }
 
 // IOPSKeys.h spells its keys as string macros for CFSTR, and neither crosses an import.
 export namespace telar::runtime::power_source_keys {
-  inline const CFStringRef current_capacity = CFSTR(kIOPSCurrentCapacityKey);
-  inline const CFStringRef max_capacity = CFSTR(kIOPSMaxCapacityKey);
+  [[tbc::unsafe("CFSTR builds a constant CFString of a literal, typed as the CFStringRef it is, which lives for the whole program and is never released")]] inline const CFStringRef current_capacity = CFSTR(kIOPSCurrentCapacityKey);
+  [[tbc::unsafe("CFSTR builds a constant CFString of a literal, typed as the CFStringRef it is, which lives for the whole program and is never released")]] inline const CFStringRef max_capacity = CFSTR(kIOPSMaxCapacityKey);
 }

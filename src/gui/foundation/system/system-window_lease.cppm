@@ -2,6 +2,7 @@ export module telar.gui.foundation.system:window_lease;
 
 import std;
 import telar.sys.posix;
+import telar.platform.primitives;
 import telar.base.ds;
 
 export {
@@ -12,7 +13,7 @@ export {
       static constexpr unsigned maximum_windows = 64;
 
       explicit WindowLease(std::string_view endpoint);
-      ~WindowLease();
+      ~WindowLease() = default;
       WindowLease(const WindowLease&) = delete;
       WindowLease& operator=(const WindowLease&) = delete;
       WindowLease(WindowLease&&) = delete;
@@ -25,7 +26,7 @@ export {
       ds::Array<char, PATH_MAX> canonical_endpoint_{};
       std::size_t endpoint_length_ = 0;
       unsigned slot_ = 0;
-      int descriptor_ = -1;
+      runtime::FileDescriptor descriptor_;
     };
 
   }

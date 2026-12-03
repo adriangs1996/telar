@@ -32,6 +32,15 @@ namespace telar::runtime {
     // What an agent's line starts with when it names the tool it runs.
     constexpr std::string_view agent_tool_mark = "» ";
 
+    // A null manifests option means the built-in ones, the option's default.
+    const AgentManifests& manifestsOf(const RuntimeOptions& options) noexcept {
+      if (options.manifests == nullptr) {
+        return builtinManifests();
+      }
+
+      return *options.manifests;
+    }
+
     std::uint64_t secondsNow() noexcept {
       return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
     }
@@ -77,8 +86,9 @@ namespace telar::runtime {
         return ds::none;
       }
 
-      const auto* const position = std::ranges::find(tab->panes, pane->id);
-      if (position == tab->panes.end()) {
+      const auto panes = tab->panes.view();
+      const auto position = std::ranges::find(panes, pane->id);
+      if (position == panes.end()) {
         return ds::none;
       }
 
@@ -86,7 +96,7 @@ namespace telar::runtime {
           .pane = pane,
           .workspace = workspace,
           .tab = tab,
-          .pane_index = static_cast<std::uint16_t>(position - tab->panes.begin() + 1),
+          .pane_index = static_cast<std::uint16_t>(position - panes.begin() + 1),
       };
     }
 
@@ -112,6 +122,10 @@ namespace telar::runtime {
       const auto* pane = located->pane;
       const auto* workspace = located->workspace;
       const auto* tab = located->tab;
+      if (pane == nullptr || workspace == nullptr || tab == nullptr) {
+        continue;
+      }
+
       auto provider = describeProvider(agent->provider);
       std::string_view icon;
       const auto* manifest = model.manifests.find(agent->provider);
@@ -1211,21 +1225,22 @@ namespace telar::runtime {
   template <EventLoop Poller, HistoryEventSink History>
   void WorkspaceService<Poller, History>::moveTab(RuntimeModel& model, ClientSession& client, const MoveTab& request) {
     auto& workspace = require(model.workspaces, request.location.workspace);
-    const auto* tab = workspace.tab(request.location.tab_id);
-    if (tab == nullptr) {
+    const auto listed = workspace.tabs.view();
+    const auto tab = std::ranges::find(listed, request.location.tab_id, &Tab::id);
+    if (tab == listed.end()) {
       throw RequestError{FailureCode::tab_not_found, "Tab does not exist"};
     }
 
-    const auto from = static_cast<std::size_t>(tab - workspace.tabs.data());
+    const auto from = static_cast<std::size_t>(tab - listed.begin());
     auto destination = from;
 
     if (request.relative_to) {
-      const auto* relative = workspace.tab(*request.relative_to);
-      if (relative == nullptr) {
+      const auto relative = std::ranges::find(listed, *request.relative_to, &Tab::id);
+      if (relative == listed.end()) {
         throw RequestError{FailureCode::tab_not_found, "Relative tab does not exist"};
       }
 
-      destination = static_cast<std::size_t>(relative - workspace.tabs.data());
+      destination = static_cast<std::size_t>(relative - listed.begin());
       if (request.direction == TabMoveDirection::previous && from < destination) {
         --destination;
       }
@@ -1690,7 +1705,8 @@ namespace telar::runtime {
       const char separator = directory[index];
 
       directory.atMut(index) = '\0';
-      if (::mkdir(directory.data(), owner_only) != 0 && sys::lastError() != EEXIST) {
+      [[tbc::unsafe("directory holds the NUL written at index just above")]] const bool made = ::mkdir(directory.data(), owner_only) == 0;
+      if (!made && sys::lastError() != EEXIST) {
         throw SystemError{"create working directory"};
       }
 
@@ -1960,10 +1976,10 @@ namespace telar::runtime {
         workspaces_(memory),
         worktrees_(memory, limits_),
         executions_(memory, poller_, limits_),
-        process_inspector_(*options.manifests),
+        process_inspector_(manifestsOf(options)),
         agents_(memory),
         process_probe_(process_inspector_),
-        observations_(limits_, *options.manifests, process_probe_, background_),
+        observations_(limits_, manifestsOf(options), process_probe_, background_),
         media_(poller_, limits_),
         descents_(process_inspector_),
         session_(memory),
@@ -1984,7 +2000,7 @@ namespace telar::runtime {
         telemetry_(options.socket, proxy.status()) {
     model_.cli_executable = options.cli_executable;
     model_.capture_output = options.capture_output;
-    model_.manifests = *options.manifests;
+    model_.manifests = manifestsOf(options);
     agents_.enableDescriptions(descriptions_.enabled());
     session_.configure(model_, panes_, client_layouts_, options.session);
     poller_.watch(listener_.descriptor(), eventToken(EventSource::listener, 0));
@@ -2696,7 +2712,7 @@ namespace telar::runtime {
           continue;
         }
 
-        const auto group = ::tcgetpgrp(pane->body.process->descriptor());
+        [[tbc::unsafe("tcgetpgrp takes the descriptor the pane's process owns and reads no memory")]] const auto group = ::tcgetpgrp(pane->body.process->descriptor());
         const auto process = group > 0 ? process_inspector_.identity(group) : ds::none;
         if (process && context.editor_candidate_count < context.editor_candidates.size()) {
           context.editor_candidates.atMut(context.editor_candidate_count++) = {.pane = pane->core.id, .generation = pane->core.generation, .process = *process};
@@ -2762,10 +2778,8 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateNvimPane& message) {
     // A variable of the runtime's environment, kept: what the next one read returns may be
     // where this one was.
-    const auto variable = [&](const char* name) {
-      const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
-
-      return ds::String<ConcurrentMemory>{memory_, value == nullptr ? std::string_view{} : std::string_view{value}};
+    const auto variable = [&](std::string_view name) {
+      return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
     };
 
     const auto configured = variable("TELAR_NVIM");
@@ -4752,9 +4766,7 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   std::string_view Runtime<Poller, Background>::runtimePath() {
-    const char* path = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-
-    return path == nullptr ? std::string_view{"/usr/bin:/bin"} : std::string_view{path};
+    return process_environment.lookupOption("PATH").valueOr(std::string_view{"/usr/bin:/bin"});
   }
 
   template class Runtime<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;

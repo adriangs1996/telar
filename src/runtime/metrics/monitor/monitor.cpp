@@ -99,13 +99,14 @@ namespace telar::runtime {
       passwd record{};
       passwd* result = nullptr;
       ds::Array<char, user_record_bytes> storage{};
-      if (::getpwuid_r(user, &record, storage.dataMut(), storage.size(), &result) == 0 && result != nullptr && result->pw_name != nullptr) {
+      [[tbc::unsafe("getpwuid_r fills record, keeps its texts within the storage.size() bytes of storage, and writes result")]] const bool known = ::getpwuid_r(user, &record, storage.dataMut(), storage.size(), &result) == 0 && result != nullptr;
+      if (known && result->pw_name != nullptr) {
         displayCopy(found.name, std::string_view{result->pw_name});
       } else {
         ds::Array<char, id_digits> digits{};
         const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), user);
 
-        found.name.assign({digits.data(), static_cast<std::size_t>(converted.ptr - digits.data())});
+        found.name.assign(std::string_view{digits.data(), converted.ptr});
       }
 
       if (users.size() < maximum_cached_users) {
@@ -319,14 +320,15 @@ namespace telar::runtime {
   }
 
   ds::Option<std::uint32_t> MonitorSampler::indexOf(pid_t process) const noexcept {
-    const auto* const found = std::ranges::lower_bound(entries_, process, {}, [](const MonitorEntry& entry) {
+    const auto entries = entries_.view();
+    const auto found = std::ranges::lower_bound(entries, process, {}, [](const MonitorEntry& entry) {
       return entry.record.pid;
     });
-    if (found == entries_.end() || found->record.pid != process) {
+    if (found == entries.end() || found->record.pid != process) {
       return ds::none;
     }
 
-    return static_cast<std::uint32_t>(found - entries_.begin());
+    return static_cast<std::uint32_t>(found - entries.begin());
   }
 
   const MonitorEntry* MonitorSampler::find(const ProcessInstance& instance) const noexcept {
@@ -498,7 +500,7 @@ namespace telar::runtime {
 
     ds::Array<char, id_digits> digits{};
     const auto converted = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), entry.record.pid);
-    const std::string_view pid{digits.data(), static_cast<std::size_t>(converted.ptr - digits.data())};
+    const std::string_view pid{digits.data(), converted.ptr};
 
     return pid == filter || containsInsensitive(entry.name.view(), filter) || containsInsensitive(entry.command.view(), filter) || containsInsensitive(entry.user.view(), filter);
   }

@@ -30,20 +30,21 @@ namespace telar::runtime {
     // Writes value's decimal digits into output at `length`, and returns the length past them.
     std::size_t appendNumber(std::uint32_t value, std::span<char> output, std::size_t length) noexcept {
       auto digits = output.subspan(length);
+      const auto* const end = std::to_chars(digits.data(), std::to_address(digits.end()), value).ptr;
 
-      return static_cast<std::size_t>(std::to_chars(digits.data(), std::to_address(digits.end()), value).ptr - output.data());
+      return length + std::string_view{digits.data(), end}.size();
     }
 
-    // A private mode set or reset passes on to the media terminal, but for the desktop's own modes.
-    bool forwardPrivateModes(MediaTerminal& terminal, control::Sequence sequence) {
-      const auto parameters = control::Parameters::parse(sequence.body());
-      if (!parameters || parameters->colon || parameters->modifiers() != "?" || (parameters->final != 'h' && parameters->final != 'l' && parameters->final != 's' && parameters->final != 'r')) {
+    // A private mode set or reset passes on to the media terminal, but for the desktop's own modes
+    // and the one that lets DECCOLM resize it.
+    bool forwardPrivateModes(MediaTerminal& terminal, const control::Parameters& parameters) {
+      if (parameters.modifiers() != "?" || (parameters.final != 'h' && parameters.final != 'l' && parameters.final != 's' && parameters.final != 'r')) {
         return false;
       }
 
-      for (const auto mode : std::span{parameters->values}.first(parameters->count)) {
-        if (std::ranges::find(control::desktop_modes, mode) == control::desktop_modes.end()) {
-          control::forwardPrivateMode(mode, parameters->final, [&terminal](auto command) {
+      for (const auto mode : std::span{parameters.values}.first(parameters.count)) {
+        if (mode != control::column_switch_mode && std::ranges::find(control::desktop_modes, mode) == control::desktop_modes.end()) {
+          control::forwardPrivateMode(mode, parameters.final, [&terminal](auto command) {
             terminal.ordinary(command);
           });
         }
@@ -203,8 +204,11 @@ namespace telar::runtime {
 
     handle.shared = GraphicsChildSharedMemory::open(resource.encoded_name, name.viewMut());
     struct stat metadata{};
-    if (!handle.shared || ::fstat(handle.shared.get(), &metadata) != 0 || std::cmp_less(metadata.st_size, resource.byte_count)) {
-      return ds::none;
+
+    [[tbc::unsafe("fstat runs only on the descriptor handle.shared owns, checked open, and fills the struct stat it is given")]] {
+      if (!handle.shared || ::fstat(handle.shared.get(), &metadata) != 0 || std::cmp_less(metadata.st_size, resource.byte_count)) {
+        return ds::none;
+      }
     }
 
     return handle;
@@ -238,7 +242,10 @@ namespace telar::runtime {
 
     pixels.shared_ = std::move(handle.getMut().shared);
     pixels.shared_bytes_ = resource.byte_count;
-    ::shm_unlink(reinterpret_cast<const char*>(name.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_unlink takes the name validate wrote as bytes, and char may alias them
+    [[tbc::unsafe("validate opened the shared memory, so name holds the name it decoded, terminated within its bytes; char may alias those bytes")]] {
+      ::shm_unlink(reinterpret_cast<const char*>(name.data())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): shm_unlink takes the name validate wrote as bytes, and char may alias them
+    }
+
     return pixels;
   }
 
@@ -259,7 +266,7 @@ namespace telar::runtime {
         chunk_limit_(bounds.chunks) {}
 
   auto GraphicsUploadLimits::observe(GhosttyTerminal terminal, std::span<const std::uint8_t> bytes) -> Observation {
-    Observation observation{.loading_image = loadingImage(storage(terminal))};
+    [[tbc::unsafe("storage returns the active screen's kitty graphics, not null once checkGhostty passed")]] Observation observation{.loading_image = loadingImage(storage(terminal))};
     std::size_t position = 0;
 
     while (const auto transition = framing_.advance(bytes, position)) {
@@ -277,8 +284,10 @@ namespace telar::runtime {
   }
 
   ds::Option<std::uint32_t> GraphicsUploadLimits::enforce(GhosttyTerminal terminal, const Observation& observation) {
+    // graphics is the active screen's, not null, and stays so: the removal and the abort below
+    // free no screen.
     auto* const graphics = storage(terminal);
-    const auto loading = loadingImage(graphics);
+    [[tbc::unsafe("graphics is the active screen's, read just above")]] const auto loading = loadingImage(graphics);
     if (loading || observation.loading_image) {
       loading_chunks_ += std::min(observation.completed_commands, std::numeric_limits<std::size_t>::max() - loading_chunks_);
     } else {
@@ -290,7 +299,10 @@ namespace telar::runtime {
     if (!loading) {
       loading_chunks_ = 0;
       if (exceeded_chunks && observation.loading_image) {
-        checkGhostty(ghostty_kitty_graphics_image_remove(terminal, *observation.loading_image));
+        [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects")]] {
+          checkGhostty(ghostty_kitty_graphics_image_remove(terminal, *observation.loading_image));
+        }
+
         reached_.chunks = true;
         return observation.loading_image;
       }
@@ -300,12 +312,18 @@ namespace telar::runtime {
 
     std::size_t bytes = 0;
 
-    checkGhostty(ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_BYTES, &bytes));
+    [[tbc::unsafe("graphics is the active screen's, and DATA_LOADING_BYTES writes a size_t to bytes")]] {
+      checkGhostty(ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_BYTES, &bytes));
+    }
+
     if (!exceeded_chunks && bytes <= byte_limit_) {
       return ds::none;
     }
 
-    checkGhostty(ghostty_kitty_graphics_loading_abort(terminal));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects")]] {
+      checkGhostty(ghostty_kitty_graphics_loading_abort(terminal));
+    }
+
     loading_chunks_ = 0;
     reached_.chunks |= exceeded_chunks;
     reached_.bytes |= !exceeded_chunks;
@@ -319,13 +337,16 @@ namespace telar::runtime {
   GhosttyKittyGraphics GraphicsUploadLimits::storage(GhosttyTerminal terminal) {
     GhosttyKittyGraphics graphics = nullptr;
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&graphics)));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and DATA_KITTY_GRAPHICS writes a GhosttyKittyGraphics to graphics")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&graphics)));
+    }
+
     return graphics;
   }
 
   ds::Option<std::uint32_t> GraphicsUploadLimits::loadingImage(GhosttyKittyGraphics graphics) {
     std::uint32_t identity = 0;
-    const auto result = ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_IMAGE_ID, &identity);
+    [[tbc::unsafe("loadingImage's precondition: graphics is a live screen's, and DATA_LOADING_IMAGE_ID writes a uint32_t to identity")]] const auto result = ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_IMAGE_ID, &identity);
     if (result == GHOSTTY_NO_VALUE) {
       return ds::none;
     }
@@ -342,20 +363,34 @@ namespace telar::runtime {
         response_outbox_(memory, responses_),
         storage_limit_(limits.screenBytes()),
         uploads_({.bytes = limits.screenBytes()}) {
-    checkGhostty(ghostty_terminal_new(allocator_.get(), terminal_.output(), size.cols, size.rows));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_USERDATA, this));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(&receiveResponse))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty_terminal_set takes a callback as a const void*
-    const auto storage = limits.screenBytes();
+    [[tbc::unsafe("allocator_ is this object's bridge, declared before terminal_ so it outlives the terminal, and the call writes the new terminal, which terminal_ then owns, to its empty handle")]] {
+      checkGhostty(ghostty_terminal_new(allocator_.get(), terminal_.output(), size.cols, size.rows));
+    }
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &storage));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY, &GraphicsLimits::payload_bytes));
+    // This object cannot move, as its TerminalHandle cannot, and frees the terminal before it ends,
+    // so the terminal never calls back with a stale context.
+    [[tbc::unsafe("terminal_ is the terminal created above; OPT_USERDATA keeps this, which outlives it, and OPT_WRITE_PTY takes receiveResponse, whose signature is GhosttyTerminalWritePtyFn's, as a const void*")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_USERDATA, this));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(&receiveResponse))); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ghostty_terminal_set takes a callback as a const void*
+    }
+
+    const std::uint64_t storage = limits.screenBytes();
+
+    [[tbc::unsafe("terminal_ is the terminal created above; STORAGE_LIMIT reads the uint64_t in storage, and APC_MAX_BYTES_KITTY the size_t payload_bytes")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &storage));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_APC_MAX_BYTES_KITTY, &GraphicsLimits::payload_bytes));
+    }
+
     const bool disabled = false;
     const bool enabled = true;
 
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &disabled));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &disabled));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, nullptr));
-    checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &enabled));
+    [[tbc::unsafe("terminal_ is the terminal created above; the glyph and medium options read a bool, and a null temporary file directory disables that medium")]] {
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &disabled));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &disabled));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, nullptr));
+      checkGhostty(ghostty_terminal_set(terminal_.get(), GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &enabled));
+    }
+
     resize(size);
   }
 
@@ -394,8 +429,18 @@ namespace telar::runtime {
   }
 
   bool MediaTerminal::complete(control::Sequence sequence) {
-    if (sequence.kind == control::Kind::csi && forwardPrivateModes(*this, sequence)) {
-      return true;
+    if (sequence.kind == control::Kind::csi) {
+      // What the pane's engine drops, this terminal drops too: a CSI whose parameters do not parse,
+      // as one of more than 255 digits, would reach libghostty, which saturates the number and may
+      // read it as mode 40.
+      const auto parameters = control::Parameters::parse(sequence.body());
+      if (!parameters || (parameters->colon && parameters->final != 'm')) {
+        return true;
+      }
+
+      if (forwardPrivateModes(*this, *parameters)) {
+        return true;
+      }
     }
 
     if (control::query(sequence)) {
@@ -433,7 +478,9 @@ namespace telar::runtime {
   }
 
   void MediaTerminal::resize(TerminalSize size) {
-    checkGhostty(ghostty_terminal_resize(terminal_.get(), size.cols, size.rows, size.cell_width_px, size.cell_height_px));
+    [[tbc::unsafe("terminal_ is the terminal this object created and owns")]] {
+      checkGhostty(ghostty_terminal_resize(terminal_.get(), size.cols, size.rows, size.cell_width_px, size.cell_height_px));
+    }
   }
 
   void MediaTerminal::refresh() {
@@ -452,17 +499,25 @@ namespace telar::runtime {
         .data_len = data.size(),
     };
 
-    return ghostty_kitty_graphics_image_insert(terminal_.get(), &image) == GHOSTTY_SUCCESS;
+    [[tbc::unsafe("insertImage's precondition: data is a block of the terminal's allocator, which the terminal frees once it owns it; terminal_ is the terminal this object owns, and image lives for the call")]] {
+      return ghostty_kitty_graphics_image_insert(terminal_.get(), &image) == GHOSTTY_SUCCESS;
+    }
   }
 
   ImageKey MediaTerminal::imageKey(std::uint32_t identity) {
     GhosttyKittyGraphics storage = nullptr;
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
-    const auto* const image = ghostty_kitty_graphics_image(storage, identity);
+    [[tbc::unsafe("terminal_ is the terminal this object owns, and DATA_KITTY_GRAPHICS writes a GhosttyKittyGraphics to storage")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+    }
+
+    [[tbc::unsafe("storage is the active screen's, not null once checkGhostty passed")]] const auto* const image = ghostty_kitty_graphics_image(storage, identity);
     ImageKey key{.image_id = identity, .generation = 0};
 
-    checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &key.generation));
+    [[tbc::unsafe("image is null, which libghostty rejects, or live, as nothing since its lookup changed the terminal; GENERATION writes a uint64_t")]] {
+      checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &key.generation));
+    }
+
     return key;
   }
 
@@ -512,7 +567,10 @@ namespace telar::runtime {
   }
 
   void MediaTerminal::write(std::span<const Byte> bytes, const GraphicsUploadLimits::Observation& observation) {
-    ghostty_terminal_vt_write(terminal_.get(), bytes.data(), bytes.size());
+    [[tbc::unsafe("terminal_ is the terminal this object owns, and bytes's data and size bound what it reads")]] {
+      ghostty_terminal_vt_write(terminal_.get(), bytes.data(), bytes.size());
+    }
+
     if (response_failed_) {
       throw ResponseFailure{};
     }
@@ -523,7 +581,10 @@ namespace telar::runtime {
 
     bool processing_error = false;
 
-    checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &processing_error));
+    [[tbc::unsafe("terminal_ is the terminal this object owns, and DATA_VT_PROCESSING_ERROR writes a bool")]] {
+      checkGhostty(ghostty_terminal_get(terminal_.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &processing_error));
+    }
+
     if (processing_error) {
       throw TerminalError{GHOSTTY_OUT_OF_MEMORY};
     }
@@ -551,7 +612,7 @@ namespace telar::runtime {
       return;
     }
 
-    auto& self = *static_cast<MediaTerminal*>(context);
+    [[tbc::unsafe("context is the OPT_USERDATA the constructor set: this MediaTerminal, which owns the terminal calling back and outlives it")]] auto& self = *static_cast<MediaTerminal*>(context);
 
     try {
       self.response_outbox_.append(response);
@@ -588,7 +649,8 @@ namespace telar::runtime {
     terminal_.feed(frame.bytes.first(frame.command_start));
     // Ghostty owns a placeholder; the allocator owns and charges the full mapping.
     // Keeping native storage accounting separate matches its eviction behavior.
-    if (!terminal_.insertImage(frame.control, allocation.placeholder())) {
+    [[tbc::unsafe("PaneMedia builds this loader and its terminal over one allocator, memory_, which allocated the placeholder; release() gives it up only once the insert succeeds")]] const bool inserted = terminal_.insertImage(frame.control, allocation.placeholder());
+    if (!inserted) {
       allocation.reset();
       storage.reset();
       terminal_.feed(frame.bytes.subspan(frame.command_end));

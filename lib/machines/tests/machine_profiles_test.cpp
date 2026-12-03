@@ -289,7 +289,37 @@ namespace {
     check(!MachineAddress::valid(address(":8352")));
   }
 
+  void boundedTextAppendHandlesOverlappingViews() {
+    BoundedText<16> forward;
+
+    forward.append("abcdef");
+    const auto saved = forward.view();
+
+    forward.truncate(2);
+    forward.append(saved);
+    check(forward.view() == "ababcdef", "appending a view whose source overlaps the destination must preserve every byte");
+
+    BoundedText<16> self;
+
+    self.append("abcdef");
+    const auto tail = self.view().substr(2);
+
+    self.truncate(2);
+    self.append(tail);
+    check(self.view() == "abcdef", "appending a view starting at the write cursor must leave its bytes intact");
+
+    BoundedText<16> backward;
+
+    backward.append("abcdef");
+    const auto suffix = backward.view().substr(2);
+
+    backward.truncate(0);
+    backward.append(suffix);
+    check(backward.view() == "cdef", "appending a suffix over the start of the buffer must copy forward safely");
+  }
+
   const telar::testing::Case case_addresses_name_a_gateway_and_its_key{"machine_profiles.addresses_name_a_gateway_and_its_key", addressesNameAGatewayAndItsKey};
+  const telar::testing::Case case_bounded_text_append_handles_overlapping_views{"machine_profiles.bounded_text_append_handles_overlapping_views", boundedTextAppendHandlesOverlappingViews};
   const telar::testing::Case case_identities_keep_their_stable_representation{"machine_profiles.identities_keep_their_stable_representation", identitiesKeepTheirStableRepresentation};
   const telar::testing::Case case_profiles_preserve_identity_order_and_rejected_edits{"machine_profiles.profiles_preserve_identity_order_and_rejected_edits", profilesPreserveIdentityOrderAndRejectedEdits};
   const telar::testing::Case case_versions_and_json_round_trips_preserve_every_field{"machine_profiles.versions_and_json_round_trips_preserve_every_field", versionsAndJsonRoundTripsPreserveEveryField};

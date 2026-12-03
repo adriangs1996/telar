@@ -70,7 +70,7 @@ export {
 
     FileDescriptor openParent(std::string_view path);
 
-    FileDescriptor openRegular(int parent, const char* name);
+    FileDescriptor openRegular(int parent, std::string_view name);
 
     // The descriptors a copy reads and writes.
     struct CopyEnds {
@@ -80,7 +80,7 @@ export {
 
     std::uint64_t copy(CopyEnds ends);
 
-    void publish(int parent, const char* temporary, const char* name);
+    void publish(int parent, std::string_view temporary, std::string_view name);
 
     void transfer(const Options& options);
 

@@ -1195,7 +1195,9 @@ namespace {
     TlsTrustStore trust{memory, library};
 
     if (trusted_origin) {
-      trust.add(issuer.certificate.get());
+      [[tbc::unsafe("issuer owns the live certificate CertificatePair::authority made")]] {
+        trust.add(issuer.certificate.get());
+      }
     }
 
     TlsContexts contexts{memory, library, trust};

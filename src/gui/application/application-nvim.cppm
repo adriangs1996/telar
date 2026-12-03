@@ -60,8 +60,8 @@ export namespace telar::gui::application::nvim {
   using features::nvim::findInLine;
   using features::nvim::notation;
   using features::nvim::readStatusLine;
-  using features::nvim::shownPrompt;
   using features::nvim::separators;
+  using features::nvim::shownPrompt;
 
   // The modifier keys held with a mouse event, as the bits of NvimMouse::modifiers.
   inline constexpr Byte mouse_shift = telar::nvim_mouse_shift;

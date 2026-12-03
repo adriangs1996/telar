@@ -82,7 +82,7 @@ export namespace telar::gui::qt {
     void scheduleLayout();
     void bindWindow();
     void rebuild();
-    void refreshFonts();
+    void refreshFonts(QQuickWindow& scene_window);
     Content& content(const application::notifications::NotificationItem& item, float width);
 
     struct ContentRecord {

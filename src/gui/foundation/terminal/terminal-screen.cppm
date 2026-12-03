@@ -180,7 +180,9 @@ export namespace telar::gui::inline foundation::inline terminal {
 
     // Moves rows the grid has, as a scroll the editor made does. False for a move outside it.
     bool moveRows(const RowMove& move) {
-      if (move.top >= move.bottom || move.bottom > rows_ || move.left >= move.right || move.right > columns_ || move.rows == 0 || std::abs(move.rows) >= move.bottom - move.top) {
+      const int height = move.bottom - move.top;
+      // Compared without std::abs, which a peer's INT32_MIN would overflow: height is positive here.
+      if (move.top >= move.bottom || move.bottom > rows_ || move.left >= move.right || move.right > columns_ || move.rows == 0 || move.rows >= height || move.rows <= -height) {
         return false;
       }
 
@@ -188,13 +190,14 @@ export namespace telar::gui::inline foundation::inline terminal {
       const auto width = static_cast<std::size_t>(move.right - move.left);
       const int step = upward ? 1 : -1;
       const int last = upward ? move.bottom - move.rows : move.top - move.rows - 1;
+      const auto cells = cells_.viewMut();
 
       // From the end the rows leave, so a row is read before another is written over it.
       for (int row = upward ? move.top : move.bottom - 1; row != last; row += step) {
         const auto source = (static_cast<std::size_t>(row + move.rows) * columns_) + move.left;
         const auto target = (static_cast<std::size_t>(row) * columns_) + move.left;
 
-        std::copy_n(cells_.data() + source, width, cells_.dataMut() + target);
+        std::ranges::copy(cells.subspan(source, width), cells.subspan(target, width).begin());
         row_revisions_.atMut(static_cast<std::size_t>(row)) = revision_ + 1;
       }
 
@@ -312,7 +315,7 @@ export namespace telar::gui::inline foundation::inline terminal {
         const auto cells = rows[row].first(std::min<std::size_t>(columns_, rows[row].size()));
 
         std::ranges::copy(cells, cells_.viewMut().begin() + static_cast<std::ptrdiff_t>(row * columns_));
-        std::fill(cells_.dataMut() + static_cast<std::ptrdiff_t>((row * columns_) + cells.size()), cells_.dataMut() + static_cast<std::ptrdiff_t>((row + 1) * columns_), CellValue{});
+        std::ranges::fill(cells_.viewMut().subspan((row * columns_) + cells.size(), columns_ - cells.size()), CellValue{});
       }
 
       row_revisions_.clear();
@@ -378,14 +381,17 @@ export namespace telar::gui::inline foundation::inline terminal {
 
     // Writes the staged cells where their spans put them, and marks the rows they change.
     void commit(std::uint16_t columns, std::span<const FrameSpan> spans) {
-      const auto* staged = staged_.data();
+      auto staged = staged_.view();
+      const auto cells = cells_.viewMut();
+      const auto revisions = row_revisions_.viewMut();
 
       for (const auto& span : spans) {
-        std::copy_n(staged, span.count, cells_.dataMut() + span.start);
-        staged += span.count;
+        std::ranges::copy(staged.first(span.count), cells.subspan(span.start, span.count).begin());
+        staged = staged.subspan(span.count);
+        const auto first = span.start / columns;
         const auto last = (span.start + span.count - 1) / columns;
 
-        std::fill(row_revisions_.dataMut() + (span.start / columns), row_revisions_.dataMut() + last + 1, revision_ + 1);
+        std::ranges::fill(revisions.subspan(first, last + 1 - first), revision_ + 1);
       }
     }
 

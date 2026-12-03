@@ -168,7 +168,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     setAlpha(0);
     deadline_ns_.reset();
     if (clock_) {
@@ -179,15 +181,17 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativePaneAttention::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    if (window() == nullptr || !eligible() || alpha_ <= 0) {
+    const auto* const scene_window = window();
+    if (scene_window == nullptr || !eligible() || alpha_ <= 0) {
       const std::unique_ptr<QSGNode> retired{previous};
 
       return nullptr;
     }
 
-    const auto physical_ratio = static_cast<float>(ratio_ * window()->effectiveDevicePixelRatio());
-    const auto physical_width = static_cast<float>(width() * window()->effectiveDevicePixelRatio());
-    const auto physical_height = static_cast<float>(height() * window()->effectiveDevicePixelRatio());
+    const auto device_ratio = scene_window->effectiveDevicePixelRatio();
+    const auto physical_ratio = static_cast<float>(ratio_ * device_ratio);
+    const auto physical_width = static_cast<float>(width() * device_ratio);
+    const auto physical_height = static_cast<float>(height() * device_ratio);
     const auto physical_radius = radius_ * static_cast<qreal>(physical_ratio);
     if (!std::isfinite(physical_width) || !std::isfinite(physical_height) || !std::isfinite(physical_ratio) || !std::isfinite(physical_radius) || physical_radius > static_cast<qreal>(std::numeric_limits<float>::max())) {
       const std::unique_ptr<QSGNode> retired{previous};

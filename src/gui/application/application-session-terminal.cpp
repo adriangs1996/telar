@@ -17,6 +17,7 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.shell.syntax;
 import telar.base.ds;
+import :access;
 
 namespace telar::gui::application {
 
@@ -230,7 +231,7 @@ namespace telar::gui::application {
       }
 
       features::prompt::output(prompt_lines, pane->id, [this] {
-        return now_();
+        return Access::now(*this);
       });
 
       pane->snapshot_requested = false;

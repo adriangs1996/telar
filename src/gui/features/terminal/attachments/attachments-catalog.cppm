@@ -277,7 +277,7 @@ export namespace telar::gui::features::terminal::attachments {
         }
       }
 
-      std::sort(result.items.dataMut(), result.items.dataMut() + static_cast<std::ptrdiff_t>(result.count), [](const auto& left, const auto& right) {
+      std::ranges::sort(result.items.viewMut().first(result.count), [](const auto& left, const auto& right) {
         return left.id < right.id;
       });
 

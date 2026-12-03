@@ -10,6 +10,10 @@ import telar.base.memory.allocators;
 
 export namespace telar::ds {
   using telar::ds::Array;
+  using telar::ds::asBytes;
+  using telar::ds::asBytesMut;
+  using telar::ds::asCharsMut;
+  using telar::ds::asText;
   using telar::ds::Cell;
   using telar::ds::get;
   using telar::ds::is_option;
@@ -57,11 +61,16 @@ export {
           : value_(std::exchange(other.value_, nullptr)),
             memory_(other.memory_) {}
 
+      // Takes the other's value before it drops its own: the other may live inside the value this
+      // drops, as a list's head takes its next node, `head = std::move(head.getMut().next)`.
       Box& operator=(Box&& other) noexcept {
         if (this != &other) {
+          auto* value = std::exchange(other.value_, nullptr);
+          auto* memory = other.memory_;
+
           drop();
-          value_ = std::exchange(other.value_, nullptr);
-          memory_ = other.memory_;
+          value_ = value;
+          memory_ = memory;
         }
 
         return *this;
@@ -86,7 +95,7 @@ export {
 
       // Takes back a value `intoRaw` handed out, from `memory`, as Rust's `Box::from_raw`: the caller
       // answers for it being one, as unsafe Rust does.
-      [[nodiscard]] static Box fromRaw(Value* value, Memory& memory) noexcept {
+      [[tbc::unchecked("value is null, or one intoRaw handed out of memory and not taken back since")]] [[nodiscard]] static Box fromRaw(Value* value, Memory& memory) noexcept {
         return Box{value, memory};
       }
 
@@ -108,18 +117,20 @@ export {
         return std::shared_ptr<Value>{
             std::exchange(value_, nullptr),
             [memory](Value* value) noexcept {
-              fromRaw(value, *memory).reset();
+              [[tbc::unsafe("the shared_ptr calls its deleter once, with the value this Box handed it, from memory")]] {
+                fromRaw(value, *memory).reset();
+              }
             },
         };
       }
 
       [[nodiscard]] const Value& get() const noexcept {
-        TELAR_ASSERT(value_ != nullptr);
+        TELAR_CHECK(value_ != nullptr);
         return *value_;
       }
 
       [[nodiscard]] Value& getMut() noexcept {
-        TELAR_ASSERT(value_ != nullptr);
+        TELAR_CHECK(value_ != nullptr);
         return *value_;
       }
 
@@ -148,13 +159,13 @@ export {
       }
 
       Value* value_ = nullptr;
-      Memory* memory_ = nullptr;
+      tbc::val_a<Memory*> memory_ = nullptr;
     };
 
     // A Box holding the Value its arguments construct, in `memory`; it keeps what Value's constructor
     // keeps of them, and the allocator.
     template <typename Value, Allocator Memory, typename... Arguments>
-    [[tbc::constructs]] [[tbc::generic]] Box<Value, Memory> makeBox(Memory& memory, Arguments&&... arguments) {
+    [[tbc::unsafe("allocateBytes returns storage for one Value of its alignment")]] [[tbc::constructs]] [[tbc::generic]] Box<Value, Memory> makeBox(Memory& memory, Arguments&&... arguments) {
       auto* value = static_cast<Value*>(allocateBytes(memory, sizeof(Value), alignof(Value)));
 
       try {
@@ -167,10 +178,110 @@ export {
       return Box<Value, Memory>{value, memory};
     }
 
+    // One value in an allocation of its own, which every copy of an Arc owns and the last one frees,
+    // as Rust's `Arc`. Copies may live and go on several threads at once: the count of owners is
+    // atomic, and the allocator takes a free from any thread. Access is shared, as Rust's `&T`, so a
+    // value that changes does so through what synchronizes it. Moving leaves the source empty, to be
+    // destroyed, never read; an Arc is not assigned.
+    template <typename Value, ConcurrentAllocator Memory>
+    class [[tbc::shares]] [[tbc::generic]] Arc {
+    public:
+      using element_type = Value;
+
+      // A copy owns the value too. The increment is relaxed, as Rust's `clone`: whoever copies owns the
+      // value already, so it cannot go meanwhile, and the count publishes nothing else.
+      Arc(const Arc& other) noexcept
+          : inner_(other.inner_),
+            memory_(other.memory_) {
+        if (inner_ != nullptr) {
+          const auto owners = inner_->owners.fetch_add(1, std::memory_order_relaxed);
+
+          // A count past half its range is copies leaked in a loop: stop before it can wrap to zero.
+          TELAR_CHECK(owners < std::numeric_limits<std::size_t>::max() / 2);
+        }
+      }
+
+      Arc(Arc&& other) noexcept
+          : inner_(std::exchange(other.inner_, nullptr)),
+            memory_(other.memory_) {}
+
+      Arc& operator=(const Arc&) = delete;
+      Arc& operator=(Arc&&) = delete;
+
+      ~Arc() {
+        drop();
+      }
+
+      [[nodiscard]] const Value& get() const noexcept {
+        TELAR_CHECK(inner_ != nullptr);
+        return inner_->value;
+      }
+
+      [[nodiscard]] const Value& operator*() const noexcept {
+        return get();
+      }
+
+      [[nodiscard]] const Value* operator->() const noexcept {
+        return &get();
+      }
+
+    private:
+      struct Inner {
+        template <typename... Arguments>
+        explicit Inner(std::in_place_t /*tag*/, Arguments&&... arguments)
+            : value(std::forward<Arguments>(arguments)...) {}
+
+        std::atomic<std::size_t> owners{1};
+        Value value;
+      };
+
+      template <typename Held, ConcurrentAllocator Source, typename... Arguments>
+      friend Arc<Held, Source> makeArc(Source& memory, Arguments&&... arguments);
+
+      // The allocation makeArc made, which no borrow tracks: the owners keep it.
+      Arc(Inner* inner, tbc::mut_a<Memory> memory) noexcept
+          : inner_(tbc::raw(inner)),
+            memory_(&memory) {}
+
+      // Each owner releases what it wrote to the value before it lets go; the last one acquires every
+      // release before it destroys the value, as Rust's `drop` of an Arc does.
+      [[tbc::unsafe("memory_ is never null: makeArc's constructor takes it from a reference, and a copy or a move from another Arc's")]] void drop() noexcept {
+        if (inner_ == nullptr || inner_->owners.fetch_sub(1, std::memory_order_release) != 1) {
+          return;
+        }
+
+        std::atomic_thread_fence(std::memory_order_acquire);
+        std::destroy_at(inner_);
+        memory_->deallocate(inner_, sizeof(Inner), alignof(Inner));
+        inner_ = nullptr;
+      }
+
+      Inner* inner_ = nullptr;
+      tbc::val_a<Memory*> memory_;
+    };
+
+    // An Arc holding the Value its arguments construct, in `memory`, its only owner yet; it keeps
+    // what Value's constructor keeps of them, and the allocator.
+    template <typename Value, ConcurrentAllocator Memory, typename... Arguments>
+    [[tbc::unsafe("allocateBytes returns storage for one Inner of its alignment")]] [[tbc::constructs]] [[tbc::generic]] Arc<Value, Memory> makeArc(Memory& memory, Arguments&&... arguments) {
+      using Inner = Arc<Value, Memory>::Inner;
+
+      auto* inner = static_cast<Inner*>(allocateBytes(memory, sizeof(Inner), alignof(Inner)));
+
+      try {
+        std::construct_at(inner, std::in_place, std::forward<Arguments>(arguments)...);
+      } catch (...) {
+        memory.deallocate(inner, sizeof(Inner), alignof(Inner));
+        throw;
+      }
+
+      return Arc<Value, Memory>{inner, memory};
+    }
+
     // The `count` values at `storage` as a span. The containers below keep their storage as a pointer
     // and count how many values it holds, so this is where their bounds meet the pointer.
     template <typename Value>
-    [[tbc::hot_path]] inline std::span<Value> spanOver(Value* storage, std::size_t count) noexcept {
+    [[tbc::unchecked("storage holds count values")]] [[tbc::hot_path]] inline std::span<Value> spanOver(Value* storage, std::size_t count) noexcept {
       // Every caller passes the count of values its storage holds.
 #pragma clang unsafe_buffer_usage begin
       return {storage, count};
@@ -187,18 +298,25 @@ export {
     }
 
     // The word the first bytes of `bytes` hold, in the machine's order; a constant-size copy, which
-    // compiles to one load.
+    // compiles to one load. A memcpy, as tbc's proofs of Map read it, where ranges::copy calls through
+    // a function object.
     template <std::unsigned_integral Word, typename Byte>
-    [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
+    [[tbc::unsafe("bytes.first checks that the bytes hold a Word, which the copy reads into word")]] [[tbc::hot_path]] inline Word readWord(std::span<const Byte> bytes) noexcept {
       Word word = 0;
 
-      std::ranges::copy(std::as_bytes(bytes.first(sizeof(Word))), std::as_writable_bytes(std::span{&word, 1}).begin());
+#pragma clang unsafe_buffer_usage begin
+      std::memcpy(&word, bytes.first(sizeof(Word)).data(), sizeof(Word));
+#pragma clang unsafe_buffer_usage end
       return word;
     }
 
+    // Writes the word to the first bytes of `target`, in the machine's order; a constant-size copy, which
+    // compiles to one store. A memcpy, as readWord's, which tbc's proofs of String read.
     template <std::unsigned_integral Word>
-    [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
-      std::ranges::copy(std::as_bytes(std::span{&word, 1}), std::as_writable_bytes(target.first(sizeof(Word))).begin());
+    [[tbc::unsafe("target.first checks that the target holds a Word, which the copy writes from word")]] [[tbc::hot_path]] inline void writeWord(std::span<char> target, Word word) noexcept {
+#pragma clang unsafe_buffer_usage begin
+      std::memcpy(target.first(sizeof(Word)).data(), &word, sizeof(Word));
+#pragma clang unsafe_buffer_usage end
     }
 
     [[tbc::hot_path]] inline std::uint64_t read64(std::span<const char> bytes) noexcept {
@@ -233,9 +351,14 @@ export {
         writeWord(target, first);
         writeWord(target.subspan(count - short_word), last);
       } else if (count > 0) {
-        target[0] = source[0];
-        target[count >> 1U] = source[count >> 1U];
-        target[count - 1] = source[count - 1];
+        // Read before written, as the wider copies above are: the source may be the target's own bytes.
+        const char first = source[0];
+        const char middle = source[count >> 1U];
+        const char last = source[count - 1];
+
+        target[0] = first;
+        target[count >> 1U] = middle;
+        target[count - 1] = last;
       }
     }
 
@@ -336,8 +459,9 @@ export {
     // allocator is another one. Values relocate without throwing, as Rust moves them, and as bytes
     // where they can. The value type may be incomplete where a Vec of it is declared, as a tree's node
     // holds a Vec of nodes; it is checked where a Vec is destroyed.
+    // Send and Sync as its value and allocator are, as Rust's Vec<T, A> is; so are String and Map.
     template <typename Value, Allocator Memory>
-    class [[tbc::generic]] Vec {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] Vec {
     public:
       explicit Vec(tbc::mut_a<Memory> memory) noexcept
           : memory_(&memory) {}
@@ -360,7 +484,7 @@ export {
             size_(std::exchange(other.size_, 0)),
             capacity_(std::exchange(other.capacity_, 0)) {}
 
-      Vec& operator=(Vec&& other) { // NOLINT(bugprone-exception-escape,cppcoreguidelines-noexcept-move-operations,performance-noexcept-move-constructor): moving between two allocators allocates, as std::vector's move does
+      [[tbc::unsafe("the storage reserved has room for the other's values, which are constructed; items_ holds size_ constructed values in storage for capacity_")]] Vec& operator=(Vec&& other) { // NOLINT(bugprone-exception-escape,cppcoreguidelines-noexcept-move-operations,performance-noexcept-move-constructor): moving between two allocators allocates, as std::vector's move does
         if (this == &other) {
           return *this;
         }
@@ -395,7 +519,7 @@ export {
 
       // The copy lives in the allocator's region, as its storage does, and borrows nothing else of this
       // Vec. Values that copy only explicitly, as a String, are cloned one by one.
-      [[nodiscard]] tbc::val_a<Vec> clone() const
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] [[nodiscard]] tbc::val_a<Vec> clone() const
         requires std::is_copy_constructible_v<Value> || requires(const Value& value) {
           { value.clone() } -> std::same_as<Value>;
         }
@@ -404,7 +528,10 @@ export {
 
         result.reserve(size_);
         if constexpr (std::is_copy_constructible_v<Value>) {
-          copy(items_, size_, result.items_);
+          [[tbc::unsafe("result reserved room for size_ values, in storage of its own")]] {
+            copy(items_, size_, result.items_);
+          }
+
           result.size_ = size_;
         } else {
           for (std::size_t index = 0; index < size_; ++index) {
@@ -427,15 +554,15 @@ export {
         return size_ == 0;
       }
 
-      [[nodiscard]] const Value& operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < size_);
+      [[tbc::unsafe("the index is checked against size_ above; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] const Value& operator[](std::size_t index) const noexcept {
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[index];
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[nodiscard]] Value& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < size_);
+      [[tbc::unsafe("the index is checked against size_ above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] Value& atMut(std::size_t index) noexcept {
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[index];
 #pragma clang unsafe_buffer_usage end
@@ -449,15 +576,15 @@ export {
         return atMut(0);
       }
 
-      [[nodiscard]] const Value& back() const noexcept {
-        TELAR_ASSERT(size_ != 0);
+      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] const Value& back() const noexcept {
+        TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[nodiscard]] Value& backMut() noexcept {
-        TELAR_ASSERT(size_ != 0);
+      [[tbc::unsafe("size_ is checked not 0 above; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] Value& backMut() noexcept {
+        TELAR_CHECK(size_ != 0);
 #pragma clang unsafe_buffer_usage begin
         return tbc::raw(items_)[size_ - 1];
 #pragma clang unsafe_buffer_usage end
@@ -471,12 +598,12 @@ export {
         return items_;
       }
 
-      [[nodiscard]] std::span<const Value> view() const noexcept {
+      [[tbc::unsafe("items_ holds size_ values, the constructed ones")]] [[nodiscard]] std::span<const Value> view() const noexcept {
         // The span's constructor is given shared access to the values, as this method has.
         return spanOver(static_cast<const Value*>(items_), size_);
       }
 
-      [[nodiscard]] std::span<Value> viewMut() noexcept {
+      [[tbc::unsafe("items_ holds size_ values, the constructed ones")]] [[nodiscard]] std::span<Value> viewMut() noexcept {
         return spanOver(items_, size_);
       }
 
@@ -484,13 +611,13 @@ export {
         return items_;
       }
 
-      [[nodiscard]] const Value* end() const noexcept {
+      [[tbc::unsafe("items_ + size_ is one past the values; items_ holds size_ constructed values in storage for capacity_")]] [[nodiscard]] const Value* end() const noexcept {
 #pragma clang unsafe_buffer_usage begin
         return items_ + size_;
 #pragma clang unsafe_buffer_usage end
       }
 
-      [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
         return *memory_;
       }
 
@@ -510,7 +637,7 @@ export {
       // Constructs a value at the end. The new value is constructed before the others move to larger
       // storage, so the arguments stay valid while it is.
       template <typename... Arguments>
-      Value& emplace(Arguments&&... arguments) {
+      [[tbc::unsafe("the value is constructed in the slot past the values, in this storage or in storage allocated for the grown capacity; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] Value& emplace(Arguments&&... arguments) {
         if (size_ < capacity_) [[likely]] {
 #pragma clang unsafe_buffer_usage begin
           auto* slot = std::construct_at(items_ + size_, std::forward<Arguments>(arguments)...);
@@ -542,7 +669,7 @@ export {
 
       // Removes the last value and hands it back, as Rust's `pop`.
       // The value leaves with what it borrows, region `a`, and none of this Vec's storage, as Rust's `-> T`.
-      [[nodiscard]] tbc::val_a<Option<Value>> pop() noexcept(std::is_nothrow_move_constructible_v<Value>) {
+      [[tbc::unsafe("size_ is not 0, so the last value is constructed; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] [[nodiscard]] tbc::val_a<Option<Value>> pop() noexcept(std::is_nothrow_move_constructible_v<Value>) {
         if (size_ == 0) {
           return {};
         }
@@ -559,7 +686,7 @@ export {
       }
 
       // Destroys the values past the first `count`.
-      void truncate(std::size_t count) noexcept {
+      [[tbc::unsafe("the values past count are constructed; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] void truncate(std::size_t count) noexcept {
         if (count >= size_) {
           return;
         }
@@ -578,7 +705,7 @@ export {
       }
 
       // Grows with value-initialized values, or truncates.
-      void resize(std::size_t count)
+      [[tbc::unsafe("reserve(count) makes room for count values, constructed past size_; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] void resize(std::size_t count)
         requires std::is_default_constructible_v<Value>
       {
         if (count <= size_) {
@@ -594,7 +721,7 @@ export {
       }
 
       // Grows with copies of the value, which the call takes itself, or truncates.
-      void resize(std::size_t count, Value value)
+      [[tbc::unsafe("reserve(count) makes room for count values, constructed past size_; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] void resize(std::size_t count, Value value)
         requires std::is_copy_constructible_v<Value>
       {
         if (count <= size_) {
@@ -610,8 +737,8 @@ export {
       }
 
       // Inserts a value before the one at `index`, moving the later ones up.
-      Value& insert(std::size_t index, Value value) {
-        TELAR_ASSERT(index <= size_);
+      [[tbc::unsafe("the index is checked against size_ above and the storage has room for one more value, grown first when full; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] Value& insert(std::size_t index, Value value) {
+        TELAR_CHECK(index <= size_);
         if (index == size_) {
           return emplace(std::move(value));
         }
@@ -651,12 +778,19 @@ export {
 
       // Removes the value at `index` and hands it back, moving the later ones down, as Rust's `remove`:
       // it leaves with what it borrows, region `a`, and none of this Vec's storage.
-      tbc::val_a<Value> remove(std::size_t index) {
-        TELAR_ASSERT(index < size_);
+      [[tbc::unsafe("the index is checked against size_ above; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] tbc::val_a<Value> remove(std::size_t index) {
+        TELAR_CHECK(index < size_);
 #pragma clang unsafe_buffer_usage begin
         Value removed = std::move(tbc::raw(items_)[index]);
 
-        std::move(items_ + index + 1, items_ + size_, items_ + index);
+        // The later values move down one slot each: as bytes when the type copies as its bytes and its move
+        // assignment is trivial, as std::move does then, through memmove, which tbc lowers (formal/TbcHeap).
+        if constexpr (std::is_trivially_copyable_v<Value> && std::is_trivially_move_assignable_v<Value>) {
+          std::memmove(static_cast<void*>(items_ + index), static_cast<const void*>(items_ + index + 1), ((size_ - index) * sizeof(Value)) - sizeof(Value));
+        } else {
+          std::move(items_ + index + 1, items_ + size_, items_ + index);
+        }
+
         --size_;
         std::destroy_at(items_ + size_);
 #pragma clang unsafe_buffer_usage end
@@ -691,7 +825,7 @@ export {
 
           // A different slot, `kept` being behind `index`: read through a raw pointer, as Rust's `retain`
           // moves values within its buffer.
-          if (kept != index) {
+          if (kept != index) [[tbc::unsafe("the pointer is the address of viewMut()[index], a slot the span checks")]] {
             viewMut()[kept] = std::move(*tbc::raw(&viewMut()[index]));
           }
 
@@ -704,7 +838,7 @@ export {
         return dropped;
       }
 
-      void extend(std::span<const Value> values)
+      [[tbc::unsafe("the storage has room for size_ + values.size(), grown first when it has not; items_ holds size_ constructed values in storage for capacity_ (formal/TbcDs/Vec.lean)")]] void extend(std::span<const Value> values)
         requires std::is_copy_constructible_v<Value>
       {
         if (values.empty()) {
@@ -745,19 +879,27 @@ export {
           return false;
         }
 
-#pragma clang unsafe_buffer_usage begin
-        return std::equal(left.items_, left.items_ + left.size_, right.items_);
-#pragma clang unsafe_buffer_usage end
+        return std::ranges::equal(left.view(), right.view());
       }
 
     private:
       // Doubles the capacity, so that n appends move each value a constant number of times on average.
+      // Two comparisons, which tbc lowers (formal/TbcHeap/VecInt.lean): not std::max's initializer list, nor minimum_capacity bound to its reference.
       [[nodiscard]] std::size_t grownCapacity(std::size_t required) const noexcept {
-        return std::max({required, capacity_ * 2, minimum_capacity});
+        auto grown = capacity_ * 2;
+        if (grown < required) { // NOLINT(readability-use-std-min-max): see above
+          grown = required;
+        }
+
+        if (grown < minimum_capacity) { // NOLINT(readability-use-std-min-max): see above
+          grown = minimum_capacity;
+        }
+
+        return grown;
       }
 
-      [[nodiscard]] Value* allocate(std::size_t count) {
-        if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
+      [[tbc::unsafe("the allocator returns storage for count values of their alignment, or throws")]] [[nodiscard]] Value* allocate(std::size_t count) {
+        if (count > maximum_capacity) {
           throw std::bad_array_new_length{};
         }
 
@@ -769,14 +911,15 @@ export {
         return storage;
       }
 
-      void deallocate(Value* storage, std::size_t count) noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another Vec's")]] void deallocate(Value* storage, std::size_t count) noexcept {
         if (storage != nullptr) {
           memory_->deallocate(static_cast<void*>(storage), count * sizeof(Value), alignof(Value));
         }
       }
 
       // Moves the values into storage of at least `capacity` values.
-      void reallocate(std::size_t capacity) {
+      [[tbc::unsafe("the new storage has room for capacity values, checked to be at least size_, and items_ holds size_ constructed values")]] void reallocate(std::size_t capacity) {
+        TELAR_CHECK(capacity >= size_);
         auto* storage = allocate(capacity);
 
         relocate(items_, size_, tbc::raw(storage));
@@ -787,7 +930,7 @@ export {
 
       // Moves `count` values from `source` to `target`, which has room for them, and ends their
       // lifetimes in `source`.
-      static void relocate(Value* source, std::size_t count, Value* target) noexcept {
+      [[tbc::unchecked("source holds count constructed values, and target, apart from them, room for count more")]] [[tbc::unsafe("given its precondition, a relocatable type moves as its bytes")]] static void relocate(Value* source, std::size_t count, Value* target) noexcept {
         if (count == 0) {
           return;
         }
@@ -804,7 +947,7 @@ export {
 
       // Copies `count` values into uninitialized storage: as bytes when they are trivially copyable,
       // which std::uninitialized_copy_n leaves to a loop.
-      static void copy(const Value* values, std::size_t count, Value* target) {
+      [[tbc::unchecked("values holds count constructed values, and target, apart from them, room for count more")]] [[tbc::unsafe("given its precondition, a trivially copyable type copies as its bytes")]] static void copy(const Value* values, std::size_t count, Value* target) {
         if (count == 0) {
           return;
         }
@@ -829,6 +972,9 @@ export {
 
       // Small Vecs grow straight to a cache line's worth of values rather than through 1, 2 and 4.
       static constexpr std::size_t minimum_capacity = std::max<std::size_t>(1, 64 / sizeof(Value));
+      // No object is larger than PTRDIFF_MAX bytes, so that the difference of two pointers into it fits, as
+      // Rust's RawVec refuses a larger layout rather than leaving it to the allocator.
+      static constexpr std::size_t maximum_capacity = static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) / sizeof(Value);
 
       tbc::val_a<Memory*> memory_;
       // The values live in storage from the allocator, region `a`, as a Rust `Vec<'a, T>` in an arena keeps them.
@@ -842,7 +988,7 @@ export {
     // keeps no pointer into itself, so containers relocate it as its bytes. Copying allocates, so it is
     // explicit (`clone`).
     template <Allocator Memory>
-    class [[tbc::generic]] String {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] String {
     public:
       using trivially_relocatable = String;
 
@@ -854,14 +1000,16 @@ export {
       // Copies the text, so the String borrows nothing of it.
       String(tbc::mut_a<Memory> memory, std::string_view text)
           : memory_(&memory) {
-        if (text.size() <= inline_capacity) [[likely]] {
-          copyShort(representation_.bytes.viewMut(), text);
-          setInlineSize(text.size());
-          return;
-        }
+        [[tbc::unsafe("a text of inline_capacity bytes or fewer fits the inline bytes, which a new String holds")]] {
+          if (text.size() <= inline_capacity) [[likely]] {
+            copyShort(representation_.bytes.viewMut(), text);
+            setInlineSize(text.size());
+            return;
+          }
 
-        setInlineSize(0);
-        reallocate(roundedCapacity(text.size()), text);
+          setInlineSize(0);
+          reallocate(roundedCapacity(text.size()), text);
+        }
       }
 
       String(const String&) = delete;
@@ -900,24 +1048,24 @@ export {
 
       // The copy lives in the allocator's region, as its storage does, and borrows nothing else of this
       // String.
-      [[nodiscard]] tbc::val_a<String> clone() const {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another String's")]] [[nodiscard]] tbc::val_a<String> clone() const {
         String copy{*memory_};
 
         copy.append(view());
         return copy;
       }
 
-      [[nodiscard]] std::size_t size() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::size_t size() const noexcept {
         return onHeap() ? representation_.heap.size : inline_capacity - tag();
       }
 
       // The allocator its storage comes from, which a String built beside it shares.
-      [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
+      [[tbc::unsafe("memory_ is never null: both constructors take it from a reference, and a move from another String's")]] [[nodiscard]] tbc::mut_a<Memory> memory() const noexcept {
         return *memory_;
       }
 
       // The bytes it holds without reallocating, besides the NUL.
-      [[nodiscard]] std::size_t capacity() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::size_t capacity() const noexcept {
         return onHeap() ? representation_.heap.capacity & ~heap_flag : inline_capacity;
       }
 
@@ -926,11 +1074,11 @@ export {
       }
 
       // The bytes, followed by a NUL.
-      [[nodiscard]] const char* data() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] const char* data() const noexcept {
         return onHeap() ? representation_.heap.data : representation_.bytes.data();
       }
 
-      [[nodiscard]] std::string_view view() const noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::string_view view() const noexcept {
         if (onHeap()) {
           return {representation_.heap.data, representation_.heap.size};
         }
@@ -956,7 +1104,7 @@ export {
       }
 
       // Returns the storage past its bytes to the allocator, back inline when they fit there.
-      void shrinkToFit() {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void shrinkToFit() {
         if (!onHeap() || capacity() == roundedCapacity(size())) {
           return;
         }
@@ -977,7 +1125,7 @@ export {
 
       // Copies the text to the end. Text read from this String stays valid while it is copied, as the
       // old storage is released last.
-      void append(std::string_view text) {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void append(std::string_view text) {
         const auto count = text.size();
         if (count == 0) {
           return;
@@ -988,7 +1136,8 @@ export {
 
           if (count <= (heap.capacity & ~heap_flag) - heap.size) [[likely]] {
 #pragma clang unsafe_buffer_usage begin
-            std::memcpy(heap.data + heap.size, text.data(), count);
+            // memmove: the text may be this String's own bytes, its NUL included.
+            std::memmove(heap.data + heap.size, text.data(), count);
             heap.size += count;
             heap.data[heap.size] = '\0';
 #pragma clang unsafe_buffer_usage end
@@ -1003,7 +1152,7 @@ export {
         reallocate(grownCapacity(count), text);
       }
 
-      void push(char character) {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void push(char character) {
         if (onHeap()) {
           auto& heap = representation_.heap;
 
@@ -1033,12 +1182,12 @@ export {
       }
 
       [[nodiscard]] char operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < size());
+        TELAR_CHECK(index < size());
         return view()[index];
       }
 
       [[nodiscard]] char& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < size());
+        TELAR_CHECK(index < size());
         return storageMut()[index];
       }
 
@@ -1050,7 +1199,7 @@ export {
       }
 
       // `count` bytes: the first ones kept, any new ones `fill`.
-      void resize(std::size_t count, char fill = '\0') {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void resize(std::size_t count, char fill = '\0') {
         const auto size = this->size();
         if (count <= size) {
           setSize(count);
@@ -1095,8 +1244,12 @@ export {
 
       // Removes `count` bytes from `index`, or up to the end when fewer follow, as std::string::erase.
       void remove(std::size_t index, std::size_t count = std::string_view::npos) noexcept {
-        TELAR_ASSERT(index <= size());
-        count = std::min(count, size() - index);
+        TELAR_CHECK(index <= size());
+        // One comparison, which tbc lowers (formal/TbcHeap): not std::min, which compares through its
+        // comparator's operator().
+        if (const auto rest = size() - index; rest < count) { // NOLINT(readability-use-std-min-max): see above
+          count = rest;
+        }
 
         const auto size = this->size();
 
@@ -1106,10 +1259,10 @@ export {
 
       // The `count` bytes from `index`, or those up to the end, become the text, which may be a part of
       // this String: it is read before any byte it lies in is written.
-      void replace(std::size_t index, std::size_t count, std::string_view text) {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void replace(std::size_t index, std::size_t count, std::string_view text) {
         const auto size = this->size();
 
-        TELAR_ASSERT(index <= size);
+        TELAR_CHECK(index <= size);
         count = std::min(count, size - index);
         if (text.size() > maximum_capacity - (size - count)) {
           throw std::bad_array_new_length{};
@@ -1213,7 +1366,7 @@ export {
       // The allocator hands bytes out in blocks of this many.
       static constexpr std::size_t allocation_block = 16;
 
-      [[nodiscard]] std::size_t tag() const noexcept {
+      [[tbc::unsafe("the last byte of the union is read through bytes whichever member is active: a heap String keeps its flag there, the capacity's top byte on this little-endian layout, and the read is type punning through the union, which the build's -fno-strict-aliasing leaves to the bytes")]] [[nodiscard]] std::size_t tag() const noexcept {
         return static_cast<unsigned char>(representation_.bytes[inline_capacity]);
       }
 
@@ -1222,13 +1375,13 @@ export {
       }
 
       // The heap storage's bytes: its capacity's and the NUL's.
-      [[nodiscard]] static std::span<char> storageOf(Heap& heap) noexcept {
+      [[tbc::unchecked("heap is the representation of a String on the heap")]] [[tbc::unsafe("given its precondition, data holds the capacity's bytes and the NUL's")]] [[nodiscard]] static std::span<char> storageOf(Heap& heap) noexcept {
         return spanOver(heap.data, (heap.capacity & ~heap_flag) + 1);
       }
 
       // The storage's bytes, `capacity()` and the NUL's: the heap's, or the inline ones and the tag,
       // which is their NUL when all are used.
-      [[nodiscard]] std::span<char> storageMut() noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] [[nodiscard]] std::span<char> storageMut() noexcept {
         if (onHeap()) {
           return storageOf(representation_.heap);
         }
@@ -1245,22 +1398,20 @@ export {
       }
 
       // Moves bytes within `storage`, the source and target overlapping or not, as memmove does.
-      static void moveBytes(std::span<char> storage, Move move) noexcept {
+      [[tbc::unsafe("both ranges are subspans of storage, which the hardened std::span checks, and memmove lets them overlap")]] static void moveBytes(std::span<char> storage, Move move) noexcept {
         if (move.count != 0) {
-#pragma clang unsafe_buffer_usage begin
-          std::memmove(storage.data() + move.to, storage.data() + move.from, move.count);
-#pragma clang unsafe_buffer_usage end
+          std::memmove(storage.subspan(move.to).first(move.count).data(), storage.subspan(move.from).first(move.count).data(), move.count);
         }
       }
 
-      void setInlineSize(std::size_t size) noexcept {
-        TELAR_ASSERT(size <= inline_capacity);
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void setInlineSize(std::size_t size) noexcept {
+        // atMut traps on a size past inline_capacity in every build, before anything is stored.
         representation_.bytes.atMut(size) = '\0';
         representation_.bytes.atMut(inline_capacity) = static_cast<char>(inline_capacity - size);
       }
 
       // Sets the size within the current storage, followed by its NUL.
-      void setSize(std::size_t size) noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1 (formal/TbcDs/String.lean)")]] void setSize(std::size_t size) noexcept {
         if (onHeap()) {
           representation_.heap.size = size;
           storageOf(representation_.heap)[size] = '\0';
@@ -1280,21 +1431,29 @@ export {
       }
 
       // Room for `added` more bytes, doubling, so that n appends copy each byte a constant number of
-      // times on average.
+      // times on average. One comparison, which tbc lowers (formal/TbcHeap/StringInt.lean): not std::max,
+      // which compares through its comparator's operator().
       [[nodiscard]] std::size_t grownCapacity(std::size_t added) const {
         const auto size = this->size();
         if (added > maximum_capacity - size) {
           throw std::bad_array_new_length{};
         }
 
-        return roundedCapacity(std::max(size + added, 2 * capacity()));
+        auto grown = 2 * capacity();
+        if (grown < size + added) { // NOLINT(readability-use-std-min-max): see above
+          grown = size + added;
+        }
+
+        return roundedCapacity(grown);
       }
 
       // Moves the bytes, followed by `text`, to storage for `capacity` bytes.
-      void reallocate(std::size_t capacity, std::string_view text) {
-        auto* storage = static_cast<char*>(allocateBytes(*memory_, capacity + 1, 1));
+      [[tbc::unsafe("the new storage holds capacity + 1 bytes, the size checked to fit capacity, and the text is copied before the old storage is released (formal/TbcDs/String.lean)")]] void reallocate(std::size_t capacity, std::string_view text) {
         const auto current = view();
         const auto size = current.size() + text.size();
+
+        TELAR_CHECK(size <= capacity);
+        auto* storage = static_cast<char*>(allocateBytes(*memory_, capacity + 1, 1));
 #pragma clang unsafe_buffer_usage begin
         char* end = storage;
 
@@ -1319,7 +1478,7 @@ export {
       }
 
       // Returns heap storage to the allocator, and leaves the representation for the caller to set.
-      void release() noexcept {
+      [[tbc::unsafe("the tag says which member of the representation holds the bytes, and every index stays within capacity + 1")]] void release() noexcept {
         if (onHeap()) {
           memory_->deallocate(representation_.heap.data, (representation_.heap.capacity & ~heap_flag) + 1, 1);
         }
@@ -1336,7 +1495,7 @@ export {
     // Appends the formatted arguments to `text`, as std::format_to through a back inserter.
     template <Allocator Memory, typename... Arguments>
     // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): std::make_format_args takes its arguments as lvalues, as std::format_to does.
-    [[tbc::generic]] void formatTo(String<Memory>& text, std::format_string<Arguments...> format, Arguments&&... arguments) {
+    [[tbc::unsafe("vformatTo hands the lambda back the String it is given")]] [[tbc::generic]] void formatTo(String<Memory>& text, std::format_string<Arguments...> format, Arguments&&... arguments) {
       vformatTo(
           &text,
           [](void* destination, std::string_view chunk) {
@@ -1446,7 +1605,7 @@ export {
     // them, and as bytes where they can. Copying allocates, so it is explicit (`clone`).
     template <typename Key, typename Value, Allocator Memory, typename Hasher = Hash>
       requires(std::is_nothrow_move_constructible_v<Key> && std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_invocable_r_v<std::uint64_t, Hasher, KeyLookup<Key>>)
-    class [[tbc::generic]] Map {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] Map {
       using Lookup = KeyLookup<Key>;
 
     public:
@@ -1464,15 +1623,20 @@ export {
       // Rust's `Iter<'a>` yields `&'a` items.
       class Iterator {
       public:
-        [[nodiscard]] tbc::ref_a<Entry> operator*() const noexcept {
+        // Each traps past the last entry, where the control byte is the sentinel, as Rust's iterator
+        // returns None there instead of reading past the table.
+        [[tbc::unsafe("skip leaves control_ at a full slot or at the sentinel, which the check traps at, and entry_ at that slot's entry")]] [[nodiscard]] tbc::ref_a<Entry> operator*() const noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           return *entry_;
         }
 
-        [[nodiscard]] tbc::val_a<const Entry*> operator->() const noexcept {
+        [[tbc::unsafe("skip leaves control_ at a full slot or at the sentinel, which the check traps at, and entry_ at that slot's entry")]] [[nodiscard]] tbc::val_a<const Entry*> operator->() const noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           return entry_;
         }
 
-        Iterator& operator++() noexcept {
+        [[tbc::unsafe("the control byte is checked not the sentinel above, and skip stops at a full slot or the sentinel, within the control bytes")]] Iterator& operator++() noexcept {
+          TELAR_CHECK(*control_ != Group::sentinel);
           ++control_;
           ++entry_;
           skip();
@@ -1494,7 +1658,7 @@ export {
 
         // Stops at a full slot or at the sentinel past the last one. A group's width of control bytes
         // follows every slot's, the sentinel's and the copies of the first slots'.
-        void skip() noexcept {
+        [[tbc::unsafe("the loop stops at the sentinel, so it loads a group only at a slot below it, and a group's width of control bytes follows every such slot: the sentinel and the 7 copies of the first slots")]] void skip() noexcept {
           while (*control_ < Group::sentinel) {
             const auto shift = Group::leadingEmptyOrRemoved(Group::load(spanOver(control_, Group::width)));
 
@@ -1650,7 +1814,7 @@ export {
 
       // Removes the key's entry and hands its value back, as Rust's `remove`: it leaves with what it
       // borrows, region `a`, and none of this Map's storage.
-      tbc::val_a<Option<Value>> remove(Lookup key) {
+      [[tbc::unsafe("the pointer is the address of entriesMut()[index], a slot the span checks")]] tbc::val_a<Option<Value>> remove(Lookup key) {
         const auto index = locate(key, hashOf(key));
         if (index == not_found) {
           return {};
@@ -1669,10 +1833,13 @@ export {
       std::size_t retain(Predicate keep) {
         std::size_t dropped = 0;
 
+        // Two tests, so that each condition's span temporaries end with it, as tbc lowers (formal/TbcHeap).
         for (std::size_t index = 0; index < mask_; ++index) {
-          if (controlView()[index] >= 0 && !keep(std::as_const(entriesMut()[index].key), entriesMut()[index].value)) {
-            erase(index);
-            ++dropped;
+          if (controlView()[index] >= 0) {
+            if (!keep(std::as_const(entriesMut()[index].key), entriesMut()[index].value)) {
+              erase(index);
+              ++dropped;
+            }
           }
         }
 
@@ -1747,20 +1914,20 @@ export {
       }
 
       // The control bytes: a slot's each, the sentinel's, and copies of the first slots'.
-      [[nodiscard]] std::span<const std::int8_t> controlView() const noexcept {
+      [[tbc::unsafe("the block holds controlBytes(mask_) control bytes and mask_ entries, and the empty map's group its control bytes and no entry")]] [[nodiscard]] std::span<const std::int8_t> controlView() const noexcept {
         return spanOver<const std::int8_t>(control_, controlBytes(mask_));
       }
 
-      [[nodiscard]] std::span<std::int8_t> controlMut() noexcept {
+      [[tbc::unsafe("the block holds controlBytes(mask_) control bytes and mask_ entries, and the empty map's group its control bytes and no entry")]] [[nodiscard]] std::span<std::int8_t> controlMut() noexcept {
         return spanOver(control_, controlBytes(mask_));
       }
 
       // The entries, a slot's each; only the full slots' are alive.
-      [[nodiscard]] std::span<const Entry> entriesView() const noexcept {
+      [[tbc::unsafe("the block holds controlBytes(mask_) control bytes and mask_ entries, and the empty map's group its control bytes and no entry")]] [[nodiscard]] std::span<const Entry> entriesView() const noexcept {
         return spanOver<const Entry>(entries_, mask_);
       }
 
-      [[nodiscard]] std::span<Entry> entriesMut() noexcept {
+      [[tbc::unsafe("the block holds controlBytes(mask_) control bytes and mask_ entries, and the empty map's group its control bytes and no entry")]] [[nodiscard]] std::span<Entry> entriesMut() noexcept {
         return spanOver(entries_, mask_);
       }
 
@@ -1812,7 +1979,7 @@ export {
       }
 
       // A block for `capacity` slots from `memory`, its control bytes yet to be reset.
-      [[nodiscard]] static Block allocateBlock(Memory& memory, std::size_t capacity) {
+      [[tbc::unsafe("the block holds the control bytes and the entries at their offset, as blockBytes sizes it, its size checked against overflow above")]] [[nodiscard]] static Block allocateBlock(Memory& memory, std::size_t capacity) {
         if (capacity > (std::numeric_limits<std::size_t>::max() - entriesOffset(capacity)) / sizeof(Entry)) {
           throw std::bad_array_new_length{};
         }
@@ -1831,9 +1998,12 @@ export {
         control[((index - (Group::width - 1)) & mask) + (Group::width - 1)] = byte;
       }
 
-      // Marks every slot empty, and the sentinel after them.
-      static void resetControl(std::span<std::int8_t> control) noexcept {
+      // Marks every slot empty, and the sentinel after them. A memset, as tbc's proofs read it, where
+      // ranges::fill calls through a function object.
+      [[tbc::unsafe("the fill writes the bytes the span holds")]] static void resetControl(std::span<std::int8_t> control) noexcept {
+#pragma clang unsafe_buffer_usage begin
         std::memset(control.data(), static_cast<unsigned char>(Group::empty), control.size());
+#pragma clang unsafe_buffer_usage end
         control[control.size() - Group::width] = Group::sentinel;
       }
 
@@ -1904,7 +2074,7 @@ export {
       }
 
       // Moves the entries to new storage of `capacity` slots, a power of two less one.
-      void rehash(std::size_t capacity) {
+      [[tbc::unsafe("the new block holds controlBytes(capacity) control bytes and capacity entries, firstFree returns a free slot of it, and the old entry at a full slot is constructed")]] void rehash(std::size_t capacity) {
         auto [control, entries] = allocateBlock(*memory_, capacity);
 
         resetControl(spanOver(control, controlBytes(capacity)));
@@ -1928,7 +2098,7 @@ export {
         growth_left_ = growthOf(capacity) - size_;
       }
 
-      static void relocate(Entry* target, Entry* source) noexcept {
+      [[tbc::unchecked("target is a free slot apart from source, whose entry is constructed")]] [[tbc::unsafe("given its precondition, a relocatable entry moves as its bytes")]] static void relocate(Entry* target, Entry* source) noexcept {
         if constexpr (relocatable<Entry>) {
           std::memcpy(static_cast<void*>(target), static_cast<const void*>(source), sizeof(Entry));
         } else {
@@ -1947,7 +2117,7 @@ export {
         }
       }
 
-      void deallocate() noexcept {
+      [[tbc::unsafe("memory_ is never null: the constructor takes it from a reference, and a move from another Map's")]] void deallocate() noexcept {
         if (mask_ != 0) {
           memory_->deallocate(control_, blockBytes(mask_), block_alignment);
         }
@@ -1993,9 +2163,11 @@ export {
     // A callable of any type behind one signature, as std::move_only_function and Rust's
     // `Box<dyn FnMut>`, stored inline so that it never allocates: a callable larger than Capacity
     // bytes, aligned past a pointer, or whose move can throw does not convert. A call may mutate the
-    // callable, as an `FnMut`'s does, so it is not const. Calling an empty Function traps.
+    // callable, as an `FnMut`'s does, so it is not const. Calling an empty Function traps. It is
+    // neither Send nor Sync: the callable it holds is erased to bytes, so nothing says it may cross
+    // threads, as Rust's Box<dyn FnMut> is neither.
     template <typename Result, typename... Arguments, std::size_t Capacity>
-    class [[tbc::generic]] Function<Result(Arguments...), Capacity> {
+    class [[tbc::generic]] [[tbc::not_send]] [[tbc::not_sync]] Function<Result(Arguments...), Capacity> {
       // Scalars pass to the callable by value, in registers, and the rest by reference, as libc++'s
       // std::function passes them.
       template <typename Argument>
@@ -2023,7 +2195,9 @@ export {
       Function(Callable callable) noexcept // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a callable converts as it does to std::function
           : invoke_(&call<Callable>),
             manage_(std::is_trivially_copyable_v<Callable> ? nullptr : &manage<Callable>) {
-        ::new (static_cast<void*>(storage_.dataMut())) Callable(std::move(callable));
+        [[tbc::unsafe("the storage is Capacity bytes aligned for a pointer, and the constraint keeps Callable within both")]] {
+          ::new (static_cast<void*>(storage_.dataMut())) Callable(std::move(callable));
+        }
       }
 
       Function(const Function&) = delete;
@@ -2057,13 +2231,13 @@ export {
 
       // The arguments are lent to this call alone, region `b` of no field, as Rust's `for<'b> FnMut(&'b T)`
       // takes them: the callable cannot keep them.
-      Result operator()(tbc::val_b<Arguments>... arguments) { // NOLINT(performance-unnecessary-value-param): each argument passes on as the signature takes it, as std::function's call does
+      [[tbc::unsafe("invoke_ is never null: it starts as callEmpty, and every constructor and assignment sets it to a callable's call, callEmpty or another Function's")]] Result operator()(tbc::val_b<Arguments>... arguments) { // NOLINT(performance-unnecessary-value-param): each argument passes on as the signature takes it, as std::function's call does
         return invoke_(storage_.dataMut(), std::forward<Arguments>(arguments)...);
       }
 
     private:
       template <typename Callable>
-      static Result call(void* storage, Pass<Arguments>... arguments) {
+      [[tbc::unsafe("invoke_ and manage_ are set with the Callable constructed in storage_, and moved with it, so the storage they are given holds that Callable")]] static Result call(void* storage, Pass<Arguments>... arguments) {
         return std::invoke_r<Result>(*static_cast<Callable*>(storage), std::forward<Arguments>(arguments)...);
       }
 
@@ -2072,7 +2246,7 @@ export {
       }
 
       template <typename Callable>
-      static void manage(Relocation relocation) noexcept {
+      [[tbc::unsafe("invoke_ and manage_ are set with the Callable constructed in storage_, and moved with it, so the storage they are given holds that Callable, and a target is storage of another Function, empty")]] static void manage(Relocation relocation) noexcept {
         auto* callable = static_cast<Callable*>(relocation.source);
 
         if (relocation.target != nullptr) {

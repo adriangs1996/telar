@@ -17,7 +17,11 @@ namespace telar::gui::qt {
     };
 
     int acceptFallbackFont(const fonts::FontMatch* match, void* context) noexcept {
-      auto& request = *static_cast<FallbackRequest*>(context);
+      if (match == nullptr) {
+        return telar_font_family_not_found;
+      }
+
+      [[tbc::unsafe("loadFallbackFontData hands this validator only its own live FallbackRequest as context")]] auto& request = *static_cast<FallbackRequest*>(context);
 
       try {
         FontData data;
@@ -58,7 +62,7 @@ namespace telar::gui::qt {
     } else {
       const auto family_bytes = family.toUtf8();
       const auto style_bytes = style.toUtf8();
-      const auto status = telarGuiFindFont(family_bytes.constData(), style_bytes.constData(), &data.match);
+      [[tbc::unsafe("a QByteArray's constData ends in a NUL, and telarGuiFindFont writes only data.match")]] const auto status = telarGuiFindFont(family_bytes.constData(), style_bytes.constData(), &data.match);
       if (status != telar_font_found) {
         throw std::runtime_error{status == telar_font_style_not_found ? "FontStyleNotFound" : "FontFamilyNotFound"};
       }
@@ -75,7 +79,8 @@ namespace telar::gui::qt {
     const auto* codepoints = query.codepoints();
     FallbackRequest request{.query = query, .candidate = {}};
     fonts::FontMatch match{};
-    if (telarGuiFindValidatedFallbackFont(codepoints, &match, acceptFallbackFont, &request) != telar_font_found) {
+    [[tbc::unsafe("codepoints is the query's NUL-terminated text, the search writes only match, and it calls acceptFallbackFont with request, which outlives the call")]] const auto status = telarGuiFindValidatedFallbackFont(codepoints, &match, acceptFallbackFont, &request);
+    if (status != telar_font_found) {
       return ds::none;
     }
 
@@ -93,7 +98,9 @@ namespace telar::gui::qt {
       throw std::runtime_error{"FontFileUnavailable"};
     }
 
-    auto bytes = file.read(telar_font_max_bytes + 1);
+    // Read to the file's size, so the bytes hold no more capacity than the font, which a FontAsset
+    // keeps while it is in use; one byte past the limit still shows a file that grew past it.
+    auto bytes = file.read(std::min<qint64>(file.size(), qint64{telar_font_max_bytes} + 1));
     if (bytes.isEmpty() || bytes.size() > telar_font_max_bytes || file.error() != QFileDevice::NoError) {
       throw std::runtime_error{"InvalidFontData"};
     }

@@ -11,21 +11,45 @@ namespace telar::runtime {
   GraphicsScreenScope::GraphicsScreenScope(GhosttyTerminal terminal)
       : terminal_(terminal),
         original_(GHOSTTY_TERMINAL_SCREEN_PRIMARY) {
-    checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &original_));
+    [[tbc::unsafe("terminal_ is borrowed for this scope's life or null, which libghostty rejects, and DATA_ACTIVE_SCREEN writes a GhosttyTerminalScreen to original_")]] {
+      checkGhostty(ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &original_));
+    }
   }
 
   GraphicsScreenScope::~GraphicsScreenScope() {
-    ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_ACTIVE_SCREEN, &original_);
+    [[tbc::unsafe("terminal_ is borrowed for this scope's life or null, which libghostty rejects, and OPT_ACTIVE_SCREEN reads the GhosttyTerminalScreen in original_")]] {
+      ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_ACTIVE_SCREEN, &original_);
+    }
   }
 
   bool GraphicsScreenScope::select(GhosttyTerminalScreen screen) {
-    const auto result = ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_ACTIVE_SCREEN, &screen);
+    [[tbc::unsafe("terminal_ is borrowed for this scope's life or null, which libghostty rejects, and OPT_ACTIVE_SCREEN reads the GhosttyTerminalScreen in screen")]] const auto result = ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_ACTIVE_SCREEN, &screen);
     if (result == GHOSTTY_NO_VALUE) {
       return false;
     }
 
     checkGhostty(result);
     return true;
+  }
+
+  namespace {
+
+    // Removes the placements of `image` the iterator walks on to, while `count` of them is above
+    // what a screen keeps.
+    [[tbc::unchecked("iterator walks a live screen's placements, and terminal is borrowed for the call")]] void removePlacements(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyTerminal terminal, std::uint32_t image, std::size_t& count) {
+      [[tbc::unsafe("removePlacements's precondition: iterator walks a live screen's placements, and terminal is borrowed for the call; IMAGE_ID writes a uint32_t")]] {
+        while (count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
+          std::uint32_t placed = 0;
+
+          checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &placed));
+          if (placed == image) {
+            checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
+            --count;
+          }
+        }
+      }
+    }
+
   }
 
   template <Allocator Memory>
@@ -57,55 +81,67 @@ namespace telar::runtime {
   void GraphicsStorageLimits<Memory>::enforceScreen(GhosttyTerminal terminal) {
     GhosttyKittyGraphics storage = nullptr;
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and DATA_KITTY_GRAPHICS writes a GhosttyKittyGraphics to storage")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+    }
+
+    // From here storage is the active screen's, not null: the removals below change it but free
+    // no screen, and the screen stays selected.
     std::size_t image_count = 0;
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_IMAGE_COUNT, &image_count));
+    [[tbc::unsafe("storage is the active screen's, and DATA_IMAGE_COUNT writes a size_t to image_count")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_IMAGE_COUNT, &image_count));
+    }
+
     if (image_count > graphics_image_count) {
       trimmed_images_ = std::max(trimmed_images_, image_count);
       while (image_count > graphics_image_count) {
-        const auto image = oldestImage(storage, false);
+        [[tbc::unsafe("storage is the active screen's, which the removal below leaves standing")]] const auto image = oldestImage(storage, false);
         if (!image) {
           break;
         }
 
-        checkGhostty(ghostty_kitty_graphics_image_remove(terminal, *image));
+        [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects")]] {
+          checkGhostty(ghostty_kitty_graphics_image_remove(terminal, *image));
+        }
+
         --image_count;
       }
     }
 
     std::size_t placement_count = 0;
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_COUNT, &placement_count));
+    [[tbc::unsafe("storage is the active screen's, and DATA_PLACEMENT_COUNT writes a size_t to placement_count")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_COUNT, &placement_count));
+    }
+
     if (placement_count <= graphics_placement_count) {
       return;
     }
 
     trimmed_placements_ = std::max(trimmed_placements_, placement_count);
-    auto iterator = placements(storage);
+    [[tbc::unsafe("storage is the active screen's")]] auto iterator = placements(storage);
 
-    while (placement_count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
-      if (!visible(iterator, storage, terminal)) {
-        checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
-        --placement_count;
+    // placement_remove drops the iterator's current entry from the hash map in place, which
+    // neither moves the entries ahead of it nor frees the storage the iterator walks.
+    [[tbc::unsafe("iterator is this object's, filled from storage, the active screen's; visible and placement_remove read the placement it is on, and terminal is borrowed for the call")]] {
+      while (placement_count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
+        if (!visible(iterator, storage, terminal)) {
+          checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
+          --placement_count;
+        }
       }
     }
 
     while (placement_count > graphics_placement_count) {
-      const auto oldest = oldestImage(storage, true);
+      [[tbc::unsafe("storage is the active screen's")]] const auto oldest = oldestImage(storage, true);
       if (!oldest) {
         break;
       }
 
-      iterator = placements(storage);
-      while (placement_count > graphics_placement_count && ghostty_kitty_graphics_placement_next(iterator)) {
-        std::uint32_t image = 0;
-
-        checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &image));
-        if (image == *oldest) {
-          checkGhostty(ghostty_kitty_graphics_placement_remove(iterator, terminal));
-          --placement_count;
-        }
+      [[tbc::unsafe("iterator is this object's, refilled from storage, the active screen's, and terminal is borrowed for the call")]] {
+        iterator = placements(storage);
+        removePlacements(iterator, terminal, *oldest, placement_count);
       }
     }
   }
@@ -113,34 +149,43 @@ namespace telar::runtime {
   template <Allocator Memory>
   ds::Option<std::uint32_t> GraphicsStorageLimits<Memory>::oldestImage(GhosttyKittyGraphics storage, bool placed) {
     if (images_.get() == nullptr) {
-      checkGhostty(ghostty_kitty_graphics_image_iterator_new(allocator_.get(), images_.output()));
+      [[tbc::unsafe("allocator_ is this object's bridge, which outlives the iterator, and the call writes the new iterator, which images_ then owns, to its empty handle")]] {
+        checkGhostty(ghostty_kitty_graphics_image_iterator_new(allocator_.get(), images_.output()));
+      }
     }
 
     auto* iterator = images_.get();
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_IMAGE_ITERATOR, static_cast<void*>(&iterator)));
+    [[tbc::unsafe("oldestImage's precondition: storage is a live screen's; DATA_IMAGE_ITERATOR resets the iterator images_ owns, which checkGhostty proved made, over it")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_IMAGE_ITERATOR, static_cast<void*>(&iterator)));
+    }
+
     ds::Option<std::uint32_t> oldest;
     std::uint64_t oldest_generation = std::numeric_limits<std::uint64_t>::max();
 
-    while (const auto* const image = ghostty_kitty_graphics_image_next(iterator)) {
-      if (placed) {
+    // Nothing in the loop changes the terminal, so each image the iterator yields stays live.
+    [[tbc::unsafe("the iterator walks storage's images, and PLACEMENT_COUNT, GENERATION and ID write a size_t, a uint64_t and a uint32_t")]] {
+      while (const auto* const image = ghostty_kitty_graphics_image_next(iterator)) {
         std::size_t count = 0;
 
-        checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_PLACEMENT_COUNT, &count));
-        if (count == 0) {
+        if (placed) {
+          checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_PLACEMENT_COUNT, &count));
+        }
+
+        if (placed && count == 0) {
           continue;
         }
-      }
 
-      std::uint64_t generation = 0;
+        std::uint64_t generation = 0;
 
-      checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &generation));
-      if (generation < oldest_generation) {
-        std::uint32_t identity = 0;
+        checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &generation));
+        if (generation < oldest_generation) {
+          std::uint32_t identity = 0;
 
-        checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_ID, &identity));
-        oldest = identity;
-        oldest_generation = generation;
+          checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_ID, &identity));
+          oldest = identity;
+          oldest_generation = generation;
+        }
       }
     }
 
@@ -150,12 +195,17 @@ namespace telar::runtime {
   template <Allocator Memory>
   GhosttyKittyGraphicsPlacementIterator GraphicsStorageLimits<Memory>::placements(GhosttyKittyGraphics storage) {
     if (placements_.get() == nullptr) {
-      checkGhostty(ghostty_kitty_graphics_placement_iterator_new(allocator_.get(), placements_.output()));
+      [[tbc::unsafe("allocator_ is this object's bridge, which outlives the iterator, and the call writes the new iterator, which placements_ then owns, to its empty handle")]] {
+        checkGhostty(ghostty_kitty_graphics_placement_iterator_new(allocator_.get(), placements_.output()));
+      }
     }
 
     auto* iterator = placements_.get();
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, static_cast<void*>(&iterator)));
+    [[tbc::unsafe("placements's precondition: storage is a live screen's; DATA_PLACEMENT_ITERATOR resets the iterator placements_ owns, which checkGhostty proved made, over it")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, static_cast<void*>(&iterator)));
+    }
+
     return iterator;
   }
 
@@ -163,28 +213,40 @@ namespace telar::runtime {
   bool GraphicsStorageLimits<Memory>::visible(GhosttyKittyGraphicsPlacementIterator iterator, GhosttyKittyGraphics storage, GhosttyTerminal terminal) {
     bool placeholders = false;
 
-    checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IS_VIRTUAL, &placeholders));
+    [[tbc::unsafe("visible's precondition: iterator is on a placement of storage, and IS_VIRTUAL writes a bool")]] {
+      checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IS_VIRTUAL, &placeholders));
+    }
+
     if (placeholders) {
       return true;
     }
 
     auto anchor = ghosttySized<GhosttyGridRef>();
-    if (ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_GRID_REF, &anchor) == GHOSTTY_NO_VALUE) {
+    [[tbc::unsafe("visible's precondition: iterator is on a placement of storage, and GRID_REF writes a GhosttyGridRef to anchor")]] const auto anchored = ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_GRID_REF, &anchor);
+    if (anchored == GHOSTTY_NO_VALUE) {
       return false;
     }
 
-    if (ghostty_terminal_point_from_grid_ref(terminal, &anchor, GHOSTTY_POINT_TAG_ACTIVE, nullptr) == GHOSTTY_SUCCESS) {
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; anchor names a cell of it, unchanged since, and the coordinate's null output is optional")]] const auto active = ghostty_terminal_point_from_grid_ref(terminal, &anchor, GHOSTTY_POINT_TAG_ACTIVE, nullptr);
+    if (active == GHOSTTY_SUCCESS) {
       return true;
     }
 
     std::uint32_t identity = 0;
 
-    checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &identity));
-    const auto* const image = ghostty_kitty_graphics_image(storage, identity);
+    [[tbc::unsafe("visible's precondition: iterator is on a placement of storage, and IMAGE_ID writes a uint32_t")]] {
+      checkGhostty(ghostty_kitty_graphics_placement_get(iterator, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &identity));
+    }
+
+    [[tbc::unsafe("visible's precondition: storage is a live screen's, not null")]] const auto* const image = ghostty_kitty_graphics_image(storage, identity);
     auto rectangle = ghosttySized<GhosttySelection>();
 
-    return image != nullptr && ghostty_kitty_graphics_placement_rect(iterator, image, terminal, &rectangle) == GHOSTTY_SUCCESS &&
-           ghostty_terminal_point_from_grid_ref(terminal, &rectangle.end, GHOSTTY_POINT_TAG_ACTIVE, nullptr) == GHOSTTY_SUCCESS;
+    // The image and the placement are live: nothing between the lookup and these calls changes the
+    // terminal. A null output pointer is optional for point_from_grid_ref.
+    [[tbc::unsafe("image is checked not null and iterator is on a placement; placement_rect writes a GhosttySelection to rectangle, whose end names a cell of terminal, borrowed for the call")]] {
+      return image != nullptr && ghostty_kitty_graphics_placement_rect(iterator, image, terminal, &rectangle) == GHOSTTY_SUCCESS &&
+             ghostty_terminal_point_from_grid_ref(terminal, &rectangle.end, GHOSTTY_POINT_TAG_ACTIVE, nullptr) == GHOSTTY_SUCCESS;
+    }
   }
 
   bool sameImage(ImageKey left, ImageKey right) noexcept {
@@ -208,10 +270,18 @@ namespace telar::runtime {
     limits_.enforce(terminal);
     GhosttyKittyGraphics storage = nullptr;
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and DATA_KITTY_GRAPHICS writes a GhosttyKittyGraphics to storage")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+    }
+
+    // From here storage is the active screen's, not null, and nothing below changes the terminal,
+    // so the images and placements read from it stay live.
     std::uint64_t generation = 0;
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation));
+    [[tbc::unsafe("storage is the active screen's, and DATA_GENERATION writes a uint64_t to generation")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation));
+    }
+
     if (generation == 0 && image_count_ == 0 && placement_count_ == 0) {
       return;
     }
@@ -219,14 +289,17 @@ namespace telar::runtime {
     ds::Array<std::uint32_t, graphics_image_count> identities{};
     std::size_t count = 0;
 
-    checkGhostty(ghostty_kitty_graphics_image_ids(storage, identities.dataMut(), identities.size(), &count));
+    [[tbc::unsafe("storage is the active screen's, and image_ids writes at most identities.size() ids to identities and their count to count")]] {
+      checkGhostty(ghostty_kitty_graphics_image_ids(storage, identities.dataMut(), identities.size(), &count));
+    }
+
     count = std::min(count, identities.size());
 
     bool changed = false;
     std::size_t supported_count = 0;
 
     for (std::size_t index = 0; index < count; ++index) {
-      const auto image = readImage(allocator_.memory(), ghostty_kitty_graphics_image(storage, identities[index]));
+      [[tbc::unsafe("storage is the active screen's, and the image it looks up, or null, stays live while readImage reads it")]] const auto image = readImage(allocator_.memory(), ghostty_kitty_graphics_image(storage, identities[index]));
       if (image) {
         changed |= !sameImage(images_[supported_count].description.key, image->description.key);
         images_.atMut(supported_count++) = *image;
@@ -237,19 +310,26 @@ namespace telar::runtime {
     image_count_ = supported_count;
 
     if (iterator_.get() == nullptr) {
-      checkGhostty(ghostty_kitty_graphics_placement_iterator_new(allocator_.get(), iterator_.output()));
+      [[tbc::unsafe("allocator_ is this object's bridge, which outlives the iterator, and the call writes the new iterator, which iterator_ then owns, to its empty handle")]] {
+        checkGhostty(ghostty_kitty_graphics_placement_iterator_new(allocator_.get(), iterator_.output()));
+      }
     }
 
     auto* iterator = iterator_.get();
 
-    checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, static_cast<void*>(&iterator)));
+    [[tbc::unsafe("storage is the active screen's; DATA_PLACEMENT_ITERATOR resets the iterator iterator_ owns, which checkGhostty proved made, over it")]] {
+      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, static_cast<void*>(&iterator)));
+    }
+
     std::size_t placement_count = 0;
 
-    while (placement_count < placements_.size() && ghostty_kitty_graphics_placement_next(iterator)) {
-      const auto placement = readPlacement(iterator, storage, terminal);
-      if (placement) {
-        changed |= !samePlacement(placements_[placement_count], *placement);
-        placements_.atMut(placement_count++) = *placement;
+    [[tbc::unsafe("iterator is this object's, filled from storage, the active screen's, and readPlacement reads the placement it moved to; terminal is borrowed for the call")]] {
+      while (placement_count < placements_.size() && ghostty_kitty_graphics_placement_next(iterator)) {
+        const auto placement = readPlacement(iterator, storage, terminal);
+        if (placement) {
+          changed |= !samePlacement(placements_[placement_count], *placement);
+          placements_.atMut(placement_count++) = *placement;
+        }
       }
     }
 
@@ -271,12 +351,20 @@ namespace telar::runtime {
 
       GhosttyKittyGraphics storage = nullptr;
 
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and DATA_KITTY_GRAPHICS writes a GhosttyKittyGraphics to storage")]] {
+        checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, static_cast<void*>(&storage)));
+      }
+
+      // From here storage is the selected screen's, not null, and nothing below changes the
+      // terminal.
       std::size_t placements = 0;
       std::size_t loading_bytes = 0;
 
-      checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_COUNT, &placements));
-      const auto loading = ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_BYTES, &loading_bytes);
+      [[tbc::unsafe("storage is the selected screen's, and DATA_PLACEMENT_COUNT writes a size_t to placements")]] {
+        checkGhostty(ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_COUNT, &placements));
+      }
+
+      [[tbc::unsafe("storage is the selected screen's, and DATA_LOADING_BYTES writes a size_t to loading_bytes")]] const auto loading = ghostty_kitty_graphics_get(storage, GHOSTTY_KITTY_GRAPHICS_DATA_LOADING_BYTES, &loading_bytes);
       if (loading != GHOSTTY_NO_VALUE) {
         checkGhostty(loading);
       }
@@ -287,10 +375,13 @@ namespace telar::runtime {
       ds::Array<std::uint32_t, graphics_image_count> identities{};
       std::size_t count = 0;
 
-      checkGhostty(ghostty_kitty_graphics_image_ids(storage, identities.dataMut(), identities.size(), &count));
+      [[tbc::unsafe("storage is the selected screen's, and image_ids writes at most identities.size() ids to identities and their count to count")]] {
+        checkGhostty(ghostty_kitty_graphics_image_ids(storage, identities.dataMut(), identities.size(), &count));
+      }
+
       sample.images += count;
       for (const auto identity : std::span{identities}.first(std::min(count, identities.size()))) {
-        const auto image = readImage(allocator_.memory(), ghostty_kitty_graphics_image(storage, identity));
+        [[tbc::unsafe("storage is the selected screen's, and the image it looks up, or null, stays live while readImage reads it")]] const auto image = readImage(allocator_.memory(), ghostty_kitty_graphics_image(storage, identity));
         if (image) {
           sample.resident_bytes += image->pixels.size();
         }
@@ -335,7 +426,10 @@ namespace telar::runtime {
     constexpr ds::Array keys{GHOSTTY_KITTY_IMAGE_DATA_ID, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, GHOSTTY_KITTY_IMAGE_DATA_WIDTH, GHOSTTY_KITTY_IMAGE_DATA_HEIGHT, GHOSTTY_KITTY_IMAGE_DATA_FORMAT, GHOSTTY_KITTY_IMAGE_DATA_DATA_LEN, GHOSTTY_KITTY_IMAGE_DATA_DATA_PTR};
     ds::Array<void*, keys.size()> values{&view.description.key.image_id, &view.description.key.generation, &view.description.width, &view.description.height, &format, &length, static_cast<void*>(&pixels)};
 
-    checkGhostty(ghostty_kitty_graphics_image_get_multi(image, keys.size(), keys.data(), values.dataMut(), nullptr));
+    [[tbc::unsafe("readImage's precondition: image is null, which libghostty rejects, or live; values holds keys.size() pointers, each to the type its key writes: uint32_t, uint64_t, uint32_t, uint32_t, GhosttyKittyImageFormat, size_t and a byte pointer")]] {
+      checkGhostty(ghostty_kitty_graphics_image_get_multi(image, keys.size(), keys.data(), values.dataMut(), nullptr));
+    }
+
     if (format != GHOSTTY_KITTY_IMAGE_FORMAT_RGB && format != GHOSTTY_KITTY_IMAGE_FORMAT_RGBA) {
       return ds::none;
     }
@@ -361,17 +455,23 @@ namespace telar::runtime {
     constexpr ds::Array keys{GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_PLACEMENT_ID, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IS_INTERNAL, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IS_VIRTUAL, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_COLUMNS, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_ROWS, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_X_OFFSET, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_Y_OFFSET, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_Z};
     ds::Array<void*, keys.size()> values{&placement.key.image_id, &placement.placement_id, &internal, &placeholders, &placement.columns, &placement.rows, &placement.offset_x, &placement.offset_y, &placement.z_index};
 
-    checkGhostty(ghostty_kitty_graphics_placement_get_multi(iterator, keys.size(), keys.data(), values.dataMut(), nullptr));
+    [[tbc::unsafe("readPlacement's precondition: iterator is on a placement; values holds keys.size() pointers, each to the type its key writes: uint32_t, uint32_t, bool, bool, four uint32_t and an int32_t")]] {
+      checkGhostty(ghostty_kitty_graphics_placement_get_multi(iterator, keys.size(), keys.data(), values.dataMut(), nullptr));
+    }
+
     if (std::ranges::none_of(images(), [&](const auto& image) {
           return image.description.key.image_id == placement.key.image_id;
         })) {
       return ds::none;
     }
 
-    const auto* const image = ghostty_kitty_graphics_image(storage, placement.key.image_id);
+    [[tbc::unsafe("readPlacement's precondition: storage is a live screen's, not null")]] const auto* const image = ghostty_kitty_graphics_image(storage, placement.key.image_id);
 
-    checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &placement.key.generation));
-    checkGhostty(ghostty_kitty_graphics_placement_source_rect(iterator, image, &placement.source_x, &placement.source_y, &placement.source_width, &placement.source_height));
+    [[tbc::unsafe("image is null, which libghostty rejects, or live, as nothing since its lookup changed the terminal; GENERATION writes a uint64_t, and source_rect four uint32_t")]] {
+      checkGhostty(ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_IMAGE_DATA_GENERATION, &placement.key.generation));
+      checkGhostty(ghostty_kitty_graphics_placement_source_rect(iterator, image, &placement.source_x, &placement.source_y, &placement.source_width, &placement.source_height));
+    }
+
     // The virtual id sets the bit above the placement id for the placements a program numbered.
     constexpr unsigned placement_id_bits = 32;
 
@@ -381,8 +481,12 @@ namespace telar::runtime {
       placement.location = PlacementLocation::placeholders;
       placement.offset_x = 0;
       placement.offset_y = 0;
-    } else if (ghostty_kitty_graphics_placement_anchor(iterator, terminal, &placement.x, &placement.y) == GHOSTTY_NO_VALUE) {
-      return ds::none;
+    } else {
+      [[tbc::unsafe("readPlacement's precondition: iterator is on a placement; terminal is borrowed for the call, and the anchor writes two int32_t")]] {
+        if (ghostty_kitty_graphics_placement_anchor(iterator, terminal, &placement.x, &placement.y) == GHOSTTY_NO_VALUE) {
+          return ds::none;
+        }
+      }
     }
 
     return placement;

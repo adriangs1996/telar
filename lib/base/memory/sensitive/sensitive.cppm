@@ -10,7 +10,7 @@ export {
   namespace telar {
 
     // Zeroes the bytes in a way the compiler cannot drop as a dead store.
-    void eraseSensitive(void* storage, std::size_t length) noexcept;
+    void eraseSensitive(std::span<std::byte> bytes) noexcept;
 
   }
 }
@@ -35,7 +35,10 @@ export {
 
       inline void deallocate(void* pointer, std::size_t size, std::size_t alignment) noexcept {
         if (pointer != nullptr) {
-          eraseSensitive(pointer, size);
+          [[tbc::unsafe("an allocator is handed back a block of size bytes it gave out, and pointer, checked non-null, is that block")]] {
+            eraseSensitive(std::span{static_cast<std::byte*>(pointer), size});
+          }
+
           upstream_.deallocate(pointer, size, alignment);
         }
       }
@@ -114,7 +117,10 @@ export {
           : memory_(&memory),
             size_(size) {
         if (size != 0) {
-          storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+          [[tbc::unsafe("the allocator returns size bytes of the alignment asked, or null, and the constructor throws on null")]] {
+            storage_ = static_cast<std::uint8_t*>(memory.allocate(size, alignof(std::uint8_t)));
+          }
+
           if (storage_ == nullptr) {
             throw std::bad_alloc{};
           }
@@ -154,6 +160,10 @@ export {
 
     private:
       inline void release() noexcept {
+        if (memory_ == nullptr) {
+          return;
+        }
+
         ErasingAllocator sensitive{*memory_};
 
         sensitive.deallocate(storage_, size_, alignof(std::uint8_t));
@@ -181,7 +191,7 @@ export {
       inline SensitiveBuffer() noexcept {} // NOLINT(modernize-use-equals-default): user-provided, so that value-initializing one leaves its bytes unwritten
 
       inline ~SensitiveBuffer() {
-        eraseSensitive(bytes_.dataMut(), bytes_.size());
+        eraseSensitive(std::as_writable_bytes(bytes_.viewMut()));
       }
 
       SensitiveBuffer(const SensitiveBuffer&) = delete;
@@ -248,14 +258,14 @@ export {
         }
 
         if (!text.empty()) {
-          std::memcpy(bytes_.dataMut() + length_, text.data(), text.size());
+          std::ranges::copy(text, bytes_.viewMut().subspan(length_).begin());
           length_ += text.size();
         }
       }
 
       inline void truncate(std::size_t length) noexcept {
         if (length < length_) {
-          eraseSensitive(bytes_.dataMut() + length, length_ - length);
+          eraseSensitive(std::as_writable_bytes(bytes_.viewMut().subspan(length, length_ - length)));
           length_ = length;
         }
       }
@@ -270,8 +280,12 @@ export {
 
     private:
       inline void copy(const SensitiveText& other) noexcept {
+        if (&other == this) {
+          return;
+        }
+
         length_ = other.length_;
-        std::memcpy(bytes_.dataMut(), other.bytes_.data(), length_);
+        std::ranges::copy(other.bytes_.view().first(length_), bytes_.viewMut().begin());
       }
 
       ds::Array<char, Capacity> bytes_;

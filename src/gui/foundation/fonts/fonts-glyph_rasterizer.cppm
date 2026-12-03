@@ -1,6 +1,7 @@
 export module telar.gui.foundation.fonts:glyph_rasterizer;
 
 import std;
+import telar.tbc;
 
 import :face;
 
@@ -15,7 +16,8 @@ export {
 
     class GlyphRasterizer final {
     public:
-      GlyphRasterizer(std::span<std::uint8_t> pixels, std::span<const std::uint8_t> bytes, const fonts::FontMatch& match, std::uint8_t strength);
+      // The native rasterizer reads the font's bytes and writes the pixels for as long as it exists.
+      GlyphRasterizer(tbc::val_a<std::span<std::uint8_t>> pixels, tbc::val_a<std::span<const std::uint8_t>> bytes, const fonts::FontMatch& match, std::uint8_t strength);
       ~GlyphRasterizer();
       GlyphRasterizer(const GlyphRasterizer&) = delete;
       GlyphRasterizer& operator=(const GlyphRasterizer&) = delete;

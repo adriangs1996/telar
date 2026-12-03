@@ -71,12 +71,14 @@ namespace telar::gui::qt {
       const auto kind = element.kind;
 
       if (kind == application::components::ElementKind::icon) {
-        const auto glyph = element.named ? application::components::Icon::find(normalizedIcon(rendered.view(element.text)).toStdString()).glyph : rendered.view(element.text);
+        const auto icon_utf8 = element.named ? normalizedIcon(rendered.view(element.text)).toUtf8() : QByteArray{};
+        const auto glyph = element.named ? application::components::Icon::find(std::string_view{icon_utf8.constData(), static_cast<std::size_t>(icon_utf8.size())}).glyph : rendered.view(element.text);
 
         record.insert(u"glyph"_s, text(glyph));
       } else if (kind == application::components::ElementKind::mark) {
         const auto name = rendered.view(element.text);
-        const auto icon = application::components::Icon::find(name == "telar" ? std::string_view{"telar_mark"} : (u"provider_"_s + text(name)).toStdString());
+        const auto provider_utf8 = name == "telar" ? QByteArray{} : (u"provider_"_s + text(name)).toUtf8();
+        const auto icon = application::components::Icon::find(name == "telar" ? std::string_view{"telar_mark"} : std::string_view{provider_utf8.constData(), static_cast<std::size_t>(provider_utf8.size())});
 
         record.insert(u"glyph"_s, text(icon.glyph));
         record.insert(u"providerMark"_s, static_cast<int>(icon.provider));
@@ -216,14 +218,15 @@ namespace telar::gui::qt {
   }
 
   const ElementSlots::Instance* ElementSlots::find(QStringView slot, const QString& key) const {
-    const auto* const found = std::ranges::find_if(application::components::slot_names, [&](std::string_view name) {
+    const auto names = application::components::slot_names.view();
+    const auto found = std::ranges::find_if(names, [&](std::string_view name) {
       return slot == QLatin1StringView{name.data(), static_cast<qsizetype>(name.size())};
     });
-    if (found == application::components::slot_names.end()) {
+    if (found == names.end()) {
       return nullptr;
     }
 
-    const auto entry = instances_.constFind(identity(static_cast<application::components::Slot>(found - application::components::slot_names.begin()), key));
+    const auto entry = instances_.constFind(identity(static_cast<application::components::Slot>(found - names.begin()), key));
 
     return entry == instances_.cend() ? nullptr : &*entry;
   }

@@ -86,7 +86,7 @@ namespace telar::gui::inline foundation::inline text {
       }
     }
 
-    const auto consumed = ghostty_unicode_grapheme_width(codepoints.data(), count, &columns_);
+    [[tbc::unsafe("the call reads at most count codepoints of codepoints, the ones decoded above, and writes only columns_")]] const auto consumed = ghostty_unicode_grapheme_width(codepoints.data(), count, &columns_);
 
     columns_ = std::max(std::uint8_t{1}, columns_);
     position_ = offsets[consumed];

@@ -243,7 +243,7 @@ namespace telar::git {
         }
 
         const auto subsection = std::string_view{subsection_buffer_.data(), subsection_length_};
-        if (!visit(target, ConfigEntry{.section = section_, .subsection = subsection, .key = key, .value = value})) {
+        if (visit == nullptr || !visit(target, ConfigEntry{.section = section_, .subsection = subsection, .key = key, .value = value})) {
           return Step::stop;
         }
 

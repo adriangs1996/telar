@@ -118,7 +118,7 @@ export {
   using ::attrreference_t;
   using ::devname_r;
   using ::getattrlist;
-  using ::getmntinfo;
+  using ::getmntinfo_r_np;
   using ::getpeereid;
   using ::posix_spawn_file_actions_addchdir;
   using ::pthread_threadid_np;
@@ -366,12 +366,12 @@ export {
 export namespace telar::sys {
 
   // The local IPv4 address of a TCP control block.
-  inline constexpr const in_addr& localAddress(const xinpcb64& block) noexcept {
+  [[tbc::unsafe("inp_laddr names an in_addr in a union of integer arrays, so whichever member is active its bytes are a valid in_addr")]] inline constexpr const in_addr& localAddress(const xinpcb64& block) noexcept {
     return block.inp_laddr;
   }
 
   // When a process from the kernel's process list started.
-  inline constexpr const timeval& processStarted(const kinfo_proc& process) noexcept {
+  [[tbc::unsafe("p_starttime names a timeval in a union whose other member is two pointers, so any bytes it holds are valid integers")]] inline constexpr const timeval& processStarted(const kinfo_proc& process) noexcept {
     return process.kp_proc.p_starttime;
   }
 
@@ -379,7 +379,7 @@ export namespace telar::sys {
   using FileSystemStatus = struct statfs;
 
   // The foreign IPv4 address of a TCP control block.
-  inline constexpr const in_addr& foreignAddress(const xinpcb64& block) noexcept {
+  [[tbc::unsafe("inp_faddr names an in_addr in a union of integer arrays, so whichever member is active its bytes are a valid in_addr")]] inline constexpr const in_addr& foreignAddress(const xinpcb64& block) noexcept {
     return block.inp_faddr;
   }
 

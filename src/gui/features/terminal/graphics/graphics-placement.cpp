@@ -194,9 +194,10 @@ namespace telar::gui::features::terminal::graphics {
     }
 
     text.remove_prefix(length);
-    const auto* const found = std::ranges::lower_bound(placeholder_diacritics, codepoint);
+    const auto diacritics = placeholder_diacritics.view();
+    const auto found = std::ranges::lower_bound(diacritics, codepoint);
 
-    return found == placeholder_diacritics.end() || *found != codepoint ? ds::none : ds::Option{static_cast<std::uint32_t>(found - placeholder_diacritics.begin())};
+    return found == diacritics.end() || *found != codepoint ? ds::none : ds::Option{static_cast<std::uint32_t>(found - diacritics.begin())};
   }
 
   std::uint32_t placeholderColor(const CellColor& color) noexcept {

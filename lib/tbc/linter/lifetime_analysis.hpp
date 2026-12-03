@@ -13,6 +13,7 @@ namespace tbc_lint {
     bool errors = false;
     bool check_lifetime = true;
     bool check_bounds = true;
+    bool check_safety = false;
   };
 
   class lifetime_analysis {
@@ -33,6 +34,7 @@ namespace tbc_lint {
     bool errors_;
     bool check_lifetime_;
     bool check_bounds_;
+    bool check_safety_;
     llvm::DenseSet<std::uint64_t> reported_;
   };
 }

@@ -119,7 +119,7 @@ static Packet packet() {
   word(ipv4_bytes, fixture_port);
   word(ipv4_bytes + 2, fixture_port);
   word(ipv4_bytes + 4, udp_bytes + payload_bytes);
-  randomBytes(ip.data() + ipv4_bytes + udp_bytes, payload_bytes);
+  randomBytes(std::as_writable_bytes(ip.subspan(ipv4_bytes + udp_bytes, payload_bytes)));
   ip[ip.size() - 1] = 0;
 
   return frame;

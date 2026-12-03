@@ -199,9 +199,8 @@ namespace telar::runtime::machines {
     }
 
     MachineDiscovery result;
-    const ds::Array paths{&result.home_, &result.shell_, &result.endpoint_};
 
-    for (auto* const path : paths) {
+    for (auto* const path : {&result.home_, &result.shell_, &result.endpoint_}) {
       const auto end = output.find('\n');
       if (end == std::string_view::npos) {
         throw MachineFailure{MachineError::discovery_unreadable};
@@ -414,6 +413,10 @@ namespace telar::runtime::machines {
   }
 
   MachineId MachineId::draw(void* random, void (*fill)(void*, std::span<std::uint8_t>)) {
+    if (fill == nullptr) {
+      throw std::invalid_argument{"A machine id needs a source of random bytes"};
+    }
+
     constexpr unsigned bits_per_byte = 8;
     constexpr unsigned entropy_bits = sizeof(std::uint64_t) * bits_per_byte;
 
@@ -1045,9 +1048,10 @@ namespace telar::runtime::machines {
       text = scratch;
     }
 
-    auto const* const found = std::ranges::find(machine_login_names, text);
-    if (found != machine_login_names.end()) {
-      return static_cast<MachineLogin>(found - machine_login_names.begin());
+    const auto names = machine_login_names.view();
+    const auto found = std::ranges::find(names, text);
+    if (found != names.end()) {
+      return static_cast<MachineLogin>(found - names.begin());
     }
 
     const auto ordinal = JsonUnsignedInteger::parse<std::uint8_t>(scratch.memory(), text, false);

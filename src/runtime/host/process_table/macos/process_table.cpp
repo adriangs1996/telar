@@ -43,7 +43,8 @@ namespace telar::runtime {
     std::uint64_t nanoseconds(std::uint64_t ticks) noexcept {
       static const auto timebase = [] {
         mach_timebase_info_data_t info{};
-        if (::mach_timebase_info(&info) != KERN_SUCCESS || info.denom == 0) {
+        [[tbc::unsafe("mach_timebase_info fills info, a local mach_timebase_info_data_t")]] const bool known = ::mach_timebase_info(&info) == KERN_SUCCESS;
+        if (!known || info.denom == 0) {
           info = {.numer = 1, .denom = 1};
         }
 
@@ -69,7 +70,8 @@ namespace telar::runtime {
       result.name.assign({command.data(), std::min(command.size(), ProcessRecord::name_capacity)});
 
       proc_taskinfo task{};
-      if (::proc_pidinfo(result.pid, PROC_PIDTASKINFO, 0, &task, sizeof(task)) == sizeof(task)) {
+      [[tbc::unsafe("proc_pidinfo writes at most sizeof(task) bytes into task, a local proc_taskinfo")]] const bool measured = ::proc_pidinfo(result.pid, PROC_PIDTASKINFO, 0, &task, sizeof(task)) == sizeof(task);
+      if (measured) {
         result.measured = true;
         result.cpu_nanoseconds = nanoseconds(task.pti_total_user + task.pti_total_system);
         result.resident_bytes = task.pti_resident_size;
@@ -95,7 +97,8 @@ namespace telar::runtime {
 
     for (int attempt = 0; attempt < listing_attempts; ++attempt) {
       std::size_t length = 0;
-      if (::sysctl(selector.dataMut(), 3, nullptr, &length, nullptr, 0) != 0) {
+      [[tbc::unsafe("sysctl reads the first 3 of selector's 4 ints and, with no buffer, writes only the size into length")]] const bool sized = ::sysctl(selector.dataMut(), 3, nullptr, &length, nullptr, 0) == 0;
+      if (!sized) {
         return false;
       }
 
@@ -106,7 +109,8 @@ namespace telar::runtime {
       }
 
       length = buffer_.size();
-      if (::sysctl(selector.dataMut(), 3, buffer_.dataMut(), &length, nullptr, 0) != 0) {
+      [[tbc::unsafe("sysctl reads the first 3 of selector's 4 ints and writes at most length, buffer_.size(), bytes into buffer_")]] const bool listed = ::sysctl(selector.dataMut(), 3, buffer_.dataMut(), &length, nullptr, 0) == 0;
+      if (!listed) {
         if (sys::lastError() == ENOMEM) {
           continue;
         }
@@ -140,7 +144,8 @@ namespace telar::runtime {
     ds::Array selector{CTL_KERN, KERN_PROC, KERN_PROC_PID, process};
     kinfo_proc information{};
     std::size_t length = sizeof(information);
-    if (::sysctl(selector.dataMut(), static_cast<unsigned>(selector.size()), &information, &length, nullptr, 0) != 0 || length != sizeof(information) || information.kp_proc.p_pid != process) {
+    [[tbc::unsafe("sysctl reads selector's 4 ints and writes at most length, sizeof(information), bytes into information")]] const bool described = ::sysctl(selector.dataMut(), static_cast<unsigned>(selector.size()), &information, &length, nullptr, 0) == 0;
+    if (!described || length != sizeof(information) || information.kp_proc.p_pid != process) {
       return ds::none;
     }
 
@@ -157,7 +162,8 @@ namespace telar::runtime {
       return ProcessActionResult::gone;
     }
 
-    if (::kill(process.pid, signal) != 0) {
+    [[tbc::unsafe("kill takes a process id and a signal number, and reads no memory")]] const bool signaled = ::kill(process.pid, signal) == 0;
+    if (!signaled) {
       return actionFailure(sys::lastError());
     }
 

@@ -208,8 +208,8 @@ namespace telar::gui::qt {
     disconnect(font_connection_);
     catalog_ = nullptr;
     fonts_.reset();
-    if (window() != nullptr) {
-      catalog_ = &WindowFontCatalog::forWindow(*window());
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      catalog_ = &WindowFontCatalog::forWindow(*scene_window);
       font_connection_ = connect(catalog_, &WindowFontCatalog::fontsChanged, this, &MachineChromeLayout::invalidate);
     }
 
@@ -220,7 +220,10 @@ namespace telar::gui::qt {
     const auto role = emphasized ? fonts::FontRole::emphasized : fonts::FontRole::regular;
 
     // The window owns its catalog; this layout only observes it.
-    tbc::raw(catalog_.data())->request(text, role);
+    if (auto* const catalog = catalog_.data(); catalog != nullptr) {
+      catalog->request(text, role);
+    }
+
     const auto size = mode_ == Mode::facts ? chrome_.small : chrome_.body;
 
     return static_cast<float>(fonts::TextLayout<ConcurrentMemory>::measure(*fonts_, text, {.pixel_height = size, .preferred = role}));
@@ -263,7 +266,8 @@ namespace telar::gui::qt {
   }
 
   void MachineChromeLayout::rebuild() {
-    if (controller_ == nullptr || window() == nullptr || !shown_ || height() <= 0) {
+    const auto* const scene_window = window();
+    if (controller_ == nullptr || scene_window == nullptr || !shown_ || height() <= 0) {
       items_.reconcile({});
       if (std::not_equal_to<>{}(preferred_width_, 0)) {
         preferred_width_ = 0;
@@ -277,7 +281,7 @@ namespace telar::gui::qt {
       bindWindow();
     }
 
-    density_ = window()->effectiveDevicePixelRatio();
+    density_ = scene_window->effectiveDevicePixelRatio();
     chrome_ = controller_->display().chrome;
     fonts_ = ResidentFonts::shared(catalog_->collection());
     const auto& theme = controller_->configuration().theme;

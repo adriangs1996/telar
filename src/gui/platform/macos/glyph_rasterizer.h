@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/c_abi.h"
 #include "platform/font.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -42,20 +43,21 @@ typedef struct telar_glyph_rasterizer telar_glyph_rasterizer; // NOLINT(readabil
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_options* options);
+TELAR_GUI_UNCHECKED("options->font holds font_len bytes, and the atlas storage its bytes, that outlive the rasterizer") telar_glyph_rasterizer* telarGlyphRasterizerCreate(const telar_glyph_rasterizer_options* options) TELAR_GUI_NOEXCEPT;
 
-void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self);
-int telarGlyphRasterizerSelect(telar_glyph_rasterizer* self, uint32_t pixel_height);
-
-#ifdef __cplusplus
-[[tbc::raw]]
-#endif
-int telarGlyphRasterizerMeasure(const telar_glyph_rasterizer* self, telar_glyph_raster* glyph);
+TELAR_GUI_UNCHECKED("self is null or a rasterizer telarGlyphRasterizerCreate made, destroyed once")
+void telarGlyphRasterizerDestroy(const telar_glyph_rasterizer* self) TELAR_GUI_NOEXCEPT;
+int telarGlyphRasterizerSelect(telar_glyph_rasterizer* self, uint32_t pixel_height) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-void telarGlyphRasterizerDraw(const telar_glyph_rasterizer* self, const telar_glyph_raster* glyph);
+int telarGlyphRasterizerMeasure(const telar_glyph_rasterizer* self, telar_glyph_raster* glyph) TELAR_GUI_NOEXCEPT;
+
+#ifdef __cplusplus
+[[tbc::raw]]
+#endif
+void telarGlyphRasterizerDraw(const telar_glyph_rasterizer* self, const telar_glyph_raster* glyph) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 }

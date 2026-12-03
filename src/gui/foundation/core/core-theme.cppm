@@ -249,7 +249,15 @@ export {
   namespace telar::gui::inline foundation::inline core {
 
     struct ColorName {
-      using Value = std::variant<CellColor, PaletteRole>;
+      // Send, as Rust's `unsafe impl Send` would say, for the std::variant the rule does not see
+      // into (D9): it keeps its index and the one alternative it holds in its own storage, with
+      // no pointer and nothing shared, so it moves whole to the thread that takes it.
+      // - CellColor is an enumeration and three bytes; PaletteRole an enumeration. Each is Send.
+      //   An alternative added here must be Send too.
+      // Sync is left undeclared: only Send is asked of it.
+      struct [[tbc::send]] Value : std::variant<CellColor, PaletteRole> {
+        using variant::variant;
+      };
 
       [[nodiscard]] static ds::Option<Value> parse(std::string_view name) noexcept;
 

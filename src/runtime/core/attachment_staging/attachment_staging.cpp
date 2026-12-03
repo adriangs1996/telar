@@ -26,7 +26,7 @@ namespace telar::runtime {
       constexpr ds::Array<std::size_t, 4> dashes{8, 13, 18, 23};
       ds::Array<std::uint8_t, uuid_random_bytes> bytes{};
 
-      randomBytes(bytes.dataMut(), bytes.size());
+      randomBytes(std::as_writable_bytes(bytes.viewMut()));
       bytes.atMut(uuid_version_byte) = static_cast<std::uint8_t>((bytes[uuid_version_byte] & low_nibble) | uuid_version_4);
       bytes.atMut(uuid_variant_byte) = static_cast<std::uint8_t>((bytes[uuid_variant_byte] & uuid_variant_keep) | uuid_variant_rfc);
 
@@ -54,11 +54,14 @@ namespace telar::runtime {
 
     std::ranges::copy(directory, directory_path_.viewMut().begin());
     directory_length_ = directory.size();
-    directory_.reset(telarOpenDirectoryNoFollow(directory_path_.data()));
+    [[tbc::unsafe("directory_path_ starts zeroed and holds the directory, checked above to hold no NUL and to leave room, so it is terminated")]] {
+      directory_.reset(telarOpenDirectoryNoFollow(directory_path_.data()));
+    }
 
     struct stat state{};
     constexpr mode_t reachable_by_others = 0077;
-    if (!directory_ || ::fstat(directory_.get(), &state) != 0 || state.st_uid != ::geteuid() || (state.st_mode & reachable_by_others) != 0) {
+    [[tbc::unsafe("fstat fills state, a struct stat of this frame, from the descriptor directory_ owns, checked open first")]] const bool described = directory_ && ::fstat(directory_.get(), &state) == 0;
+    if (!described || state.st_uid != ::geteuid() || (state.st_mode & reachable_by_others) != 0) {
       directory_.reset();
       directory_length_ = 0;
       return;
@@ -70,7 +73,9 @@ namespace telar::runtime {
   AttachmentStaging::~AttachmentStaging() {
     abandon();
     for (std::size_t index = 0; index < staged_count_; ++index) {
-      ::unlinkat(directory_.get(), staged_[(oldest_ + index) % retained].data(), 0);
+      [[tbc::unsafe("a staged name is a Name, whose last byte stays the NUL that ends it")]] {
+        ::unlinkat(directory_.get(), staged_[(oldest_ + index) % retained].data(), 0);
+      }
     }
   }
 
@@ -133,7 +138,10 @@ namespace telar::runtime {
 
     constexpr mode_t private_file = 0600;
 
-    file_.reset(::openat(directory_.get(), name_.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("name_ holds the prefix, the UUID and the extension and ends in the NUL of its last byte, and O_CREAT reads the mode passed after the flags")]] {
+      file_.reset(::openat(directory_.get(), name_.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file)); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    }
+
     if (!file_) {
       throw RequestError{FailureCode::internal, "Could not create the staged image"};
     }
@@ -158,7 +166,10 @@ namespace telar::runtime {
   std::string_view AttachmentStaging::finish() noexcept {
     file_.reset();
     if (staged_count_ == retained) {
-      ::unlinkat(directory_.get(), staged_[oldest_].data(), 0);
+      [[tbc::unsafe("a staged name is a Name, whose last byte stays the NUL that ends it")]] {
+        ::unlinkat(directory_.get(), staged_[oldest_].data(), 0);
+      }
+
       oldest_ = (oldest_ + 1) % retained;
       --staged_count_;
     }
@@ -173,7 +184,9 @@ namespace telar::runtime {
   void AttachmentStaging::abandon() noexcept {
     if (file_) {
       file_.reset();
-      ::unlinkat(directory_.get(), name_.data(), 0);
+      [[tbc::unsafe("name_ is a Name, whose last byte stays the NUL that ends it")]] {
+        ::unlinkat(directory_.get(), name_.data(), 0);
+      }
     }
 
     owner_ = 0;
@@ -189,7 +202,11 @@ namespace telar::runtime {
 
       while (const auto* entry = entries.next()) {
         const std::string_view name{std::data(entry->d_name)};
-        if (name.starts_with(prefix) && name.ends_with(extension)) {
+        if (!name.starts_with(prefix) || !name.ends_with(extension)) {
+          continue;
+        }
+
+        [[tbc::unsafe("readdir ends d_name with a NUL, and the entry lives until the stream's next read")]] {
           ::unlinkat(directory_.get(), std::data(entry->d_name), 0);
         }
       }

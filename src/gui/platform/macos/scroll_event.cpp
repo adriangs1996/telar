@@ -38,7 +38,10 @@ namespace telar::gui::platform {
     }
 
     TelarGuiNativeScrollInput raw{};
-    if (!telarGuiReadNativeScrollInput(message, std::bit_cast<const void*>(window.winId()), &raw)) {
+
+    // Qt's cocoa platform alone delivers events of these types.
+    [[tbc::unsafe("message is the NSEvent Qt hands a native event filter under these types, the window's winId on that platform is the address of its NSView, and the call writes only raw")]] const bool read = telarGuiReadNativeScrollInput(message, std::bit_cast<const void*>(window.winId()), &raw);
+    if (!read) {
       return {};
     }
 

@@ -46,7 +46,7 @@ namespace telar::gui::inline foundation::inline system {
         prefix.append(name.view());
         struct stat status{};
         // A link is what it points at; one that points nowhere is left out.
-        if (::fstatat(directory, name.data(), &status, 0) != 0) {
+        if (runtime::fstatAtPath(directory, name.view(), status, 0) != 0) {
           continue;
         }
 
@@ -55,7 +55,7 @@ namespace telar::gui::inline foundation::inline system {
             return false;
           }
 
-          const runtime::FileDescriptor child{::openat(directory, name.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+          const runtime::FileDescriptor child{runtime::openAtPath(directory, name.view(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
           if (!child) {
             throw runtime::SystemError{"Open a directory of the editor's configuration"};
           }
@@ -76,7 +76,7 @@ namespace telar::gui::inline foundation::inline system {
           return false;
         }
 
-        const runtime::FileDescriptor file{::openat(directory, name.data(), runtime::combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        const runtime::FileDescriptor file{runtime::openAtPath(directory, name.view(), runtime::combineFlags(O_RDONLY, O_CLOEXEC, O_NONBLOCK, O_NOCTTY))};
         if (!file) {
           throw runtime::SystemError{"Open a file of the editor's configuration"};
         }
@@ -88,7 +88,8 @@ namespace telar::gui::inline foundation::inline system {
 
         const auto bytes = read.content.viewMut();
 
-        runtime::readFileBytes(file.get(), std::span<char>{reinterpret_cast<char*>(bytes.data()), bytes.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,clang-diagnostic-unsafe-buffer-usage-in-container): the file's bytes, read as the characters read takes, and as many as the span they come from holds
+        runtime::readFileBytes(file.get(), ds::asCharsMut(bytes));
+
         state.bytes += size;
       }
 
@@ -101,8 +102,7 @@ namespace telar::gui::inline foundation::inline system {
   FileTreeRead readFileTree(Memory& memory, std::string_view directory, FileTreeLimits limits, ds::Vec<FileTreeFile, Memory>& files) {
     files.clear();
 
-    const ds::String<Memory> path{memory, directory};
-    const runtime::FileDescriptor root{::open(path.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const runtime::FileDescriptor root{runtime::openPath(directory, runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
     if (!root) {
       if (sys::lastError() == ENOENT) {
         return FileTreeRead::absent;

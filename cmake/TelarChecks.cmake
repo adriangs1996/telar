@@ -102,6 +102,18 @@ function(_telar_checks_define)
       list(APPEND scope_${check} ${selected})
     endforeach()
   endforeach()
+  # The safety check's scope is the lifetime check's before the generated units join it: every unit
+  # of a target that registers for lifetime, so a new one is checked as soon as the tree builds it,
+  # with no list to add it to (lib/tbc/docs/rust-parity.md, phase 8). The targets that do not register,
+  # the wrappers of lib/clipboard, lib/ghostty and src/gui/qt and lib/ebnf's interfaces, stay outside
+  # it. Each scope is written even when it is empty, as tbc-plugin fails a unit whose scope it cannot
+  # read.
+  set(scope_safety ${scope_lifetime})
+  list(REMOVE_DUPLICATES scope_safety)
+  list(SORT scope_safety)
+  list(JOIN scope_safety "\n" content)
+  file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/safety.txt" CONTENT "${content}\n" @ONLY)
+
   foreach(check IN LISTS TELAR_CHECKS)
     get_property(generated GLOBAL PROPERTY TELAR_GENERATED_CHECK_SOURCES_${check})
     list(APPEND scope_${check} ${generated})
@@ -128,15 +140,46 @@ function(_telar_checks_define)
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/lint-profiles.txt" CONTENT "${content}\n" @ONLY)
   endif()
 
+  # Where Lean is installed, the tests certify the lifetime check's scope with the checker
+  # lib/tbc/formal proves sound, and fail when it rejects a function (lib/tbc/docs/rust-parity.md,
+  # phase 4).
+  find_program(TELAR_LAKE lake HINTS "$ENV{HOME}/.elan/bin")
+  if(TELAR_LAKE AND scope_lifetime AND BUILD_TESTING)
+    add_test(NAME tbc.certify
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DLAKE=${TELAR_LAKE}" "-DJOBS=${TELAR_CHECK_JOBS}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/certify.cmake")
+    set_tests_properties(tbc.certify PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
+  endif()
+
+  # The instantiations of telar::ds that lib/tbc/formal/TbcHeap proves lower, with this tree's flags,
+  # to the terms the proofs, which the test builds, are about (lib/tbc/docs/rust-parity.md, phase 5).
+  # It builds the fixture's target before it lowers, as ctest builds nothing.
+  if(TELAR_LAKE AND TARGET telar-base-heap-fixture AND BUILD_TESTING)
+    add_test(NAME tbc.heap
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DLAKE=${TELAR_LAKE}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/heap.cmake")
+    set_tests_properties(tbc.heap PROPERTIES LABELS tbc TIMEOUT 1800)
+  endif()
+
+  # Every unit of checks/safety.txt stays in the safe subset, with the checks the plugin runs
+  # (lib/tbc/docs/rust-parity.md, phase 8). Only macOS's units have been migrated, so the test, as
+  # the plugin's safety check, runs there only.
+  if(scope_lifetime AND BUILD_TESTING AND APPLE)
+    add_test(NAME tbc.safety
+      COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIRECTORY=${CMAKE_BINARY_DIR}" "-DTBC_LINTER=${TBC_LINTER}"
+        "-DJOBS=${TELAR_CHECK_JOBS}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/safety.cmake")
+    set_tests_properties(tbc.safety PROPERTIES LABELS tbc TIMEOUT 3600 RUN_SERIAL TRUE)
+  endif()
+
   set(script "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/check.cmake")
   foreach(check IN LISTS TELAR_CHECKS)
-    if(NOT scope_${check})
-      continue()
-    endif()
     list(REMOVE_DUPLICATES scope_${check})
     list(SORT scope_${check})
     list(JOIN scope_${check} "\n" content)
     file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/checks/${check}.txt" CONTENT "${content}\n" @ONLY)
+    if(NOT scope_${check})
+      continue()
+    endif()
     set(names ${check})
     # The static analyzer runs over lint's sources as a check of its own.
     if(check STREQUAL "lint")

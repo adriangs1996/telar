@@ -9,6 +9,10 @@ import telar.gui.foundation.text;
 namespace telar::gui::features::notifications {
 
   float NotificationText::Measured::operator()(std::string_view text) const {
+    if (call == nullptr) {
+      return 0.0F;
+    }
+
     return call(target, text);
   }
 

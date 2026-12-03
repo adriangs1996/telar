@@ -394,14 +394,19 @@ namespace telar::runtime::cli::hooks {
 
     ds::Option<AgentPlanStatus> planStatus(std::string_view text) noexcept {
       constexpr ds::Array names{"pending", "in_progress", "completed", "deleted"};
-      const auto* const found = std::ranges::find(names, text);
 
       // Antigravity's update_steps calls a completed step done.
       if (text == "done") {
         return AgentPlanStatus::completed;
       }
 
-      return found == names.end() ? ds::none : ds::Option{static_cast<AgentPlanStatus>(found - names.begin())};
+      for (std::size_t index = 0; index < names.size(); ++index) {
+        if (text == names[index]) {
+          return static_cast<AgentPlanStatus>(index);
+        }
+      }
+
+      return ds::none;
     }
 
     // Where a tool that rewrites the whole plan keeps its steps: the list, a step's text and the
@@ -517,12 +522,10 @@ namespace telar::runtime::cli::hooks {
     // line starts there; nothing when the file is not one.
     ds::Option<std::size_t> readTail(std::string_view path, ds::String<Memory>& tail) {
       constexpr std::size_t tail_bytes = std::size_t{512} * 1024;
-      ds::Array<char, PATH_MAX> terminated{};
-
-      std::ranges::copy(path, terminated.viewMut().begin());
-      const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
       struct stat status{};
-      if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
+      const bool described = file && sys::fstat(file.get(), status) == 0;
+      if (!described || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
         return ds::none;
       }
 
@@ -534,7 +537,7 @@ namespace telar::runtime::cli::hooks {
 
       while (held < tail.size()) {
         const auto rest = tail.viewMut().subspan(held);
-        const auto received = ::pread(file.get(), rest.data(), rest.size(), static_cast<off_t>(start) + static_cast<off_t>(held));
+        const auto received = sys::pread(file.get(), rest, static_cast<off_t>(start) + static_cast<off_t>(held));
         if (received < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -890,7 +893,8 @@ namespace telar::runtime::cli::hooks {
       ds::Array<char, PATH_MAX> current{};
       auto cwd = input.text("cwd");
       if (cwd.empty()) {
-        if (::getcwd(current.dataMut(), current.size()) == nullptr) {
+        [[tbc::unsafe("getcwd writes at most current.size() bytes, a NUL among them, to current")]] const bool resolved = ::getcwd(current.dataMut(), current.size()) != nullptr;
+        if (!resolved) {
           throw SystemError{"Read working directory"};
         }
 
@@ -981,7 +985,8 @@ namespace telar::runtime::cli::hooks {
       }
 
       // Only a checkout that is gone leaves the runtime's catalog; a kept one stays tracked.
-      if (const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID")); pane) {
+      const auto pane = unsignedValue(environment_.lookup("TELAR_PANE_ID"));
+      if (pane) {
         try {
           forgetWorktree();
         } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): the checkout is already gone; forgetting it is best effort.
@@ -1003,7 +1008,7 @@ namespace telar::runtime::cli::hooks {
       std::uint64_t identity = 0;
 
       while (identity == 0) {
-        randomBytes(&identity, sizeof(identity));
+        randomBytes(std::as_writable_bytes(std::span{&identity, 1}));
       }
 
       connection.send(RequestRuntimeState{.client_identity = identity, .interactive = false}, outgoing.viewMut());
@@ -1193,7 +1198,7 @@ namespace telar::runtime::cli::hooks {
     ds::Array<char, chunk_bytes> buffer{};
 
     for (;;) {
-      const auto count = ::read(descriptor, buffer.dataMut(), buffer.size());
+      const auto count = sys::read(descriptor, buffer.viewMut());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -1336,7 +1341,7 @@ namespace telar::runtime::cli::hooks {
         return {};
       }
 
-      DirectoryStream directory{FileDescriptor{::open(home->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+      DirectoryStream directory{FileDescriptor{openPath(*home, directory_flags)}};
       ds::Option<std::uint32_t> best;
 
       while (const auto* entry = directory.next()) {
@@ -1405,11 +1410,13 @@ namespace telar::runtime::cli::hooks {
 
   template <EnvironmentLookup Environment>
   ds::Option<std::string_view> SessionFiles::cursorRoot(const Environment& environment) {
-    if (const auto configured = environment.lookup("CURSOR_CONFIG_DIR"); !configured.empty()) {
+    const auto configured = environment.lookup("CURSOR_CONFIG_DIR");
+    if (!configured.empty()) {
       return copy(configured, root_.viewMut());
     }
 
-    if (const auto xdg = environment.lookup("XDG_CONFIG_HOME"); !xdg.empty()) {
+    const auto xdg = environment.lookup("XDG_CONFIG_HOME");
+    if (!xdg.empty()) {
       return join(xdg, "cursor", root_.viewMut());
     }
 
@@ -1423,7 +1430,7 @@ namespace telar::runtime::cli::hooks {
       return ds::none;
     }
 
-    DirectoryStream directory{FileDescriptor{::open(chats->data(), directory_flags)}}; // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX declares open variadic; a directory takes no mode.
+    DirectoryStream directory{FileDescriptor{openPath(*chats, directory_flags)}};
     constexpr std::size_t maximum_directories = 4096;
 
     for (std::size_t count = 0; count < maximum_directories; ++count) {
@@ -1451,10 +1458,12 @@ namespace telar::runtime::cli::hooks {
       return ds::none;
     }
 
-    path_.atMut(length) = '\0';
+    const std::string_view full_path{path_.data(), length};
     struct stat status{};
 
-    return ::lstat(path_.data(), &status) == 0 && S_ISREG(status.st_mode) ? ds::Option{std::string_view{path_.data(), length}} : ds::none;
+    const bool described = lstatPath(full_path, status) == 0;
+
+    return described && S_ISREG(status.st_mode) ? ds::Option{full_path} : ds::none;
   }
 
   tbc::val_a<ds::Option<std::string_view>> SessionFiles::copy(std::string_view value, tbc::val_a<std::span<char>> buffer) noexcept {

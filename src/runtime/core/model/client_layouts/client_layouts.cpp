@@ -144,7 +144,7 @@ namespace telar::runtime {
         restored_final_message(memory),
         extent(settings.size),
         body(std::in_place_type<TerminalBody>, memory, identity, command, settings) {
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     launch.capture(command.arguments(), command.restorable());
     const auto executable = std::string_view{command.arguments().front()};
 
@@ -160,7 +160,7 @@ namespace telar::runtime {
         restored_final_message(memory),
         extent(size),
         body(std::in_place_type<NvimBody>, memory, size) {
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     foreground.assign("nvim");
     // What a restored session starts it with again.
     launch.capture(command.arguments(), command.restorable());
@@ -178,7 +178,7 @@ namespace telar::runtime {
         body(std::in_place_type<ExplorerBody>, memory) {
     using namespace std::string_view_literals;
 
-    randomBytes(history_session.dataMut(), history_session.size());
+    randomBytes(std::as_writable_bytes(history_session.viewMut()));
     foreground.assign("explorer");
     // What a session written to disk names it by, as a pane that runs a program is named by its
     // arguments.
@@ -206,7 +206,8 @@ namespace telar::runtime {
         passwd* found = nullptr;
         ds::Array<char, record_bytes> storage{};
 
-        if (::getpwuid_r(::geteuid(), &record, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr && found->pw_name != nullptr) {
+        [[tbc::unsafe("getpwuid_r fills record, keeps its texts within the storage.size() bytes of storage, and writes found")]] const bool known = ::getpwuid_r(::geteuid(), &record, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr;
+        if (known && found->pw_name != nullptr) {
           name.assign(std::string_view{found->pw_name}.substr(0, max_block_user_bytes));
         }
 
@@ -356,7 +357,10 @@ namespace telar::runtime {
         clipboard(memory) {}
 
   pid_t NvimBody::start(Command<ConcurrentMemory>& command, TerminalSize size) {
-    process.emplace(command.specification(size));
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+      process.emplace(command.specification(size));
+    }
+
     return process->processId();
   }
 
@@ -364,7 +368,7 @@ namespace telar::runtime {
     ds::Array<Byte, read_buffer_size> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): the read path reads only the bytes read(2) wrote
 
     for (unsigned attempt = 0; attempt < read_burst; ++attempt) {
-      const auto count = ::read(process->output(), buffer.dataMut(), buffer.size());
+      [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(process->output(), buffer.dataMut(), buffer.size());
       if (count < 0) {
         // Nothing more for now is not an end: the pipe stays open.
         return socketWouldBlock(sys::lastError()) || sys::lastError() == EINTR ? Read::open : Read::failed;
@@ -381,7 +385,7 @@ namespace telar::runtime {
   bool NvimBody::readErrors() noexcept {
     constexpr std::size_t drained_bytes = 4096;
     ds::Array<Byte, drained_bytes> buffer; // NOLINT(cppcoreguidelines-pro-type-member-init): what is read is dropped
-    const auto count = ::read(process->error(), buffer.dataMut(), buffer.size());
+    [[tbc::unsafe("read writes at most buffer.size() bytes into buffer")]] const auto count = ::read(process->error(), buffer.dataMut(), buffer.size());
 
     return count > 0 || (count < 0 && (socketWouldBlock(sys::lastError()) || sys::lastError() == EINTR));
   }
@@ -392,7 +396,7 @@ namespace telar::runtime {
       return;
     }
 
-    const auto count = ::write(process->input(), bytes.data(), bytes.size());
+    [[tbc::unsafe("bytes is the editor's pending span, and write reads at most bytes.size() bytes of it")]] const auto count = ::write(process->input(), bytes.data(), bytes.size());
     if (count > 0) {
       editor.written(static_cast<std::size_t>(count));
       return;
@@ -429,7 +433,10 @@ namespace telar::runtime {
   }
 
   pid_t TerminalBody::start(ConcurrentMemory& memory, Command<ConcurrentMemory>& command, const PaneLaunch& settings) {
-    process.emplace(command.specification(settings.size));
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+      process.emplace(command.specification(settings.size));
+    }
+
     if (settings.shell) {
       shell_zones.emplace(memory, command.cwd(), settings.shell->token);
       blocks.emplace(memory, terminal);
@@ -443,7 +450,10 @@ namespace telar::runtime {
   }
 
   ssize_t TerminalBody::ResponseWriter::operator()(int descriptor, std::span<const iovec> vectors) const {
-    return ::writev(descriptor, vectors.data(), static_cast<int>(vectors.size()));
+    // ResponseWriter is private to TerminalBody, whose write is its only caller.
+    [[tbc::unsafe("write builds each vector over a message of the batch it peeked, which the queue keeps until write consumes it, and passes at most message_capacity of them")]] {
+      return ::writev(descriptor, vectors.data(), static_cast<int>(vectors.size()));
+    }
   }
 
   bool TerminalBody::read(ReadMode mode, std::string_view branch) {
@@ -453,8 +463,8 @@ namespace telar::runtime {
     std::size_t batch_bytes = 0;
     const unsigned read_limit = mode == ReadMode::burst ? batch_read_limit : 1;
     // Read the shell's state once per call, after the output that may have changed it.
-    const auto observed = [&](bool result) {
-      if (batch_bytes != 0) {
+    const auto observed = [this](bool result, std::size_t read_bytes) {
+      if (read_bytes != 0) {
         observeShell();
         terminal.followScrollback();
         if (blocks) {
@@ -469,10 +479,10 @@ namespace telar::runtime {
       const auto capacity = std::min(buffer.size(), batch_byte_limit - batch_bytes);
       if (terminal.hasPendingControl() || media->holdsRead(capacity)) {
         TELAR_DIAGNOSTIC(media->noteHeldRead());
-        return observed(true);
+        return observed(true, batch_bytes);
       }
 
-      const auto count = ::read(process->descriptor(), buffer.dataMut(), capacity);
+      [[tbc::unsafe("read writes at most capacity bytes, at most buffer.size(), into buffer")]] const auto count = ::read(process->descriptor(), buffer.dataMut(), capacity);
       if (count > 0 && echo_sent) {
         timeLink(std::chrono::steady_clock::now() - *std::exchange(echo_sent, ds::none));
       }
@@ -486,14 +496,14 @@ namespace telar::runtime {
       }
 
       if (count < 0 && socketWouldBlock(sys::lastError())) {
-        return observed(true);
+        return observed(true, batch_bytes);
       }
 
       terminal.abortControl();
-      return observed(false);
+      return observed(false, batch_bytes);
     }
 
-    return observed(true);
+    return observed(true, batch_bytes);
   }
 
   void TerminalBody::ingest(std::span<const Byte> bytes, [[maybe_unused]] bool folded, std::string_view branch) {
@@ -561,7 +571,8 @@ namespace telar::runtime {
 
     next.shell_foreground = group && *group == process->processId();
     termios settings{};
-    if (::tcgetattr(process->descriptor(), &settings) == 0) {
+    [[tbc::unsafe("tcgetattr fills settings, a termios of this frame")]] const bool described = ::tcgetattr(process->descriptor(), &settings) == 0;
+    if (described) {
       const std::span controls{std::as_const(settings.c_cc)};
       const auto character = [&](std::size_t index) {
         return controls[index] == _POSIX_VDISABLE ? Byte{0} : static_cast<Byte>(controls[index]);

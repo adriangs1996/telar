@@ -157,7 +157,10 @@ export {
           TELAR_DIAGNOSTIC(commands.metrics = &result.metrics);
           if (batch.reset_before || reset_needed_) {
             tracker_.resetObservation();
-            ghostty_terminal_reset(terminal_.handle());
+            [[tbc::unsafe("handle() is the live terminal that terminal_ owns, which ghostty_terminal_reset resets in place")]] {
+              ghostty_terminal_reset(terminal_.handle());
+            }
+
             terminal_.resize(initial_size_);
             inference_.reset(!batch.resynced || reset_needed_);
             reset_needed_ = false;

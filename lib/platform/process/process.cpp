@@ -20,6 +20,9 @@ namespace telar::runtime {
 
     using Clock = std::chrono::steady_clock;
 
+    // What a command output watches when its owner cancels none of its runs: a flag never set.
+    constinit const std::atomic<bool> never_cancelled{false};
+
     // The streams a command's loop waits on, polled until one is ready or the deadline is near:
     // its output, its errors and its input, in that order.
     ds::Array<pollfd, 3> pollStreams(const PipeProcess& process, Clock::time_point deadline) {
@@ -31,7 +34,7 @@ namespace telar::runtime {
       };
 
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-      const int result = ::poll(descriptors.dataMut(), descriptors.size(), static_cast<int>(std::clamp<std::int64_t>(remaining, 0, longest_wait_milliseconds)));
+      const int result = sys::poll(descriptors.viewMut(), static_cast<int>(std::clamp<std::int64_t>(remaining, 0, longest_wait_milliseconds)));
 
       if (result < 0 && sys::lastError() != EINTR) {
         throw SystemError{"Wait for command output"};
@@ -48,7 +51,7 @@ namespace telar::runtime {
           continue;
         }
 
-        const auto count = ::read(descriptors[index].fd, buffer.data(), buffer.size());
+        const auto count = sys::read(descriptors[index].fd, std::as_writable_bytes(buffer));
         if (count > 0) {
           const auto bytes = std::span<const Byte>{buffer}.first(static_cast<std::size_t>(count));
           if (index == 0 && !consume(bytes)) {
@@ -96,9 +99,11 @@ namespace telar::runtime {
         found[written] = '\0';
         // A directory passes the execute check, which for it means it may be searched: as a
         // shell does, the search goes on past one that has the program's name.
+        const std::string_view candidate{found.data(), written};
         struct stat status{};
+        const bool executable = accessPath(candidate, X_OK) == 0 && statPath(candidate, status) == 0 && S_ISREG(status.st_mode);
 
-        if (::access(found.data(), X_OK) == 0 && ::stat(found.data(), &status) == 0 && S_ISREG(status.st_mode)) {
+        if (executable) {
           return true;
         }
       }
@@ -125,7 +130,9 @@ namespace telar::runtime {
         restorable_(launch.environment_mode == EnvironmentMode::inherit_runtime) {
     if (cwd_.empty()) {
       ds::Array<char, PATH_MAX> current{};
-      if (::getcwd(current.dataMut(), current.size()) == nullptr) {
+      [[tbc::unsafe("getcwd writes at most current.size() bytes into current, its terminating NUL among them")]] const auto* resolved = ::getcwd(current.dataMut(), current.size());
+
+      if (resolved == nullptr) {
         throw SystemError{"resolve working directory"};
       }
 
@@ -143,8 +150,10 @@ namespace telar::runtime {
     if (launch.environment_mode == EnvironmentMode::inherit_runtime) {
       // environ is a C array whose end only its null entry marks.
 #pragma clang unsafe_buffer_usage begin
-      for (char** entry = environ; *entry != nullptr; ++entry) {
-        environment_.emplace(environment_memory_, *entry);
+      [[tbc::unsafe("environ is an array of NUL-terminated texts that its null entry ends, and the loop stops there")]] {
+        for (char** entry = environ; *entry != nullptr; ++entry) {
+          environment_.emplace(environment_memory_, *entry);
+        }
       }
 #pragma clang unsafe_buffer_usage end
     }
@@ -209,7 +218,7 @@ namespace telar::runtime {
     // never empty, `NAME=value`, so an erased one is told by its emptiness.
     for (auto& entry : environment_.viewMut()) {
       if (definesVariable(entry, name)) {
-        eraseSensitive(entry.dataMut(), entry.size());
+        eraseSensitive(std::as_writable_bytes(entry.viewMut()));
         entry.clear();
       }
     }
@@ -238,7 +247,7 @@ namespace telar::runtime {
     for (auto& existing : environment_.viewMut()) {
       const auto separator = existing.view().find('=');
       if (std::string_view{existing}.substr(0, separator) == name) {
-        eraseSensitive(existing.dataMut(), existing.size());
+        eraseSensitive(std::as_writable_bytes(existing.viewMut()));
         existing = std::move(entry);
         return;
       }
@@ -322,6 +331,10 @@ namespace telar::runtime {
   }
 
   bool BytesConsumer::operator()(std::span<const Byte> bytes) const {
+    if (consume_ == nullptr) {
+      return false;
+    }
+
     return consume_(consumer_, bytes);
   }
 
@@ -329,7 +342,7 @@ namespace telar::runtime {
   CommandOutput<Memory>::CommandOutput(Memory& memory, std::size_t limit, const std::atomic<bool>* cancelled)
       : output_(memory, limit),
         limit_(limit),
-        cancelled_(cancelled) {}
+        cancelled_(cancelled != nullptr ? *cancelled : never_cancelled) {}
 
   template <Allocator Memory>
   int CommandOutput<Memory>::run(Command<Memory>& command, Clock::time_point deadline, bool retain_prefix, const std::atomic<bool>* cancelled) {
@@ -376,9 +389,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   std::string_view CommandOutput<Memory>::text() const noexcept {
-    const auto bytes = output_.readable();
-
-    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the output is text the queue holds as bytes, which char may alias
+    return ds::asText(output_.readable());
   }
 
   template <Allocator Memory>
@@ -399,7 +410,7 @@ namespace telar::runtime {
     checkCancellation(options.cancelled);
     output_.clear();
     truncated_ = false;
-    PipeProcess process{command.specification({})};
+    [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] PipeProcess process{command.specification({})};
     auto input = options.input;
     std::size_t input_offset = 0;
 
@@ -432,7 +443,7 @@ namespace telar::runtime {
         return shellExitCode(*status);
       }
 
-      ::poll(nullptr, 0, 1);
+      sys::poll({}, 1);
     }
 
     throw RequestError{FailureCode::resource_limit, "Command deadline exceeded"};
@@ -448,7 +459,7 @@ namespace telar::runtime {
       }
 
       const auto pending = input.front().substr(offset);
-      const auto count = ::write(process.input(), pending.data(), pending.size());
+      const auto count = sys::write(process.input(), std::as_bytes(std::span{pending}));
       if (count > 0) {
         offset += static_cast<std::size_t>(count);
       } else if (count < 0 && !socketWouldBlock(sys::lastError())) {
@@ -463,7 +474,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void CommandOutput<Memory>::checkCancellation(const std::atomic<bool>* request_cancelled) const {
-    if ((cancelled_ != nullptr && *cancelled_) || (request_cancelled != nullptr && *request_cancelled)) {
+    if (cancelled_.load() || (request_cancelled != nullptr && *request_cancelled)) {
       throw RequestError{FailureCode::invalid_request, "Command cancelled"};
     }
   }
@@ -472,21 +483,25 @@ namespace telar::runtime {
     ds::Array<char, PATH_MAX> original{};
 #ifdef __APPLE__
     auto size = static_cast<std::uint32_t>(original.size());
-    if (::_NSGetExecutablePath(original.dataMut(), &size) != 0) {
+    [[tbc::unsafe("_NSGetExecutablePath writes at most size bytes into original, which holds that many, and fails when the path and its NUL do not fit")]] const int copied = ::_NSGetExecutablePath(original.dataMut(), &size);
+
+    if (copied != 0) {
       throw SystemError{"Executable path exceeds its limit", ENAMETOOLONG};
     }
 
 #else
-    const auto length = ::readlink("/proc/self/exe", original.dataMut(), original.size());
+    const auto length = readlinkPath("/proc/self/exe", original.viewMut());
     if (length < 0) {
       throw SystemError{"Read runtime executable path"};
     }
+
     if (static_cast<std::size_t>(length) >= original.size()) {
       throw SystemError{"Executable path exceeds its limit", ENAMETOOLONG};
     }
-    original.atMut(length) = '\0';
+
+    original.atMut(static_cast<std::size_t>(length)) = '\0';
 #endif
-    if (::realpath(original.data(), path_.dataMut()) == nullptr) {
+    if (!realpathOf(original.data(), path_.viewMut())) {
       throw SystemError{"Resolve runtime executable"};
     }
   }
@@ -518,10 +533,12 @@ namespace telar::runtime {
       }
 
       std::ranges::copy(candidate, std::ranges::copy(directory, path.dataMut()).out);
-      path.atMut(directory.size() + candidate.size()) = '\0';
+      const std::string_view candidate_path{path.data(), directory.size() + candidate.size()};
       struct stat info{};
       ExecutablePath found{self};
-      if (::stat(path.data(), &info) == 0 && S_ISREG(info.st_mode) && ::access(path.data(), X_OK) == 0 && exactlyNamed(path.data()) && ::realpath(path.data(), found.path_.dataMut()) != nullptr) {
+      const bool sibling = statPath(candidate_path, info) == 0 && S_ISREG(info.st_mode) && accessPath(candidate_path, X_OK) == 0 && exactlyNamed(candidate_path) && realpathOf(candidate_path, found.path_.viewMut());
+
+      if (sibling) {
         return found;
       }
     }
@@ -537,14 +554,23 @@ namespace telar::runtime {
     return path_.data();
   }
 
-  bool ExecutablePath::exactlyNamed(const char* path) noexcept {
+  bool ExecutablePath::exactlyNamed(std::string_view path) noexcept {
 #ifdef __APPLE__
+    if (path.size() >= PATH_MAX || path.contains('\0')) {
+      return false;
+    }
+
+    ds::Array<char, PATH_MAX> terminated{};
+
+    std::ranges::copy(path, terminated.viewMut().begin());
     attrlist request{};
 
     request.bitmapcount = ATTR_BIT_MAP_COUNT;
     request.commonattr = ATTR_CMN_NAME;
     alignas(attrreference_t) ds::Array<char, sizeof(std::uint32_t) + sizeof(attrreference_t) + (std::size_t{NAME_MAX} * 3) + 1> answer{};
-    if (::getattrlist(path, &request, answer.dataMut(), answer.size(), FSOPT_NOFOLLOW) != 0) {
+    [[tbc::unsafe("terminated starts zeroed and holds a trailing NUL; getattrlist reads request and writes at most answer.size() bytes into answer")]] const int listed = ::getattrlist(terminated.data(), &request, answer.dataMut(), answer.size(), FSOPT_NOFOLLOW);
+
+    if (listed != 0) {
       return false;
     }
 
@@ -562,7 +588,7 @@ namespace telar::runtime {
     // The length counts the terminating NUL.
     const auto name_bytes = answer.view().subspan(reference_at + offset, length - 1);
     const std::string_view name{name_bytes.data(), name_bytes.size()};
-    std::string_view written{path};
+    auto written = path;
 
     written.remove_prefix(written.rfind('/') + 1);
     return name == written;
@@ -582,12 +608,15 @@ namespace telar::runtime {
       shell.assign(candidate);
       return true;
     };
-    if (!pick(std::getenv("SHELL"))) { // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+
+    [[tbc::unsafe("getenv returns null or a NUL-terminated value, which pick copies at once; telar changes its environment only before it starts threads")]] const char* configured = std::getenv("SHELL"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+
+    if (!pick(configured)) {
       constexpr std::size_t account_record_bytes = std::size_t{16} * 1024;
       passwd account{};
       passwd* found = nullptr;
       ds::Array<char, account_record_bytes> storage{};
-      const bool known = ::getpwuid_r(::getuid(), &account, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr;
+      [[tbc::unsafe("getpwuid_r fills account, keeps its texts within the storage.size() bytes of storage, and writes found")]] const bool known = ::getpwuid_r(::getuid(), &account, storage.dataMut(), storage.size(), &found) == 0 && found != nullptr;
 
       if (!known || !pick(account.pw_shell)) {
         shell.assign("/bin/sh");
@@ -619,45 +648,65 @@ namespace telar::runtime {
   }
 
   SpawnOptions::SpawnOptions(short flags) {
-    checkSpawn(posix_spawnattr_init(&attributes));
+    [[tbc::unsafe("init sets up the attributes and the file actions this object owns, and the attributes are destroyed once when the actions fail")]] {
+      checkSpawn(posix_spawnattr_init(&attributes));
 
-    try {
-      checkSpawn(posix_spawn_file_actions_init(&actions));
-    } catch (...) {
-      posix_spawnattr_destroy(&attributes);
-      throw;
+      try {
+        checkSpawn(posix_spawn_file_actions_init(&actions));
+      } catch (...) {
+        posix_spawnattr_destroy(&attributes);
+        throw;
+      }
     }
 
     sigset_t empty{};
-
-    sigemptyset(&empty);
     sigset_t defaults{};
 
-    sigfillset(&defaults);
-    posix_spawnattr_setsigmask(&attributes, &empty);
-    posix_spawnattr_setsigdefault(&attributes, &defaults);
-    posix_spawnattr_setpgroup(&attributes, 0);
 #ifdef __APPLE__
     flags = static_cast<short>(combineFlags(static_cast<int>(flags), POSIX_SPAWN_CLOEXEC_DEFAULT));
 #endif
-    checkSpawn(posix_spawnattr_setflags(&attributes, static_cast<short>(combineFlags(static_cast<int>(flags), POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK))));
+    [[tbc::unsafe("the signal sets are this frame's own, and the attributes, initialized above, copy them")]] {
+      sigemptyset(&empty);
+      sigfillset(&defaults);
+      posix_spawnattr_setsigmask(&attributes, &empty);
+      posix_spawnattr_setsigdefault(&attributes, &defaults);
+      posix_spawnattr_setpgroup(&attributes, 0);
+      checkSpawn(posix_spawnattr_setflags(&attributes, static_cast<short>(combineFlags(static_cast<int>(flags), POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK))));
+    }
   }
 
   SpawnOptions::~SpawnOptions() {
-    posix_spawn_file_actions_destroy(&actions);
-    posix_spawnattr_destroy(&attributes);
+    [[tbc::unsafe("the constructor initialized both, and this destructor destroys each once")]] {
+      posix_spawn_file_actions_destroy(&actions);
+      posix_spawnattr_destroy(&attributes);
+    }
   }
 
   void SpawnOptions::redirect(int source, int destination) {
-    checkSpawn(posix_spawn_file_actions_adddup2(&actions, source, destination));
+    [[tbc::unsafe("the file actions are initialized, and adddup2 records two ints")]] {
+      checkSpawn(posix_spawn_file_actions_adddup2(&actions, source, destination));
+    }
   }
 
-  void SpawnOptions::changeDirectory(const char* path) {
+  void SpawnOptions::changeDirectory(std::string_view path) {
+    if (path.contains('\0')) {
+      checkSpawn(EINVAL);
+    }
+
+    if (path.size() >= PATH_MAX) {
+      checkSpawn(ENAMETOOLONG);
+    }
+
+    ds::Array<char, PATH_MAX> terminated{};
+
+    std::ranges::copy(path, terminated.viewMut().begin());
+    [[tbc::unsafe("terminated starts zeroed and holds a trailing NUL, and addchdir copies it; the file actions are initialized")]] {
 #ifdef __APPLE__
-    checkSpawn(::posix_spawn_file_actions_addchdir(&actions, path));
+      checkSpawn(::posix_spawn_file_actions_addchdir(&actions, terminated.data()));
 #else
-    checkSpawn(::posix_spawn_file_actions_addchdir_np(&actions, path));
+      checkSpawn(::posix_spawn_file_actions_addchdir_np(&actions, terminated.data()));
 #endif
+    }
   }
 
   void SpawnOptions::closeOthers() {

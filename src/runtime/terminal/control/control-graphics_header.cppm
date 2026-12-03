@@ -16,10 +16,10 @@ export namespace telar::runtime::control {
       requires requires(ProcessField& process) { { process(std::uint8_t{}, std::string_view{}) } noexcept -> std::same_as<bool>; }
     [[tbc::generic]] static bool scan(std::string_view header, bool has_payload, ProcessField&& process) noexcept {
       ScanState state;
-      const auto finish = [&] {
-        const bool accepted = std::forward<ProcessField>(process)(state.key, state.field());
+      const auto finish = [&process](ScanState& scanned) {
+        const bool accepted = std::forward<ProcessField>(process)(scanned.key, scanned.field());
 
-        state.length = 0;
+        scanned.length = 0;
         return accepted;
       };
 
@@ -27,7 +27,7 @@ export namespace telar::runtime::control {
         const char byte = offset == header.size() ? ';' : header[offset];
 
         if (state.phase == ScanPhase::value && (byte == ',' || byte == ';')) {
-          if (!finish()) {
+          if (!finish(state)) {
             return false;
           }
 
@@ -38,7 +38,7 @@ export namespace telar::runtime::control {
         state.step(byte);
       }
 
-      return state.phase != ScanPhase::key && state.phase != ScanPhase::ignored_key && (state.phase != ScanPhase::value || finish());
+      return state.phase != ScanPhase::key && state.phase != ScanPhase::ignored_key && (state.phase != ScanPhase::value || finish(state));
     }
 
   private:

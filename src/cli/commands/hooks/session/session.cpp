@@ -16,9 +16,10 @@ namespace telar::runtime::cli::hooks {
     ds::Array<char, PATH_MAX> terminated{};
 
     std::ranges::copy(path, terminated.viewMut().begin());
-    const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("terminated starts zeroed and path, checked shorter than it, leaves a NUL after its bytes; without O_CREAT open reads no mode")]] const FileDescriptor file{::open(terminated.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     struct stat status{};
-    if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
+    [[tbc::unsafe("fstat runs only on the descriptor checked open, and fills status, a struct stat of this frame")]] const bool described = file && ::fstat(file.get(), &status) == 0;
+    if (!described || !S_ISREG(status.st_mode) || status.st_uid != ::getuid()) {
       return;
     }
 
@@ -28,7 +29,7 @@ namespace telar::runtime::cli::hooks {
 
     for (;;) {
       const auto space = window.viewMut().subspan(held);
-      const auto received = ::read(file.get(), space.data(), space.size());
+      [[tbc::unsafe("read writes at most space.size() bytes into space, a subspan of window")]] const auto received = ::read(file.get(), space.data(), space.size());
       if (received < 0 && sys::lastError() == EINTR) {
         continue;
       }

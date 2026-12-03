@@ -45,10 +45,12 @@ namespace telar::runtime::cli {
         throw std::invalid_argument{"UnknownSkill"};
       }
 
-      // fwrite reads the text's own data and size.
+      [[tbc::unsafe("fwrite reads the text's own size bytes into stdout, the process's standard output")]] {
 #pragma clang unsafe_buffer_usage begin
-      static_cast<void>(std::fwrite(text->data(), 1, text->size(), stdout));
+        static_cast<void>(std::fwrite(text->data(), 1, text->size(), stdout));
 #pragma clang unsafe_buffer_usage end
+      }
+
       return 0;
     }
 
@@ -68,6 +70,7 @@ namespace telar::runtime::cli {
         return render_command::run(memory, render_command::RenderOptions::parse(options));
       case Family::file:
         return file_transfer::run(file_transfer::Options::parse(options));
+
       case Family::runtime:
         return runRuntime(memory, RuntimeOptions::parse(options));
       case Family::review:
@@ -170,10 +173,12 @@ namespace telar::runtime::cli {
       if (const auto topic = findHelp(words)) {
         const auto text = helpText(*topic).valueOr(helpText({}).valueOr(""));
 
-        // fwrite reads the text's own data and size.
+        [[tbc::unsafe("fwrite reads the text's own size bytes into stdout, the process's standard output")]] {
 #pragma clang unsafe_buffer_usage begin
-        static_cast<void>(std::fwrite(text.data(), 1, text.size(), stdout));
+          static_cast<void>(std::fwrite(text.data(), 1, text.size(), stdout));
 #pragma clang unsafe_buffer_usage end
+        }
+
         return 0;
       }
 

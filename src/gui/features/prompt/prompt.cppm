@@ -170,30 +170,30 @@ export namespace telar::gui::features::prompt {
   class Recalled {
   public:
     [[tbc::hot_path]] inline explicit Recalled(tbc::ref_a<Recall> recall) noexcept
-        : recall_(&recall) {}
+        : recall_(recall) {}
 
     [[nodiscard]] [[tbc::hot_path]] inline std::size_t size() const noexcept {
-      return recall_->size();
+      return recall_.size();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline bool empty() const noexcept {
-      return recall_->empty();
+      return recall_.empty();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> operator[](std::size_t index) const noexcept {
-      return recall_->command(index);
+      return recall_.command(index);
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> front() const noexcept {
-      return recall_->command(0);
+      return recall_.command(0);
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> back() const noexcept {
-      return recall_->command(recall_->size() - 1);
+      return recall_.command(recall_.size() - 1);
     }
 
   private:
-    tbc::val_a<const Recall*> recall_;
+    tbc::ref_a<Recall> recall_;
   };
 
   // What ui reads of a pane's line: a view of it and of the commands its suggestions read for
@@ -202,91 +202,91 @@ export namespace telar::gui::features::prompt {
   class LineView {
   public:
     [[tbc::hot_path]] inline LineView(tbc::ref_a<Line> line, tbc::ref_a<Recall> recall, tbc::val_a<Place> place) noexcept
-        : line_(&line),
-          recall_(&recall),
+        : line_(line),
+          recall_(recall),
           place_(place) {}
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> text() const noexcept {
-      return line_->editor().text().view();
+      return line_.editor().text().view();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline std::size_t cursor() const noexcept {
-      return line_->editor().text().cursor();
+      return line_.editor().text().cursor();
     }
 
     // The other end of the selection; the cursor without one.
     [[nodiscard]] [[tbc::hot_path]] inline std::size_t anchor() const noexcept {
-      return line_->editor().text().anchor();
+      return line_.editor().text().anchor();
     }
 
     // What vim's visual modes highlight, which is more than the selection; none outside them.
     [[nodiscard]] [[tbc::hot_path]] inline ds::Option<std::pair<std::size_t, std::size_t>> highlight() const noexcept {
-      return line_->editor().visualRange();
+      return line_.editor().visualRange();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline Keymap keymap() const noexcept {
-      return line_->editor().keymap();
+      return line_.editor().keymap();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline Mode mode() const noexcept {
-      return line_->editor().mode();
+      return line_.editor().mode();
     }
 
     // An operator or count of vim's waits for the rest of its command.
     [[nodiscard]] [[tbc::hot_path]] inline bool commandPending() const noexcept {
-      return line_->editor().pending();
+      return line_.editor().pending();
     }
 
     // The command typed while another runs waits for it; Enter arms it to run when that one
     // succeeds.
     [[nodiscard]] [[tbc::hot_path]] inline bool queued() const noexcept {
-      return line_->queued();
+      return line_.queued();
     }
 
     // While a program runs, typed lines go to it instead of the queue.
     [[nodiscard]] [[tbc::hot_path]] inline bool answering() const noexcept {
-      return line_->answering();
+      return line_.answering();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline std::uint32_t secretKeys() const noexcept {
-      return line_->secretKeys();
+      return line_.secretKeys();
     }
 
     [[nodiscard]] [[tbc::hot_path]] inline tbc::ref_a<ds::Option<Menu>> menu() const noexcept {
-      return line_->menu();
+      return line_.menu();
     }
 
     // Moves with every change to what the line shows.
     [[nodiscard]] [[tbc::hot_path]] inline std::uint64_t revision() const noexcept {
-      return line_->revision();
+      return line_.revision();
     }
 
     // The commands sent from this line, oldest first.
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<History> recent() const noexcept {
-      return line_->recent();
+      return line_.recent();
     }
 
     // Whether the menu still waits for the answer to request `request`.
     [[nodiscard]] [[tbc::hot_path]] inline bool pending(std::uint64_t request) const noexcept {
-      return line_->pending(request);
+      return line_.pending(request);
     }
 
     // The rest of a command this one starts: the newest whose last run did not fail, from the
     // line's directory first, then its workspace, then anywhere (Recall::suggest). Only while
     // typing at the end of a line of two characters or more.
     [[nodiscard]] [[tbc::hot_path]] inline tbc::val_a<std::string_view> suggestion() const noexcept {
-      return line_->suggestion(*recall_, place_);
+      return line_.suggestion(recall_, place_);
     }
 
     // The same for every view of one line, for a view to tell when the line it shows changed: an
     // address compared, never followed, as Rust's `*const ()`.
     [[nodiscard]] [[tbc::hot_path]] [[tbc::raw]] inline const void* identity() const noexcept {
-      return line_;
+      return std::addressof(line_);
     }
 
   private:
-    tbc::val_a<const Line*> line_;
-    tbc::val_a<const Recall*> recall_;
+    tbc::ref_a<Line> line_;
+    tbc::ref_a<Recall> recall_;
     tbc::val_a<Place> place_;
   };
 

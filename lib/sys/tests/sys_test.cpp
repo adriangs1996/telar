@@ -1,4 +1,5 @@
 // Each module's names, macros included, reach an importer that includes no system header.
+import std;
 import telar.sys.posix;
 import telar.sys.process;
 import telar.sys.socket;
@@ -134,6 +135,25 @@ namespace {
     expect(same(telar::sys::errorName(EISDIR), "Unexpected") && same(telar::sys::errorName(EISDIR, "Spawn"), "Spawn"), "errorName fallback");
   }
 
+  void gethostnameExactFit() {
+    expect(telar::sys::gethostname(std::span<char>{}) == -1 && telar::sys::lastError() == EINVAL, "empty buffer rejected");
+
+    std::array<char, 256> full{};
+
+    expect(telar::sys::gethostname(std::span<char>{full}) == 0, "full gethostname");
+
+    const std::string_view expected{full.data()};
+    std::array<char, 256> exact{};
+
+    exact.fill('X');
+
+    const auto fit = std::span<char>{exact}.first(expected.size() + 1);
+
+    expect(telar::sys::gethostname(fit) == 0, "exact-fit gethostname");
+    expect(fit.back() == '\0' && std::string_view{exact.data()} == expected, "exact-fit matches full hostname");
+  }
+
   const telar::testing::Case case_names{"sys.names", names};
+  const telar::testing::Case case_gethostname_exact_fit{"sys.gethostname_exact_fit", gethostnameExactFit};
 
 }
