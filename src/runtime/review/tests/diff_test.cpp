@@ -116,6 +116,30 @@ namespace {
     check(set.text(set.lines(append)[1].text).substr(words[1].from, words[1].to - words[1].from) == "capacity", "the new word");
   }
 
+  // A line past ReviewLimits::word_line_bytes is not compared word by word; one at the limit is.
+  void wordsSkipLongLines() {
+    telar::testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory};
+    ds::Vec<ReviewWord, ConcurrentMemory> words{memory};
+
+    for (const std::size_t size : {ReviewLimits::word_line_bytes, ReviewLimits::word_line_bytes + 1}) {
+      const std::string before(size, 'a');
+      const auto after = std::string(size - 1, 'a') + "b";
+      const auto diff = std::format(":100644 100644 1 2 M{}a.txt{}{}diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-{}\n+{}\n", '\0', '\0', '\0', before, after);
+      ChangeSet set{memory};
+
+      check(set.parse(diff), "the diff reads");
+
+      const auto hunk = set.allHunks()[0];
+
+      runsOf(set.lines(hunk), hunk.new_start, runs);
+      words.clear();
+      wordsOf(set, set.lines(hunk), runs[0], words);
+      check(words.size() == (size > ReviewLimits::word_line_bytes ? 0U : 2U), std::format("a line of {} bytes: {} words", size, words.size()));
+    }
+  }
+
   // Without numstat's records, the hunks' lines count what each file added and removed, as
   // numstat does.
   void countsWithoutNumstat() {
@@ -223,6 +247,7 @@ namespace {
   const telar::testing::Case case_reads_fixture{"diff.readsTheFixture", readsTheFixture};
   const telar::testing::Case case_hunk_ids{"diff.hunkIdsFollowText", hunkIdsFollowText};
   const telar::testing::Case case_runs_words{"diff.runsAndWords", runsAndWords};
+  const telar::testing::Case case_long_lines{"diff.wordsSkipLongLines", wordsSkipLongLines};
   const telar::testing::Case case_counts{"diff.countsWithoutNumstat", countsWithoutNumstat};
   const telar::testing::Case case_patches{"diff.patchesApply", patchesApply};
   const telar::testing::Case case_groups{"diff.groupsByName", groupsByName};
