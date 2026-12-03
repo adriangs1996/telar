@@ -327,6 +327,11 @@ check(last_notice() == "No agent turn wrote this file's hunks.", "]T where no tu
 api.nvim_win_set_cursor(0, { 21, 0 })
 vim.cmd("normal! j")
 check(api.nvim_win_get_cursor(0)[1] == 22, "j steps over the removed lines")
+vim.cmd("normal! k")
+check(api.nvim_win_get_cursor(0)[1] == 21, "k steps back over them")
+api.nvim_win_set_cursor(0, { 45, 0 })
+vim.cmd("normal! k")
+check(api.nvim_win_get_cursor(0)[1] == 44, "k steps over the removed line above 45")
 
 -- Status.
 api.nvim_win_set_cursor(0, { 22, 0 })
@@ -337,6 +342,13 @@ check(vim.b.telar_review.folds_closed == 0 and last_notice() == "Whole file. zM 
 check(#marks() > 0 and header and #api.nvim_buf_get_extmark_by_id(buf, ns, 2, { details = true })[3].virt_lines == 5, "removed lines stay after zR")
 press("zM")
 check(vim.b.telar_review.folds_closed == 3, "zM closes them again")
+api.nvim_win_set_cursor(0, { 1, 0 })
+press("zo")
+check(vim.fn.foldclosed(1) == -1 and vim.b.telar_review.folds_closed == 2, "zo opens the fold under the cursor")
+press("zc")
+check(vim.fn.foldclosed(1) == 1 and vim.b.telar_review.folds_closed == 3, "zc closes it again")
+api.nvim_win_set_cursor(0, { 22, 0 })
+vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
 -- telar's default status line reads the variable; the config runs in its own Neovim, away from
 -- any user layer.
 local function status_line()
