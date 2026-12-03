@@ -933,6 +933,7 @@ namespace telar::gui::application {
 
     for (const auto& pane : panes) {
       if (pane->attached) {
+        features::nvim::detach(nvim, pane->id);
         link.send(RequestSnapshot{.pane_id = pane->id, .known_frame_id = pane->screen.frameId()});
       }
     }

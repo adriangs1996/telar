@@ -513,9 +513,9 @@ export namespace telar::gui::features::nvim {
   // The connection was lost: each editor's next frame stands alone.
   void detach(State& state) noexcept;
 
-  // The pane was detached: its editor's next frame stands alone. The runtime numbers frames
-  // by its screen, so the one it sends on the next attach may have the number of the last one
-  // this editor applied.
+  // The pane was detached, or its screen is asked for whole: its editor's next frame stands
+  // alone. The runtime numbers frames by its screen, so the one it sends next may have the
+  // number of the last one this editor applied.
   void detach(State& state, std::uint64_t pane_id) noexcept;
 
   // The editor a pane is; null for a pane that is a terminal.

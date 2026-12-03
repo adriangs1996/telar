@@ -363,6 +363,28 @@ namespace {
     check(transport.count(ClientTag::request_snapshot) == snapshots + 1 && transport.last<RequestSnapshot>().pane_id == editor_pane, "the screen is asked for whole, once");
   }
 
+  // A tab another client opens or closes in the workspace makes the window ask each pane for its
+  // screen whole. The editor's comes back under the frame the window already has: taken and
+  // acknowledged, or the runtime holds every later frame and prompt for an acknowledgement.
+  void resyncTakesTheEditorsScreenAgain() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openEditor(client, transport);
+    const Row row{8, 0, "telar"};
+
+    deliver(client, NvimGrid{.pane_id = editor_pane, .frame_id = 1, .grid = 1, .columns = 8, .rows = 1, .full = true, .spans = {&row.span, 1}});
+    check(deliver(client, NvimFrame{.pane_id = editor_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"}) == application::Change::editor);
+    deliver(client, ResyncRequired{.workspace = client.findPane(editor_pane)->location.workspace});
+    check(transport.last<RequestSnapshot>().pane_id == editor_pane, "the editor's screen is asked for whole");
+
+    const auto acks = transport.count(ClientTag::frame_ack);
+
+    deliver(client, NvimGrid{.pane_id = editor_pane, .frame_id = 1, .grid = 1, .columns = 8, .rows = 1, .full = true, .spans = {&row.span, 1}});
+    check(deliver(client, NvimFrame{.pane_id = editor_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"}) == application::Change::editor && transport.count(ClientTag::frame_ack) == acks + 1, "the frame that stands alone is shown and acknowledged");
+  }
+
   void promptIsAnsweredThroughTheSession() {
     SystemAllocator memory;
     Transport transport;
@@ -499,6 +521,7 @@ namespace {
   const telar::testing::Case case_navigation{"nvim_session.navigation_asks_the_editor_first", navigationAsksTheEditorFirst};
   const telar::testing::Case case_explorer{"nvim_session.editor_tells_the_explorer", editorTellsTheExplorer};
   const telar::testing::Case case_lost{"nvim_session.lost_frame_asks_for_the_screen_once", lostFrameAsksForTheScreenOnce};
+  const telar::testing::Case case_resync{"nvim_session.resync_takes_the_editors_screen_again", resyncTakesTheEditorsScreenAgain};
   const telar::testing::Case case_prompt{"nvim_session.prompt_is_answered_through_the_session", promptIsAnsweredThroughTheSession};
   const telar::testing::Case case_clipboard{"nvim_session.clipboard_read_is_allowed_in_the_editor", clipboardReadIsAllowedInTheEditor};
   const telar::testing::Case case_tab{"nvim_session.editor_tab_is_a_tab_like_any_other", editorTabIsATabLikeAnyOther};
