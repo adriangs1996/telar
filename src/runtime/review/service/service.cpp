@@ -2515,6 +2515,10 @@ namespace telar::runtime {
       }
 
       json.open().field("path", session.set.text(file.path)).field("group", groupName(file.group)).field("status", statusName(file.status));
+      if (file.old_path.size > 0) {
+        json.field("old_path", session.set.text(file.old_path));
+      }
+
       json.field("added", file.added).field("removed", file.removed).flag("binary", file.binary).flag("folded", file.folded).flag("too_large", file.too_large);
       json.field("hunks", file.hunk_count).field("viewed", viewed).close();
     }

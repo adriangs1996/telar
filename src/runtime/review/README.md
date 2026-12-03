@@ -101,8 +101,10 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     rendered document; `anchored` the lines `from` to `to` as the file holds them, only while
     they still hash as when the comment was written. `<leader>rp` puts `suggestion` in their place
     when the buffer holds `anchored`, else says `Those lines changed since the suggestion.`
-  - `File` (in `open`) = `{ path, group, status, added, removed, binary, folded, too_large, hunks, viewed }`, flagged first:
-    Lua reads `path`, and `folded` to skip a file with `]f` `[f`.
+  - `File` (in `open`) = `{ path, old_path?, group, status, added, removed, binary, folded, too_large, hunks, viewed }`, flagged first:
+    Lua reads `path`, `folded` to skip a file with `]f` `[f`, and `too_large`: such a file comes
+    with no hunks, says `diff too large, gs opens it side by side`, and `gs` reads its base
+    (`base:old_path`, else `base:path`) from git.
 - `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
   out inside `file` and `open`).
 - `notify`: `{ message, level }` (`info`, `warn`, `error`): Lua calls `vim.notify`.

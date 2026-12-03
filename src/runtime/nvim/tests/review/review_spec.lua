@@ -708,6 +708,24 @@ check(last_sent("symbols") == nil, "placing the file again with the same symbols
 vim.cmd("normal! zR")
 check(vim.fn.foldclosed(6) == -1, "zR shows the whole file")
 
+-- A file past the runtime's cap on hunk bytes comes with none, says so once, and gs reads its
+-- base from git.
+vim.fn.writefile({ "int big;" }, repo .. "/src/big.c")
+run({ "git", "add", "src/big.c" })
+run({ "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "big", "--", "src/big.c" })
+vim.fn.writefile({ "int bigger;" }, repo .. "/src/big.c")
+local big_base = vim.trim(run({ "git", "rev-parse", "HEAD" }))
+_G.__telar_review(vim.json.encode({ kind = "open", key = "k5", root = repo, base = big_base, files = { { path = "src/big.c", status = "modified", too_large = true } }, hunks = 0, viewed = 0, pending = 0, path = "src/big.c" }))
+notices = {}
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k5", path = "src/big.c", hunks = {}, comments = {}, summary = summary }))
+check(vim.deep_equal(notices, { "diff too large, gs opens it side by side" }), "a file too large to diff says gs shows it: " .. vim.inspect(notices))
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k5", path = "src/big.c", hunks = {}, comments = {}, summary = summary }))
+check(#notices == 1, "placing it again says nothing more")
+press("gs")
+check(vim.wo.diff and vim.deep_equal(api.nvim_buf_get_lines(0, 0, -1, false), { "int big;" }), "gs shows the base git keeps: " .. vim.inspect(api.nvim_buf_get_lines(0, 0, -1, false)))
+vim.cmd("diffoff!")
+vim.cmd("close")
+
 for _, entry in ipairs(sent) do
   check(entry.method ~= "telar_review" or type(entry.message.op) == "string", "every send is a JSON object with an op")
 end

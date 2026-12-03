@@ -162,6 +162,22 @@ local function sides(hunk)
   return new, old
 end
 
+-- The lines of a blob git keeps, `rev:path`; nil when git cannot read it. No hook or fsmonitor
+-- runs, and cat-file applies no filter.
+local function blob_lines(root, object)
+  local read = vim.system({ "git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob", object }, { text = true }):wait()
+  if read.code ~= 0 then
+    return nil
+  end
+
+  local lines = vim.split(read.stdout, "\n", { plain = true })
+  if lines[#lines] == "" then
+    lines[#lines] = nil
+  end
+
+  return lines
+end
+
 -- The base's lines, rebuilt by undoing the hunks over the buffer. Only while the buffer holds
 -- what the hunks were taken from: nil once it is modified or differs.
 local function base_of(buf, hunks)
@@ -513,6 +529,15 @@ local function first_unseen(state)
   return state.hunks[1] and state.hunks[1].top
 end
 
+-- The entry of `path` in the review's file list.
+local function file_of(review, path)
+  for _, file in ipairs(review and review.files or {}) do
+    if file.path == path then
+      return file
+    end
+  end
+end
+
 local function place(buf, data)
   local review = reviews[data.key]
   local state = buffers[buf]
@@ -663,6 +688,11 @@ local function place(buf, data)
 
   if first then
     map_keys(buf)
+    -- A file past the runtime's cap on hunk bytes comes with none.
+    local file = file_of(review, data.path)
+    if file and file.too_large then
+      notify("diff too large, gs opens it side by side")
+    end
   end
 
   send_symbols(buf, state)
@@ -884,8 +914,20 @@ end
 
 -- The base beside the file, both in diff mode, to search or yank removed lines.
 local function side_by_side()
-  local state, _, buf = current()
-  local base = base_of(buf, state.hunks)
+  local state, review, buf = current()
+  local file = file_of(review, state.path)
+  local base
+  if file and file.too_large then
+    -- No hunks came to undo: the base is git's.
+    base = file.status == "added" and {} or blob_lines(review.root, review.base .. ":" .. (file.old_path or state.path))
+    if not base then
+      notify("git could not read the base of this file.", warn)
+      return
+    end
+  else
+    base = base_of(buf, state.hunks)
+  end
+
   if not base then
     notify("Write the file first (:w).", warn)
     return
@@ -1365,14 +1407,9 @@ local levels = { info = info, warn = warn, error = vim.log.levels.ERROR }
 -- A file of an untrusted worktree's project configuration is kept off its disk until
 -- `:Telar trust`, so no agent started there loads it: the review shows it from git's index.
 local function from_index(buf, root, path)
-  local read = vim.system({ "git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob", ":" .. path }, { text = true }):wait()
-  if read.code ~= 0 then
+  local lines = blob_lines(root, ":" .. path)
+  if not lines then
     return
-  end
-
-  local lines = vim.split(read.stdout, "\n", { plain = true })
-  if lines[#lines] == "" then
-    lines[#lines] = nil
   end
 
   vim.bo[buf].buftype = "nofile"

@@ -213,7 +213,7 @@ asking you to read them:
 | `<leader>rv` | Mark the hunk viewed, or not |
 | `<leader>rs` | Stage the hunk, or unstage it |
 | `<leader>rx` | Revert the hunk in the buffer |
-| `gs` | The base side by side, in diff mode |
+| `gs` | The base side by side, in diff mode; a file whose diff is too large (`diff too large, gs opens it side by side`) shows no hunks, and `gs` reads its base from git |
 | `<leader>rc` | Comment on the line, the selected lines, or reply to the open thread |
 | `<leader>re` `<leader>rd` | Edit or delete your pending comment |
 | `]t` `[t` | Open the next and previous thread |
