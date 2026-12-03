@@ -1,4 +1,4 @@
-module telar.gui.ui.app.panes.documents;
+module telar.gui.ui.kit.documents;
 
 import std;
 import telar.base.ds;

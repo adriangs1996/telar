@@ -1,4 +1,4 @@
-export module telar.gui.ui.app.panes.documents:document_view;
+export module telar.gui.ui.kit.documents:document_view;
 
 import std;
 import telar.gui.qt;
