@@ -1734,7 +1734,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::themes);
       QVERIFY(picker->isOpen());
       QCOMPARE(picker->focus(), 0);
-      QCOMPARE(picker->themes().size(), qsizetype{13});
+      QCOMPARE(picker->themes().size(), qsizetype{20});
       auto* overlay = test::visualItems(*window_->contentItem(), QStringLiteral("themePickerOverlay")).value(0);
       QVERIFY(overlay != nullptr);
       QTRY_VERIFY(overlay->isVisible() && overlay->hasActiveFocus());
@@ -1746,8 +1746,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY(client_->configuration().theme != configured);
       save(QStringLiteral("preview-tokyo-night"));
       QTest::keyClick(window_, Qt::Key_Right);
-      QCOMPARE(focusedName(), QStringLiteral("vesper"));
-      save(QStringLiteral("preview-vesper"));
+      QCOMPARE(focusedName(), QStringLiteral("transylvania"));
+      save(QStringLiteral("preview-transylvania"));
       QTest::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::none);
       QVERIFY(client_->configuration().theme == configured);
