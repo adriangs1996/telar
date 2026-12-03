@@ -89,13 +89,15 @@ namespace telar::gui::qt {
         }
       }
 
-      if (!found) {
+      // A minute or a second, so never -1, but the guard is what shows it.
+      const auto milliseconds = period.count();
+      if (!found || milliseconds <= 0) {
         return Clock::time_point::max();
       }
 
       const auto wall = QDateTime::currentMSecsSinceEpoch();
 
-      return Clock::now() + std::chrono::milliseconds{period.count() - (wall % period.count())};
+      return Clock::now() + std::chrono::milliseconds{milliseconds - (wall % milliseconds)};
     }
 
   }
@@ -176,9 +178,10 @@ namespace telar::gui::qt {
       }
 
       const auto& content = rendered->content;
-      const auto& item = content.nodes()[static_cast<std::size_t>(node)];
+      const std::span<const application::components::Node> nodes = content.nodes();
+      const auto& item = nodes[static_cast<std::size_t>(node)];
 
-      return Activation{.action = content.action(item), .url = content.text(item.url), .identity = state.nodes.at(node).toMap().value(u"actionIdentity"_s).toString(), .actions = &rendered->actions};
+      return Activation{.action = content.action(item), .url = content.text(item.url), .identity = state.nodes.at(node).toMap().value(u"actionIdentity"_s).toString(), .actions = rendered->actions};
     };
 
     return panel ? activate(state.panel.get()) : activate(bar(index));
@@ -266,7 +269,7 @@ namespace telar::gui::qt {
     ds::Option<application::terminal::links::LinkTarget> link;
 
     try {
-      const auto named = action && action->kind == BindingActionKind::extended ? configuration_.namedAction(*action, pressed->actions) : ds::none;
+      const auto named = action && action->kind == BindingActionKind::extended ? configuration_.namedAction(*action, &pressed->actions.get()) : ds::none;
       if (pressed->identity != componentActionIdentity(action, pressed->url, named)) {
         return;
       }
@@ -281,7 +284,7 @@ namespace telar::gui::qt {
     }
 
     if (action) {
-      bindingRequested(*action, *pressed->actions, anchor);
+      bindingRequested(*action, pressed->actions.get(), anchor);
     } else if (link) {
       linkRequested(*link);
     }
@@ -434,20 +437,21 @@ namespace telar::gui::qt {
     auto& state = surfaceState(surfaces_, index, panel);
     const auto time = context().time;
     const auto& theme = configuration_.configuration().theme;
-    const auto project = [&](const auto& content, const ConfigurationSource::Actions& actions) {
+    // The state's fields come per call: the content may live in the same state.
+    const auto project = [&](auto& nodes, Clock::time_point& clock_next, const auto& content, const ConfigurationSource::Actions& actions) {
       const auto resolve = [&](BindingAction action) {
         return configuration_.namedAction(action, &actions);
       };
 
-      state.nodes = componentRecords(content, theme, time, resolve);
-      state.clock_next = nextClock(content);
+      nodes = componentRecords(content, theme, time, resolve);
+      clock_next = nextClock(content);
     };
 
     const auto kind = panel ? application::components::SourceKind::dynamic : definitions->source(static_cast<application::components::Position>(index)).kind;
 
     if (panel) {
       if (state.panel) {
-        project(state.panel->content, state.panel->actions);
+        project(state.nodes, state.clock_next, state.panel->content, state.panel->actions);
       } else {
         state.nodes.clear();
         state.clock_next = Clock::time_point::max();
@@ -461,7 +465,7 @@ namespace telar::gui::qt {
 
       state.clock_next = Clock::time_point::max();
     } else if (const auto* content = bar(index)) {
-      project(content->content, content->actions);
+      project(state.nodes, state.clock_next, content->content, content->actions);
     } else {
       state.nodes.clear();
       state.clock_next = Clock::time_point::max();

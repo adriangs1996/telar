@@ -52,7 +52,9 @@ namespace telar::gui::inline foundation::inline drawing {
       return {
           .context = &visitor,
           .call = [](void* context, const RoundedRectanglePaint& paint) {
-            (*static_cast<Visitor*>(context))(paint);
+            [[tbc::unsafe("context is the visitor this sink was made of, which operator() passes back unchanged while visit runs")]] {
+              (*static_cast<Visitor*>(context))(paint);
+            }
           },
       };
     }

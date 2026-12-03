@@ -770,7 +770,8 @@ namespace telar::qt_moc {
       out << "import " << mod << ";\n";
     }
 
-    out << "\n" << bodies.str();
+    out << "\n"
+        << bodies.str();
     return out.str();
   }
 

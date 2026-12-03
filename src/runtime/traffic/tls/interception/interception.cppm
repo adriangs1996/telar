@@ -152,7 +152,7 @@ export {
 
       void addDer(std::span<const unsigned char> encoded);
 
-      void add(X509* certificate);
+      [[tbc::unchecked("certificate is a live X509")]] void add(X509* certificate);
 
       [[nodiscard]] X509_STORE* native() const noexcept;
 

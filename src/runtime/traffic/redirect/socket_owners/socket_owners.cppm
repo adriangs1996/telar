@@ -533,7 +533,7 @@ export {
           return;
         }
 
-        if (incoming && !reachesLocally(*metadata, key->destination)) {
+        if (metadata != nullptr && metadata->incoming && !reachesLocally(*metadata, key->destination)) {
           throw SystemError{"Incoming redirect destination/interface is no longer local", EADDRNOTAVAIL};
         }
 

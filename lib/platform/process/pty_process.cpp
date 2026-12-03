@@ -40,7 +40,7 @@ namespace telar::runtime {
         return;
       }
 
-      const int duplicated = ::fcntl(descriptor.get(), F_DUPFD_CLOEXEC, STDERR_FILENO + 1); // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+      [[tbc::unsafe("F_DUPFD_CLOEXEC takes one int, the lowest descriptor the copy may have")]] const int duplicated = ::fcntl(descriptor.get(), F_DUPFD_CLOEXEC, STDERR_FILENO + 1); // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
       if (duplicated < 0) {
         throw SystemError{"reserve child descriptor"};
       }
@@ -54,7 +54,7 @@ namespace telar::runtime {
 
       while (written < report.size()) {
         const auto pending = report.view().subspan(written);
-        const auto count = ::write(descriptor, pending.data(), pending.size());
+        [[tbc::unsafe("write reads at most pending.size() bytes of pending, a view of report")]] const auto count = ::write(descriptor, pending.data(), pending.size());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -66,33 +66,44 @@ namespace telar::runtime {
         written += static_cast<std::size_t>(count);
       }
 
-      _exit(exec_failure_status);
+      [[tbc::unsafe("only the forked child reports a spawn failure, and _exit ends it without running the exit handlers or flushing the streams it copied from the parent")]] {
+        _exit(exec_failure_status);
+      }
     }
 
     // The forked child: it takes the terminal as its controlling one and its standard streams,
     // keeps only the status pipe, and executes the command, or reports why it could not.
-    [[noreturn]] void runChild(const SpawnSpec& specification, ChildDescriptors descriptors) noexcept {
-      if (::setsid() < 0 || ::ioctl(descriptors.terminal, TIOCSCTTY, 0) < 0 || ::fchdir(descriptors.directory) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
-        reportSpawnFailure(descriptors.status_writer);
-      }
-
-      for (int descriptor = STDIN_FILENO; descriptor <= STDERR_FILENO; ++descriptor) {
-        if (::dup2(descriptors.terminal, descriptor) < 0) {
+    [[tbc::unchecked("the caller is a forked child, and specification's executable is NUL-terminated and its arrays null-ended arrays of NUL-terminated strings, in its copy of the parent's memory")]] [[noreturn]] void runChild(const SpawnSpec& specification, ChildDescriptors descriptors) noexcept {
+      [[tbc::unsafe("TIOCSCTTY takes an int, and setsid, fchdir and dup2 act on the forked child's own session and on descriptors the parent opened for it")]] {
+        if (::setsid() < 0 || ::ioctl(descriptors.terminal, TIOCSCTTY, 0) < 0 || ::fchdir(descriptors.directory) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
           reportSpawnFailure(descriptors.status_writer);
+        }
+
+        for (int descriptor = STDIN_FILENO; descriptor <= STDERR_FILENO; ++descriptor) {
+          if (::dup2(descriptors.terminal, descriptor) < 0) {
+            reportSpawnFailure(descriptors.status_writer);
+          }
         }
       }
 
-      closeChildDescriptors({.retained = descriptors.status_writer, .limit = descriptors.limit});
+      [[tbc::unsafe("runChild's precondition: the caller is a forked child, and runChild ends in execve or _exit")]] {
+        closeChildDescriptors({.retained = descriptors.status_writer, .limit = descriptors.limit});
+      }
 
       sigset_t signals{};
 
-      sigemptyset(&signals);
-      ::pthread_sigmask(SIG_SETMASK, &signals, nullptr);
-      for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
-        static_cast<void>(::signal(signal_number, SIG_DFL));
+      [[tbc::unsafe("sigemptyset and pthread_sigmask write and read the sigset_t signals, and signal takes SIG_DFL, no handler")]] {
+        sigemptyset(&signals);
+        ::pthread_sigmask(SIG_SETMASK, &signals, nullptr);
+        for (int signal_number = 1; signal_number < NSIG; ++signal_number) {
+          static_cast<void>(::signal(signal_number, SIG_DFL));
+        }
       }
 
-      ::execve(specification.executable, specification.arguments, specification.environment);
+      [[tbc::unsafe("runChild's precondition: specification's executable is NUL-terminated and its arrays null-ended, in the child's copy of the parent's memory")]] {
+        ::execve(specification.executable, specification.arguments, specification.environment);
+      }
+
       reportSpawnFailure(descriptors.status_writer);
     }
 
@@ -104,7 +115,7 @@ namespace telar::runtime {
 
       while (received < report.size()) {
         const auto pending = report.viewMut().subspan(received);
-        const auto count = ::read(reader, pending.data(), pending.size());
+        [[tbc::unsafe("read writes at most pending.size() bytes into pending, a view of report")]] const auto count = ::read(reader, pending.data(), pending.size());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -138,14 +149,18 @@ namespace telar::runtime {
     // one during the scan. proc_pidinfo copies kernel data into this stack buffer.
     constexpr std::size_t listed_descriptors = 1024;
     ds::Array<proc_fdinfo, listed_descriptors> descriptors{};
-    const int bytes = ::proc_pidinfo(::getpid(), PROC_PIDLISTFDS, 0, descriptors.dataMut(), sizeof(descriptors));
+    [[tbc::unsafe("proc_pidinfo writes at most sizeof(descriptors) bytes into descriptors")]] const int bytes = ::proc_pidinfo(::getpid(), PROC_PIDLISTFDS, 0, descriptors.dataMut(), sizeof(descriptors));
 
     if (bytes > 0 && std::cmp_less(bytes, sizeof(descriptors)) && static_cast<std::size_t>(bytes) % sizeof(proc_fdinfo) == 0) {
       const auto count = static_cast<std::size_t>(bytes) / sizeof(proc_fdinfo);
 
       for (std::size_t index = 0; index < count; ++index) {
         const int descriptor = descriptors[index].proc_fd;
-        if (descriptor > STDERR_FILENO && descriptor != retained) {
+        if (descriptor <= STDERR_FILENO || descriptor == retained) {
+          continue;
+        }
+
+        [[tbc::unsafe("the caller is a forked child that ends in execve or _exit, as the precondition says, so no FileDescriptor it copied closes the descriptor again")]] {
           ::close(descriptor);
         }
       }
@@ -163,20 +178,24 @@ namespace telar::runtime {
 
     for (int descriptor = STDERR_FILENO + 1; descriptor < descriptor_limit; ++descriptor) {
       if (descriptor != retained) {
-        ::close(descriptor);
+        [[tbc::unsafe("the caller is a forked child that ends in execve or _exit, as the precondition says, so no FileDescriptor it copied closes the descriptor again")]] {
+          ::close(descriptor);
+        }
       }
     }
   }
 
   PtyProcess::PtyProcess(const SpawnSpec& specification) {
-    FileDescriptor directory{::open(specification.cwd, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("PtyProcess' precondition: specification's cwd is NUL-terminated; open passes no mode without O_CREAT")]] FileDescriptor directory{::open(specification.cwd, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!directory) {
       throw SystemError{"open pane working directory"};
     }
 
     moveAboveStandardStreams(directory);
     ds::Array<int, 2> pipe_descriptors{};
-    if (::pipe(pipe_descriptors.dataMut()) < 0) {
+    [[tbc::unsafe("pipe writes two descriptors, the two ints pipe_descriptors holds")]] const int piped = ::pipe(pipe_descriptors.dataMut());
+
+    if (piped < 0) {
       throw SystemError{"create spawn status pipe"};
     }
 
@@ -191,7 +210,9 @@ namespace telar::runtime {
     int master = -1;
     int slave = -1;
     auto dimensions = windowSize(specification.size);
-    if (::openpty(&master, &slave, nullptr, nullptr, &dimensions) < 0) {
+    [[tbc::unsafe("openpty writes one int into each of master and slave, and reads the winsize dimensions; it takes no name buffer and no termios")]] const int opened = ::openpty(&master, &slave, nullptr, nullptr, &dimensions);
+
+    if (opened < 0) {
       throw SystemError{"open pseudoterminal"};
     }
 
@@ -205,22 +226,29 @@ namespace telar::runtime {
     setCloseOnExec(master);
     setCloseOnExec(slave);
     setNonblocking(master);
-    const int descriptor_limit = getdtablesize();
+    [[tbc::unsafe("getdtablesize takes no argument and returns a count")]] const int descriptor_limit = getdtablesize();
 
-    process_id_ = ::fork();
+    [[tbc::unsafe("the child runs only runChild, which ends in execve or _exit and never returns here")]] {
+      process_id_ = ::fork();
+    }
+
     if (process_id_ < 0) {
       throw SystemError{"fork pane process"};
     }
 
     if (process_id_ == 0) {
-      runChild(specification, {.terminal = slave, .directory = directory.get(), .status_writer = status_writer.get(), .limit = descriptor_limit});
+      [[tbc::unsafe("fork returned 0, so this is the child, and PtyProcess' precondition gives runChild's texts and arrays, which the child's copy of memory holds")]] {
+        runChild(specification, {.terminal = slave, .directory = directory.get(), .status_writer = status_writer.get(), .limit = descriptor_limit});
+      }
     }
 
     slave_descriptor.reset();
     status_writer.reset();
     if (const auto failure = spawnFailure(status_reader.get())) {
-      ::kill(process_id_, SIGKILL);
-      while (::waitpid(process_id_, nullptr, 0) < 0 && sys::lastError() == EINTR) {
+      [[tbc::unsafe("process_id_ is the child forked above and not reaped, so its id still names it; waitpid takes no status")]] {
+        ::kill(process_id_, SIGKILL);
+        while (::waitpid(process_id_, nullptr, 0) < 0 && sys::lastError() == EINTR) {
+        }
       }
 
       process_id_ = -1;
@@ -236,7 +264,9 @@ namespace telar::runtime {
     shutdown();
     master_.reset();
 
-    while (::waitpid(process_id_, nullptr, 0) < 0 && sys::lastError() == EINTR) {
+    [[tbc::unsafe("process_id_ is a child this object forked and has not reaped, and waitpid takes no status")]] {
+      while (::waitpid(process_id_, nullptr, 0) < 0 && sys::lastError() == EINTR) {
+      }
     }
   }
 
@@ -250,14 +280,18 @@ namespace telar::runtime {
 
   void PtyProcess::resize(TerminalSize size) {
     auto dimensions = windowSize(size);
-    if (::ioctl(master_.get(), TIOCSWINSZ, &dimensions) < 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    [[tbc::unsafe("TIOCSWINSZ reads one winsize, dimensions, on the terminal this object owns")]] const int resized = ::ioctl(master_.get(), TIOCSWINSZ, &dimensions); // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+
+    if (resized < 0) {
       throw SystemError{"resize pseudoterminal"};
     }
   }
 
   ds::Option<pid_t> PtyProcess::foregroundProcessGroup() const noexcept {
     pid_t foreground = 0;
-    if (::ioctl(master_.get(), TIOCGPGRP, &foreground) < 0 || foreground <= 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    [[tbc::unsafe("TIOCGPGRP writes one pid_t, foreground, from the terminal this object owns")]] const int asked = ::ioctl(master_.get(), TIOCGPGRP, &foreground); // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+
+    if (asked < 0 || foreground <= 0) {
       return ds::none;
     }
 
@@ -266,7 +300,9 @@ namespace telar::runtime {
 
   void PtyProcess::signal(int signal_number) const noexcept {
     if (process_id_ > 0 && !exit_status_) {
-      ::kill(-process_id_, signal_number);
+      [[tbc::unsafe("process_id_ leads a session this object forked and has not reaped, so its group's id still names it")]] {
+        ::kill(-process_id_, signal_number);
+      }
     }
   }
 
@@ -275,20 +311,24 @@ namespace telar::runtime {
       return;
     }
 
-    if (const auto foreground = foregroundProcessGroup(); foreground && *foreground != ::getpgrp()) {
-      ::kill(-*foreground, SIGKILL);
+    [[tbc::unsafe("process_id_ is a child this object forked and has not reaped, the foreground group is the terminal's own and not this process's, and tcflush acts on the terminal this object owns")]] {
+      if (const auto foreground = foregroundProcessGroup(); foreground && *foreground != ::getpgrp()) {
+        ::kill(-*foreground, SIGKILL);
+      }
+
+      ::kill(process_id_, SIGKILL);
+
+      // Darwin can retain a dying session leader while unread terminal output drains.
+      ::tcflush(master_.get(), TCIOFLUSH);
     }
-
-    ::kill(process_id_, SIGKILL);
-
-    // Darwin can retain a dying session leader while unread terminal output drains.
-    ::tcflush(master_.get(), TCIOFLUSH);
   }
 
   ds::Option<int> PtyProcess::reap() noexcept {
     if (!exit_status_ && process_id_ > 0) {
       int status = 0;
-      if (::waitpid(process_id_, &status, WNOHANG) == process_id_) {
+      [[tbc::unsafe("waitpid writes one int into status, for the child this object forked")]] const auto reaped = ::waitpid(process_id_, &status, WNOHANG);
+
+      if (reaped == process_id_) {
         exit_status_ = status;
       }
     }

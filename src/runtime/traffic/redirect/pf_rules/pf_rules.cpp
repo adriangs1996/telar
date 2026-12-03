@@ -154,7 +154,9 @@ namespace telar::runtime::redirect {
 
   Target FlowKey::endpoint(unsigned family, std::span<const Byte> bytes, std::uint16_t port) {
     ds::Array<char, INET6_ADDRSTRLEN> host{};
-    if (::inet_ntop(static_cast<int>(family), bytes.data(), host.dataMut(), host.size()) == nullptr) {
+    const auto address = bytes.first(family == AF_INET6 ? sizeof(in6_addr) : sizeof(in_addr));
+    [[tbc::unsafe("address holds the in_addr or in6_addr of family, and inet_ntop writes at most host.size() bytes into host, its text terminated")]] const bool formatted = ::inet_ntop(static_cast<int>(family), address.data(), host.dataMut(), host.size()) != nullptr;
+    if (!formatted) {
       throw std::invalid_argument{"Invalid discovery address"};
     }
 
@@ -236,7 +238,8 @@ namespace telar::runtime::redirect {
       }
 
       std::ranges::copy(gateway, text.viewMut().begin());
-      if (::inet_pton(family, text.dataMut(), address.dataMut()) != 1) {
+      [[tbc::unsafe("gateway, shorter than text, is followed by text's zeroed bytes, and family is the source's, so inet_pton writes at most an in6_addr, address's size")]] const bool numeric = ::inet_pton(family, text.dataMut(), address.dataMut()) == 1;
+      if (!numeric) {
         throw std::invalid_argument{"Bypass gateway must be numeric"};
       }
     }
@@ -366,8 +369,11 @@ namespace telar::runtime::redirect {
     writeDiscovery(rules, mappings, scope);
   }
 
-  NatLookup::NatLookup()
-      : device_(::open("/dev/pf", combineFlags(O_RDWR, O_CLOEXEC, O_NOFOLLOW))) { // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+  NatLookup::NatLookup() {
+    [[tbc::unsafe("open reads the literal path, and without O_CREAT reads no mode after the flags")]] {
+      device_ = FileDescriptor{::open("/dev/pf", combineFlags(O_RDWR, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    }
+
     if (!device_) {
       throw SystemError{"Open redirect NAT lookup"};
     }
@@ -389,7 +395,8 @@ namespace telar::runtime::redirect {
     request.family = peer->ss_family;
     address(*peer, request.source.viewMut(), request.source_port);
     address(*local, request.destination.viewMut(), request.destination_port);
-    if (::ioctl(device_.get(), lookup, &request) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    [[tbc::unsafe("DIOCNATLOOK reads and writes one Request, request, whose size the interface asserts is the kernel's")]] const bool found = ::ioctl(device_.get(), lookup, &request) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    if (!found) {
       return false;
     }
 
@@ -435,7 +442,7 @@ namespace telar::runtime::redirect {
       throw std::invalid_argument{"Invalid route interface scope"};
     }
 
-    const FileDescriptor socket{::socket(PF_ROUTE, SOCK_RAW, 0)};
+    [[tbc::unsafe("socket takes three integers and reads no memory")]] const FileDescriptor socket{::socket(PF_ROUTE, SOCK_RAW, 0)};
     if (!socket) {
       throw SystemError{"Open route lookup socket"};
     }
@@ -466,10 +473,13 @@ namespace telar::runtime::redirect {
     storeValue(request, message);
     std::ranges::copy(std::as_bytes(std::span{&destination.storage, 1}).first(destination.length), request.subspan(sizeof(message)).begin());
     storeValue(request.subspan(sizeof(message) + destination_bytes), interface);
-    auto sent = ::write(socket.get(), bytes.data(), message.rtm_msglen);
+    ssize_t sent = 0;
 
-    while (sent < 0 && sys::lastError() == EINTR) {
+    [[tbc::unsafe("rtm_msglen counts the header, the aligned destination and the interface stored into bytes above, far fewer than its maximum_message_bytes")]] {
       sent = ::write(socket.get(), bytes.data(), message.rtm_msglen);
+      while (sent < 0 && sys::lastError() == EINTR) {
+        sent = ::write(socket.get(), bytes.data(), message.rtm_msglen);
+      }
     }
 
     if (std::cmp_not_equal(sent, message.rtm_msglen)) {
@@ -481,7 +491,8 @@ namespace telar::runtime::redirect {
     while (std::chrono::steady_clock::now() < deadline) {
       constexpr int poll_ms = 25;
       pollfd ready{.fd = socket.get(), .events = POLLIN, .revents = 0};
-      if (::poll(&ready, 1, poll_ms) < 0 && sys::lastError() != EINTR) {
+      [[tbc::unsafe("poll reads and updates the one pollfd ready")]] const auto polled = ::poll(&ready, 1, poll_ms);
+      if (polled < 0 && sys::lastError() != EINTR) {
         throw SystemError{"Wait for original route"};
       }
 
@@ -489,7 +500,7 @@ namespace telar::runtime::redirect {
         continue;
       }
 
-      const auto received = ::read(socket.get(), bytes.dataMut(), bytes.size());
+      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto received = ::read(socket.get(), bytes.dataMut(), bytes.size());
       if (received < 0 && socketWouldBlock(sys::lastError())) {
         continue;
       }
@@ -559,7 +570,8 @@ namespace telar::runtime::redirect {
     }
 
     ds::Array<char, IFNAMSIZ> name{};
-    if (path.index == 0 || (::if_indextoname(path.index, name.dataMut()) == nullptr)) {
+    [[tbc::unsafe("if_indextoname writes at most IFNAMSIZ bytes, name's size, into name, its text terminated")]] const bool named = path.index != 0 && ::if_indextoname(path.index, name.dataMut()) != nullptr;
+    if (!named) {
       throw SystemError{"Original route interface is unavailable", ENXIO};
     }
 
@@ -584,7 +596,9 @@ namespace telar::runtime::redirect {
     if (family == AF_INET && length >= sizeof(sockaddr_in)) {
       const auto gateway = loadValue<sockaddr_in>(std::as_bytes(address));
 
-      formatted = ::inet_ntop(AF_INET, &gateway.sin_addr, text.dataMut(), text.size());
+      [[tbc::unsafe("inet_ntop reads the in_addr of gateway and writes at most text.size() bytes into text, its text terminated")]] {
+        formatted = ::inet_ntop(AF_INET, &gateway.sin_addr, text.dataMut(), text.size());
+      }
     } else if (family == AF_INET6 && length >= sizeof(sockaddr_in6)) {
       auto gateway = loadValue<sockaddr_in6>(std::as_bytes(address));
       if (IN6_IS_ADDR_LINKLOCAL(&gateway.sin6_addr)) {
@@ -592,7 +606,9 @@ namespace telar::runtime::redirect {
         std::ranges::fill(std::span{sys::addressBytes(gateway.sin6_addr)}.subspan(sizeof(std::uint16_t), sizeof(std::uint16_t)), Byte{0});
       }
 
-      formatted = ::inet_ntop(AF_INET6, &gateway.sin6_addr, text.dataMut(), text.size());
+      [[tbc::unsafe("inet_ntop reads the in6_addr of gateway and writes at most text.size() bytes into text, its text terminated")]] {
+        formatted = ::inet_ntop(AF_INET6, &gateway.sin6_addr, text.dataMut(), text.size());
+      }
     } else {
       throw EncodingError{"Unsupported original route gateway"};
     }

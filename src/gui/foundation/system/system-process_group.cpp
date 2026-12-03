@@ -10,7 +10,9 @@ namespace telar::gui::inline foundation::inline system {
       return;
     }
 
-    (void)::kill(-static_cast<pid_t>(process), force ? SIGKILL : SIGTERM);
+    [[tbc::unsafe("kill takes integers and touches no memory; process is above 1, so the group is never this one's, 0, or every process, -1")]] {
+      (void)::kill(-static_cast<pid_t>(process), force ? SIGKILL : SIGTERM);
+    }
   }
 
 }

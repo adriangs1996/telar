@@ -12,6 +12,13 @@ import telar.gui.foundation.core;
 namespace telar::gui::qt {
   using Qt::StringLiterals::operator""_s;
 
+  namespace {
+    // The children of an item, none of a null one.
+    QList<QQuickItem*> childrenOf(const QQuickItem* item) {
+      return item == nullptr ? QList<QQuickItem*>{} : item->childItems();
+    }
+  }
+
   void HistoryController::registerPanel(QQuickItem* panel) {
     panel_ = panel;
     search_host_ = panel == nullptr ? nullptr : panel->property("searchHost").value<QQuickItem*>();
@@ -231,7 +238,7 @@ namespace telar::gui::qt {
     ds::Option<float> row_height;
 
     for (const auto* delegate : content_->childItems()) {
-      for (const auto* item : delegate->childItems()) {
+      for (const auto* item : childrenOf(delegate)) {
         const auto* row = qobject_cast<const HistoryRowLayout*>(item);
         if (row == nullptr || !row->isVisible()) {
           continue;
@@ -398,7 +405,8 @@ namespace telar::gui::qt {
   void HistoryController::step(std::int32_t delta) {
     auto& session = store_.sessionMut();
 
-    for (std::int32_t remaining = std::abs(delta); remaining > 0; --remaining) {
+    // Negated rather than std::abs, which C leaves undefined for INT32_MIN; that wraps, and no step is taken.
+    for (std::int32_t remaining = delta < 0 ? -delta : delta; remaining > 0; --remaining) {
       if (busy()) {
         pending_moves_ = delta < 0 ? -remaining : remaining;
         break;

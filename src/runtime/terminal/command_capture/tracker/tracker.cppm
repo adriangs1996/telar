@@ -421,19 +421,19 @@ export namespace telar::runtime {
     explicit CommandSelection(GhosttyTerminal terminal);
 
     [[nodiscard]] static bool primary(CommandScreen screen);
-    void begin(CommandScreen screen);
-    void rebase(CommandScreen screen, ds::Option<std::string_view> typed);
+    [[tbc::unchecked("screen views the terminal this selection was built over, as it is at the call: columns is its column count")]] void begin(CommandScreen screen);
+    [[tbc::unchecked("screen views the terminal this selection was built over, as it is at the call: columns is its column count")]] void rebase(CommandScreen screen, ds::Option<std::string_view> typed);
 
     // What to read from the anchor to the cursor, or nothing when there is no text to read.
     // Ghostty's own references into its grid, which it keeps valid until the screen changes: a raw
     // value, as Rust keeps an FFI library's handles.
-    [[nodiscard]] [[tbc::raw]] tbc::val_a<ds::Option<GhosttySelection>> select(tbc::val_a<CommandScreen> screen) const;
+    [[nodiscard]] [[tbc::raw]] [[tbc::unchecked("screen views the terminal this selection was built over, as it is at the call: columns is its column count")]] tbc::val_a<ds::Option<GhosttySelection>> select(tbc::val_a<CommandScreen> screen) const;
 
   private:
     using TrackedReference = GhosttyHandle<GhosttyTrackedGridRef, ghostty_tracked_grid_ref_free>;
 
-    void findRightPrompt(CommandScreen screen);
-    [[nodiscard]] GhosttyPointCoordinate selectionFinish(CommandScreen screen, GhosttyPointCoordinate start, GhosttyPointCoordinate fallback) const;
+    [[tbc::unchecked("screen views the terminal this selection was built over, as it is at the call: columns is its column count")]] void findRightPrompt(CommandScreen screen);
+    [[nodiscard]] [[tbc::unchecked("screen views the terminal this selection was built over, as it is at the call: columns is its column count")]] GhosttyPointCoordinate selectionFinish(CommandScreen screen, GhosttyPointCoordinate start, GhosttyPointCoordinate fallback) const;
 
     tbc::val_a<TrackedReference> anchor_;
     TrackedReference right_prompt_;
@@ -459,7 +459,7 @@ export namespace telar::runtime {
   };
 
   // Reads `selection` into `destination`. Whether it was cut short, or nothing when it is empty.
-  ds::Option<bool> captureCommandText(const Terminal& terminal, const GhosttySelection& selection, ds::Vec<Byte, ConcurrentMemory>& destination);
+  [[tbc::unchecked("selection's references were read from terminal, which has not changed since")]] ds::Option<bool> captureCommandText(const Terminal& terminal, const GhosttySelection& selection, ds::Vec<Byte, ConcurrentMemory>& destination);
 
   // The commands a pane's integrated shell ran, each anchored to the row its prompt starts on
   // in the pane's own terminal, so a client can mark them in the scrollback and jump to them.
@@ -588,7 +588,7 @@ export namespace telar::runtime {
     [[nodiscard]] virtual CommandScreen screen() const noexcept = 0;
 
     // Reads `selection` into the buffer `captured` shows.
-    virtual ds::Option<bool> capture(const GhosttySelection& selection) = 0;
+    [[tbc::unchecked("selection's references were read from the terminal screen() views, which has not changed since")]] virtual ds::Option<bool> capture(const GhosttySelection& selection) = 0;
     [[nodiscard]] virtual std::span<const Byte> captured() const noexcept = 0;
 
     Entry& entryMut(std::size_t index) noexcept;
@@ -714,7 +714,7 @@ export namespace telar::runtime {
 
   private:
     [[nodiscard]] CommandScreen screen() const noexcept override;
-    ds::Option<bool> capture(const GhosttySelection& selection) override;
+    [[tbc::unchecked("selection's references were read from the terminal screen() views, which has not changed since")]] ds::Option<bool> capture(const GhosttySelection& selection) override;
     [[nodiscard]] std::span<const Byte> captured() const noexcept override;
 
     Terminal& terminal_;
@@ -767,7 +767,7 @@ export namespace telar::runtime {
     virtual void feedTerminal(std::span<const Byte> bytes) = 0;
 
     // Reads `selection` into the buffer `command` shows.
-    virtual ds::Option<bool> capture(const GhosttySelection& selection) = 0;
+    [[tbc::unchecked("selection's references were read from the terminal screen() views, which has not changed since")]] virtual ds::Option<bool> capture(const GhosttySelection& selection) = 0;
     [[nodiscard]] virtual std::span<const Byte> command() const noexcept = 0;
     virtual void clearCommand() noexcept = 0;
 
@@ -847,7 +847,7 @@ export namespace telar::runtime {
   private:
     [[nodiscard]] CommandScreen screen() const noexcept override;
     void feedTerminal(std::span<const Byte> bytes) override;
-    ds::Option<bool> capture(const GhosttySelection& selection) override;
+    [[tbc::unchecked("selection's references were read from the terminal screen() views, which has not changed since")]] ds::Option<bool> capture(const GhosttySelection& selection) override;
     [[nodiscard]] std::span<const Byte> command() const noexcept override;
     void clearCommand() noexcept override;
     bool adoptSubmitted() noexcept override;

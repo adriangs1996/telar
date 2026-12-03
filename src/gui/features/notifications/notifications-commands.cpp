@@ -17,25 +17,25 @@ namespace telar::gui::features::notifications {
       constexpr std::uint32_t per_hour = 60 * per_minute;
       constexpr std::uint32_t two_digits = 10;
       const auto seconds = milliseconds / per_second;
-      const auto padded = [&](std::uint32_t value, bool pad) {
+      const auto padded = [](BoundedText<Capacity>& into, std::uint32_t value, bool pad) {
         if (pad && value < two_digits) {
-          text.append("0");
+          into.append("0");
         }
 
-        text.appendDecimal(value);
+        into.appendDecimal(value);
       };
 
       if (seconds >= per_hour) {
-        padded(seconds / per_hour, false);
+        padded(text, seconds / per_hour, false);
         text.append("h ");
       }
 
       if (seconds >= per_minute) {
-        padded(seconds % per_hour / per_minute, seconds >= per_hour);
+        padded(text, seconds % per_hour / per_minute, seconds >= per_hour);
         text.append("m ");
       }
 
-      padded(seconds % per_minute, seconds >= per_minute);
+      padded(text, seconds % per_minute, seconds >= per_minute);
       text.append("s");
     }
 

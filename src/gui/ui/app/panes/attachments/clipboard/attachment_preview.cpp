@@ -30,9 +30,11 @@ namespace telar::gui::qt {
       SensitiveBytes<ApplicationAllocator> bytes;
 
       static void release(void* context) noexcept {
-        auto* const owner = static_cast<ImagePixels*>(context);
+        [[tbc::unsafe("context is the ImagePixels whose Box resampled handed out with intoRaw, from owner's memory, and QImage passes it back once, as its last copy goes")]] {
+          auto* const owner = static_cast<ImagePixels*>(context);
 
-        ds::Box<ImagePixels, ApplicationAllocator>::fromRaw(owner, owner->memory).reset();
+          ds::Box<ImagePixels, ApplicationAllocator>::fromRaw(owner, owner->memory).reset();
+        }
       }
     };
 

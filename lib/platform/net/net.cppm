@@ -104,7 +104,7 @@ export {
 
       static NetworkAddress ipv4(const in_addr& host, std::uint16_t port = 0) noexcept;
       static NetworkAddress ipv6(const in6_addr& host, std::uint16_t port = 0) noexcept;
-      static ds::Option<NetworkAddress> copy(const sockaddr* source, socklen_t size) noexcept;
+      [[tbc::unchecked("source is null or points at size readable bytes, its family among them")]] static ds::Option<NetworkAddress> copy(const sockaddr* source, socklen_t size) noexcept;
 
       void setPort(std::uint16_t port) noexcept;
       [[nodiscard]] const sockaddr* address() const noexcept;

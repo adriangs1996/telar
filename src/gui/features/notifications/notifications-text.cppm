@@ -32,7 +32,9 @@ export {
         };
 
         const auto forward = [](void* target, std::string_view part) -> float {
-          return (*static_cast<decltype(call)*>(target))(part);
+          [[tbc::unsafe("target is call's address, which wrapMeasured hands back unchanged while it runs")]] {
+            return (*static_cast<decltype(call)*>(target))(part);
+          }
         };
 
         wrapMeasured(text, width, {.target = &call, .call = forward});

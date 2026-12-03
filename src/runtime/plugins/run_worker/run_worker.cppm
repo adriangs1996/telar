@@ -224,7 +224,7 @@ export {
 
     class Host {
     public:
-      explicit Host(Memory& memory, const char* entry_path, const ServiceSpec* traffic = nullptr);
+      explicit Host(Memory& memory, std::string_view entry_path, const ServiceSpec* traffic = nullptr);
 
       Host(const Host&) = delete;
       Host& operator=(const Host&) = delete;
@@ -262,7 +262,7 @@ export {
         bool encoding_failed = false;
       };
 
-      static tbc::mut_static<Host> context(lua_State* state) noexcept;
+      [[tbc::unchecked("state's call was handed a Host")]] static tbc::mut_static<Host> context(lua_State* state) noexcept;
 
       static std::string_view errorMessage(lua_State* state);
 
@@ -292,7 +292,7 @@ export {
 export {
   namespace telar::runtime::plugins {
 
-    void runWorker(Memory& memory, const char* entry_path, bool traffic = false);
+    void runWorker(Memory& memory, std::string_view entry_path, bool traffic = false);
 
   }
 }

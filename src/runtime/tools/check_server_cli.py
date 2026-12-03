@@ -219,10 +219,10 @@ def check_runtime(binary, checkpoint_probe):
             wait_socket(socket, True)
             preserved = checkpoint.with_name("session.ckpt.previous")
             assert preserved.read_bytes() == previous
-            # A fresh start refused because a runtime is running does not set that runtime's checkpoint
-            # aside. Only .previous is checked: the runtime rewrites its own checkpoint at any time.
-            # The handshake waits until the runtime has read its session, which it does after binding.
+            # Wait for the runtime to load its session and write an active checkpoint. Only
+            # .previous is checked after the refused start: the live runtime can rewrite its own.
             socket_handshake(socket, schema)
+            wait_socket(checkpoint, True)
             checkpoint.write_bytes(b"live")
             assert invoke("--socket", socket, "--fresh", "--no-config", success=False).returncode != 0
             assert preserved.read_bytes() == previous

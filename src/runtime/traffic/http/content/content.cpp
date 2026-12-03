@@ -74,7 +74,9 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void* DecoderMemory<Memory>::allocate(void* context, std::size_t bytes) noexcept {
-    return static_cast<DecoderMemory*>(context)->blocks_.allocate(bytes);
+    [[tbc::unsafe("a codec calls this only with the DecoderMemory it was given beside it as its context")]] auto& memory = *static_cast<DecoderMemory*>(context);
+
+    return memory.blocks_.allocate(bytes);
   }
 
   template <Allocator Memory>
@@ -88,7 +90,9 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void DecoderMemory<Memory>::release(void* context, void* pointer) noexcept {
-    static_cast<DecoderMemory*>(context)->blocks_.release(pointer);
+    [[tbc::unsafe("a codec calls this only with the DecoderMemory it was given beside it as its context, and frees once a block it allocated through it, or null")]] {
+      static_cast<DecoderMemory*>(context)->blocks_.release(pointer);
+    }
   }
 
   template <Allocator Memory>
@@ -113,22 +117,30 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void* Http2Memory<Memory>::allocate(std::size_t size, void* owner) noexcept {
-    return static_cast<Blocks*>(owner)->allocate(size);
+    [[tbc::unsafe("nghttp2 calls this only through callbacks_, whose mem_user_data is blocks_")]] auto& blocks = *static_cast<Blocks*>(owner);
+
+    return blocks.allocate(size);
   }
 
   template <Allocator Memory>
   void Http2Memory<Memory>::release(void* pointer, void* owner) noexcept {
-    static_cast<Blocks*>(owner)->release(pointer);
+    [[tbc::unsafe("nghttp2 calls this only through callbacks_, whose mem_user_data is blocks_, and frees once a block it allocated through them, or null")]] {
+      static_cast<Blocks*>(owner)->release(pointer);
+    }
   }
 
   template <Allocator Memory>
   void* Http2Memory<Memory>::allocateZeroed(std::size_t count, std::size_t size, void* owner) noexcept {
-    return static_cast<Blocks*>(owner)->allocateZeroed(count, size);
+    [[tbc::unsafe("nghttp2 calls this only through callbacks_, whose mem_user_data is blocks_")]] auto& blocks = *static_cast<Blocks*>(owner);
+
+    return blocks.allocateZeroed(count, size);
   }
 
   template <Allocator Memory>
   void* Http2Memory<Memory>::resize(void* pointer, std::size_t size, void* owner) noexcept {
-    return static_cast<Blocks*>(owner)->resize(pointer, size);
+    [[tbc::unsafe("nghttp2 calls this only through callbacks_, whose mem_user_data is blocks_, and resizes a block it allocated through them and has not freed, or null")]] {
+      return static_cast<Blocks*>(owner)->resize(pointer, size);
+    }
   }
 
   template class DecoderMemory<Memory>;

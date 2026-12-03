@@ -36,8 +36,15 @@ export {
 export {
   namespace telar::runtime::config {
 
-    // The notices view the names of the limits they are told about, usually literals, in region `a`.
-    class LimitNotices {
+    // The notices view the names of the limits they are told about, in region `a`: each name, noun
+    // and route is a string literal.
+    //
+    // Send, as Rust's `unsafe impl Send` would say: a client's generation is read on a worker and
+    // handed whole to the window.
+    // - entries_ are limit reaches whose views are of literals, static storage that outlives every
+    //   thread, as every add in lib/config, the window's readers and the components' picks passes; count_ is an integer.
+    // Sync is left undeclared: only Send is asked of it.
+    class [[tbc::send]] LimitNotices {
     public:
       void add(tbc::ref_a<LimitReach> reach) noexcept;
       [[nodiscard]] std::span<const LimitReach> entries() const noexcept;
@@ -135,7 +142,7 @@ export {
     // reads back to tell whether a shared agent server reports through them.
     struct IntegrationProvider {
       std::string_view name;
-      const char* environment = nullptr;
+      std::string_view environment;
       std::string_view home_directory;
       std::string_view environment_suffix;
       std::string_view file;

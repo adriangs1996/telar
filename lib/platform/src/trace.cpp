@@ -44,7 +44,7 @@ namespace telar::runtime::trace {
       auto& sink = traceSink();
 
       while (!bytes.empty()) {
-        const auto count = ::write(sink.file.get(), bytes.data(), bytes.size());
+        [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] const auto count = ::write(sink.file.get(), bytes.data(), bytes.size());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -100,9 +100,10 @@ namespace telar::runtime::trace {
       ds::Array<char, footer_bytes> footer{};
 
       try {
-        const auto* const end = std::format_to_n(footer.dataMut(), footer.size(), "{{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":{},\"args\":{{\"name\":\"telar-runtime\",\"dropped_records\":{}}}}}\n]\n", ::getpid(), dropped).out;
+        const auto length = std::format_to_n(footer.dataMut(), footer.size(), "{{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":{},\"args\":{{\"name\":\"telar-runtime\",\"dropped_records\":{}}}}}\n]\n", ::getpid(), dropped).size;
 
-        writeAll({footer.data(), static_cast<std::size_t>(end - footer.data())});
+        // format_to_n writes the first footer.size() characters of a longer text.
+        writeAll({footer.data(), std::min(static_cast<std::size_t>(length), footer.size())});
       } catch (const std::exception&) {
         traceSink().enabled = false;
       }
@@ -165,7 +166,7 @@ namespace telar::runtime::trace {
     // The tail of the terminated path, so terminated too.
     const auto name = full_path.substr(full_path.rfind('/') + 1);
     const auto parent = openPrivateParent(path);
-    FileDescriptor file{::openat(parent.get(), name.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("name is the tail of path, a C string, so it ends at path's NUL; the descriptor openat returns is the file's to own")]] FileDescriptor file{::openat(parent.get(), name.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!file) {
       throw SystemError{"Create trace file", sys::lastError()};
     }
@@ -179,7 +180,7 @@ namespace telar::runtime::trace {
     sink.stopping = false;
     sink.origin = now();
     writeAll("[\n");
-    const int result = pthread_create(&sink.writer, nullptr, run, nullptr);
+    [[tbc::unsafe("run is noexcept and reaches only the sink, which is never destroyed, and the handle is written into the sink")]] const int result = pthread_create(&sink.writer, nullptr, run, nullptr);
     if (result != 0) {
       sink.file.reset();
       throw SystemError{"Start trace writer", result};
@@ -199,7 +200,10 @@ namespace telar::runtime::trace {
     }
 
     sink.wake.notify_one();
-    pthread_join(sink.writer, nullptr);
+    [[tbc::unsafe("close runs once after an open that started the writer, as Session calls it, so sink.writer is a joinable thread")]] {
+      pthread_join(sink.writer, nullptr);
+    }
+
     writeFooter(sink.dropped);
     sink.file.reset();
   }

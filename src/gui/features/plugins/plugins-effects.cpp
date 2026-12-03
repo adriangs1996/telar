@@ -100,7 +100,7 @@ namespace telar::gui::features::plugins {
     };
 
     const auto tag = static_cast<Tag>(u8::decode(input));
-    const auto* found = std::ranges::find(simple, tag, &decltype(simple)::value_type::first);
+    const auto* const found = std::ranges::find(simple, tag, &decltype(simple)::value_type::first);
     if (found != simple.end()) {
       return BindingAction{.kind = found->second};
     }

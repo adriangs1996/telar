@@ -34,8 +34,7 @@ namespace {
     inline static std::binary_semaphore release{0};
     inline static std::atomic<bool> blocked{false};
 
-    static ResolutionSummary resolve(const char* hostname, std::span<NetworkAddress> output) noexcept {
-      const std::string_view name{hostname};
+    static ResolutionSummary resolve(std::string_view name, std::span<NetworkAddress> output) noexcept {
       if (name == "blocked.test") {
         blocked = true;
         release.acquire();
@@ -60,7 +59,9 @@ namespace {
 #endif
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(name == "multicast.test" ? 0xe0000001u : 0x7f000001u + (name == "overflow.test" ? static_cast<unsigned>(index) : 0));
-        output[index] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        [[tbc::unsafe("address is a sockaddr_in of this frame, sizeof(address) bytes, whose start a sockaddr may alias")]] {
+          output[index] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        }
       }
 
       if (name == "mixed.test" || name == "scoped.test") {
@@ -72,7 +73,9 @@ namespace {
         address.sin6_family = AF_INET6;
         address.sin6_addr = in6addr_loopback;
         address.sin6_scope_id = name == "scoped.test" ? 1 : 0;
-        output[name == "mixed.test" ? 1 : 0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        [[tbc::unsafe("address is a sockaddr_in6 of this frame, sizeof(address) bytes, whose start a sockaddr may alias")]] {
+          output[name == "mixed.test" ? 1 : 0] = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        }
       }
 
       return {.found = found};

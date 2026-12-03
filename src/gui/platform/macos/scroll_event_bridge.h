@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform/c_abi.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -19,7 +20,7 @@ typedef struct TelarGuiNativeScrollInput {
 #ifdef __cplusplus
 [[tbc::raw]]
 #endif
-bool telarGuiReadNativeScrollInput(const void* event_message, const void* ns_view, TelarGuiNativeScrollInput* out);
+bool telarGuiReadNativeScrollInput(const void* event_message, const void* ns_view, TelarGuiNativeScrollInput* out) TELAR_GUI_NOEXCEPT;
 
 #ifdef __cplusplus
 }

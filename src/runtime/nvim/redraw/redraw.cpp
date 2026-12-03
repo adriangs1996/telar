@@ -1204,7 +1204,7 @@ namespace telar::runtime {
 
     struct Event {
       std::string_view name;
-      bool (*apply)(Context&, Arguments&) = nullptr;
+      bool (&apply)(Context&, Arguments&);
     };
 
     // The events this build reads, the ones a redraw repeats most first.
@@ -1267,7 +1267,7 @@ namespace telar::runtime {
     }
 
     // One `[name, parameters...]` of a notification: the event applied once per parameter tuple.
-    bool applyBatch(Context& context, Arguments& arguments) {
+    bool applyBatch(Context& context, Arguments& arguments) { // NOLINT(misc-const-correctness): the event's apply, a function reference the check does not follow, mutates it
       std::uint32_t items = 0;
       const auto name = arguments.batch(items);
       if (!name) {

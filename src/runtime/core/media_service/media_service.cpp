@@ -123,7 +123,7 @@ namespace telar::runtime {
 #endif
 
   BackgroundService::BackgroundService(ConcurrentMemory& memory, const char* history_path, const HistoryFilters& filters)
-      : history_(std::in_place_type<HistoryFilters>, filters),
+      : filters_(filters),
         read_decode_(memory),
 #if TELAR_DIAGNOSTICS
         storage_(memory, history_path),
@@ -132,18 +132,14 @@ namespace telar::runtime {
     decode_.resize(decode_capacity);
     read_decode_.resize(decode_capacity);
     try {
-      history_.template emplace<HistoryStore>(memory, history_path, filters);
+      store_.emplace(memory, history_path, filters);
     } catch (const SystemError&) {
       throw;
     } catch (const RequestError& error) {
       if (error.code() != FailureCode::internal) {
         throw;
       }
-    } catch (...) { // NOLINT(bugprone-empty-catch): a history that cannot open leaves no store; the filters below stand in for it
-    }
-
-    if (!std::holds_alternative<HistoryStore>(history_)) {
-      history_.template emplace<HistoryFilters>(filters);
+    } catch (...) { // NOLINT(bugprone-empty-catch): a history that cannot open leaves no store; its filters stand in for it
     }
 
     TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
@@ -165,9 +161,9 @@ namespace telar::runtime {
   void BackgroundService::processInternal(const InternalRequest& request) {
     TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
     TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
+    if (store_) {
       try {
-        store->record(request.view());
+        store_.getMut().record(request.view());
         return;
       } catch (...) { // NOLINT(bugprone-empty-catch): a record the store cannot write is counted below as a failed write
       }
@@ -177,24 +173,17 @@ namespace telar::runtime {
   }
 
   bool BackgroundService::acceptsInternal(const HistoryEventView& event) const noexcept {
-    if (const auto* store = std::get_if<HistoryStore>(&history_)) {
-      return store->accepts(event);
+    if (store_) {
+      return store_->accepts(event);
     }
 
-    // Without a store the service holds its filters; a history holding neither broke an invariant, which
-    // stops the runtime as the throw out of this noexcept function did.
-    const auto* filters = std::get_if<HistoryFilters>(&history_);
-    if (filters == nullptr) {
-      std::abort();
-    }
-
-    return event.kind != HistoryEventKind::command_finished || filters->recordsPane(event.command.command, event.command.directory);
+    return event.kind != HistoryEventKind::command_finished || filters_.recordsPane(event.command.command, event.command.directory);
   }
 
   void BackgroundService::drained() noexcept {
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
+    if (store_) {
       try {
-        store->flush();
+        store_.getMut().flush();
       } catch (...) { // NOLINT(bugprone-empty-catch): a batch that cannot commit is lost as a crash would lose it; the next one starts afresh
       }
     }
@@ -204,8 +193,8 @@ namespace telar::runtime {
 
   void BackgroundService::separateLanes() noexcept {
     lanes_ = true;
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
-      store->separateLanes();
+    if (store_) {
+      store_.getMut().separateLanes();
     }
   }
 
@@ -219,8 +208,8 @@ namespace telar::runtime {
 
   void BackgroundService::takeChanges(ds::Vec<HistoryChanged, ConcurrentMemory>& out) {
     changed_.drain();
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
-      store->takeChanges(out);
+    if (store_) {
+      store_.getMut().takeChanges(out);
       return;
     }
 
@@ -244,9 +233,9 @@ namespace telar::runtime {
   }
 
   void BackgroundService::warm() noexcept {
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
+    if (store_) {
       try {
-        store->warm();
+        store_.getMut().warm();
       } catch (...) { // NOLINT(bugprone-empty-catch): an index that cannot load leaves the queries to SQL
       }
     }
@@ -254,9 +243,9 @@ namespace telar::runtime {
 
   void BackgroundService::idle() noexcept {
     TELAR_DIAGNOSTIC(storage_.sample(diagnostics::FileStorage<ConcurrentMemory>::Clock::now()));
-    if (auto* store = std::get_if<HistoryStore>(&history_)) {
+    if (store_) {
       try {
-        store->maintain(wallMilliseconds());
+        store_.getMut().maintain(wallMilliseconds());
       } catch (...) { // NOLINT(bugprone-empty-catch): maintenance that fails is tried again on the next idle
       }
 
@@ -282,7 +271,7 @@ namespace telar::runtime {
 
 #if TELAR_DIAGNOSTICS
   HistoryMetrics BackgroundService::historyMetrics() const noexcept {
-    auto snapshot = counters_.snapshot(std::holds_alternative<HistoryStore>(history_));
+    auto snapshot = counters_.snapshot(store_.hasValue());
 
     snapshot.sqlite_bytes = storage_.bytes();
     return snapshot;
@@ -292,33 +281,34 @@ namespace telar::runtime {
   template <typename Message>
   void BackgroundService::execute(const Message& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{counters_.template operation<Message>()});
-    auto* store = std::get_if<HistoryStore>(&history_); // NOLINT(misc-const-correctness): most requests write the store's database, which only some instantiations of this template show
-    if (store != nullptr) {
+    if (store_) {
+      auto& store = store_.getMut(); // NOLINT(misc-const-correctness): most requests write the store's database, which only some instantiations of this template show
+
       try {
         if constexpr (std::same_as<Message, QueryHistory>) {
-          store->query(request, reply, context.cancelled);
+          store.query(request, reply, context.cancelled);
         } else if constexpr (std::same_as<Message, ImportHistory>) {
-          store->importEntries(request, reply);
+          store.importEntries(request, reply);
         } else if constexpr (std::same_as<Message, DeleteHistory>) {
-          store->remove(request, reply);
+          store.remove(request, reply);
         } else if constexpr (std::same_as<Message, RewriteHistory>) {
-          store->rewrite(request, reply);
+          store.rewrite(request, reply);
         } else if constexpr (std::same_as<Message, DeleteHistoryCommand>) {
-          store->removeCommand(request, reply);
+          store.removeCommand(request, reply);
         } else if constexpr (std::same_as<Message, PruneHistory>) {
-          store->prune(request, reply);
+          store.prune(request, reply);
         } else if constexpr (std::same_as<Message, ReadHistoryOutput>) {
-          store->readOutput(request, reply);
+          store.readOutput(request, reply);
         } else if constexpr (std::same_as<Message, HistoryStatsQuery>) {
-          store->stats(request, reply);
+          store.stats(request, reply);
         } else if constexpr (std::same_as<Message, QueryHistoryCommandStats>) {
-          store->commandStats(request, reply);
+          store.commandStats(request, reply);
         } else if constexpr (std::same_as<Message, QueryHistoryWorkspaces>) {
-          store->workspaces(request, reply);
+          store.workspaces(request, reply);
         } else if constexpr (std::same_as<Message, ReportAgentCommand>) {
-          store->reportAgentCommand(request, context, reply);
+          store.reportAgentCommand(request, context, reply);
         } else if constexpr (std::same_as<Message, ChooseHistoryEntry>) {
-          store->choose(request, reply);
+          store.choose(request, reply);
         } else {
           static_assert(false, "BackgroundService::execute has no branch for this history request");
         }
@@ -333,7 +323,7 @@ namespace telar::runtime {
     }
 
     TELAR_DIAGNOSTIC(timing.fail());
-    replyHistoryFailure(request, reply, store != nullptr);
+    replyHistoryFailure(request, reply, store_.hasValue());
   }
 
   void DescriptionQueue::enable(bool enabled) noexcept {

@@ -12,6 +12,11 @@ namespace tbc_lint {
   struct access_options {
     bool errors = false;
     bool check_bounds = true;
+    // The rules of safe code (docs/rust-parity.md) beyond the default checks: a pointer parameter,
+    // field or call result is Option<&T>, so a dereference or a call through one needs a proof that
+    // it is not null; an aggregate's fields hold no value until assigned; and an unsafe region lifts
+    // these checks.
+    bool safe_subset = false;
   };
 
   // Path-sensitive CFG checks for pointer nullability (`tbc-nullable-dereference`),

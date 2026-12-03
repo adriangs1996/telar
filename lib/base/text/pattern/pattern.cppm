@@ -2,6 +2,7 @@ export module telar.base.text.pattern;
 
 import std;
 import telar.base.ds;
+import telar.base.memory.allocators;
 
 namespace telar::runtime {
 
@@ -147,7 +148,7 @@ export namespace telar::runtime {
     using ByteSet = ds::Array<std::uint64_t, 4>;
 
     // What a pattern compiles into, on the heap: a pattern that holds none, as the unused slots
-    // of a configuration's list, costs a pointer.
+    // of a configuration's list, costs its Box: a pointer and its allocator's.
     struct Program {
       ds::Array<Instruction, maximum_instructions> instructions{};
       std::size_t instruction_count = 0;
@@ -196,7 +197,8 @@ export namespace telar::runtime {
     [[nodiscard]] std::size_t skip(std::string_view text, std::size_t position) const noexcept;
 
     PatternOptions options_;
-    std::unique_ptr<Program> program_;
+    // From the system's allocator; none in a pattern that matches nothing.
+    ds::Box<Program, SystemAllocator> program_;
   };
 
   // What one search of a Pattern runs in: the threads of the machine and the jumps it follows. A

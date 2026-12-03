@@ -19,9 +19,9 @@ namespace telar::gui::inline foundation::inline keys {
     Utf8Scalar result;
 
     result.bytes = std::bit_cast<ds::Array<char, sizeof(storage)>>(storage);
-    const auto* const terminator = std::ranges::find(result.bytes, '\0');
+    const std::string_view text{result.bytes.data(), result.bytes.size()};
 
-    result.length = std::max<std::size_t>(1, static_cast<std::size_t>(terminator - result.bytes.begin()));
+    result.length = std::max<std::size_t>(1, std::min(text.find('\0'), text.size()));
 
     return result;
   }
@@ -138,7 +138,7 @@ namespace telar::gui::inline foundation::inline keys {
       throw std::length_error{"Encoded key number exceeds its byte capacity"};
     }
 
-    used_ = static_cast<std::size_t>(encoded.ptr - bytes_.data());
+    used_ += std::string_view{room.data(), encoded.ptr}.size();
   }
 
   std::uint32_t KeyEncoder::textCodepoint(const TerminalKey& key) {

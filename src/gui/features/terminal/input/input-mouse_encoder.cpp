@@ -44,8 +44,9 @@ namespace telar::gui::features::terminal::input {
   void MouseEncoder::number(unsigned value) noexcept {
     auto room = buffer_.viewMut().subspan(used_);
     const auto result = std::to_chars(room.data(), std::to_address(room.end()), value);
+    const auto written = std::string_view{room.data(), result.ptr}.size();
 
-    used_ = static_cast<std::size_t>(result.ptr - buffer_.data());
+    used_ += written;
   }
 
 }

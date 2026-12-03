@@ -44,26 +44,30 @@ namespace telar::gui::inline foundation::inline system {
 #else
     constexpr int open_flags = O_RDONLY;
 #endif
-    runtime::FileDescriptor descriptor{::shm_open(terminated.data(), open_flags, 0)};
+    [[tbc::unsafe("a NUL ends terminated, the zeroed 32 bytes the name, validated at most 31 long, is copied into, and the descriptor shm_open returns is descriptor's to own")]] runtime::FileDescriptor descriptor{::shm_open(terminated.data(), open_flags, 0)};
     if (!descriptor) {
       return;
     }
 
     struct stat status{};
-    if (::fstat(descriptor.get(), &status) != 0 || !sharedStorage(status) || status.st_uid != ::geteuid() || (status.st_mode & nonprivate_permissions) != 0) {
+    if (sys::fstat(descriptor.get(), status) != 0 || !sharedStorage(status) || status.st_uid != ::geteuid() || (status.st_mode & nonprivate_permissions) != 0) {
       return;
     }
 
     const bool close_on_exec = closeOnExec(descriptor.get());
-    const bool unlinked = ::shm_unlink(terminated.data()) == 0;
+    [[tbc::unsafe("a NUL ends terminated, the zeroed 32 bytes the name, validated at most 31 long, is copied into")]] const bool unlinked = ::shm_unlink(terminated.data()) == 0;
     if (close_on_exec && unlinked) {
       descriptor_ = std::move(descriptor);
     }
   }
 
   bool SharedImageSource::read(std::span<std::uint8_t> destination) const noexcept {
+    if (!descriptor_ || destination.empty()) {
+      return false;
+    }
+
     struct stat status{};
-    if (!descriptor_ || destination.empty() || ::fstat(descriptor_.get(), &status) != 0 || status.st_size < 0 || std::cmp_less(status.st_size, destination.size())) {
+    if (sys::fstat(descriptor_.get(), status) != 0 || status.st_size < 0 || std::cmp_less(status.st_size, destination.size())) {
       return false;
     }
 

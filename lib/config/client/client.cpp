@@ -940,12 +940,13 @@ namespace telar::runtime::config {
 
   ComponentKind ComponentShapeReader::kind(const lua::Value& value) {
     constexpr ds::Array names{std::string_view{"label"}, "icon", "mark", "meter", "sparkline", "badge", "clock", "metric", "machines", "group", "heading", "text", "meter_row", "kv", "callout", "actions", "button", "divider"};
-    const auto* const found = std::ranges::find(names, value.string());
-    if (found == names.end()) {
+    const auto options = names.view();
+    const auto found = std::ranges::find(options, value.string());
+    if (found == options.end()) {
       value.fail("names an unknown component");
     }
 
-    return static_cast<ComponentKind>(found - names.begin());
+    return static_cast<ComponentKind>(found - options.begin());
   }
 
   void ComponentShapeReader::fields(const lua::Value& value, ComponentKind kind) {
@@ -1041,12 +1042,13 @@ namespace telar::runtime::config {
       return ComponentTone::neutral;
     }
 
-    const auto* const found = std::ranges::find(component_tone_names, value.string());
-    if (found == component_tone_names.end()) {
+    const auto options = component_tone_names.view();
+    const auto found = std::ranges::find(options, value.string());
+    if (found == options.end()) {
       value.fail("names an unknown component tone");
     }
 
-    return static_cast<ComponentTone>(found - component_tone_names.begin());
+    return static_cast<ComponentTone>(found - options.begin());
   }
 
   tbc::val_a<ds::Option<std::string_view>> ComponentValuesReader::icon(const lua::Value& value) {
@@ -1064,16 +1066,19 @@ namespace telar::runtime::config {
     }
 
     uiMark(value);
-    return static_cast<UiMark>(std::ranges::find(ui_mark_names, value.string()) - ui_mark_names.begin());
+    const auto marks = ui_mark_names.view();
+
+    return static_cast<UiMark>(std::ranges::find(marks, value.string()) - marks.begin());
   }
 
   ComponentMetric ComponentValuesReader::metric(const lua::Value& value) {
-    const auto* const found = std::ranges::find(component_metric_names, value.string());
-    if (found == component_metric_names.end()) {
+    const auto options = component_metric_names.view();
+    const auto found = std::ranges::find(options, value.string());
+    if (found == options.end()) {
       value.fail("names an unknown component metric");
     }
 
-    return static_cast<ComponentMetric>(found - component_metric_names.begin());
+    return static_cast<ComponentMetric>(found - options.begin());
   }
 
   ds::Option<double> ComponentValuesReader::number(const lua::Value& value) {
@@ -1334,14 +1339,15 @@ namespace telar::runtime::config {
 
   SourceSetting SourceReader::read(const lua::Value& source, bool panel) {
     const auto kind = source.field("bar_kind");
-    const auto* const found = std::ranges::find(source_kind_names, kind.string());
-    if (found == source_kind_names.end()) {
+    const auto options = source_kind_names.view();
+    const auto found = std::ranges::find(options, kind.string());
+    if (found == options.end()) {
       source.fail("names an unsupported bar source");
     }
 
     SourceSetting setting;
 
-    setting.kind = static_cast<SourceKind>(found - source_kind_names.begin());
+    setting.kind = static_cast<SourceKind>(found - options.begin());
     if (setting.kind != SourceKind::dynamic && setting.kind != SourceKind::command) {
       return setting;
     }
@@ -1896,7 +1902,7 @@ namespace telar::runtime::config {
         context_(context) {}
 
   int CallbackInvocation::invoke(lua_State* state) {
-    const auto& invocation = *static_cast<CallbackInvocation*>(lua_touserdata(state, 1));
+    [[tbc::unsafe("invoke is handed only to Machine::invoke, with the address of a CallbackInvocation that outlives the call, which it pushes as the light userdata at index 1")]] const auto& invocation = *static_cast<CallbackInvocation*>(lua_touserdata(state, 1));
 
     lua_rawgeti(state, LUA_REGISTRYINDEX, invocation.reference_);
     invocation.pushContext(state);
@@ -2101,7 +2107,9 @@ namespace telar::runtime::config {
     const auto mark = definition.field("mark");
     if (mark.present()) {
       uiMark(mark);
-      setting.mark = static_cast<UiMark>(std::ranges::find(ui_mark_names, mark.string()) - ui_mark_names.begin());
+      const auto marks = ui_mark_names.view();
+
+      setting.mark = static_cast<UiMark>(std::ranges::find(marks, mark.string()) - marks.begin());
     }
 
     const auto icon = definition.field("icon");
@@ -2173,14 +2181,15 @@ namespace telar::runtime::config {
     entry.onlyFields({"keys", "action", "mode"});
     const auto chord = KeyChordValidator::parse(entry.field("keys"));
     const auto action = entry.field("action");
-    const auto* const found = std::ranges::find(prompt_action_names, action.string());
-    if (found == prompt_action_names.end()) {
+    const auto options = prompt_action_names.view();
+    const auto found = std::ranges::find(options, action.string());
+    if (found == options.end()) {
       action.fail("names an unknown prompt action");
     }
 
     const auto mode = optionalChoice<std::uint8_t>(entry.field("mode"), prompt_binding_mode_names);
 
-    return PromptBindingSetting{.chord = chord, .action = static_cast<std::uint8_t>(found - prompt_action_names.begin()), .normal = mode == 1};
+    return PromptBindingSetting{.chord = chord, .action = static_cast<std::uint8_t>(found - options.begin()), .normal = mode == 1};
   }
 
   void PromptReader::finish(const lua::Value& table, PromptSettings& settings) {
@@ -2240,8 +2249,9 @@ namespace telar::runtime::config {
   }
 
   std::size_t ClientReader::slot(std::string_view name, const lua::Value& entry) {
-    const auto* const found = std::ranges::find(component_slots, name);
-    if (found == component_slots.end()) {
+    const auto options = component_slots.view();
+    const auto found = std::ranges::find(options, name);
+    if (found == options.end()) {
       entry.fail("names an unknown component slot \"", name, "\"");
     }
 
@@ -2249,7 +2259,7 @@ namespace telar::runtime::config {
       entry.fail("must be a function from the context and the item to an element");
     }
 
-    return static_cast<std::size_t>(found - component_slots.begin());
+    return static_cast<std::size_t>(found - options.begin());
   }
 
   bool ClientReader::listsBindings(const lua::Value& client) {
@@ -2480,12 +2490,13 @@ namespace telar::runtime::config {
       key.keys.assign(sequence);
       if (value.is(LUA_TSTRING)) {
         const auto name = value.string();
-        const auto* const found = std::ranges::find(explorer_command_names, name);
-        if (found == explorer_command_names.end() || found == explorer_command_names.begin()) {
+        const auto options = explorer_command_names.view();
+        const auto found = std::ranges::find(options, name);
+        if (found == options.end() || found == options.begin()) {
           value.fail("names \"", name, "\", which is no command of the explorer");
         }
 
-        key.command = static_cast<ExplorerCommand>(found - explorer_command_names.begin());
+        key.command = static_cast<ExplorerCommand>(found - options.begin());
       } else if (!value.is(LUA_TBOOLEAN) || value.boolean(true)) {
         value.fail("must be the name of a command of the explorer, or false to unbind the keys");
       }

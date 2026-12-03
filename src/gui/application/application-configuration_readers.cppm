@@ -271,7 +271,17 @@ export namespace telar::gui::application {
 
   // The components of a generation: their definitions and the content each bar and the panel last
   // rendered. It keeps the actions that content holds in the interpreter's registry.
-  class ComponentConfiguration {
+  //
+  // Send, as Rust's `unsafe impl Send` would say: its generation is read on a worker and handed
+  // whole to the window.
+  // - state_, and the state each bar's and the panel's snapshot and its action references keep,
+  //   is the generation's machine's, which moves with it and runs on one thread at a time, as Vm
+  //   says; the references are rows of that state's registry.
+  // - definitions_, the snapshots' contents and staged_ are values; next_reference_ an integer.
+  //   definitions_ is fixed when the configuration loads, and it is what the window reads beside
+  //   the Lua thread, which writes only the bars' and the panel's contents.
+  // Not Sync: a render writes the content the next one reads.
+  class [[tbc::send]] ComponentConfiguration {
   public:
     explicit ComponentConfiguration(lua_State& state);
 

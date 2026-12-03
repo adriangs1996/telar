@@ -492,7 +492,7 @@ namespace telar::runtime::cli::hooks {
       return !printable(byte);
     });
 
-    const auto prefix = utf8Prefix(text.substr(0, static_cast<std::size_t>(control - text.begin())), display_line_bytes);
+    const auto prefix = utf8Prefix(std::string_view{text.begin(), control}, display_line_bytes);
 
     try {
       validateUtf8(prefix);

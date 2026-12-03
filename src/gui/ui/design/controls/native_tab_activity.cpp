@@ -190,7 +190,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (clock_) {
       clock_->attach(*this);
     }
@@ -199,13 +201,14 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativeTabActivity::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    if (window() == nullptr || width() <= 0 || height() <= 0 || kind_ == application::activity::TabActivity::Kind::none) {
+    const auto* const scene_window = window();
+    if (scene_window == nullptr || width() <= 0 || height() <= 0 || kind_ == application::activity::TabActivity::Kind::none) {
       const std::unique_ptr<QSGNode> retired{previous};
 
       return nullptr;
     }
 
-    const auto density = window()->effectiveDevicePixelRatio();
+    const auto density = scene_window->effectiveDevicePixelRatio();
     const auto ratio = static_cast<float>(ratio_ * density);
     const Color color{.r = color_.redF(), .g = color_.greenF(), .b = color_.blueF(), .a = color_.alphaF()};
 

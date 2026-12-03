@@ -72,7 +72,7 @@ namespace telar::remote {
 
     void print(int descriptor, std::string_view text) noexcept {
       while (!text.empty()) {
-        const auto written = ::write(descriptor, text.data(), text.size());
+        const auto written = sys::write(descriptor, text);
         if (written <= 0) {
           return;
         }
@@ -103,12 +103,15 @@ namespace telar::remote {
         }
       });
 
-      if (::signal(SIGTERM, &onSignal) == SIG_ERR || ::signal(SIGINT, &onSignal) == SIG_ERR) {
+      [[tbc::unsafe("onSignal is noexcept, and the stop it reaches stores an atomic and writes a wake byte, both async-signal-safe")]] const bool handled = ::signal(SIGTERM, &onSignal) != SIG_ERR && ::signal(SIGINT, &onSignal) != SIG_ERR;
+      if (!handled) {
         throw runtime::SystemError{"Handle the signals that stop the gateway"};
       }
 
       service.run();
-      ::_exit(0);
+      [[tbc::unsafe("_exit takes a status and does not return")]] {
+        ::_exit(0);
+      }
     }
 
     int serve(ConcurrentMemory& memory, const State& state, std::span<char* const> arguments) {
@@ -144,7 +147,8 @@ namespace telar::remote {
       ds::Array<char, Endpoint::host_bytes + 1> name{};
       Endpoint endpoint;
 
-      static_cast<void>(::gethostname(name.dataMut(), name.size() - 1));
+      static_cast<void>(sys::gethostname(name.viewMut()));
+
       std::string_view host{name.data()};
 
       ds::Option<std::uint16_t> port = state.port();
@@ -196,7 +200,8 @@ namespace telar::remote {
       ds::Array<char, AuthorizedClients::name_bytes + 1> host{};
       std::string_view address;
 
-      static_cast<void>(::gethostname(host.dataMut(), host.size() - 1));
+      static_cast<void>(sys::gethostname(host.viewMut()));
+
       std::string_view name{host.data()};
 
       for (std::size_t index = 0; index < arguments.size(); ++index) {
@@ -290,7 +295,10 @@ namespace telar::remote {
       const ds::Array<char*, 3> arguments{tbc::raw(const_cast<char*>(self.cStr())), command.dataMut(), nullptr}; // NOLINT(cppcoreguidelines-pro-type-const-cast): posix_spawn's C signature takes the arguments as char*, and does not write them
 
       std::format_to_n(log.dataMut(), log.size() - 1, "{}/gateway.start.log", paths.directory.view());
-      static_cast<void>(runtime::cli::spawnDaemon(self.cStr(), arguments.data(), log.data()));
+      [[tbc::unsafe("self's path ends in a NUL; command is the literal's bytes with its NUL; log starts zeroed and format_to_n leaves its last byte the NUL; arguments ends in a null")]] {
+        static_cast<void>(runtime::cli::spawnDaemon(self.cStr(), arguments.data(), log.data()));
+      }
+
       const auto deadline = Clock::now() + link_start_window;
 
       while (!LinkClient::running(paths)) {
@@ -441,7 +449,8 @@ auto main(int argc, char** argv) -> int {
     const runtime::TlsLibrary library{memory};
 
     // A peer that closes its connection must fail the write that finds out, not end the process.
-    if (::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+    [[tbc::unsafe("SIG_IGN installs no handler")]] const bool ignored = ::signal(SIGPIPE, SIG_IGN) != SIG_ERR;
+    if (!ignored) {
       throw runtime::SystemError{"Ignore the signal of a closed connection"};
     }
 

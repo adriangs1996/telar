@@ -49,142 +49,142 @@ export namespace telar::gui::features::history {
   class [[tbc::hot_path]] HistoryView {
   public:
     inline explicit HistoryView(tbc::ref_a<HistoryBrowser<Memory>> browser) noexcept
-        : browser_(&browser) {}
+        : browser_(browser) {}
 
     [[nodiscard]] inline tbc::ref_a<ds::Vec<HistoryRow<Memory>, Memory>> rows() const noexcept {
-      return browser_->rows();
+      return browser_.rows();
     }
 
     [[nodiscard]] inline tbc::ref_a<HistoryViewState> state() const noexcept {
-      return browser_->state();
+      return browser_.state();
     }
 
     [[nodiscard]] inline tbc::ref_a<HistoryRow<Memory>> entry(std::uint64_t id) const {
-      return browser_->entry(id);
+      return browser_.entry(id);
     }
 
     [[nodiscard]] inline std::size_t entryIndex(std::uint64_t id) const {
-      return browser_->entryIndex(id);
+      return browser_.entryIndex(id);
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> command(std::uint64_t id) const {
-      return browser_->command(id);
+      return browser_.command(id);
     }
 
     [[nodiscard]] inline bool canPage(HistoryPage direction) const noexcept {
-      return browser_->canPage(direction);
+      return browser_.canPage(direction);
     }
 
     [[nodiscard]] inline bool canSubmit() const noexcept {
-      return browser_->canSubmit();
+      return browser_.canSubmit();
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> selectedCommand() const {
-      return browser_->selectedCommand();
+      return browser_.selectedCommand();
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> output() const noexcept {
-      return browser_->output();
+      return browser_.output();
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> error() const noexcept {
-      return browser_->error();
+      return browser_.error();
     }
 
     [[nodiscard]] inline std::uint64_t viewVersion() const noexcept {
-      return browser_->viewVersion();
+      return browser_.viewVersion();
     }
 
     [[nodiscard]] inline std::uint64_t revision() const noexcept {
-      return browser_->revision();
+      return browser_.revision();
     }
 
     [[nodiscard]] inline std::uint64_t rowsVersion() const noexcept {
-      return browser_->rowsVersion();
+      return browser_.rowsVersion();
     }
 
     [[nodiscard]] inline ds::Option<HistoryChoice> choice() const noexcept {
-      return browser_->choice();
+      return browser_.choice();
     }
 
     [[nodiscard]] inline bool acceptsRow(HistoryChoice candidate) const noexcept {
-      return browser_->acceptsRow(candidate);
+      return browser_.acceptsRow(candidate);
     }
 
     [[nodiscard]] inline bool accepts(HistoryChoice candidate) const noexcept {
-      return browser_->accepts(candidate);
+      return browser_.accepts(candidate);
     }
 
     [[nodiscard]] inline HistoryScope scope() const noexcept {
-      return browser_->scope();
+      return browser_.scope();
     }
 
     [[nodiscard]] inline HistoryMatch match() const noexcept {
-      return browser_->match();
+      return browser_.match();
     }
 
     // Whether the runtime tells of each change to the history.
     [[nodiscard]] inline bool watching() const noexcept {
-      return browser_->watching();
+      return browser_.watching();
     }
 
     [[nodiscard]] inline bool preloads() const noexcept {
-      return browser_->preloads();
+      return browser_.preloads();
     }
 
     [[nodiscard]] inline bool searchesOutput() const noexcept {
-      return browser_->searchesOutput();
+      return browser_.searchesOutput();
     }
 
     // What the newest runs of the inspected command tell, and the commands run around it.
     [[nodiscard]] inline tbc::ref_a<HistoryRunStats> runStats() const noexcept {
-      return browser_->runStats();
+      return browser_.runStats();
     }
 
     [[nodiscard]] inline std::size_t contextCount() const noexcept {
-      return browser_->contextCount();
+      return browser_.contextCount();
     }
 
     [[nodiscard]] inline tbc::val_a<HistoryContextEntry> contextAt(std::size_t index) const {
-      return browser_->contextAt(index);
+      return browser_.contextAt(index);
     }
 
     [[nodiscard]] inline bool deleting() const noexcept {
-      return browser_->deleting();
+      return browser_.deleting();
     }
 
     [[nodiscard]] inline bool owns(std::uint64_t request_id) const noexcept {
-      return browser_->owns(request_id);
+      return browser_.owns(request_id);
     }
 
     // The command whose delete waits for its undo to pass, 0 when none, and what its row showed.
     [[nodiscard]] inline std::uint64_t hidden() const noexcept {
-      return browser_->hidden();
+      return browser_.hidden();
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> hiddenCommand() const noexcept {
-      return browser_->hiddenCommand();
+      return browser_.hiddenCommand();
     }
 
     // The commands marked to be used together, in the order they were marked.
     [[nodiscard]] inline std::size_t markCount() const noexcept {
-      return browser_->markCount();
+      return browser_.markCount();
     }
 
     [[nodiscard]] inline std::uint64_t markedId(std::size_t index) const noexcept {
-      return browser_->markedId(index);
+      return browser_.markedId(index);
     }
 
     [[nodiscard]] inline tbc::val_a<std::string_view> markedCommand(std::size_t index) const {
-      return browser_->markedCommand(index);
+      return browser_.markedCommand(index);
     }
 
     [[nodiscard]] inline bool marked(std::uint64_t id) const noexcept {
-      return browser_->marked(id);
+      return browser_.marked(id);
     }
 
   private:
-    tbc::val_a<const HistoryBrowser<Memory>*> browser_;
+    tbc::ref_a<HistoryBrowser<Memory>> browser_;
   };
 
   [[nodiscard]] [[tbc::hot_path]] inline HistoryView view(const State& state) noexcept;

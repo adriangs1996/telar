@@ -87,7 +87,7 @@ namespace telar::gui::qt {
 
     void MaskShader::updateSampledImage(RenderState& state, int binding, QSGTexture** texture, QSGMaterial* new_material, QSGMaterial* old_material) {
       constexpr int alpha_binding = 1;
-      if (binding == alpha_binding) {
+      if (binding == alpha_binding && texture != nullptr && new_material != nullptr) {
         auto& image = dynamic_cast<const AlphaMaskMaterial&>(*new_material).texture();
         if (new_material != old_material || image.isAtlasTexture()) {
           image.commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
@@ -98,6 +98,10 @@ namespace telar::gui::qt {
     }
 
     bool MaskShader::updateGraphicsPipelineState([[maybe_unused]] RenderState& state, GraphicsPipelineState* pipeline, [[maybe_unused]] QSGMaterial* material, [[maybe_unused]] QSGMaterial* last) {
+      if (pipeline == nullptr) {
+        return false;
+      }
+
       pipeline->blendEnable = true;
       pipeline->srcColor = GraphicsPipelineState::SrcAlpha;
       pipeline->dstColor = GraphicsPipelineState::OneMinusSrcAlpha;

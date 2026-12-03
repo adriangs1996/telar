@@ -152,9 +152,17 @@ export namespace telar::git {
   //   if (status.repository == telar::git::RepositoryState::ready && status.head == telar::git::HeadState::branch) {
   //     // status.branch, status.ahead, status.changes.unstaged_modified...
   //   }
-  class StatusReader {
+  //
+  // Send, as Rust's `unsafe impl Send` would say: one thread may build a reader that another then
+  // uses. The constructor takes a ConcurrentMemory, which any thread may call, and every other
+  // member is the reader's alone: values, the descriptors it opened, ds containers that allocate
+  // from that memory, zlib's stream, whose state points only into the Inflater that holds it, and
+  // commit positions that point into the graph's own layers. No member refers to a thread's state
+  // or to another object's data, and the reader cannot move, so what points into it stays valid on
+  // any thread. Not Sync: read() writes what the const queries read.
+  class [[tbc::send]] StatusReader {
   public:
-    explicit StatusReader(Memory& memory, Limits limits = {});
+    explicit StatusReader(ConcurrentMemory& memory, Limits limits = {});
 
     StatusReader(const StatusReader&) = delete;
     StatusReader& operator=(const StatusReader&) = delete;
@@ -182,7 +190,9 @@ export namespace telar::git {
       auto&& visitor = std::forward<Visit>(visit);
 
       visitRemotes(tbc::raw(const_cast<std::remove_const_t<Target>*>(std::addressof(visitor))), [](void* target, std::string_view name) {
-        (*static_cast<Target*>(target))(name);
+        [[tbc::unsafe("target is the visitor's address, which visitRemotes hands back unchanged while it runs")]] {
+          (*static_cast<Target*>(target))(name);
+        }
       });
     }
 
@@ -228,7 +238,9 @@ export namespace telar::git {
       auto&& visitor = std::forward<Visit>(visit);
 
       visitReferences(space, limit, tbc::raw(const_cast<std::remove_const_t<Target>*>(std::addressof(visitor))), [](void* target, std::string_view name) {
-        (*static_cast<Target*>(target))(name);
+        [[tbc::unsafe("target is the visitor's address, which visitReferences hands back unchanged while it runs")]] {
+          (*static_cast<Target*>(target))(name);
+        }
       });
     }
 

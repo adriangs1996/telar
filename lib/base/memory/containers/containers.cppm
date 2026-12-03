@@ -117,8 +117,15 @@ export {
 export {
   namespace telar::runtime {
 
+    // Send and Sync as its allocator is, as Rust's Vec<u8, A> is:
+    // - bytes_ is storage the queue alone owns, from memory_, freed by its destructor, or by consume
+    //   when it drains a queue that holds more than retained_capacity; no member refers to a
+    //   thread's state, so the queue may go to another thread whole.
+    // - memory_ is the allocator it allocates from and frees to, on whichever thread holds the
+    //   queue, which is why Memory must have the trait asked of the queue.
+    // - every const method only reads, and every write needs the queue exclusively.
     template <Allocator Memory>
-    class [[tbc::generic]] ByteQueue {
+    class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] ByteQueue {
     public:
       inline explicit ByteQueue(Memory& memory, std::size_t limit) noexcept
           : memory_(memory),
@@ -137,7 +144,7 @@ export {
 
       // Exchanges contents with a queue of the same allocator, as Rust's `mem::swap` moves buffers.
       inline void swap(ByteQueue& other) noexcept {
-        TELAR_ASSERT(&memory_ == &other.memory_);
+        TELAR_CHECK(&memory_ == &other.memory_);
         std::swap(limit_, other.limit_);
         std::swap(bytes_, other.bytes_);
         std::swap(capacity_, other.capacity_);
@@ -145,11 +152,11 @@ export {
         std::swap(consumed_, other.consumed_);
       }
 
-      [[nodiscard]] inline std::span<const std::uint8_t> readable() const noexcept {
+      [[tbc::unsafe("bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] [[nodiscard]] inline std::span<const std::uint8_t> readable() const noexcept {
         return {bytes_ == nullptr ? nullptr : bytes_ + consumed_, size()};
       }
 
-      inline std::span<std::uint8_t> appendUninitialized(std::size_t count) {
+      [[tbc::unsafe("the queue has room for count bytes past written_, reserved first when it has not; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline std::span<std::uint8_t> appendUninitialized(std::size_t count) {
         if (count > limit_ - size()) {
           throw std::bad_alloc{};
         }
@@ -171,10 +178,14 @@ export {
         std::copy(input.begin(), input.end(), output.begin());
       }
 
-      inline std::span<std::uint8_t> insertUninitialized(std::size_t offset, std::size_t count) {
+      [[tbc::unsafe("offset is checked against the size above and appendUninitialized made room for count more bytes; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline std::span<std::uint8_t> insertUninitialized(std::size_t offset, std::size_t count) {
         const auto previous_size = size();
 
-        TELAR_ASSERT(offset <= previous_size);
+        TELAR_CHECK(offset <= previous_size);
+        if (count == 0) {
+          return {};
+        }
+
         appendUninitialized(count);
         auto* start = bytes_ + consumed_ + offset;
 
@@ -183,7 +194,7 @@ export {
       }
 
       inline void consume(std::size_t count) noexcept {
-        TELAR_ASSERT(count <= size());
+        TELAR_CHECK(count <= size());
         consumed_ += count;
         if (consumed_ == written_) {
           clear();
@@ -192,17 +203,21 @@ export {
       }
 
       inline void truncate(std::size_t length) noexcept {
-        TELAR_ASSERT(length <= size());
+        TELAR_CHECK(length <= size());
         written_ = consumed_ + length;
       }
 
-      inline void overwrite(std::size_t offset, std::span<const std::uint8_t> bytes) noexcept {
-        TELAR_ASSERT(offset <= size() && bytes.size() <= size() - offset);
+      [[tbc::unsafe("the range is checked within the size above, and memmove lets the bytes be the queue's own; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline void overwrite(std::size_t offset, std::span<const std::uint8_t> bytes) noexcept {
+        TELAR_CHECK(offset <= size() && bytes.size() <= size() - offset);
+        if (bytes.empty()) {
+          return;
+        }
+
         std::memmove(bytes_ + consumed_ + offset, bytes.data(), bytes.size());
       }
 
-      inline void erase(std::size_t offset, std::size_t count) noexcept {
-        TELAR_ASSERT(offset <= size() && count <= size() - offset);
+      [[tbc::unsafe("the range is checked within the size above; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline void erase(std::size_t offset, std::size_t count) noexcept {
+        TELAR_CHECK(offset <= size() && count <= size() - offset);
         if (offset == 0) {
           consume(count);
           return;
@@ -219,7 +234,7 @@ export {
         consumed_ = 0;
       }
 
-      inline void reserve(std::size_t requested) {
+      [[tbc::unsafe("the new storage holds capacity bytes, and the readable ones are copied before the old storage is returned")]] inline void reserve(std::size_t requested) {
         requested = std::min(requested, limit_);
         if (requested <= capacity_) {
           return;
@@ -268,7 +283,7 @@ export {
         capacity_ = 0;
       }
 
-      inline void compact() noexcept {
+      [[tbc::unsafe("the readable bytes are within the storage, and memmove lets them overlap; bytes_ holds capacity_ bytes, the queue's from consumed_ to written_")]] inline void compact() noexcept {
         if (consumed_ != 0) {
           const auto remaining = size();
 
@@ -338,7 +353,7 @@ export {
       inline explicit CAllocationBlocks(Memory& memory) noexcept
           : memory_(memory) {}
 
-      inline void* allocate(std::size_t size) noexcept {
+      [[tbc::unsafe("the block holds a Header and size bytes, its size checked against overflow above, and the bytes handed out follow the header")]] inline void* allocate(std::size_t size) noexcept {
         if (size > std::numeric_limits<std::size_t>::max() - sizeof(Header)) {
           return nullptr;
         }
@@ -352,7 +367,7 @@ export {
         return header + 1;
       }
 
-      inline void* allocateZeroed(std::size_t count, std::size_t size) noexcept {
+      [[tbc::unsafe("allocate returns null or count * size bytes, the product checked against overflow above")]] inline void* allocateZeroed(std::size_t count, std::size_t size) noexcept {
         if (size != 0 && count > std::numeric_limits<std::size_t>::max() / size) {
           return nullptr;
         }
@@ -365,7 +380,7 @@ export {
         return pointer;
       }
 
-      inline void release(void* pointer) noexcept {
+      [[tbc::unchecked("pointer is null, or one this allocator returned and has not released")]] [[tbc::unsafe("given its precondition, a Header precedes the pointer and records the size of its block")]] inline void release(void* pointer) noexcept {
         if (pointer != nullptr) {
           auto* header = static_cast<Header*>(pointer) - 1;
 
@@ -373,7 +388,7 @@ export {
         }
       }
 
-      inline void* resize(void* pointer, std::size_t size) noexcept {
+      [[tbc::unchecked("pointer is null, or one this allocator returned and has not released")]] [[tbc::unsafe("given its precondition, a Header precedes the pointer and records the size of its block")]] inline void* resize(void* pointer, std::size_t size) noexcept {
         if (pointer == nullptr) {
           return allocate(size);
         }
@@ -555,7 +570,7 @@ export {
 
     private:
       Memory& memory_;
-      Byte* bytes_;
+      Byte* bytes_ = nullptr;
       std::size_t capacity_;
       std::uint64_t total_ = 0;
     };

@@ -101,7 +101,9 @@ namespace telar::gui::qt {
       }
 
       fonts_ = ResidentFonts::shared(source_);
-      display_scale_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+      const auto* const scene_window = window();
+
+      display_scale_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
       const auto pixels = std::clamp(std::round(static_cast<float>(pixel_size_ * display_scale_)), 1.0F, ChromeMetrics::maximum_text);
       using Layout = fonts::IconLayout<ConcurrentMemory>;
 
@@ -148,14 +150,15 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativeChromeIcon::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    if (window() == nullptr || !available_ || width() <= 0 || height() <= 0) {
+    auto* const scene_window = window();
+    if (scene_window == nullptr || !available_ || width() <= 0 || height() <= 0) {
       const std::unique_ptr<QSGNode> discarded{previous};
 
       return nullptr;
     }
 
     try {
-      return paintChromeIcon(previous, *window(), {.glyphs = layout_.glyphs(), .ink = layout_.ink(), .source = source_, .scene_origin = mapToScene({0, 0}), .bounds = size(), .color = color_, .scale = display_scale_, .target_side = target_side_, .pixel_height = pixel_height_, .revision = revision_});
+      return paintChromeIcon(previous, *scene_window, {.glyphs = layout_.glyphs(), .ink = layout_.ink(), .source = source_, .scene_origin = mapToScene({0, 0}), .bounds = size(), .color = color_, .scale = display_scale_, .target_side = target_side_, .pixel_height = pixel_height_, .revision = revision_});
     } catch (const std::exception&) {
       QMetaObject::invokeMethod(this, [this] {
         setAvailable(false);

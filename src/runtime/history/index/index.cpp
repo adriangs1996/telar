@@ -323,19 +323,19 @@ namespace telar::runtime {
       record.last_failed = historyFailed(exit, statusAt(run));
     }
 
-    const auto remember = [](auto& recent, std::uint32_t value) {
-      const auto found = std::ranges::find(recent.view(), value);
-      const auto end = found == recent.view().end() ? recent.size() - 1 : static_cast<std::size_t>(found - recent.view().begin());
+    const auto remember = [](std::span<std::uint32_t> recent, std::uint32_t value) {
+      const auto found = std::ranges::find(recent, value);
+      const auto end = found == recent.end() ? recent.size() - 1 : static_cast<std::size_t>(found - recent.begin());
 
       for (auto slot = end; slot > 0; --slot) {
-        recent.atMut(slot) = recent[slot - 1];
+        recent[slot] = recent[slot - 1];
       }
 
-      recent.atMut(0) = value;
+      recent[0] = value;
     };
 
-    remember(record.recent_places, places_[run]);
-    remember(record.recent_contexts, contexts_[run]);
+    remember(record.recent_places.viewMut(), places_[run]);
+    remember(record.recent_contexts.viewMut(), contexts_[run]);
   }
 
   void HistoryIndex::tally(std::size_t run, int sign) noexcept {
@@ -640,7 +640,9 @@ namespace telar::runtime {
       }
     };
 
-    pool_.run(chunks, work);
+    [[tbc::unsafe("each call writes only the keys of its own chunk and the scratch of its own worker, and only reads the candidates, the records, the texts and the const matcher")]] {
+      pool_.run(chunks, work);
+    }
   }
 
   ds::Option<std::size_t> HistoryIndex::cachedEntry(const HistoryMatcher& matcher) const noexcept {
@@ -880,7 +882,7 @@ namespace telar::runtime {
     Filter filter{.all_texts = query.matcher == nullptr || query.matcher->empty()};
     std::span<const Scored> matched;
 
-    if (!filter.all_texts) {
+    if (query.matcher != nullptr && !filter.all_texts) {
       matched = match(*query.matcher, query.cancelled);
       if (cancelledBy(query.cancelled)) {
         return {.cancelled = true};

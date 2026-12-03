@@ -36,7 +36,7 @@ namespace telar::remote {
     constexpr int keepalive_probes = 3;
 
     void setOption(int socket, int level, int option, int value) noexcept {
-      static_cast<void>(::setsockopt(socket, level, option, &value, sizeof(value)));
+      static_cast<void>(sys::setSocketOption(socket, level, option, value));
     }
 
     // A terminal's keystrokes are small and must not wait for more to fill a segment, and a
@@ -69,12 +69,18 @@ namespace telar::remote {
       int error = 0;
       socklen_t length = sizeof(error);
 
-      return ::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+      [[tbc::unsafe("getsockopt writes at most length bytes, error's size, into error")]] {
+        return ::getsockopt(socket, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+      }
     }
 
-    FileDescriptor connectAddress(const sockaddr* address, socklen_t length, Clock::time_point deadline) noexcept {
-      FileDescriptor socket{::socket(address->sa_family, SOCK_STREAM, IPPROTO_TCP)};
-      const bool reached = socket && prepare(socket.get()) && (::connect(socket.get(), address, length) == 0 || (sys::lastError() == EINPROGRESS && connected(socket.get(), deadline)));
+    [[tbc::unchecked("address points at length readable bytes of a sockaddr")]] FileDescriptor connectAddress(const sockaddr* address, socklen_t length, Clock::time_point deadline) noexcept {
+      if (address == nullptr) {
+        return FileDescriptor{};
+      }
+
+      FileDescriptor socket{sys::socket(address->sa_family, SOCK_STREAM, IPPROTO_TCP)};
+      [[tbc::unsafe("connect reads length bytes at address, which the precondition says it holds")]] const bool reached = socket && prepare(socket.get()) && (::connect(socket.get(), address, length) == 0 || (sys::lastError() == EINPROGRESS && connected(socket.get(), deadline)));
 
       if (reached) {
         tuneTcp(socket.get());
@@ -98,7 +104,9 @@ namespace telar::remote {
     }
 
     const sockaddr* generic(const sockaddr_un& address) noexcept {
-      return reinterpret_cast<const sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      [[tbc::unsafe("sockaddr_un starts with the family every sockaddr does, the view the socket API takes")]] {
+        return reinterpret_cast<const sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      }
     }
 
     // Accepts whatever certificate the peer presents: each end names the other by its key once
@@ -109,9 +117,13 @@ namespace telar::remote {
 
     // Answers with the first service the client offers that this gateway knows.
     int selectService(SSL* /*connection*/, const unsigned char** selected, unsigned char* length, const unsigned char* offered, unsigned offered_length, void* /*argument*/) noexcept { // NOLINT(readability-function-size): OpenSSL's ALPN callback takes six parameters
+      if (selected == nullptr || length == nullptr) {
+        return SSL_TLSEXT_ERR_ALERT_FATAL;
+      }
+
 #pragma clang unsafe_buffer_usage begin
       // OpenSSL hands the offer as a pointer and its length.
-      std::span<const unsigned char> names{offered, offered_length};
+      [[tbc::unsafe("OpenSSL's ALPN callback contract hands offered_length bytes at offered")]] std::span<const unsigned char> names{offered, offered_length};
 #pragma clang unsafe_buffer_usage end
 
       while (!names.empty()) {
@@ -122,7 +134,7 @@ namespace telar::remote {
           return SSL_TLSEXT_ERR_ALERT_FATAL;
         }
 
-        const std::string_view name{reinterpret_cast<const char*>(names.data()), size}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
+        const auto name = ds::asText(names.first(size));
         if (namedService(name)) {
           // The offer outlives the callback's use of it: OpenSSL copies the selection.
           *selected = tbc::raw(names.data());
@@ -136,8 +148,8 @@ namespace telar::remote {
       return SSL_TLSEXT_ERR_ALERT_FATAL;
     }
 
-    runtime::TlsContext makeContext(const auto* method, const Identity& identity) {
-      runtime::TlsContext context{SSL_CTX_new(method)};
+    [[tbc::unsafe("TLS_server_method and TLS_client_method return OpenSSL's static methods, the context is checked non-null before any call takes it, and OpenSSL takes its own references to identity's live certificate and key")]] runtime::TlsContext makeContext(bool server, const Identity& identity) {
+      runtime::TlsContext context{SSL_CTX_new(server ? TLS_server_method() : TLS_client_method())};
 
       runtime::requireTls(context != nullptr, "Allocate the gateway TLS context");
       runtime::requireTls(SSL_CTX_set_min_proto_version(context.get(), TLS1_3_VERSION) == 1 && SSL_CTX_set_max_proto_version(context.get(), TLS1_3_VERSION) == 1, "Require TLS 1.3");
@@ -251,7 +263,7 @@ namespace telar::remote {
 
       if (!half.empty()) {
         const auto pending = half.pending();
-        const auto written = ::write(local, pending.data(), pending.size());
+        const auto written = sys::write(local, pending);
         if (written > 0) {
           half.drained(static_cast<std::size_t>(written));
           step = Step::moved;
@@ -263,7 +275,7 @@ namespace telar::remote {
       }
 
       if (half.ended && half.empty() && !half.closed) {
-        static_cast<void>(::shutdown(local, SHUT_WR));
+        static_cast<void>(sys::shutdown(local, SHUT_WR));
         half.closed = true;
         step = Step::moved;
       }
@@ -276,7 +288,7 @@ namespace telar::remote {
       Step step = Step::idle;
 
       if (!half.ended && half.empty()) {
-        const auto read = ::read(local, half.bytes.dataMut(), half.bytes.size());
+        const auto read = sys::read(local, half.bytes.viewMut());
         if (read > 0) {
           half.filled(static_cast<std::size_t>(read));
           step = Step::moved;
@@ -368,13 +380,17 @@ namespace telar::remote {
       hints.ai_family = AF_UNSPEC;
       hints.ai_socktype = SOCK_STREAM;
       hints.ai_flags = AI_PASSIVE;
-      if (::getaddrinfo(name.data(), nullptr, &hints, &found) != 0 || found == nullptr) {
+      [[tbc::unsafe("name is zeroed past host, checked shorter than it, so it is a C string, and getaddrinfo writes its list into found")]] const int resolved = ::getaddrinfo(name.data(), nullptr, &hints, &found);
+      if (resolved != 0 || found == nullptr) {
         throw SystemError{"Resolve the gateway listen address", EADDRNOTAVAIL};
       }
 
-      const auto copied = runtime::NetworkAddress::copy(found->ai_addr, found->ai_addrlen);
+      [[tbc::unsafe("found is getaddrinfo's first entry, whose ai_addr holds ai_addrlen bytes")]] const auto copied = runtime::NetworkAddress::copy(found->ai_addr, found->ai_addrlen);
 
-      ::freeaddrinfo(found);
+      [[tbc::unsafe("found is the list getaddrinfo returned, freed once, after its last use")]] {
+        ::freeaddrinfo(found);
+      }
+
       if (!copied) {
         throw SystemError{"Resolve the gateway listen address", EAFNOSUPPORT};
       }
@@ -383,12 +399,12 @@ namespace telar::remote {
       address.setPort(port);
     }
 
-    FileDescriptor socket{::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
+    FileDescriptor socket{sys::socket(address.storage.ss_family, SOCK_STREAM, IPPROTO_TCP)};
     if (!socket && every_family) {
       // A machine without IPv6 listens on every IPv4 address instead.
       every_family = false;
       address = runtime::NetworkAddress::ipv4(in_addr{}, port);
-      socket.reset(::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
+      socket.reset(sys::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP));
     }
 
     if (!socket) {
@@ -402,20 +418,20 @@ namespace telar::remote {
       setOption(socket.get(), IPPROTO_IPV6, IPV6_V6ONLY, 0);
     }
 
-    if (::bind(socket.get(), address.address(), address.length) != 0 || ::listen(socket.get(), listen_backlog) != 0) {
+    [[tbc::unsafe("bind reads address.length bytes of address's storage, which address() views")]] const bool listening = ::bind(socket.get(), address.address(), address.length) == 0 && ::listen(socket.get(), listen_backlog) == 0;
+    if (!listening) {
       throw SystemError{"Listen on the gateway address"};
     }
 
     sockaddr_storage bound{};
     socklen_t length = sizeof(bound);
 
-    if (::getsockname(socket.get(), reinterpret_cast<sockaddr*>(&bound), &length) != 0) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    [[tbc::unsafe("getsockname writes at most length bytes, bound's size, into bound, viewed as the sockaddr the socket API takes")]] const int named = ::getsockname(socket.get(), reinterpret_cast<sockaddr*>(&bound), &length); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    if (named != 0) {
       throw SystemError{"Read the gateway listener's port"};
     }
 
-    const auto bound_port = bound.ss_family == AF_INET6
-                                ? reinterpret_cast<const sockaddr_in6*>(&bound)->sin6_port // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the family names the address type
-                                : reinterpret_cast<const sockaddr_in*>(&bound)->sin_port;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the family names the address type
+    [[tbc::unsafe("sockaddr_storage is sized and aligned for both families, and ss_family is checked to name the one each cast views")]] const auto bound_port = bound.ss_family == AF_INET6 ? reinterpret_cast<const sockaddr_in6*>(&bound)->sin6_port : reinterpret_cast<const sockaddr_in*>(&bound)->sin_port; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the family names the address type
 
     return {.socket = std::move(socket), .port = ntohs(bound_port)};
   }
@@ -436,28 +452,34 @@ namespace telar::remote {
     static_cast<void>(std::to_chars(digits.data(), std::to_address(digits.end()), port));
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    if (::getaddrinfo(name.data(), service.data(), &hints, &found) != 0) {
+    [[tbc::unsafe("name and service are zeroed past what is copied into them, which leaves each its last byte, so both are C strings, and getaddrinfo writes its list into found")]] const int resolved = ::getaddrinfo(name.data(), service.data(), &hints, &found);
+    if (resolved != 0) {
       return FileDescriptor{};
     }
 
     FileDescriptor socket;
 
-    for (const auto* candidate = found; candidate != nullptr && !socket; candidate = candidate->ai_next) {
-      socket = connectAddress(candidate->ai_addr, candidate->ai_addrlen, deadline);
+    [[tbc::unsafe("each entry of getaddrinfo's list holds ai_addrlen bytes at ai_addr, ai_next ends the list with null, and the list is freed once, after its last use")]] {
+      for (const auto* candidate = found; candidate != nullptr && !socket; candidate = candidate->ai_next) {
+        socket = connectAddress(candidate->ai_addr, candidate->ai_addrlen, deadline);
+      }
+
+      ::freeaddrinfo(found);
     }
 
-    ::freeaddrinfo(found);
     return socket;
   }
 
   FileDescriptor connectLoopback(std::uint16_t port, Clock::time_point deadline) noexcept {
     const auto six = runtime::NetworkAddress::ipv6(in6addr_loopback, port);
-    auto socket = connectAddress(six.address(), six.length, deadline);
+    [[tbc::unsafe("a NetworkAddress's address() views the length bytes of its storage")]] auto socket = connectAddress(six.address(), six.length, deadline);
 
     if (!socket) {
       const auto four = runtime::NetworkAddress::ipv4(in_addr{.s_addr = htonl(INADDR_LOOPBACK)}, port);
 
-      socket = connectAddress(four.address(), four.length, deadline);
+      [[tbc::unsafe("a NetworkAddress's address() views the length bytes of its storage")]] {
+        socket = connectAddress(four.address(), four.length, deadline);
+      }
     }
 
     return socket;
@@ -468,25 +490,28 @@ namespace telar::remote {
     const auto address = unixAddress(path);
     // The socket's directory must be the user's own, as the runtime's is.
     const auto parent = runtime::openPrivateParent(path);
-    FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    FileDescriptor socket{sys::socket(AF_UNIX, SOCK_STREAM, 0)};
 
     if (!socket) {
       throw SystemError{"Create the gateway socket"};
     }
 
     runtime::configureProxySocket(socket.get());
-    if (::bind(socket.get(), generic(address), sizeof(address)) != 0) {
+    [[tbc::unsafe("bind reads sizeof(address) bytes of address")]] const int bound = ::bind(socket.get(), generic(address), sizeof(address));
+    if (bound != 0) {
       if (sys::lastError() != EADDRINUSE || connectUnix(path)) {
         throw SystemError{"Bind the gateway socket", EADDRINUSE};
       }
 
       // Nobody listens on the socket a gateway that died left behind.
-      if (::unlink(std::data(address.sun_path)) != 0 || ::bind(socket.get(), generic(address), sizeof(address)) != 0) {
+      [[tbc::unsafe("unixAddress checked path shorter than sun_path, which is zeroed past it, so sun_path is a C string, and bind reads sizeof(address) bytes of address")]] const bool replaced = ::unlink(std::data(address.sun_path)) == 0 && ::bind(socket.get(), generic(address), sizeof(address)) == 0;
+      if (!replaced) {
         throw SystemError{"Replace the stale gateway socket"};
       }
     }
 
-    if (::chmod(std::data(address.sun_path), owner_only) != 0 || ::listen(socket.get(), listen_backlog) != 0) {
+    [[tbc::unsafe("unixAddress checked path shorter than sun_path, which is zeroed past it, so sun_path is a C string")]] const bool listening = ::chmod(std::data(address.sun_path), owner_only) == 0 && ::listen(socket.get(), listen_backlog) == 0;
+    if (!listening) {
       throw SystemError{"Listen on the gateway socket"};
     }
 
@@ -502,10 +527,11 @@ namespace telar::remote {
 
     address.sun_family = AF_UNIX;
     std::ranges::copy(path, std::span{address.sun_path}.begin());
-    FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    FileDescriptor socket{sys::socket(AF_UNIX, SOCK_STREAM, 0)};
 
     // A local connect completes or fails at once, so it is made before the socket stops blocking.
-    if (!socket || ::connect(socket.get(), generic(address), sizeof(address)) != 0 || !prepare(socket.get())) {
+    [[tbc::unsafe("connect reads sizeof(address) bytes of address")]] const bool reached = socket && ::connect(socket.get(), generic(address), sizeof(address)) == 0 && prepare(socket.get());
+    if (!reached) {
       socket.reset();
     }
 
@@ -513,7 +539,7 @@ namespace telar::remote {
   }
 
   FileDescriptor acceptConnection(int listener) noexcept {
-    FileDescriptor connection{::accept(listener, nullptr, nullptr)};
+    [[tbc::unsafe("accept, given no address to fill, takes integers, and the descriptor it returns is this FileDescriptor's to own")]] FileDescriptor connection{::accept(listener, nullptr, nullptr)};
 
     if (connection && !prepare(connection.get())) {
       connection.reset();
@@ -524,8 +550,8 @@ namespace telar::remote {
 
   bool waitReady(int descriptor, short events, Clock::time_point deadline) noexcept {
     for (;;) {
-      pollfd entry{.fd = descriptor, .events = events, .revents = 0};
-      const int ready = ::poll(&entry, 1, pollTimeout(deadline));
+      ds::Array entries{pollfd{.fd = descriptor, .events = events, .revents = 0}};
+      const int ready = sys::poll(entries.viewMut(), pollTimeout(deadline));
       if (ready > 0) {
         return true;
       }
@@ -538,7 +564,7 @@ namespace telar::remote {
 
   bool writeText(int descriptor, std::string_view text, Clock::time_point deadline) noexcept {
     while (!text.empty()) {
-      const auto written = ::write(descriptor, text.data(), text.size());
+      const auto written = sys::write(descriptor, text);
       if (written > 0) {
         text.remove_prefix(static_cast<std::size_t>(written));
       } else if (!runtime::socketWouldBlock(sys::lastError()) || !waitReady(descriptor, POLLOUT, deadline)) {
@@ -553,14 +579,14 @@ namespace telar::remote {
     std::size_t length = 0;
 
     while (length < line.size()) {
-      char byte = 0;
-      const auto count = ::read(descriptor, &byte, 1);
+      ds::Array<char, 1> byte{};
+      const auto count = sys::read(descriptor, byte.viewMut());
       if (count == 1) {
-        if (byte == '\n') {
+        if (byte[0] == '\n') {
           return std::string_view{line.data(), length};
         }
 
-        line[length++] = byte;
+        line[length++] = byte[0];
       } else if (count == 0 || !runtime::socketWouldBlock(sys::lastError()) || !waitReady(descriptor, POLLIN, deadline)) {
         return ds::none;
       }
@@ -570,13 +596,15 @@ namespace telar::remote {
   }
 
   Contexts::Contexts(const Identity& identity)
-      : server_(makeContext(TLS_server_method(), identity)),
-        client_(makeContext(TLS_client_method(), identity)) {
+      : server_(makeContext(true, identity)),
+        client_(makeContext(false, identity)) {
     // A gateway asks every client for its certificate; a client always checks the gateway's.
-    SSL_CTX_set_verify(server_.get(), runtime::combineFlags(SSL_VERIFY_PEER, SSL_VERIFY_FAIL_IF_NO_PEER_CERT), nullptr);
-    SSL_CTX_set_verify(client_.get(), SSL_VERIFY_PEER, nullptr);
-    SSL_CTX_set_alpn_select_cb(server_.get(), &selectService, nullptr);
-    runtime::requireTls(SSL_CTX_set_num_tickets(server_.get(), 0) == 1, "Disable TLS session tickets");
+    [[tbc::unsafe("server_ and client_ hold the live contexts makeContext checked non-null, and selectService is noexcept and reads only the offer OpenSSL hands it")]] {
+      SSL_CTX_set_verify(server_.get(), runtime::combineFlags(SSL_VERIFY_PEER, SSL_VERIFY_FAIL_IF_NO_PEER_CERT), nullptr);
+      SSL_CTX_set_verify(client_.get(), SSL_VERIFY_PEER, nullptr);
+      SSL_CTX_set_alpn_select_cb(server_.get(), &selectService, nullptr);
+      runtime::requireTls(SSL_CTX_set_num_tickets(server_.get(), 0) == 1, "Disable TLS session tickets");
+    }
   }
 
   SSL_CTX* Contexts::server() const noexcept {
@@ -592,14 +620,18 @@ namespace telar::remote {
         connection_(std::move(connection)) {}
 
   Channel Channel::accept(const Contexts& contexts, FileDescriptor socket, Clock::time_point deadline) {
-    runtime::TlsConnection connection{SSL_new(contexts.server())};
+    [[tbc::unsafe("contexts.server() is the live context Contexts holds, and the connection SSL_new returns is TlsConnection's to own")]] runtime::TlsConnection connection{SSL_new(contexts.server())};
+    [[tbc::unsafe("connection is checked non-null before SSL_set_fd takes it")]] const bool attached = connection && SSL_set_fd(connection.get(), socket.get()) == 1;
 
-    if (!connection || SSL_set_fd(connection.get(), socket.get()) != 1) {
+    if (!attached) {
       throw ChannelFailure{"Allocate the TLS connection"};
     }
 
     tuneTcp(socket.get());
-    SSL_set_accept_state(connection.get());
+    [[tbc::unsafe("connection is the live connection checked non-null above")]] {
+      SSL_set_accept_state(connection.get());
+    }
+
     Channel channel{std::move(socket), std::move(connection)};
 
     channel.handshake(deadline);
@@ -607,8 +639,11 @@ namespace telar::remote {
     const unsigned char* name = nullptr;
     unsigned length = 0;
 
-    SSL_get0_alpn_selected(channel.connection_.get(), &name, &length);
-    const auto service = namedService({reinterpret_cast<const char*>(name), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
+    [[tbc::unsafe("the channel's connection is live, and SSL_get0_alpn_selected only writes name and length")]] {
+      SSL_get0_alpn_selected(channel.connection_.get(), &name, &length);
+    }
+
+    [[tbc::unsafe("name is null with length 0 or points at the length bytes the connection keeps, and char may alias them")]] const auto service = namedService({reinterpret_cast<const char*>(name), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
     if (!service) {
       throw ChannelFailure{"The client asked for no service"};
     }
@@ -623,17 +658,21 @@ namespace telar::remote {
       throw ChannelFailure{"The gateway does not answer at its address"};
     }
 
-    runtime::TlsConnection connection{SSL_new(contexts.client())};
+    [[tbc::unsafe("contexts.client() is the live context Contexts holds, and the connection SSL_new returns is TlsConnection's to own")]] runtime::TlsConnection connection{SSL_new(contexts.client())};
     ds::Array<unsigned char, offer_bytes> offer{};
     const auto name = serviceName(service);
 
     offer.atMut(0) = static_cast<unsigned char>(name.size());
     std::ranges::copy(name, offer.viewMut().subspan(1).begin());
-    if (!connection || SSL_set_fd(connection.get(), socket.get()) != 1 || SSL_set_alpn_protos(connection.get(), offer.data(), static_cast<unsigned>(name.size() + 1)) != 0) {
+    [[tbc::unsafe("connection is checked non-null before the calls that take it, and offer holds the name.size() + 1 bytes SSL_set_alpn_protos copies, as the copy above checks")]] const bool attached = connection && SSL_set_fd(connection.get(), socket.get()) == 1 && SSL_set_alpn_protos(connection.get(), offer.data(), static_cast<unsigned>(name.size() + 1)) == 0;
+    if (!attached) {
       throw ChannelFailure{"Allocate the TLS connection"};
     }
 
-    SSL_set_connect_state(connection.get());
+    [[tbc::unsafe("connection is the live connection checked non-null above")]] {
+      SSL_set_connect_state(connection.get());
+    }
+
     Channel channel{std::move(socket), std::move(connection)};
 
     channel.handshake(deadline);
@@ -645,8 +684,12 @@ namespace telar::remote {
     const unsigned char* selected = nullptr;
     unsigned length = 0;
 
-    SSL_get0_alpn_selected(channel.connection_.get(), &selected, &length);
-    if (std::string_view{reinterpret_cast<const char*>(selected), length} != name) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
+    [[tbc::unsafe("the channel's connection is live, and SSL_get0_alpn_selected only writes selected and length")]] {
+      SSL_get0_alpn_selected(channel.connection_.get(), &selected, &length);
+    }
+
+    [[tbc::unsafe("selected is null with length 0 or points at the length bytes the connection keeps, and char may alias them")]] const std::string_view agreed{reinterpret_cast<const char*>(selected), length}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): ALPN names are ASCII text
+    if (agreed != name) {
       throw ChannelFailure{"The gateway does not offer the service"};
     }
 
@@ -662,9 +705,9 @@ namespace telar::remote {
   }
 
   bool Channel::disturbed() const noexcept {
-    pollfd entry{.fd = socket_.get(), .events = POLLIN, .revents = 0};
+    ds::Array entries{pollfd{.fd = socket_.get(), .events = POLLIN, .revents = 0}};
 
-    return buffered() || ::poll(&entry, 1, 0) != 0;
+    return buffered() || sys::poll(entries.viewMut(), 0) != 0;
   }
 
   Service Channel::service() const noexcept {
@@ -681,13 +724,17 @@ namespace telar::remote {
 
   void Channel::handshake(Clock::time_point deadline) {
     for (;;) {
-      ERR_clear_error();
-      const int status = SSL_do_handshake(connection_.get());
+      // accept and dial hand handshake the connection they checked non-null.
+      [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
+        ERR_clear_error();
+      }
+
+      [[tbc::unsafe("connection_ is the live connection accept or dial checked")]] const int status = SSL_do_handshake(connection_.get());
       if (status == 1) {
         return;
       }
 
-      const int error = SSL_get_error(connection_.get(), status);
+      [[tbc::unsafe("connection_ is the live connection accept or dial checked")]] const int error = SSL_get_error(connection_.get(), status);
       if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
         throw ChannelFailure{"The TLS handshake failed"};
       }
@@ -699,7 +746,7 @@ namespace telar::remote {
   }
 
   void Channel::identifyPeer() {
-    const runtime::TlsCertificate certificate{SSL_get1_peer_certificate(connection_.get())};
+    [[tbc::unsafe("connection_ is the live connection accept or dial checked, and the certificate it returns with a reference is TlsCertificate's to own")]] const runtime::TlsCertificate certificate{SSL_get1_peer_certificate(connection_.get())};
 
     if (!certificate) {
       throw ChannelFailure{"The peer presented no key"};
@@ -709,7 +756,10 @@ namespace telar::remote {
   }
 
   Transfer Channel::stalled(int status) noexcept {
-    switch (SSL_get_error(connection_.get(), status)) {
+    // read, write and finish call it only once they found connection_ set.
+    [[tbc::unsafe("connection_ is set, as each caller checks first")]] const int error = SSL_get_error(connection_.get(), status);
+
+    switch (error) {
     case SSL_ERROR_WANT_READ:
       return {.state = Transfer::State::wants_read};
     case SSL_ERROR_WANT_WRITE:
@@ -746,11 +796,14 @@ namespace telar::remote {
     std::size_t count = 0;
 
     if (!connection_) {
-      return localResult(::read(socket_.get(), bytes.data(), bytes.size()), true);
+      return localResult(sys::read(socket_.get(), bytes), true);
     }
 
-    ERR_clear_error();
-    const int status = SSL_read_ex(connection_.get(), bytes.data(), bytes.size(), &count);
+    [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
+    [[tbc::unsafe("connection_ is checked set above, and SSL_read_ex writes at most bytes.size() bytes into bytes")]] const int status = SSL_read_ex(connection_.get(), bytes.data(), bytes.size(), &count);
 
     return status == 1 ? Transfer{.state = Transfer::State::done, .bytes = count} : stalled(status);
   }
@@ -759,30 +812,38 @@ namespace telar::remote {
     std::size_t count = 0;
 
     if (!connection_) {
-      return localResult(::write(socket_.get(), bytes.data(), bytes.size()), false);
+      return localResult(sys::write(socket_.get(), bytes), false);
     }
 
-    ERR_clear_error();
-    const int status = SSL_write_ex(connection_.get(), bytes.data(), bytes.size(), &count);
+    [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
+    [[tbc::unsafe("connection_ is checked set above, and SSL_write_ex reads at most bytes.size() bytes of bytes")]] const int status = SSL_write_ex(connection_.get(), bytes.data(), bytes.size(), &count);
 
     return status == 1 ? Transfer{.state = Transfer::State::done, .bytes = count} : stalled(status);
   }
 
   Transfer Channel::finish() noexcept {
     if (!connection_) {
-      static_cast<void>(::shutdown(socket_.get(), SHUT_WR));
+      static_cast<void>(sys::shutdown(socket_.get(), SHUT_WR));
       return {};
     }
 
-    ERR_clear_error();
-    const int status = SSL_shutdown(connection_.get());
+    [[tbc::unsafe("ERR_clear_error only clears this thread's error queue")]] {
+      ERR_clear_error();
+    }
+
+    [[tbc::unsafe("connection_ is checked set above")]] const int status = SSL_shutdown(connection_.get());
 
     // Zero says the notice went out and the peer's has not come yet, which is all this end awaits.
     return status >= 0 ? Transfer{} : stalled(status);
   }
 
   bool Channel::buffered() const noexcept {
-    return connection_ && SSL_pending(connection_.get()) > 0;
+    [[tbc::unsafe("connection_ is checked set before SSL_pending takes it")]] {
+      return connection_ && SSL_pending(connection_.get()) > 0;
+    }
   }
 
   void Channel::send(std::span<const std::uint8_t> bytes, Clock::time_point deadline) {
@@ -868,7 +929,8 @@ namespace telar::remote {
             pollfd{.fd = local, .events = static_cast<short>(interest.local), .revents = 0},
         };
 
-        if (::poll(entries.dataMut(), entries.size(), -1) < 0 && sys::lastError() != EINTR) {
+        const auto polled = sys::poll(entries.viewMut(), -1);
+        if (polled < 0 && sys::lastError() != EINTR) {
           return;
         }
       }
@@ -964,7 +1026,8 @@ namespace telar::remote {
 
     const auto origin = pending.subspan(PortNotice::header_bytes, length);
 
-    notice.origin.assign({reinterpret_cast<const char*>(origin.data()), origin.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the origin's bytes are read as text
+    notice.origin.assign(ds::asText(origin));
+
     begin_ += PortNotice::header_bytes + length;
     return notice;
   }

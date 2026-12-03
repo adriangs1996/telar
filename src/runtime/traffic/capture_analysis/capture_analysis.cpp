@@ -184,7 +184,10 @@ namespace telar::runtime::traffic {
   ds::Array<char, INET6_ADDRSTRLEN> IpPayload::addressText(const ds::Array<Byte, address_bytes>& address, bool ipv6) noexcept {
     ds::Array<char, INET6_ADDRSTRLEN> text{};
 
-    ::inet_ntop(ipv6 ? AF_INET6 : AF_INET, address.data(), text.dataMut(), text.size());
+    [[tbc::unsafe("address holds address_bytes bytes, an in6_addr's size and more than an in_addr's, and inet_ntop writes at most text.size() bytes, its text terminated")]] {
+      ::inet_ntop(ipv6 ? AF_INET6 : AF_INET, address.data(), text.dataMut(), text.size());
+    }
+
     return text;
   }
 
@@ -529,7 +532,7 @@ namespace telar::runtime::traffic {
     const auto written = ipv6 ? std::format_to_n(buffer.dataMut(), buffer.size(), "[{}]:{}", name, port) : std::format_to_n(buffer.dataMut(), buffer.size(), "{}:{}", name, port);
     FixedText<text_bytes> text;
 
-    text.assign({buffer.data(), static_cast<std::size_t>(written.out - buffer.data())});
+    text.assign(std::string_view{buffer.data(), written.out});
     return text;
   }
 

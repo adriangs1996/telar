@@ -9,7 +9,13 @@ export {
   namespace telar::runtime {
 
     // A pipe one thread notifies and another drains: both ends share it.
-    class [[tbc::shared]] CompletionSignal {
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say: a worker notifies it while its owner drains
+    // and polls it.
+    // - reader_ and writer_ are written only by the constructor and by a move, which takes the
+    //   signal whole; every method reads a descriptor and hands it to the kernel, which
+    //   serializes the writes and reads of one pipe.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] CompletionSignal {
     public:
       CompletionSignal();
 

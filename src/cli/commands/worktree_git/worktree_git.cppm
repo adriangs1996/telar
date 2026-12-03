@@ -106,7 +106,7 @@ export {
 
       static Target parse(std::string_view value);
 
-      std::uint64_t resolve(const char* variable) const;
+      [[nodiscard]] std::uint64_t resolve(std::string_view variable) const;
     };
 
     struct WorkspaceOptions {

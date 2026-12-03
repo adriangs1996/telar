@@ -53,8 +53,18 @@ export namespace telar::gui::inline foundation::inline core {
     AttachmentMarkerPolicy marker_policy = AttachmentMarkerPolicy::ordered;
   };
 
+  // Owned bytes, erased before they are released, as a ds::Vec of bytes that erases.
+  //
+  // Send and Sync as its allocator is, as ds::Vec<u8, A> is. data_ is the one pointer to its
+  // storage: copies are deleted and a move takes it, leaving the source empty, so the thread that
+  // holds the object is the only one that writes or frees the bytes. A const member only reads
+  // them, so shared objects are read, never written, from any thread. memory_ is only called to
+  // allocate and release, from the thread that holds the object: an allocator other threads keep
+  // using is safe to call there when it is Sync. The marker asks the argument for the trait it
+  // declares, Send for Send, as ds::Vec's does; the allocators that declare Send, ConcurrentMemory,
+  // declare Sync too.
   template <Allocator Memory>
-  class [[tbc::generic]] SensitiveBytes {
+  class [[tbc::generic]] [[tbc::send]] [[tbc::sync]] SensitiveBytes {
   public:
     explicit SensitiveBytes(Memory& memory) noexcept
         : memory_(&memory) {}
@@ -149,7 +159,9 @@ export namespace telar::gui::inline foundation::inline core {
     void clear() noexcept {
       if (data_ != nullptr) {
         eraseSensitiveBytes(std::as_writable_bytes(bytesAt(data_, size_)));
-        memory_->deallocate(data_, capacity_, alignof(std::uint8_t));
+        if (memory_ != nullptr) {
+          memory_->deallocate(data_, capacity_, alignof(std::uint8_t));
+        }
       }
 
       data_ = nullptr;
@@ -168,7 +180,7 @@ export namespace telar::gui::inline foundation::inline core {
     }
 
     void reserve(std::size_t capacity) {
-      auto* const replacement = static_cast<std::uint8_t*>(memory_->allocate(capacity, alignof(std::uint8_t)));
+      [[tbc::unsafe("the allocator returns capacity bytes aligned for a byte, or null, which the next line checks")]] auto* const replacement = static_cast<std::uint8_t*>(memory_->allocate(capacity, alignof(std::uint8_t)));
       if (replacement == nullptr) {
         throw std::bad_alloc{};
       }

@@ -5,6 +5,7 @@ import telar.tbc;
 import telar.sys.posix;
 import telar.platform.error;
 import telar.platform.fs;
+import telar.platform.paths;
 import telar.platform.primitives;
 import telar.platform.process;
 import telar.runtime.files.entry;
@@ -70,7 +71,9 @@ namespace telar::runtime {
 
     ds::Option<struct stat> statOf(const Path& path) noexcept {
       struct stat status{};
-      if (::lstat(path.data(), &status) != 0) {
+      const auto listed = lstatPath(path, status);
+
+      if (listed != 0) {
         return ds::none;
       }
 
@@ -86,12 +89,14 @@ namespace telar::runtime {
     }
 
     // Removes what a copy that failed left behind: only what this runtime just wrote.
-    void removeCopy(int directory, const char* name, std::size_t depth) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
-      if (::unlinkat(directory, name, 0) == 0 || depth == copy_depth) {
+    void removeCopy(int directory, std::string_view name, std::size_t depth) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
+      const auto unlinked = unlinkAtPath(directory, name);
+
+      if (unlinked == 0 || depth == copy_depth) {
         return;
       }
 
-      FileDescriptor child{::openat(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor child{openAtPath(directory, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!child) {
         return;
       }
@@ -105,7 +110,7 @@ namespace telar::runtime {
       } catch (const SystemError&) { // NOLINT(bugprone-empty-catch): what could not be listed stays, and the directory with it
       }
 
-      ::unlinkat(directory, name, AT_REMOVEDIR);
+      unlinkAtPath(directory, name, AT_REMOVEDIR);
     }
 
     // What a copy carries down the directory it copies.
@@ -117,32 +122,31 @@ namespace telar::runtime {
     // One entry to copy: `name` of the directory `source`, as `made` of the directory `target`.
     struct EntryCopy {
       int source;
-      const char* name;
+      std::string_view name;
       int target;
-      const char* made;
+      std::string_view made;
     };
 
     int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept;
 
     int copyLink(const EntryCopy& entry) noexcept {
       ds::Array<char, PATH_MAX> destination{};
-      const auto length = ::readlinkat(entry.source, entry.name, destination.viewMut().data(), destination.size() - 1);
-
-      return length < 0 || ::symlinkat(destination.data(), entry.target, entry.made) != 0 ? sys::lastError() : 0;
-    }
-
-    // Writes all of `bytes` to `output`. Returns 0, or the error that stopped it.
-    int writeAll(int output, std::span<const Byte> bytes) noexcept {
-      while (!bytes.empty()) {
-        const auto count = ::write(output, bytes.data(), bytes.size());
-        if (count < 0 && sys::lastError() != EINTR) {
-          return sys::lastError();
-        }
-
-        bytes = bytes.subspan(count < 0 ? 0 : static_cast<std::size_t>(count));
+      const auto length = readlinkAtPath(entry.source, entry.name, destination.viewMut().first(destination.size() - 1));
+      if (length < 0) {
+        return sys::lastError();
       }
 
-      return 0;
+      if (entry.made.size() >= PATH_MAX || entry.made.contains('\0')) {
+        return EINVAL;
+      }
+
+      ds::Array<char, PATH_MAX> made{};
+
+      std::ranges::copy(entry.made, made.viewMut().begin());
+      // The last byte of destination, which readlinkat does not write, stays the NUL it was made with.
+      [[tbc::unsafe("destination and made start zeroed and hold trailing NULs")]] const auto linked = ::symlinkat(destination.data(), entry.target, made.data());
+
+      return linked != 0 ? sys::lastError() : 0;
     }
 
     constexpr mode_t permissionsOf(const struct stat& status) noexcept {
@@ -150,8 +154,8 @@ namespace telar::runtime {
     }
 
     int copyFile(const EntryCopy& entry, const struct stat& status, const Copy& copy) noexcept {
-      const FileDescriptor input{::openat(entry.source, entry.name, combineFlags(O_RDONLY, O_NOFOLLOW, O_CLOEXEC))};                                          // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      const FileDescriptor output{::openat(entry.target, entry.made, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), permissionsOf(status))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const FileDescriptor input{openAtPath(entry.source, entry.name, combineFlags(O_RDONLY, O_NOFOLLOW, O_CLOEXEC))};
+      const FileDescriptor output{openAtPath(entry.target, entry.made, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), permissionsOf(status))};
       if (!input || !output) {
         return sys::lastError();
       }
@@ -161,7 +165,7 @@ namespace telar::runtime {
           return ECANCELED;
         }
 
-        const auto read = ::read(input.get(), copy.buffer.data(), copy.buffer.size());
+        const auto read = sys::read(input.get(), copy.buffer);
         if (read < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -170,7 +174,7 @@ namespace telar::runtime {
           return read < 0 ? sys::lastError() : 0;
         }
 
-        if (const int failure = writeAll(output.get(), copy.buffer.first(static_cast<std::size_t>(read))); failure != 0) {
+        if (const int failure = writeDescriptor(output.get(), copy.buffer.first(static_cast<std::size_t>(read))); failure != 0) {
           return failure;
         }
       }
@@ -182,12 +186,14 @@ namespace telar::runtime {
       }
 
       // Writable while it is filled, whatever the source's own permissions.
-      if (::mkdirat(entry.target, entry.made, permissionsOf(status) | private_directory) != 0) {
+      const auto made = mkdirAtPath(entry.target, entry.made, permissionsOf(status) | private_directory);
+
+      if (made != 0) {
         return sys::lastError();
       }
 
-      FileDescriptor from{::openat(entry.source, entry.name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};       // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-      const FileDescriptor into{::openat(entry.target, entry.made, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor from{openAtPath(entry.source, entry.name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
+      const FileDescriptor into{openAtPath(entry.target, entry.made, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!from || !into) {
         return sys::lastError();
       }
@@ -196,8 +202,9 @@ namespace telar::runtime {
         DirectoryStream stream{std::move(from)};
 
         while (const auto* listed = stream.next()) {
-          const auto* const child = std::data(listed->d_name);
-          if (const int failure = copyEntry({.source = stream.descriptor(), .name = child, .target = into.get(), .made = child}, depth + 1, copy); failure != 0) {
+          const std::string_view child{std::data(listed->d_name)};
+          const int failure = copyEntry({.source = stream.descriptor(), .name = child, .target = into.get(), .made = child}, depth + 1, copy);
+          if (failure != 0) {
             return failure;
           }
         }
@@ -212,7 +219,7 @@ namespace telar::runtime {
     // 0, or the error that stopped it; what it wrote by then stays for the caller to remove.
     int copyEntry(const EntryCopy& entry, std::size_t depth, const Copy& copy) noexcept { // NOLINT(misc-no-recursion): a copy is copy_depth directories deep at most
       struct stat status{};
-      if (::fstatat(entry.source, entry.name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (fstatAtPath(entry.source, entry.name, status, AT_SYMLINK_NOFOLLOW) != 0) {
         return sys::lastError();
       }
 
@@ -233,12 +240,8 @@ namespace telar::runtime {
 
     // Copies `source` to `target`, which does not exist; nothing stays of a copy that failed.
     int copyPath(ConcurrentMemory& memory, const Path& source, const Path& target, const std::atomic<bool>& cancelled) {
-      const Path source_parent{memory, parentOf(source.view())};
-      const Path target_parent{memory, parentOf(target.view())};
-      const Path source_name{memory, nameOf(source.view())};
-      const Path target_name{memory, nameOf(target.view())};
-      const FileDescriptor from{::open(source_parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
-      const FileDescriptor into{::open(target_parent.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor from{openPath(parentOf(source.view()), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
+      const FileDescriptor into{openPath(parentOf(target.view()), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!from || !into) {
         return sys::lastError();
       }
@@ -247,28 +250,22 @@ namespace telar::runtime {
 
       buffer.resize(copy_bytes);
 
-      const int failure = copyEntry({.source = from.get(), .name = source_name.data(), .target = into.get(), .made = target_name.data()}, 0, {.buffer = buffer.viewMut(), .cancelled = cancelled});
+      const auto source_name = nameOf(source.view());
+      const auto target_name = nameOf(target.view());
+      const int failure = copyEntry({.source = from.get(), .name = source_name, .target = into.get(), .made = target_name}, 0, {.buffer = buffer.viewMut(), .cancelled = cancelled});
       if (failure != 0 && failure != EEXIST) {
-        removeCopy(into.get(), target_name.data(), 0);
+        removeCopy(into.get(), target_name, 0);
       }
 
       return failure;
     }
 
     // Creates `path` and the directories above it that are missing, for this account alone.
-    bool createDirectories(Path& path) noexcept {
+    bool createDirectories(const Path& path) noexcept {
       for (std::size_t slash = path.view().find('/', 1);; slash = path.view().find('/', slash + 1)) {
         const bool last = slash == std::string_view::npos;
-
-        if (!last) {
-          path.atMut(slash) = '\0';
-        }
-
-        const bool made = ::mkdir(path.data(), private_directory) == 0 || sys::lastError() == EEXIST;
-
-        if (!last) {
-          path.atMut(slash) = '/';
-        }
+        const std::string_view prefix{path.data(), last ? path.size() : slash};
+        const bool made = mkdirPath(prefix, private_directory) == 0 || sys::lastError() == EEXIST;
 
         if (!made || last) {
           return made;
@@ -292,10 +289,10 @@ namespace telar::runtime {
       return directory;
 #else
       if (top.empty()) {
-        const char* data = std::getenv("XDG_DATA_HOME"); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
+        const auto data = process_environment.lookup("XDG_DATA_HOME");
 
-        if (data != nullptr && data[0] == '/') {
-          Path directory{memory, std::string_view{data}};
+        if (data.starts_with('/')) {
+          Path directory{memory, data};
 
           directory.append("/Trash/files");
           return directory;
@@ -320,13 +317,15 @@ namespace telar::runtime {
       Path top{memory, parentOf(path)};
 
       while (top.view() != "/") {
-        const Path above{memory, parentOf(top.view())};
+        const auto above = parentOf(top.view());
         struct stat status{};
-        if (::lstat(above.data(), &status) != 0 || status.st_dev != device) {
+        const auto listed = lstatPath(above, status);
+
+        if (listed != 0 || status.st_dev != device) {
           break;
         }
 
-        top.assign(above.view());
+        top.truncate(above.size());
       }
 
       return top;
@@ -422,8 +421,11 @@ namespace telar::runtime {
 
         if (copy) {
           failure = copyPath(memory, source, kept, never);
-        } else if (renameAt(AT_FDCWD, source.data(), AT_FDCWD, kept.data(), RenameMode::create_only) != 0) {
-          failure = sys::lastError();
+        } else {
+          const auto renamed = renameAt(AT_FDCWD, source, AT_FDCWD, kept, RenameMode::create_only);
+          if (renamed != 0) {
+            failure = sys::lastError();
+          }
         }
 
         // A name that is taken is the one failure another name mends.
@@ -458,7 +460,7 @@ namespace telar::runtime {
     Path top{memory_};
 
     for (int volume = 0; volume < 2; ++volume) {
-      Path files = trashFiles(memory_, top.view());
+      const Path files = trashFiles(memory_, top.view());
       if (!createDirectories(files)) {
         return ds::none;
       }
@@ -512,9 +514,8 @@ namespace telar::runtime {
   int FileChanger::git(std::string_view directory, std::span<const std::string_view> arguments, const std::atomic<bool>& cancelled) {
     constexpr std::size_t maximum_words = 8;
     ds::Array<char, PATH_MAX> found{};
-    const char* named = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
     // Kept: what looks a program up may read the environment again.
-    const Path path{memory_, named == nullptr ? std::string_view{} : std::string_view{named}};
+    const Path path{memory_, process_environment.lookup("PATH")};
 
     output_.clear();
     if (arguments.size() >= maximum_words || path.empty() || !findExecutable({.path = path.view(), .program = "git"}, found.viewMut())) {
@@ -551,14 +552,16 @@ namespace telar::runtime {
     bool made = false;
 
     if (operation.kind == FileOperationKind::create_directory) {
-      made = ::mkdir(applied.path.data(), permission_bits) == 0;
+      made = mkdirPath(applied.path, permission_bits) == 0;
     } else if (operation.kind == FileOperationKind::link) {
       // What the link says is written as it is: no path of this machine is read for it.
       const Path said{memory_, operation.source};
 
-      made = !said.empty() && !operation.source.contains('\0') && ::symlinkat(said.data(), AT_FDCWD, applied.path.data()) == 0;
+      [[tbc::unsafe("said and applied.path hold NUL-terminated texts")]] {
+        made = !said.empty() && !operation.source.contains('\0') && ::symlinkat(said.data(), AT_FDCWD, applied.path.data()) == 0;
+      }
     } else {
-      const FileDescriptor file{::open(applied.path.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(applied.path, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
 
       made = static_cast<bool>(file);
     }
@@ -612,7 +615,8 @@ namespace telar::runtime {
     int failure = 0;
     bool copied = operation.kind == FileOperationKind::copy;
 
-    if (!copied && renameAt(AT_FDCWD, source.data(), AT_FDCWD, applied.path.data(), RenameMode::create_only) != 0) {
+    const bool moved = copied || renameAt(AT_FDCWD, source, AT_FDCWD, applied.path, RenameMode::create_only) == 0;
+    if (!moved) {
       failure = sys::lastError();
       // Another volume takes a copy, and the source goes to the trash once the copy is whole.
       copied = failure == EXDEV;
@@ -757,7 +761,7 @@ namespace telar::runtime {
       // The directories above one it makes, where the request asks for them: they stay when the
       // change is taken back, as the ones a file written with them had made do.
       if (request.parents && operation.kind == FileOperationKind::create_directory && acceptable(operation.target)) {
-        Path parent{memory_, parentOf(trimmed(operation.target))};
+        const Path parent{memory_, parentOf(trimmed(operation.target))};
 
         static_cast<void>(createDirectories(parent));
       }
@@ -796,7 +800,8 @@ namespace telar::runtime {
         return FileOutcome::stale;
       }
 
-      return renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
+      return renameAt(AT_FDCWD, record.second, AT_FDCWD, record.first, RenameMode::create_only) == 0 ? FileOutcome::done : FileOutcome::refused;
+
     case Step::trashed:
     case Step::restored:
       break;
@@ -808,7 +813,8 @@ namespace telar::runtime {
 
     // What git restored gives way to what it discarded; a trashed file returns only to a free name.
     const auto mode = record.step == Step::restored ? RenameMode::replace : RenameMode::create_only;
-    if (renameAt(AT_FDCWD, record.second.data(), AT_FDCWD, record.first.data(), mode) != 0) {
+    const auto returned = renameAt(AT_FDCWD, record.second, AT_FDCWD, record.first, mode);
+    if (returned != 0) {
       return FileOutcome::refused;
     }
 
@@ -816,7 +822,7 @@ namespace telar::runtime {
     const Path info = trashInfo(memory_, record.second.view());
 
     if (!info.empty()) {
-      ::unlink(info.data());
+      unlinkPath(info);
     }
 #endif
 
@@ -856,7 +862,7 @@ namespace telar::runtime {
       constexpr std::size_t nonce_bytes = 8;
       ds::Array<Byte, nonce_bytes> nonce{};
 
-      randomBytes(nonce.dataMut(), nonce.size());
+      randomBytes(std::as_writable_bytes(nonce.viewMut()));
       partial.assign(parentOf(target));
       if (!partial.view().ends_with('/')) {
         partial.append("/");
@@ -888,21 +894,22 @@ namespace telar::runtime {
         throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
       }
 
-      if (Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
+      if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
         throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
       }
 
       partialFor(partial, request.target);
       // Exclusive: what exists is never written over, and a link there is not followed.
-      file = FileDescriptor{::open(partial.data(), combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
     } else if (partialOf(request.partial, request.target)) {
-      file = FileDescriptor{::open(partial.data(), combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
     } else {
       throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
     }
 
     struct stat status{};
-    if (!file || ::fstat(file.get(), &status) != 0 || !S_ISREG(status.st_mode)) {
+    const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
+    if (!regular) {
       throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
     }
 
@@ -911,7 +918,7 @@ namespace telar::runtime {
       throw RequestError{FailureCode::invalid_request, "The bytes do not go where the file that arrives ends"};
     }
 
-    if (const int failure = writeAll(file.get(), request.bytes); failure != 0) {
+    if (const int failure = writeDescriptor(file.get(), request.bytes); failure != 0) {
       throw RequestError{FailureCode::invalid_request, "The file that arrives could not be written"};
     }
 
@@ -941,7 +948,7 @@ namespace telar::runtime {
         return true;
       }
 
-      ::unlink(file.partial.data());
+      unlinkPath(file.partial);
       return false;
     });
 
@@ -961,7 +968,7 @@ namespace telar::runtime {
 
     if (!request.keep) {
       // What a transfer that stopped left behind: only what this runtime wrote under that name.
-      ::unlink(partial.data());
+      unlinkPath(partial);
       reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::done});
       return;
     }
@@ -984,7 +991,8 @@ namespace telar::runtime {
       return;
     }
 
-    if (renameAt(AT_FDCWD, partial.data(), AT_FDCWD, target.data(), RenameMode::create_only) != 0) {
+    const auto published = renameAt(AT_FDCWD, partial, AT_FDCWD, target, RenameMode::create_only);
+    if (published != 0) {
       reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = outcomeOf(sys::lastError())});
       return;
     }

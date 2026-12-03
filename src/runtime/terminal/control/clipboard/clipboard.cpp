@@ -267,7 +267,7 @@ namespace telar::runtime::control {
     static_assert(alphabet.size() == alphabet_size);
     ds::Array<std::uint8_t, password_length> random{};
 
-    randomBytes(random.dataMut(), random.size());
+    randomBytes(std::as_writable_bytes(random.viewMut()));
     ds::Array<char, password_length> output{};
 
     for (std::size_t index = 0; index < output.size(); ++index) {
@@ -973,7 +973,7 @@ namespace telar::runtime::control {
 
   Clipboard::Pending::Pending(ConcurrentMemory& memory)
       : text(memory) {
-    randomBytes(&nonce, sizeof(nonce));
+    randomBytes(std::as_writable_bytes(std::span{&nonce, 1}));
     if (nonce == 0) {
       nonce = 1;
     }

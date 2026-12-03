@@ -434,7 +434,7 @@ export {
       constexpr unsigned nibble_bits = 4;
       constexpr unsigned nibble_mask = 0x0f;
 
-      TELAR_ASSERT(output.size() >= 2 * bytes.size());
+      TELAR_CHECK(output.size() >= 2 * bytes.size());
       for (std::size_t index = 0; index < bytes.size(); ++index) {
         output[2 * index] = digits[bytes[index] >> nibble_bits];
         output[(2 * index) + 1] = digits[bytes[index] & nibble_mask];

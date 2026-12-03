@@ -35,7 +35,7 @@ namespace telar::remote {
       const auto bytes = buffer.viewMut().first(opened.size);
 
       runtime::readPrivateFileBytes(opened.file.get(), bytes);
-      return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are read as text
+      return ds::asText(bytes);
     }
 
     // A fixed text that grows a piece at a time and says when one did not fit.
@@ -56,7 +56,8 @@ namespace telar::remote {
         ds::Array<char, digits> text{};
         const auto* const end = std::to_chars(text.dataMut(), std::to_address(text.viewMut().end()), number).ptr;
 
-        append({text.data(), static_cast<std::size_t>(end - text.data())});
+        // 20 digits hold every std::uint64_t, so to_chars never answers value_too_large.
+        append(std::string_view{text.data(), end});
       }
 
       [[nodiscard]] std::string_view view() const noexcept {
@@ -73,9 +74,7 @@ namespace telar::remote {
     void writeText(int directory, std::string_view name, const Writer<Capacity>& text) {
       const auto view = text.view();
       // The text is written as the file's bytes.
-#pragma clang unsafe_buffer_usage begin
-      const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(view.data()), view.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): no cast-free view reads text as bytes
-#pragma clang unsafe_buffer_usage end
+      const auto bytes = ds::asBytes(view);
 
       if (const int error = runtime::writePrivateFile(directory, name, bytes, runtime::PrivateFileMode::replace)) {
         throw SystemError{"Write gateway state", error};
@@ -89,7 +88,8 @@ namespace telar::remote {
     PublicKey digestOf(const Secret& secret) noexcept {
       runtime::Sha256 hash;
 
-      hash.update({reinterpret_cast<const char*>(secret.data()), secret.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the digest reads the secret's bytes
+      hash.update(ds::asText(secret));
+
       return hash.finish();
     }
 
@@ -307,7 +307,8 @@ namespace telar::remote {
   State State::open(const runtime::EnvironmentSource& environment) {
     Writer<PATH_MAX - 1> path;
 
-    if (const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE"); explicit_path.starts_with('/')) {
+    const auto explicit_path = environment.lookup("TELAR_GATEWAY_STATE");
+    if (explicit_path.starts_with('/')) {
       path.append(explicit_path);
     } else {
       const auto found = runtime::cli::findXdgDirectory(environment, "XDG_STATE_HOME", "/.local/state");
@@ -324,10 +325,8 @@ namespace telar::remote {
 
     state.path_.assign(path.view());
     runtime::createPrivateDirectory(state.path_.view());
-    ds::Array<char, PATH_MAX> terminated{};
+    state.directory_.reset(runtime::openPath(state.path_.view(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW)));
 
-    std::ranges::copy(state.path_.view(), terminated.viewMut().begin());
-    state.directory_.reset(::open(terminated.data(), runtime::combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC, O_NOFOLLOW))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!state.directory_) {
       throw SystemError{"Open the gateway state directory"};
     }
@@ -425,7 +424,8 @@ namespace telar::remote {
 
   AuthorizedClients::Stamp AuthorizedClients::stamp(int directory) noexcept {
     struct stat status{};
-    if (::fstatat(directory, clients_file.data(), &status, AT_SYMLINK_NOFOLLOW) != 0) {
+    const bool described = runtime::fstatAtPath(directory, clients_file, status, AT_SYMLINK_NOFOLLOW) == 0;
+    if (!described) {
       return {};
     }
 
@@ -517,9 +517,11 @@ namespace telar::remote {
     writeText(directory, clients_file, text);
   }
 
-  StateLock::StateLock(int directory)
-      : file_(runtime::openLockFile(directory, "lock")) {
-    if (!file_ || ::flock(file_.get(), LOCK_EX) != 0) {
+  StateLock::StateLock(int directory) {
+    file_ = runtime::openLockFile(directory, "lock");
+
+    const bool locked = file_ && sys::flock(file_.get(), LOCK_EX) == 0;
+    if (!locked) {
       throw SystemError{"Lock the gateway state"};
     }
   }
@@ -533,7 +535,7 @@ namespace telar::remote {
 
     Secret secret{};
 
-    runtime::randomBytes(secret.dataMut(), secret.size());
+    runtime::randomBytes(std::as_writable_bytes(secret.viewMut()));
     codes.rows.atMut(codes.count++) = {
         .digest = digestOf(secret),
         .expires = now() + static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(lifetime).count()),

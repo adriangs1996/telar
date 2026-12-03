@@ -293,6 +293,7 @@ namespace {
   }
 
   void testAttachmentSlotLimit() {
+    const PtyCapacityLock lock;
     RuntimeHost host;
     ProtocolPeer window{host.socket()};
 

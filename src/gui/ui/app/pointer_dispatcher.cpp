@@ -143,7 +143,10 @@ namespace telar::gui::qt {
 
   bool PointerDispatcher::move(QMouseEvent& event) {
     if (native_events_.moving()) {
-      attachments_.shelf()->observePointer(event.position());
+      if (auto* const shelf = attachments_.shelf(); shelf != nullptr) {
+        shelf->observePointer(event.position());
+      }
+
       history_.observeHover(event.position(), event.buttons() == Qt::NoButton ? application::history::HistoryHover::Observation::point : application::history::HistoryHover::Observation::retained);
     }
 
@@ -196,7 +199,7 @@ namespace telar::gui::qt {
   }
 
   bool PointerDispatcher::eventFilter(QObject* watched, QEvent* event) {
-    if (delivering_ || watched != window_) {
+    if (event == nullptr || delivering_ || watched != window_) {
       return false;
     }
 
@@ -232,7 +235,10 @@ namespace telar::gui::qt {
       case QEvent::Leave:
         tabs_.leave();
         history_.retireHover();
-        attachments_.shelf()->observePointer(ds::none);
+        if (auto* const shelf = attachments_.shelf(); shelf != nullptr) {
+          shelf->observePointer(ds::none);
+        }
+
         activity_.observePointer(false);
         return false;
       case QEvent::MouseButtonRelease: {

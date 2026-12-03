@@ -45,9 +45,12 @@ namespace {
     bool blank_lines;
     bool interface_bodies;
     bool standard_containers;
+    bool safety;
     bool errors;
     bool colors;
     std::string header_filter;
+    std::string core_directory;
+    std::string heap_directory;
     tbc_lint::blank_line_fixes& fixes;
     tbc_lint::interface_modules& interfaces;
     tbc_lint::checked_definitions& checked;
@@ -60,8 +63,8 @@ namespace {
         : pipeline_(pipeline) {}
 
   protected:
-    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance&, llvm::StringRef) override {
-      return pipeline_.createConsumer();
+    std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance& compiler, llvm::StringRef) override {
+      return pipeline_.createConsumer(compiler.getCodeGenOpts());
     }
 
   private:
@@ -167,8 +170,11 @@ namespace {
         .blank_lines = settings.blank_lines,
         .interface_bodies = settings.interface_bodies,
         .standard_containers = settings.standard_containers,
+        .safety = settings.safety,
         .errors = settings.errors,
         .header_filter = settings.header_filter,
+        .core_output = settings.core_directory.empty() ? std::string() : settings.core_directory + "/" + tbc_lint::coreFileName(source),
+        .heap_output = settings.heap_directory.empty() ? std::string() : settings.heap_directory + "/" + tbc_lint::coreFileName(source),
         .fixes = &settings.fixes,
         .interfaces = &settings.interfaces,
         .checked = &settings.checked,
@@ -218,7 +224,8 @@ int main(int argc, const char** argv) try {
           clEnumValN(checker::bounds, "bounds", "Static bounds checking"),
           clEnumValN(checker::blank_lines, "blank-lines", "Blank lines between the statements of a block"),
           clEnumValN(checker::interface_bodies, "interface-bodies", "Function bodies in module interface units"),
-          clEnumValN(checker::standard_containers, "standard-containers", "Standard containers that telar::ds replaces")
+          clEnumValN(checker::standard_containers, "standard-containers", "Standard containers that telar::ds replaces"),
+          clEnumValN(checker::safety, "safety", "Operations safe C++ leaves to [[tbc::unsafe]] regions (docs/rust-parity.md)")
       ),
       llvm::cl::CommaSeparated,
       llvm::cl::cat(category)
@@ -229,6 +236,8 @@ int main(int argc, const char** argv) try {
   const llvm::cl::opt<std::string> replay("replay", llvm::cl::desc("File naming the sources, one per line, whose stamps are reported again instead of checking them"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> container_allowlist("standard-containers-allowlist", llvm::cl::desc("File naming the folders standard-containers still allows, one per line"), llvm::cl::cat(category));
   const llvm::cl::list<std::string> scopes("scope", llvm::cl::desc("<check>=<file>, where the file names, one per line, the sources the check applies to; a check with no scope applies to every source, so that one run parses each source once for checks of different scopes"), llvm::cl::cat(category));
+  const llvm::cl::opt<std::string> emit_core("emit-core", llvm::cl::desc("Directory where each unit writes the functions its file defines in tbc-core's form (lib/tbc/formal)"), llvm::cl::cat(category));
+  const llvm::cl::opt<std::string> emit_heap("emit-heap", llvm::cl::desc("Directory where each unit writes, in tbc-heap's form (lib/tbc/formal/TbcHeap), the template instantiations its file makes and the functions they call"), llvm::cl::cat(category));
   const llvm::cl::opt<std::string> interface_allowlist("interface-allowlist", llvm::cl::desc("File naming the modules interface-bodies allows to keep bodies, one per line"), llvm::cl::cat(category));
 
   // A run that only replays stamps checks no source.
@@ -288,7 +297,7 @@ int main(int argc, const char** argv) try {
   tbc_lint::container_allowlist containers(folders);
 
   // The sources each check applies to, for the checks given a scope.
-  std::array<std::optional<llvm::StringSet<>>, 5> scoped;
+  std::array<std::optional<llvm::StringSet<>>, 6> scoped;
 
   for (const auto& scope : scopes) {
     const auto [name, file] = llvm::StringRef(scope).split('=');
@@ -325,9 +334,12 @@ int main(int argc, const char** argv) try {
       .blank_lines = blank_lines,
       .interface_bodies = interface_bodies,
       .standard_containers = standard_containers,
+      .safety = checks.isSet(checker::safety),
       .errors = warnings_as_errors,
       .colors = llvm::errs().has_colors(),
       .header_filter = header_filter,
+      .core_directory = emit_core,
+      .heap_directory = emit_heap,
       .fixes = fixes,
       .interfaces = interfaces,
       .checked = checked,
@@ -421,6 +433,7 @@ int main(int argc, const char** argv) try {
     unit.blank_lines = configuration.blank_lines && applies(checker::blank_lines);
     unit.interface_bodies = configuration.interface_bodies && applies(checker::interface_bodies);
     unit.standard_containers = configuration.standard_containers && applies(checker::standard_containers);
+    unit.safety = configuration.safety && applies(checker::safety);
     const bool unit_failed = checkUnit(compilations, sources[index], unit, output) != 0;
 
     tbc_lint::checked_definitions::unit_claims = nullptr;

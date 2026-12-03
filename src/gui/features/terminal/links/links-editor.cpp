@@ -64,7 +64,8 @@ namespace telar::gui::features::terminal::links {
 
       const auto braced = text.starts_with("${");
       const auto name_start = braced ? 2U : 1U;
-      const auto name_end = name_start + static_cast<std::size_t>(std::ranges::find_if_not(text.substr(name_start), nameByte) - text.substr(name_start).begin());
+      const std::span rest{text.substr(name_start)};
+      const auto name_end = name_start + static_cast<std::size_t>(std::ranges::find_if_not(rest, nameByte) - rest.begin());
       if (name_end == name_start) {
         expanded.append("$");
         text.remove_prefix(1);

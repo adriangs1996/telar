@@ -24,9 +24,11 @@ namespace telar::gui::inline foundation::inline system {
     }
 
     int redirectDescriptor(int source, int destination) noexcept {
-      while (::dup2(source, destination) < 0) {
-        if (sys::lastError() != EINTR) {
-          return sys::lastError();
+      [[tbc::unsafe("dup2 takes descriptors and touches no memory")]] {
+        while (::dup2(source, destination) < 0) {
+          if (sys::lastError() != EINTR) {
+            return sys::lastError();
+          }
         }
       }
 
@@ -42,7 +44,8 @@ namespace telar::gui::inline foundation::inline system {
 #else
     constexpr auto flags = SOCK_STREAM;
 #endif
-    if (::socketpair(AF_UNIX, flags, 0, descriptors.dataMut()) != 0) {
+    [[tbc::unsafe("socketpair writes two descriptors at descriptors, an array of two ints")]] const auto failed = ::socketpair(AF_UNIX, flags, 0, descriptors.dataMut()) != 0;
+    if (failed) {
       throw runtime::SystemError{"Create the gateway's socket"};
     }
 

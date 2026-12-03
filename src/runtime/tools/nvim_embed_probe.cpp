@@ -80,7 +80,10 @@ namespace {
 
       Command command{memory, Launch{.cwd = options.cwd, .arguments = arguments}, CommandPurpose::configured_helper};
 
-      process_.emplace(command.specification({}));
+      [[tbc::unsafe("command.specification points at command's own Strings, each followed by a NUL, and at its null-ended pointer arrays, all alive through the call")]] {
+        process_.emplace(command.specification({}));
+      }
+
       for (const auto descriptor : {process_->input(), process_->output(), process_->error()}) {
         ::fcntl(descriptor, F_SETFL, ::fcntl(descriptor, F_GETFL) | O_NONBLOCK);
       }

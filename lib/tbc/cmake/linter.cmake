@@ -26,7 +26,13 @@ add_library(tbc-core OBJECT
   linter/exclusive_borrows.cpp
   linter/standard_containers.cpp
   linter/blank_lines.cpp
-  linter/interface_bodies.cpp)
+  linter/interface_bodies.cpp
+  linter/core_lowering.cpp
+  linter/core_lowering_places.cpp
+  linter/core_lowering_expr.cpp
+  linter/core_lowering_stmt.cpp
+  linter/heap_lowering.cpp
+  linter/safety_checks.cpp)
 set_target_properties(tbc-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(tbc-core SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
 separate_arguments(tbc_llvm_definitions NATIVE_COMMAND "${LLVM_DEFINITIONS}")
@@ -57,7 +63,9 @@ endif()
 # clang and clang-tidy load plugins into their own processes and resolve LLVM's and Clang's symbols
 # there, so the plugins link neither. An instrumented plugin does not load into a host that is not.
 if(NOT TBC_SANITIZERS)
-  add_library(tbc-plugin MODULE linter/plugin.cpp $<TARGET_OBJECTS:tbc-core>)
+  # The plugin is also an LLVM pass plugin (linter/frame_attributes.cpp), loaded again with
+  # -fpass-plugin, so the pass reads what the frontend found in the same image.
+  add_library(tbc-plugin MODULE linter/plugin.cpp linter/frame_attributes.cpp $<TARGET_OBJECTS:tbc-core>)
   set_target_properties(tbc-plugin PROPERTIES PREFIX "" SUFFIX ".so")
   target_include_directories(tbc-plugin SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
   target_compile_options(tbc-plugin PRIVATE ${tbc_llvm_definitions})

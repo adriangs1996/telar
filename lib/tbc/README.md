@@ -85,7 +85,11 @@ writes declaration attributes directly with the `tbc-plugin.so` Clang plugin:
 `[[tbc::shared]]`, `[[tbc::owner]]`, `[[tbc::constructs]]`, `[[tbc::swaps]]`,
 `[[tbc::uninitialized]]`, `[[tbc::initializes]]`, `[[tbc::raw]]`,
 `[[tbc::hot_path]]`, `[[tbc::generic]]`, and `[[tbc_outlives("b", "a")]]`. No
-macro header is required.
+macro header is required. The attributes lower to `clang::AnnotateAttr`, which code
+generation would emit as `llvm.var.annotation` calls and `llvm.global.annotations`
+entries, keeping a marked local on the stack and an out-of-line copy of a marked
+inline function; loaded again with `-fpass-plugin=tbc-plugin.so`, the plugin drops
+them before optimization.
 
 [`docs/contracts.md`](docs/contracts.md) describes the signature design. Repeated
 `lt::a` denotes a common region, not one particular argument or allocation.
@@ -230,7 +234,9 @@ checked. Annotations are only requested where Rust would need an explicit lifeti
 - Concurrency (`Send`/`Sync` across threads), element-level container erasure,
   and indirect function-pointer dispatch remain outside the static guarantee.
 
-A clean run is not proof of arbitrary C++ memory safety. See
+A clean run is not proof of arbitrary C++ memory safety. [`docs/rust-parity.md`](docs/rust-parity.md)
+fixes the guarantees safe Rust gives that `tbc` adopts, the safe subset and its
+`[[tbc::unsafe("...")]]` regions, and the phases that implement and prove them. See
 [`docs/contracts.md`](docs/contracts.md) for supported inference, boundary rules,
 and limitations, and [`docs/open-problems.md`](docs/open-problems.md) for what
 real code still shows. The paired inference corpus checks both acceptance and exact

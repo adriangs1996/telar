@@ -68,7 +68,17 @@ export {
     };
 
     using NamedActionDescription = std::variant<DefinitionActionDescription, PluginActionDescription>;
-    using ExtendedActionDescription = std::variant<NotificationActionDescription, DefinitionActionDescription, PluginActionDescription>;
+
+    // Send, as Rust's `unsafe impl Send` would say, for the std::variant the rule does not see
+    // into (D9): it keeps its index and the one alternative it holds in its own storage, with no
+    // pointer and nothing shared, so it moves whole to the thread that takes it.
+    // - NotificationActionDescription is fixed text, an enumeration, an integer and a target of
+    //   values; DefinitionActionDescription an enumeration and an integer; PluginActionDescription
+    //   two integers. Each is Send. An alternative added here must be Send too.
+    // Sync is left undeclared: only Send is asked of it.
+    struct [[tbc::send]] ExtendedActionDescription : std::variant<NotificationActionDescription, DefinitionActionDescription, PluginActionDescription> {
+      using variant::variant;
+    };
 
   }
 }

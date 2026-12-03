@@ -27,7 +27,10 @@ export namespace telar::runtime {
   [[tbc::hot_path]] inline GhosttyGridRef gridReference(GhosttyTerminal terminal, GhosttyPointTag tag, GhosttyPointCoordinate coordinate) {
     auto result = ghosttySized<GhosttyGridRef>();
 
-    checkGhostty(ghostty_terminal_grid_ref(terminal, GhosttyPoint{.tag = tag, .value = {.coordinate = coordinate}}, &result));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and the call writes one sized GhosttyGridRef to result")]] {
+      checkGhostty(ghostty_terminal_grid_ref(terminal, GhosttyPoint{.tag = tag, .value = {.coordinate = coordinate}}, &result));
+    }
+
     return result;
   }
 
@@ -35,7 +38,10 @@ export namespace telar::runtime {
   [[tbc::hot_path]] inline std::size_t totalRows(GhosttyTerminal terminal) {
     std::size_t rows = 0;
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TOTAL_ROWS, &rows));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and TOTAL_ROWS writes one size_t to rows")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TOTAL_ROWS, &rows));
+    }
+
     return rows;
   }
 

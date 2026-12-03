@@ -26,6 +26,7 @@ export {
   using ::sqlite3_config;
   using ::sqlite3_context;
   using ::sqlite3_create_function_v2;
+  using ::sqlite3_data_count;
   using ::sqlite3_db_handle;
   using ::sqlite3_errcode;
   using ::sqlite3_errstr;
@@ -108,7 +109,7 @@ export {
 // SQLITE_TRANSIENT casts -1 to a destructor pointer, which no constant expression can do.
 namespace telar::native::sqlite::captured {
 
-  inline const auto SQLITE_TRANSIENT_ = SQLITE_TRANSIENT; // NOLINT(readability-identifier-naming): the capture of SQLite's macro, named after it
+  [[tbc::unsafe("SQLite documents -1 as a destructor sentinel it compares against and never calls")]] inline const auto SQLITE_TRANSIENT_ = SQLITE_TRANSIENT; // NOLINT(readability-identifier-naming): the capture of SQLite's macro, named after it
 
 }
 

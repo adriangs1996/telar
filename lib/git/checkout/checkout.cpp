@@ -4,6 +4,7 @@ import std;
 import telar.tbc;
 import telar.base.text;
 import telar.platform.fs;
+import telar.platform.primitives;
 import telar.vocabulary;
 import telar.sys.posix;
 import telar.base.ds;
@@ -281,7 +282,8 @@ namespace telar::runtime {
       }
 
       struct stat status{};
-      if (::stat(dot_git->data(), &status) == 0) {
+      const auto stated = statPath(*dot_git, status);
+      if (stated == 0) {
         if (S_ISDIR(status.st_mode)) {
           return ds::none;
         }

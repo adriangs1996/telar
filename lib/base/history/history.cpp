@@ -64,7 +64,10 @@ namespace telar::runtime {
 #pragma clang diagnostic pop
 
     if (local.scorer == nullptr) {
-      local.scorer.reset(new (std::nothrow) Scorer{}); // NOLINT(cppcoreguidelines-owning-memory): a thread's arena without an exception the declaration cannot let through
+      [[tbc::unsafe("nothrow new returns null or a new Scorer, which the unique_ptr owns and deletes")]] {
+        local.scorer.reset(new (std::nothrow) Scorer{}); // NOLINT(cppcoreguidelines-owning-memory): a thread's arena without an exception the declaration cannot let through
+      }
+
       if (local.scorer == nullptr) {
         return ds::none;
       }
@@ -124,7 +127,8 @@ namespace telar::runtime {
 
     const auto second_end = remainder.find(' ');
 
-    return head(command, static_cast<std::size_t>(remainder.data() - command.data()) + std::min(second_end, remainder.size()));
+    // trim and remove_prefix drop only leading bytes, so the remainder is the command's suffix.
+    return head(command, command.size() - remainder.size() + std::min(second_end, remainder.size()));
   }
 
   void IntegrationMarkFilter::reset() noexcept {

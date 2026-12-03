@@ -28,7 +28,10 @@ namespace telar::runtime {
         return;
       }
 
-      pixels_ = static_cast<std::uint8_t*>(memory.allocate(byte_count_, alignof(std::uint8_t)));
+      [[tbc::unsafe("the allocator returns null, checked below, or byte_count_ bytes, any address aligned for a byte")]] {
+        pixels_ = static_cast<std::uint8_t*>(memory.allocate(byte_count_, alignof(std::uint8_t)));
+      }
+
       if (pixels_ == nullptr) {
         throw std::bad_alloc{};
       }
@@ -104,7 +107,9 @@ namespace telar::runtime {
 
   void FrozenImage::removeName() noexcept {
     if (owns_name_) {
-      ::shm_unlink(name_.data());
+      [[tbc::unsafe("an owned name is one SharedImageStorage::create wrote, terminated in the zeroed bytes of its array")]] {
+        ::shm_unlink(name_.data());
+      }
     }
 
     name_.atMut(0) = '\0';

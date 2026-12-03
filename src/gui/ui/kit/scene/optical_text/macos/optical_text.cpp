@@ -49,7 +49,7 @@ namespace telar::gui::qt {
       return {static_cast<int>(width), static_cast<int>(height)};
     }
 
-    CGRect drawGlyphs(CGContextRef context, CTFontRef font, std::span<const CGGlyph> indexes, std::span<const CGPoint> positions, bool bold) {
+    [[tbc::unchecked("context and font are live")]] [[tbc::unsafe("given its precondition, Core Text reads the font and draws into the context, one glyph and one position at a time, each taken from its span by a checked index; the CGRect functions compute on values")]] CGRect drawGlyphs(CGContextRef context, CTFontRef font, std::span<const CGGlyph> indexes, std::span<const CGPoint> positions, bool bold) {
       const auto stroke = CTFontGetSize(font) / synthetic_bold_divisor;
 
       CGContextSetTextDrawingMode(context, bold ? kCGTextFillStroke : kCGTextFill);
@@ -132,7 +132,7 @@ namespace telar::gui::qt {
 
       const auto synthesized = static_cast<unsigned>(engine->synthesized());
       const auto skew = CGAffineTransformMake(1, 0, synthetic_italic_slant, 1, 0, 0);
-      const auto* native = CTFontCreateCopyWithAttributes(
+      [[tbc::unsafe("a QFontEngine::Mac's non-null handle is its CTFontRef, and CTFontCreateCopyWithAttributes returns a new reference or null")]] const auto* native = CTFontCreateCopyWithAttributes(
           static_cast<CTFontRef>(engine->handle()),
           source.pixelSize() * scale,
           (synthesized & static_cast<unsigned>(QFontEngine::SynthesizedItalic)) != 0 ? &skew : nullptr,
@@ -147,11 +147,13 @@ namespace telar::gui::qt {
         clearFonts();
       }
 
-      fonts.atMut(font_count).emplace(Font{
-          .source = source,
-          .native = {native, CFRelease},
-          .synthesized = synthesized,
-      });
+      [[tbc::unsafe("CFRelease drops the one reference CTFontCreateCopyWithAttributes handed over, once, when the last owner goes")]] {
+        fonts.atMut(font_count).emplace(Font{
+            .source = source,
+            .native = {native, CFRelease},
+            .synthesized = synthesized,
+        });
+      }
 
       return font_count++;
     }
@@ -252,18 +254,22 @@ namespace telar::gui::qt {
       }
 
       self.mask.fill(0);
-      const platform::NativeReference<CGColorSpaceRef> space{CGColorSpaceCreateWithName(kCGColorSpaceLinearGray)};
+      [[tbc::unsafe("CGColorSpaceCreateWithName returns a new reference, which space owns, or null")]] const platform::NativeReference<CGColorSpaceRef> space{CGColorSpaceCreateWithName(kCGColorSpaceLinearGray)};
       if (!space) {
         throw std::runtime_error{"Unable to create optical terminal color space"};
       }
 
-      self.context.reset(CGBitmapContextCreate(self.mask.bits(), static_cast<std::size_t>(pixels.width()), static_cast<std::size_t>(pixels.height()), alpha_bits, static_cast<std::size_t>(self.mask.bytesPerLine()), space.get(), kCGImageAlphaOnly));
+      [[tbc::unsafe("the mask was just made, so its bits are its own height rows of bytesPerLine bytes, which it keeps without reallocating until the context, reset first, stops drawing into them")]] {
+        self.context.reset(CGBitmapContextCreate(self.mask.bits(), static_cast<std::size_t>(pixels.width()), static_cast<std::size_t>(pixels.height()), alpha_bits, static_cast<std::size_t>(self.mask.bytesPerLine()), space.get(), kCGImageAlphaOnly));
+      }
 
       if (!self.context) {
         throw std::runtime_error("Unable to allocate optical terminal mask");
       }
 
-      telarFontSmoothing(self.context.get(), true, strength);
+      [[tbc::unsafe("self.context is the live bitmap context made and checked just above")]] {
+        telarFontSmoothing(self.context.get(), true, strength);
+      }
     }
 
     self.scale = scale;
@@ -313,12 +319,16 @@ namespace telar::gui::qt {
       const bool bold = (positioned.synthesized & static_cast<unsigned>(QFontEngine::SynthesizedBold)) != 0;
 
       // The context is a Core Graphics object the state retains; drawing reaches it by address.
-      bounds = CGRectUnion(bounds, drawGlyphs(tbc::raw(self.context.get()), positioned.native.get(), self.indexes.view(), self.positions.view(), bold));
+      [[tbc::unsafe("the context is checked above and the font is the live copy the slot owns; CGRectUnion computes on values")]] {
+        bounds = CGRectUnion(bounds, drawGlyphs(tbc::raw(self.context.get()), positioned.native.get(), self.indexes.view(), self.positions.view(), bold));
+      }
     }
 
-    CGContextFlush(self.context.get());
-    if (!CGRectIsNull(bounds)) {
-      self.composite(QRectF{CGRectGetMinX(bounds), self.mask.height() - CGRectGetMaxY(bounds), CGRectGetWidth(bounds), CGRectGetHeight(bounds)}.toAlignedRect(), color);
+    [[tbc::unsafe("the context is checked above, and the CGRect functions compute on values")]] {
+      CGContextFlush(self.context.get());
+      if (!CGRectIsNull(bounds)) {
+        self.composite(QRectF{CGRectGetMinX(bounds), self.mask.height() - CGRectGetMaxY(bounds), CGRectGetWidth(bounds), CGRectGetHeight(bounds)}.toAlignedRect(), color);
+      }
     }
 
     const auto formats = layout.formats();

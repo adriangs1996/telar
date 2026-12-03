@@ -193,7 +193,8 @@ namespace telar::runtime {
     }
 
     ds::Array<pollfd, 3> descriptors{{{.fd = process_->output(), .events = POLLIN, .revents = 0}, {.fd = process_->error(), .events = POLLIN, .revents = 0}, {.fd = writing ? process_->input() : -1, .events = POLLOUT, .revents = 0}}};
-    if (::poll(descriptors.dataMut(), descriptors.size(), poll_interval_ms) < 0 && sys::lastError() != EINTR) {
+    [[tbc::unsafe("poll reads and writes descriptors.size() pollfds, the array's own")]] const bool polled = ::poll(descriptors.dataMut(), descriptors.size(), poll_interval_ms) >= 0;
+    if (!polled && sys::lastError() != EINTR) {
       throw SystemError{"Poll suggestion engine"};
     }
 
@@ -204,7 +205,7 @@ namespace telar::runtime {
         continue;
       }
 
-      const auto count = ::read(descriptors[index].fd, bytes.dataMut(), bytes.size());
+      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(descriptors[index].fd, bytes.dataMut(), bytes.size());
       if (count > 0) {
         if (index == 0) {
           input_.append(std::span{bytes}.first(static_cast<std::size_t>(count)));
@@ -231,7 +232,7 @@ namespace telar::runtime {
         throw Timeout{};
       }
 
-      const auto count = ::write(process_->input(), bytes.data(), bytes.size());
+      [[tbc::unsafe("write reads at most bytes.size() bytes of bytes")]] const auto count = ::write(process_->input(), bytes.data(), bytes.size());
       if (count > 0) {
         bytes.remove_prefix(static_cast<std::size_t>(count));
       } else if (count < 0 && socketWouldBlock(sys::lastError())) {

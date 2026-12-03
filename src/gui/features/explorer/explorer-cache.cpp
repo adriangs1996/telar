@@ -612,16 +612,18 @@ namespace telar::gui::features::explorer {
       return true;
     }
 
-    const auto keep = [&](std::string_view text) {
-      const auto offset = static_cast<std::uint32_t>(worktrees.text.size());
-
-      worktrees.text.extend(std::span<const char>{text});
-      return offset;
-    };
-
     worktrees.truncated = answer.truncated;
     worktrees.text.clear();
     worktrees.items.clear();
+
+    auto& text = worktrees.text;
+    const auto keep = [&text](std::string_view piece) {
+      const auto offset = static_cast<std::uint32_t>(text.size());
+
+      text.extend(std::span<const char>{piece});
+      return offset;
+    };
+
     for (const auto& told : answer.worktrees) {
       worktrees.items.push({
           .path = keep(told.path),

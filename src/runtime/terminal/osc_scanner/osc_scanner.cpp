@@ -90,7 +90,7 @@ namespace telar::runtime {
   }
 
   void InputScanner::clearSensitive() noexcept {
-    eraseSensitive(typed_.dataMut(), typed_.size());
+    eraseSensitive(std::as_writable_bytes(typed_.viewMut()));
     reset();
   }
 
@@ -347,9 +347,13 @@ namespace telar::runtime {
       return true;
     }
 
+    // Read at every turn, so searchRow's columns are this terminal's whatever the caller passes.
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and COLS writes one uint16_t")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &columns_));
+    }
+
     if (!started_) {
       next_row_ = totalRows(terminal);
-      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &columns_));
       next_row_ = std::min<std::size_t>(next_row_, static_cast<std::size_t>(rows_.last) + 1);
       first_row_ = std::max<std::size_t>(rows_.first, next_row_ > maximum_rows ? next_row_ - maximum_rows : 0);
       truncated_ = first_row_ > rows_.first;
@@ -363,8 +367,10 @@ namespace telar::runtime {
     }
 
     for (std::size_t turn = 0; turn < rows_per_turn && next_row_ > first_row_; ++turn) {
-      if (!searchRow(terminal, static_cast<std::uint32_t>(--next_row_))) {
-        return true;
+      [[tbc::unsafe("columns_ was read from terminal above, and nothing updates the terminal during this call")]] {
+        if (!searchRow(terminal, static_cast<std::uint32_t>(--next_row_))) {
+          return true;
+        }
       }
     }
 
@@ -454,7 +460,10 @@ namespace telar::runtime {
       reference.x = column;
       GhosttyCell cell = 0;
 
-      checkGhostty(ghostty_grid_ref_cell(&reference, &cell));
+      [[tbc::unsafe("reference names the row gridReference found above, with no update since, and column is below columns_, the terminal's column count by searchRow's precondition; the call writes one GhosttyCell")]] {
+        checkGhostty(ghostty_grid_ref_cell(&reference, &cell));
+      }
+
       const auto width = cell_layout::wide(cell);
       if (width == GHOSTTY_CELL_WIDE_SPACER_HEAD || width == GHOSTTY_CELL_WIDE_SPACER_TAIL) {
         continue;

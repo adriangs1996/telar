@@ -973,7 +973,10 @@ namespace telar::gui::qt {
     switch (action) {
     case Action::copy:
       application::history::copy(session, identity);
-      QGuiApplication::clipboard()->setText(toQString(session.clipboard()));
+      if (auto* const clipboard = QGuiApplication::clipboard(); clipboard != nullptr) {
+        clipboard->setText(toQString(session.clipboard()));
+      }
+
       break;
     case Action::erase:
       // The row leaves now and its delete waits for the undo the notice offers.

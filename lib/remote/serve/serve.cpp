@@ -63,7 +63,9 @@ namespace telar::remote {
 
       *end++ = ':';
       std::ranges::copy(rest, end);
-      static_cast<void>(::setenv("PATH", path.data(), 1)); // NOLINT(concurrency-mt-unsafe): set once, before the gateway starts a thread
+      [[tbc::unsafe("path is zeroed and its text is checked to leave a byte, so it is a C string, and the Server's constructor sets it before the gateway starts a thread")]] {
+        static_cast<void>(::setenv("PATH", path.data(), 1)); // NOLINT(concurrency-mt-unsafe): set once, before the gateway starts a thread
+      }
     }
 
     // Says no, and waits for the client to read it before the connection goes.
@@ -82,15 +84,17 @@ namespace telar::remote {
     // type when it names none.
     class TerminalEnvironment {
     public:
-      TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
+      [[tbc::unchecked("term ends in a NUL, and its storage outlives the environment, whose data() names it")]] TerminalEnvironment(ConcurrentMemory& memory, std::span<char> term)
           : entries_(memory) {
         bool named = false;
 
         // The environment block ends at its null entry.
 #pragma clang unsafe_buffer_usage begin
-        for (char* const* entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
-          named = named || std::string_view{*entry}.starts_with("TERM=");
-          entries_.push(*entry);
+        [[tbc::unsafe("environ is an array of C strings that ends at a null entry, where the walk stops")]] {
+          for (char* const* entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+            named = named || std::string_view{*entry}.starts_with("TERM=");
+            entries_.push(*entry);
+          }
         }
 #pragma clang unsafe_buffer_usage end
 
@@ -119,7 +123,8 @@ namespace telar::remote {
         listener_(listenTcp(options.host, options.port)),
         explicit_runtime_socket_(!options.runtime_socket.empty()) {
     runtime_socket_.assign(runtime::cli::SocketLocation::resolve(options.runtime_socket, runtime::process_environment, ::geteuid()).path());
-    if (::pipe(wake_.dataMut()) != 0) {
+    const int piped = sys::pipe(wake_.viewMut());
+    if (piped != 0) {
       throw SystemError{"Create the gateway's wake pipe"};
     }
 
@@ -151,7 +156,9 @@ namespace telar::remote {
     }
 
     for (const auto end : wake_) {
-      ::close(end);
+      [[tbc::unsafe("the wake pipe's descriptors are this server's, closed only here")]] {
+        ::close(end);
+      }
     }
   }
 
@@ -171,7 +178,8 @@ namespace telar::remote {
           pollfd{.fd = sharing_.get(), .events = POLLIN, .revents = 0},
       };
 
-      if (::poll(entries.dataMut(), entries.size(), static_cast<int>(std::chrono::milliseconds{revocation_interval}.count())) < 0 && sys::lastError() != EINTR) {
+      const auto polled = sys::poll(entries.viewMut(), static_cast<int>(std::chrono::milliseconds{revocation_interval}.count()));
+      if (polled < 0 && sys::lastError() != EINTR) {
         return;
       }
 
@@ -228,7 +236,7 @@ namespace telar::remote {
 
       for (const auto& entry : live_) {
         if (entry.descriptor >= 0 && !clients.admits(entry.peer)) {
-          ::shutdown(entry.descriptor, SHUT_RDWR);
+          static_cast<void>(sys::shutdown(entry.descriptor, SHUT_RDWR));
         }
       }
     } catch (const std::exception&) {
@@ -253,9 +261,11 @@ namespace telar::remote {
       try {
         // The descriptor crosses as a number, and is the thread's once the thread has started:
         // one that could not start leaves the connection here, which closes it.
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get(), source] {
-          answer(FileDescriptor{descriptor}, source);
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get(), source] {
+          server.answer(FileDescriptor{descriptor}, source);
+        });
+
+        thread.detach();
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -269,9 +279,11 @@ namespace telar::remote {
     for (auto socket = sharing_ ? acceptConnection(sharing_.get()) : FileDescriptor{}; socket; socket = acceptConnection(sharing_.get())) {
       connections_.fetch_add(1);
       try {
-        runtime::startThread("Start a gateway connection", [this, descriptor = socket.get()] {
-          share(FileDescriptor{descriptor});
-        }).detach();
+        [[tbc::unsafe("the thread is detached, but uses the server only until it counts itself out of connections_, its last access to it, and the destructor waits for connections_ to reach zero before any member is destroyed")]] auto thread = runtime::startThread("Start a gateway connection", [&server = *this, descriptor = socket.get()] {
+          server.share(FileDescriptor{descriptor});
+        });
+
+        thread.detach();
 
         static_cast<void>(socket.release());
       } catch (const SystemError&) {
@@ -281,10 +293,10 @@ namespace telar::remote {
   }
 
   void Server::stop() noexcept {
-    const char byte = 0;
+    constexpr ds::Array<char, 1> byte{};
 
     stopping_.store(true);
-    static_cast<void>(::write(wake_[1], &byte, 1));
+    static_cast<void>(sys::write(wake_[1], byte.view()));
   }
 
   Server::Source Server::Source::of(int socket) noexcept {
@@ -293,7 +305,8 @@ namespace telar::remote {
     Source source;
 
     // A connection whose address cannot be read counts with the others that have none.
-    if (::getpeername(socket, reinterpret_cast<sockaddr*>(&address), &size) != 0) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API takes every address family as a sockaddr
+    [[tbc::unsafe("getpeername writes at most size bytes of address, a sockaddr_storage of this frame, which the socket API takes as a sockaddr")]] const bool named = ::getpeername(socket, reinterpret_cast<sockaddr*>(&address), &size) == 0; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API takes every address family as a sockaddr
+    if (!named) {
       return source;
     }
 
@@ -475,7 +488,7 @@ namespace telar::remote {
       auto option = ds::toArray("--socket");
       // A runtime at its default socket is started as any telar command starts it, without naming the socket.
       const ds::Array<char*, 6> arguments{path.dataMut(), server.dataMut(), endpoint.dataMut(), explicit_runtime_socket_ ? option.dataMut() : nullptr, socket.dataMut(), nullptr};
-      runtime::PipeProcess process{{.executable = path.data(), .cwd = home.data(), .arguments = arguments.data(), .environment = environ, .size = {}}};
+      [[tbc::unsafe("terminated leaves a NUL after the texts of path, socket and home, and the literals' arrays keep theirs; arguments ends in a null, and environ is the null-ended array of the process's C strings")]] runtime::PipeProcess process{{.executable = path.data(), .cwd = home.data(), .arguments = arguments.data(), .environment = environ, .size = {}}};
       const auto deadline = Clock::now() + runtime_start_timeout;
 
       process.closeInput();
@@ -511,10 +524,10 @@ namespace telar::remote {
     try {
       if (request.terminal) {
         auto term = ds::toArray("TERM=xterm-256color");
-        const TerminalEnvironment environment{memory_, term.viewMut()};
+        [[tbc::unsafe("term is the literal's bytes with its NUL, a local declared before environment, so it outlives it")]] const TerminalEnvironment environment{memory_, term.viewMut()};
 
         specification.environment = environment.data();
-        runtime::PtyProcess process{specification};
+        [[tbc::unsafe("terminated leaves a NUL after shell and home, flag and command end in one, arguments ends in a null, and environment holds environ's C strings and term, then a null")]] runtime::PtyProcess process{specification};
 
         sendReply(channel, Reply::accepted);
         pumpTerminal(channel, process);
@@ -523,7 +536,7 @@ namespace telar::remote {
         return;
       }
 
-      runtime::PipeProcess process{specification};
+      [[tbc::unsafe("terminated leaves a NUL after shell and home, flag and command end in one, arguments ends in a null, and environ is the null-ended array of the process's C strings")]] runtime::PipeProcess process{specification};
 
       sendReply(channel, Reply::accepted);
       pumpPipes(channel, process);
@@ -579,7 +592,7 @@ namespace telar::remote {
       } else if (!PairingCodes::redeem(state_.directory(), secret, lock)) {
         reply = Reply::refused;
       } else {
-        clients.admit(channel.peer(), {reinterpret_cast<const char*>(name.data()), length}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the name's bytes are read as text
+        clients.admit(channel.peer(), ds::asText(name.view().first(length)));
         clients.save(state_.directory());
       }
     }

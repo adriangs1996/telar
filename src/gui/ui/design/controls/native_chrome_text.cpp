@@ -124,7 +124,26 @@ namespace telar::gui::qt {
   }
 
   void NativeChromeText::setElide(int elide) {
-    const auto mode = static_cast<Qt::TextElideMode>(elide);
+    // Qt::TextElideMode has no fixed underlying type, so a value outside its enumerators is left out.
+    Qt::TextElideMode mode = Qt::ElideNone;
+
+    switch (elide) {
+    case Qt::ElideLeft:
+      mode = Qt::ElideLeft;
+      break;
+    case Qt::ElideRight:
+      mode = Qt::ElideRight;
+      break;
+    case Qt::ElideMiddle:
+      mode = Qt::ElideMiddle;
+      break;
+    case Qt::ElideNone:
+      mode = Qt::ElideNone;
+      break;
+    default:
+      return;
+    }
+
     if (elide_ != mode) {
       elide_ = mode;
       fit_dirty_ = true;
@@ -160,7 +179,9 @@ namespace telar::gui::qt {
 
   void NativeChromeText::refreshLayout() {
     layout_dirty_ = false;
-    display_scale_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+
+    display_scale_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     pixel_height_ = static_cast<std::uint16_t>(std::clamp(std::round(static_cast<float>(pixel_size_ * display_scale_)), 1.0F, ChromeMetrics::maximum_text));
     try {
       refreshFonts();
@@ -198,7 +219,8 @@ namespace telar::gui::qt {
   }
 
   void NativeChromeText::refreshFonts() {
-    auto* catalog = window() == nullptr ? nullptr : &WindowFontCatalog::forWindow(*window());
+    auto* const scene_window = window();
+    auto* catalog = scene_window == nullptr ? nullptr : &WindowFontCatalog::forWindow(*scene_window);
     if (catalog_ != catalog) {
       QObject::disconnect(catalog_connection_);
       catalog_ = catalog;
@@ -290,7 +312,8 @@ namespace telar::gui::qt {
   }
 
   QSGNode* NativeChromeText::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    if (window() == nullptr || !available() || width() <= 0 || height() <= 0) {
+    auto* const scene_window = window();
+    if (scene_window == nullptr || !available() || width() <= 0 || height() <= 0) {
       const std::unique_ptr<QSGNode> discarded{previous};
 
       return nullptr;
@@ -299,7 +322,7 @@ namespace telar::gui::qt {
     try {
       const auto& layout = fitted_ ? fit_.glyphs : glyphs_;
 
-      return paintChromeText(previous, *window(), {.glyphs = layout.glyphs(), .spans = layout.spans(), .metrics = metrics_, .scene_origin = mapToScene({0, 0}), .bounds = size(), .color = color_, .scale = display_scale_, .fade_width = fade_width_, .revision = revision_, .pixel_height = pixel_height_, .advance = fitted_ ? fit_.advance : advance_, .horizontal_alignment = alignment_, .whole_pixel_centering = whole_pixel_centering_, .emphasized = emphasized_}, collection_);
+      return paintChromeText(previous, *scene_window, {.glyphs = layout.glyphs(), .spans = layout.spans(), .metrics = metrics_, .scene_origin = mapToScene({0, 0}), .bounds = size(), .color = color_, .scale = display_scale_, .fade_width = fade_width_, .revision = revision_, .pixel_height = pixel_height_, .advance = fitted_ ? fit_.advance : advance_, .horizontal_alignment = alignment_, .whole_pixel_centering = whole_pixel_centering_, .emphasized = emphasized_}, collection_);
     } catch (const std::exception&) {
       QMetaObject::invokeMethod(this, [this] {
         render_failed_ = true;

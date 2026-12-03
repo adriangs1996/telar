@@ -853,8 +853,8 @@ end
     const auto& colors = *theme_;
 
     return request(output_, {.id = next_request_++, .method = "nvim_exec_lua", .parameters = 2, .room = room}, [&](msgpack::Writer& writer) {
-      const auto hex = [&](std::span<const Byte> bytes, std::size_t index) {
-        writer.string(HexColor{bytes.subspan(index * 3, 3)}.view());
+      const auto hex = [](msgpack::Writer& out, std::span<const Byte> bytes, std::size_t index) {
+        out.string(HexColor{bytes.subspan(index * 3, 3)}.view());
       };
 
       writer.string(script);
@@ -865,18 +865,18 @@ end
 
       writer.map(always + (colors.cursor ? 1 : 0));
       writer.string("foreground");
-      hex(colors.foreground->view(), 0);
+      hex(writer, colors.foreground->view(), 0);
       writer.string("background");
-      hex(colors.background->view(), 0);
+      hex(writer, colors.background->view(), 0);
       if (colors.cursor) {
         writer.string("cursor");
-        hex(colors.cursor->view(), 0);
+        hex(writer, colors.cursor->view(), 0);
       }
 
       writer.string("ansi");
       writer.array(ansi_colors);
       for (std::uint32_t index = 0; index < ansi_colors; ++index) {
-        hex(colors.palette->view(), index);
+        hex(writer, colors.palette->view(), index);
       }
 
       writer.string("syntax");
@@ -885,7 +885,7 @@ end
         writer.string(TerminalTheme::syntax_names[role]);
         writer.map(style_fields);
         writer.string("color");
-        hex(colors.syntax->view(), role);
+        hex(writer, colors.syntax->view(), role);
         writer.string("italic");
         writer.boolean((colors.syntax_italic & (1U << role)) != 0);
         writer.string("bold");
@@ -896,7 +896,7 @@ end
       writer.map(TerminalTheme::chrome_roles);
       for (std::size_t role = 0; role < TerminalTheme::chrome_roles; ++role) {
         writer.string(TerminalTheme::chrome_names[role]);
-        hex(colors.chrome->view(), role);
+        hex(writer, colors.chrome->view(), role);
       }
     });
   }

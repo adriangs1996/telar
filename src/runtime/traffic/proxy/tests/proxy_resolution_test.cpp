@@ -33,7 +33,7 @@ namespace {
     inline static std::counting_semaphore<64> permits{0};
     inline static std::atomic<unsigned> calls{0};
 
-    static ResolutionSummary resolve(const char*, std::span<NetworkAddress> addresses) noexcept {
+    static ResolutionSummary resolve(std::string_view, std::span<NetworkAddress> addresses) noexcept {
       calls.fetch_add(1);
       permits.acquire();
       sockaddr_in address{};
@@ -45,7 +45,9 @@ namespace {
       address.sin_port = htons(443);
       address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
       for (auto& destination : addresses) {
-        destination = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        [[tbc::unsafe("address is a sockaddr_in of this frame, sizeof(address) bytes, whose start a sockaddr may alias")]] {
+          destination = *NetworkAddress::copy(reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        }
       }
 
       return {.found = 40};

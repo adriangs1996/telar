@@ -185,10 +185,10 @@ export namespace telar::gui::qt {
 
   private:
     struct Row {
-      QSGTransformNode* text = nullptr;
-      QSGTransformNode* background = nullptr;
-      QSGOpacityNode* text_opacity = nullptr;
-      QSGOpacityNode* background_opacity = nullptr;
+      std::reference_wrapper<QSGTransformNode> text;
+      std::reference_wrapper<QSGTransformNode> background;
+      std::reference_wrapper<QSGOpacityNode> text_opacity;
+      std::reference_wrapper<QSGOpacityNode> background_opacity;
       float revealed = 1.0F;
       float offset = 0;
       QSGNode* text_content = nullptr;

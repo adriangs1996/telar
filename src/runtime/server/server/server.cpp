@@ -23,6 +23,7 @@ import telar.runtime.core.media_service;
 import telar.runtime.core.runtime;
 import telar.runtime.traffic.capture;
 import telar.runtime.traffic.control_backend;
+import telar.runtime.traffic.proxy_control;
 import :tap;
 import telar.plugins;
 import telar.runtime.host.event_loop;
@@ -76,7 +77,7 @@ namespace telar::runtime::cli {
   void runPluginWorker(Memory& memory, const PluginWorkerOptions& options) {
     constexpr std::size_t maximum_source_bytes = std::size_t{1024} * 1024;
     const auto source = readFile(memory, options.entry, maximum_source_bytes);
-    const auto directory = std::filesystem::canonical(std::filesystem::absolute(options.entry).parent_path()).string();
+    const auto directory = std::filesystem::canonical(std::filesystem::absolute(options.entry).parent_path());
 
     lua::Vm machine{memory};
 
@@ -85,7 +86,7 @@ namespace telar::runtime::cli {
     lua_getglobal(machine.state(), "telar");
     lua::JsonDecoder<Memory>::install(machine.state(), memory);
     lua_pop(machine.state(), 1);
-    const config::LocalModules modules{machine.state(), directory};
+    const config::LocalModules modules{machine.state(), std::string_view{directory.c_str()}};
     const auto wrapped = pluginCallbackSource(memory, source, options.action);
     config::LimitNotices limits;
     config::LimitNotices binding_limits;
@@ -220,8 +221,9 @@ namespace telar::runtime::cli {
       // Only its owner may reach the runtime's socket.
       constexpr mode_t shared_access = 0077;
       struct stat metadata{};
+      [[tbc::unsafe("endpoint is a String, whose bytes end in a NUL, and lstat writes one stat into metadata")]] const int found = ::lstat(endpoint.data(), &metadata);
 
-      if (::lstat(endpoint.data(), &metadata) != 0 || !S_ISSOCK(metadata.st_mode) || (metadata.st_mode & shared_access) != 0 || (::geteuid() != 0 && metadata.st_uid != ::geteuid())) {
+      if (found != 0 || !S_ISSOCK(metadata.st_mode) || (metadata.st_mode & shared_access) != 0 || (::geteuid() != 0 && metadata.st_uid != ::geteuid())) {
         throw SystemError{"Enable runtime.proxy.transparent_redirect on an owned runtime first", EACCES};
       }
 
@@ -384,7 +386,7 @@ namespace telar::runtime::cli {
     // The plugins, the tap and the control backend share the one traffic service.
     auto* const shared_traffic = traffic_service ? &traffic_service.getMut() : nullptr;
 
-    plugins::Service plugin_service{memory, tap_configuration.specifications(), executable.cStr(), options.trace, shared_traffic};
+    plugins::Service plugin_service{memory, tap_configuration.specifications(), executable.view(), options.trace, shared_traffic};
 
     if (!tap_configuration.specifications().empty()) {
       plugin_service.watchTrust(plugins::Paths::trust(memory, process_environment));
@@ -392,15 +394,15 @@ namespace telar::runtime::cli {
 
     traffic::Tap<plugins::Service> tap{plugin_service, shared_traffic};
     ProxyRuntime<NativeEventLoop<ConcurrentMemory>, SystemNameResolver, decltype(tap)> proxy{memory, configuration.proxy, paths.socket, configuration.proxy.enabled && paths.isDefaultSocket(process_environment), tap};
-    traffic::control::Backend<decltype(proxy)> network_backend{memory, proxy, shared_traffic, traffic::control::Configuration{
-                                                                                                  .endpoint = paths.socket,
-                                                                                                  .executable = executable.view(),
-                                                                                                  .proxy = configuration.proxy.enabled,
-                                                                                                  .redirect = configuration.proxy.transparent_redirect,
-                                                                                                  .transparent_tls = configuration.proxy.transparent_tls,
-                                                                                                  .interception = configuration.proxy.stream_interception,
-                                                                                                  .administration = configuration.proxy.network_control,
-                                                                                              }};
+    traffic::control::Backend<traffic::control::ProxyControl> network_backend{memory, proxy, shared_traffic, traffic::control::Configuration{
+                                                                                                                 .endpoint = paths.socket,
+                                                                                                                 .executable = executable.view(),
+                                                                                                                 .proxy = configuration.proxy.enabled,
+                                                                                                                 .redirect = configuration.proxy.transparent_redirect,
+                                                                                                                 .transparent_tls = configuration.proxy.transparent_tls,
+                                                                                                                 .interception = configuration.proxy.stream_interception,
+                                                                                                                 .administration = configuration.proxy.network_control,
+                                                                                                             }};
 
     ds::Option<traffic::control::Service<ConcurrentMemory, decltype(network_backend)>> network_control;
 
@@ -462,7 +464,10 @@ namespace telar::runtime::cli {
 
   void runServer(ConcurrentMemory& memory, const ServerOptions& options) {
     if (options.action == ServerAction::help) {
-      std::puts("Usage: telar-runtime server [--socket PATH] [--no-config] [--fresh]\n       telar-runtime --socket PATH [--history PATH] [--session PATH | --no-session] [--no-resume]\n\n`telar server stop|endpoint` talks to a running runtime.");
+      [[tbc::unsafe("puts reads a string literal up to its NUL")]] {
+        std::puts("Usage: telar-runtime server [--socket PATH] [--no-config] [--fresh]\n       telar-runtime --socket PATH [--history PATH] [--session PATH | --no-session] [--no-resume]\n\n`telar server stop|endpoint` talks to a running runtime.");
+      }
+
       return;
     }
 
@@ -504,7 +509,10 @@ namespace telar::runtime::cli {
 
   void runTraffic(Memory& memory, std::span<char* const> arguments) {
     if (arguments.size() == 1 && std::string_view{arguments[0]} == "--help") {
-      std::puts("Usage: telar-runtime traffic capture --socket RUNTIME_SOCKET\n       telar-runtime traffic import --socket RUNTIME_SOCKET --file CAPTURE.pcap\n       telar-runtime traffic redirect --socket RUNTIME_SOCKET --target IP:PORT [--target [IPv6]:PORT] [--direction outbound|inbound|both] [--process PID] [--dry-run]\n       telar-runtime traffic redirect-cleanup --socket RUNTIME_SOCKET\n\nCapture/import require runtime.proxy.network_capture. Capture needs root; import is unprivileged.\nRedirect requires runtime.proxy.enabled and transparent_redirect. It selects local TCP connections\nfrom the runtime's user to numeric destinations, using a private PF anchor. Repeat --process to\nselect explicit account-owned PIDs; descendants are not implicit. --dry-run validates rules\nwithout applying them. Only capture/redirect/redirect-cleanup need root. TLS inspection is opt-in.");
+      [[tbc::unsafe("puts reads a string literal up to its NUL")]] {
+        std::puts("Usage: telar-runtime traffic capture --socket RUNTIME_SOCKET\n       telar-runtime traffic import --socket RUNTIME_SOCKET --file CAPTURE.pcap\n       telar-runtime traffic redirect --socket RUNTIME_SOCKET --target IP:PORT [--target [IPv6]:PORT] [--direction outbound|inbound|both] [--process PID] [--dry-run]\n       telar-runtime traffic redirect-cleanup --socket RUNTIME_SOCKET\n\nCapture/import require runtime.proxy.network_capture. Capture needs root; import is unprivileged.\nRedirect requires runtime.proxy.enabled and transparent_redirect. It selects local TCP connections\nfrom the runtime's user to numeric destinations, using a private PF anchor. Repeat --process to\nselect explicit account-owned PIDs; descendants are not implicit. --dry-run validates rules\nwithout applying them. Only capture/redirect/redirect-cleanup need root. TLS inspection is opt-in.");
+      }
+
       return;
     }
 

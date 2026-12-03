@@ -175,7 +175,10 @@ export {
         DescriptorWriter* writer;
 
         inline Appender& operator=(char character) {
-          writer->push(character);
+          if (writer != nullptr) {
+            writer->push(character);
+          }
+
           return *this;
         }
 

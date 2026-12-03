@@ -21,17 +21,19 @@ namespace {
 
   using Text = telar::ds::String<telar::SystemAllocator>;
 
-  bool adoptHome(telar::SystemAllocator& memory, const char* const* environment) {
+  [[tbc::unchecked("environment is an array of C strings that ends at a null entry")]] bool adoptHome(telar::SystemAllocator& memory, const char* const* environment) {
     constexpr std::string_view prefix = "HOME=";
 
     // The C runtime's environment is an array that ends at a null entry, with no length to bound it.
 #pragma clang unsafe_buffer_usage begin
-    for (const auto* entry = environment; *entry != nullptr; ++entry) {
-      const std::string_view value{*entry};
-      if (value.starts_with(prefix)) {
-        const Text home{memory, value.substr(prefix.size())};
+    [[tbc::unsafe("by the precondition the walk stops at the environment's null entry and reads only C strings, and home is a String, whose bytes end in a NUL")]] {
+      for (const auto* entry = environment; *entry != nullptr; ++entry) {
+        const std::string_view value{*entry};
+        if (value.starts_with(prefix)) {
+          const Text home{memory, value.substr(prefix.size())};
 
-        return ::chdir(home.data()) == 0;
+          return ::chdir(home.data()) == 0;
+        }
       }
     }
 #pragma clang unsafe_buffer_usage end
@@ -39,22 +41,26 @@ namespace {
     return true;
   }
 
-  int launch(telar::SystemAllocator& memory, std::span<char*> input, const char* const* environment) {
+  [[tbc::unchecked("environment is an array of C strings that ends at a null entry")]] int launch(telar::SystemAllocator& memory, std::span<char*> input, const char* const* environment) {
     telar::ds::Array<char, PATH_MAX> path{};
     auto size = static_cast<std::uint32_t>(path.size());
-    if (_NSGetExecutablePath(path.dataMut(), &size) != 0) {
+    [[tbc::unsafe("_NSGetExecutablePath writes at most size bytes, path's size, and a NUL-terminated path when it returns 0")]] const int located = _NSGetExecutablePath(path.dataMut(), &size);
+    if (located != 0) {
       std::cerr << "Telar C++: cannot locate application bundle\n";
 
       return EXIT_FAILURE;
     }
 
     const auto gui = (std::filesystem::path{path.data()}.parent_path() / "telar-gui").lexically_normal();
-    const std::string_view program{gui.native()};
+    const std::string_view program{gui.c_str()};
     const auto login = telar::runtime::loginShell();
     const auto shell = login.view();
 
-    if (input.size() == 1 && !adoptHome(memory, environment)) {
-      std::perror("Telar C++: cannot open home directory");
+    [[tbc::unsafe("launch's caller gives it the environment adoptHome requires")]] const bool home_adopted = input.size() != 1 || adoptHome(memory, environment);
+    if (!home_adopted) {
+      [[tbc::unsafe("perror reads a string literal up to its NUL")]] {
+        std::perror("Telar C++: cannot open home directory");
+      }
 
       return EXIT_FAILURE;
     }
@@ -83,8 +89,10 @@ namespace {
     }
 
     command.push(nullptr);
-    ::execv(command[0], command.data());
-    std::perror("Telar C++: cannot start login shell or GUI");
+    [[tbc::unsafe("command ends at a null entry, and each entry before it is the NUL-terminated bytes of a String of arguments, alive across the call; perror reads a string literal")]] {
+      ::execv(command[0], command.data());
+      std::perror("Telar C++: cannot start login shell or GUI");
+    }
 
     return EXIT_FAILURE;
   }
@@ -100,7 +108,9 @@ int main(int argc, char** argv, char* const* environment) {
     const std::span<char*> input{argv, static_cast<std::size_t>(argc)};
 #pragma clang unsafe_buffer_usage end
 
-    return launch(memory, input, environment);
+    [[tbc::unsafe("environment is the array the C runtime hands main, which ends at a null entry")]] {
+      return launch(memory, input, environment);
+    }
   } catch (const std::exception& error) {
     std::cerr << "Telar C++: " << error.what() << '\n';
 

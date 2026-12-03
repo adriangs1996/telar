@@ -62,8 +62,8 @@ namespace telar::gui::qt {
   }
 
   std::uint64_t TerminalItem::scrollNow() const {
-    if (window() != nullptr) {
-      return WindowAnimationClock::forWindow(*window()).now();
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      return WindowAnimationClock::forWindow(*scene_window).now();
     }
 
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -123,8 +123,8 @@ namespace telar::gui::qt {
     scroll_release_.stop();
     scroll_frame_requested_ = true;
     polish();
-    if (window() != nullptr) {
-      window()->update();
+    if (auto* const scene_window = window(); scene_window != nullptr) {
+      scene_window->update();
     }
   }
 
@@ -141,8 +141,8 @@ namespace telar::gui::qt {
 
     applyScroll(driven_);
     if (moving || fold_motion_) {
-      if (window() != nullptr) {
-        window()->update();
+      if (auto* const scene_window = window(); scene_window != nullptr) {
+        scene_window->update();
       }
     } else {
       scroll_release_.start(row_release_delay);
@@ -226,7 +226,7 @@ namespace telar::gui::qt {
   // separator takes the top.
   bool TerminalItem::anchorFolds() {
     const auto* current = pane();
-    if (current->fold_revision == fold_revision_) {
+    if (current == nullptr || current->fold_revision == fold_revision_) {
       return false;
     }
 
@@ -303,7 +303,13 @@ namespace telar::gui::qt {
   }
 
   const application::FoldMap<>& TerminalItem::viewFolds() const noexcept {
-    return fold_motion_ ? transit_folds_ : pane()->folds;
+    // Every caller holds the pane; without one there are no folds of its own to show.
+    const auto* current = pane();
+    if (fold_motion_ || current == nullptr) {
+      return transit_folds_;
+    }
+
+    return current->folds;
   }
 
   // The output under a separator in view folds or unfolds as a body that shrinks or grows: its
@@ -312,7 +318,7 @@ namespace telar::gui::qt {
   void TerminalItem::startFoldMotion(application::FoldMap<>::Span span, bool closed) {
     const auto* current = pane();
     const auto cell = rowHeight();
-    if (span.first == 0 || span.count == 0 || cell <= 0) {
+    if (current == nullptr || span.first == 0 || span.count == 0 || cell <= 0) {
       return;
     }
 
@@ -350,7 +356,7 @@ namespace telar::gui::qt {
     const auto* current = pane();
     const auto cell = rowHeight();
     const auto progress = std::clamp(scrollTime().millisecondsSince(fold_motion_->start) / fold_motion_->duration_ms, 0.0, 1.0);
-    if (progress >= 1 || cell <= 0) {
+    if (current == nullptr || progress >= 1 || cell <= 0) {
       fold_motion_.reset();
       placeFoldMotion();
       layoutRows();
@@ -425,6 +431,10 @@ namespace telar::gui::qt {
   // older view while the runtime turns to a newer one is not a move.
   void TerminalItem::followRuntimeView(bool following) {
     const auto* current = pane();
+    if (current == nullptr) {
+      return;
+    }
+
     const auto& screen = current->screen;
     const auto& scroll = screen.scroll();
 
@@ -470,7 +480,8 @@ namespace telar::gui::qt {
     const auto position = motion_.position();
     constexpr double row_tolerance = 1e-6;
     auto top = static_cast<std::uint64_t>(std::floor((position / cell) + row_tolerance));
-    const auto scale = window() == nullptr ? 1.0 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto scale = scene_window == nullptr ? 1.0 : scene_window->effectiveDevicePixelRatio();
     // Whole physical pixels keep the glyphs sharp while they move.
     auto shift = std::round((position - (static_cast<double>(top) * cell)) * scale) / scale;
     constexpr double half_pixel = 0.5;
@@ -924,7 +935,7 @@ namespace telar::gui::qt {
   TerminalItem::Arrivals TerminalItem::arrivalsSince(bool at_end, bool telar) {
     const auto* current = pane();
 
-    if (at_end) {
+    if (at_end || current == nullptr) {
       away_rows_.reset();
       away_running_.clear();
       return {};
@@ -1044,11 +1055,12 @@ namespace telar::gui::qt {
   // from the screen's first row `first` while the view draws the screen's own.
   ds::Option<std::size_t> TerminalItem::drawnRowOf(std::uint64_t row, std::uint64_t first) const {
     if (!view_rows_.empty()) {
-      const auto* const found = std::ranges::find_if(view_rows_, [row](const ViewRow& view) {
+      const auto rows = view_rows_.view();
+      const auto found = std::ranges::find_if(rows, [row](const ViewRow& view) {
         return view.exists && view.row == row;
       });
 
-      return found == view_rows_.end() ? ds::none : ds::Option{static_cast<std::size_t>(found - view_rows_.begin())};
+      return found == rows.end() ? ds::none : ds::Option{static_cast<std::size_t>(found - rows.begin())};
     }
 
     const auto* current = pane();

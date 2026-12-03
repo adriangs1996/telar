@@ -30,7 +30,7 @@ namespace telar::gui::features::terminal::filter {
   }
 
   State::State(Memory& memory)
-      : memory_(&memory),
+      : memory_(memory),
         settled_(memory),
         tail_(memory),
         row_(memory),
@@ -123,7 +123,7 @@ namespace telar::gui::features::terminal::filter {
       state.pattern_.reset();
       if (!state.text_.view().empty()) {
         try {
-          state.pattern_ = ds::makeBox<runtime::Pattern>(*state.memory_, state.text_.view(), runtime::PatternOptions{.regex = query.regex, .ignore_case = query.ignore_case});
+          state.pattern_ = ds::makeBox<runtime::Pattern>(state.memory_, state.text_.view(), runtime::PatternOptions{.regex = query.regex, .ignore_case = query.ignore_case});
         } catch (const runtime::PatternError& error) {
           state.error_ = error.what();
         }

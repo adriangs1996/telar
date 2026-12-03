@@ -106,7 +106,7 @@ namespace telar::gui::application {
   }
 
   Session::LaunchDefaults::LaunchDefaults(tbc::mut_a<Memory> allocator)
-      : memory_(&allocator),
+      : memory_(allocator),
         cwd_(allocator),
         storage_(allocator) {}
 
@@ -144,7 +144,7 @@ namespace telar::gui::application {
     count_ = 0;
     storage_.reserve(arguments.size());
     for (const auto argument : arguments) {
-      storage_.emplace(*memory_, argument);
+      storage_.emplace(memory_, argument);
     }
 
     for (const auto& argument : storage_) {

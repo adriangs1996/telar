@@ -107,7 +107,7 @@ export namespace telar::gui::qt {
       ds::Option<BindingAction> action;
       std::string_view url;
       QString identity;
-      const ConfigurationSource::Actions* actions = nullptr;
+      std::reference_wrapper<const ConfigurationSource::Actions> actions;
     };
 
     friend struct test::ComponentActions;

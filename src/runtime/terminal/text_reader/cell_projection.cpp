@@ -63,16 +63,20 @@ namespace telar::runtime {
   }
 
   bool CellProjection::updateColors(GhosttyTerminal terminal, GhosttyRenderState render_state) {
-    checkGhostty(ghostty_render_state_get(render_state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors_));
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_OVERRIDES, palette_overrides_.dataMut()));
+    [[tbc::unsafe("terminal and render_state are borrowed for the call, or null, which libghostty rejects; COLORS fills the sized colors_, and PALETTE_OVERRIDES writes 256 bytes to palette_overrides_, which holds 256")]] {
+      checkGhostty(ghostty_render_state_get(render_state, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors_));
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_OVERRIDES, palette_overrides_.dataMut()));
+    }
 
     GhosttyColorRgb foreground{};
     GhosttyColorRgb background{};
-    const auto foreground_result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_OVERRIDE, &foreground);
-    const auto background_result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_OVERRIDE, &background);
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and FOREGROUND_OVERRIDE writes one GhosttyColorRgb to foreground")]] const auto foreground_result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND_OVERRIDE, &foreground);
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and BACKGROUND_OVERRIDE writes one GhosttyColorRgb to background")]] const auto background_result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND_OVERRIDE, &background);
     GhosttyTerminalModeConfig reverse{.mode = GHOSTTY_MODE_REVERSE_COLORS, .value = false};
 
-    checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &reverse));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects, and MODE reads the mode reverse names and writes its value to reverse")]] {
+      checkGhostty(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &reverse));
+    }
 
     const auto previous = default_style_;
 
@@ -99,9 +103,13 @@ namespace telar::runtime {
   CellColor CellProjection::resolveColor(const GhosttyStyleColor& color, CellColor fallback) const noexcept {
     switch (color.tag) {
     case GHOSTTY_STYLE_COLOR_RGB:
-      return rgbColor(color.value.rgb);
+      [[tbc::unsafe("the colors resolved are the ones ghostty wrote into a style, and it writes the member the tag names, rgb here")]] {
+        return rgbColor(color.value.rgb);
+      }
     case GHOSTTY_STYLE_COLOR_PALETTE:
-      return paletteColor(color.value.palette);
+      [[tbc::unsafe("the colors resolved are the ones ghostty wrote into a style, and it writes the member the tag names, palette here")]] {
+        return paletteColor(color.value.palette);
+      }
     case GHOSTTY_STYLE_COLOR_NONE:
     case decltype(color.tag)::GHOSTTY_STYLE_COLOR_TAG_MAX_VALUE:
       return fallback;
@@ -143,7 +151,10 @@ namespace telar::runtime {
     ds::Array<std::uint32_t, maximum_extra_codepoints> storage; // NOLINT(cppcoreguidelines-pro-type-member-init): ghostty writes the codepoints it reports, and zeroing them would cost every grapheme cell
     GhosttyCodepointsBuffer codepoints{.ptr = storage.dataMut(), .cap = storage.size(), .len = 0};
 
-    checkGhostty(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_EXTRA, &codepoints));
+    [[tbc::unsafe("cells is borrowed for the call, or null, which libghostty rejects; GRAPHEMES_EXTRA writes at most codepoints.cap, storage's size, codepoints through codepoints.ptr, storage's own")]] {
+      checkGhostty(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_EXTRA, &codepoints));
+    }
+
     // Ghostty fills `storage` through codepoints.ptr.
     for (const auto codepoint : storage.view().first(std::min(codepoints.len, storage.size()))) {
       constexpr std::size_t maximum_utf8_bytes = 4;
@@ -158,8 +169,10 @@ namespace telar::runtime {
   void CellProjection::copyRow(GhosttyRenderStateRowIterator row, GhosttyRenderStateRowCells cells, std::span<ScreenCell> destination) const {
     GhosttyCellsView source{};
 
-    checkGhostty(ghostty_render_state_row_get(row, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &source));
-    checkGhostty(ghostty_render_state_row_get(row, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, static_cast<void*>(&cells)));
+    [[tbc::unsafe("row and cells are borrowed for the call, or null, which libghostty rejects; CELLS_RAW writes one GhosttyCellsView to source, and CELLS reads the handle &cells points to and fills that row cells object with this row")]] {
+      checkGhostty(ghostty_render_state_row_get(row, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS_RAW, &source));
+      checkGhostty(ghostty_render_state_row_get(row, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, static_cast<void*>(&cells)));
+    }
 
     GhosttyStyleId previous_style_id = 0;
     CellStyle previous_style = default_style_;
@@ -176,10 +189,13 @@ namespace telar::runtime {
       ScreenCell cell{};
 
       if (style_id != 0 && style_id != previous_style_id) {
-        checkGhostty(ghostty_render_state_row_cells_select(cells, static_cast<std::uint16_t>(column)));
         auto style = ghosttySized<GhosttyStyle>();
 
-        checkGhostty(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style));
+        [[tbc::unsafe("cells is borrowed for the call and holds this row; select checks column against the row's cells, and STYLE writes one sized GhosttyStyle to style")]] {
+          checkGhostty(ghostty_render_state_row_cells_select(cells, static_cast<std::uint16_t>(column)));
+          checkGhostty(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style));
+        }
+
         previous_style = translateStyle(style);
         previous_style_id = style_id;
       }
@@ -211,7 +227,10 @@ namespace telar::runtime {
       return;
     case GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME:
       cell.length = encodeCodepoint(static_cast<std::uint32_t>(cell_layout::codepoint(raw)), cell.text.viewMut());
-      checkGhostty(ghostty_render_state_row_cells_select(cells, static_cast<std::uint16_t>(column)));
+      [[tbc::unsafe("cells is borrowed for the call, or null, which libghostty rejects, and select checks column against the row's cells")]] {
+        checkGhostty(ghostty_render_state_row_cells_select(cells, static_cast<std::uint16_t>(column)));
+      }
+
       writeGrapheme(cells, cell);
       return;
     case GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE:

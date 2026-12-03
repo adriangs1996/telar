@@ -73,9 +73,9 @@ export namespace telar::gui::qt {
   };
 
   struct ImageLayers {
-    QSGTransformNode* below_background;
-    QSGTransformNode* below_text;
-    QSGTransformNode* above_text;
+    QSGTransformNode& below_background;
+    QSGTransformNode& below_text;
+    QSGTransformNode& above_text;
   };
 
   class GraphicsScene {

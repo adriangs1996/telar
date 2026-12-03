@@ -53,8 +53,8 @@ namespace {
     explicit DataHome(std::string_view root)
         : root_(root) {}
 
-    std::string_view lookup(const char* name) const noexcept override {
-      return std::string_view{name} == "XDG_DATA_HOME" ? root_ : std::string_view{};
+    std::string_view lookup(std::string_view name) const noexcept override {
+      return name == "XDG_DATA_HOME" ? root_ : std::string_view{};
     }
 
   private:

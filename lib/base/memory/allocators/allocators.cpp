@@ -30,16 +30,22 @@ namespace telar {
 
   void* SystemAllocator::allocate(std::size_t size, std::size_t alignment) noexcept {
     if (alignment <= alignof(std::max_align_t)) {
-      return std::malloc(size); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the allocator every other one ends in
+      [[tbc::unsafe("malloc returns null or size fresh bytes aligned to max_align_t, at least the alignment checked above")]] {
+        return std::malloc(size); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the allocator every other one ends in
+      }
     }
 
     void* pointer = nullptr;
 
-    return ::posix_memalign(&pointer, alignment, size) == 0 ? pointer : nullptr;
+    [[tbc::unsafe("posix_memalign writes only pointer, a local, and sets it only when it succeeds")]] {
+      return ::posix_memalign(&pointer, alignment, size) == 0 ? pointer : nullptr;
+    }
   }
 
   void SystemAllocator::deallocate(void* pointer, std::size_t /*size*/, std::size_t /*alignment*/) noexcept {
-    std::free(pointer); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the allocator every other one ends in
+    [[tbc::unsafe("the Allocator contract: pointer is null, or one allocate returned, from malloc or posix_memalign, and not released since")]] {
+      std::free(pointer); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): the allocator every other one ends in
+    }
   }
 
 #if TELAR_DIAGNOSTICS

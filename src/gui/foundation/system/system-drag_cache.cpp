@@ -41,7 +41,8 @@ namespace telar::gui::inline foundation::inline system {
 
       for (; !error && entry != std::filesystem::directory_iterator{} && seen < DragCacheLimits::swept; entry.increment(error), ++seen) {
         std::error_code failed;
-        const auto name = entry->path().filename().native();
+        const auto filename = entry->path().filename();
+        const std::string_view name{filename.c_str()};
         // A link is not followed: what it points at is not the cache's.
         const bool directory = entry->symlink_status(failed).type() == std::filesystem::file_type::directory;
 
@@ -100,7 +101,7 @@ namespace telar::gui::inline foundation::inline system {
       return false;
     }
 
-    directory.assign(made.native());
+    directory.assign(std::string_view{made.c_str()});
     return true;
   }
 

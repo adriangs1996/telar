@@ -47,6 +47,7 @@ namespace {
   }
 
   void testWorkspaceCapacity() {
+    const PtyCapacityLock lock;
     RuntimeHost host;
     ProtocolPeer control{host.socket()};
     ds::Option<FailureCode> refused;
@@ -134,6 +135,7 @@ namespace {
   }
 
   void testTabLimitAndRollback() {
+    const PtyCapacityLock lock;
     RuntimeHost host;
     ProtocolPeer control{host.socket()};
     const auto opened = control.exchange<PaneOpened>(OpenPane{.request_id = 1, .size = size, .launch = Launch{.cwd = "/tmp", .arguments = cat}});

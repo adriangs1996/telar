@@ -38,7 +38,8 @@ export {
 
         std::ranges::copy(hostname, terminated.viewMut().begin());
         in_addr numeric{};
-        if (::inet_pton(AF_INET, terminated.data(), &numeric) == 1) {
+        [[tbc::unsafe("validTarget kept hostname within maximum_bytes, so the zeroed terminated ends in a NUL; inet_pton writes one in_addr, into numeric")]] const bool parsed = ::inet_pton(AF_INET, terminated.data(), &numeric) == 1;
+        if (parsed) {
           resolved_.addresses.atMut(0) = NetworkAddress::ipv4(numeric);
           resolved_.summary = {.found = 1, .error = 0};
           attemptNext();
@@ -66,7 +67,8 @@ export {
         } else if (state_ == State::connecting && writable) {
           int failure = 0;
           socklen_t length = sizeof(failure);
-          if (::getsockopt(socket_.get(), SOL_SOCKET, SO_ERROR, &failure, &length) == 0 && failure == 0) {
+          [[tbc::unsafe("SO_ERROR writes at most length bytes, sizeof(failure), into failure, and the length it wrote into length")]] const bool answered = ::getsockopt(socket_.get(), SOL_SOCKET, SO_ERROR, &failure, &length) == 0;
+          if (answered && failure == 0) {
             state_ = State::connected;
           } else {
             attemptNext();
@@ -109,7 +111,8 @@ export {
             continue;
           }
 
-          if (::connect(socket_.get(), address.address(), address.length) == 0) {
+          [[tbc::unsafe("address() points at address's storage, and ipv4, ipv6 and copy, which make every resolved address, set a length within it")]] const bool connected = ::connect(socket_.get(), address.address(), address.length) == 0;
+          if (connected) {
             state_ = State::connected;
             return;
           }

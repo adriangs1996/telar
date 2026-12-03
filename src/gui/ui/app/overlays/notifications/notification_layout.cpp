@@ -127,11 +127,12 @@ namespace telar::gui::qt {
   }
 
   void NotificationLayout::retireRemovedFocus(int first, int last) {
-    if (!controller_ || window() == nullptr) {
+    const auto* const scene_window = window();
+    if (!controller_ || scene_window == nullptr) {
       return;
     }
 
-    auto* focused = window()->activeFocusItem();
+    auto* focused = scene_window->activeFocusItem();
     if (focused == nullptr || !isAncestorOf(focused)) {
       return;
     }
@@ -170,7 +171,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (clock_) {
       clock_->attach(*this);
     }
@@ -178,8 +181,8 @@ namespace telar::gui::qt {
     invalidate();
   }
 
-  void NotificationLayout::refreshFonts() {
-    auto* catalog = &WindowFontCatalog::forWindow(*window());
+  void NotificationLayout::refreshFonts(QQuickWindow& scene_window) {
+    auto* catalog = &WindowFontCatalog::forWindow(scene_window);
     if (catalog_ != catalog) {
       disconnect(font_connection_);
       catalog_ = catalog;
@@ -221,7 +224,7 @@ namespace telar::gui::qt {
       found->message.assign(item.message.view());
       // The window owns its catalog; this layout only observes it.
       const auto measure_body = [catalog = tbc::raw(catalog_.data()), &fonts = *fonts_, pixels = chrome_.body](std::string_view label) {
-        return measure(*catalog, fonts, label, pixels, false);
+        return catalog == nullptr ? 0.0F : measure(*catalog, fonts, label, pixels, false);
       };
 
       found->body.wrap(found->message.view(), width - metrics_.px(application::notifications::NotificationMetrics::text_insets), measure_body);
@@ -247,7 +250,7 @@ namespace telar::gui::qt {
     auto action = application::notifications::NotificationActionLabel::target(item.target.kind);
     application::notifications::NotificationActionLabel::Buffer link_label;
     const auto measure_action = [catalog = tbc::raw(catalog_.data()), &fonts = *fonts_, pixels = chrome_.small](std::string_view label) {
-      return measure(*catalog, fonts, label, pixels, true);
+      return catalog == nullptr ? 0.0F : measure(*catalog, fonts, label, pixels, true);
     };
 
     if (!item.link.view().empty()) {
@@ -299,14 +302,15 @@ namespace telar::gui::qt {
       stack_ = {};
     }
 
-    if (!eligible() || window() == nullptr) {
+    auto* const scene_window = window();
+    if (!eligible() || scene_window == nullptr) {
       cards_.reconcile({});
       stack_ = {};
       return;
     }
 
-    density_ = window()->effectiveDevicePixelRatio();
-    refreshFonts();
+    density_ = scene_window->effectiveDevicePixelRatio();
+    refreshFonts(*scene_window);
     const auto& display = controller_->display();
 
     chrome_ = display.chrome;

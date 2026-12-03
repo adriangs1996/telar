@@ -109,6 +109,10 @@ namespace telar::gui::qt {
       QList<Child> children;
 
       for (auto* item : items) {
+        if (item == nullptr) {
+          continue;
+        }
+
         const auto element = item->property("element").toMap();
         if (element.isEmpty() || !item->isVisible()) {
           continue;
@@ -331,7 +335,10 @@ namespace telar::gui::qt {
   void ElementLayout::itemChange(ItemChange change, const ItemChangeData& value) {
     if (change == ItemChildAddedChange) {
       // Qt's item, which its parent owns, by address.
-      watch(tbc::raw(value.item)); // NOLINT(cppcoreguidelines-pro-type-union-access): Qt hands the added child only through this union.
+      [[tbc::unsafe("Qt sets the union's item for ItemChildAddedChange, the change checked above")]] {
+        watch(tbc::raw(value.item)); // NOLINT(cppcoreguidelines-pro-type-union-access): Qt hands the added child only through this union.
+      }
+
       polish();
     } else if (change == ItemChildRemovedChange) {
       polish();
@@ -358,10 +365,17 @@ namespace telar::gui::qt {
     connect(child, &QQuickItem::implicitWidthChanged, this, &ElementLayout::relayout);
     connect(child, &QQuickItem::implicitHeightChanged, this, &ElementLayout::relayout);
     connect(child, &QQuickItem::visibleChanged, this, &ElementLayout::relayout);
-    if (const int signal_index = child->metaObject()->indexOfSignal("elementChanged()"); signal_index >= 0) {
-      const int slot_index = metaObject()->indexOfSlot("relayout()");
 
-      connect(child, child->metaObject()->method(signal_index), this, metaObject()->method(slot_index));
+    const auto* const child_meta = child->metaObject();
+    const auto* const own_meta = metaObject();
+    if (child_meta == nullptr || own_meta == nullptr) {
+      return;
+    }
+
+    if (const int signal_index = child_meta->indexOfSignal("elementChanged()"); signal_index >= 0) {
+      const int slot_index = own_meta->indexOfSlot("relayout()");
+
+      connect(child, child_meta->method(signal_index), this, own_meta->method(slot_index));
     }
   }
 
@@ -374,7 +388,9 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (!clock_.isNull()) {
       clock_->attach(*this);
     }
@@ -472,6 +488,10 @@ namespace telar::gui::qt {
 
     for (const auto& child : children) {
       QQuickItem* const item = child.item;
+      if (item == nullptr) {
+        continue;
+      }
+
       const auto main = mainSpan(child, pass, cursor);
       const auto cross = crossSpan(child, pass);
       const Pose target{

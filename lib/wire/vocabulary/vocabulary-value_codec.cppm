@@ -150,8 +150,8 @@ export {
         }
 
         LengthCodec::encode(static_cast<LengthCodec::value_type>(value.size()), output);
-        if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+        for (std::size_t index = 0; index < value.size(); ++index) {
+          output[index] = static_cast<Byte>(value[index]);
         }
 
         output = output.subspan(value.size());
@@ -208,7 +208,7 @@ export {
 
         LengthCodec::encode(static_cast<LengthCodec::value_type>(value.size()), output);
         if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+          std::ranges::copy(value, output.begin());
         }
 
         output = output.subspan(value.size());
@@ -246,7 +246,7 @@ export {
         }
 
         if (!value.empty()) {
-          std::memcpy(output.data(), value.data(), value.size());
+          std::ranges::copy(value, output.begin());
         }
 
         output = output.subspan(value.size());

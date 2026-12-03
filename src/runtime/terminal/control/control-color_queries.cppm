@@ -93,7 +93,10 @@ export namespace telar::runtime::control {
           const auto value = takeField(remaining);
 
           palette_offset_ = body.size() - remaining.size();
-          paletteItem(context, {.operation = *operation, .index = index, .value = value, .terminator = sequence.terminator()}, queue);
+          [[tbc::unsafe("index and then value are two takeField cuts of remaining, one body")]] {
+            paletteItem(context, {.operation = *operation, .index = index, .value = value, .terminator = sequence.terminator()}, queue);
+          }
+
           if (context.reply.size() > PtyResponseQueue::message_byte_capacity - maximum_color_reply) {
             break;
           }
@@ -141,7 +144,7 @@ export namespace telar::runtime::control {
     // A query is answered in the reply; a color set is forwarded once the queue no longer holds
     // the parser's input.
     template <typename Sink>
-    void paletteItem(Context context, PaletteItem item, Sink& queue) {
+    [[tbc::unchecked("item.index and then item.value were cut, in that order, from one body")]] void paletteItem(Context context, PaletteItem item, Sink& queue) {
       const auto index = decimal(item.index);
       if (!index || *index >= VtState::palette_colors || item.value.empty()) {
         return;
@@ -156,9 +159,10 @@ export namespace telar::runtime::control {
       }
 
       queue.release();
-      const auto count = static_cast<std::size_t>(std::to_address(item.value.end()) - item.index.data());
 
-      forwardOsc(context, item.operation, {item.index.data(), count});
+      [[tbc::unsafe("by paletteItem's precondition item.index and then item.value lie in one body, so the value ends after the index begins, within it")]] const std::string_view fields{item.index.data(), std::to_address(item.value.end())};
+
+      forwardOsc(context, item.operation, fields);
     }
 
     void forwardOsc(Context context, unsigned operation, std::string_view payload) {
@@ -174,7 +178,7 @@ export namespace telar::runtime::control {
 
       // to_chars reports success as the errc of value 0, which names no error.
       TELAR_ASSERT(std::to_underlying(number.ec) == 0);
-      auto header_size = static_cast<std::size_t>(number.ptr - output.data());
+      auto header_size = std::string_view{output.data(), number.ptr}.size();
 
       output[header_size++] = ';';
       if (payload.size() <= output.size() - header_size - terminator.size()) {
@@ -196,39 +200,32 @@ export namespace telar::runtime::control {
       // The longest complete item is 24 bytes, including a present RGB value.
       constexpr std::size_t longest_item = std::string_view{";foreground=rgb:00/00/00"}.size();
       static_assert(longest_item <= maximum_color_reply);
-      ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `position` walks.
-      const std::span<char> output{encoded.dataMut(), encoded.size()};
-      auto* position = output.data();
+      ReplyText<maximum_color_reply> encoded;
 
-      *position++ = ';';
+      encoded.put(';');
       if (selector < VtState::foreground) {
-        const auto number = std::to_chars(position, output.data() + output.size(), selector);
-
-        // to_chars reports success as the errc of value 0, which names no error.
-        TELAR_ASSERT(std::to_underlying(number.ec) == 0);
-        position = number.ptr;
+        encoded.number(selector);
       } else {
-        position = std::ranges::copy(key, position).out;
+        encoded.text(key);
       }
 
-      *position++ = '=';
+      encoded.put('=');
 
       if (const auto color = context.state.color(selector)) {
-        position = std::copy_n("rgb:", 4, position);
+        encoded.text("rgb:");
         const ds::Array components{color->r, color->g, color->b};
 
         for (std::size_t index = 0; index < components.size(); ++index) {
           if (index != 0) {
-            *position++ = '/';
+            encoded.put('/');
           }
 
-          *position++ = hexadecimal_digits[components[index] >> 4];
-          *position++ = hexadecimal_digits[components[index] & low_nibble];
+          encoded.put(hexadecimal_digits[components[index] >> 4]);
+          encoded.put(hexadecimal_digits[components[index] & low_nibble]);
         }
       }
 
-      context.reply.append({output.data(), static_cast<std::size_t>(position - output.data())});
+      context.reply.append(encoded.view());
     }
 
     void traditionalColor(Context context, unsigned operation, ds::Option<unsigned> index, std::string_view terminator) {
@@ -246,47 +243,38 @@ export namespace telar::runtime::control {
         return;
       }
 
-      ds::Array<char, maximum_color_reply> encoded{};
-      // One mutable borrow of the buffer, which `position` walks.
-      const std::span<char> output{encoded.dataMut(), encoded.size()};
-      auto* position = std::copy_n("\x1b]", 2, output.data());
-      const auto number = [&](unsigned value) {
-        const auto formatted = std::to_chars(position, output.data() + output.size(), value);
+      ReplyText<maximum_color_reply> encoded;
 
-        // to_chars reports success as the errc of value 0, which names no error.
-        TELAR_ASSERT(std::to_underlying(formatted.ec) == 0);
-        position = formatted.ptr;
-      };
-
-      number(operation);
-      *position++ = ';';
+      encoded.text("\x1b]");
+      encoded.number(operation);
+      encoded.put(';');
       if (index) {
-        number(*index);
-        *position++ = ';';
+        encoded.number(*index);
+        encoded.put(';');
       }
 
-      position = std::copy_n("rgb:", 4, position);
+      encoded.text("rgb:");
       const ds::Array components{color->r, color->g, color->b};
       const bool sixteen_bit = context.policy.color_format == ColorFormat::sixteen_bit;
 
       for (std::size_t component = 0; component < components.size(); ++component) {
         if (component != 0) {
-          *position++ = '/';
+          encoded.put('/');
         }
 
         const auto high = hexadecimal_digits[components[component] >> 4];
         const auto low = hexadecimal_digits[components[component] & low_nibble];
 
-        *position++ = high;
-        *position++ = low;
+        encoded.put(high);
+        encoded.put(low);
         if (sixteen_bit) {
-          *position++ = high;
-          *position++ = low;
+          encoded.put(high);
+          encoded.put(low);
         }
       }
 
-      position = std::ranges::copy(terminator, position).out;
-      context.reply.append({output.data(), static_cast<std::size_t>(position - output.data())});
+      encoded.text(terminator);
+      context.reply.append(encoded.view());
     }
 
     static ds::Option<unsigned> colorKey(std::string_view key) noexcept {

@@ -4,8 +4,10 @@ import std;
 import telar.gui.qt;
 import :font_asset;
 import :font_collection;
+import :font_source;
 import telar.gui.foundation.core;
 import telar.gui.foundation.fonts;
+import telar.base.ds;
 import telar.wire.vocabulary;
 
 export namespace telar::gui::qt {
@@ -34,9 +36,11 @@ export namespace telar::gui::qt {
     [[qt::signal]] void fontsChanged();
 
   private:
+    // Built on a worker and adopted on the window's thread. The worker hands over the font's file,
+    // which it owns alone; only the window's thread shares it, as the FontAsset adopt makes of it.
     struct Discovery {
       fonts::FontQuery query;
-      std::shared_ptr<const FontAsset> source;
+      ds::Option<FontData> font;
       std::uint64_t generation = 0;
     };
 

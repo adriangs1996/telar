@@ -86,9 +86,10 @@ namespace telar::runtime {
     read_ = ds::none;
     path_.assign(path);
 
-    FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    FileDescriptor directory{openPath(path_.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
     struct stat opened{};
-    if (!directory || ::fstat(directory.get(), &opened) != 0) {
+    const bool stated = directory && sys::fstat(directory.get(), opened) == 0;
+    if (!stated) {
       refuse(sys::lastError());
     }
 
@@ -106,8 +107,7 @@ namespace telar::runtime {
     const int descriptor = stream.descriptor();
 
     while (const auto* entry = stream.next()) {
-      const auto* const terminated = std::data(entry->d_name);
-      const std::string_view name{terminated};
+      const std::string_view name{std::data(entry->d_name)};
       struct stat status{};
 
       // A file that is still arriving is no entry yet.
@@ -116,7 +116,11 @@ namespace telar::runtime {
       }
 
       ++total_;
-      if (name.size() > FileLimits::name_bytes || items_.size() == kept_entries || ::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (name.size() > FileLimits::name_bytes || items_.size() == kept_entries) {
+        continue;
+      }
+
+      if (fstatAtPath(descriptor, name, status, AT_SYMLINK_NOFOLLOW) != 0) {
         continue;
       }
 
@@ -124,8 +128,12 @@ namespace telar::runtime {
       bool lists_as_directory = kind == FileKind::directory;
 
       // A link lists as what it points to; one that points nowhere lists as a file.
-      if (struct stat target{}; kind == FileKind::link && ::fstatat(descriptor, terminated, &target, 0) == 0) {
-        lists_as_directory = S_ISDIR(target.st_mode);
+      if (kind == FileKind::link) {
+        struct stat target{};
+
+        if (fstatAtPath(descriptor, name, target, 0) == 0) {
+          lists_as_directory = S_ISDIR(target.st_mode);
+        }
       }
 
       items_.push({
@@ -164,8 +172,8 @@ namespace telar::runtime {
     reply.send(DirectoryContents{.request_id = request.request_id, .path = request.path, .skip = static_cast<std::uint32_t>(first), .total = total_, .entries = entries.view().first(count)});
   }
 
-  void DirectoryReader::add(int parent, const char* name, std::size_t depth, Measure& measure) {                  // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
-    FileDescriptor directory{::openat(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+  void DirectoryReader::add(int parent, std::string_view name, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+    FileDescriptor directory{openAtPath(parent, name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
     if (!directory) {
       // One this account may not open is counted as what its entry takes, which its parent added.
       return;
@@ -187,9 +195,9 @@ namespace telar::runtime {
         return;
       }
 
-      const auto* const terminated = std::data(entry->d_name);
+      const std::string_view child{std::data(entry->d_name)};
       struct stat status{};
-      if (::fstatat(descriptor, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (fstatAtPath(descriptor, child, status, AT_SYMLINK_NOFOLLOW) != 0) {
         continue;
       }
 
@@ -203,18 +211,18 @@ namespace telar::runtime {
         }
 
         if (counted_.size() < remembered_links) {
-          counted_.insert(inode, std::monostate{});
+          counted_.insert(inode, true);
         }
       }
 
       measure.bytes += static_cast<std::uint64_t>(std::max<std::int64_t>(0, status.st_blocks)) * block_bytes;
       if (S_ISDIR(status.st_mode)) {
-        addSized(descriptor, terminated, seenAs<Seen>(status), depth + 1, measure);
+        addSized(descriptor, child, seenAs<Seen>(status), depth + 1, measure);
       }
     }
   }
 
-  void DirectoryReader::addSized(int parent, const char* name, const Seen& seen, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
+  void DirectoryReader::addSized(int parent, std::string_view name, const Seen& seen, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
     const auto now = Clock::now();
 
     if (const auto* kept = sizes_.find(seen.inode); kept != nullptr && kept->seen == seen && now - kept->measured < remembered_time) {
@@ -226,6 +234,7 @@ namespace telar::runtime {
     const auto flaws = measure.flaws;
 
     add(parent, name, depth, measure);
+
     if (measure.flaws != flaws) {
       return;
     }
@@ -247,7 +256,7 @@ namespace telar::runtime {
 
     read(request.path, true);
 
-    const FileDescriptor directory{::open(path_.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    const FileDescriptor directory{openPath(path_.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
     if (!directory) {
       refuse(sys::lastError());
     }
@@ -264,18 +273,18 @@ namespace telar::runtime {
         continue;
       }
 
-      // Its name follows the names before it; the listing's own bytes hold no terminator.
-      ds::Array<char, FileLimits::name_bytes + 1> terminated{};
       const auto name = nameOf(item);
-
-      std::ranges::copy(name, terminated.viewMut().begin());
       Measure measure{.deadline = deadline, .cancelled = cancelled};
 
       counted_.clear();
-      if (struct stat status{}; cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline) {
+
+      const bool late = cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline;
+      if (late) {
         measure.complete = false;
-      } else if (::fstatat(directory.get(), terminated.data(), &status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
-        addSized(directory.get(), terminated.data(), seenAs<Seen>(status), 0, measure);
+      }
+
+      if (struct stat status{}; !late && fstatAtPath(directory.get(), name, status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
+        addSized(directory.get(), name, seenAs<Seen>(status), 0, measure);
       }
 
       sizes.atMut(measured++) = {.name = name, .bytes = measure.bytes, .complete = measure.complete};

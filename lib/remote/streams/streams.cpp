@@ -182,7 +182,7 @@ namespace telar::remote {
       }
 
       void queueExit() noexcept {
-        if (process_ == nullptr) {
+        if (process_ == nullptr || process_->reap == nullptr) {
           return;
         }
 
@@ -279,7 +279,7 @@ namespace telar::remote {
       static bool pour(Sink& sink, std::span<const std::uint8_t> payload, std::size_t& delivered) noexcept {
         while (sink.open && delivered < payload.size()) {
           const auto rest = payload.subspan(delivered);
-          const auto written = ::write(sink.descriptor, rest.data(), rest.size());
+          const auto written = sys::write(sink.descriptor, rest);
           if (written > 0) {
             delivered += static_cast<std::size_t>(written);
           } else if (sys::lastError() == EINTR) {
@@ -297,7 +297,7 @@ namespace telar::remote {
 
       void finishSink(std::uint8_t stream) noexcept {
         sinks_.atMut(stream).open = false;
-        if (process_ != nullptr && stream == static_cast<std::uint8_t>(Stream::input)) {
+        if (process_ != nullptr && process_->closeInput != nullptr && stream == static_cast<std::uint8_t>(Stream::input)) {
           process_->closeInput(process_->context);
         }
       }
@@ -313,7 +313,7 @@ namespace telar::remote {
           }
 
           const auto payload = room.subspan(header_bytes, payload_bytes);
-          const auto count = ::read(source.descriptor, payload.data(), payload.size());
+          const auto count = sys::read(source.descriptor, payload);
 
           source.ready = false;
           if (count < 0 && (sys::lastError() == EINTR || runtime::socketWouldBlock(sys::lastError()))) {
@@ -374,7 +374,8 @@ namespace telar::remote {
           entries.atMut(count++) = {.fd = source.ended || !room ? -1 : source.descriptor, .events = POLLIN, .revents = 0};
         }
 
-        if (::poll(entries.dataMut(), static_cast<nfds_t>(count), timeout) < 0) {
+        const auto polled = sys::poll(entries.viewMut().first(count), timeout);
+        if (polled < 0) {
           failed_ = sys::lastError() != EINTR;
           return;
         }
@@ -403,15 +404,15 @@ namespace telar::remote {
       bool told_ = false;
     };
 
-    ds::Option<int> reapPipes(void* context) noexcept {
+    [[tbc::unsafe("pumpPipes alone pairs it with a context, its PipeProcess, which outlives the pump")]] ds::Option<int> reapPipes(void* context) noexcept {
       return static_cast<runtime::PipeProcess*>(context)->reap();
     }
 
-    void closePipeInput(void* context) noexcept {
+    [[tbc::unsafe("pumpPipes alone pairs it with a context, its PipeProcess, which outlives the pump")]] void closePipeInput(void* context) noexcept {
       static_cast<runtime::PipeProcess*>(context)->closeInput();
     }
 
-    ds::Option<int> reapTerminal(void* context) noexcept {
+    [[tbc::unsafe("pumpTerminal alone pairs it with a context, its PtyProcess, which outlives the pump")]] ds::Option<int> reapTerminal(void* context) noexcept {
       return static_cast<runtime::PtyProcess*>(context)->reap();
     }
 
@@ -434,9 +435,7 @@ namespace telar::remote {
     putU32(header.viewMut().subspan(length_offset), static_cast<std::uint32_t>(command.size()));
     channel.send(header.view(), deadline);
     // The command's text and its length, viewed as the bytes sent.
-#pragma clang unsafe_buffer_usage begin
-    const std::span<const std::uint8_t> bytes{reinterpret_cast<const std::uint8_t*>(command.data()), command.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the command is sent as its bytes
-#pragma clang unsafe_buffer_usage end
+    const auto bytes = ds::asBytes(command);
 
     channel.send(bytes, deadline);
   }
@@ -458,9 +457,7 @@ namespace telar::remote {
     request.rows = getU16(header.view().subspan(rows_offset));
     request.columns = getU16(header.view().subspan(columns_offset));
     // The room for the command, which the length was checked against, viewed as the bytes received.
-#pragma clang unsafe_buffer_usage begin
-    const std::span<std::uint8_t> bytes{reinterpret_cast<std::uint8_t*>(command.data()), length}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the command is received as its bytes
-#pragma clang unsafe_buffer_usage end
+    const auto bytes = ds::asBytesMut(command.first(length));
 
     channel.receive(bytes, deadline);
     return {command.data(), length};

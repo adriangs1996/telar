@@ -106,16 +106,16 @@ namespace telar::gui::features::machines {
     }
 
     constexpr std::string_view suffix = " active agents";
-    auto* const last = std::to_address(storage.end());
-    const auto [end, error] = std::to_chars(storage.data(), last, agents);
-    if (error == std::errc::value_too_large || static_cast<std::size_t>(last - end) < suffix.size()) {
+    const auto [end, error] = std::to_chars(storage.data(), std::to_address(storage.end()), agents);
+    const auto digits = std::string_view{storage.data(), end}.size();
+    if (error == std::errc::value_too_large || storage.size() - digits < suffix.size()) {
       // A count too long for the storage is left out.
       return "active agents";
     }
 
-    std::ranges::copy(suffix, end);
+    std::ranges::copy(suffix, storage.subspan(digits).begin());
 
-    return {storage.data(), static_cast<std::size_t>(end - storage.data()) + suffix.size()};
+    return {storage.data(), digits + suffix.size()};
   }
 
   std::string_view MachineChromeGeometry::shownLabel(std::string_view label) noexcept {

@@ -173,6 +173,25 @@ jobs:
           tools/cpp exec -- cmake -DCHECK=lifetime+interface_bodies${{ runner.os == 'macOS' && '+blank_lines' || '' }} \
             -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
 
+      - name: Install Lean for GUI certification
+        if: matrix.configuration == 'Release'
+        uses: ./.github/actions/lean
+
+      - name: Cache the Lean build
+        if: matrix.configuration == 'Release'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: lib/tbc/formal/.lake
+          key: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
+          restore-keys: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-
+
+      - name: Certify GUI and libraries with the proven checker
+        if: matrix.configuration == 'Release'
+        run: |
+          tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" \
+            -DREQUIRED_PRECISE_FILE=cmake/scripts/certify-required-precise-gui.txt \
+            -P cmake/scripts/certify.cmake
+
       # tbc's plugin, which keeps each unit of the lint from walking what it imports. It fails the job
       # on every system when it does not build, as the lint below does not on Linux.
       - name: Build the lint plugin

@@ -10,7 +10,7 @@ namespace telar::runtime {
   ShellToken ShellToken::generate() noexcept {
     ds::Array<unsigned char, length / 2> random{};
 
-    randomBytes(random.dataMut(), random.size());
+    randomBytes(std::as_writable_bytes(random.viewMut()));
     ShellToken token;
 
     static_cast<void>(encodeLowerHex(random.view(), token.text_.viewMut()));

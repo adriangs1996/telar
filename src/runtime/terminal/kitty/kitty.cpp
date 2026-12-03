@@ -1,6 +1,7 @@
 module telar.runtime.terminal.kitty;
 
 import telar.platform.error;
+import telar.platform.paths;
 import telar.runtime.terminal.ghostty;
 import telar.runtime.host.descriptor_path;
 import telar.base.ds;
@@ -445,7 +446,10 @@ namespace telar::runtime {
 
   [[gnu::noinline]] void GraphicsCursor::feed(GhosttyTerminal terminal, std::span<const Byte> bytes, TerminalSize size) {
     if (scanner_.canSkip(bytes)) {
-      ghostty_terminal_vt_write(terminal, bytes.data(), bytes.size());
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty ignores, and bytes's data and size bound what it reads")]] {
+        ghostty_terminal_vt_write(terminal, bytes.data(), bytes.size());
+      }
+
       return;
     }
 
@@ -454,77 +458,103 @@ namespace telar::runtime {
 
   [[gnu::noinline]] void GraphicsCursor::feedCommands(GhosttyTerminal terminal, std::span<const Byte> bytes, TerminalSize size) {
     if (scanner_.canSkipCsi(bytes)) {
-      ghostty_terminal_vt_write(terminal, bytes.data(), bytes.size());
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty ignores, and bytes's data and size bound what it reads")]] {
+        ghostty_terminal_vt_write(terminal, bytes.data(), bytes.size());
+      }
+
       return;
     }
 
     auto remaining = bytes;
 
     while (const auto command = scanner_.next(remaining)) {
-      ghostty_terminal_vt_write(terminal, remaining.data(), command->end);
+      const auto written = remaining.first(command->end);
+
+      [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty ignores, and written's data and size bound what it reads")]] {
+        ghostty_terminal_vt_write(terminal, written.data(), written.size());
+      }
+
       if (const auto cells = cursor_.observe(*command, size.cell_width_px, size.cell_height_px)) {
-        advance(terminal, *cells, size);
+        advance(terminal, *cells);
       }
 
       remaining = remaining.subspan(command->end);
     }
 
-    ghostty_terminal_vt_write(terminal, remaining.data(), remaining.size());
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty ignores, and remaining's data and size bound what it reads")]] {
+      ghostty_terminal_vt_write(terminal, remaining.data(), remaining.size());
+    }
   }
 
-  void GraphicsCursor::advance(GhosttyTerminal terminal, DisplayCells cells, TerminalSize size) {
+  void GraphicsCursor::advance(GhosttyTerminal terminal, DisplayCells cells) {
+    std::uint16_t columns = 0;
+    std::uint16_t lines = 0;
     std::uint16_t x = 0;
     std::uint16_t y = 0;
     std::uint16_t top = 0;
     std::uint16_t bottom = 0;
     std::uint16_t left = 0;
     std::uint16_t right = 0;
-    constexpr ds::Array keys{GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_TOP, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_BOTTOM, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_LEFT, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_RIGHT};
-    ds::Array<void*, keys.size()> values{&x, &y, &top, &bottom, &left, &right};
+    constexpr ds::Array keys{GHOSTTY_TERMINAL_DATA_COLS, GHOSTTY_TERMINAL_DATA_ROWS, GHOSTTY_TERMINAL_DATA_CURSOR_X, GHOSTTY_TERMINAL_DATA_CURSOR_Y, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_TOP, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_BOTTOM, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_LEFT, GHOSTTY_TERMINAL_DATA_SCROLLING_REGION_RIGHT};
+    ds::Array<void*, keys.size()> values{&columns, &lines, &x, &y, &top, &bottom, &left, &right};
 
-    checkGhostty(ghostty_terminal_get_multi(terminal, keys.size(), keys.data(), values.dataMut(), nullptr));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; values holds keys.size() pointers, each to the uint16_t, a CellCountInt, its key writes")]] {
+      checkGhostty(ghostty_terminal_get_multi(terminal, keys.size(), keys.data(), values.dataMut(), nullptr));
+    }
 
     const auto target_x = static_cast<std::uint64_t>(x) + cells.columns;
-    const bool wraps = target_x >= size.cols;
+    const bool wraps = target_x >= columns;
     const auto requested_rows = static_cast<std::uint64_t>(cells.rows - 1) + static_cast<std::uint64_t>(wraps);
     const bool inside = y >= top && y <= bottom && x >= left && x <= right;
     const std::uint64_t rows_before_scroll = inside ? static_cast<std::uint64_t>(bottom) - y : 0;
-    const auto rows = std::min<std::uint64_t>(requested_rows, rows_before_scroll + size.rows);
+    const auto rows = std::min<std::uint64_t>(requested_rows, rows_before_scroll + lines);
 
-    for (std::uint64_t row = 0; row < rows; ++row) {
-      if (ghostty_terminal_index(terminal) != GHOSTTY_SUCCESS) {
-        break;
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects")]] {
+      for (std::uint64_t row = 0; row < rows; ++row) {
+        if (ghostty_terminal_index(terminal) != GHOSTTY_SUCCESS) {
+          break;
+        }
       }
     }
 
     const bool pending_wrap = false;
     const auto column = static_cast<std::uint16_t>(wraps ? 0 : target_x);
 
-    checkGhostty(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CURSOR_PENDING_WRAP, &pending_wrap));
-    checkGhostty(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CURSOR_X, &column));
+    [[tbc::unsafe("terminal is borrowed for the call or null, which libghostty rejects; PENDING_WRAP reads a bool, and CURSOR_X the uint16_t, a CellCountInt, in column")]] {
+      checkGhostty(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CURSOR_PENDING_WRAP, &pending_wrap));
+      checkGhostty(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CURSOR_X, &column));
+    }
   }
 
   ds::Option<GraphicsChildFile> GraphicsChildFile::open(std::string_view encoded_path) noexcept {
     ds::Array<std::uint8_t, PATH_MAX + 1> path{};
     const auto* decoded = decodeGraphicsName(encoded_path, path.viewMut());
+    if (decoded == nullptr) {
+      return ds::none;
+    }
 
-    return openPath(decoded);
+    return openPath(std::string_view{decoded});
   }
 
   ds::Option<GraphicsChildFile> GraphicsChildFile::openDecoded(std::span<const std::uint8_t> decoded_path) noexcept {
     ds::Array<std::uint8_t, PATH_MAX + 1> path{};
-
-    return openPath(copyGraphicsName(decoded_path, path.viewMut()));
-  }
-
-  ds::Option<GraphicsChildFile> GraphicsChildFile::openPath(const char* decoded) noexcept {
-    if (decoded == nullptr || decoded[0] != '/') {
+    const auto* decoded = copyGraphicsName(decoded_path, path.viewMut());
+    if (decoded == nullptr) {
       return ds::none;
     }
 
-    FileDescriptor file{::open(decoded, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    return openPath(std::string_view{decoded});
+  }
+
+  ds::Option<GraphicsChildFile> GraphicsChildFile::openPath(std::string_view decoded) noexcept {
+    if (decoded.empty() || decoded.front() != '/') {
+      return ds::none;
+    }
+
+    FileDescriptor file{runtime::openPath(decoded, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
     struct stat metadata{};
-    if (!file || ::fstat(file.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::getuid() || metadata.st_size < 0) {
+
+    if (!file || sys::fstat(file.get(), metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != ::getuid() || metadata.st_size < 0) {
       return ds::none;
     }
 
@@ -540,7 +570,7 @@ namespace telar::runtime {
       }
 
       const auto rest = bytes.subspan(filled);
-      const auto count = ::pread(descriptor.get(), rest.data(), rest.size(), static_cast<off_t>(offset + filled));
+      const auto count = sys::pread(descriptor.get(), rest, static_cast<off_t>(offset + filled));
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -668,9 +698,11 @@ namespace telar::runtime {
 
     struct stat opened{};
     struct stat current{};
+    const std::string_view path{path_.data()};
 
-    if (::fstat(file_.descriptor.get(), &opened) == 0 && ::lstat(path_.data(), &current) == 0 && S_ISREG(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino && current.st_uid == ::getuid()) {
-      ::unlink(path_.data());
+    // armed_ is set only after authorize wrote path_, which descriptorPath terminates.
+    if (sys::fstat(file_.descriptor.get(), opened) == 0 && lstatPath(path, current) == 0 && S_ISREG(current.st_mode) && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino && current.st_uid == ::getuid()) {
+      unlinkPath(path);
     }
   }
 
@@ -691,11 +723,10 @@ namespace telar::runtime {
     temporary |= inside("/private/tmp", path);
 #endif
     if (!temporary) {
-      ds::Array<char, PATH_MAX + 1> canonical{};
-      // Asked for before the lookup, which any later call into the project may replace.
-      auto* resolved = canonical.dataMut();
-      const auto* environment = std::getenv("TMPDIR"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-      if (environment != nullptr && std::string_view{environment}.size() <= PATH_MAX && ::realpath(environment, resolved) != nullptr) {
+      ds::Array<char, PATH_MAX> canonical{};
+      const auto environment = process_environment.lookup("TMPDIR");
+
+      if (!environment.empty() && realpathOf(environment, canonical.viewMut())) {
         temporary = inside(canonical.data(), path);
       }
     }

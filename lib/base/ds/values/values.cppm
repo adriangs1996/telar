@@ -39,12 +39,12 @@ export {
       }
 
       [[nodiscard]] constexpr const Value& operator[](std::size_t index) const noexcept {
-        TELAR_ASSERT(index < Count);
+        TELAR_CHECK(index < Count);
         return view()[index];
       }
 
       [[nodiscard]] constexpr Value& atMut(std::size_t index) noexcept {
-        TELAR_ASSERT(index < Count);
+        TELAR_CHECK(index < Count);
         return viewMut()[index];
       }
 
@@ -107,9 +107,7 @@ export {
       friend constexpr bool operator==(const Array& left, const Array& right) noexcept(noexcept(std::declval<const Value&>() == std::declval<const Value&>()))
         requires std::equality_comparable<Value>
       {
-#pragma clang unsafe_buffer_usage begin
-        return std::equal(left.values, left.values + Count, right.values);
-#pragma clang unsafe_buffer_usage end
+        return std::ranges::equal(left.view(), right.view());
       }
 
       friend constexpr auto operator<=>(const Array&, const Array&)
@@ -180,7 +178,10 @@ export {
       [[tbc::constructs]] constexpr explicit(!std::is_convertible_v<const Other&, Value>) Option(const Option<Other>& other)
           : empty_() {
         if (other.hasValue()) {
-          std::construct_at(&value_, other.get());
+          [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] {
+            std::construct_at(&value_, other.get());
+          }
+
           full_ = true;
         }
       }
@@ -200,7 +201,10 @@ export {
         requires(std::is_copy_constructible_v<Value> && !std::is_trivially_copy_constructible_v<Value>)
           : empty_() {
         if (other.full_) {
-          std::construct_at(&value_, other.value_);
+          [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] {
+            std::construct_at(&value_, other.value_);
+          }
+
           full_ = true;
         }
       }
@@ -213,7 +217,10 @@ export {
         requires(std::is_move_constructible_v<Value> && !std::is_trivially_move_constructible_v<Value>)
           : empty_() {
         if (other.full_) {
-          std::construct_at(&value_, std::move(other.value_));
+          [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] {
+            std::construct_at(&value_, std::move(other.value_));
+          }
+
           full_ = true;
         }
       }
@@ -222,7 +229,7 @@ export {
         requires(std::is_trivially_copy_constructible_v<Value> && std::is_trivially_copy_assignable_v<Value> && std::is_trivially_destructible_v<Value>)
       = default;
 
-      constexpr Option& operator=(const Option& other)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(const Option& other)
         requires(std::is_copy_constructible_v<Value> && std::is_copy_assignable_v<Value> && !(std::is_trivially_copy_constructible_v<Value> && std::is_trivially_copy_assignable_v<Value> && std::is_trivially_destructible_v<Value>))
       {
         if (this == &other) {
@@ -245,7 +252,7 @@ export {
         requires(std::is_trivially_move_constructible_v<Value> && std::is_trivially_move_assignable_v<Value> && std::is_trivially_destructible_v<Value>)
       = default;
 
-      constexpr Option& operator=(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_move_assignable_v<Value>) // NOLINT(bugprone-exception-escape): throws where the value's move does, as std::optional's
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(Option&& other) noexcept(std::is_nothrow_move_constructible_v<Value> && std::is_nothrow_move_assignable_v<Value>) // NOLINT(bugprone-exception-escape): throws where the value's move does, as std::optional's
         requires(std::is_move_constructible_v<Value> && std::is_move_assignable_v<Value> && !(std::is_trivially_move_constructible_v<Value> && std::is_trivially_move_assignable_v<Value> && std::is_trivially_destructible_v<Value>))
       {
         if (this == &other) {
@@ -270,7 +277,7 @@ export {
       // storing a Value{}; a scalar is assigned through the constructor that converts it.
       template <typename Other = Value>
         requires(std::same_as<Other, Value> && !std::is_scalar_v<Value>)
-      constexpr Option& operator=(tbc::val_a<Other> value) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(tbc::val_a<Other> value) {
         if (full_) {
           value_ = std::move(value);
         } else {
@@ -285,7 +292,7 @@ export {
       // Value's assignment keeps of it.
       template <typename Other>
         requires(!std::same_as<std::remove_cvref_t<Other>, Option> && !std::same_as<std::remove_cvref_t<Other>, None> && !std::same_as<std::remove_cvref_t<Other>, Value> && std::is_constructible_v<Value, Other> && std::is_assignable_v<Value&, Other>)
-      constexpr Option& operator=(tbc::view<Other&&, tbc::lt::a> value) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Option& operator=(tbc::view<Other&&, tbc::lt::a> value) {
         if (full_) {
           value_ = std::forward<Other>(value);
         } else {
@@ -314,19 +321,19 @@ export {
         return full_;
       }
 
-      [[nodiscard]] constexpr const Value& get() const noexcept {
-        TELAR_ASSERT(full_);
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr const Value& get() const noexcept {
+        TELAR_CHECK(full_);
         return value_;
       }
 
-      [[nodiscard]] constexpr Value& getMut() noexcept {
-        TELAR_ASSERT(full_);
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr Value& getMut() noexcept {
+        TELAR_CHECK(full_);
         return value_;
       }
 
       // The value, checked in every build as Rust's `unwrap` is: an empty Option throws what
       // std::optional::value throws, for a caller whose emptiness is an error it reports.
-      [[nodiscard]] constexpr const Value& unwrap() const {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] [[nodiscard]] constexpr const Value& unwrap() const {
         if (!full_) {
           throw std::bad_optional_access{};
         }
@@ -342,7 +349,7 @@ export {
         return &get();
       }
 
-      [[nodiscard]] constexpr tbc::val_a<Value> valueOr(tbc::val_a<Value> fallback) const
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] [[nodiscard]] constexpr tbc::val_a<Value> valueOr(tbc::val_a<Value> fallback) const
         requires std::is_copy_constructible_v<Value>
       {
         if (full_) {
@@ -353,14 +360,14 @@ export {
       }
 
       template <typename... Arguments>
-      constexpr Value& emplace(Arguments&&... arguments) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr Value& emplace(Arguments&&... arguments) {
         reset();
         std::construct_at(&value_, std::forward<Arguments>(arguments)...);
         full_ = true;
         return value_;
       }
 
-      constexpr void reset() noexcept {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] constexpr void reset() noexcept {
         if (!full_) {
           return;
         }
@@ -370,7 +377,7 @@ export {
       }
 
       // Moves the value out and leaves this Option empty, as Rust's `take`.
-      [[nodiscard]] constexpr Option take() noexcept(std::is_nothrow_move_constructible_v<Value>) {
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member (formal/TbcDs/Option.lean)")]] [[nodiscard]] constexpr Option take() noexcept(std::is_nothrow_move_constructible_v<Value>) {
         if (!full_) {
           return {};
         }
@@ -384,7 +391,7 @@ export {
         return taken;
       }
 
-      friend constexpr bool operator==(const Option& left, const Option& right)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] friend constexpr bool operator==(const Option& left, const Option& right)
         requires std::equality_comparable<Value>
       {
         return left.full_ == right.full_ && (!left.full_ || left.value_ == right.value_);
@@ -394,7 +401,7 @@ export {
         return !option.full_;
       }
 
-      friend constexpr auto operator<=>(const Option& left, const Option& right)
+      [[tbc::unsafe("full_ says whether value_ is the union's constructed member")]] friend constexpr auto operator<=>(const Option& left, const Option& right)
         requires std::three_way_comparable<Value>
       {
         using Ordering = std::compare_three_way_result_t<Value>;
@@ -478,6 +485,37 @@ export {
     private:
       mutable Value value_{};
     };
+
+    // Views the same contiguous storage as characters or unsigned bytes without copying.
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<const std::uint8_t>> asBytes(tbc::val_a<std::string_view> text) noexcept {
+      [[tbc::unsafe("std::uint8_t may alias char, and the span covers the view's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): uint8_t may alias char, and no cast-free view reads text as unsigned bytes
+#pragma clang unsafe_buffer_usage end
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::string_view> asText(tbc::val_a<std::span<const std::uint8_t>> bytes) noexcept {
+      [[tbc::unsafe("char may alias std::uint8_t, and the view covers the span's size bytes")]] {
+        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias uint8_t, and no cast-free view reads unsigned bytes as text
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<std::uint8_t>> asBytesMut(tbc::val_a<std::span<char>> chars) noexcept {
+      [[tbc::unsafe("std::uint8_t may alias char, and the span covers the span's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<std::uint8_t*>(chars.data()), chars.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): uint8_t may alias char, and no cast-free view writes text as unsigned bytes
+#pragma clang unsafe_buffer_usage end
+      }
+    }
+
+    [[tbc::hot_path]] [[nodiscard]] inline tbc::val_a<std::span<char>> asCharsMut(tbc::val_a<std::span<std::uint8_t>> bytes) noexcept {
+      [[tbc::unsafe("char may alias std::uint8_t, and the span covers the span's size bytes")]] {
+#pragma clang unsafe_buffer_usage begin
+        return {reinterpret_cast<char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias uint8_t, and no cast-free view writes unsigned bytes as text
+#pragma clang unsafe_buffer_usage end
+      }
+    }
 
   }
 

@@ -127,7 +127,7 @@ export {
 
       inline StreamResult read(std::span<std::uint8_t> destination) noexcept {
         while (wait_.active()) {
-          const auto count = ::read(input_, destination.data(), destination.size());
+          [[tbc::unsafe("read writes at most destination.size() bytes into destination")]] const auto count = ::read(input_, destination.data(), destination.size());
           if (count < 0 && sys::lastError() == EINTR) {
             continue;
           }
@@ -163,7 +163,8 @@ export {
             throw SystemError{"Wait for tap pipe"};
           }
 
-          const auto count = ::writev(output_, vectors.data() + first, static_cast<int>(vectors.size() - first));
+          const auto pending = vectors.view().subspan(first);
+          [[tbc::unsafe("writev reads the pending.size() iovecs of pending, each naming iov_len bytes of prefix or payload")]] const auto count = ::writev(output_, pending.data(), static_cast<int>(pending.size()));
           if (count < 0 && sys::lastError() == EINTR) {
             continue;
           }
@@ -186,7 +187,10 @@ export {
           if (first < vectors.size()) {
             auto& partial = vectors.atMut(first);
 
-            partial.iov_base = static_cast<std::uint8_t*>(partial.iov_base) + consumed;
+            [[tbc::unsafe("partial.iov_base names partial.iov_len bytes of prefix or payload, and the loop above stops at the first vector consumed does not cover, so consumed is below iov_len")]] {
+              partial.iov_base = static_cast<std::uint8_t*>(partial.iov_base) + consumed;
+            }
+
             partial.iov_len -= consumed;
           }
         }

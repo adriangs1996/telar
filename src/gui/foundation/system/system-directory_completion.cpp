@@ -64,7 +64,7 @@ namespace telar::gui::inline foundation::inline system {
 
     for (const std::filesystem::directory_iterator end; !error && directory != end; directory.increment(error)) {
       // The entry's own path, read in place: its name is what follows the last '/'.
-      const std::string_view path{directory->path().native()};
+      const std::string_view path{directory->path().c_str()};
       const auto name = path.substr(path.rfind('/') + 1);
       if (!name.starts_with(partial) || (name.starts_with('.') && !partial.starts_with('.'))) {
         continue;

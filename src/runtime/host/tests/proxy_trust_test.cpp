@@ -284,8 +284,8 @@ namespace {
       struct Environment {
         std::string_view data;
 
-        std::string_view lookup(const char* name) const noexcept {
-          return std::string_view{name} == "HOME" ? "/home/fixture" : data;
+        std::string_view lookup(std::string_view name) const noexcept {
+          return name == "HOME" ? "/home/fixture" : data;
         }
       };
 

@@ -26,7 +26,7 @@ namespace telar::runtime::redirect {
   }
 
   unsigned LogInterface::create() {
-    const FileDescriptor control{::socket(AF_INET, SOCK_DGRAM, 0)};
+    [[tbc::unsafe("socket takes three integers and reads no memory")]] const FileDescriptor control{::socket(AF_INET, SOCK_DGRAM, 0)};
     if (!control) {
       throw SystemError{"Open PF log interface control"};
     }
@@ -35,7 +35,8 @@ namespace telar::runtime::redirect {
       ifreq request{};
 
       nameLogInterface(request, candidate - 1);
-      if (::ioctl(control.get(), SIOCIFCREATE, &request) == 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      [[tbc::unsafe("SIOCIFCREATE reads and writes one ifreq, request, its name terminated within it")]] const bool created = ::ioctl(control.get(), SIOCIFCREATE, &request) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+      if (created) {
         return candidate - 1;
       }
 
@@ -52,7 +53,7 @@ namespace telar::runtime::redirect {
       throw std::invalid_argument{"Invalid private PF log interface"};
     }
 
-    const FileDescriptor control{::socket(AF_INET, SOCK_DGRAM, 0)};
+    [[tbc::unsafe("socket takes three integers and reads no memory")]] const FileDescriptor control{::socket(AF_INET, SOCK_DGRAM, 0)};
     if (!control) {
       throw SystemError{"Open PF log interface control"};
     }
@@ -60,13 +61,14 @@ namespace telar::runtime::redirect {
     ifreq request{};
 
     nameLogInterface(request, index);
-    if (::ioctl(control.get(), SIOCIFDESTROY, &request) != 0 && sys::lastError() != ENXIO && sys::lastError() != ENODEV) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    [[tbc::unsafe("SIOCIFDESTROY reads and writes one ifreq, request, its name terminated within it")]] const bool destroyed = ::ioctl(control.get(), SIOCIFDESTROY, &request) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    if (!destroyed && sys::lastError() != ENXIO && sys::lastError() != ENODEV) {
       throw SystemError{"Remove private PF log interface"};
     }
   }
 
   void LoopbackFlags::setSkipped(bool skipped) {
-    const FileDescriptor device{::open("/dev/pf", combineFlags(O_RDWR, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("open reads the literal path, and without O_CREAT reads no mode after the flags")]] const FileDescriptor device{::open("/dev/pf", combineFlags(O_RDWR, O_CLOEXEC, O_NOFOLLOW))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
     if (!device) {
       throw SystemError{"Open PF loopback control"};
     }
@@ -77,7 +79,8 @@ namespace telar::runtime::redirect {
     std::ranges::copy(loopback, request.name.viewMut().begin());
     request.flags = skip_flag;
     const auto operation = skipped ? Operation::set_flags : Operation::clear_flags;
-    if (::ioctl(device.get(), static_cast<unsigned long>(operation), &request) != 0) { // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    [[tbc::unsafe("both operations read and write one InterfaceRequest, request, whose size the interface asserts is the kernel's")]] const bool changed = ::ioctl(device.get(), static_cast<unsigned long>(operation), &request) == 0; // NOLINT(cppcoreguidelines-pro-type-vararg): ioctl's C signature is variadic
+    if (!changed) {
       throw SystemError{"Change PF loopback skip flag"};
     }
   }
@@ -94,11 +97,17 @@ namespace telar::runtime::redirect {
     constexpr std::string_view directory = "/var/run/telar-redirect";
 
     createPrivateDirectory(directory);
-    directory_.reset(::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    [[tbc::unsafe("directory views a string literal, so its NUL follows it, and without O_CREAT open reads no mode after the flags")]] {
+      directory_.reset(::open(directory.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    }
+
     ds::String<Memory> lock_name{memory, name_};
 
     lock_name.append(".lock");
-    lock_ = openLockFile(directory_.get(), lock_name.data());
+    [[tbc::unsafe("lock_name is a ds::String, whose bytes a NUL follows")]] {
+      lock_ = openLockFile(directory_.get(), lock_name.data());
+    }
+
     if (!directory_ || !lock_) {
       throw SystemError{"Open redirect recovery lock"};
     }
@@ -107,7 +116,12 @@ namespace telar::runtime::redirect {
     constexpr auto retry_interval = std::chrono::milliseconds{10};
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{6};
 
-    while (::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) != 0) {
+    for (;;) {
+      const bool locked = sys::flock(lock_.get(), combineFlags(LOCK_EX, LOCK_NB)) == 0;
+      if (locked) {
+        break;
+      }
+
       if (mode == RecordLock::owner || sys::lastError() != EWOULDBLOCK || std::chrono::steady_clock::now() >= deadline) {
         throw SystemError{"Redirect helper already active or recovery update busy"};
       }
@@ -118,7 +132,7 @@ namespace telar::runtime::redirect {
 
   template <Allocator Memory>
   ds::Option<ds::String<Memory>> RecordFile<Memory>::load() {
-    FileDescriptor file{::openat(directory_.get(), name_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    [[tbc::unsafe("a String's bytes are followed by a NUL, and without O_CREAT openat reads no mode after the flags")]] FileDescriptor file{::openat(directory_.get(), name_.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
     if (!file && sys::lastError() == ENOENT) {
       return ds::none;
     }
@@ -143,7 +157,8 @@ namespace telar::runtime::redirect {
 
   template <Allocator Memory>
   void RecordFile<Memory>::clear() {
-    if (::unlinkat(directory_.get(), name_.data(), 0) != 0 && sys::lastError() != ENOENT) {
+    [[tbc::unsafe("a String's bytes are followed by a NUL")]] const bool removed = ::unlinkat(directory_.get(), name_.data(), 0) == 0;
+    if (!removed && sys::lastError() != ENOENT) {
       throw SystemError{"Remove redirect recovery record"};
     }
   }
@@ -152,7 +167,8 @@ namespace telar::runtime::redirect {
   void RecordFile<Memory>::validate(int descriptor) {
     constexpr mode_t shared_permissions = 0077;
     struct stat metadata{};
-    if (::fstat(descriptor, &metadata) != 0 || !S_ISREG(metadata.st_mode) || metadata.st_uid != 0 || metadata.st_nlink != 1 || (metadata.st_mode & shared_permissions) != 0) {
+    [[tbc::unsafe("fstat fills metadata, a struct stat of this frame")]] const bool described = ::fstat(descriptor, &metadata) == 0;
+    if (!described || !S_ISREG(metadata.st_mode) || metadata.st_uid != 0 || metadata.st_nlink != 1 || (metadata.st_mode & shared_permissions) != 0) {
       throw SystemError{"Unsafe redirect recovery file", EACCES};
     }
   }
@@ -182,7 +198,9 @@ namespace telar::runtime::redirect {
   }
 
   int PacketLog::descriptor() const noexcept {
-    return pcap_get_selectable_fd(capture_.get());
+    [[tbc::unsafe("a PacketLog cannot move, and its constructor opened capture_ or threw")]] {
+      return pcap_get_selectable_fd(capture_.get());
+    }
   }
 
   auto PacketLog::metadata() const noexcept -> const Metadata& {
@@ -192,13 +210,15 @@ namespace telar::runtime::redirect {
   std::span<Byte> PacketLog::receive() {
     pcap_pkthdr* header = nullptr;
     const u_char* packet = nullptr;
-    const auto result = pcap_next_ex(capture_.get(), &header, &packet);
+    [[tbc::unsafe("a PacketLog cannot move, and its constructor opened capture_ or threw")]] const auto result = pcap_next_ex(capture_.get(), &header, &packet);
     if (result == 0) {
       return {};
     }
 
     if (result < 0) {
-      throw std::runtime_error{pcap_geterr(capture_.get())};
+      [[tbc::unsafe("pcap_geterr returns the NUL-terminated message capture_ holds, which the exception copies")]] {
+        throw std::runtime_error{pcap_geterr(capture_.get())};
+      }
     }
 
     // libpcap hands a packet as its address and captured length.
@@ -236,7 +256,9 @@ namespace telar::runtime::redirect {
       ds::Array<char, IFNAMSIZ> name{};
 
       std::copy_n(header.interface.data(), length, name.dataMut());
-      metadata->interface_index = ::if_nametoindex(name.data());
+      [[tbc::unsafe("name holds the interface's length bytes, fewer than its IFNAMSIZ, and its zeroed bytes after them end it")]] {
+        metadata->interface_index = ::if_nametoindex(name.data());
+      }
     }
 
     const auto family = htonl(static_cast<std::uint32_t>(header.family));

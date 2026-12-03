@@ -188,7 +188,7 @@ export {
     private:
       static GhosttyKittyGraphics storage(GhosttyTerminal terminal);
 
-      static ds::Option<std::uint32_t> loadingImage(GhosttyKittyGraphics graphics);
+      [[tbc::unchecked("graphics is a live screen's kitty graphics, not null")]] static ds::Option<std::uint32_t> loadingImage(GhosttyKittyGraphics graphics);
 
       KittyFraming framing_;
       std::size_t byte_limit_;
@@ -230,7 +230,8 @@ export {
 
       void refresh();
 
-      bool insertImage(const AtomicFrameControl& control, std::span<const Byte> data) noexcept;
+      // On success the terminal owns data and frees it through its allocator.
+      [[tbc::unchecked("data is a block of the allocator this terminal was built with, and the caller gives it up when the insert succeeds")]] bool insertImage(const AtomicFrameControl& control, std::span<const Byte> data) noexcept;
 
       ImageKey imageKey(std::uint32_t identity);
 

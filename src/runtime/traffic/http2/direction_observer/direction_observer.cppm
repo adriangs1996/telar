@@ -109,9 +109,9 @@ export {
         }
 
         for (;;) {
-          nghttp2_nv field;
+          nghttp2_nv field{};
           int flags = NGHTTP2_HD_INFLATE_NONE;
-          const auto consumed = nghttp2_hd_inflate_hd2(inflater_, &field, &flags, bytes.data(), bytes.size(), 1);
+          [[tbc::unsafe("ready_ says inflater_ was created, and the inflater reads at most bytes.size() bytes of bytes")]] const auto consumed = nghttp2_hd_inflate_hd2(inflater_, &field, &flags, bytes.data(), bytes.size(), 1);
           if (consumed < 0 || static_cast<std::size_t>(consumed) > bytes.size()) {
             ready_ = false;
             return false;
@@ -121,11 +121,16 @@ export {
           const auto raised = static_cast<unsigned>(flags);
           const bool emitted = (raised & emit_flag) != 0;
           if (emitted) {
-            visit({reinterpret_cast<const char*>(field.name), field.namelen}, {reinterpret_cast<const char*>(field.value), field.valuelen}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): nghttp2 hands a header's name and value as bytes, which char may alias
+            [[tbc::unsafe("an emitted field holds namelen and valuelen bytes the inflater keeps until its next call, after visit returns, and char may alias them")]] {
+              visit({reinterpret_cast<const char*>(field.name), field.namelen}, {reinterpret_cast<const char*>(field.value), field.valuelen}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): nghttp2 hands a header's name and value as bytes, which char may alias
+            }
           }
 
           if ((raised & final_flag) != 0) {
-            ready_ = nghttp2_hd_inflate_end_headers(inflater_) == 0;
+            [[tbc::unsafe("ready_ says inflater_ was created")]] {
+              ready_ = nghttp2_hd_inflate_end_headers(inflater_) == 0;
+            }
+
             return ready_;
           }
 
@@ -267,7 +272,7 @@ export {
         }
 
         if (!headers->empty()) {
-          std::memcpy(block_.bytes().data() + block_length_, headers->data(), headers->size());
+          std::ranges::copy(*headers, block_.bytes().subspan(block_length_, headers->size()).begin());
           block_length_ += headers->size();
         }
       }
@@ -394,7 +399,7 @@ export {
       [[tbc::generic]] void observe(std::span<const std::uint8_t> bytes, Sink& sink) noexcept {
         if (direction_ == Http2Direction::request && preface_offset_ < client_preface.size()) {
           const auto count = std::min(client_preface.size() - preface_offset_, bytes.size());
-          if (std::memcmp(bytes.data(), client_preface.data() + preface_offset_, count) != 0) {
+          if (!std::ranges::equal(bytes.first(count), std::span{client_preface}.subspan(preface_offset_, count))) {
             observer_.fail();
           }
 

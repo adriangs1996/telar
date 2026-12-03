@@ -25,7 +25,8 @@ jobs:
         os: [ubuntu-24.04, macos-26]
         preset: [debug, sanitize]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # A cold build of formal/'s proofs takes most of half an hour on a hosted macOS runner.
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: lib/tbc
@@ -42,6 +43,22 @@ jobs:
 
       - uses: ./.github/actions/cpp-toolchain
 
+      # Lean builds formal/, whose build checks the soundness proof and the axioms it rests on, and
+      # runs the lowering's differential test. The installer is pinned by tag and digest; it installs
+      # the toolchain formal/lean-toolchain names.
+      - uses: ./.github/actions/lean
+
+      # Lake's build of formal/, saved as soon as the build step ends, whatever it found, so that a run
+      # that fails or times out after it still leaves the next one warm. Lake checks each module against
+      # the hash of its source, so one restored from an older key is rebuilt where a file changed.
+      - name: Restore the Lean build
+        id: lean-build
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: lib/tbc/formal/.lake
+          key: tbc-lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.preset }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
+          restore-keys: tbc-lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.preset }}-
+
       - name: Configure
         env:
           CC: clang
@@ -53,6 +70,13 @@ jobs:
           cmake --build --preset ${{ matrix.preset }}
           ctest --preset ${{ matrix.preset }}
           cmake --build --preset ${{ matrix.preset }} --target lifetime-check
+
+      - name: Save the Lean build
+        if: always() && steps.lean-build.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: lib/tbc/formal/.lake
+          key: tbc-lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.preset }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
 
       - name: Check formatting and generic diagnostics
         if: matrix.preset == 'debug'

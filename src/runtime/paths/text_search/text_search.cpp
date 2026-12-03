@@ -3,6 +3,7 @@ module telar.runtime.paths.text_search;
 import std;
 import telar.sys.posix;
 import telar.platform.error;
+import telar.platform.paths;
 import telar.platform.process;
 import telar.platform.primitives;
 import telar.runtime.transport.connection;
@@ -148,9 +149,8 @@ namespace telar::runtime {
 
     {
       ds::Array<char, PATH_MAX> found{};
-      const char* named = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): the runtime does not change its environment once it started
       // Kept: what looks a program up may read the environment again.
-      const ds::String<ConcurrentMemory> path{memory_, named == nullptr ? std::string_view{} : std::string_view{named}};
+      const ds::String<ConcurrentMemory> path{memory_, process_environment.lookup("PATH")};
 
       if (!path.empty() && findExecutable({.path = path.view(), .program = "rg"}, found.viewMut())) {
         ripgrep.assign(found.data());

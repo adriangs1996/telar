@@ -20,24 +20,23 @@ namespace telar::runtime::cli::file_transfer {
 
   namespace {
 
-    constexpr int directory_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
+    constexpr int open_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
 
     // The directory `component` names under `current`, made first when it is missing and `create` asks.
     FileDescriptor openComponent(int current, std::string_view component, bool create) {
       constexpr mode_t private_directory_mode = 0700;
-      ds::Array<char, NAME_MAX + 1> name{};
-      if (component.size() >= name.size()) {
+
+      if (component.size() > NAME_MAX) {
         throw std::runtime_error{sys::errorName(ENAMETOOLONG)};
       }
 
-      std::ranges::copy(component, name.dataMut());
-      auto next = ::openat(current, name.data(), directory_flags); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      int next = openAtPath(current, component, open_flags);
       if (next < 0 && sys::lastError() == ENOENT && create) {
-        if (::mkdirat(current, name.data(), private_directory_mode) != 0 && sys::lastError() != EEXIST) {
+        if (mkdirAtPath(current, component, private_directory_mode) != 0 && sys::lastError() != EEXIST) {
           throw std::runtime_error{sys::errorName(sys::lastError())};
         }
 
-        next = ::openat(current, name.data(), directory_flags); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+        next = openAtPath(current, component, open_flags);
       }
 
       if (next < 0) {
@@ -56,7 +55,7 @@ namespace telar::runtime::cli::file_transfer {
       throw std::runtime_error{"AbsoluteFilePathRequired"};
     }
 
-    FileDescriptor current{::open("/", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    FileDescriptor current{openPath("/", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
     if (!current) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -80,7 +79,8 @@ namespace telar::runtime::cli::file_transfer {
     }
 
     struct stat inode{};
-    if (::fstat(current.get(), &inode) != 0) {
+    const bool described = sys::fstat(current.get(), inode) == 0;
+    if (!described) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
@@ -100,14 +100,15 @@ namespace telar::runtime::cli::file_transfer {
     return openDirectory(path.substr(0, slash == 0 ? 1 : slash));
   }
 
-  FileDescriptor openRegular(int parent, const char* name) {
-    FileDescriptor file{::openat(parent, name, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+  FileDescriptor openRegular(int parent, std::string_view name) {
+    FileDescriptor file{openAtPath(parent, name, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
     if (!file) {
       throw std::runtime_error{sys::lastError() == ENOENT ? sys::errorName(ENOENT) : "UnsafeTransferFile"};
     }
 
     struct stat inode{};
-    if (::fstat(file.get(), &inode) != 0 || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid() || inode.st_nlink != 1) {
+    const bool described = sys::fstat(file.get(), inode) == 0;
+    if (!described || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid() || inode.st_nlink != 1) {
       throw std::runtime_error{"UnsafeTransferFile"};
     }
 
@@ -130,7 +131,7 @@ namespace telar::runtime::cli::file_transfer {
     std::uint64_t total = 0;
 
     for (;;) {
-      const auto count = ::read(ends.input, buffer.dataMut(), buffer.size());
+      const auto count = sys::read(ends.input, buffer.viewMut());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -149,13 +150,22 @@ namespace telar::runtime::cli::file_transfer {
     }
   }
 
-  void publish(int parent, const char* temporary, const char* name) {
+  void publish(int parent, std::string_view temporary, std::string_view name) {
 #if defined(__APPLE__) || defined(__linux__)
     const auto result = renameAt(parent, temporary, parent, name, RenameMode::create_only);
 #else
-    const auto result = ::linkat(parent, temporary, parent, name, 0);
+    if (temporary.size() >= PATH_MAX || name.size() >= PATH_MAX || temporary.contains('\0') || name.contains('\0')) {
+      throw std::runtime_error{sys::errorName(EINVAL)};
+    }
+
+    ds::Array<char, PATH_MAX> from{};
+    ds::Array<char, PATH_MAX> to{};
+
+    std::ranges::copy(temporary, from.viewMut().begin());
+    std::ranges::copy(name, to.viewMut().begin());
+    [[tbc::unsafe("from and to start zeroed and hold a trailing NUL")]] const auto result = ::linkat(parent, from.data(), parent, to.data(), 0);
     if (result == 0) {
-      ::unlinkat(parent, temporary, 0);
+      unlinkAtPath(parent, temporary);
     }
 #endif
     if (result != 0) {
@@ -176,9 +186,10 @@ namespace telar::runtime::cli::file_transfer {
     }
 
     if (options.action == Options::Action::get) {
-      const auto file = openRegular(parent.get(), name.data());
+      const auto file = openRegular(parent.get(), name);
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0) {
+      const bool described = sys::fstat(file.get(), inode) == 0;
+      if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -194,7 +205,8 @@ namespace telar::runtime::cli::file_transfer {
     ds::Array<char, temporary_bytes> temporary{};
 
     std::format_to_n(temporary.dataMut(), temporary.size() - 1, ".telar-file-{:016x}{:016x}", randomIdentity(), randomIdentity());
-    const FileDescriptor file{::openat(parent.get(), temporary.data(), combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    const std::string_view temporary_name{temporary.data()};
+    const FileDescriptor file{openAtPath(parent.get(), temporary_name, combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)};
     if (!file) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -205,17 +217,20 @@ namespace telar::runtime::cli::file_transfer {
         throw std::runtime_error{"FileTransferInterrupted"};
       }
 
-      if (::fsync(file.get()) != 0) {
+      [[tbc::unsafe("fsync takes the descriptor file owns and reads no memory")]] const bool synced = ::fsync(file.get()) == 0;
+      if (!synced) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
-      publish(parent.get(), temporary.data(), name.data());
+      publish(parent.get(), temporary_name, name);
+
       ds::Array<char, reply_bytes> reply{};
       const auto written = std::format_to_n(reply.dataMut(), reply.size(), "{{\"bytes\":{},\"published\":true}}\n", size);
 
-      writeText({reply.data(), static_cast<std::size_t>(written.out - reply.data())});
+      // format_to_n stops at reply.size() characters, where its output iterator ends.
+      writeText({reply.data(), std::min(static_cast<std::size_t>(written.size), reply.size())});
     } catch (...) {
-      ::unlinkat(parent.get(), temporary.data(), 0);
+      unlinkAtPath(parent.get(), temporary_name);
       throw;
     }
   }
@@ -289,26 +304,19 @@ namespace telar::runtime::cli::diagnostics {
       return bytes;
     }
 
-    // The descriptor beneath a directory stream, which the *at calls take.
-    int directoryDescriptor(DIR* directory) {
-      const int descriptor = ::dirfd(directory);
-      if (descriptor < 0) {
-        throw std::runtime_error{sys::errorName(sys::lastError())};
-      }
-
-      return descriptor;
+    // Whether the options ask for the log's component and process.
+    bool selected(const Log& log, const DiagnosticsOptions& options) {
+      return (options.component == DiagnosticsOptions::Component::all || options.component == log.component) && (!options.pid || log.pid == *options.pid);
     }
 
-    tbc::val_a<ds::Vec<Log, Memory>> findLogs(tbc::mut_a<Memory> memory, DIR* directory, std::string_view base, const DiagnosticsOptions& options) {
+    tbc::val_a<ds::Vec<Log, Memory>> findLogs(tbc::mut_a<Memory> memory, DirectoryStream& directory, std::string_view base, const DiagnosticsOptions& options) {
       ds::Vec<Log, Memory> logs{memory};
       std::size_t visited = 0;
       std::size_t skipped = 0;
 
-      while (const auto* entry = ::readdir(directory)) { // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+      while (const auto* entry = directory.next()) {
+        // readdir ends d_name with a NUL.
         const std::string_view name{std::data(entry->d_name)};
-        if (name == "." || name == "..") {
-          continue;
-        }
 
         if (++visited > max_directory_entries) {
           reportCommandLimit({.name = "cli.diagnostic_directory_entries", .noun = "entries", .value = max_directory_entries});
@@ -320,7 +328,7 @@ namespace telar::runtime::cli::diagnostics {
         }
 
         auto log = parseLog(memory, name, base);
-        if (!log || (options.component != DiagnosticsOptions::Component::all && options.component != log->component) || (options.pid && log->pid != *options.pid)) {
+        if (!log || !selected(*log, options)) {
           continue;
         }
 
@@ -333,12 +341,16 @@ namespace telar::runtime::cli::diagnostics {
       }
 
       if (options.component != DiagnosticsOptions::Component::client && !options.pid) {
-        const int descriptor = directoryDescriptor(directory);
+        const int descriptor = directory.descriptor();
+        if (descriptor < 0) {
+          throw std::runtime_error{sys::errorName(sys::lastError())};
+        }
 
         for (const auto* const suffix : {".runtime.start.log", ".runtime.log"}) {
           auto name = ds::format(memory, "{}{}", base, suffix);
           struct stat state{};
-          if (::fstatat(descriptor, name.data(), &state, 0) == 0) {
+          const bool found = fstatAtPath(descriptor, name, state, 0) == 0;
+          if (found) {
             logs.push({.name = std::move(name), .component = DiagnosticsOptions::Component::runtime, .pid = 0});
           }
         }
@@ -366,13 +378,14 @@ namespace telar::runtime::cli::diagnostics {
     };
 
     tbc::val_a<LogTail> readTail(int directory, const Log& log, tbc::val_a<std::span<char>> bytes) {
-      const FileDescriptor file{::openat(directory, log.name.data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      const FileDescriptor file{openAtPath(directory, log.name, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
       if (!file) {
         throw std::runtime_error{"CannotOpenDiagnosticLog"};
       }
 
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0 || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid()) {
+      const bool described = sys::fstat(file.get(), inode) == 0;
+      if (!described || !S_ISREG(inode.st_mode) || inode.st_uid != ::getuid()) {
         throw std::runtime_error{"UnsafeDiagnosticLog"};
       }
 
@@ -381,7 +394,7 @@ namespace telar::runtime::cli::diagnostics {
 
       while (count < bytes.size()) {
         const auto rest = bytes.subspan(count);
-        const auto read = ::pread(file.get(), rest.data(), rest.size(), offset + static_cast<off_t>(count));
+        const auto read = sys::pread(file.get(), rest, offset + static_cast<off_t>(count));
         if (read < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -431,13 +444,18 @@ namespace telar::runtime::cli::diagnostics {
 
       const Text parent{memory, endpoint.substr(0, slash)};
       const auto base = endpoint.substr(slash + 1);
-      std::unique_ptr<DIR, decltype(&::closedir)> directory{::opendir(parent.data()), &::closedir};
-      if (!directory) {
+      FileDescriptor directory_descriptor{openPath(parent, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
+      if (!directory_descriptor) {
         throw std::runtime_error{sys::lastError() == ENOENT ? "DiagnosticLogsNotFound" : sys::errorName(sys::lastError())};
       }
 
-      const auto logs = findLogs(memory, directory.get(), base, options);
-      const int descriptor = directoryDescriptor(directory.get());
+      DirectoryStream directory{std::move(directory_descriptor)};
+      const auto logs = findLogs(memory, directory, base, options);
+      const int descriptor = directory.descriptor();
+      if (descriptor < 0) {
+        throw std::runtime_error{sys::errorName(sys::lastError())};
+      }
+
       Text bytes{memory};
       Text output{memory, options.json ? "[" : ""};
 
@@ -569,7 +587,7 @@ namespace telar::runtime::cli::history {
 
     // The shell or tool a file named on the command line comes from, as its name and its first
     // bytes suggest.
-    Kind fileKind(std::string_view file, const char* path) noexcept {
+    Kind fileKind(std::string_view file) noexcept {
       auto name = file;
 
       name.remove_prefix(file.rfind('/') + 1);
@@ -586,7 +604,7 @@ namespace telar::runtime::cli::history {
         return Kind::xonsh;
       }
 
-      if (sqliteFile(path)) {
+      if (sqliteFile(file)) {
         if (file.contains("atuin")) {
           return Kind::atuin;
         }
@@ -645,9 +663,9 @@ namespace telar::runtime::cli::history {
       Text path;
     };
 
-    tbc::val_a<ds::Option<Text>> realPath(tbc::mut_a<Memory> memory, const char* path) {
+    tbc::val_a<ds::Option<Text>> realPath(tbc::mut_a<Memory> memory, std::string_view path) {
       ds::Array<char, PATH_MAX> resolved{};
-      if (::realpath(path, resolved.dataMut()) == nullptr) {
+      if (!realpathOf(path, resolved.viewMut())) {
         return ds::none;
       }
 
@@ -657,12 +675,12 @@ namespace telar::runtime::cli::history {
     tbc::val_a<ImportPlan> planImport(tbc::mut_a<Memory> memory, const HistoryOptions& options) {
       if (options.import_file) {
         const auto file = *options.import_file;
-        auto path = realPath(memory, file.data());
+        auto path = realPath(memory, file);
         if (!path) {
           throw std::runtime_error{sys::errorName(sys::lastError())};
         }
 
-        const auto kind = options.import_kind != Kind::automatic ? options.import_kind : fileKind(path->view(), path->data());
+        const auto kind = options.import_kind != Kind::automatic ? options.import_kind : fileKind(path->view());
 
         return {.kind = kind, .path = std::move(path.getMut())};
       }
@@ -682,11 +700,12 @@ namespace telar::runtime::cli::history {
         }
 
         const auto named = ds::format(memory, "{}{}", base, candidate.suffix);
-        if (::access(named.data(), F_OK) != 0) {
+        if (accessPath(named, F_OK) != 0) {
           continue;
         }
 
-        if (auto path = realPath(memory, named.data())) {
+        auto path = realPath(memory, named);
+        if (path) {
           return {.kind = candidate.kind, .path = std::move(path.getMut())};
         }
       }
@@ -703,7 +722,8 @@ namespace telar::runtime::cli::history {
       case Kind::fish:
         return ImportFormat::fish;
       case Kind::nushell:
-        return sqliteFile(path.data()) ? ImportFormat::nushell_sqlite : ImportFormat::nushell;
+        return sqliteFile(path) ? ImportFormat::nushell_sqlite : ImportFormat::nushell;
+
       case Kind::xonsh:
         return ImportFormat::xonsh;
       case Kind::powershell:
@@ -936,20 +956,20 @@ namespace telar::runtime::cli::history {
 
       switch (format) {
       case ImportFormat::xonsh:
-        readXonsh(memory, plan.path.data(), importer);
+        readXonsh(memory, plan.path, importer);
         break;
       case ImportFormat::atuin:
       case ImportFormat::mcfly:
       case ImportFormat::histdb:
       case ImportFormat::nushell_sqlite:
-        readDatabase(format, plan.path.data(), importer);
+        readDatabase(format, plan.path, importer);
         break;
       case ImportFormat::zsh:
       case ImportFormat::bash:
       case ImportFormat::fish:
       case ImportFormat::nushell:
       case ImportFormat::powershell: {
-        const auto file = readHistfile(memory, plan.path.data());
+        const auto file = readHistfile(memory, plan.path);
 
         truncated = file.truncated;
         parseHistfile(memory, format, file.text.view(), file.truncated, importer);
@@ -1176,13 +1196,13 @@ namespace telar::runtime::cli::history {
       ds::Array<char, confirmation_bytes> typed{};
 
       for (std::size_t index = 0; index < confirmation_bytes; ++index) {
-        char byte = 0;
-        const auto count = ::read(STDIN_FILENO, &byte, 1);
+        ds::Array<char, 1> byte{};
+        const auto count = sys::read(STDIN_FILENO, byte.viewMut());
         if (count != 1) {
           return false;
         }
 
-        if (byte == '\n') {
+        if (byte[0] == '\n') {
           const std::string_view line{typed.data(), index};
           const auto start = line.find_first_not_of(" \r");
           const auto end = line.find_last_not_of(" \r");
@@ -1190,7 +1210,7 @@ namespace telar::runtime::cli::history {
           return start != std::string_view::npos && line.substr(start, end - start + 1) == "yes";
         }
 
-        typed.atMut(index) = byte;
+        typed.atMut(index) = byte[0];
       }
 
       return false;
@@ -1227,20 +1247,20 @@ namespace telar::runtime::cli::history {
           .dry_run = true,
       };
 
-      const auto send = [&] {
+      const auto send = [&memory, socket](const PruneHistory& message) {
         ControlSession session{memory, socket};
 
         session.receiveTimeout(timeout_seconds);
-        return session.template exchange<HistoryPruned>(request).removed;
+        return session.template exchange<HistoryPruned>(message).removed;
       };
 
       // The preview is the prune's own selection, counted by the runtime, so it is exactly what goes.
-      if ((options.dry_run || !options.assume_yes) && !previewPrune(memory, options, send())) {
+      if ((options.dry_run || !options.assume_yes) && !previewPrune(memory, options, send(request))) {
         return;
       }
 
       request.dry_run = false;
-      writeText(ds::format(memory, "removed {} entries\n", send()));
+      writeText(ds::format(memory, "removed {} entries\n", send(request)));
     }
 
     // Passes the entries the prune's filters match through the history's filters as the runtime
@@ -1256,15 +1276,15 @@ namespace telar::runtime::cli::history {
           .dry_run = true,
       };
 
-      const auto rewrite = [&] {
+      const auto rewrite = [&memory, socket](const RewriteHistory& message) {
         ControlSession session{memory, socket};
 
         session.receiveTimeout(timeout_seconds);
-        return session.template exchange<HistoryRewritten>(request);
+        return session.template exchange<HistoryRewritten>(message);
       };
 
       if (options.dry_run || !options.assume_yes) {
-        const auto preview = rewrite();
+        const auto preview = rewrite(request);
 
         writeText(ds::format(memory, "would remove {} entries and redact {}\n", preview.removed, preview.redacted));
         if (options.dry_run) {
@@ -1279,7 +1299,7 @@ namespace telar::runtime::cli::history {
       }
 
       request.dry_run = false;
-      const auto result = rewrite();
+      const auto result = rewrite(request);
 
       writeText(ds::format(memory, "removed {} entries and redacted {}\n", result.removed, result.redacted));
     }
@@ -1309,12 +1329,17 @@ namespace telar::runtime::cli::history {
         const auto seconds = static_cast<std::time_t>(now / milliseconds_per_second);
         std::tm local{};
 
-        ::localtime_r(&seconds, &local);
+        [[tbc::unsafe("localtime_r reads seconds and fills local, both of this frame")]] {
+          ::localtime_r(&seconds, &local);
+        }
+
         local.tm_hour = 0;
         local.tm_min = 0;
         local.tm_sec = 0;
         local.tm_isdst = -1;
-        return static_cast<std::int64_t>(std::mktime(&local)) * milliseconds_per_second;
+        [[tbc::unsafe("mktime normalizes local, a std::tm of this frame")]] {
+          return static_cast<std::int64_t>(std::mktime(&local)) * milliseconds_per_second;
+        }
       }
 
       return options.period_days == 0 ? 0 : now - (static_cast<std::int64_t>(options.period_days) * milliseconds_per_day);
@@ -1454,7 +1479,8 @@ namespace telar::runtime::cli::history {
         return "error: HistoryQueryFailed\n";
       }
 
-      std::unreachable();
+      // Action's fixed underlying type holds values that name no action.
+      std::terminate();
     }
 
     // A workspace named relative to where the command runs, as the store keys directories: its
@@ -1464,7 +1490,7 @@ namespace telar::runtime::cli::history {
         return path;
       }
 
-      if (::realpath(path.data(), buffer.dataMut()) != nullptr) {
+      if (realpathOf(path, buffer.viewMut())) {
         return std::string_view{buffer.data()};
       }
 
@@ -1502,7 +1528,7 @@ namespace telar::runtime::cli::history {
       ds::Array<char, PATH_MAX> directory{};
       ds::Array<char, PATH_MAX> workspace{};
 
-      if ((options.scope == HistoryScope::cwd || options.scope == HistoryScope::workspace) && ::realpath(".", directory.dataMut()) == nullptr) {
+      if ((options.scope == HistoryScope::cwd || options.scope == HistoryScope::workspace) && !realpathOf(".", directory.viewMut())) {
         throw SystemError{"Resolve the working directory"};
       }
 
@@ -1697,7 +1723,10 @@ namespace telar::runtime::cli {
       const auto seconds = static_cast<std::time_t>(now_ms / second_ms);
       std::tm local{};
 
-      ::localtime_r(&seconds, &local);
+      [[tbc::unsafe("localtime_r reads seconds and fills local, both of this frame")]] {
+        ::localtime_r(&seconds, &local);
+      }
+
       local.tm_hour = 0;
       local.tm_min = 0;
       local.tm_sec = 0;
@@ -1706,12 +1735,15 @@ namespace telar::runtime::cli {
         --local.tm_mday;
       }
 
-      return static_cast<std::int64_t>(std::mktime(&local)) * second_ms;
+      [[tbc::unsafe("mktime normalizes local, a std::tm of this frame")]] {
+        return static_cast<std::int64_t>(std::mktime(&local)) * second_ms;
+      }
     }
 
+    // Unsigned, so the signed division by one cannot overflow; a week's milliseconds fit 32 bits.
     struct Unit {
       std::string_view suffix;
-      std::int64_t milliseconds;
+      std::uint32_t milliseconds;
     };
 
     constexpr ds::Array<Unit, 5> units{

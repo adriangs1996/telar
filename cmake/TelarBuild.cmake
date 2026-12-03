@@ -81,6 +81,42 @@ target_compile_definitions(telar-build-flags INTERFACE TELAR_DEBUG=$<CONFIG:Debu
 # deterministic and CMake does not synthesize duplicate BMIs for every lib/* module imported by
 # the GUI.
 target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-ffp-contract=off>")
+# What safe Rust defines where C++ leaves the behavior undefined (lib/tbc/docs/rust-parity.md, G6
+# and G7): signed arithmetic wraps, as Rust's does in release; no access is assumed apart from
+# another by its type, as Rust assumes none; a loop without side effects is not assumed to end; and
+# a float converted out of an integer's range saturates, NaN to zero, as Rust's `as` does. A
+# division by zero and a shift past the width trap, as Rust panics; so does reaching the end of a
+# function that returns a value, which a switch over an enumeration does for a value no case names.
+# A sanitizer build reports the traps instead. libc++ checks the preconditions of the standard
+# types telar still uses, such as std::string_view and std::span, as Rust checks a slice's.
+#
+# They change the language a unit is compiled in, so they go in the flags every unit takes, the std
+# module's too: a module built without them cannot be imported by a unit built with them, which
+# clangd, building std once, would refuse. Managed dependencies are built and keyed without them
+# (managed_build.cmake), and libc++ keeps units of different hardening modes apart where they link.
+set(TELAR_LANGUAGE_FLAGS "-fwrapv -fno-strict-aliasing -fno-finite-loops -fno-strict-float-cast-overflow")
+if(NOT TELAR_SANITIZERS)
+  string(APPEND TELAR_LANGUAGE_FLAGS " -fsanitize=integer-divide-by-zero,shift -fsanitize-trap=integer-divide-by-zero,shift")
+endif()
+set(TELAR_CXX_LANGUAGE_FLAGS "${TELAR_LANGUAGE_FLAGS} -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST")
+if(NOT TELAR_SANITIZERS)
+  string(APPEND TELAR_CXX_LANGUAGE_FLAGS " -fsanitize=return -fsanitize-trap=return")
+endif()
+foreach(language IN ITEMS C OBJC)
+  string(APPEND CMAKE_${language}_FLAGS " ${TELAR_LANGUAGE_FLAGS}")
+endforeach()
+foreach(language IN ITEMS CXX OBJCXX)
+  string(APPEND CMAKE_${language}_FLAGS " ${TELAR_CXX_LANGUAGE_FLAGS}")
+endforeach()
+# The warnings that see undefined behavior for certain are errors.
+target_compile_options(telar-build-flags INTERFACE
+  "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:-Werror=return-type;-Werror=unsequenced;-Werror=uninitialized;-Werror=invalid-noreturn>")
+# A frame larger than the guard page probes each page it spans, so a stack overflow faults on the
+# guard page instead of writing past it, as Rust's stack probes make it. Clang ignores the flag on
+# arm64 macOS (lib/tbc/docs/rust-parity.md).
+if(NOT APPLE)
+  target_compile_options(telar-build-flags INTERFACE "$<$<COMPILE_LANGUAGE:C,CXX>:-fstack-clash-protection>")
+endif()
 # A Debug build describes lines alone unless it is asked for more: a backtrace, a sanitizer report
 # and a breakpoint on a line need nothing else, and describing every type and variable as well takes
 # an eighth of the time of each compilation and two thirds of each object. full is for a debugger
@@ -109,13 +145,17 @@ if(TELAR_TBC_PLUGIN)
     set(telar_tbc_plugin "${CMAKE_SOURCE_DIR}/lib/tbc/out/release/tbc-plugin.so")
   endif()
   if(EXISTS "${telar_tbc_plugin}")
-    # Only the macOS units have had the blank lines of docs/code-style.md applied.
+    # Only the macOS units have had the blank lines of docs/code-style.md applied, and been measured
+    # free of safety reports (lib/tbc/docs/rust-parity.md, phase 8).
     set(telar_tbc_plugin_checks "lifetime,interface-bodies,standard-containers")
     if(APPLE)
-      string(APPEND telar_tbc_plugin_checks ",blank-lines")
+      string(APPEND telar_tbc_plugin_checks ",blank-lines,safety")
     endif()
+    # Loaded again as a pass plugin, it also drops the annotations its attributes lower to, which
+    # would keep a marked local on the stack and an out-of-line copy of a marked inline function.
     target_compile_options(telar-build-flags INTERFACE
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin=${telar_tbc_plugin}>"
+      "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fpass-plugin=${telar_tbc_plugin}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-checks=${telar_tbc_plugin_checks}>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-warnings-as-errors>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-interface-allowlist=${CMAKE_SOURCE_DIR}/docs/build/interface-bodies-allowlist.txt>"
@@ -123,10 +163,35 @@ if(TELAR_TBC_PLUGIN)
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=lifetime=${CMAKE_BINARY_DIR}/checks/lifetime.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=interface-bodies=${CMAKE_BINARY_DIR}/checks/interface_bodies.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=blank-lines=${CMAKE_BINARY_DIR}/checks/blank_lines.txt>"
+      "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=safety=${CMAKE_BINARY_DIR}/checks/safety.txt>"
       "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-scope=standard-containers=${CMAKE_BINARY_DIR}/checks/standard_containers.txt>")
   else()
     message(FATAL_ERROR "tbc-plugin.so was not found at '${telar_tbc_plugin}'. Build it with `just tbc-plugin` or pass -DTELAR_TBC_PLUGIN=OFF.")
   endif()
+endif()
+
+# Give the functions tbc-verify certifies call-free LLVM's memory(argmem: readwrite) and nofree, which
+# the frame theorems of lib/tbc/formal/TbcCore/Frame.lean justify (lib/tbc/docs/rust-parity.md, phase
+# 7). The list is the certification of this tree, which `just certified-build` runs between two
+# builds; tbc-plugin.so's pass attaches the attributes. A definition keeps them only while it lowers
+# to the text the list certifies, and a unit that relies on another's certification links only
+# against an object of the same image certified from the same list
+# (lib/tbc/linter/frame_attributes.cpp), so a list older than the code costs attributes or a link,
+# never a miscompilation; a listed definition its unit cannot vouch for, as under
+# -finstrument-functions, is an error of that unit. Every unit depends on the list, so a new one
+# rebuilds the tree. Until the tree is certified, the list is empty.
+option(TELAR_EMIT_CERTIFIED_ATTRIBUTES "Attach the attributes the certification justifies to certified functions" OFF)
+if(TELAR_EMIT_CERTIFIED_ATTRIBUTES)
+  if(NOT TELAR_TBC_PLUGIN)
+    message(FATAL_ERROR "TELAR_EMIT_CERTIFIED_ATTRIBUTES needs TELAR_TBC_PLUGIN: the plugin checks each certified definition as it compiles it.")
+  endif()
+  set(telar_frame_list "${CMAKE_BINARY_DIR}/certify/frame.txt")
+  if(NOT EXISTS "${telar_frame_list}")
+    file(WRITE "${telar_frame_list}" "")
+  endif()
+  target_compile_options(telar-build-flags INTERFACE
+    "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fplugin-arg-tbc-frame=${telar_frame_list}>"
+    "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-Xclang -fdepfile-entry=${telar_frame_list}>")
 endif()
 
 # Load telar-qt-plugin.so uniformly through telar::build_flags when built so all C++23 module

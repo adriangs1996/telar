@@ -315,7 +315,7 @@ namespace telar::render {
     tbc::val_a<std::string_view> text(tbc::val_a<std::span<const std::uint8_t>> input, const Counts& counts) noexcept {
       const auto bytes = input.last(counts.text);
 
-      return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads them as text
+      return ds::asText(bytes);
     }
   }
 

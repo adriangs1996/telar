@@ -41,22 +41,23 @@ export {
     // across its other calls, and the connection finalizes a kept one only while none uses it.
     class [[tbc::shared]] Database {
     public:
-      explicit Database(const char* path, DatabaseAccess access = DatabaseAccess::private_history);
+      // SQLite reads the path as a C string: the constructor copies it into one, so any view will do.
+      explicit Database(std::string_view path, DatabaseAccess access = DatabaseAccess::private_history);
       ~Database();
       Database(const Database&) = delete;
       Database& operator=(const Database&) = delete;
       Database(Database&&) = delete;
       Database& operator=(Database&&) = delete;
 
-      void execute(const char* sql);
-      bool tryExecute(const char* sql) noexcept;
+      void execute(std::string_view sql);
+      bool tryExecute(std::string_view sql) noexcept;
 
       [[nodiscard]] sqlite3* handle() const noexcept;
       [[nodiscard]] std::int64_t changes() const noexcept;
 
       // Ends the statement that runs while `cancelled` is set, as a newer query takes its place;
       // nothing ends one while it is null.
-      void interruptWhen(const std::atomic<bool>* cancelled) noexcept;
+      [[tbc::unchecked("cancelled is null, or outlives the handler: until the next call or the connection closes")]] void interruptWhen(const std::atomic<bool>* cancelled) noexcept;
 
       // A statement this connection keeps prepared, by its SQL, for a read that runs again with
       // other values; `kept` is false for one prepared for this call alone, as when the kept one
@@ -731,9 +732,24 @@ export {
 export {
   namespace telar::runtime {
 
-    class HistoryStore {
+    // Send and Sync, as Rust's `unsafe impl` would say: the history's writer, its reader and the
+    // runtime's thread share it, each through its own methods (separateLanes below).
+    // - memory_ is a ConcurrentMemory, which any thread may call. filters_ refers to filters no
+    //   thread changes while the store lives, and accepts, the runtime's, reads only them.
+    // - path_ and host_ are written by the constructor alone and only read after; lanes_ is
+    //   written by separateLanes, which the owner calls before either worker starts.
+    // - the members under "The writer's" are the writer's alone, and those under "The reader's"
+    //   the reader's, each lane binding a scope through its own key, prune_scope_key_ or
+    //   scope_key_; database_ is the writer's, and on an in-memory history, which has no
+    //   reader_, the reader reaches it only under shared_connection_, as the writer then does.
+    // - indexed_ and prepared_ are written by the constructor, or by upgrade on the writer before
+    //   it stores upgraded_ with release; the reader reads indexed_ only once readable or warm
+    //   loaded upgraded_ with acquire.
+    // - keys_, feed_ and notices_ lock their own mutex: the writer publishes to the feed and the
+    //   notices, the reader drains the feed, and takeChanges, from any thread, the notices.
+    class [[tbc::send]] [[tbc::sync]] HistoryStore {
     public:
-      explicit HistoryStore(ConcurrentMemory& memory, const char* path, const HistoryFilters& filters = defaultHistoryFilters());
+      explicit HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
       ~HistoryStore();
 
       HistoryStore(const HistoryStore&) = delete;
@@ -909,6 +925,11 @@ export {
       std::int64_t deduplicated_id_ = 0;
       std::uint32_t deduplicated_keep_ = 0;
       bool vacuum_checked_ = false;
+      // The statement publish reads a command's facts with.
+      ds::Option<Statement> facts_;
+      // The key a prune or a rewrite binds its scope with, apart from the reader's scope_key_: the
+      // two lanes bind at once, and SQLite reads the bound key until the statement is reset.
+      FixedText<PATH_MAX> prune_scope_key_;
       HistoryIndexFeed feed_;
       HistoryNotices notices_;
 
@@ -917,7 +938,6 @@ export {
       HistoryIndex index_;
       ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory> applying_;
       ds::Option<Statement> detail_;
-      ds::Option<Statement> facts_;
       // The matcher's arena, made with the first query.
       ds::Option<HistoryMatchWork> match_scratch_;
       ds::String<ConcurrentMemory> plain_;

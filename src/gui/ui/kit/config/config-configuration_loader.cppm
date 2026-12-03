@@ -48,10 +48,18 @@ export namespace telar::gui::qt {
     bool force = false;
   };
 
+  // A command's arguments are found by its registry reference and the field that holds them.
+  struct CommandArgumentsKey {
+    int reference = 0;
+    QByteArray field;
+
+    std::weak_ordering operator<=>(const CommandArgumentsKey&) const = default;
+  };
+
   // Read before the Lua thread owns the VM: the window keeps these instead of reading it.
   struct ConfigurationSnapshot {
     using BarRender = ds::Box<application::components::RenderedContent<application::components::BarContent::capacity, ApplicationAllocator>, ApplicationAllocator>;
-    using CommandArguments = QMap<std::pair<int, QByteArray>, QList<QByteArray>>;
+    using CommandArguments = QMap<CommandArgumentsKey, QList<QByteArray>>;
 
     ds::Box<runtime::config::RetainedCommandTabRegistry, ApplicationAllocator> commands;
     ds::Array<ds::Option<BarRender>, application::components::Definitions::positions> fixed_bars{};

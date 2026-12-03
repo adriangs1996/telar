@@ -303,7 +303,10 @@ namespace telar::runtime {
       }
 
       std::ranges::copy(path.view(), terminated.dataMut());
-      return ::stat(terminated.data(), &state) == 0 && S_ISDIR(state.st_mode);
+
+      [[tbc::unsafe("terminated is zeroed and the path checked to fit before its last byte, so it is terminated")]] {
+        return ::stat(terminated.data(), &state) == 0 && S_ISDIR(state.st_mode);
+      }
     }
 
     bool exists(const ds::String<ConcurrentMemory>& path) {
@@ -315,7 +318,10 @@ namespace telar::runtime {
       }
 
       std::ranges::copy(path.view(), terminated.dataMut());
-      return ::lstat(terminated.data(), &state) == 0 || sys::lastError() != ENOENT;
+
+      [[tbc::unsafe("terminated is zeroed and the path checked to fit before its last byte, so it is terminated")]] {
+        return ::lstat(terminated.data(), &state) == 0 || sys::lastError() != ENOENT;
+      }
     }
 
   }
@@ -588,7 +594,9 @@ namespace telar::runtime {
     // Two bits short of a word: the top one keeps the sequence positive, the next one sets it apart.
     constexpr unsigned entry_bits = 62;
     const ds::Array<std::uint64_t, 2> when{static_cast<std::uint64_t>(started_at_ms), run};
-    const auto seed = hash(entry_seed, std::string_view{reinterpret_cast<const char*>(when.data()), sizeof(when)}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the time's and the run's bytes are what the seed hashes
+    // The time's and the run's bytes are what the seed hashes.
+    const auto when_bytes = std::bit_cast<ds::Array<char, sizeof(when)>>(when);
+    const auto seed = hash(entry_seed, std::string_view{when_bytes.data(), when_bytes.size()});
     const auto identity = hash(seed, command) & ((std::uint64_t{1} << entry_bits) - 1);
 
     return static_cast<std::int64_t>(static_cast<std::uint64_t>(first_entry) | identity);

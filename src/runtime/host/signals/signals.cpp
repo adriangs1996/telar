@@ -1,6 +1,7 @@
 module telar.runtime.host.signals;
 
 import telar.platform.error;
+import telar.platform.fs;
 import telar.sys.posix;
 import telar.base.ds;
 
@@ -8,7 +9,8 @@ namespace telar::runtime {
 
   CompletionSignal::CompletionSignal() {
     ds::Array<int, 2> descriptors{};
-    if (::pipe(descriptors.dataMut()) != 0) {
+    [[tbc::unsafe("pipe writes two descriptors into descriptors, an array of two ints")]] const bool created = ::pipe(descriptors.dataMut()) == 0;
+    if (!created) {
       throw SystemError{"Create completion pipe"};
     }
 
@@ -21,10 +23,10 @@ namespace telar::runtime {
   }
 
   void CompletionSignal::notify() noexcept {
-    const std::uint8_t byte = 1;
+    const ds::Array<std::uint8_t, 1> byte{1};
 
-    while (::write(writer_.get(), &byte, sizeof(byte)) < 0 && sys::lastError() == EINTR) {
-    }
+    // writeDescriptor retries on EINTR and gives up on any other failure, a full pipe included.
+    writeDescriptor(writer_.get(), byte);
   }
 
   void CompletionSignal::drain() noexcept {
@@ -32,16 +34,21 @@ namespace telar::runtime {
     constexpr std::size_t drain_bytes = 64;
     ds::Array<std::uint8_t, drain_bytes> bytes{};
 
-    while (::read(reader_.get(), bytes.dataMut(), bytes.size()) > 0) {
+    [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] {
+      while (::read(reader_.get(), bytes.dataMut(), bytes.size()) > 0) {
+      }
     }
   }
 
   bool CompletionSignal::consume() noexcept {
     std::uint8_t byte = 0;
-    auto count = ::read(reader_.get(), &byte, sizeof(byte));
+    ssize_t count = -1;
 
-    while (count < 0 && sys::lastError() == EINTR) {
+    [[tbc::unsafe("read writes at most sizeof(byte) bytes into byte, a local of that size")]] {
       count = ::read(reader_.get(), &byte, sizeof(byte));
+      while (count < 0 && sys::lastError() == EINTR) {
+        count = ::read(reader_.get(), &byte, sizeof(byte));
+      }
     }
 
     return count == sizeof(byte);
