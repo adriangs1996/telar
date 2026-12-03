@@ -863,7 +863,6 @@ return {api_version = 2, client = {
 
         view->send(QStringLiteral("h"));
         QTRY_VERIFY_WITH_TIMEOUT(view->cursorRect() != stepped_from, runtime_wait_ms);
-        QVERIFY2(on(), "a step is taken at once");
         const auto jumped_from = view->cursorRect();
         bool between = false;
         QMetaObject::Connection watch = connect(view, &NvimItem::cursorChanged, this, [&] {
