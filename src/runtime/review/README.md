@@ -104,7 +104,8 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
   empty, is `New agent…`, which asks for a provider among `providers` and sends `new_agent`. A
   picked row sends `send`. Both carry `purpose` and `ask` back. `reviewers`, listed first by
   their `label`, come only for `review_agent`: one per installed CLI telar starts restricted to
-  reading and `telar review` (`claude`); a pick sends `new_reviewer`. For a `pr:N` review they
+  reading and `telar review` (`claude`, `pi`), a provider that did not write the change first; a
+  pick sends `new_reviewer`. For a `pr:N` review they
   are all it lists: `rows` and `providers` are empty, and a `send` or `new_agent` whose purpose
   is `review` is refused.
 - `measured`: `{ id, slot, rows }`: the window measured a slot (`slot` is `card` or `hunk`; `id` is

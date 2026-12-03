@@ -17,8 +17,9 @@ export namespace telar::runtime {
     static constexpr std::size_t most_waiting = 64;
 
     // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments;
-    // `configuration` the config.lua that flags files, and `profile` its profile selected.
-    ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile);
+    // `configuration` the config.lua that flags files, `profile` its profile selected, and
+    // `data_home` where telar keeps its own files.
+    ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile, std::string_view data_home);
 
     // False when too many wait: the request is dropped.
     bool request(tbc::holds<ReviewRequest&&, tbc::lt::a> request);

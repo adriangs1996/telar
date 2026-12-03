@@ -171,8 +171,9 @@ export namespace telar::runtime {
 
     // `database` is review.db's path, or `:memory:`; `program` the `telar` that renders comments;
     // `configuration` the config.lua whose `runtime.review.flags` flag files, empty for none, and
-    // `profile` its profile selected.
-    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration = {}, std::string_view profile = {});
+    // `profile` its profile selected; `data_home` where telar keeps its own files, where a new Pi
+    // reviewer's extension is written.
+    ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration = {}, std::string_view profile = {}, std::string_view data_home = {});
 
     [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
     void stop() noexcept;
@@ -326,6 +327,7 @@ export namespace telar::runtime {
     ds::String<ConcurrentMemory> program_;
     ds::String<ConcurrentMemory> configuration_;
     ds::String<ConcurrentMemory> profile_;
+    ds::String<ConcurrentMemory> data_home_;
     ds::Vec<Flags, ConcurrentMemory> flags_;
     ReviewStore store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;

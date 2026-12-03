@@ -157,14 +157,14 @@ untrusted when telar makes it, until you run `:Telar trust` on one of its files:
   (`.nvim.lua`, `.nvimrc`, `.exrc`, or a plugin's that asks `vim.secure.read`), whatever your
   configuration asks;
 - the project configuration of agents and of Neovim stays off disk, so an agent you start there
-  loads none of it: any `.claude`, `.codex`, `.cursor`, `.gemini` or `.opencode` directory, and
+  loads none of it: any `.claude`, `.codex`, `.cursor`, `.gemini`, `.opencode` or `.pi` directory, and
   any `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `opencode.json`,
   `opencode.jsonc`, `.nvim.lua`, `.nvimrc` or `.exrc`. Git keeps them in the index
   (skip-worktree), so the review still shows their changes, and the editor opens them from the
   index, read-only. `:Telar trust` checks them out.
-- **Review with Agent** offers only a new reviewer (see Review with Agent below). Agents already
-  running are not listed, since they have a shell. Without `claude` on `PATH` it says so. **Fix** and **Ask**
-  still send to the agent you pick.
+- **Review with Agent** offers only new reviewers (see Review with Agent below). Agents already
+  running are not listed, since they have a shell. With neither `claude` nor `pi` on `PATH` it
+  says so. **Fix** and **Ask** still send to the agent you pick.
 
 Telar loads no project configuration of its own in any worktree, and runs its
 `.telar/setup.json` only when `--setup` asks.
@@ -253,10 +253,13 @@ comment` (see `telar review comment --help`). An agent's findings arrive as draf
 dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
 hunks viewed, accept drafts, stage, revert or send.
 
-**Review with Agent** lists a new reviewer first, `New reviewer · Claude Code (read-only)`, when
-`claude` is on the runtime's `PATH`: a fresh session judges a change more fairly than the one that
-wrote it. Picked, telar starts it in a new tab of the review's worktree with the review prompt, and
-these flags:
+**Review with Agent** lists new reviewers first, `New reviewer · Claude Code (read-only)` when
+`claude` is on the runtime's `PATH` and `New reviewer · Pi (read-only)` when `pi` is: a fresh
+session judges a change more fairly than the one that wrote it, and one of another provider more
+fairly still, since a model favours its own output. When an agent of one of the two wrote the
+change, as far as telar saw (a turn of its pane wrote a hunk, or it works in the worktree), the
+other's reviewer comes first; otherwise Claude Code's does. Picked, telar starts it in a new tab
+of the review's worktree with the review prompt. Claude Code gets these flags:
 
 ```sh
 claude --restricted --tools Read,Grep,Glob,Bash \
@@ -269,8 +272,30 @@ one such as `telar review comment … && curl …`, a command substitution, the 
 are denied, not asked. `--restricted` loads no Claude Code settings file, yours or the
 project's, so no allow rule gives it more, and its file tools read nothing outside the worktree.
 A sign-in kept in a settings file, such as `apiKeyHelper`, does not reach it either: sign in to
-Claude Code itself. Codex is not offered: its read-only sandbox also refuses the Unix socket
-`telar review comment` connects to.
+Claude Code itself.
+
+Pi has no rule that allows one command and not another, so its reviewer gets no shell at all:
+
+```sh
+pi --no-extensions -e ~/.local/share/telar/pi/reviewer.ts [-e ~/.pi/agent/extensions/telar.ts] \
+  --no-mcp --no-skills --no-prompt-templates --no-approve --no-context-files \
+  --tools read,grep,find,ls,telar_review,telar_review_comment --telar-review SOURCE \
+  --append-system-prompt 'You have no shell: …' -- PROMPT
+```
+
+telar writes `reviewer.ts` (in `$XDG_DATA_HOME/telar/pi`, or `~/.local/share/telar/pi`, mode 0600
+in a 0700 directory) each time it starts one. Its two tools run `telar review --json SOURCE` and `telar review comment
+TARGET TEXT --source SOURCE`, from their arguments and never through a shell, and hand the model
+at most 50 KB of what telar prints; it also keeps `read`, `grep`, `find` and `ls` inside the
+worktree. No other extension, MCP server, skill or prompt template loads, nor the project's `.pi`
+configuration, nor `AGENTS.md` or `CLAUDE.md`, which are written for the author. Telar's own
+extension, the one `telar integration install pi` writes, loads too when it is there, so the
+sidebar still shows the reviewer working. Real calls showed `curl` refused for want of a shell,
+a file it was asked to write not written, a file outside the worktree refused, and both tools
+running `telar` with the arguments above.
+
+Codex is not offered: its read-only sandbox also refuses the Unix socket `telar review comment`
+connects to.
 
 A coordinator agent, or a script, runs the same loop with three commands and nothing else:
 

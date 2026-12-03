@@ -6,8 +6,10 @@ import telar.base.memory.allocators;
 import telar.base.text;
 import telar.base.text.json;
 import telar.base.text.utf8;
+import telar.config.core;
 import telar.git.checkout;
 import telar.platform.fs;
+import telar.platform.paths;
 import telar.platform.primitives;
 import telar.sys.posix;
 import telar.platform.process;
@@ -480,11 +482,81 @@ namespace telar::runtime {
       out.assign(::realpath(out.data(), resolved.dataMut()) != nullptr ? std::string_view{resolved.data()} : path);
     }
 
-    // The one agent CLI telar starts as a reviewer that only reads and comments, its restriction
-    // checked with real calls. Not Codex: its read-only sandbox also refuses the Unix socket
-    // `telar review comment` connects to.
-    constexpr std::string_view reviewer_provider = "claude";
-    constexpr std::string_view reviewer_label = "New reviewer · Claude Code (read-only) · read-only · no shell but telar review · no network";
+    // The agent CLIs telar starts as a reviewer that only reads and comments, each restriction
+    // checked with real calls, in the order offered when telar does not know who wrote the change.
+    // Not Codex: its read-only sandbox also refuses the Unix socket `telar review comment` connects to.
+    struct NewReviewer {
+      std::string_view provider;
+      std::string_view label;
+    };
+
+    constexpr ds::Array<NewReviewer, 2> new_reviewers{
+        NewReviewer{.provider = "claude", .label = "New reviewer · Claude Code (read-only) · read-only · no shell but telar review · no network"},
+        NewReviewer{.provider = "pi", .label = "New reviewer · Pi (read-only) · read-only · no shell · no network"},
+    };
+
+#include "pi_reviewer.inc"
+
+    // A Pi reviewer has no shell to run the `telar review` lines of its prompt: its extension's tools
+    // run them.
+    constexpr std::string_view pi_reviewer_prompt = "You have no shell: read the review with the telar_review tool and file each finding with the telar_review_comment tool, whose target and text are those of the telar review comment lines the prompt shows.";
+    constexpr std::string_view pi_state_marker = "// telar-integration: pi";
+
+    // Writes the extension a Pi reviewer reads and comments with, owner-only, into telar's data
+    // directory, and leaves its path in `out`.
+    void writePiReviewer(std::string_view data_home, Text& out) {
+      if (!data_home.starts_with('/')) {
+        throw Refusal{"telar has no data directory to keep the Pi reviewer's extension in."};
+      }
+
+      bool written = false;
+
+      out.assign(data_home);
+      out.append("/telar/pi");
+      try {
+        createPrivateDirectory(out.view());
+        out.append("/reviewer.ts");
+
+        const auto directory = openPrivateParent(out.view());
+
+        written = writePrivateFile(directory.get(), "reviewer.ts", byteView(pi_reviewer_extension), PrivateFileMode::replace) == 0;
+      } catch (const std::exception&) {
+        written = false;
+      }
+
+      if (!written) {
+        throw Refusal{"Could not write the Pi reviewer's extension into telar's data directory."};
+      }
+    }
+
+    // Telar's state extension for Pi, as `telar integration install pi` writes it, when it is there:
+    // loaded beside the reviewer's so the sidebar still sees the reviewer work. Empty when it is
+    // not, or the file there is not telar's.
+    void piStateExtension(ConcurrentMemory& memory, Text& out) {
+      const auto provider = config::IntegrationProvider::describe(AgentProvider::pi);
+      const auto* variable = std::getenv(provider.environment); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      // Copied out of the environment, as installed() does: another thread may change it.
+      const Text directory{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+
+      if (!directory.empty()) {
+        out.assign(directory.view());
+      } else {
+        out.assign(processHome());
+        out.push('/');
+        out.append(provider.home_directory);
+      }
+
+      out.push('/');
+      out.append(provider.file);
+
+      const FileDescriptor file{::open(out.data(), combineFlags(O_RDONLY, O_NONBLOCK, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      ds::Array<char, pi_state_marker.size()> head{};
+      struct stat metadata{};
+
+      if (!file || ::fstat(file.get(), &metadata) != 0 || !S_ISREG(metadata.st_mode) || ::read(file.get(), head.dataMut(), head.size()) != static_cast<ssize_t>(head.size()) || std::string_view{head.data(), head.size()} != pi_state_marker) {
+        out.clear();
+      }
+    }
 
     // Whether `program` is on the runtime's PATH, where a pane it starts looks for it.
     bool installed(ConcurrentMemory& memory, std::string_view program) {
@@ -1059,7 +1131,7 @@ namespace telar::runtime {
     // What an agent or an editor started in a worktree loads as the project's own configuration:
     // settings, hooks, MCP servers and instructions of the agents telar knows, and Neovim's exrc.
     bool projectConfiguration(std::string_view path) noexcept {
-      constexpr ds::Array<std::string_view, 5> directories{".claude", ".codex", ".cursor", ".gemini", ".opencode"};
+      constexpr ds::Array<std::string_view, 6> directories{".claude", ".codex", ".cursor", ".gemini", ".opencode", ".pi"};
       constexpr ds::Array<std::string_view, 10> files{".mcp.json", "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "opencode.json", "opencode.jsonc", ".nvim.lua", ".nvimrc", ".exrc"};
 
       for (std::size_t start = 0; start <= path.size();) {
@@ -1242,11 +1314,12 @@ namespace telar::runtime {
 
   }
 
-  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile)
+  ReviewService::ReviewService(ConcurrentMemory& memory, const char* database, std::string_view program, std::string_view configuration, std::string_view profile, std::string_view data_home)
       : memory_(memory),
         program_(memory),
         configuration_(memory, configuration),
         profile_(memory, profile),
+        data_home_(memory, data_home),
         flags_(memory),
         store_(memory, database),
         sessions_(memory),
@@ -2749,14 +2822,37 @@ namespace telar::runtime {
       return;
     }
 
-    // A fresh session judges a change more fairly than its author. A pull request's reviewer is
-    // only one of these: a running agent has a shell.
+    // A fresh session judges a change more fairly than its author, and one of another provider more
+    // fairly still. A pull request's reviewer is only one of these: a running agent has a shell.
     const bool reviewing = op == "review_agent";
     const bool restricted = reviewing && untrusted(session.source.view());
-    const bool fresh = reviewing && installed(memory_, reviewer_provider);
+    ds::Vec<NewReviewer, ConcurrentMemory> fresh{memory_};
+    Text root{memory_};
 
-    if (restricted && !fresh) {
-      notify(result, request.pane, "A pull request is reviewed only by a new reviewer with no shell, which telar starts with Claude Code: it is not on PATH.", "warn");
+    realDirectory(session.root.view(), root);
+
+    // Who wrote the change, as far as telar saw: an agent a turn of which kept a snapshot in the
+    // worktree, or one working in it.
+    const auto wrote = [&](std::string_view provider) {
+      return std::ranges::any_of(request.agents.view(), [&](const ReviewAgent& agent) {
+        const auto turn = [&](const Snapshot& snapshot) {
+          return snapshot.pane == agent.pane && snapshot.generation == agent.generation && snapshot.root.view() == root.view();
+        };
+
+        return agent.provider.view() == provider && (std::ranges::any_of(snapshots_.view(), turn) || inCheckout(memory_, request, session.root.view(), agent.directory.view()));
+      });
+    };
+
+    for (const bool by_author : {false, true}) {
+      for (const auto& reviewer : new_reviewers.view()) {
+        if (reviewing && wrote(reviewer.provider) == by_author && installed(memory_, reviewer.provider)) {
+          fresh.push(reviewer);
+        }
+      }
+    }
+
+    if (restricted && fresh.empty()) {
+      notify(result, request.pane, "A pull request is reviewed only by a new reviewer with no shell, which telar starts with Claude Code or Pi: neither is on PATH.", "warn");
       return;
     }
 
@@ -2784,8 +2880,8 @@ namespace telar::runtime {
 
     json.field("worktree", baseName(session.root.view()));
     json.key("reviewers").openArray();
-    if (fresh) {
-      json.open().field("provider", reviewer_provider).field("label", reviewer_label).close();
+    for (const auto& reviewer : fresh.view()) {
+      json.open().field("provider", reviewer.provider).field("label", reviewer.label).close();
     }
 
     json.closeArray();
@@ -2859,14 +2955,14 @@ namespace telar::runtime {
         throw Refusal{"Pick a provider telar knows."};
       }
 
-      if (reviewer && provider.view() != reviewer_provider) {
+      if (reviewer && std::ranges::find(new_reviewers.view(), provider.view(), &NewReviewer::provider) == new_reviewers.view().end()) {
         throw Refusal{"telar cannot keep that agent to reading and commenting."};
       }
 
       // Read, search and `telar review` only: any other command, the web and MCP servers are
       // denied, never asked. It loads no settings file, whose allow rules could give it more, and
       // reads no file outside its worktree.
-      if (reviewer) {
+      if (reviewer && provider.view() == "claude") {
         Text listing{memory_};
 
         listing.assign("Bash(telar review --json ");
@@ -2874,6 +2970,32 @@ namespace telar::runtime {
         listing.push(')');
 
         const ds::Array<std::string_view, 10> arguments{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", listing.view(), "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
+
+        for (const auto argument : arguments.view()) {
+          delivery.arguments.emplace(memory_, argument);
+        }
+      }
+
+      // Pi has no allow rule for one command, so no shell at all: read, search, and the two tools
+      // of telar's extension, which run `telar review` and keep its file tools in the worktree. No
+      // extension, MCP server, skill, template or project file of its own loads; nor do AGENTS.md
+      // and CLAUDE.md, written for the author, which a pull request may carry under a name telar
+      // does not keep off disk.
+      if (reviewer && provider.view() == "pi") {
+        Text extension{memory_};
+        Text state{memory_};
+
+        writePiReviewer(data_home_.view(), extension);
+        piStateExtension(memory_, state);
+        delivery.arguments.emplace(memory_, "--no-extensions");
+        delivery.arguments.emplace(memory_, "-e");
+        delivery.arguments.emplace(memory_, extension.view());
+        if (!state.empty()) {
+          delivery.arguments.emplace(memory_, "-e");
+          delivery.arguments.emplace(memory_, state.view());
+        }
+
+        const ds::Array<std::string_view, 12> arguments{"--no-mcp", "--no-skills", "--no-prompt-templates", "--no-approve", "--no-context-files", "--tools", "read,grep,find,ls,telar_review,telar_review_comment", "--telar-review", session.source.view(), "--append-system-prompt", pi_reviewer_prompt, "--"};
 
         for (const auto argument : arguments.view()) {
           delivery.arguments.emplace(memory_, argument);
