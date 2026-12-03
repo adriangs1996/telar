@@ -632,10 +632,33 @@ _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 press("]f")
 check(api.nvim_buf_get_name(0) == repo .. "/tests/scrollback_test.cpp" and last_sent("file").path == "tests/scrollback_test.cpp", "]f opens the next file and asks for it")
 vim.cmd("buffer " .. buf)
-_G.__telar_review(vim.json.encode({ kind = "open", key = "k1", root = repo, files = { { path = "src/ring.hpp" }, { path = "src/scrollback.cpp" } }, hunks = 5, viewed = 0, pending = 0, path = "src/ring.hpp", line = 14 }))
-check(last_sent("file").path == "src/ring.hpp" and last_sent("file").key == "k1", "open asks for the file it opens")
-_G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
+
+-- Whether the module asked for a file since the `count`th send.
+local function asked_file(count)
+  for index = count + 1, #sent do
+    if sent[index].method == "telar_review" and sent[index].message.op == "file" then
+      return true
+    end
+  end
+
+  return false
+end
+
+-- An open answered from one file: the runtime sends that file with it, and the totals once it read the rest.
+local partial = { hunks = 1, viewed = 0, pending = 0, partial = true }
+local before = #sent
+_G.__telar_review(vim.json.encode({ kind = "open", key = "k1", root = repo, files = { { path = "src/ring.hpp" }, { path = "src/scrollback.cpp" } }, hunks = 1, viewed = 0, pending = 0, path = "src/ring.hpp", line = 14, summary = partial }))
+check(not asked_file(before), "open does not ask for the file the runtime sends with it")
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k1", path = "src/ring.hpp", hunks = ring_hunks, comments = {}, summary = partial }))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "ring.hpp opens on new line 14, hunk 1")
+line = status_line()
+check(line:sub(1, #"review · hunk 1 of … · viewed 0 of … · 0 pending") == "review · hunk 1 of … · viewed 0 of … · 0 pending", "the totals to come: " .. line)
+_G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, files = { { path = "src/scrollback.cpp" }, { path = "src/ring.hpp" } } }))
+line = status_line()
+check(line:sub(1, #"review · hunk 1 of 5 · viewed 0 of 5 · 0 pending") == "review · hunk 1 of 5 · viewed 0 of 5 · 0 pending", "then the whole review's: " .. line)
+check(vim.b.telar_review.partial == nil, "no longer partial")
+_G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
+check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "placed again, it stays on new line 14, hunk 1")
 
 -- A pull request's file kept off disk until trust opens from git's index, read-only, and is placed.
 run({ "git", "update-index", "--skip-worktree", "--", "docs/configuration.md" })
@@ -644,7 +667,8 @@ os.remove(repo .. "/docs/configuration.md")
 _G.__telar_review(vim.json.encode({ kind = "open", key = "k3", label = "pr:7", root = repo, readonly = true, files = { { path = "docs/configuration.md", status = "modified" } }, hunks = 1, viewed = 0, pending = 0, path = "docs/configuration.md", line = 1 }))
 check(vim.bo.buftype == "nofile" and not vim.bo.modifiable and vim.b.telar_kept_off, "a file kept off disk opens read-only")
 check(table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n") .. "\n" == indexed, "with the index's content")
-check(last_sent("file").path == "docs/configuration.md" and last_sent("file").key == "k3", "and asks for its hunks")
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k3", path = "docs/configuration.md", hunks = {}, comments = {}, summary = summary }))
+check(vim.b.telar_review ~= nil and vim.b.telar_review.hunks == 5, "and is placed from the file the runtime sends with the open")
 
 -- `:Telar export` posts what the person wrote and accepted to the pull request, as a pending review.
 local review_module = require("telar.review")

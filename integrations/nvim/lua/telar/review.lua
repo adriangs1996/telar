@@ -29,6 +29,8 @@ local latest = nil
 local waiting = {}
 -- By buffer: the review whose `file` it asked for and was not placed yet.
 local asked = {}
+-- The file the runtime sends right after the `open` being handled, which Lua does not ask for.
+local following = nil
 
 local function notify(message, level)
   vim.notify(message, level or info)
@@ -452,7 +454,7 @@ local function refresh(buf)
   end
 
   local summary = review.summary
-  local status = { hunk = index, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence }
+  local status = { hunk = index, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence, partial = summary.partial }
   if not vim.deep_equal(status, state.status) then
     state.status = status
     vim.b[buf].telar_review = status
@@ -1441,7 +1443,10 @@ local function ask_file(buf)
       end
 
       asked[buf] = review.key
-      send({ op = "file", key = review.key, path = path })
+      if path ~= following then
+        send({ op = "file", key = review.key, path = path })
+      end
+
       return
     end
   end
@@ -1456,13 +1461,15 @@ api.nvim_create_autocmd("BufEnter", {
 
 local handlers = {
   open = function(data)
-    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = data.summary and data.summary.evidence }
+    local summary = data.summary or {}
+    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = summary.evidence, partial = summary.partial }
     reviews[data.key] = data
     latest = data.key
     if not data.path then
       return
     end
 
+    following = data.path
     vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(data.root, data.path)))
     local buf = api.nvim_get_current_buf()
     if buffers[buf] and buffers[buf].key == data.key and data.line then
@@ -1471,8 +1478,11 @@ local handlers = {
       waiting[buf] = data.line
       ask_file(buf)
     end
+
+    following = nil
   end,
   file = function(data)
+    following = nil
     local review = reviews[data.key]
     local buf = review and buffer_of(review, data.path)
     if not buf then
@@ -1487,7 +1497,9 @@ local handlers = {
       return
     end
 
+    -- The summary of a review read whole lists its files again, in the lens's order.
     review.summary = data
+    review.files = data.files or review.files
     for buf, state in pairs(buffers) do
       if state.key == review.key then
         refresh(buf)

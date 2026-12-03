@@ -176,12 +176,13 @@ applied comments stay in telar. GitHub places the comments on the pull request's
 export before it moves.
 
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
-hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
-the [explorer](explorer.md#six-lenses), **Review changes…** in the palette, `telar.action.review()`
-from a key. **Review** on the card of an agent whose turn left changes opens it elsewhere: in a
-new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or the uncommitted changes
-of a workspace on no branch), with the explorer in its review lens; it also marks that turn as
-seen.
+hunk you have not viewed. That file shows as soon as it is diffed; the other files are read just
+after, and the status line's totals follow. The same opens with `:Telar review [SOURCE]` in the
+editor, `gr` in the [explorer](explorer.md#six-lenses), **Review changes…** in the palette,
+`telar.action.review()` from a key. **Review** on the card of an agent whose turn left changes
+opens it elsewhere: in a new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or
+the uncommitted changes of a workspace on no branch), with the explorer in its review lens; it
+also marks that turn as seen.
 
 ![The palette's review sources: the worktree's uncommitted changes, worktrees ahead of their base, a typed range or pull request](images/telar-review-palette.png)
 
@@ -341,8 +342,11 @@ fish) report their commands, and a command counts while its block is in the pane
 scrollback: `clear` takes it away. The evidence is read again each time the review is.
 
 `vim.b.telar_review` holds the review's state for a status line: `hunk`, `hunks`, `viewed`,
-`pending`, `folds_closed`, `folds`, and `evidence`, absent when nothing built or tested, with
-its `command`, `exit_code`, `finished` (milliseconds since the epoch) and `changed`.
+`pending`, `folds_closed`, `folds`, `partial`, and `evidence`, absent when nothing built or
+tested, with its `command`, `exit_code`, `finished` (milliseconds since the epoch) and `changed`.
+`partial` is `true` while the review has read only the file it opened: `hunks` and `viewed` then
+count only the files read so far, and telar's status line says `hunk 1 of … · viewed 0 of …`
+until the rest is read.
 `telar review --json` prints the change set, its hunks, its comments and its `evidence`.
 
 The review's own git calls run no hook, fsmonitor, filter driver or external diff of the

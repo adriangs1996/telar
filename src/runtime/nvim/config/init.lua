@@ -71,10 +71,12 @@ function _G.TelarReview()
     return ""
   end
 
+  -- Until the runtime has read every file, the totals are not known.
+  local of = review.partial and "…" or review.hunks
   local parts = {
     "review",
-    ("hunk %d of %d"):format(review.hunk, review.hunks),
-    review.hunks > 0 and review.viewed >= review.hunks and "all hunks viewed" or ("viewed %d of %d"):format(review.viewed, review.hunks),
+    ("hunk %d of %s"):format(review.hunk, of),
+    not review.partial and review.hunks > 0 and review.viewed >= review.hunks and "all hunks viewed" or ("viewed %d of %s"):format(review.viewed, of),
     ("%d pending"):format(review.pending),
   }
   -- The last build or test run in the worktree, and the files changed since it.

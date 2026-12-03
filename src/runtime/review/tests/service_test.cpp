@@ -69,6 +69,12 @@ namespace {
       return service.observe(request);
     }
 
+    // What the runtime asks next, once it delivered `result`: the rest of an open read in part.
+    ReviewResult next(const ReviewResult& result, const std::string& path) {
+      check(!result.next.empty(), "the open is read in part, the rest next");
+      return ask(ReviewRequestKind::editor, path, std::string{result.next.view()});
+    }
+
     // The build or test commands the panes' shells ran, as the runtime's thread hands them.
     void give(ReviewRequest& request) const {
       for (const auto& command : commands) {
@@ -193,7 +199,11 @@ namespace {
 
     check(!payload.empty(), std::format("the editor is told to open the review: {}", Reviewer::editor(opened).empty() ? std::string{"nothing"} : Reviewer::editor(opened)[0]));
     check(field(payload, "path") == "src/ring.hpp" && field(payload, "line") == "14", "on the ring's hunk, its first added line");
-    check(field(payload, "hunks") == "5" && field(payload, "viewed") == "0", "5 hunks, none viewed");
+    check(payload.contains("\"partial\":true") && field(payload, "hunks") == "1", "the ring's hunk alone, the totals to come");
+
+    const auto summary = Reviewer::payload(reviewer.next(opened, fixture.main()), "summary");
+
+    check(field(summary, "hunks") == "5" && field(summary, "viewed") == "0", "5 hunks, none viewed");
     check(field(payload, "root") == std::filesystem::canonical(fixture.worktree()).string(), "in the worktree");
 
     ReviewRequest request{reviewer.memory};
@@ -305,7 +315,7 @@ namespace {
     output(std::format("cd '{}' && perl -pi -e 's|^( *\\+\\+dropped;)|$1\\n    // counted|' src/scrollback.cpp", fixture.worktree()));
     output(std::format("cd '{}' && printf '// one\\n// two\\n// three\\n' | cat - src/ring.hpp > ring && mv ring src/ring.hpp", fixture.worktree()));
 
-    const auto changed = Reviewer::payload(again.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+    const auto changed = Reviewer::payload(again.next(again.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
 
     check(field(changed, "hunks") == "6" && field(changed, "viewed") == "1", "6 hunks, the moved one still viewed");
   }
@@ -704,7 +714,7 @@ namespace {
     check(card.title == "codex · pane 7" && card.target.kind == NotificationTarget::Kind::review && card.target.id == 7, "and opens the review of the agent's pane");
     check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})").notification.empty(), "the send is forgotten once told");
 
-    const auto reopened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+    const auto reopened = Reviewer::payload(reviewer.next(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
 
     check(field(reopened, "hunks") == "5" && field(reopened, "viewed") == "3", std::format("exactly the 2 changed hunks are unseen: {}", reopened.substr(0, 200)));
 
@@ -898,11 +908,13 @@ namespace {
     ::setenv("CLAUDE_CONFIG_DIR", std::format("{}/claude-config", fixture.directory.path()).c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open");
+    const auto answered = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
+    const auto opened = Reviewer::payload(answered, "open");
     const auto worktree = std::format("{}/repo-worktrees/pr-7", std::filesystem::canonical(fixture.directory.path()).string());
+    const auto summary = Reviewer::payload(reviewer.next(answered, fixture.main()), "summary");
 
     check(field(opened, "root") == worktree, std::format("in a worktree of its own: {}", opened));
-    check(opened.contains("\"readonly\":true") && field(opened, "hunks") == "8", std::format("read-only, 8 hunks: {}", field(opened, "hunks")));
+    check(opened.contains("\"readonly\":true") && field(summary, "hunks") == "8", std::format("read-only, 8 hunks: {}", field(summary, "hunks")));
     check(fixture.git(worktree, "rev-parse HEAD") == fixture.git(fixture.worktree(), "rev-parse HEAD"), "at the pull request's head");
 
     const auto directory = fixture.git(worktree, "rev-parse --absolute-git-dir");
@@ -1062,14 +1074,15 @@ namespace {
   }
 
   // Across every story: what crosses to the editor, and to a remote machine's window, is the file
-  // on screen. Opening sends the file list without a hunk; a file sends its own hunks and nothing
-  // of another file.
+  // on screen. Opening sends the file list without a hunk, then the file it opens; a file sends its
+  // own hunks and nothing of another file.
   void sendsOnlyTheFileOnScreen() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture)};
     const auto opened = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())));
 
-    check(opened.size() == 1 && opened[0].contains("\"kind\":\"open\"") && !opened[0].contains("\"hunks\":["), "opening sends the list, not a hunk");
+    check(opened.size() == 2 && opened[0].contains("\"kind\":\"open\"") && !opened[0].contains("\"hunks\":["), "opening sends the list, not a hunk");
+    check(field(opened[1], "kind") == "file" && field(opened[1], "path") == "src/ring.hpp" && !opened[1].contains("scrollback.cpp") && !opened[1].contains("scrollback_test.cpp"), "then the file it opens, nothing of another");
 
     const auto key = field(opened[0], "key");
     const auto placed = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)));
@@ -1297,9 +1310,11 @@ namespace {
     std::this_thread::sleep_for(std::chrono::seconds{3});
 
     Reviewer reviewer{database(fixture)};
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto key = field(Reviewer::payload(opened, "open"), "key");
     const auto ring = std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key);
 
+    static_cast<void>(reviewer.next(opened, fixture.main()));
     check(reviewer.service.diffed() == 5, std::format("each file diffed once: {}", reviewer.service.diffed()));
     check(hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 1, "the ring's hunk");
     check(reviewer.service.diffed() == 5, "asked again, no file is diffed");
@@ -1328,6 +1343,45 @@ namespace {
     check(reviewer.service.diffed() == 8, std::format("the ring, written too recently, is diffed again; git named the rename's blob: {}", reviewer.service.diffed()));
   }
 
+  // An open diffs the file it opens alone and answers with its hunks, the totals to come; the rest
+  // is read next, which completes the totals, numbers each hunk in the whole review and places the
+  // file again. The next file is kept by the time it is asked for.
+  void opensOneFileFirst() {
+    const Fixture fixture;
+
+    // Past git's racy window, so the fixture's files may be kept.
+    std::this_thread::sleep_for(std::chrono::seconds{3});
+
+    Reviewer reviewer{database(fixture)};
+    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto first = Reviewer::payload(opened, "file");
+
+    check(reviewer.service.diffed() == 1, std::format("only the file it opens is diffed: {}", reviewer.service.diffed()));
+    check(field(first, "path") == "src/ring.hpp" && hunkIds(first).size() == 1, "its hunk comes with the open");
+    check(first.contains("\"partial\":true") && field(Reviewer::payload(opened, "open"), "hunks") == "1", "the totals are provisional");
+    check(hunkHeaders(opened).size() == 1 && hunkHeaders(opened)[0].second == "hunk 1 of …", "so is its header's count");
+
+    const auto completed = reviewer.next(opened, fixture.main());
+    const auto summary = Reviewer::payload(completed, "summary");
+    const auto placed = Reviewer::payload(completed, "file");
+    std::size_t files = 0;
+
+    JsonValue::parse(summary).field("files")->eachElement([&](const JsonValue&) {
+      ++files;
+    });
+
+    check(reviewer.service.diffed() == 5, std::format("the other 4 next: {}", reviewer.service.diffed()));
+    check(field(summary, "hunks") == "5" && field(summary, "viewed") == "0" && files == 5 && !summary.contains("partial"), std::format("the summary has the totals and the files: {}", summary));
+    check(field(placed, "path") == "src/ring.hpp" && placed.contains("\"index\":1,") && !placed.contains("partial"), "the file is placed again with its index");
+    check(hunkHeaders(completed).size() == 1 && hunkHeaders(completed)[0].second == "hunk 1 of 5", "and its header the whole count");
+    check(completed.next.empty(), "nothing is left to read");
+
+    const auto key = field(Reviewer::payload(opened, "open"), "key");
+    const auto next = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file");
+
+    check(hunkIds(next).size() == 2 && reviewer.service.diffed() == 5, "the next file is kept by the time it is asked for");
+  }
+
   const telar::testing::Case case_finished{"e2e.reviewsAFinishedAgent", reviewsAFinishedAgent};
   const telar::testing::Case case_stage{"e2e.stagesOneHunk", stagesOneHunk};
   const telar::testing::Case case_viewed{"e2e.viewedFollowsText", viewedFollowsText};
@@ -1345,6 +1399,7 @@ namespace {
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
   const telar::testing::Case case_kept{"service.keepsHunksByContent", keepsHunksByContent};
+  const telar::testing::Case case_first{"service.opensOneFileFirst", opensOneFileFirst};
   const telar::testing::Case case_suggestions{"e2e.suggestsAndRanks", suggestsAndRanks};
   const telar::testing::Case case_noise{"e2e.foldsNoise", foldsNoise};
   const telar::testing::Case case_flags{"e2e.flagsOrderTheLens", flagsOrderTheLens};

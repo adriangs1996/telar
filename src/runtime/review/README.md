@@ -13,14 +13,23 @@ through `HardenedGit`), the review database (`review.db`, beside `history.db`), 
 | `service` | A source's syntax (`uncommitted`, `worktree:NAME`, `A..B`, `pr:N`) and its checked revs, the files' hunks it keeps between requests, and the prompts; it owns the three above and answers the editor's and the clients' requests |
 | `worker` | The service's thread, as the runtime's thread sees it: requests in order, results handed back |
 
-Each request reads the change set again, from one `git diff -z --raw --no-abbrev -M`: its files
-and the blobs they hold. A file's hunks are kept, at most 16 MiB of them, under its raw record and
-paths and, for a file of the worktree git did not hash, its device, inode, size and times; a file
-written less than 2 seconds ago is never kept, as git's racy check would not trust its stat. The
-files no kept hunks name are read with one `git diff -p` of those paths alone (of every path when
-they are all missing, or their names pass 64 KiB), so an unchanged file is diffed once. Every
-file's hunks are read before the editor is answered, not when it opens the file: the status line's
-`hunk i of n`, each hunk's index, the lens's `viewed` counts, moves and flags need them all.
+Each request reads the change set again, from one `git diff -z --raw --numstat --no-abbrev
+--histogram -M`: its files, the blobs they hold and their counts. A file's hunks are kept, at most
+16 MiB of them, under its raw record and paths and, for a file of the worktree git did not hash, its
+device, inode, size and times; a file written less than 2 seconds ago is never kept, as git's racy
+check would not trust its stat. The files no kept hunks name are read with one `git diff -p` of
+those paths alone (of every path when they are all missing, or their names pass 64 KiB), so an
+unchanged file is diffed once.
+
+An `open` reads one file's hunks: the path it names, else the first file of the lens by group and
+path (flags, which need every hunk, are not known yet). It answers with `open` and that file's
+`file` at once, their summary `partial`, the hunks numbered among those read, and asks the runtime
+to send `complete` next: the worker then reads every file, the next one among them, in the one git
+diff above, and sends `summary` with the totals and the files in the lens's order, then each pane's
+file again, with every hunk's index in the whole review, its moves and the files' flags. An open
+that names no path and finds that file all viewed reads every file before it answers, as the first
+unseen hunk may be anywhere. Every other request (`file`, `viewed`, `stage`, comments, the lens's
+query) reads every file, from the cache when it can: its answer carries the totals and indices.
 
 One worker thread owns the change sets, the database and the child processes. The runtime's
 thread hands it the editor's requests and the clients' queries, one at a time, with what only the
@@ -54,8 +63,9 @@ what it asks:
 
 | `op` | Fields | Answer |
 |---|---|---|
-| `open` | `source` (`uncommitted` when empty), `cwd`, `path` (optional: open on this file) | `open` |
+| `open` | `source` (`uncommitted` when empty), `cwd`, `path` (optional: open on this file) | `open`, then the `file` it opens; the runtime then asks `complete` when the summary is `partial` |
 | `file` | `key`, `path` | `file` |
+| `complete` | `key`: the runtime asks it for the editor after an `open` read in part | `summary` with `files`, and `file` for each pane that shows the review |
 | `viewed` | `key`, `path`, `id`, `viewed` (bool) | `file` for that path, `summary` |
 | `stage` | `key`, `path`, `id`, `unstage` (bool) | `file` for that path, or `notify` |
 | `comment` | `key`, `path`, `from`, `to` (new lines, from 1), `source` (Markdown), `parent` (id, a reply), `edit` (id, replaces its source) | `file`, `summary`, or `notify` |
@@ -82,7 +92,8 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 - `open`: `{ key, source, label, root, readonly, base, files = [File], hunks, viewed, pending, path?, line? }`.
   `root` is the worktree's absolute path; `files` are in lens order (flagged, the most flags first; then code, tests, docs, folded; by path).
   `path`/`line` are where to open: the file and new line of the first unseen hunk, unless the
-  request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its `file`.
+  request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its
+  `file`, which Lua does not ask for.
 - `file`: `{ key, path, hunks = [Hunk], comments = [Comment], summary = Summary }`. One call places
   everything for that file: Lua clears its namespace in that buffer first.
   - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, turn?, lines = [[mark, text]], words = [[line, from, to]], whitespace?, moves? }`:
@@ -105,8 +116,10 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     Lua reads `path`, `folded` to skip a file with `]f` `[f`, and `too_large`: such a file comes
     with no hunks, says `diff too large, gs opens it side by side`, and `gs` reads its base
     (`base:old_path`, else `base:path`) from git.
-- `summary`: `Summary = { key, hunks, viewed, pending }` for the whole review (`key` may be left
-  out inside `file` and `open`).
+- `summary`: `Summary = { key, hunks, viewed, pending, partial?, files? }` for the whole review (`key` may be left
+  out inside `file` and `open`). `partial` is `true` while only some files were read: `hunks` and
+  `viewed` count those, and each hunk's `index` its place among them. `files`, sent by `complete`,
+  replaces the `open`'s list.
 - `notify`: `{ message, level }` (`info`, `warn`, `error`): Lua calls `vim.notify`.
 - `agents`: `{ key, title, purpose (fix, review or ask), ask?, reviewers = [{ provider, label }], rows = [{ pane, generation, provider, status, worktree, last_event, busy }], left_out, providers = [names] }`:
   Lua asks with `vim.ui.select` (title `title`, followed by `· N agents in other worktrees are not

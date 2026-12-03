@@ -161,6 +161,9 @@ export namespace telar::runtime {
     // The worktree whose review changed, for ReviewChanged; empty when none did.
     ds::String<ConcurrentMemory> changed;
     ds::Option<ReviewDelivery> delivery;
+    // What the editor pane `pane` asks next, as `telar.review` would: the rest of a review an `open`
+    // answered in part; empty when none.
+    ds::String<ConcurrentMemory> next;
     // A Notification for every window, encoded; empty when none.
     ds::Vec<Byte, ConcurrentMemory> notification;
   };
@@ -302,17 +305,26 @@ export namespace telar::runtime {
     // for none; false when no agent's write in the session's worktree is kept.
     [[nodiscard]] bool turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns);
 
-    void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session);
+    // An open reads one file's hunks, `wanted` or the lens's first, and answers at once; every
+    // other request reads them all.
+    struct Reading {
+      bool open = false;
+      std::string_view wanted;
+    };
+
+    void resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session, Reading reading);
     // Where a review of each kind of source starts and what its head is called; `root` becomes
     // the worktree reviewed.
     void basePull(std::string_view number, Text& root, Session& session);
     void baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session);
     void baseCommits(const ReviewSource& source, std::string_view root, Session& session);
-    void load(Session& session);
+    // False when an open read one file and cannot tell where the first unseen hunk is.
+    [[nodiscard]] bool load(Session& session, Reading reading);
     // What a load knows of each file it listed: its key, and its hunks' section once found.
     struct Listing;
-    // Finds each file's section among the kept ones, and counts those it misses.
-    void lookUp(const Session& session, Listing& listing) const;
+    // Finds each file's section among the kept ones, and counts those it misses; only file `only`
+    // is looked for when there is one.
+    void lookUp(const Session& session, ds::Option<std::uint32_t> only, Listing& listing) const;
     // The kept section of key `key`, by its place among them.
     [[nodiscard]] ds::Option<std::uint32_t> cachedHunks(std::string_view key) const noexcept;
     // The git diff of the files missing, and their sections paired with them, from what it wrote.
@@ -320,6 +332,8 @@ export namespace telar::runtime {
     static void pairSections(const Session& session, Listing& listing);
     // Keeps the sections of `diff` that may be kept, the oldest evicted past the cap.
     void cacheHunks(const Listing& listing, std::string_view diff);
+    void appendSections(const Listing& listing, std::string_view written, Text& combined) const;
+    void arrange(Session& session);
     void evidence(const ReviewRequest& request, Session& session);
     // Raises the configuration's flags on the session's files, once for each change set.
     void flag(Session& session);
@@ -330,6 +344,9 @@ export namespace telar::runtime {
 
     void notify(ReviewResult& result, std::uint64_t pane, std::string_view message, std::string_view level);
     void sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result);
+    // The totals and file list of a review read whole, to every pane that shows it, and their files
+    // placed again with each hunk's index in the whole review.
+    void complete(const Session& session, std::uint64_t now, ReviewResult& result);
     void sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result);
     void refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result);
     void showing(std::uint64_t pane, const Session& session, std::string_view path);

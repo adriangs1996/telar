@@ -3173,6 +3173,25 @@ namespace telar::runtime {
     if (result.delivery) {
       deliverReview(result.pane, *result.delivery);
     }
+
+    askReviewNext(result);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::askReviewNext(const ReviewResult& result) {
+    auto* const editor = result.next.empty() ? nullptr : model_.panes.find(result.pane);
+    if (editor == nullptr) {
+      return;
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::editor;
+    request.pane = editor->id;
+    request.text.assign(result.next.view());
+    request.path.assign(editor->cwd.view());
+    askReview(std::move(request));
   }
 
   template <EventLoop Poller, typename Background>

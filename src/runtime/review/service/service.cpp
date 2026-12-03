@@ -247,6 +247,41 @@ namespace telar::runtime {
       json.field("finished", evidence.finished).field("changed", evidence.changed).close();
     }
 
+    // `hunk i of n`, or `hunk i of …` while the review is read in part.
+    void appendPlace(Text& out, std::uint32_t index, std::size_t count, bool partial) { // NOLINT(bugprone-easily-swappable-parameters): the hunk's place, then how many there are, as the header reads them
+      out.append("hunk ");
+      appendNumber(out, index);
+      out.append(" of ");
+      if (partial) {
+        out.append("…");
+        return;
+      }
+
+      appendNumber(out, count);
+    }
+
+    // Each file of `set` as the editor lists it, with the hunks of it in `viewed`.
+    void appendFiles(JsonWriter& json, const ChangeSet& set, std::span<const std::uint64_t> viewed) {
+      json.key("files").openArray();
+      for (const auto& file : set.files()) {
+        std::uint32_t seen = 0;
+
+        for (const auto& hunk : set.hunks(file)) {
+          seen += std::ranges::contains(viewed, hunk.id) ? 1U : 0U;
+        }
+
+        json.open().field("path", set.text(file.path)).field("group", groupName(file.group)).field("status", statusName(file.status));
+        if (file.old_path.size > 0) {
+          json.field("old_path", set.text(file.old_path));
+        }
+
+        json.field("added", file.added).field("removed", file.removed).flag("binary", file.binary).flag("folded", file.folded).flag("too_large", file.too_large);
+        json.field("hunks", file.hunk_count).field("viewed", seen).close();
+      }
+
+      json.closeArray();
+    }
+
     // Who a hunk header says wrote it: the agent's turn, `t1`, or `unknown`; nothing when no
     // agent's write in the worktree is kept.
     void authorOf(bool tracked, std::uint32_t turn, Text& out) {
@@ -1364,6 +1399,7 @@ namespace telar::runtime {
         card_panes(memory),
         reply(memory),
         changed(memory),
+        next(memory),
         notification(memory) {}
 
   // A review resolved: where it is, what it compares, and what changed.
@@ -1393,6 +1429,9 @@ namespace telar::runtime {
     Text head_label;
     Text repository;
     bool readonly = false;
+    // Only some files' hunks were read, for an open to answer at once: totals, indices, moves and
+    // flags wait for the rest.
+    bool partial = false;
     ChangeSet set;
     ds::Vec<std::uint64_t, ConcurrentMemory> staged;
     ds::Vec<std::uint64_t, ConcurrentMemory> viewed;
@@ -1425,6 +1464,20 @@ namespace telar::runtime {
       }
 
       return 0;
+    }
+
+    // Whether the first unseen hunk is in a file the lens lists no later than `path` would be, by its
+    // group and path.
+    [[nodiscard]] bool unseenBefore(std::string_view path) const noexcept {
+      for (const auto place : order.view()) {
+        const auto& file = set.files()[place.file];
+
+        if (!isViewed(set.hunks(file)[place.hunk].id)) {
+          return std::pair{file.group, set.text(file.path)} <= std::pair{groupOf(path), path};
+        }
+      }
+
+      return false;
     }
 
     [[nodiscard]] std::uint32_t viewedCount() const noexcept {
@@ -1861,6 +1914,32 @@ namespace telar::runtime {
       return sections.size() >= set.files().size();
     }
 
+    // The file an open reads first: `wanted`, else the one the lens lists first by group and path,
+    // binary files left out; flags, which need every file's hunks, are not known yet.
+    ds::Option<std::uint32_t> firstFile(const ChangeSet& set, std::string_view wanted) {
+      const auto files = set.files();
+      ds::Option<std::uint32_t> first;
+
+      for (std::uint32_t index = 0; index < files.size(); ++index) {
+        const auto path = set.text(files[index].path);
+
+        if (path == wanted) {
+          first = index;
+          break;
+        }
+
+        if (files[index].binary) {
+          continue;
+        }
+
+        if (!first || std::pair{groupOf(path), path} < std::pair{groupOf(set.text(files[*first].path)), set.text(files[*first].path)}) {
+          first = index;
+        }
+      }
+
+      return first;
+    }
+
     // The ids of the hunks the index holds against HEAD.
     void stagedHunks(ConcurrentMemory& memory, Git& git, ds::Vec<std::uint64_t, ConcurrentMemory>& staged) {
       ChangeSet cached{memory};
@@ -1991,7 +2070,7 @@ namespace telar::runtime {
 
   // --- Sessions.
 
-  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session) { // NOLINT(bugprone-easily-swappable-parameters): the directory, then the source written there, as every request carries them
+  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session, Reading reading) { // NOLINT(bugprone-easily-swappable-parameters): the directory, then the source written there, as every request carries them
     auto source_text = written;
     Text root{memory_};
 
@@ -2036,7 +2115,12 @@ namespace telar::runtime {
       session.repository.assign(baseName(repositoryOf(*common)));
     }
 
-    load(session);
+    // shortcut: a review whose first file is all viewed reads every file before it answers; read
+    // the files one by one, from the cache, if reopening such a review must be quicker.
+    if (!load(session, reading)) {
+      static_cast<void>(load(session, {}));
+    }
+
     remember(session);
     evidence(request, session);
   }
@@ -2138,6 +2222,8 @@ namespace telar::runtime {
 
   struct ReviewService::Listing {
     static constexpr auto none = std::numeric_limits<std::uint32_t>::max();
+    // A file this load leaves unread.
+    static constexpr auto skipped = none - 1;
 
     explicit Listing(ConcurrentMemory& memory)
         : keys(memory),
@@ -2162,17 +2248,19 @@ namespace telar::runtime {
     ds::Vec<std::uint32_t, ConcurrentMemory> fill;
   };
 
-  // Reads what changed: the files and their blobs, then each file's hunks as the cache keeps them
-  // for its content, else from one git diff of the files it does not keep; the files git does not
-  // track, the files git's attributes fold, and the hunks the index holds.
+  // Reads what changed: the files, their blobs and counts, then each file's hunks as the cache
+  // keeps them for its content, else from one git diff of the files it does not keep; the files git
+  // does not track, the files git's attributes fold, and the hunks the index holds. An open reads
+  // one file's hunks: false when the first unseen hunk may be in a file it left unread.
   // shortcut: the key names a file's content, not the attributes or settings git diffs it with, so a
   // change to those alone shows once the file changes; key on .gitattributes' blob if that matters.
-  void ReviewService::load(Session& session) {
+  bool ReviewService::load(Session& session, Reading reading) {
     Git git{memory_, session.root.view()};
     const std::string_view base = session.base.view();
     const std::string_view head = session.head.view();
-    const auto listed = head.empty() ? git.run({"diff", "-z", "--raw", "--no-abbrev", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"})
-                                     : git.run({"diff", "-z", "--raw", "--no-abbrev", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, head, "--"});
+    // `--histogram`, as the hunks are read, so the counts are theirs.
+    const auto listed = head.empty() ? git.run({"diff", "-z", "--raw", "--numstat", "--no-abbrev", "--histogram", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"})
+                                     : git.run({"diff", "-z", "--raw", "--numstat", "--no-abbrev", "--histogram", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, head, "--"});
     Text raw{memory_};
 
     if (listed) {
@@ -2183,10 +2271,13 @@ namespace telar::runtime {
       throw Refusal{"git could not list what changed."};
     }
 
+    const bool asked = !reading.wanted.empty() && session.set.find(reading.wanted) != nullptr;
+    const auto first = reading.open ? firstFile(session.set, reading.wanted) : ds::none;
     Listing listing{memory_};
     std::string_view written;
 
-    lookUp(session, listing);
+    session.partial = first && session.set.files().size() > 1;
+    lookUp(session, session.partial ? first : ds::none, listing);
     if (listing.missing > 0) {
       ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
 
@@ -2203,29 +2294,20 @@ namespace telar::runtime {
       pairSections(session, listing);
     }
 
-    // The records, an empty one in place of the counts, which the hunks' lines give, then each
-    // file's section in order.
+    // The records and their counts, an empty record, then each file's section in order.
     Text combined{memory_};
 
     combined.append(raw.view());
     combined.push('\0');
-    for (std::size_t index = 0; index < listing.keys.size(); ++index) {
-      if (listing.cached[index] != Listing::none) {
-        combined.append(hunks_[listing.cached[index]].section.view());
-      } else if (listing.read[index] != Listing::none) {
-        const auto section = listing.fresh_sections[listing.read[index]];
-
-        combined.append(written.substr(section.offset, section.size));
-      } else {
-        combined.append("diff --git \n");
-      }
-    }
-
+    appendSections(listing, written, combined);
     // Kept once copied: keeping evicts the oldest sections, which the listing names by place.
     cacheHunks(listing, written);
     if (!session.set.parse(combined.view())) {
       throw Refusal{"git could not list what changed."};
     }
+
+    // Its path outlives the files' order, as the set's text only grows.
+    const auto first_path = first ? session.set.files()[*first].path : ReviewText{};
 
     if (session.head.empty()) {
       addUntracked(memory_, git, session.root.view(), session.set);
@@ -2239,9 +2321,40 @@ namespace telar::runtime {
       stagedHunks(memory_, git, session.staged);
     }
 
-    flag(session);
+    arrange(session);
+    // The open lands on the first unseen hunk: read in part, it is known only when no file left
+    // unread comes before it, which none does before the file read first.
+    return !session.partial || asked || session.unseenBefore(session.set.text(first_path));
+  }
+
+  // Each file's section, in order: kept, read now from `written`, or none.
+  void ReviewService::appendSections(const Listing& listing, std::string_view written, Text& combined) const {
+    for (std::size_t index = 0; index < listing.keys.size(); ++index) {
+      const auto cached = listing.cached[index];
+
+      if (cached != Listing::none && cached != Listing::skipped) {
+        combined.append(hunks_[cached].section.view());
+      } else if (listing.read[index] != Listing::none) {
+        const auto section = listing.fresh_sections[listing.read[index]];
+
+        combined.append(written.substr(section.offset, section.size));
+      } else {
+        combined.append("diff --git \n");
+      }
+    }
+  }
+
+  // Flags (once every file is read), the lens's order, moves, what was viewed, and each hunk's place.
+  void ReviewService::arrange(Session& session) {
+    if (!session.partial) {
+      flag(session);
+    }
+
     session.set.order();
-    session.set.findMoves();
+    if (!session.partial) {
+      session.set.findMoves();
+    }
+
     session.viewed.clear();
     store_.viewed(session.key.view(), session.viewed);
     session.order.clear();
@@ -2255,19 +2368,28 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::lookUp(const Session& session, Listing& listing) const {
+  void ReviewService::lookUp(const Session& session, ds::Option<std::uint32_t> only, Listing& listing) const {
     const auto& set = session.set;
+    const auto files = set.files();
     // Only a file of the worktree is named by its stat.
     const std::string_view root = session.head.empty() ? session.root.view() : std::string_view{};
 
-    for (const auto& file : set.files()) {
+    for (std::uint32_t index = 0; index < files.size(); ++index) {
+      const auto& file = files[index];
       auto& key = listing.keys.emplace(memory_);
+
+      listing.read.push(Listing::none);
+      if (only && *only != index) {
+        listing.keepable.push(false);
+        listing.cached.push(Listing::skipped);
+        continue;
+      }
+
       const bool kept = hunkKey(memory_, set, file, root, key);
       const auto cached = kept ? cachedHunks(key.view()) : ds::none;
 
       listing.keepable.push(kept);
       listing.cached.push(cached.valueOr(Listing::none));
-      listing.read.push(Listing::none);
       if (!cached) {
         ++listing.missing;
         listing.missing_bytes += set.text(file.path).size() + set.text(file.old_path).size() + 2;
@@ -2454,7 +2576,7 @@ namespace telar::runtime {
 
         root.assign(known.root.view());
         source.assign(known.source.view());
-        resolve(request, root.view(), source.view(), session);
+        resolve(request, root.view(), source.view(), session, {});
         return;
       }
     }
@@ -2505,24 +2627,7 @@ namespace telar::runtime {
 
     json.open().field("kind", "open").field("key", session.key.view()).field("source", session.source.view()).field("label", session.label.view());
     json.field("root", session.root.view()).flag("readonly", session.readonly).field("base", session.base.view());
-    json.key("files").openArray();
-    for (const auto& file : files) {
-      std::uint32_t viewed = 0;
-
-      for (const auto& hunk : session.set.hunks(file)) {
-        viewed += session.isViewed(hunk.id) ? 1U : 0U;
-      }
-
-      json.open().field("path", session.set.text(file.path)).field("group", groupName(file.group)).field("status", statusName(file.status));
-      if (file.old_path.size > 0) {
-        json.field("old_path", session.set.text(file.old_path));
-      }
-
-      json.field("added", file.added).field("removed", file.removed).flag("binary", file.binary).flag("folded", file.folded).flag("too_large", file.too_large);
-      json.field("hunks", file.hunk_count).field("viewed", viewed).close();
-    }
-
-    json.closeArray();
+    appendFiles(json, session.set, session.viewed.view());
     json.field("hunks", session.order.size()).field("viewed", session.viewedCount());
     if (!path.empty()) {
       json.field("path", path);
@@ -2533,6 +2638,10 @@ namespace telar::runtime {
     }
 
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
+    if (session.partial) {
+      json.flag("partial", true);
+    }
+
     appendEvidence(json, session.evidence);
     json.close();
     json.close();
@@ -2541,6 +2650,25 @@ namespace telar::runtime {
     // A review lens on the worktree lists the source opened now.
     result.changed.assign(session.root.view());
     showing(pane, session, path);
+  }
+
+  void ReviewService::complete(const Session& session, std::uint64_t now, ReviewResult& result) {
+    JsonWriter json{memory_};
+
+    json.open().field("kind", "summary").field("key", session.key.view());
+    appendFiles(json, session.set, session.viewed.view());
+    json.field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
+    appendEvidence(json, session.evidence);
+    json.close();
+    for (const auto& shown : panes_.view()) {
+      if (shown.key.view() == session.key.view()) {
+        pushEditor(result, shown.pane, json.view());
+      }
+    }
+
+    refreshPanes(session, now, result);
+    // The lens asked again when the open changed it, and reads every file itself.
+    result.changed.clear();
   }
 
   // Everything the editor places for one file, and the cards of its hunks and threads.
@@ -2627,6 +2755,10 @@ namespace telar::runtime {
 
     json.closeArray();
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending);
+    if (session.partial) {
+      json.flag("partial", true);
+    }
+
     appendEvidence(json, session.evidence);
     json.close();
     json.close();
@@ -2725,10 +2857,7 @@ namespace telar::runtime {
       }
     }
 
-    detail.append("hunk ");
-    appendNumber(detail, index);
-    detail.append(" of ");
-    appendNumber(detail, session.order.size());
+    appendPlace(detail, index, session.order.size(), session.partial);
     if (hunk.whitespace) {
       detail.append(" · whitespace only");
     }
@@ -3054,6 +3183,8 @@ namespace telar::runtime {
     reopen(request, key.view(), session);
     if (asked == "file") {
       sendFile(session, request.pane, path.view(), request.now, result);
+    } else if (asked == "complete") {
+      complete(session, request.now, result);
     } else if (asked == "viewed") {
       markViewed(session, parsed, request, result);
     } else if (asked == "stage") {
@@ -3086,13 +3217,27 @@ namespace telar::runtime {
 
     readText(parsed, "source", source);
     readText(parsed, "cwd", cwd);
-    resolve(request, cwd.empty() ? request.path.view() : cwd.view(), source.view(), session);
+    resolve(request, cwd.empty() ? request.path.view() : cwd.view(), source.view(), session, {.open = true, .wanted = path});
     if (session.set.files().empty()) {
       notify(result, request.pane, "Nothing changed: there is nothing to review.", "info");
       return;
     }
 
     sendOpen(session, request.pane, path, result);
+    // The file it opens follows, so the editor places it without asking; the rest is read next.
+    if (const auto* shown = shownIn(request.pane)) {
+      const Text opened{memory_, shown->path.view()};
+
+      sendFile(session, request.pane, opened.view(), request.now, result);
+    }
+
+    if (session.partial) {
+      JsonWriter next{memory_};
+
+      next.open().field("op", "complete").field("key", session.key.view()).close();
+      result.next.assign(next.view());
+    }
+
     result.changed.assign(session.root.view());
   }
 
@@ -3300,7 +3445,7 @@ namespace telar::runtime {
       throw Refusal{"git could not apply that hunk to the index."};
     }
 
-    load(session);
+    static_cast<void>(load(session, {}));
     refreshPanes(session, request.now, result);
     notify(result, request.pane, unstage ? "Unstaged." : "Staged.", "info");
   }
@@ -4095,7 +4240,7 @@ namespace telar::runtime {
   void ReviewService::query(const ReviewRequest& request, ReviewResult& result) {
     Session session{memory_};
 
-    resolve(request, request.path.view(), request.source.view(), session);
+    resolve(request, request.path.view(), request.source.view(), session, {});
 
     const auto files = session.set.files();
     ds::Vec<ReviewFileRow, ConcurrentMemory> file_rows{memory_};
@@ -4218,7 +4363,7 @@ namespace telar::runtime {
     Text content{memory_};
     Text full{memory_};
 
-    resolve(request, request.path.view(), request.source.view(), session);
+    resolve(request, request.path.view(), request.source.view(), session, {});
     if (request.text.size() > ReviewWireLimits::comment_bytes) {
       throw Refusal{"A comment holds at most 16 KiB."};
     }

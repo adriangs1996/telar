@@ -937,6 +937,9 @@ export {
       // Delivers what the review's worker answered: to editors, windows, the client that asked,
       // and the agent a prompt is for.
       void reviewed(ReviewResult& result);
+      // Asks, as its editor would, what a result says the editor pane that asked needs next: the
+      // rest of a review an open answered in part, once the editor has the file it opens.
+      void askReviewNext(const ReviewResult& result);
       // Types a review's prompt into an agent's pane, or starts a new agent with it.
       void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
       // Starts the new agent a review's prompt is for, in a tab of the worktree's workspace or else
