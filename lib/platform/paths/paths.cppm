@@ -16,7 +16,7 @@ export {
     // be templates over it. What a lookup returns borrows the environment.
     class EnvironmentSource {
     public:
-      virtual std::string_view lookup(std::string_view name) const = 0;
+      [[nodiscard]] virtual std::string_view lookup(std::string_view name) const = 0;
 
     protected:
       EnvironmentSource() = default;
@@ -28,8 +28,9 @@ export {
     };
 
     struct ProcessEnvironment final : EnvironmentSource {
+      // NOLINTNEXTLINE(readability-convert-member-functions-to-static): borrows from the environment receiver for lifetime elision
       [[nodiscard]] ds::Option<std::string_view> lookupOption(std::string_view name) const noexcept;
-      std::string_view lookup(std::string_view name) const noexcept override;
+      [[nodiscard]] std::string_view lookup(std::string_view name) const noexcept override;
     };
 
     // The process's environment, which is one per process. A value looked up in it views the C
@@ -52,7 +53,7 @@ export {
       explicit EnvironmentOf(tbc::ref_a<Environment> environment) noexcept
           : environment_(environment) {}
 
-      std::string_view lookup(std::string_view name) const override {
+      [[nodiscard]] std::string_view lookup(std::string_view name) const override {
         return environment_.lookup(name);
       }
 
@@ -145,7 +146,7 @@ export {
     public:
       explicit DefaultSocketEnvironment(const EnvironmentSource& source) noexcept;
 
-      std::string_view lookup(std::string_view name) const override;
+      [[nodiscard]] std::string_view lookup(std::string_view name) const override;
 
     private:
       const EnvironmentSource& source_;

@@ -20,7 +20,7 @@ namespace telar::runtime::cli::file_transfer {
 
   namespace {
 
-    constexpr int directory_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
+    constexpr int open_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
 
     // The directory `component` names under `current`, made first when it is missing and `create` asks.
     FileDescriptor openComponent(int current, std::string_view component, bool create) {
@@ -30,13 +30,13 @@ namespace telar::runtime::cli::file_transfer {
         throw std::runtime_error{sys::errorName(ENAMETOOLONG)};
       }
 
-      int next = openAtPath(current, component, directory_flags);
+      int next = openAtPath(current, component, open_flags);
       if (next < 0 && sys::lastError() == ENOENT && create) {
         if (mkdirAtPath(current, component, private_directory_mode) != 0 && sys::lastError() != EEXIST) {
           throw std::runtime_error{sys::errorName(sys::lastError())};
         }
 
-        next = openAtPath(current, component, directory_flags);
+        next = openAtPath(current, component, open_flags);
       }
 
       if (next < 0) {

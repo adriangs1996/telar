@@ -25,7 +25,7 @@ export namespace telar::runtime::config {
     void load(const cli::ServerOptions& options, const Environment& environment);
 
   private:
-    ds::String<Memory> readSource(std::string_view path) const;
+    [[nodiscard]] ds::String<Memory> readSource(std::string_view path) const;
 
     Memory& memory_;
     RuntimeValues<Memory>& values_;

@@ -8,6 +8,7 @@ import telar.base.ds;
 
 namespace telar::runtime {
 
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): borrows from the environment receiver for lifetime elision
   ds::Option<std::string_view> ProcessEnvironment::lookupOption(std::string_view name) const noexcept {
     if (name.empty() || name.contains('\0')) {
       return ds::none;
@@ -189,6 +190,7 @@ namespace telar::runtime::cli {
     return name == "TELAR_SOCKET" || name == "TELAR_SOCKET_PATH" ? std::string_view{} : source_.lookup(name);
   }
 
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): environment variable name, then fallback suffix under HOME
   tbc::val_a<XdgDirectory> findXdgDirectory(tbc::ref_a<EnvironmentSource> environment, std::string_view variable, tbc::val_a<std::string_view> fallback) {
     const auto base = environment.lookup(variable);
     if (base.starts_with('/')) {

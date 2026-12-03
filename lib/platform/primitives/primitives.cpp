@@ -281,7 +281,7 @@ namespace telar::runtime {
       ds::Array<char, PATH_MAX> storage{};
 
       std::ranges::copy(path, storage.viewMut().begin());
-      return call(storage.data());
+      return std::forward<Call>(call)(storage.data());
     }
 
   }
@@ -313,7 +313,7 @@ namespace telar::runtime {
   int openPath(std::string_view path, int flags, mode_t mode) noexcept {
     return withTerminatedPath(path, [&](const char* terminated) noexcept {
       [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
-        return (flags & O_CREAT) != 0 ? ::open(terminated, flags, mode) : ::open(terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX open is variadic
+        return (static_cast<unsigned>(flags) & static_cast<unsigned>(O_CREAT)) != 0 ? ::open(terminated, flags, mode) : ::open(terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX open is variadic
       }
     });
   }
@@ -321,7 +321,7 @@ namespace telar::runtime {
   int openAtPath(int directory, std::string_view path, int flags, mode_t mode) noexcept {
     return withTerminatedPath(path, [&](const char* terminated) noexcept {
       [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
-        return (flags & O_CREAT) != 0 ? ::openat(directory, terminated, flags, mode) : ::openat(directory, terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX openat is variadic
+        return (static_cast<unsigned>(flags) & static_cast<unsigned>(O_CREAT)) != 0 ? ::openat(directory, terminated, flags, mode) : ::openat(directory, terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX openat is variadic
       }
     });
   }
@@ -358,21 +358,22 @@ namespace telar::runtime {
     });
   }
 
-  int renamePath(std::string_view from, std::string_view to) noexcept {
-    return withTerminatedPath(from, [&](const char* terminated_from) noexcept {
-      return withTerminatedPath(to, [&](const char* terminated_to) noexcept {
+  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): source path, then destination path
+  int renamePath(std::string_view source, std::string_view destination) noexcept {
+    return withTerminatedPath(source, [&](const char* terminated_source) noexcept {
+      return withTerminatedPath(destination, [&](const char* terminated_destination) noexcept {
         [[tbc::unsafe("withTerminatedPath NUL-terminated both paths")]] {
-          return ::rename(terminated_from, terminated_to);
+          return ::rename(terminated_source, terminated_destination);
         }
       });
     });
   }
 
-  int renameAtPath(int from_directory, std::string_view from, int to_directory, std::string_view to) noexcept {
-    return withTerminatedPath(from, [&](const char* terminated_from) noexcept {
-      return withTerminatedPath(to, [&](const char* terminated_to) noexcept {
+  int renameAtPath(int source_directory, std::string_view source, int destination_directory, std::string_view destination) noexcept {
+    return withTerminatedPath(source, [&](const char* terminated_source) noexcept {
+      return withTerminatedPath(destination, [&](const char* terminated_destination) noexcept {
         [[tbc::unsafe("withTerminatedPath NUL-terminated both paths")]] {
-          return ::renameat(from_directory, terminated_from, to_directory, terminated_to);
+          return ::renameat(source_directory, terminated_source, destination_directory, terminated_destination);
         }
       });
     });

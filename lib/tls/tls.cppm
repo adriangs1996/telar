@@ -440,7 +440,7 @@ export {
 
       // The file operations change the directory, not the authority, so they lend nothing of it.
       void rename(std::string_view source, std::string_view destination) const;
-      bool savePrevious(std::string_view source, const Filename& destination) const;
+      [[nodiscard]] bool savePrevious(std::string_view source, const Filename& destination) const;
       void restore(const Filename& temporary, std::string_view canonical) const noexcept;
       void restorePrevious(const Filename& previous, std::string_view canonical) const noexcept;
 

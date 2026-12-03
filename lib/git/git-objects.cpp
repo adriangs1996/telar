@@ -9,6 +9,8 @@ import telar.base.ds;
 
 namespace telar::git {
 
+  using ds::asBytes;
+  using ds::asText;
   using telar::runtime::substring;
 
   namespace {

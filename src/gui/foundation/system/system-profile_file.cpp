@@ -120,6 +120,7 @@ namespace telar::gui::inline foundation::inline system {
       TemporaryProfileFile(TemporaryProfileFile&&) = delete;
       TemporaryProfileFile& operator=(TemporaryProfileFile&&) = delete;
 
+      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): destination filename, then file contents
       void replace(std::string_view destination, std::string_view source) {
         if (const auto failure = runtime::writeDescriptor(file_.get(), byteView(source)); failure != 0) {
           throw runtime::SystemError{"Write machine profiles", failure};

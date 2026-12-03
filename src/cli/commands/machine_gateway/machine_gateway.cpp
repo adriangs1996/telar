@@ -30,13 +30,13 @@ namespace telar::runtime::cli::config_receive {
     // The modes a received file takes, and the bits of a mode that are its permissions.
     constexpr mode_t regular_file_mode = 0644;
     constexpr mode_t executable_file_mode = 0755;
-    constexpr mode_t directory_mode = 0700;
+    constexpr mode_t private_mode = 0700;
     constexpr mode_t permission_bits = 0777;
 
     constexpr std::size_t compare_chunk_bytes = 16 * std::size_t{1024};
     constexpr std::size_t temporary_name_bytes = 64;
 
-    constexpr int directory_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
+    constexpr int open_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC);
     constexpr int home_flags = combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC);
 
     // A file the stream sends: where below HOME it goes, its contents and its mode.
@@ -152,13 +152,13 @@ namespace telar::runtime::cli::config_receive {
     // The directory `name` in `parent`, created when missing, never through a symlink.
     FileDescriptor openDirectory(int parent, const Component& name) {
       const std::string_view name_view{name.data()};
-      FileDescriptor next{openAtPath(parent, name_view, directory_flags)};
+      FileDescriptor next{openAtPath(parent, name_view, open_flags)};
       if (!next && sys::lastError() == ENOENT) {
-        if (mkdirAtPath(parent, name_view, directory_mode) != 0 && sys::lastError() != EEXIST) {
+        if (mkdirAtPath(parent, name_view, private_mode) != 0 && sys::lastError() != EEXIST) {
           throw fileError(sys::lastError());
         }
 
-        next.reset(openAtPath(parent, name_view, directory_flags));
+        next.reset(openAtPath(parent, name_view, open_flags));
       }
 
       if (!next) {
@@ -175,7 +175,7 @@ namespace telar::runtime::cli::config_receive {
     // The directory that holds `path`, each directory on the way held by descriptor and opened with
     // O_NOFOLLOW, so that a symlink swapped in while receiving can never redirect the write outside HOME.
     FileDescriptor openParent(int home, std::string_view path) {
-      FileDescriptor parent{openAtPath(home, ".", directory_flags)};
+      FileDescriptor parent{openAtPath(home, ".", open_flags)};
       if (!parent) {
         throw fileError(sys::lastError());
       }

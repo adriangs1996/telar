@@ -402,6 +402,7 @@ namespace telar::runtime::cli::pane_agents {
       throw Failure{"InvalidPaneId"};
     }
 
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): target argument, then environment variable name
     std::uint64_t entityId(std::string_view target, std::string_view variable) {
       if (target == "--current") {
         const auto value = process_environment.lookup(variable);

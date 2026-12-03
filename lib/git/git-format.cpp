@@ -336,7 +336,7 @@ namespace telar::git {
     if (format_ == ObjectFormat::sha1) {
       sha1_.update(bytes);
     } else {
-      sha256_.update(asText(bytes));
+      sha256_.update(ds::asText(bytes));
     }
   }
 
@@ -373,7 +373,7 @@ namespace telar::git {
     const auto length = std::string_view{view.data(), end}.size();
 
     view[length] = '\0';
-    hasher.update(asBytes({view.data(), length + 1}));
+    hasher.update(ds::asBytes({view.data(), length + 1}));
   }
 
   ObjectId emptyBlob(ObjectFormat format) noexcept {

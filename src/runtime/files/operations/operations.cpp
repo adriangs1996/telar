@@ -264,7 +264,8 @@ namespace telar::runtime {
     bool createDirectories(const Path& path) noexcept {
       for (std::size_t slash = path.view().find('/', 1);; slash = path.view().find('/', slash + 1)) {
         const bool last = slash == std::string_view::npos;
-        const bool made = mkdirPath(last ? path.view() : path.view().substr(0, slash), private_directory) == 0 || sys::lastError() == EEXIST;
+        const std::string_view prefix{path.data(), last ? path.size() : slash};
+        const bool made = mkdirPath(prefix, private_directory) == 0 || sys::lastError() == EEXIST;
 
         if (!made || last) {
           return made;
@@ -459,7 +460,7 @@ namespace telar::runtime {
     Path top{memory_};
 
     for (int volume = 0; volume < 2; ++volume) {
-      Path files = trashFiles(memory_, top.view());
+      const Path files = trashFiles(memory_, top.view());
       if (!createDirectories(files)) {
         return ds::none;
       }
@@ -760,7 +761,7 @@ namespace telar::runtime {
       // The directories above one it makes, where the request asks for them: they stay when the
       // change is taken back, as the ones a file written with them had made do.
       if (request.parents && operation.kind == FileOperationKind::create_directory && acceptable(operation.target)) {
-        Path parent{memory_, parentOf(trimmed(operation.target))};
+        const Path parent{memory_, parentOf(trimmed(operation.target))};
 
         static_cast<void>(createDirectories(parent));
       }
@@ -893,7 +894,7 @@ namespace telar::runtime {
         throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
       }
 
-      if (Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
+      if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
         throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
       }
 

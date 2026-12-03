@@ -220,8 +220,10 @@ def check_runtime(binary, checkpoint_probe):
             preserved = checkpoint.with_name("session.ckpt.previous")
             assert preserved.read_bytes() == previous
             # A fresh start refused because a runtime is running leaves that runtime's checkpoint alone.
-            # The handshake waits until the runtime has read its session, which it does after binding.
+            # Wait for the running runtime's initial debounced checkpoint before writing the sentinel so
+            # that write cannot race with the assertion below on slower runners.
             socket_handshake(socket, schema)
+            wait_socket(checkpoint, True)
             checkpoint.write_bytes(b"live")
             assert invoke("--socket", socket, "--fresh", "--no-config", success=False).returncode != 0
             assert checkpoint.read_bytes() == b"live"

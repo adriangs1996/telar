@@ -147,8 +147,6 @@ namespace telar::git {
   Fingerprint fingerprintAt(int directory, std::string_view name) noexcept;
 
   bool sameFile(const struct stat& left, const struct stat& right) noexcept;
-  using ds::asBytes;
-  using ds::asText;
 
   // True when [offset, offset + count) lies within `length` bytes, without overflow.
   inline constexpr bool fits(std::uint64_t length, std::uint64_t offset, std::uint64_t count) noexcept {
