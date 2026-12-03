@@ -616,6 +616,12 @@ return {api_version = 2, client = {
       // An editor pane's Neovim reads the layer under telar's configuration directory: never
       // the one of whoever runs the tests.
       environment.insert(QStringLiteral("XDG_CONFIG_HOME"), directory_.filePath(QStringLiteral("config")));
+      // First on the runtime's PATH, where it looks for an agent to start: a case puts a fake one
+      // there. The agents read their settings under the test's HOME, never the runner's.
+      QVERIFY(QDir{}.mkpath(directory_.filePath(QStringLiteral("bin"))));
+      environment.insert(QStringLiteral("PATH"), directory_.filePath(QStringLiteral("bin")) + QLatin1Char(':') + environment.value(QStringLiteral("PATH")));
+      environment.remove(QStringLiteral("CLAUDE_CONFIG_DIR"));
+      environment.remove(QStringLiteral("PI_CODING_AGENT_DIR"));
       runtime_.setProcessEnvironment(environment);
       runtime_.start();
       QVERIFY(runtime_.waitForStarted());
@@ -2068,6 +2074,112 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         matchEditorReference(window_->grabWindow().copy(editorView()->mapRectToScene(editorView()->boundingRect()).toAlignedRect()), QStringLiteral("review-card"));
       }
+
+      // Review with Agent starts a new reviewer in a tab of its own: a fake `claude`, then a fake
+      // `pi`, first on the runtime's PATH, write down their arguments and directory and stay
+      // alive as an agent would.
+      const QTemporaryDir records;
+      const auto bin = directory_.filePath(QStringLiteral("bin"));
+      const std::array<QString, 2> fakes{QStringLiteral("claude"), QStringLiteral("pi")};
+      QList<QJsonObject> reviewer_panes;
+      const auto closeReviewers = [&] {
+        bool closed = true;
+
+        for (const auto& pane : reviewer_panes) {
+          closed = QProcess::execute(runtime_.program(), {QStringLiteral("tab"), QStringLiteral("close"), QString::number(pane.value(QStringLiteral("tab_id")).toInteger()), QStringLiteral("--workspace"), QString::number(pane.value(QStringLiteral("workspace_id")).toInteger()), QStringLiteral("--socket"), socket_}) == 0 && closed;
+        }
+
+        reviewer_panes.clear();
+        return closed;
+      };
+      const auto reviewers_removed = qScopeGuard([&] {
+        static_cast<void>(closeReviewers());
+        for (const auto& name : fakes) {
+          static_cast<void>(QFile::remove(bin + QLatin1Char('/') + name));
+        }
+      });
+
+      for (const auto& name : fakes) {
+        const auto record = records.filePath(name);
+        const auto script = QStringLiteral("#!/bin/sh\nprintf '%s\\0' \"$@\" > '%1.argv'\npwd -P > '%1.cwd'\n: > '%1.done'\necho 'FAKE %2 REVIEWER'\nexec sleep 60\n").arg(record, name);
+
+        writeTestFile(bin + QLatin1Char('/') + name, script.toUtf8().constData());
+        QVERIFY(QFile::setPermissions(bin + QLatin1Char('/') + name, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+      }
+
+      // Presses <leader>rr, picks the reviewer `label`, waits for the fake `name` to start, and
+      // leaves its arguments in `argv`, after checking it runs in the review's root, in a new pane
+      // that shows what it printed.
+      const auto startReviewer = [&](const QString& name, const QString& label, QStringList& argv) {
+        QByteArray before;
+        QByteArray after;
+
+        telar({QStringLiteral("pane"), QStringLiteral("list"), QStringLiteral("--json")}, before);
+        editorView()->forceActiveFocus();
+        // The keys of <leader>rr, whatever leader the preset sets.
+        editorView()->send(QStringLiteral("<Cmd>lua for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, 'n')) do if map.desc == 'Review: review with an agent' then vim.api.nvim_feedkeys(map.lhs, 'm', false) end end<CR>"));
+        QTRY_COMPARE_WITH_TIMEOUT(editorView()->prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("select"), runtime_wait_ms);
+        const auto choices = editorView()->prompt().value(QStringLiteral("choices")).toStringList();
+        const auto picked = std::ranges::find_if(choices, [&](const QString& choice) {
+          return choice.startsWith(label);
+        });
+
+        QVERIFY2(picked != choices.end(), qPrintable(choices.join(QLatin1Char('\n'))));
+        editorView()->answer(true, static_cast<int>(picked - choices.begin()));
+        QTRY_VERIFY2_WITH_TIMEOUT(QFileInfo::exists(records.filePath(name + QStringLiteral(".done"))), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
+        QFile written{records.filePath(name + QStringLiteral(".argv"))};
+        QFile directory{records.filePath(name + QStringLiteral(".cwd"))};
+
+        QVERIFY(written.open(QIODevice::ReadOnly) && directory.open(QIODevice::ReadOnly));
+        argv = QString::fromUtf8(written.readAll()).split(QChar{0});
+        argv.removeLast();
+        QCOMPARE(QString::fromUtf8(directory.readAll()).trimmed(), worktree);
+        QVERIFY2(!argv.isEmpty() && argv.last().startsWith(QStringLiteral("Review the changes on ")), qPrintable(argv.join(QLatin1Char('\n'))));
+        telar({QStringLiteral("pane"), QStringLiteral("list"), QStringLiteral("--json")}, after);
+        const auto known = QJsonDocument::fromJson(before).array();
+
+        for (const auto entry : QJsonDocument::fromJson(after).array()) {
+          if (!known.contains(entry)) {
+            reviewer_panes.append(entry.toObject());
+          }
+        }
+
+        QVERIFY2(reviewer_panes.size() == (name == fakes[0] ? 1 : 2), after.constData());
+        const auto pane_id = QString::number(reviewer_panes.last().value(QStringLiteral("pane_id")).toInteger());
+
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+          QProcess read;
+
+          read.start(runtime_.program(), {QStringLiteral("pane"), QStringLiteral("read"), pane_id, QStringLiteral("--socket"), socket_});
+          return read.waitForFinished(runtime_wait_ms) && read.readAllStandardOutput().contains(QStringLiteral("FAKE %1 REVIEWER").arg(name).toUtf8());
+        }()),
+            runtime_wait_ms);
+      };
+      const auto source = QStringLiteral("uncommitted");
+      QStringList argv;
+
+      startReviewer(fakes[0], QStringLiteral("New reviewer · Claude Code (read-only)"), argv);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(argv.sliced(0, argv.size() - 1), (QStringList{QStringLiteral("--restricted"), QStringLiteral("--tools"), QStringLiteral("Read,Grep,Glob,Bash"), QStringLiteral("--allowedTools"), QStringLiteral("Bash(telar review comment *)"), QStringLiteral("Bash(telar review --json %1)").arg(source), QStringLiteral("--permission-mode"), QStringLiteral("dontAsk"), QStringLiteral("--strict-mcp-config"), QStringLiteral("--")}));
+      startReviewer(fakes[1], QStringLiteral("New reviewer · Pi (read-only)"), argv);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // Pi reads and comments through telar's extension, written owner-only in its data directory.
+      const auto extension = directory_.filePath(QStringLiteral("data/telar/pi/reviewer.ts"));
+
+      QCOMPARE(argv.size(), 16);
+      QCOMPARE(argv.sliced(0, 13), (QStringList{QStringLiteral("--no-extensions"), QStringLiteral("-e"), extension, QStringLiteral("--no-mcp"), QStringLiteral("--no-skills"), QStringLiteral("--no-prompt-templates"), QStringLiteral("--no-approve"), QStringLiteral("--no-context-files"), QStringLiteral("--tools"), QStringLiteral("read,grep,find,ls,telar_review,telar_review_comment"), QStringLiteral("--telar-review"), source, QStringLiteral("--append-system-prompt")}));
+      QVERIFY(argv.value(13).startsWith(QStringLiteral("You have no shell")));
+      QCOMPARE(argv.value(14), QStringLiteral("--"));
+      QCOMPARE(std::filesystem::status(extension.toStdString()).permissions() & std::filesystem::perms::all, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+      // Closed once both started: after a tab of its workspace closed, the editor's next prompt
+      // did not reach the window.
+      QVERIFY(closeReviewers());
 
       // The palette's sources of a review.
       client_->commands()->execute(window_actions::Action::review_changes);
