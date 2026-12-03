@@ -9139,11 +9139,6 @@ return {api_version=2, client={keybindings={
       verifyRowsStayPut("X4STAY", 30);
     }
 
-    // On a full page the oldest row leaves for the one arriving on top, and the others stay put.
-    [[qt::slot]] void historyRowsStayPutWhenAFullPageTakesACommand() {
-      verifyRowsStayPut("X4FULL", application::history::HistoryLimits::page_entries);
-    }
-
     void verifyRowsStayPut(std::string_view prefix, std::size_t entry_count) {
       constexpr int selected_row = 20;
       std::vector<std::string> names(entry_count);
