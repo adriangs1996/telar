@@ -181,10 +181,11 @@ export namespace telar::gui::features::explorer {
     std::span<const EditedFile> files;
   };
 
-  // A file to show in the explorer, or with no path the directory to show.
+  // A file to show in the explorer, or with no path the directory to show, through `lens`.
   struct Revealed {
     std::string_view path;
     std::string_view directory;
+    Lens lens = Lens::tree;
   };
 
   // What the explorer reads around the files of one machine, the host: the one whose cache a

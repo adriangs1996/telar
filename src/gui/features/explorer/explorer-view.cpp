@@ -4454,6 +4454,7 @@ namespace telar::gui::features::explorer {
     }
 
     go(view, {.root = root, .selected = revealed.path});
+    windowAt(view.windows, view.current).lens = revealed.lens;
     place(view, state, context, context.host);
     return true;
   }

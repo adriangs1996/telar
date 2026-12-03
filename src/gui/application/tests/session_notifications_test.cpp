@@ -21,6 +21,8 @@ import telar.wire.layout;
 import telar.base.ds;
 import telar.wire.clients;
 import telar.wire.pane_io;
+import telar.wire.nvim;
+import telar.wire.review;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 
@@ -184,8 +186,18 @@ namespace {
     check(!client.requestsPending() && client.activeTab()->location.workspace.id == destination.workspace.id, "canonical workspace arrival must complete before presenting the notification's target");
   }
 
+  // The editor of the review tab the session asked for, `pane`, opens: what it was asked to show.
+  template <typename Client>
+  void openReviewTab(Client& client, Transport& transport, std::uint64_t pane, std::uint64_t tab) {
+    const auto request = transport.last<CreateNvimPane>();
+
+    deliver(client, PaneKindNotice{.pane_id = pane, .kind = PaneKind::nvim});
+    deliver(client, TabCreated{.request_id = request.request_id, .location = {.workspace = request.location.workspace, .tab_id = tab}, .position = 1, .label = "", .root_pane_id = pane, .pane_generation = 1});
+    deliver(client, NvimFrame{.pane_id = pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"});
+  }
+
   // An agent whose turn is done in a workspace with changes: its card is a review of them, which
-  // opens in the editor of its tab and acknowledges the turn.
+  // opens in a tab of its worktree with the explorer on its lens, and acknowledges the turn.
   void aFinishedTurnWithChangesOffersItsReview() {
     SystemAllocator memory;
     Transport transport;
@@ -216,8 +228,56 @@ namespace {
     const auto editors = transport.count(ClientTag::create_nvim_pane);
 
     check(application::notifications::activate(client, card.id), "the review card is admitted");
-    check(transport.count(ClientTag::create_nvim_pane) == editors + 1, "a tab without an editor gets one, which opens the review");
+    check(transport.count(ClientTag::create_nvim_pane) == editors + 1 && transport.last<CreateNvimPane>().new_tab && transport.last<CreateNvimPane>().cwd == "/home/dev/project", "an editor in a tab of its own, at the agent's checkout");
     check(transport.count(ClientTag::acknowledge_agent) == acknowledgements + 1 && transport.last<AcknowledgeAgent>().pane_id == 1, "and the turn is acknowledged");
+
+    openReviewTab(client, transport, 2, 2);
+    check(transport.last<NvimReview>().pane_id == 2 && transport.last<NvimReview>().source == "worktree:main", "the editor reviews the agent's branch");
+
+    const auto* editor = application::nvim::editor(client, 2);
+
+    check(editor != nullptr && editor->explores && editor->explores_review && editor->explore.view() == "/home/dev/project", "and asks for the explorer on its checkout, in the review's lens");
+  }
+
+  // The same for an agent in another workspace: the window goes there, and the review's tab is
+  // made once it shows.
+  void aReviewInAnotherWorkspaceOpensThere() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openFirstPane(client, transport);
+    const ds::Array workspaces{
+        WorkspaceListEntry{.workspace = 1, .name = "project", .path = "/home/dev/project", .tab_count = 1, .branch = "main"},
+        WorkspaceListEntry{.workspace = 2, .name = "fix-scrollback", .path = "/home/dev/fix-scrollback", .tab_count = 1, .branch = "fix-scrollback", .dirty = true},
+    };
+    ds::Array entries{agentSnapshotEntry()};
+    const TabLocation agent_tab{.workspace = {.kind = WorkspaceLocation::Kind::workspace, .id = 2}, .tab_id = 2};
+
+    entries.atMut(0).pane_id = 2;
+    entries.atMut(0).location = agent_tab;
+    entries.atMut(0).status = AgentStatus::done;
+    deliver(client, WorkspaceList{.revision = 1, .entries = workspaces});
+    deliver(client, AgentSnapshot{.revision = 1, .entries = entries});
+
+    const auto editors = transport.count(ClientTag::create_nvim_pane);
+
+    check(application::activity::review(client, 2, 1), "the review is admitted");
+    check(transport.count(ClientTag::create_nvim_pane) == editors && transport.last<AcknowledgeAgent>().pane_id == 2, "the window goes to the agent's workspace first, and the turn is acknowledged");
+
+    const auto arrival = transport.last<OpenPane>();
+    const ds::Array panes{PaneDescriptor{.pane_id = 2, .lifecycle = PaneLifecycle::running, .pane_generation = 1}};
+    const ds::Array tabs{TabDescriptor{.tab_id = agent_tab.tab_id, .pane_count = 1}};
+
+    deliver(client, PaneOpened{.request_id = arrival.request_id, .pane_id = 2, .location = agent_tab, .pane_generation = 1});
+    deliver(client, TabSnapshot{.request_id = transport.last<RequestTabSnapshot>().request_id, .location = agent_tab, .panes = panes});
+    check(transport.count(ClientTag::create_nvim_pane) == editors, "no tab while the workspace is still arriving");
+    deliver(client, WorkspaceSnapshot{.request_id = transport.last<RequestWorkspaceSnapshot>().request_id, .workspace = agent_tab.workspace, .name = "fix-scrollback", .tabs = tabs});
+    check(transport.count(ClientTag::create_nvim_pane) == editors + 1 && transport.last<CreateNvimPane>().new_tab && transport.last<CreateNvimPane>().location.workspace.id == 2 && transport.last<CreateNvimPane>().cwd == "/home/dev/fix-scrollback", "once it shows, an editor in a tab of its own there, at the worktree");
+
+    openReviewTab(client, transport, 3, 3);
+    check(transport.last<NvimReview>().pane_id == 3 && transport.last<NvimReview>().source == "worktree:fix-scrollback", "which reviews the worktree's branch");
+    check(application::nvim::editor(client, 3)->explores_review, "with the explorer on its lens");
   }
 
   // E2E-8: the runtime's count of the hunks an agent changed since a send takes the place of the
@@ -253,6 +313,7 @@ namespace {
   const telar::testing::Case case_agent_transitions_publish_only_after_a_committed_revision{"session_notifications.agent_transitions_publish_only_after_a_committed_revision", agentTransitionsPublishOnlyAfterACommittedRevision};
   const telar::testing::Case case_routed_dismissal_completes_once_and_preserves_its_route{"session_notifications.routed_dismissal_completes_once_and_preserves_its_route", routedDismissalCompletesOnceAndPreservesItsRoute};
   const telar::testing::Case case_review{"session_notifications.a_finished_turn_with_changes_offers_its_review", aFinishedTurnWithChangesOffersItsReview};
+  const telar::testing::Case case_review_elsewhere{"session_notifications.a_review_in_another_workspace_opens_there", aReviewInAnotherWorkspaceOpensThere};
   const telar::testing::Case case_activation_navigates_by_semantic_target_once{"session_notifications.activation_navigates_by_semantic_target_once", activationNavigatesBySemanticTargetOnce};
 
 }

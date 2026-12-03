@@ -10,19 +10,29 @@ import telar.gui.foundation.agents;
 import telar.gui.foundation.model;
 import telar.wire.agents;
 import telar.base.ds;
+import telar.tbc;
 
 namespace telar::gui::application::activity {
   namespace {
 
-    // The agent's turn is done in a workspace git says has changes: its card offers the review.
-    bool reviewable(const Session& session, const Agent<Memory>& agent) noexcept {
-      if (agent.status != AgentStatus::done || agent.location.workspace.kind != WorkspaceLocation::Kind::workspace) {
-        return false;
+    // The workspace the agent works in, as the workspace list reports it.
+    tbc::val_a<const Workspace<Memory>*> workspaceOf(tbc::ref_a<Session> session, const Agent<Memory>& agent) noexcept {
+      if (agent.location.workspace.kind != WorkspaceLocation::Kind::workspace) {
+        return nullptr;
       }
 
-      return std::ranges::any_of(session.workspaces(), [&](const auto& workspace) {
-        return workspace.dirty && sameWorkspace(agent.location.workspace, workspace.location);
+      const auto* const found = std::ranges::find_if(session.workspaces(), [&](const auto& workspace) {
+        return sameWorkspace(agent.location.workspace, workspace.location);
       });
+
+      return found == session.workspaces().end() ? nullptr : &*found;
+    }
+
+    // The agent's turn is done in a workspace git says has changes: its card offers the review.
+    bool reviewable(const Session& session, const Agent<Memory>& agent) noexcept {
+      const auto* workspace = workspaceOf(session, agent);
+
+      return agent.status == AgentStatus::done && workspace != nullptr && workspace->dirty;
     }
 
   }
@@ -49,18 +59,21 @@ namespace telar::gui::application::activity {
 
   bool review(Session& session, std::uint64_t pane_id, ds::Option<std::uint64_t> generation) {
     const auto* agent = features::activity::find(session.agents(), pane_id, generation);
-    if (agent == nullptr) {
+    const auto* workspace = agent == nullptr ? nullptr : workspaceOf(session, *agent);
+    if (workspace == nullptr) {
       return false;
     }
 
     const auto acknowledgement = AcknowledgeAgent{.pane_id = agent->pane_id, .pane_generation = agent->pane_generation};
     const bool done = agent->status == AgentStatus::done;
+    const auto location = workspace->location;
+    // What the agent changed on its branch against where it left its base, else what it left
+    // uncommitted; copied, as opening the review lends the session whole.
+    ds::String<Memory> source{session.memory, workspace->branch.empty() ? "uncommitted" : "worktree:"};
+    const ds::String<Memory> directory{session.memory, workspace->path.view()};
 
-    workbench::visit(session, pane_id, generation);
-
-    // shortcut: a pane in another workspace is only gone to, as that opens later; Review again then.
-    const auto* pane = findPane(session.panes, pane_id);
-    if (pane == nullptr || !session.active_tab || !sameTab(pane->location, *session.active_tab) || !nvim::review(session, pane_id, "uncommitted", {})) {
+    source.append(workspace->branch.view());
+    if (!nvim::reviewInWorkspace(session, location, directory.view(), source.view())) {
       return false;
     }
 

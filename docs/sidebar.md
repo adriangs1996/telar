@@ -314,8 +314,9 @@ agent takes the title its session reports, or its provider's name.
 
 The second row says what happens there, and has the row to itself, but for a
 **Review** button on its right once a turn is done in a repository with changes:
-a click opens the [review](editor.md#review-changes) of those changes in the
-editor of the agent's tab and marks the turn as seen.
+a click goes to the agent's workspace and opens the [review](editor.md#review-changes)
+of the agent's worktree (`worktree:BRANCH`) in a new tab, with the explorer beside it in its
+review lens, and marks the turn as seen.
 
 ![A finished agent's card with its Review button, and the notification of its turn](images/telar-review-agent.png)
  Otherwise: the question

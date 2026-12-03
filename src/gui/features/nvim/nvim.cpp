@@ -597,7 +597,8 @@ namespace telar::gui::features::nvim {
 
   AwaitedReview::AwaitedReview(Memory& memory)
       : source(memory),
-        path(memory) {}
+        path(memory),
+        directory(memory) {}
 
   State::State(Memory& memory)
       : memory_(memory),
@@ -612,14 +613,25 @@ namespace telar::gui::features::nvim {
     awaited.workspace = review.workspace;
     awaited.source.assign(review.source);
     awaited.path.assign(review.path);
+    awaited.directory.assign(review.directory);
+    awaited.arriving = review.arriving;
   }
 
   const AwaitedReview& awaitedReview(const State& state) noexcept {
     return Access::awaited(state);
   }
 
-  void forgetReview(State& state) noexcept {
-    Access::awaited(state).waiting = false;
+  void arrivedForReview(State& state) noexcept {
+    Access::awaited(state).arriving = false;
+  }
+
+  void forgetReview(State& state, std::uint64_t pane_id) {
+    auto& awaited = Access::awaited(state);
+
+    awaited.waiting = false;
+    if (!awaited.directory.empty()) {
+      static_cast<void>(explore(state, pane_id, awaited.directory.view(), true));
+    }
   }
 
   Editor* Access::find(State& state, std::uint64_t pane_id) noexcept {
@@ -1295,7 +1307,7 @@ namespace telar::gui::features::nvim {
     return true;
   }
 
-  bool explore(State& state, std::uint64_t pane_id, std::string_view path) {
+  bool explore(State& state, std::uint64_t pane_id, std::string_view path, bool review) {
     auto* editor = Access::find(state, pane_id);
     if (editor == nullptr) {
       return false;
@@ -1303,12 +1315,14 @@ namespace telar::gui::features::nvim {
 
     editor->explore.assign(path);
     editor->explores = true;
+    editor->explores_review = review;
     return true;
   }
 
   void explored(State& state, std::uint64_t pane_id) noexcept {
     if (auto* editor = Access::find(state, pane_id)) {
       editor->explores = false;
+      editor->explores_review = false;
       editor->explore.clear();
     }
   }

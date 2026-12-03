@@ -1550,23 +1550,23 @@ namespace telar::gui::qt {
     }
   }
 
-  void ExplorerController::reveal(std::string_view path, std::string_view directory) {
+  void ExplorerController::reveal(const explorer::Revealed& revealed) {
     if (!explorer::available(store_.session())) {
       failed(u"This machine's runtime does not answer the explorer; update telar there"_s);
       return;
     }
 
     const bool opening = !view_.open;
-    bool revealed = false;
+    bool shown = false;
 
     observe();
     {
       const auto around = explorer::around(scene_);
 
-      revealed = explorer::reveal(view_, cacheOf(scene_.shown), explorer::contextOf(around, scene_.shown), {.path = path, .directory = directory});
+      shown = explorer::reveal(view_, cacheOf(scene_.shown), explorer::contextOf(around, scene_.shown), revealed);
     }
 
-    if (!revealed) {
+    if (!shown) {
       failed(u"The explorer waits for an answer: it stays where it is"_s);
       return;
     }

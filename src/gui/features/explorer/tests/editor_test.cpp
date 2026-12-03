@@ -114,7 +114,7 @@ namespace {
     // Open already, its window goes there; a buffer without a file names the editor's directory.
     check(reveal(explorer.view, explorer.state, explorer.context(), {.directory = "/home/dev/telar/docs"}));
     explorer.answer();
-    check(window(explorer.view).root.view() == "/home/dev/telar/docs" && !window(explorer.view).follow);
+    check(window(explorer.view).root.view() == "/home/dev/telar/docs" && !window(explorer.view).follow && window(explorer.view).lens == Lens::tree);
     check(!reveal(explorer.view, explorer.state, explorer.context(), {}) && !reveal(explorer.view, explorer.state, explorer.context(), {.path = "relative.txt"}), "nothing to show is not shown");
 
     // While a plan waits for its answer the explorer stays where it is.
@@ -123,6 +123,12 @@ namespace {
     explorer.enter("w");
     check(explorer.view.mode == Mode::plan && !reveal(explorer.view, explorer.state, explorer.context(), {.path = "/home/dev/telar/src/main.cpp"}));
     check(window(explorer.view).root.view() == "/home/dev/telar/docs");
+
+    // A review an agent's card opened: its worktree, in the review's lens.
+    Explorer reviewing;
+
+    check(reveal(reviewing.view, reviewing.state, reviewing.context(Explorer::machine), {.directory = "/home/dev/telar", .lens = Lens::review}));
+    check(window(reviewing.view).root.view() == "/home/dev/telar" && window(reviewing.view).lens == Lens::review);
   }
 
   const telar::testing::Case case_row{"editor.a_row_says_an_editor_holds_its_file", testARowSaysAnEditorHoldsItsFile};

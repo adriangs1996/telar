@@ -385,8 +385,10 @@ export namespace telar::gui::features::nvim {
     // The files its buffers show, as the runtime last said them.
     OpenFiles files;
     // `:Telar explore` asked for the explorer, on this file or on the editor's directory, until
-    // the window opens it.
+    // the window opens it. A review an agent's card opened asks for it on its worktree, in the
+    // review's lens.
     bool explores = false;
+    bool explores_review = false;
     ds::String<Memory> explore;
     // The cards of the review it shows, in the order the runtime sent them.
     ds::Vec<ds::Box<ReviewCard, Memory>, Memory> cards;
@@ -483,6 +485,11 @@ export namespace telar::gui::features::nvim {
     std::uint64_t workspace = 0;
     ds::String<Memory> source;
     ds::String<Memory> path;
+    // The worktree of a review an agent's card opened, whose tab is made at it: the explorer shows
+    // the review's lens there once it opens. While `arriving`, the window is going to `workspace`,
+    // and the tab is made once it shows.
+    ds::String<Memory> directory;
+    bool arriving = false;
   };
 
   // The editors of a session's panes. Opaque: only the use cases below reach it.
@@ -507,12 +514,17 @@ export namespace telar::gui::features::nvim {
     std::uint64_t workspace = 0;
     std::string_view source;
     std::string_view path;
+    std::string_view directory;
+    bool arriving = false;
   };
 
-  // The review the next editor of its tab opens; the one awaited; and forgets it, once it opened.
+  // The review the next editor of its tab opens; the one awaited; the tab of the review the
+  // window went to another workspace for was asked for; and forgets it, once it opened in pane
+  // `pane_id`, which then asks for the explorer on its worktree, or once it cannot.
   void awaitReview(State& state, const ReviewToAwait& review);
   [[nodiscard]] const AwaitedReview& awaitedReview(const State& state) noexcept;
-  void forgetReview(State& state) noexcept;
+  void arrivedForReview(State& state) noexcept;
+  void forgetReview(State& state, std::uint64_t pane_id = 0);
 
   // The runtime said a pane is an editor, before the message that names it.
   void announce(State& state, const PaneKindNotice& notice);
@@ -597,9 +609,9 @@ export namespace telar::gui::features::nvim {
   // A number that changes when the files the editors hold do: what reads them reads them again.
   [[nodiscard]] std::uint64_t filesRevision(const State& state) noexcept;
 
-  // The editor asked for the explorer on `path`; and the window opened it. False when the pane
-  // is no editor.
-  bool explore(State& state, std::uint64_t pane_id, std::string_view path);
+  // The editor asked for the explorer on `path`, or on the worktree `path` in the review's lens
+  // when `review`; and the window opened it. False when the pane is no editor.
+  bool explore(State& state, std::uint64_t pane_id, std::string_view path, bool review = false);
   void explored(State& state, std::uint64_t pane_id) noexcept;
 
   // Closes an editor's picker. False when it had none open.

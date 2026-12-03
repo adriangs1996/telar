@@ -47,6 +47,13 @@ namespace {
       request.path.assign(path);
       request.text.assign(text);
       request.now = 1'000'000;
+      for (const auto& [path, branch] : worktrees) {
+        auto& entry = request.worktrees.emplace(memory);
+
+        entry.path.assign(path);
+        entry.branch.assign(branch);
+      }
+
       for (const auto& agent : agents) {
         ReviewAgent entry{memory};
 
@@ -118,6 +125,8 @@ namespace {
     ReviewService service;
     std::vector<Agent> agents;
     std::vector<Command> commands;
+    // The worktrees telar made, each its path and its branch.
+    std::vector<std::pair<std::string, std::string>> worktrees;
   };
 
   // The string or number a JSON object holds under `name`, as written.
@@ -215,6 +224,13 @@ namespace {
     check(set.files[4].path == "assets/ref.png" && set.files[4].binary && set.files[4].folded && set.files[4].hunks == 0, "the picture is binary, folded, with no hunks");
     check(set.files[2].group == ReviewGroup::tests && set.files[3].group == ReviewGroup::docs);
     check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
+
+    // Another repository's worktree telar made shares the branch's name: asked from this
+    // worktree, the review is still of this one.
+    const auto worktree = std::filesystem::canonical(fixture.worktree()).string();
+
+    reviewer.worktrees = {{std::format("{}/elsewhere/fix-scrollback", fixture.directory.path()), "fix-scrollback"}, {worktree, "fix-scrollback"}};
+    check(field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("worktree:fix-scrollback", worktree)), "open"), "root") == worktree, "the worktree asking wins over another of its name");
   }
 
   // E2E-2: one hunk staged and unstaged in the index; a hunk that changed since is refused, and a

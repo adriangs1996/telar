@@ -1658,15 +1658,22 @@ namespace telar::runtime {
       root.assign(path.view());
     }
 
-    // The worktree of the repository at `directory` whose branch or title is `name`: from what
-    // telar made first, then from git's list.
+    // The worktree of the repository at `directory` whose branch or title is `name`, into `path`,
+    // which holds the root of the checkout asking: from what telar made first, then from git's list.
     bool findWorktree(ConcurrentMemory& memory, const ReviewRequest& request, std::string_view name, Text& path, Text& base) {
+      const ReviewWorktree* found = nullptr;
+
+      // Two repositories may each have a worktree of that name: the one asking wins.
       for (const auto& worktree : request.worktrees.view()) {
-        if (worktree.branch.view() == name || worktree.title.view() == name) {
-          path.assign(worktree.path.view());
-          base.assign(worktree.base.view());
-          return true;
+        if ((worktree.branch.view() == name || worktree.title.view() == name) && (found == nullptr || inside(path.view(), worktree.path.view()))) {
+          found = &worktree;
         }
+      }
+
+      if (found != nullptr) {
+        path.assign(found->path.view());
+        base.assign(found->base.view());
+        return true;
       }
 
       Git git{memory, request.path.view()};

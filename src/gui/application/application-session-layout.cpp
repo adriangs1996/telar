@@ -494,6 +494,7 @@ namespace telar::gui::application {
     synchronizeAttachments();
     resize(pane.id, desired_size);
     workbench::retainLayout(*this);
+    nvim::arriveForReview(*this);
 
     return Change::model;
   }
@@ -622,6 +623,8 @@ namespace telar::gui::application {
       return sameTab(pane.location, message.location) && !tab.layout.contains(pane.id);
     });
 
+    nvim::arriveForReview(*this);
+
     return Change::model;
   }
 
@@ -669,6 +672,8 @@ namespace telar::gui::application {
     if (current_workspace && !active_tab && (presented_ || leave_pending_) && !message.tabs.empty()) {
       workbench::selectTab(*this, {.workspace = message.workspace, .tab_id = message.tabs.front().tab_id});
     }
+
+    nvim::arriveForReview(*this);
 
     return Change::model;
   }

@@ -178,8 +178,10 @@ export before it moves.
 A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
 hunk you have not viewed. The same opens with `:Telar review [SOURCE]` in the editor, `gr` in
 the [explorer](explorer.md#six-lenses), **Review changes…** in the palette, `telar.action.review()`
-from a key, and **Review** on the card of an agent whose turn left changes, which also marks
-that turn as seen.
+from a key. **Review** on the card of an agent whose turn left changes opens it elsewhere: in a
+new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or the uncommitted changes
+of a workspace on no branch), with the explorer in its review lens; it also marks that turn as
+seen.
 
 ![The palette's review sources: the worktree's uncommitted changes, worktrees ahead of their base, a typed range or pull request](images/telar-review-palette.png)
 

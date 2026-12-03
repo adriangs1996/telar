@@ -89,6 +89,9 @@ export namespace telar::gui::application::nvim {
   bool review(Session& session, std::uint64_t pane_id, std::string_view source, std::string_view path);
   // Opens the review `source` in an editor of its own, in a new tab at `directory`.
   bool reviewIn(Session& session, std::string_view directory, std::string_view source);
+  // The same in a tab of `workspace`, going there first when another shows, with the explorer
+  // on `directory` in the review's lens once the review opens.
+  bool reviewInWorkspace(Session& session, WorkspaceLocation workspace, std::string_view directory, std::string_view source);
 
   // The window drew a review slot of the pane in `rows` rows; and a button of a card or a hunk
   // header was clicked.
@@ -222,6 +225,10 @@ export namespace telar::gui::application::nvim {
 
 // What the session routes here. Not exported: ui never calls these.
 namespace telar::gui::application::nvim {
+
+  // The window went to another workspace for a review, and its requests were answered: the
+  // review's tab is asked for once that workspace shows, and forgotten when another does.
+  void arriveForReview(Session& session);
 
   Change receive(Session& session, const PaneKindNotice& message);
   Change receive(Session& session, const NvimGrid& message);
