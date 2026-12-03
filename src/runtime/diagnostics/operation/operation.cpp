@@ -17,7 +17,7 @@ namespace telar::runtime::diagnostics {
     next_sample_ = now + sample_interval;
 
     struct stat status{};
-    const bool available = !path_.empty() && path_ != ":memory:" && ::lstat(path_.data(), &status) == 0 && S_ISREG(status.st_mode) && status.st_size >= 0;
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and lstat writes one stat into status")]] const bool available = !path_.empty() && path_ != ":memory:" && ::lstat(path_.data(), &status) == 0 && S_ISREG(status.st_mode) && status.st_size >= 0;
 
     bytes_.store(available ? static_cast<std::uint64_t>(status.st_size) : 0, std::memory_order_relaxed);
   }

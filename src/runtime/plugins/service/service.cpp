@@ -8,7 +8,7 @@ import telar.plugins;
 
 namespace telar::runtime::plugins {
 
-  Service::Service(ConcurrentMemory& memory, std::span<const ServiceSpec> specifications, const char* executable, std::string_view trace_prefix, traffic::PackagePort* traffic)
+  Service::Service(ConcurrentMemory& memory, std::span<const ServiceSpec> specifications, std::string_view executable, std::string_view trace_prefix, traffic::PackagePort* traffic)
       : memory_(memory),
         workers_(memory) {
     if (specifications.empty()) {
@@ -47,11 +47,12 @@ namespace telar::runtime::plugins {
 
     trust_path_.assign(path);
     refreshTrust();
-    trust_monitor_ = std::jthread{[this] {
-      pollfd wake{.fd = cancellation_->descriptor(), .events = POLLIN, .revents = 0};
 
-      while (!cancellation_->requested()) {
-        const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
+    [[tbc::unsafe("the monitor borrows the service, which neither moves nor copies, and whose destructor stops it, joining the monitor before any member is destroyed")]] auto monitor = std::jthread{[&service = *this] {
+      pollfd wake{.fd = service.cancellation_->descriptor(), .events = POLLIN, .revents = 0};
+
+      while (!service.cancellation_->requested()) {
+        [[tbc::unsafe("poll reads and writes the one pollfd it is given, wake")]] const auto ready = ::poll(&wake, 1, static_cast<int>(Limits::trust_check_interval.count()));
         if (ready < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -60,9 +61,11 @@ namespace telar::runtime::plugins {
           return;
         }
 
-        refreshTrust();
+        service.refreshTrust();
       }
     }};
+
+    trust_monitor_ = std::move(monitor);
   }
 
   void Service::stop() noexcept {

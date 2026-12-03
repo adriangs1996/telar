@@ -25,7 +25,20 @@ export {
       std::string_view runtime_socket;
     };
 
-    class Server {
+    // Send and Sync, as Rust's `unsafe impl` would say: run's thread and the connection threads it
+    // starts share the server, and each member is either read-only once built, synchronized, or
+    // used by run's thread alone.
+    // - memory_ is a ConcurrentMemory. state_, identity_, contexts_, listener_, runtime_socket_,
+    //   explicit_runtime_socket_, sharing_ and wake_'s descriptors are written by the constructor
+    //   and only read after; contexts_ hands its TLS contexts to SSL_new, which OpenSSL lets threads
+    //   call on one context at once, and the wake pipe is the kernel's, which serializes it.
+    // - shared_, listening_, listening_count_, listening_read_, owners_, handshaking_, handshakes_
+    //   and live_ are read and written under mutex_ on every thread.
+    // - clients_stamp_ and clients_checked_ are read and written only by cutRevoked, which only
+    //   run calls. run is public: that one thread at a time runs it is its caller's contract, which
+    //   the type does not enforce.
+    // - connections_ and stopping_ are atomic.
+    class [[tbc::send]] [[tbc::sync]] Server {
     public:
       // The most connections answered at once, and of those the most not admitted yet, from
       // their acceptance until their client is admitted or their pairing ended: a client that is
@@ -57,7 +70,7 @@ export {
       [[nodiscard]] std::uint16_t port() const noexcept;
       [[nodiscard]] const PublicKey& key() const noexcept;
 
-      // Answers clients until `stop`, each on a thread of its own.
+      // Answers clients until `stop`, each on a thread of its own. One thread at a time runs it.
       void run() noexcept;
 
       // Ends `run` from another thread or a signal handler.

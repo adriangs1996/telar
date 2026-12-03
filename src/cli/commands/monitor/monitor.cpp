@@ -463,7 +463,16 @@ namespace telar::runtime::cli::monitor {
         argv.atMut(index) = bytes.subspan(offsets[index]).data();
       }
 
-      ::execvp(argv[0], argv.dataMut());
+      // A tool outside ReviewTool's values names no command, and execvp takes no null file.
+      if (count == 0) {
+        std::println(stderr, "telar process: no review command for this tool");
+        return 1;
+      }
+
+      [[tbc::unsafe("argv's first count entries point at the words in storage, each followed by its NUL, and the rest, count being at most review_words, stay null")]] {
+        ::execvp(argv[0], argv.dataMut());
+      }
+
       std::println(stderr, "telar process: {} is not available on this machine", argv[0]);
       return 1;
     }

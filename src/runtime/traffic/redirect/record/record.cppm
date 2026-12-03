@@ -361,7 +361,7 @@ export {
           : uid_(uid),
             direction_(direction),
             index_(LogInterface::create()),
-            capture_(nullptr, &pcap_close) {
+            capture_(nullptr, nullptr) {
         try {
           state.saveLog(index_);
         } catch (...) {
@@ -374,16 +374,22 @@ export {
         std::format_to_n(name.dataMut(), static_cast<std::ptrdiff_t>(name.size() - 1), "pflog{}", index_);
         ds::Array<char, PCAP_ERRBUF_SIZE> error{};
 
-        capture_.reset(pcap_create(name.dataMut(), error.dataMut()));
+        [[tbc::unsafe("format_to_n leaves name's last byte zero, so it ends the name, pcap_create writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error, and capture_ closes the handle it returns once")]] {
+          capture_ = decltype(capture_){pcap_create(name.dataMut(), error.dataMut()), &pcap_close};
+        }
+
         if (!capture_) {
           throw std::runtime_error{error.data()};
         }
 
-        if (pcap_set_snaplen(capture_.get(), static_cast<int>(snapshot_bytes)) != 0 || pcap_set_timeout(capture_.get(), 1) != 0 || pcap_set_immediate_mode(capture_.get(), 1) != 0 || pcap_activate(capture_.get()) < 0 || pcap_datalink(capture_.get()) != DLT_PFLOG || pcap_setnonblock(capture_.get(), 1, error.dataMut()) != 0) {
+        [[tbc::unsafe("capture_ holds an open handle, checked above, and pcap_setnonblock writes at most PCAP_ERRBUF_SIZE bytes, error's size, into error")]] const bool active = pcap_set_snaplen(capture_.get(), static_cast<int>(snapshot_bytes)) == 0 && pcap_set_timeout(capture_.get(), 1) == 0 && pcap_set_immediate_mode(capture_.get(), 1) == 0 && pcap_activate(capture_.get()) >= 0 && pcap_datalink(capture_.get()) == DLT_PFLOG && pcap_setnonblock(capture_.get(), 1, error.dataMut()) == 0;
+        if (!active) {
           throw std::runtime_error{"Cannot capture private PF discovery log"};
         }
 
-        setCloseOnExec(pcap_fileno(capture_.get()));
+        [[tbc::unsafe("capture_ holds an open handle, checked above")]] const auto descriptor = pcap_fileno(capture_.get());
+
+        setCloseOnExec(descriptor);
         // Keeps the packets pf logged for this account and drops the rest.
         constexpr auto load_word = static_cast<unsigned short>(combineFlags(BPF_LD, BPF_W, BPF_ABS));
         constexpr auto jump_equal = static_cast<unsigned short>(combineFlags(BPF_JMP, BPF_JEQ, BPF_K));
@@ -396,10 +402,20 @@ export {
         };
 
         bpf_program filter{.bf_len = static_cast<unsigned>(instructions.size()), .bf_insns = instructions.dataMut()};
-        if (pcap_setfilter(capture_.get(), &filter) != 0) {
-          throw std::runtime_error{pcap_geterr(capture_.get())};
+        [[tbc::unsafe("capture_ holds an open handle, and filter points at the instructions.size() instructions of instructions, which pcap_setfilter copies")]] const bool filtered = pcap_setfilter(capture_.get(), &filter) == 0;
+        if (!filtered) {
+          [[tbc::unsafe("pcap_geterr returns the NUL-terminated message capture_ holds, which the exception copies")]] {
+            throw std::runtime_error{pcap_geterr(capture_.get())};
+          }
         }
       }
+
+      // capture_ stays open for the log's life: a moved-from log would hold none.
+      PacketLog(const PacketLog&) = delete;
+      PacketLog& operator=(const PacketLog&) = delete;
+      PacketLog(PacketLog&&) = delete;
+      PacketLog& operator=(PacketLog&&) = delete;
+      ~PacketLog() = default;
 
       [[nodiscard]] unsigned index() const noexcept;
 

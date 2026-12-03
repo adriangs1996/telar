@@ -137,7 +137,9 @@ namespace telar::runtime::plugins {
     constexpr int exchange_fields = 13;
 
     if (!exchange.request && !exchange.response) {
-      luaL_error(state, "exchange has no captured half"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      [[tbc::unsafe("the format is a literal without conversions, and Lua, built as C++, raises by throwing")]] {
+        luaL_error(state, "exchange has no captured half"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      }
     }
 
     const auto& final_half = exchange.response ? *exchange.response : *exchange.request;
@@ -179,7 +181,7 @@ namespace telar::runtime::plugins {
     const auto digits = text.viewMut();
     const auto result = std::to_chars(digits.data(), std::to_address(digits.end()), value);
 
-    lua::setField(state, name, {text.data(), static_cast<std::size_t>(result.ptr - digits.data())});
+    lua::setField(state, name, std::string_view{text.data(), result.ptr});
   }
 
   std::string_view LuaExchange::protocolName(ExchangeProtocol protocol) noexcept {
@@ -788,7 +790,7 @@ namespace telar::runtime::plugins {
     // Room for the message of an error, which Lua raises after the exception is gone.
     constexpr std::size_t error_capacity = 1024;
 
-    auto& self = *static_cast<LuaTraffic*>(lua_touserdata(state, lua_upvalueindex(1)));
+    [[tbc::unsafe("upvalue 1 of each call closure is the LuaTraffic whose install pushed it, and without the debug library a script cannot replace it")]] auto& self = *static_cast<LuaTraffic*>(lua_touserdata(state, lua_upvalueindex(1)));
     const auto operation = static_cast<Operation>(lua_tointeger(state, lua_upvalueindex(2)));
     ds::Array<char, error_capacity> error{};
 
@@ -813,7 +815,9 @@ namespace telar::runtime::plugins {
       std::ranges::copy(std::string_view{failure.what()}.substr(0, error.size() - 1), error.viewMut().begin());
     }
 
-    return luaL_error(state, "%s", error.data()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+    [[tbc::unsafe("error is zeroed and the copy above leaves its last byte, so it is a C string for %s, and Lua, built as C++, raises by throwing")]] {
+      return luaL_error(state, "%s", error.data()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+    }
   }
 
   template <Allocator Memory>
@@ -1092,11 +1096,11 @@ namespace telar::runtime::plugins {
     return true;
   }
 
-  Host::Host(Memory& memory, const char* entry_path, const ServiceSpec* traffic)
+  Host::Host(Memory& memory, std::string_view entry_path, const ServiceSpec* traffic)
       : memory_(memory),
         vm_(erased_, {.memory = Limits::lua_bytes, .instructions = Limits::lua_instructions, .deadline = Limits::callback_deadline}) {
     ds::Array<char, PATH_MAX> resolved{};
-    if (::realpath(entry_path, resolved.dataMut()) == nullptr) {
+    if (!realpathOf(entry_path, resolved.viewMut())) {
       throw SystemError{"Resolve tap entrypoint"};
     }
 
@@ -1104,7 +1108,7 @@ namespace telar::runtime::plugins {
     const auto separator = path.rfind('/');
 
     package_root_.assign(path.substr(0, separator));
-    const auto source = readFile(memory_, resolved.data(), Limits::entry_bytes);
+    const auto source = readFile(memory_, path, Limits::entry_bytes);
 
     vm_.execute(bootstrap, "@telar-tap-bootstrap.lua");
     lua_setglobal(vm_.state(), "telar");
@@ -1176,7 +1180,7 @@ namespace telar::runtime::plugins {
   }
 
   int Host::invokeTrafficCallback(lua_State* state) {
-    auto& invocation = *static_cast<TrafficInvocation*>(callContext(state));
+    [[tbc::unsafe("only invokeTraffic calls it, through vm_.invoke, which hands it the address of its TrafficInvocation")]] auto& invocation = *static_cast<TrafficInvocation*>(callContext(state));
     const auto event = invocation.event;
     // Room for the message of an error, which Lua raises after the exception is gone.
     constexpr std::size_t error_capacity = 1024;
@@ -1190,11 +1194,15 @@ namespace telar::runtime::plugins {
       std::ranges::copy(std::string_view{failure.what()}.substr(0, error.size() - 1), error.viewMut().begin());
     }
 
-    return luaL_error(state, "%s", error.data()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+    [[tbc::unsafe("error is zeroed and the copy above leaves its last byte, so it is a C string for %s, and Lua, built as C++, raises by throwing")]] {
+      return luaL_error(state, "%s", error.data()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+    }
   }
 
   auto Host::context(lua_State* state) noexcept -> tbc::mut_static<Host> {
-    return *static_cast<Host*>(callContext(state));
+    [[tbc::unsafe("by the precondition, the call's context is a Host")]] {
+      return *static_cast<Host*>(callContext(state));
+    }
   }
 
   std::string_view Host::errorMessage(lua_State* state) {
@@ -1205,7 +1213,7 @@ namespace telar::runtime::plugins {
   }
 
   int Host::install(lua_State* state) {
-    auto& host = context(state);
+    [[tbc::unsafe("only the constructor calls it, through vm_.invoke, which hands it this Host")]] auto& host = context(state);
 
     try {
       lua_getglobal(state, "telar");
@@ -1221,19 +1229,23 @@ namespace telar::runtime::plugins {
 
       return 0;
     } catch (const std::exception& error) {
-      return luaL_error(state, "%s", error.what()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      [[tbc::unsafe("what() returns a C string for %s, and Lua, built as C++, raises by throwing")]] {
+        return luaL_error(state, "%s", error.what()); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      }
     }
   }
 
   int Host::loadEntrypoint(lua_State* state) {
-    auto& entry = *static_cast<Entrypoint*>(lua_touserdata(state, 1));
+    [[tbc::unsafe("only the constructor calls it, through vm_.invoke, which hands it the address of its Entrypoint")]] auto& entry = *static_cast<Entrypoint*>(lua_touserdata(state, 1));
     if (luaL_loadbufferx(state, entry.source.data(), entry.source.size(), "@tap-plugin.lua", "t") != LUA_OK) {
       return lua_error(state);
     }
 
     lua_call(state, 0, 1);
     if (!lua_istable(state, -1)) {
-      return luaL_error(state, "Invalid tap plugin"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      [[tbc::unsafe("the format is a literal without conversions, and Lua, built as C++, raises by throwing")]] {
+        return luaL_error(state, "Invalid tap plugin"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      }
     }
 
     lua_getfield(state, -1, "on_exchange");
@@ -1243,7 +1255,9 @@ namespace telar::runtime::plugins {
         return 0;
       }
 
-      return luaL_error(state, "Missing exchange handler"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      [[tbc::unsafe("the format is a literal without conversions, and Lua, built as C++, raises by throwing")]] {
+        return luaL_error(state, "Missing exchange handler"); // NOLINT(cppcoreguidelines-pro-type-vararg): luaL_error's C signature is variadic
+      }
     }
 
     entry.host.callback_reference_ = luaL_ref(state, LUA_REGISTRYINDEX);
@@ -1251,7 +1265,7 @@ namespace telar::runtime::plugins {
   }
 
   int Host::invokeCallback(lua_State* state) {
-    auto& invocation = *static_cast<Invocation*>(lua_touserdata(state, 1));
+    [[tbc::unsafe("only invoke calls it, through vm_.invoke, which hands it the address of its Invocation")]] auto& invocation = *static_cast<Invocation*>(lua_touserdata(state, 1));
 
     lua_rawgeti(state, LUA_REGISTRYINDEX, invocation.host.callback_reference_);
     LuaExchange::push(state, invocation.exchange);
@@ -1288,7 +1302,7 @@ namespace telar::runtime::plugins {
     return 1;
   }
 
-  void runWorker(Memory& memory, const char* entry_path, bool traffic) {
+  void runWorker(Memory& memory, std::string_view entry_path, bool traffic) {
     PipeStream stream{PipeEnds{.input = STDIN_FILENO, .output = STDOUT_FILENO}};
     FrameChannel channel{stream};
     ds::Option<ServiceSpec> specification;
@@ -1322,7 +1336,7 @@ namespace telar::runtime::plugins {
       }
 
       channel.send(encoded);
-      eraseSensitive(buffer.data(), encoded.size());
+      eraseSensitive(std::as_writable_bytes(buffer.first(encoded.size())));
     }
   }
 

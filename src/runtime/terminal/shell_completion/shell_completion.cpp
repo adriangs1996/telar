@@ -204,11 +204,11 @@ namespace telar::runtime {
         dump_(memory),
         locale_(memory),
         answers_(memory) {
-    for (const auto* name : {"LANG", "LC_ALL", "LC_CTYPE"}) {
+    for (std::size_t name = 0; name < locale_names.size(); ++name) {
       // The runtime does not change its environment once it started.
-      const char* value = std::getenv(name); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
+      [[tbc::unsafe("each name is a string literal, and getenv returns null or a NUL-terminated value of the environment, which the runtime does not change once it started")]] const char* value = std::getenv(locale_names[name].data()); // NOLINT(concurrency-mt-unsafe): read once, before the worker's thread starts
       if (value != nullptr) {
-        locale_.push({.name = name, .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
+        locale_.push({.name = static_cast<std::uint8_t>(name), .value = ds::String<ConcurrentMemory>{memory, std::string_view{value}}});
       }
     }
   }
@@ -326,7 +326,7 @@ namespace telar::runtime {
     environment.push({.name = "HOME", .value = request.home.view()});
     environment.push({.name = "TERM", .value = "dumb"});
     for (const auto& [name, value] : locale_) {
-      environment.push({.name = name, .value = value.view()});
+      environment.push({.name = locale_names[name], .value = value.view()});
     }
 
     Command command{memory_, Launch{.cwd = request.directory.view(), .arguments = words.view().first(count), .environment_mode = EnvironmentMode::replace, .environment = environment.view()}, CommandPurpose::configured_helper};
@@ -373,7 +373,7 @@ namespace telar::runtime {
     environment.push({.name = "HOME", .value = request.home.view()});
     environment.push({.name = "TERM", .value = "dumb"});
     for (const auto& [name, value] : locale_) {
-      environment.push({.name = name, .value = value.view()});
+      environment.push({.name = locale_names[name], .value = value.view()});
     }
 
     // The data, a line each: the directory, then the line or the word.
@@ -498,11 +498,13 @@ namespace telar::runtime {
     }
 
     std::ranges::copy(folder, std::ranges::copy(base, directory.viewMut().begin()).out);
-    static_cast<void>(::mkdir(directory.data(), S_IRWXU));
     struct stat status{};
 
-    if (::lstat(directory.data(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != ::geteuid() || (status.st_mode & group_or_others_write) != 0) {
-      return {};
+    [[tbc::unsafe("directory is zeroed and its text is checked to leave a byte, so it is a C string, and lstat fills the struct stat it is given")]] {
+      static_cast<void>(::mkdir(directory.data(), S_IRWXU));
+      if (::lstat(directory.data(), &status) != 0 || !S_ISDIR(status.st_mode) || status.st_uid != ::geteuid() || (status.st_mode & group_or_others_write) != 0) {
+        return {};
+      }
     }
 
     dump_.assign(std::string_view{directory.data()});

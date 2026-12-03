@@ -1,5 +1,6 @@
 #include "pipeline.hpp"
 
+#include "safety_checks.hpp"
 #include "shared_access.hpp"
 #include "soundness_checks.hpp"
 #include "view_type.hpp"
@@ -10,6 +11,7 @@
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/MultiplexConsumer.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/Support/raw_ostream.h>
 
@@ -27,6 +29,7 @@ namespace tbc_lint {
       if (result.Nodes.getNodeAs<clang::TranslationUnitDecl>("unit") != nullptr) {
         visited_.clear();
         visited_redecls_.clear();
+        safety_reported_.clear();
         context_ = result.Context;
         mangler_.reset(context_->createMangleContext());
         // A unit that does not compile has an invalid AST. The question is asked before any check of
@@ -52,9 +55,27 @@ namespace tbc_lint {
         return;
       }
 
+      if (const auto* declaration = result.Nodes.getNodeAs<clang::Decl>("safety-declaration")) {
+        if (compiled_ && options_.check_safety) {
+          checkSafety(*declaration, *result.Context, options_.errors, safety_reported_);
+        }
+
+        return;
+      }
+
       const auto* function = result.Nodes.getNodeAs<clang::FunctionDecl>("function");
-      // An owner's implementation is trusted, as the standard library's is.
-      if (compiled_ && function != nullptr && !ownerMember(*function) && visited_.insert(function->getCanonicalDecl()).second && claim(*function, *result.Context)) {
+      // An owner's implementation is trusted by the borrow checker, as the standard library's is;
+      // the safety check holds it to the unsafe regions it states, as every function.
+      const bool owner = function != nullptr && ownerMember(*function);
+      if (compiled_ && function != nullptr && (!owner || options_.check_safety) && visited_.insert(function->getCanonicalDecl()).second && claim(*function, *result.Context)) {
+        if (options_.check_safety) {
+          checkSafety(*function, *result.Context, options_.errors, safety_reported_);
+        }
+
+        if (owner || (!options_.check_lifetime && !options_.check_bounds)) {
+          return;
+        }
+
         analysis_.analyze(*function, *result.Context);
         if (options_.check_lifetime) {
           if (const auto* definition = function->getDefinition()) {
@@ -109,6 +130,7 @@ namespace tbc_lint {
     checked_definitions& checked_;
     llvm::SmallPtrSet<const clang::FunctionDecl*, 32> visited_;
     llvm::SmallPtrSet<const clang::FunctionDecl*, 32> visited_redecls_;
+    llvm::DenseSet<std::uint64_t> safety_reported_;
   };
 
   namespace {
@@ -161,8 +183,8 @@ namespace tbc_lint {
 
   unit_pipeline::unit_pipeline(pipeline_settings settings)
       : settings_(std::move(settings)) {
-    if ((settings_.lifetime || settings_.bounds) && settings_.checked != nullptr) {
-      borrows_ = std::make_unique<borrow_check>(lifetime_options{.errors = settings_.errors, .check_lifetime = settings_.lifetime, .check_bounds = settings_.bounds}, *settings_.checked);
+    if ((settings_.lifetime || settings_.bounds || settings_.safety) && settings_.checked != nullptr) {
+      borrows_ = std::make_unique<borrow_check>(lifetime_options{.errors = settings_.errors, .check_lifetime = settings_.lifetime, .check_bounds = settings_.bounds, .check_safety = settings_.safety}, *settings_.checked);
       finder_.addMatcher(clang::ast_matchers::translationUnitDecl().bind("unit"), borrows_.get());
       if (settings_.lifetime) {
         finder_.addMatcher(clang::ast_matchers::cxxRecordDecl(clang::ast_matchers::isDefinition(), clang::ast_matchers::unless(clang::ast_matchers::isExpansionInSystemHeader())).bind("record"), borrows_.get());
@@ -172,12 +194,34 @@ namespace tbc_lint {
       }
 
       finder_.addMatcher(clang::ast_matchers::functionDecl(clang::ast_matchers::isDefinition(), clang::ast_matchers::unless(clang::ast_matchers::isExpansionInSystemHeader())).bind("function"), borrows_.get());
+      if (settings_.safety) {
+        using namespace clang::ast_matchers;
+
+        // What runs outside a function body, in the unit's own file.
+        finder_.addMatcher(varDecl(hasGlobalStorage(), hasInitializer(expr()), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(fieldDecl(hasInClassInitializer(expr()), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(parmVarDecl(hasDefaultArgument(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+        finder_.addMatcher(objcMethodDecl(isDefinition(), isExpansionInMainFile()).bind("safety-declaration"), borrows_.get());
+      }
+
       has_matchers_ = true;
     }
 
     if (settings_.blank_lines && settings_.fixes != nullptr) {
       blank_lines_.emplace(*settings_.fixes, settings_.errors, settings_.header_filter);
       blank_lines_->registerMatchers(finder_);
+      has_matchers_ = true;
+    }
+
+    if (!settings_.core_output.empty()) {
+      core_.emplace(settings_.core_output);
+      core_->registerMatchers(finder_);
+      has_matchers_ = true;
+    }
+
+    if (!settings_.heap_output.empty()) {
+      heap_.emplace(settings_.heap_output);
+      heap_->registerMatchers(finder_);
       has_matchers_ = true;
     }
 
@@ -190,8 +234,12 @@ namespace tbc_lint {
 
   unit_pipeline::~unit_pipeline() = default;
 
-  std::unique_ptr<clang::ASTConsumer> unit_pipeline::createConsumer() {
+  std::unique_ptr<clang::ASTConsumer> unit_pipeline::createConsumer(const clang::CodeGenOptions& options) {
     std::vector<std::unique_ptr<clang::ASTConsumer>> consumers;
+
+    if (heap_) {
+      heap_->compiledWith(options);
+    }
 
     if (settings_.interface_bodies && settings_.interfaces != nullptr) {
       consumers.push_back(std::make_unique<interface_body_check>(*settings_.interfaces, settings_.errors));

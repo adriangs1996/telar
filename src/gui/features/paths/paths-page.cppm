@@ -85,7 +85,7 @@ export {
       [[nodiscard]] bool truncated() const noexcept;
 
     private:
-      const PathPicker* picker_;
+      const PathPicker& picker_;
     };
 
   }

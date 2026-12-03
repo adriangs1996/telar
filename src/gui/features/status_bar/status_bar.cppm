@@ -38,7 +38,7 @@ export namespace telar::gui::features::status_bar {
   class [[tbc::hot_path]] HostMetrics {
   public:
     inline explicit HostMetrics(tbc::ref_a<State> state) noexcept
-        : state_(&state) {}
+        : state_(state) {}
 
     [[nodiscard]] inline tbc::ref_a<SystemMetrics> sample() const noexcept;
 
@@ -47,7 +47,7 @@ export namespace telar::gui::features::status_bar {
     [[nodiscard]] inline MetricSeverity severity(BarMetric metric) const noexcept;
 
   private:
-    tbc::val_a<const State*> state_;
+    tbc::ref_a<State> state_;
   };
 
   // A sample from the runtime: false when it is not newer than the one the bar shows.
@@ -88,15 +88,15 @@ namespace telar::gui::features::status_bar {
   };
 
   inline tbc::ref_a<SystemMetrics> HostMetrics::sample() const noexcept {
-    return Access::sample(*state_);
+    return Access::sample(state_);
   }
 
   inline tbc::ref_a<CpuHistory> HostMetrics::history() const noexcept {
-    return Access::history(*state_);
+    return Access::history(state_);
   }
 
   inline MetricSeverity HostMetrics::severity(BarMetric metric) const noexcept {
-    return Access::alerts(*state_).severity(metric);
+    return Access::alerts(state_).severity(metric);
   }
 
 }

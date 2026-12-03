@@ -66,6 +66,10 @@ namespace telar::gui::qt {
       }
 
       bool updateGraphicsPipelineState([[maybe_unused]] RenderState& state, GraphicsPipelineState* pipeline, [[maybe_unused]] QSGMaterial* material, [[maybe_unused]] QSGMaterial* last) override {
+        if (pipeline == nullptr) {
+          return false;
+        }
+
         pipeline->blendEnable = true;
         pipeline->srcColor = replace_background_ ? GraphicsPipelineState::One : GraphicsPipelineState::SrcAlpha;
         pipeline->dstColor = replace_background_ ? GraphicsPipelineState::Zero : GraphicsPipelineState::OneMinusSrcAlpha;
@@ -271,7 +275,7 @@ namespace telar::gui::qt {
   }
 
   QSGNode* paintRoundedRectangleAt(QQuickWindow& window, QSGNode* previous, RoundedRectanglePaint paint, qreal density) {
-    if (window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+    if (softwareRendered(window)) {
       return paintSoftwareRoundedRectangleAt(window, previous, paint, density);
     }
 
@@ -294,18 +298,20 @@ namespace telar::gui::qt {
   void paintRoundedRectangles(QQuickWindow& window, QSGNode& root, std::span<const RoundedRectanglePaint> paints, qreal density) {
     auto* next = root.firstChild();
 
-    if (window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+    if (softwareRendered(window)) {
       next = paintSoftwareBatch(window, root, paints, density);
     } else {
       auto* batch = dynamic_cast<RoundedRectangleBatchNode*>(next);
       if (batch == nullptr) {
         batch = std::make_unique<RoundedRectangleBatchNode>().release();
         root.prependChildNode(batch);
-      } else {
+      } else if (next != nullptr) {
         next = next->nextSibling();
       }
 
-      batch->refresh(paints);
+      if (batch != nullptr) {
+        batch->refresh(paints);
+      }
     }
 
     while (next != nullptr) {

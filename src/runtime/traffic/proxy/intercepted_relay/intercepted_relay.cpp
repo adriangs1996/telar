@@ -139,7 +139,9 @@ namespace telar::runtime {
   }
 
   std::string_view Http1MessageRelay::text(std::size_t length) noexcept {
-    return {reinterpret_cast<const char*>(storage_.bytes().data()), length}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the stored bytes, and no cast-free view reads bytes as text
+    const auto stored = storage_.bytes().first(length);
+
+    return ds::asText(stored);
   }
 
   template <Allocator Memory>
@@ -166,7 +168,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   auto HttpInterceptionSlot<Memory>::deadline(traffic::HttpControl* control) const noexcept -> ds::Option<Time> {
-    return (ticket_ != 0U) ? control->httpDeadline(ticket_) : ds::none;
+    return (ticket_ != 0U && control != nullptr) ? control->httpDeadline(ticket_) : ds::none;
   }
 
   template <Allocator Memory>
@@ -395,7 +397,7 @@ namespace telar::runtime {
         message_.decodeBody(message_.body);
       }
 
-      if (!interception_.policy().enabled || !interception_.begin(memory_, *control_, identity_.event(direction_), message_)) {
+      if (control_ == nullptr || !interception_.policy().enabled || !interception_.begin(memory_, *control_, identity_.event(direction_), message_)) {
         forward(false);
         return;
       }
@@ -407,7 +409,8 @@ namespace telar::runtime {
   }
 
   void Http1InterceptedRelay::resolve() noexcept {
-    if (!interception_.waiting()) {
+    // A slot waits only on a ticket begin took from control_, so control_ is set whenever it waits.
+    if (!interception_.waiting() || control_ == nullptr) {
       return;
     }
 
@@ -451,7 +454,7 @@ namespace telar::runtime {
       message_.response_to_head = source_head;
     }
 
-    const std::string_view text{reinterpret_cast<const char*>(wire_.data()), wire_.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the wire's bytes, and no cast-free view reads bytes as text
+    const auto text = ds::asText(wire_.view());
 
     head_bytes_ = text.find("\r\n\r\n") + 4;
     mode_ = Mode::forwarding;

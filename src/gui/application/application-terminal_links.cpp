@@ -75,6 +75,10 @@ namespace telar::gui::application::terminal::links {
     }
 
     const auto* source = findPane(session.panes, *source_id);
+    if (source == nullptr) {
+      throw std::runtime_error{"PaneNotFound"};
+    }
+
     const features::terminal::links::EditorRequest request{
         .request_id = source->generation == 0 ? 0 : session.link.nextRequest(),
         .source = {.pane_id = source->id, .pane_generation = source->generation, .attachment_generation = source->attachment_generation, .location = source->location},

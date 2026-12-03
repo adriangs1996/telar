@@ -158,8 +158,10 @@ namespace telar::runtime::remote_completion {
     std::ranges::copy(socket, path.viewMut().begin());
     struct stat status{};
 
-    if (::lstat(path.data(), &status) != 0 || !S_ISSOCK(status.st_mode) || status.st_uid != ::geteuid()) {
-      return false;
+    [[tbc::unsafe("path is zeroed and socket is checked shorter than it, so it is a C string, and lstat fills the struct stat it is given")]] {
+      if (::lstat(path.data(), &status) != 0 || !S_ISSOCK(status.st_mode) || status.st_uid != ::geteuid()) {
+        return false;
+      }
     }
 
     // The private directory was made the runtime's alone when it started.
@@ -170,7 +172,9 @@ namespace telar::runtime::remote_completion {
     constexpr mode_t group_or_others_write = 0022;
 
     path.atMut(slash) = '\0';
-    return ::stat(path.data(), &status) == 0 && S_ISDIR(status.st_mode) && status.st_uid == ::geteuid() && (status.st_mode & group_or_others_write) == 0;
+    [[tbc::unsafe("the NUL just written at slash ends path, and stat fills the struct stat it is given")]] {
+      return ::stat(path.data(), &status) == 0 && S_ISDIR(status.st_mode) && status.st_uid == ::geteuid() && (status.st_mode & group_or_others_write) == 0;
+    }
   }
 
 }

@@ -60,7 +60,7 @@ namespace telar::gui::qt {
     };
 
     const Reach& reachOf(const QString& key) {
-      const auto* found = std::ranges::find_if(reaches, [&](const Reach& reach) {
+      const auto* const found = std::ranges::find_if(reaches, [&](const Reach& reach) {
         return key == QLatin1String(reach.key);
       });
 
@@ -428,7 +428,7 @@ namespace telar::gui::qt {
 
   void MachineWizardController::start(Job job, const QStringList& arguments) {
     auto& wizard = wizard_.getMut();
-    auto* process = new QProcess(this); // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it, and it deletes itself once it ends
+    [[tbc::unsafe("the process's parent, this controller, owns it, and it deletes itself once it finishes")]] auto* process = new QProcess(this); // NOLINT(cppcoreguidelines-owning-memory): its parent, this controller, owns it, and it deletes itself once it ends
 
     wizard.job = job;
     wizard.running = true;
@@ -640,8 +640,9 @@ namespace telar::gui::qt {
   }
 
   void MachineWizardController::copyCommand() const {
-    if (wizard_) {
-      QGuiApplication::clipboard()->setText(serveCommand());
+    auto* const clipboard = QGuiApplication::clipboard();
+    if (wizard_ && clipboard != nullptr) {
+      clipboard->setText(serveCommand());
     }
   }
 

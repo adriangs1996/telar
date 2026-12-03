@@ -961,14 +961,15 @@ export {
         }
 
         const auto name = value.field("ui").string();
-        const auto* const found = std::ranges::find(element_kind_names, name);
-        if (found == element_kind_names.end()) {
+        const auto options = element_kind_names.view();
+        const auto found = std::ranges::find(options, name);
+        if (found == options.end()) {
           value.field("ui").fail("names an unknown element");
         }
 
         Element result;
 
-        result.kind = static_cast<Kind>(found - element_kind_names.begin());
+        result.kind = static_cast<Kind>(found - options.begin());
         result.parent = parent;
         fields(value, result);
         const auto index = append(value, result);
@@ -1263,14 +1264,15 @@ export {
 
           const auto operation = ops.element(static_cast<lua_Integer>(index) + 1);
           const auto name = operation.element(1).string();
-          const auto* const shape = std::ranges::find(shapes, name, &Shape::name);
-          if (shape == shapes.end()) {
+          const auto options = shapes.view();
+          const auto shape = std::ranges::find(options, name, &Shape::name);
+          if (shape == options.end()) {
             operation.fail("names an unknown canvas operation");
           }
 
           CanvasStepSetting<typename Colors::Color> step;
 
-          step.op = static_cast<std::uint8_t>(shape - shapes.begin());
+          step.op = static_cast<std::uint8_t>(shape - options.begin());
           lua_Integer next = 2;
 
           if (shape->text) {
@@ -1320,8 +1322,10 @@ export {
         constexpr std::size_t rgba_length = std::string_view{"#RRGGBBAA"}.size();
         if (name.size() == rgba_length && name.front() == '#') {
           unsigned alpha = 0;
-          const auto parsed = std::from_chars(name.data() + rgba_length - 2, name.data() + rgba_length, alpha, 16);
-          if (std::make_error_code(parsed.ec) || parsed.ptr != name.data() + rgba_length) {
+          const auto digits = name.substr(rgba_length - 2);
+          const auto* const end = std::to_address(digits.end());
+          const auto parsed = std::from_chars(digits.data(), end, alpha, 16);
+          if (std::make_error_code(parsed.ec) || parsed.ptr != end) {
             value.fail("is not a supported color");
           }
 
@@ -1351,12 +1355,17 @@ export {
         }
 
         const auto name = value.string();
-        const auto* const found = std::ranges::find(names, name);
-        if (found == names.end()) {
-          value.fail("names an unknown option");
+        std::uint8_t index = 0;
+
+        for (const auto option : names) {
+          if (option == name) {
+            return index;
+          }
+
+          ++index;
         }
 
-        return static_cast<std::uint8_t>(found - names.begin());
+        value.fail("names an unknown option");
       }
 
       struct Fields {
@@ -1786,9 +1795,9 @@ export {
           constexpr std::size_t maximum_digits = 20;
 
           ds::Array<char, maximum_digits> digits{};
-          const auto written = std::to_chars(digits.dataMut(), digits.dataMut() + digits.size(), value);
+          const auto written = std::to_chars(digits.dataMut(), std::to_address(digits.viewMut().end()), value);
 
-          consume(std::string_view{digits.data(), static_cast<std::size_t>(written.ptr - digits.data())});
+          consume(std::string_view{digits.data(), written.ptr});
         }
       }
 

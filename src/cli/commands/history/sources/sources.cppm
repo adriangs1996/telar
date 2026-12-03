@@ -63,18 +63,18 @@ export namespace telar::runtime::cli::history {
     bool truncated = false;
   };
 
-  tbc::val_a<Histfile> readHistfile(tbc::mut_a<Memory> memory, const char* path);
+  tbc::val_a<Histfile> readHistfile(tbc::mut_a<Memory> memory, std::string_view path);
 
   // The commands of a text histfile. A truncated one starts at its first whole entry.
   void parseHistfile(Memory& memory, ImportFormat format, std::string_view text, bool truncated, ImportSink& sink);
 
   // The commands of xonsh's JSON history: one session file, or a directory of them.
-  void readXonsh(Memory& memory, const char* path, ImportSink& sink);
+  void readXonsh(Memory& memory, std::string_view path, ImportSink& sink);
 
   // The commands of a SQLite database, opened read only, its schema distrusted.
-  void readDatabase(ImportFormat format, const char* path, ImportSink& sink);
+  void readDatabase(ImportFormat format, std::string_view path, ImportSink& sink);
 
   // Whether the file starts as a SQLite database does.
-  bool sqliteFile(const char* path) noexcept;
+  bool sqliteFile(std::string_view path) noexcept;
 
 }

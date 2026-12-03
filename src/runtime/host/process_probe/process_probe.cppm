@@ -119,7 +119,12 @@ export {
 
     // Reads the operating system's process table: every query is const and keeps no state, so threads
     // share one inspector.
-    class [[tbc::shared]] ProcessInspector {
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say: workers and the runtime's thread query one.
+    // - manifests_ refers to manifests no thread changes while an inspector lives: the built-in
+    //   ones, built once on first use, or the configuration's, loaded before any worker starts.
+    // - uid_ is written by the constructor alone; no method writes either member.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] ProcessInspector {
     public:
       explicit ProcessInspector(const AgentManifests& manifests = builtinManifests(), uid_t uid = ::geteuid()) noexcept;
 
@@ -279,10 +284,18 @@ export {
     };
 
     // A stateless view of an inspector, shared as the inspector is.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when Inspector is: an observation worker
+    // calls observe while its owner asks directory.
+    // - inspector_ is the probe's only member, written by the constructor and only read after;
+    //   every method calls the inspector's const queries, so the real condition on Inspector is
+    //   Sync, as for Rust's `&T`. The marker asks Inspector for the trait asked of the class, so
+    //   that Sync is this comment's promise, which ProcessInspector declares.
+    //
     // Kept whole: tests instantiate it with their own fake Inspector (process_identification_test's
     // LeaderlessGroupInspector).
     template <ProcessProbeInspector Inspector>
-    class [[tbc::shared]] [[tbc::generic]] ProcessProbe {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] ProcessProbe {
     public:
       static constexpr std::size_t batch_capacity = 16;
 

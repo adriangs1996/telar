@@ -79,7 +79,7 @@ namespace {
         : below_background_(appendSceneNode<QSGTransformNode>(*this)),
           below_text_(appendSceneNode<QSGTransformNode>(*this)),
           above_text_(appendSceneNode<QSGTransformNode>(*this)),
-          images_({.below_background = &below_background_, .below_text = &below_text_, .above_text = &above_text_}) {}
+          images_({.below_background = below_background_, .below_text = below_text_, .above_text = above_text_}) {}
 
     ~ImageNode() override {
       images_.clearNodes();

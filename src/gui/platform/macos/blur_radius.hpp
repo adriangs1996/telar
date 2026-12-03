@@ -35,7 +35,15 @@ namespace telar::gui::platform {
       target_ = target;
       radius_ = radius;
       applied_ = true;
-      numeric_ = target.number > 0 && functions_.connection != nullptr && functions_.set_radius != nullptr && functions_.set_radius(functions_.connection(), static_cast<std::size_t>(target.number), radius) == 0;
+      numeric_ = false;
+      if (target.number <= 0 || functions_.connection == nullptr || functions_.set_radius == nullptr) {
+        return numeric_;
+      }
+
+      // An opaque handle, which only set_radius reads.
+      [[tbc::unsafe("connection takes no argument, and the handle it returns borrows nothing here: it is passed to set_radius and never dereferenced")]] void* const connection = functions_.connection();
+
+      numeric_ = functions_.set_radius(connection, static_cast<std::size_t>(target.number), radius) == 0;
       return numeric_;
     }
 

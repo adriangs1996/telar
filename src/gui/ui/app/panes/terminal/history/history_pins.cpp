@@ -6,6 +6,7 @@ import telar.platform.error;
 import telar.platform.fs;
 import telar.gui.application;
 import telar.base.ds;
+import telar.wire.vocabulary;
 
 namespace telar::gui::qt {
 
@@ -35,7 +36,7 @@ namespace telar::gui::qt {
       if (runtime::readPrivateFile(parent.get(), file.substr(file.rfind('/') + 1), bytes, file_bytes)) {
         const auto text = bytes.view();
 
-        pins_.read({reinterpret_cast<const char*>(text.data()), text.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file's bytes are its text
+        pins_.read(textView(text));
       }
     } catch (const runtime::SystemError&) {
       return;
@@ -53,9 +54,7 @@ namespace telar::gui::qt {
     pins_.write(text);
     runtime::createPrivateDirectory(file.substr(0, file.rfind('/')));
     const auto parent = runtime::openPrivateParent(file);
-#pragma clang unsafe_buffer_usage begin
-    const auto written = runtime::writePrivateFile(parent.get(), file.substr(file.rfind('/') + 1), {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, runtime::PrivateFileMode::replace); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the file takes the text as bytes, whose size the view gives
-#pragma clang unsafe_buffer_usage end
+    const auto written = runtime::writePrivateFile(parent.get(), file.substr(file.rfind('/') + 1), byteView(text.view()), runtime::PrivateFileMode::replace);
     if (written != 0) {
       throw runtime::SystemError{"Save the pinned commands", written};
     }

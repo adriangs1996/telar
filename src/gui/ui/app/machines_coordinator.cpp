@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.gui.ui.app;
 
 import std;
@@ -145,7 +148,12 @@ namespace telar::gui::qt {
     auto* client = &owned.getMut();
 
     client->admitted_program.assign(store_.machines().row(slot).program.view());
-    client->identity = QRandomGenerator::system()->generate64() | std::uint64_t{1};
+
+    // Qt's system generator is a static that exists before the application does.
+    auto* const random = QRandomGenerator::system();
+
+    TELAR_CHECK(random != nullptr);
+    client->identity = random->generate64() | std::uint64_t{1};
     application::configuration::configure(client->session, configuration_source_.configuration());
     client->setPresented(slot == store_.machines().active());
     const bool replacing_active = store_.clients()[slot] && slot == store_.machines().active();

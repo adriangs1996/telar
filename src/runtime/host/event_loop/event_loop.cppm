@@ -34,7 +34,11 @@ export {
 #ifdef __APPLE__
     // Registering and removing descriptors invalidates nothing the queue hands out: events land in the
     // caller's buffer, so many objects may keep the queue.
-    class [[tbc::shared]] Kqueue {
+    //
+    // Send, as Rust's `unsafe impl` would say: queue_ is a descriptor, which the kernel lets any
+    // thread use, and kernel_events_ holds plain values whose udata carries a token, never a pointer
+    // anything follows. Not Sync: wait writes kernel_events_.
+    class [[tbc::shared]] [[tbc::send]] Kqueue {
     public:
       Kqueue();
 
@@ -108,8 +112,14 @@ export {
 
     // Registering and removing descriptors invalidates nothing the queue hands out: events land in the
     // caller's buffer, so many objects may keep the queue.
+    //
+    // Send, as Rust's `unsafe impl` would say, when Memory is: its descriptors are the kernel's,
+    // which any thread may use; interests_ is a Vec over Memory; previous_signals_ restores
+    // process-wide handlers from whichever thread destroys it; kernel_events_ holds plain values
+    // whose data carries a token, never a pointer anything follows. Not Sync: wait writes
+    // kernel_events_.
     template <Allocator Memory>
-    class [[tbc::shared]] Epoll {
+    class [[tbc::shared]] [[tbc::send]] Epoll {
       struct Interest {
         std::uint64_t token = 0;
         std::uint32_t mask = 0;

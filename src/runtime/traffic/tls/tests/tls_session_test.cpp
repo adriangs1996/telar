@@ -132,7 +132,9 @@ namespace {
     TlsTrustStore trust{memory, library};
 
     if (scenario != SessionCase::untrusted_origin) {
-      trust.add(issuer.certificate.get());
+      [[tbc::unsafe("issuer owns the live certificate CertificatePair::authority made")]] {
+        trust.add(issuer.certificate.get());
+      }
     }
 
     TlsContexts contexts{memory, library, trust};
@@ -290,7 +292,10 @@ namespace {
     auto leaf = issuer.mint("origin.test");
     TlsTrustStore trust{memory, library};
 
-    trust.add(issuer.certificate.get());
+    [[tbc::unsafe("issuer owns the live certificate CertificatePair::authority made")]] {
+      trust.add(issuer.certificate.get());
+    }
+
     TlsContexts contexts{memory, library, trust};
     TlsInterception interception{contexts, first};
     SocketPair old_downstream, old_upstream, new_downstream, new_upstream;

@@ -8,6 +8,23 @@ import telar.gui.foundation.text;
 import telar.base.ds;
 
 namespace telar::gui::features::history {
+  namespace {
+    // The quotient rounded down and the remainder that is never negative, by a divisor known to be
+    // positive: dividing the minimum by -1 is undefined, and a constant divisor rules it out.
+    template <std::int64_t divisor>
+      requires(divisor > 0)
+    std::int64_t floorDivide(std::int64_t value) noexcept {
+      return (value / divisor) - static_cast<std::int64_t>(value % divisor < 0);
+    }
+
+    template <std::int64_t divisor>
+      requires(divisor > 0)
+    std::int64_t positiveRemainder(std::int64_t value) noexcept {
+      const auto remainder = value % divisor;
+
+      return remainder < 0 ? remainder + divisor : remainder;
+    }
+  }
 
   auto HistoryLabels::duration(std::int64_t nanoseconds) -> Text {
     const auto milliseconds = std::max(nanoseconds, std::int64_t{0}) / nanoseconds_per_millisecond;
@@ -63,7 +80,7 @@ namespace telar::gui::features::history {
   }
 
   std::int64_t HistoryLabels::localDay(std::int64_t milliseconds, std::int16_t utc_offset_min) noexcept {
-    return floorDivide(localSeconds(milliseconds, utc_offset_min), seconds_per_day);
+    return floorDivide<seconds_per_day>(localSeconds(milliseconds, utc_offset_min));
   }
 
   std::int64_t HistoryLabels::dayEnd(CalendarSample sampled) noexcept {
@@ -73,7 +90,7 @@ namespace telar::gui::features::history {
   }
 
   auto HistoryLabels::clock(std::int64_t milliseconds, std::int16_t utc_offset_min) -> Text {
-    const auto seconds = positiveRemainder(localSeconds(milliseconds, utc_offset_min), seconds_per_day);
+    const auto seconds = positiveRemainder<seconds_per_day>(localSeconds(milliseconds, utc_offset_min));
     Text result;
 
     appendClockPart(result, static_cast<std::uint64_t>(seconds / seconds_per_hour));
@@ -159,22 +176,12 @@ namespace telar::gui::features::history {
     return result;
   }
 
-  std::int64_t HistoryLabels::floorDivide(std::int64_t value, std::int64_t divisor) noexcept {
-    return (value / divisor) - static_cast<std::int64_t>(value % divisor < 0);
-  }
-
-  std::int64_t HistoryLabels::positiveRemainder(std::int64_t value, std::int64_t divisor) noexcept {
-    const auto remainder = value % divisor;
-
-    return remainder < 0 ? remainder + divisor : remainder;
-  }
-
   std::int64_t HistoryLabels::localSeconds(std::int64_t milliseconds, std::int16_t utc_offset_min) noexcept {
-    return floorDivide(milliseconds, milliseconds_per_second) + (static_cast<std::int64_t>(utc_offset_min) * seconds_per_minute);
+    return floorDivide<milliseconds_per_second>(milliseconds) + (static_cast<std::int64_t>(utc_offset_min) * seconds_per_minute);
   }
 
   std::size_t HistoryLabels::weekday(std::int64_t day) noexcept {
-    return static_cast<std::size_t>((positiveRemainder(day, days_per_week) + epoch_weekday) % days_per_week);
+    return static_cast<std::size_t>((positiveRemainder<days_per_week>(day) + epoch_weekday) % days_per_week);
   }
 
   ds::Option<std::chrono::year_month_day> HistoryLabels::calendar(std::int64_t day) noexcept {

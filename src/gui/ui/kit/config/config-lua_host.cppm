@@ -46,7 +46,7 @@ export namespace telar::gui::qt {
       auto task = std::make_shared<Task>(Task{.work = std::move(work), .done = std::move(done), .outcome = {}});
 
       ++pending_;
-      QMetaObject::invokeMethod(worker_, [this, job = std::move(task)] mutable {
+      QMetaObject::invokeMethod(worker_.get(), [this, job = std::move(task)] mutable {
         try {
           if constexpr (std::is_void_v<Value>) {
             job->work();
@@ -74,7 +74,7 @@ export namespace telar::gui::qt {
 
   private:
     QThread thread_;
-    QObject* worker_ = nullptr;
+    std::unique_ptr<QObject> worker_;
     std::size_t pending_ = 0;
   };
 

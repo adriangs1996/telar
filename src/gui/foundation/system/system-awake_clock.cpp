@@ -17,7 +17,8 @@ namespace telar::gui::inline foundation::inline system {
 #error Unsupported GUI platform
 #endif
     timespec timestamp{};
-    if (clock_gettime(awake_clock, &timestamp) != 0) {
+    [[tbc::unsafe("clock_gettime writes one timespec into timestamp, a local")]] const auto failed = clock_gettime(awake_clock, &timestamp) != 0;
+    if (failed) {
       std::terminate();
     }
 

@@ -72,7 +72,9 @@ namespace telar::runtime {
     try {
       identity_.host.assign(substring(host, 0, ProxyHostname::maximum_bytes));
     } catch (...) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
 
     if (control_ != nullptr) {
@@ -156,7 +158,7 @@ namespace telar::runtime {
   StreamResult FlowState::complete(FlowGate& gate) noexcept {
     const auto count = gate.original_size_;
 
-    eraseSensitive(gate.replacement_.bytes().data(), gate.replacement_size_);
+    eraseSensitive(std::as_writable_bytes(gate.replacement_.bytes().first(gate.replacement_size_)));
     gate.offered_ = gate.replacing_ = false;
     gate.sent_ = gate.replacement_size_ = 0;
     return {.state = StreamResult::State::data, .bytes = count};
@@ -165,11 +167,14 @@ namespace telar::runtime {
   void FlowState::endpoint(int socket, FixedText<traffic::FlowIdentity::endpoint_bytes>& result) noexcept {
     sockaddr_storage address{};
     socklen_t size = sizeof(address);
-    auto* const generic = reinterpret_cast<sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
     ds::Array<char, NI_MAXHOST> host{};
     ds::Array<char, NI_MAXSERV> port{};
-    if (::getpeername(socket, generic, &size) != 0 || ::getnameinfo(generic, size, host.dataMut(), host.size(), port.dataMut(), port.size(), combineFlags(NI_NUMERICHOST, NI_NUMERICSERV)) != 0) {
-      return;
+
+    [[tbc::unsafe("the socket API takes this frame's sockaddr_storage as the sockaddr of any family; getpeername writes at most size bytes into it, which getnameinfo reads, ending host and port within the sizes passed")]] {
+      auto* const generic = reinterpret_cast<sockaddr*>(&address); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+      if (::getpeername(socket, generic, &size) != 0 || ::getnameinfo(generic, size, host.dataMut(), host.size(), port.dataMut(), port.size(), combineFlags(NI_NUMERICHOST, NI_NUMERICSERV)) != 0) {
+        return;
+      }
     }
 
     // The endpoint is cut to one byte less than its capacity, as it always was, so neither the
@@ -184,7 +189,9 @@ namespace telar::runtime {
 
       result.assign({text.data(), static_cast<std::size_t>(std::min(written.size, limit))});
     } catch (...) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
   }
 
@@ -478,6 +485,11 @@ namespace telar::runtime {
     // The two halves of one TLS session, each reading and writing its own side of it, as a split
     // duplex is: the session is reached by address from both, as Rust's split does with raw parts.
     auto* const session = tbc::raw(&session_.getMut());
+    // Never true, as session is an object's address: it folds away, and proves the dereferences.
+    if (session == nullptr) {
+      return false;
+    }
+
     TlsStream child{*session, TlsSide::child};
     TlsStream origin{*session, TlsSide::origin};
 
@@ -676,7 +688,7 @@ namespace telar::runtime {
   }
 
   FileDescriptor ProxyListener::accept() const {
-    FileDescriptor child{::accept(socket_.get(), nullptr, nullptr)};
+    [[tbc::unsafe("accept takes the listening descriptor socket_ owns, and null asks for no peer address")]] FileDescriptor child{::accept(socket_.get(), nullptr, nullptr)};
     if (!child) {
       if (socketWouldBlock(sys::lastError())) {
         return child;
@@ -706,7 +718,7 @@ namespace telar::runtime {
         port_(port) {}
 
   FileDescriptor ProxyListener::openSocket() {
-    FileDescriptor socket{::socket(AF_INET, SOCK_STREAM, 0)};
+    [[tbc::unsafe("socket takes constants and reads no memory")]] FileDescriptor socket{::socket(AF_INET, SOCK_STREAM, 0)};
     if (!socket) {
       throw SystemError{"Create proxy socket"};
     }
@@ -738,19 +750,25 @@ namespace telar::runtime {
 
     if (reuse_closed) {
       const int enabled = 1;
-      if (::setsockopt(socket.get(), SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) != 0) {
-        throw SystemError{"Reclaim proxy port"};
+
+      [[tbc::unsafe("setsockopt reads sizeof(enabled) bytes of enabled")]] {
+        if (::setsockopt(socket.get(), SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) != 0) {
+          throw SystemError{"Reclaim proxy port"};
+        }
       }
     }
 
     const auto loopback = address(port);
-    if (::bind(socket.get(), loopback.address(), loopback.length) != 0 || ::listen(socket.get(), backlog) != 0) {
-      if (sys::lastError() == EADDRINUSE) {
-        socket.reset();
-        return socket;
-      }
 
-      throw SystemError{"Bind proxy listener"};
+    [[tbc::unsafe("bind reads loopback.length bytes of the address loopback holds, and listen takes the descriptor socket owns and reads no memory")]] {
+      if (::bind(socket.get(), loopback.address(), loopback.length) != 0 || ::listen(socket.get(), backlog) != 0) {
+        if (sys::lastError() == EADDRINUSE) {
+          socket.reset();
+          return socket;
+        }
+
+        throw SystemError{"Bind proxy listener"};
+      }
     }
 
     return socket;
@@ -760,7 +778,8 @@ namespace telar::runtime {
     try {
       const auto socket = openSocket();
       const auto loopback = address(port);
-      if (::connect(socket.get(), loopback.address(), loopback.length) == 0) {
+      [[tbc::unsafe("connect reads loopback.length bytes of the address loopback holds")]] const bool connected = ::connect(socket.get(), loopback.address(), loopback.length) == 0;
+      if (connected) {
         return true;
       }
 
@@ -773,14 +792,17 @@ namespace telar::runtime {
       }
 
       pollfd pending{.fd = socket.get(), .events = POLLOUT, .revents = 0};
-      if (::poll(&pending, 1, probe_timeout_ms) != 1) {
+      [[tbc::unsafe("poll reads and writes the one pollfd it is given")]] const auto ready = ::poll(&pending, 1, probe_timeout_ms);
+      if (ready != 1) {
         return true;
       }
 
       int failure = 0;
       socklen_t length = sizeof(failure);
 
-      return ::getsockopt(socket.get(), SOL_SOCKET, SO_ERROR, &failure, &length) != 0 || failure != ECONNREFUSED;
+      [[tbc::unsafe("getsockopt writes at most length bytes, sizeof(failure), into failure")]] {
+        return ::getsockopt(socket.get(), SOL_SOCKET, SO_ERROR, &failure, &length) != 0 || failure != ECONNREFUSED;
+      }
     } catch (...) {
       return true;
     }
@@ -809,7 +831,9 @@ namespace telar::runtime {
 
     scan([&](const char* name, const Record& record) {
       if (vanished(record.endpoint)) {
-        ::unlinkat(directory_, name, 0);
+        [[tbc::unsafe("scan passes the d_name of a directory entry, which readdir ends with a NUL")]] {
+          ::unlinkat(directory_, name, 0);
+        }
       } else {
         reserved_.set(record.port - ProxyPortRange::first);
       }
@@ -847,7 +871,7 @@ namespace telar::runtime {
     ds::Array<char, port_digits> digits{};
     const auto digits_view = digits.viewMut();
     const auto* const digits_end = std::to_chars(digits_view.data(), std::to_address(digits_view.end()), port).ptr;
-    const auto number = digits_view.first(static_cast<std::size_t>(digits_end - digits_view.data()));
+    const std::string_view number{digits_view.data(), digits_end};
     ds::Array<std::uint8_t, maximum_record_bytes> line{};
     const auto output = line.viewMut();
     std::size_t length = 0;
@@ -863,24 +887,25 @@ namespace telar::runtime {
     }
 
     if (!own_ && legacy_ == port) {
-      ::unlinkat(directory_, legacy_name.data(), 0);
+      [[tbc::unsafe("legacy_name views a string literal, which ends with a NUL")]] {
+        ::unlinkat(directory_, legacy_name.data(), 0);
+      }
     }
 
     // The port is in the range, checked above, so its bit is in the set.
     if (reserved_[port - ProxyPortRange::first]) {
       scan([&](const char* name, const Record& record) {
-        if (record.port == port) {
+        if (record.port != port) {
+          return;
+        }
+
+        [[tbc::unsafe("scan passes the d_name of a directory entry, which readdir ends with a NUL")]] {
           ::unlinkat(directory_, name, 0);
         }
       });
     }
 
     return true;
-  }
-
-  template <Allocator Memory>
-  void ProxyPortMemory<Memory>::DirectoryCloser::operator()(DIR* directory) const noexcept {
-    ::closedir(directory);
   }
 
   template <Allocator Memory>
@@ -954,7 +979,9 @@ namespace telar::runtime {
     parent.atMut(length) = '\0';
     struct stat metadata{};
 
-    return ::stat(parent.data(), &metadata) != 0 && sys::lastError() == ENOENT;
+    [[tbc::unsafe("parent holds the NUL written after its length bytes above, and stat fills metadata, a struct stat of this frame")]] {
+      return ::stat(parent.data(), &metadata) != 0 && sys::lastError() == ENOENT;
+    }
   }
 
   template <Allocator Memory>

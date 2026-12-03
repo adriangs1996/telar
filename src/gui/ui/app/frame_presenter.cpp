@@ -130,7 +130,7 @@ namespace telar::gui::qt {
     forEachLeaf(*tab, true, [&](const ClientLayoutPane& leaf) {
       const auto* pane = store_.session().findPane(leaf.pane_id);
       auto* terminal = pane != nullptr && pane->attached ? terminals_.visible(pane->id) : nullptr;
-      if (terminal == nullptr) {
+      if (pane == nullptr || terminal == nullptr) {
         return;
       }
 

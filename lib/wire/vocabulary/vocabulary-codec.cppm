@@ -269,7 +269,9 @@ export {
 
         printColumn<Row>(frame.prefix, "length", length_value.data(), output, true);
         printPayload<Sch, Row>(frame.payload, output);
-        static_cast<void>(std::fputc('\n', output));
+        [[tbc::unsafe("output is the open stream the printer was given, and fputc writes one byte to it")]] {
+          static_cast<void>(std::fputc('\n', output));
+        }
       }
 
       template <typename Sch>
@@ -281,7 +283,10 @@ export {
 
         const FrameBytes frame{.prefix = prefix.view(), .payload = payload};
 
-        static_cast<void>(std::fputs("Frame:\n", output));
+        [[tbc::unsafe("output is the open stream the printer was given, and fputs writes a terminated literal to it")]] {
+          static_cast<void>(std::fputs("Frame:\n", output));
+        }
+
         printFrameRow<Sch, FrameRow::bytes>(frame, output);
         printFrameRow<Sch, FrameRow::labels>(frame, output);
         printFrameRow<Sch, FrameRow::values>(frame, output);
@@ -353,7 +358,10 @@ export {
           debug::appendColumns(columns, debug::Text<Memory>{memory, name}, bytes, value);
         });
 
-        static_cast<void>(std::fputs("Frame:\n", output));
+        [[tbc::unsafe("output is the open stream the printer was given, and fputs writes a terminated literal to it")]] {
+          static_cast<void>(std::fputs("Frame:\n", output));
+        }
+
         for (int row = 0; row < 3; ++row) {
           for (std::size_t i = 0; i < columns.size(); ++i) {
             const auto& column = columns[i];
@@ -368,7 +376,9 @@ export {
             }
           }
 
-          static_cast<void>(std::fputc('\n', output));
+          [[tbc::unsafe("output is the open stream the printer was given, and fputc writes one byte to it")]] {
+            static_cast<void>(std::fputc('\n', output));
+          }
         }
       }
 #endif

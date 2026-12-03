@@ -27,7 +27,7 @@ namespace telar::runtime {
         std::ranges::copy(file.directory, path.viewMut().subspan(root.size() + 1).begin());
         createPrivateDirectory({path.data(), length});
 
-        const FileDescriptor directory{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        [[tbc::unsafe("path is zeroed and holds length bytes, below its size, so a NUL ends them; O_DIRECTORY without O_CREAT passes no mode")]] const FileDescriptor directory{::open(path.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (!directory) {
           throw SystemError{"Open shell integration directory"};
         }
@@ -36,8 +36,11 @@ namespace telar::runtime {
 
         std::ranges::copy(file.name, name.viewMut().begin());
         struct stat state{};
-        if (::fstatat(directory.get(), name.data(), &state, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(state.st_mode)) {
-          continue;
+
+        [[tbc::unsafe("directory is the descriptor opened above, name is zeroed past file.name, an installed script's short name, so a NUL ends it, and fstatat fills the struct stat it is given")]] {
+          if (::fstatat(directory.get(), name.data(), &state, AT_SYMLINK_NOFOLLOW) == 0 && S_ISREG(state.st_mode)) {
+            continue;
+          }
         }
 
         if (const int failure = writePrivateFile(directory.get(), file.name, byteView(file.content), PrivateFileMode::replace); failure != 0) {
@@ -184,8 +187,10 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   bool ShellIntegration<Memory>::present() const noexcept {
-    if (::access(sentinel_.data(), R_OK) == 0) {
-      return true;
+    [[tbc::unsafe("sentinel_ is a ds::String, whose bytes a NUL follows")]] {
+      if (::access(sentinel_.data(), R_OK) == 0) {
+        return true;
+      }
     }
 
     try {

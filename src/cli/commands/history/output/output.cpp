@@ -78,7 +78,10 @@ namespace telar::runtime::cli::history {
       const auto seconds = static_cast<std::time_t>(startSeconds(entry));
       std::tm utc{};
 
-      ::gmtime_r(&seconds, &utc);
+      [[tbc::unsafe("gmtime_r reads seconds and fills utc, both of this frame")]] {
+        ::gmtime_r(&seconds, &utc);
+      }
+
       output.print("{:04}-{:02}-{:02} {:02}:{:02}:{:02}Z", utc.tm_year + tm_year_base, utc.tm_mon + 1, utc.tm_mday, utc.tm_hour, utc.tm_min, utc.tm_sec);
     }
 

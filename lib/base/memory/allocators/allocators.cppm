@@ -76,7 +76,9 @@ export {
       { memory.deallocate(pointer, size, alignment) } noexcept -> std::same_as<void>;
     };
 
-    class [[tbc::shared]] SystemAllocator {
+    // Send and Sync, as Rust's System allocator is: it holds nothing, and its functions call the
+    // C allocator, which any number of threads may call at once.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] SystemAllocator {
     public:
       static constexpr bool thread_safe = true;
 
@@ -240,8 +242,8 @@ export {
       ~Memory() = default;
     };
 
-    // A Memory that any number of threads may call at once.
-    class [[tbc::shared]] ConcurrentMemory : public Memory {
+    // A Memory that any number of threads may call at once, so a task on another thread may take it.
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] ConcurrentMemory : public Memory {
     public:
       static constexpr bool thread_safe = true;
 
@@ -285,8 +287,13 @@ export {
         std::conditional_t<ConcurrentAllocator<Upstream>, ConcurrentMemory, Memory>>;
 
     // Puts any allocator, test fakes included, behind Memory. It keeps the allocator by reference.
+    //
+    // Send and Sync as Upstream is: it holds only that reference, and each call forwards to the
+    // upstream, so it is called from other threads exactly when the upstream is. The marker asks
+    // Upstream for the trait it declares, Send for Send, where a reference sent to another thread
+    // needs Sync; the upstreams that declare Send, SystemAllocator, declare Sync too.
     template <Allocator Upstream>
-    class [[tbc::shared]] [[tbc::generic]] MemoryAdapter final : public MemoryInterface<Upstream> {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] MemoryAdapter final : public MemoryInterface<Upstream> {
     public:
       // constexpr, so that a unit declaring an adapter instantiates the constructor, and with it the
       // overrides, rather than only the unit that emits the vtable.
@@ -333,7 +340,7 @@ export {
       inline AllocatorRef(const AllocatorRef<Other, Memory>& other) noexcept // NOLINT(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): rebinding converts implicitly, as std::allocator's does
           : memory_(&other.memory()) {}
 
-      inline Value* allocate(std::size_t count) {
+      [[tbc::unsafe("the allocator returns storage for count values of their alignment, or the call throws")]] inline Value* allocate(std::size_t count) {
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(Value)) {
           throw std::bad_array_new_length{};
         }
@@ -392,15 +399,20 @@ export {
       BufferAllocator& operator=(BufferAllocator&&) = delete;
       ~BufferAllocator() = default;
 
-      inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+      [[tbc::unsafe("used_ bytes of the buffer are handed out, and std::align, given the power of two checked here, keeps what it returns within the rest")]] inline void* allocate(std::size_t size, std::size_t alignment) noexcept {
+        TELAR_CHECK(std::has_single_bit(alignment));
+
         if (used_ == buffer_.size()) {
           return upstream_.allocate(size, alignment);
         }
 
+        // Even an empty request takes a byte, so that what the buffer hands out lies inside it, where
+        // deallocate knows it, and never one past its end.
+        const auto taken = std::max<std::size_t>(size, 1);
         void* available = buffer_.data() + used_;
         auto remaining = buffer_.size() - used_;
-        if (void* aligned = std::align(alignment, size, available, remaining)) {
-          used_ = buffer_.size() - remaining + size;
+        if (void* aligned = std::align(alignment, taken, available, remaining)) {
+          used_ = buffer_.size() - remaining + taken;
           return aligned;
         }
 

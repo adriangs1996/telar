@@ -383,7 +383,7 @@ export {
       inline void inspect(Time now) noexcept {
         if (!hello_->tls()) {
           std::uint8_t byte = 0;
-          const auto count = ::recv(adopted_origin_.get(), &byte, 1, MSG_PEEK);
+          [[tbc::unsafe("recv writes at most one byte, into byte, a local")]] const auto count = ::recv(adopted_origin_.get(), &byte, 1, MSG_PEEK);
           if (count > 0) {
             state_ = State::established;
             return;
@@ -726,7 +726,10 @@ export {
         slots_.atMut(index).reset();
         occupied_.erase(index);
         half.getMut().finish(outcome, Clock::now());
-        producer_->publish(std::move(half));
+        // A slot is taken only once ensure found a producer, so this test always passes.
+        if (producer_ != nullptr) {
+          producer_->publish(std::move(half));
+        }
       }
 
       CaptureProducer* producer_;

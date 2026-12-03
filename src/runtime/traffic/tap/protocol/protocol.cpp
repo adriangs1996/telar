@@ -211,24 +211,28 @@ namespace telar::runtime::traffic {
     // The permission bits of the socket's group and of others, which a private socket leaves clear.
     constexpr mode_t shared_permissions = 0077;
     struct stat before{};
-    if (::lstat(std::data(address.sun_path), &before) != 0 || !S_ISSOCK(before.st_mode) || (before.st_mode & shared_permissions) != 0) {
+    // sun_path holds path, shorter than it and free of NUL, and the zeroed bytes after it end it.
+    [[tbc::unsafe("sun_path is NUL-terminated, and lstat fills before, a struct stat of this frame")]] const bool described = ::lstat(std::data(address.sun_path), &before) == 0;
+    if (!described || !S_ISSOCK(before.st_mode) || (before.st_mode & shared_permissions) != 0) {
       throw SystemError{"Traffic endpoint must be a private socket", EACCES};
     }
 
-    FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
+    [[tbc::unsafe("socket takes three integers and reads no memory")]] FileDescriptor socket{::socket(AF_UNIX, SOCK_STREAM, 0)};
     if (!socket) {
       throw SystemError{"Create traffic connection"};
     }
 
     setCloseOnExec(socket.get());
     suppressSocketSignals(socket.get());
-    if (::connect(socket.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) { // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    [[tbc::unsafe("connect reads sizeof(address) bytes of address, a sockaddr_un its family names")]] const bool connected = ::connect(socket.get(), reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the socket API passes every address family as a sockaddr
+    if (!connected) {
       throw SystemError{"Connect traffic endpoint"};
     }
 
     struct stat after{};
     const auto credentials = peerCredentials(socket.get());
-    if (!credentials || credentials->user != before.st_uid || (::geteuid() != 0 && credentials->user != ::geteuid()) || ::lstat(std::data(address.sun_path), &after) != 0 || before.st_dev != after.st_dev || before.st_ino != after.st_ino) {
+    [[tbc::unsafe("sun_path is still NUL-terminated, and lstat fills after, a struct stat of this frame")]] const bool same = credentials && credentials->user == before.st_uid && (::geteuid() == 0 || credentials->user == ::geteuid()) && ::lstat(std::data(address.sun_path), &after) == 0 && before.st_dev == after.st_dev && before.st_ino == after.st_ino;
+    if (!same) {
       throw SystemError{"Traffic endpoint identity changed", EACCES};
     }
 
@@ -237,7 +241,7 @@ namespace telar::runtime::traffic {
 
   void sendAll(int socket, std::span<const Byte> bytes) {
     while (!bytes.empty()) {
-      const auto count = ::send(socket, bytes.data(), bytes.size(), 0);
+      [[tbc::unsafe("send reads at most bytes.size() bytes of bytes")]] const auto count = ::send(socket, bytes.data(), bytes.size(), 0);
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }

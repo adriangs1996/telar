@@ -44,7 +44,8 @@ namespace telar::runtime::cli::machine {
       }
 
       ds::Array<char, PATH_MAX> directory{};
-      if (::getcwd(directory.dataMut(), directory.size()) == nullptr) {
+      [[tbc::unsafe("getcwd writes at most directory.size() bytes, a NUL among them, into directory")]] const auto* const resolved = ::getcwd(directory.dataMut(), directory.size());
+      if (resolved == nullptr) {
         throw fileError(sys::lastError());
       }
 
@@ -60,16 +61,19 @@ namespace telar::runtime::cli::machine {
       createPrivateDirectory(absolute.view().substr(0, slash == 0 ? 1 : slash));
       const auto parent = openPrivateParent(absolute);
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      const auto lock = openLockFile(parent.get(), lock_name.data());
+      const auto lock = openLockFile(parent.get(), lock_name);
       constexpr mode_t shared_permissions = 0077;
       struct stat state{};
-      if (!lock || ::fstat(lock.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || (state.st_mode & shared_permissions) != 0) {
+      const bool described = lock && sys::fstat(lock.get(), state) == 0;
+      if (!described || !S_ISREG(state.st_mode) || state.st_uid != ::geteuid() || (state.st_mode & shared_permissions) != 0) {
         throw CommandError{"InsecureFile"};
       }
 
-      while (::flock(lock.get(), LOCK_EX) != 0) {
-        if (sys::lastError() != EINTR) {
-          throw fileError(sys::lastError());
+      [[tbc::unsafe("flock takes the descriptor lock owns and a flag, and reads no memory")]] {
+        while (::flock(lock.get(), LOCK_EX) != 0) {
+          if (sys::lastError() != EINTR) {
+            throw fileError(sys::lastError());
+          }
         }
       }
 
@@ -105,9 +109,10 @@ namespace telar::runtime::cli::machine {
       ds::Map<std::string_view, Text, Memory> agents;
 
       [[nodiscard]] bool has(std::string_view tool) const {
-        const auto* const found = std::ranges::find(tool_names, tool);
+        const auto options = tool_names.view();
+        const auto found = std::ranges::find(options, tool);
 
-        return found != tool_names.end() && ((static_cast<unsigned>(tools) >> static_cast<unsigned>(found - tool_names.begin())) & 1U) != 0;
+        return found != options.end() && ((static_cast<unsigned>(tools) >> static_cast<unsigned>(found - options.begin())) & 1U) != 0;
       }
 
       // The directory the telar binary sits in there.
@@ -152,24 +157,26 @@ namespace telar::runtime::cli::machine {
       }
 
       static void addTool(Platform& result, std::string_view value) {
-        const auto* const tool = std::ranges::find(tool_names, value);
-        if (tool == tool_names.end()) {
+        const auto options = tool_names.view();
+        const auto tool = std::ranges::find(options, value);
+        if (tool == options.end()) {
           throw CommandError{"MachineProbeUnreadable"};
         }
 
-        result.tools |= static_cast<std::uint8_t>(1U << static_cast<unsigned>(tool - tool_names.begin()));
+        result.tools |= static_cast<std::uint8_t>(1U << static_cast<unsigned>(tool - options.begin()));
       }
 
       // An agent's `name:/path` there.
       static void addAgent(tbc::mut_a<Memory> memory, tbc::mut_a<Platform> result, std::string_view value) {
         const auto colon = value.find(':');
-        const auto* const agent = std::ranges::find(machine_agent_names, value.substr(0, colon));
-        if (colon == std::string_view::npos || agent == machine_agent_names.end() || colon + 1 == value.size() || value[colon + 1] != '/') {
+        const auto options = machine_agent_names.view();
+        const auto agent = std::ranges::find(options, value.substr(0, colon));
+        if (colon == std::string_view::npos || agent == options.end() || colon + 1 == value.size() || value[colon + 1] != '/') {
           throw CommandError{"MachineProbeUnreadable"};
         }
 
         // The key is the static name, so it outlives the probe's output.
-        const auto index = static_cast<std::size_t>(agent - machine_agent_names.begin());
+        const auto index = static_cast<std::size_t>(agent - options.begin());
 
         static_cast<void>(result.agents.assign(machine_agent_names[index], Text{memory, value.substr(colon + 1)}));
       }
@@ -308,7 +315,10 @@ namespace telar::runtime::cli::machine {
       }
 
       std::print(stdout, "{} [y/N] ", question);
-      static_cast<void>(std::fflush(stdout));
+      [[tbc::unsafe("fflush takes stdout, the process's own open stream")]] {
+        static_cast<void>(std::fflush(stdout));
+      }
+
       return answeredYes();
     }
 
@@ -320,7 +330,9 @@ namespace telar::runtime::cli::machine {
       std::uint8_t bits = 0;
 
       static std::size_t index(std::string_view agent) {
-        return static_cast<std::size_t>(std::ranges::find(agent_names, agent) - agent_names.begin());
+        const auto options = agent_names.view();
+
+        return static_cast<std::size_t>(std::ranges::find(options, agent) - options.begin());
       }
 
       [[nodiscard]] bool contains(std::string_view agent) const {
@@ -372,9 +384,8 @@ namespace telar::runtime::cli::machine {
 
     AgentSet localAgents(Memory& memory) {
       AgentSet found;
-      const auto* variable = std::getenv("PATH"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
       // Copied out of the environment, as std::env::var does: a call into the project may change it.
-      const Text path{memory, variable != nullptr ? std::string_view{variable} : std::string_view{}};
+      const Text path{memory, process_environment.lookup("PATH")};
       ds::Option<Text> login;
       bool asked = false;
       ds::Array<char, PATH_MAX> executable{};
@@ -625,12 +636,18 @@ fetch() {
 
       for (const auto& version : std::filesystem::directory_iterator{versions, failure}) {
         // A version is digits and dots: it is written into what the machine runs.
-        const auto name = version.path().filename().native();
+        const auto filename = version.path().filename();
+        const std::string_view name{filename.c_str()};
         const bool plain = !name.empty() && std::ranges::all_of(name, [](char letter) {
           return (letter >= '0' && letter <= '9') || letter == '.';
         });
 
-        if (plain && ::access((version.path() / "bin/nvim").c_str(), X_OK) == 0) {
+        if (!plain) {
+          continue;
+        }
+
+        const auto binary = version.path() / "bin/nvim";
+        if (accessPath(binary.c_str(), X_OK) == 0) {
           return version.path();
         }
       }
@@ -665,8 +682,10 @@ fetch() {
         return false;
       }
 
-      const Text parent{memory, packaged->parent_path().native()};
-      const Text version{memory, packaged->filename().native()};
+      const auto parent_path = packaged->parent_path();
+      const auto version_path = packaged->filename();
+      const Text parent{memory, std::string_view{parent_path.c_str()}};
+      const Text version{memory, std::string_view{version_path.c_str()}};
       const auto packed = launch::capture(
           memory,
           launch::words(memory, {"/bin/sh", "-c", R"(archive=$(mktemp "${TMPDIR:-/tmp}/telar-nvim.XXXXXX") && tar -czf "$archive" -C "$1" "$2" && printf %s "$archive")", "sh", parent.view(), version.view()}).view(),
@@ -678,9 +697,10 @@ fetch() {
       }
 
       const Text archive_path{memory, trimText(whole(packed), " \t\r\n")};
-      const FileDescriptor archive{::open(archive_path.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor archive{openPath(archive_path, combineFlags(O_RDONLY, O_CLOEXEC))};
 
-      static_cast<void>(::unlink(archive_path.data()));
+      static_cast<void>(unlinkPath(archive_path));
+
       if (!archive) {
         return false;
       }
@@ -818,8 +838,7 @@ fetch() {
 
     tbc::val_a<Text> localRoot(tbc::mut_a<Memory> memory, std::string_view agent, std::string_view home) {
       const auto* variable = rootVariable(agent);
-      const auto* set = std::getenv(variable); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-      const Text override{memory, set == nullptr ? std::string_view{} : std::string_view{set}};
+      const Text override{memory, variable == nullptr ? std::string_view{} : process_environment.lookup(variable)};
 
       return !override.empty() ? ds::format(memory, "{}{}", override.view(), agent == "opencode" ? "/opencode" : "") : ds::format(memory, "{}/{}", home, remoteRoot(agent));
     }
@@ -891,12 +910,13 @@ fetch() {
           : texts_(memory) {}
 
       void insert(std::string_view text) {
-        const auto* const position = std::ranges::lower_bound(texts_, text, {}, &Text::view);
-        if (position != texts_.end() && *position == text) {
+        const auto sorted = texts_.view();
+        const auto position = std::ranges::lower_bound(sorted, text, {}, &Text::view);
+        if (position != sorted.end() && *position == text) {
           return;
         }
 
-        static_cast<void>(texts_.insert(static_cast<std::size_t>(position - texts_.begin()), Text{texts_.memory(), text}));
+        static_cast<void>(texts_.insert(static_cast<std::size_t>(position - sorted.begin()), Text{texts_.memory(), text}));
       }
 
       [[nodiscard]] bool contains(std::string_view text) const {
@@ -961,9 +981,8 @@ fetch() {
 
       // The canonical path of `path`, when it resolves.
       [[nodiscard]] tbc::val_a<ds::Option<Text>> canonical(std::string_view path) const {
-        const Text given{memory_, path};
         ds::Array<char, PATH_MAX> resolved{};
-        if (::realpath(given.data(), resolved.dataMut()) == nullptr) {
+        if (!realpathOf(path, resolved.viewMut())) {
           return ds::none;
         }
 
@@ -1053,9 +1072,10 @@ fetch() {
           return;
         }
 
-        const FileDescriptor file{::open(real->data(), combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor file{openPath(*real, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
         struct stat state{};
-        if (!file || ::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode)) {
+        const bool described = file && sys::fstat(file.get(), state) == 0;
+        if (!described || !S_ISREG(state.st_mode)) {
           return;
         }
 
@@ -1078,7 +1098,7 @@ fetch() {
         ds::Array<char, read_chunk_bytes> buffer{};
 
         for (;;) {
-          const auto count = ::read(file.get(), buffer.dataMut(), buffer.size());
+          const auto count = sys::read(file.get(), buffer.viewMut());
           if (count < 0 && sys::lastError() == EINTR) {
             continue;
           }
@@ -1155,8 +1175,7 @@ fetch() {
           return;
         }
 
-        const Text local_text{memory_, local};
-        const FileDescriptor directory{::open(local_text.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        const FileDescriptor directory{openPath(local, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
         if (!directory) {
           return;
         }
@@ -1176,7 +1195,7 @@ fetch() {
 
           // As the directory listing's types do, through symlinks.
           struct stat state{};
-          if (::fstatat(directory.get(), name.data(), &state, 0) != 0) {
+          if (fstatAtPath(directory.get(), name, state, 0) != 0) {
             continue;
           }
 
@@ -1683,12 +1702,12 @@ fetch() {
       }
 
       try {
-        const auto* variable = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        if (variable == nullptr) {
+        const auto variable = process_environment.lookupOption("HOME");
+        if (!variable) {
           throw CommandError{"HomeUnavailable"};
         }
 
-        const Text home{memory, variable};
+        const Text home{memory, *variable};
         ConfigSync sync{memory, {.local = home.view(), .remote = platform.home}};
 
         sync.run(report, destination, platform, wanted);
@@ -2116,14 +2135,14 @@ fetch() {
           return ds::none;
         }
 
-        const auto* home = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-        if (home == nullptr) {
+        const auto home = process_environment.lookupOption("HOME");
+        if (!home) {
           return ds::none;
         }
 
         static constexpr ds::Array<std::string_view, 1> pi_files{"settings.json"};
         static constexpr ds::Array<std::string_view, 2> opencode_files{"opencode.json", "opencode.jsonc"};
-        const auto root = localRoot(memory_, agent, home);
+        const auto root = localRoot(memory_, agent, *home);
         const auto filenames = agent == "pi" ? std::span<const std::string_view>{pi_files.view()} : std::span<const std::string_view>{opencode_files.view()};
 
         for (const auto name : filenames) {
@@ -2337,7 +2356,10 @@ fetch() {
         }
 
         std::print(stdout, "Paste {} for {} (Enter to finish in the pane instead): ", *request.plan.paste, request.agent.name);
-        static_cast<void>(std::fflush(stdout));
+        [[tbc::unsafe("fflush takes stdout, the process's own open stream")]] {
+          static_cast<void>(std::fflush(stdout));
+        }
+
         ds::Array<char, answer_bytes> answer{};
         if (std::cin.getline(answer.dataMut(), answer.size())) {
           const auto text = trimText(std::string_view{answer.data()}, " \r\t");
@@ -2492,9 +2514,10 @@ fetch() {
       static void recordResults(MachineProfiles& profiles, std::string_view label, const Results& results) {
         for (std::size_t index = 0; index < results.size(); ++index) {
           if (results[index]) {
-            const auto* const found = std::ranges::find(machine_agent_names, agent_names[index]);
+            const auto options = machine_agent_names.view();
+            const auto found = std::ranges::find(options, agent_names[index]);
 
-            profiles.recordLogin(label, static_cast<MachineAgent>(found - machine_agent_names.begin()), *results[index]);
+            profiles.recordLogin(label, static_cast<MachineAgent>(found - options.begin()), *results[index]);
           }
         }
       }
@@ -2655,11 +2678,12 @@ fetch() {
     // A file's SHA-256, as 64 lowercase hexadecimal digits.
     using Digest = FixedText<digest_hex_bytes>;
 
-    Digest fileDigest(const char* path) {
+    Digest fileDigest(const Text& path) {
       constexpr std::size_t chunk_bytes = 64 * std::size_t{1024};
-      const FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NONBLOCK, O_CLOEXEC))};
       struct stat state{};
-      if (!file || ::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode)) {
+      const bool described = file && sys::fstat(file.get(), state) == 0;
+      if (!described || !S_ISREG(state.st_mode)) {
         throw CommandError{"SetupBinaryUnreadable"};
       }
 
@@ -2667,7 +2691,7 @@ fetch() {
       ds::Array<char, chunk_bytes> buffer{};
 
       for (;;) {
-        const auto count = ::read(file.get(), buffer.dataMut(), buffer.size());
+        const auto count = sys::read(file.get(), buffer.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -2748,9 +2772,9 @@ fetch() {
     };
 
     std::string_view releasesUrl() {
-      const auto* configured = std::getenv("TELAR_RELEASES_URL"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+      const auto configured = process_environment.lookup("TELAR_RELEASES_URL");
 
-      return (configured != nullptr) && ((*configured) != 0) ? std::string_view{configured} : std::string_view{"https://github.com/adriangs1996/telar/releases"};
+      return !configured.empty() ? configured : std::string_view{"https://github.com/adriangs1996/telar/releases"};
     }
 
     Digest releaseDigest(Memory& memory, std::string_view asset) {
@@ -2823,12 +2847,12 @@ fetch() {
 
       for (const std::string_view tool : {"telar-runtime", "telar-config-check", "telar-gateway"}) {
         const auto sibling = ds::format(memory, "{}/{}", parentOf(*build.binary), tool);
-        if (::access(sibling.data(), R_OK) != 0) {
+        if (accessPath(sibling, R_OK) != 0) {
           continue;
         }
 
         try {
-          const auto digest = fileDigest(sibling.data());
+          const auto digest = fileDigest(sibling);
           const auto remote = ds::format(memory, "{}/{}", platform.binDirectory(), tool);
           static constexpr std::string_view hasher = R"Hash(hash() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi
@@ -2848,7 +2872,7 @@ fetch() {
             throw CommandError{"MachineUnreachable"};
           }
 
-          const FileDescriptor runtime{::open(sibling.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+          const FileDescriptor runtime{openPath(sibling, combineFlags(O_RDONLY, O_CLOEXEC))};
           if (!runtime) {
             throw fileError(sys::lastError());
           }
@@ -2887,8 +2911,7 @@ cat > "$temporary" && [ "$(hash "$temporary")" = "$expected" ] && chmod 755 "$te
     bool uploadBinary(Memory& memory, SetupReport& report, const Target& target, const Install& build) {
       const auto short_digest = build.digest->view().substr(0, MachineId::hex_digits);
       const auto upload_command = ds::format(memory, R"(exec /bin/sh -c 'umask 077 && mkdir -p "$HOME/.local/share/telar/versions" && exec cat > "$HOME/.local/share/telar/versions/.upload-{}"')", short_digest);
-      const Text binary_path{memory, *build.binary};
-      const FileDescriptor binary{::open(binary_path.data(), combineFlags(O_RDONLY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor binary{openPath(*build.binary, combineFlags(O_RDONLY, O_CLOEXEC))};
       if (!binary) {
         report.end(Step::telar, Status::failed, "{}: cannot open --binary", fileError(sys::lastError()).what());
         return false;
@@ -2972,9 +2995,9 @@ cat > "$temporary" && [ "$(hash "$temporary")" = "$expected" ] && chmod 755 "$te
         appendAssign(script, {.name = "digest", .value = digest->view()});
         appendAssign(script, {.name = "version", .value = version});
         appendAssign(script, {.name = "bin_dir", .value = platform.binDirectory()});
-        if (const auto* url = std::getenv("TELAR_RELEASES_URL")) { // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
+        if (const auto url = process_environment.lookupOption("TELAR_RELEASES_URL")) {
           // Copied out of the environment, as std::env::var does: a call into the project may change it.
-          const Text releases_url{memory, url};
+          const Text releases_url{memory, *url};
 
           appendAssign(script, {.name = "TELAR_RELEASES_URL", .value = releases_url});
           script.append("export TELAR_RELEASES_URL\n");
@@ -3106,15 +3129,15 @@ exit 1
       build.binary = binary_path;
       const Text binary{memory, binary_path};
 
-      build.digest = fileDigest(binary.data());
+      build.digest = fileDigest(binary);
       ds::formatTo(build.directory, "-{}", build.digest->view().substr(0, MachineId::hex_digits));
       for (const std::string_view tool : {"telar-runtime", "telar-config-check", "telar-gateway"}) {
         const auto companion = ds::format(memory, "{}/{}", parentOf(binary_path), tool);
-        if (::access(companion.data(), R_OK) != 0) {
+        if (accessPath(companion, R_OK) != 0) {
           throw CommandError{"SetupBinaryCompanionsMissing"};
         }
 
-        ds::formatTo(build.directory, "-{}", fileDigest(companion.data()).view().substr(0, MachineId::hex_digits));
+        ds::formatTo(build.directory, "-{}", fileDigest(companion).view().substr(0, MachineId::hex_digits));
       }
     }
 
@@ -3340,11 +3363,13 @@ mkdir -p "$HOME/.local/bin" && "$telar" cli install --dir "$HOME/.local/bin" >/d
 
       if (!run.report.json) {
         std::println(stdout, "Setting up {} ({}) with telar {}", target.label.data(), target.destination.data(), version);
-        static_cast<void>(std::fflush(stdout));
+        [[tbc::unsafe("fflush takes stdout, the process's own open stream")]] {
+          static_cast<void>(std::fflush(stdout));
+        }
       }
 
       // A terminal, or the window that runs setup with --events, answers its questions.
-      const bool interactive = options.events || (!options.json && (::isatty(STDIN_FILENO) != 0));
+      const bool interactive = options.events || (!options.json && sys::isatty(STDIN_FILENO));
 
       if (options.confirm) {
         if (const auto status = confirm(run, interactive)) {

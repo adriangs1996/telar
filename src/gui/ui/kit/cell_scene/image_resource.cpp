@@ -32,14 +32,17 @@ namespace telar::gui::qt {
     uint8x16_t premultiplied(uint8x16_t pixels) noexcept {
       constexpr ds::Array<std::uint8_t, vector_bytes> alpha_indices{3, 3, 3, 16, 7, 7, 7, 16, 11, 11, 11, 16, 15, 15, 15, 16};
       constexpr int channel_bits = 8;
-      const auto alphas = vorrq_u8(vqtbl1q_u8(pixels, vld1q_u8(alpha_indices.data())), vreinterpretq_u8_u32(vdupq_n_u32(alpha_mask)));
+      [[tbc::unsafe("vld1q_u8 reads 16 bytes at alpha_indices, an array of vector_bytes, 16")]] const auto indices = vld1q_u8(alpha_indices.data());
+      const auto alphas = vorrq_u8(vqtbl1q_u8(pixels, indices), vreinterpretq_u8_u32(vdupq_n_u32(alpha_mask)));
       auto low = vmull_u8(vget_low_u8(pixels), vget_low_u8(alphas));
       auto high = vmull_high_u8(pixels, alphas);
 
-      low = vsraq_n_u16(low, low, channel_bits);
-      high = vsraq_n_u16(high, high, channel_bits);
+      [[tbc::unsafe("the shift intrinsics compute on vector values with a constant shift in their range and touch no memory")]] {
+        low = vsraq_n_u16(low, low, channel_bits);
+        high = vsraq_n_u16(high, high, channel_bits);
 
-      return vcombine_u8(vrshrn_n_u16(low, channel_bits), vrshrn_n_u16(high, channel_bits));
+        return vcombine_u8(vrshrn_n_u16(low, channel_bits), vrshrn_n_u16(high, channel_bits));
+      }
     }
 
     void convertRow(std::span<const std::uint8_t> input, std::span<std::uint8_t> output, int width) noexcept {
@@ -56,7 +59,10 @@ namespace telar::gui::qt {
         auto all = vdupq_n_u8(channel_maximum);
 
         for (std::size_t index = 0; index < vectors.size(); ++index) {
-          vectors.atMut(index) = vld1q_u8(block_input.subspan(index * vector_bytes, vector_bytes).data());
+          [[tbc::unsafe("vld1q_u8 reads 16 bytes at a subspan of vector_bytes, 16, which hardened subspan bounds")]] {
+            vectors.atMut(index) = vld1q_u8(block_input.subspan(index * vector_bytes, vector_bytes).data());
+          }
+
           all = vandq_u8(all, vectors[index]);
         }
 
@@ -67,7 +73,9 @@ namespace telar::gui::qt {
         }
 
         for (std::size_t index = 0; index < vectors.size(); ++index) {
-          vst1q_u8(block_output.subspan(index * vector_bytes, vector_bytes).data(), vectors[index]);
+          [[tbc::unsafe("vst1q_u8 writes 16 bytes at a subspan of vector_bytes, 16, which hardened subspan bounds")]] {
+            vst1q_u8(block_output.subspan(index * vector_bytes, vector_bytes).data(), vectors[index]);
+          }
         }
       }
 
@@ -78,6 +86,45 @@ namespace telar::gui::qt {
         qToUnaligned(pixel, output.subspan(offset, sizeof(QRgb)).data());
       }
     }
+
+    // Rows [begin, end) of one conversion: `input` views them in the source and `output` in the
+    // destination, each bounded to those rows, so blocks of disjoint ranges share no byte.
+    //
+    // Send, as Rust's &[u8] and &mut [u8] are; std::span is not modeled (D9), so it is declared.
+    // A block's spans view the pixels of two QImages, not the images: a worker reads its source
+    // rows, which no thread writes while the conversion runs, and writes its output rows, which no
+    // other block reaches, since convertedPixels makes one block per disjoint range of rows and
+    // moves it into the task that converts it. That thread waits for every task before the scope
+    // that holds both images ends.
+    struct [[tbc::send]] RowBlock {
+      std::span<const std::uint8_t> input;
+      std::span<std::uint8_t> output;
+      std::size_t input_stride = 0;
+      std::size_t output_stride = 0;
+      std::size_t rows = 0;
+      int width = 0;
+
+      // Rows [begin, end) of whole, which holds them all: each image holds height rows of its stride.
+      static tbc::val_a<RowBlock> of(tbc::ref_a<const RowBlock> whole, int begin, int end) noexcept {
+        const auto first = static_cast<std::size_t>(begin);
+        const auto count = static_cast<std::size_t>(end - begin);
+
+        return {
+            .input = whole.input.subspan(first * whole.input_stride, count * whole.input_stride),
+            .output = whole.output.subspan(first * whole.output_stride, count * whole.output_stride),
+            .input_stride = whole.input_stride,
+            .output_stride = whole.output_stride,
+            .rows = count,
+            .width = whole.width,
+        };
+      }
+
+      void convert() noexcept {
+        for (std::size_t row = 0; row < rows; ++row) {
+          convertRow(input.subspan(row * input_stride), output.subspan(row * output_stride), width);
+        }
+      }
+    };
 
     QThreadPool& conversionWorkers() {
       struct [[tbc::shared]] Workers {
@@ -121,16 +168,18 @@ namespace telar::gui::qt {
         return {};
       }
 
-      const auto input_bytes = imageBytes(source);
-      auto output_bytes = imageBytes(retained);
-      const auto input_stride = static_cast<std::size_t>(source.bytesPerLine());
-      const auto output_stride = static_cast<std::size_t>(retained.bytesPerLine());
-      const auto width = source.width();
       const auto height = source.height();
-      const auto convert_rows = [&](int begin, int end) noexcept {
-        for (int row = begin; row < end; ++row) {
-          convertRow(input_bytes.subspan(static_cast<std::size_t>(row) * input_stride), output_bytes.subspan(static_cast<std::size_t>(row) * output_stride), width);
-        }
+      const RowBlock whole{
+          .input = imageBytes(source),
+          .output = imageBytes(retained),
+          .input_stride = static_cast<std::size_t>(source.bytesPerLine()),
+          .output_stride = static_cast<std::size_t>(retained.bytesPerLine()),
+          .rows = static_cast<std::size_t>(height),
+          .width = source.width(),
+      };
+
+      const auto block_of = [&whole](int begin, int end) {
+        return RowBlock::of(whole, begin, end);
       };
 
       constexpr qsizetype parallel_bytes = qsizetype{1024} * 1024;
@@ -140,37 +189,37 @@ namespace telar::gui::qt {
         if (workers.maxThreadCount() > 1 && height >= parallel_parts) {
           const auto first = height / parallel_parts;
           const auto second = first + first;
-          auto first_future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(first, second);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto first_future = QtConcurrent::run(&workers, [block = block_of(first, second)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish_first = qScopeGuard([&] {
             first_future.waitForFinished();
           });
 
-          auto second_future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(second, height);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto second_future = QtConcurrent::run(&workers, [block = block_of(second, height)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish_second = qScopeGuard([&] {
             second_future.waitForFinished();
           });
 
-          convert_rows(0, first);
+          block_of(0, first).convert();
         } else {
           const auto middle = height / 2;
-          auto future = QtConcurrent::run(&workers, [&] noexcept {
-            convert_rows(middle, height);
+          [[tbc::unsafe("a scope guard, made right after the task starts, waits for it before this scope ends, so the rows of source and retained its block views outlive it")]] auto future = QtConcurrent::run(&workers, [block = block_of(middle, height)] mutable noexcept {
+            block.convert();
           });
 
           const auto finish = qScopeGuard([&] {
             future.waitForFinished();
           });
 
-          convert_rows(0, middle);
+          block_of(0, middle).convert();
         }
       } else {
-        convert_rows(0, height);
+        block_of(0, height).convert();
       }
 
       return retained;
@@ -230,7 +279,7 @@ namespace telar::gui::qt {
       setOpacity(0);
       auto node = createSceneImage(window);
 
-      node->setTexture(resource_->texture_.get());
+      node->setTexture(resource.texture_.get());
       node->setOwnsTexture(false);
       node->setFiltering(QSGTexture::Linear);
       const auto& source = geometry.source;
@@ -246,7 +295,7 @@ namespace telar::gui::qt {
         next_->previous_ = tbc::raw(this);
       }
 
-      resource_->first_node_ = tbc::raw(this);
+      resource.first_node_ = tbc::raw(this);
     }
 
     ~ImageDrawNode() override;
@@ -279,7 +328,7 @@ namespace telar::gui::qt {
 
   // Out of line, so that this unit alone emits the class's vtable.
   void UploadTexture::commitTextureOperations([[maybe_unused]] QRhi* rhi, QRhiResourceUpdateBatch* updates) {
-    if (!pixels_.isNull()) {
+    if (updates != nullptr && !pixels_.isNull()) {
       updates->uploadTexture(rhiTexture(), pixels_);
       pixels_ = {};
     }
@@ -333,7 +382,12 @@ namespace telar::gui::qt {
     }
 
     clear();
-    std::unique_ptr<QRhiTexture> native{window.rhi()->newTexture(QRhiTexture::RGBA8, pixels.size())};
+    auto* const rhi = window.rhi();
+    if (rhi == nullptr) {
+      return false;
+    }
+
+    std::unique_ptr<QRhiTexture> native{rhi->newTexture(QRhiTexture::RGBA8, pixels.size())};
     if (!native || !native->create()) {
       return false;
     }
@@ -372,8 +426,8 @@ namespace telar::gui::qt {
 
       node->resource_ = nullptr;
       node->invalidate();
-      if (node->parent() != nullptr) {
-        node->parent()->removeChildNode(node.get());
+      if (auto* const parent_node = node->parent(); parent_node != nullptr) {
+        parent_node->removeChildNode(node.get());
       }
     }
   }

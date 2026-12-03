@@ -163,11 +163,12 @@ namespace telar::gui::qt {
   QSGNode* ProviderMark::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
     std::unique_ptr<ProviderNode> node{dynamic_cast<ProviderNode*>(previous)};
 
-    if (window() == nullptr || width() <= 0 || height() <= 0 || (provider_ == AgentProvider::unknown && !telar_mark_ && symbol_.isEmpty())) {
+    const auto* const scene_window = window();
+    if (scene_window == nullptr || width() <= 0 || height() <= 0 || (provider_ == AgentProvider::unknown && !telar_mark_ && symbol_.isEmpty())) {
       return nullptr;
     }
 
-    const auto scale = window()->effectiveDevicePixelRatio();
+    const auto scale = scene_window->effectiveDevicePixelRatio();
     // Rasterized at twice the size it is drawn, with mipmaps, so a reduced, rotated or
     // scaled mark stays smooth.
     constexpr qreal supersample = 2;
@@ -191,7 +192,7 @@ namespace telar::gui::qt {
         return nullptr;
       }
 
-      std::unique_ptr<QSGTexture> texture{window()->createTextureFromImage(pixels, QQuickWindow::TextureHasMipmaps)};
+      std::unique_ptr<QSGTexture> texture{scene_window->createTextureFromImage(pixels, QQuickWindow::TextureHasMipmaps)};
       if (!texture) {
         return nullptr;
       }

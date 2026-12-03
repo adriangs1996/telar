@@ -71,7 +71,8 @@ namespace telar::gui::application {
 
     // The block's separator at the view's top, the lines that match under it.
     auto* pane = findPaneMut(pane_id);
-    if (const auto index = pane == nullptr ? ds::none : terminal::filter::indexOf(block_filter, *pane)) {
+    const auto index = pane == nullptr ? ds::none : terminal::filter::indexOf(block_filter, *pane);
+    if (pane != nullptr && index) {
       refreshFolds(*pane);
       scrollToShownRow(*pane, pane->folds.display(separatorRow(*pane, *index)));
     }
@@ -104,7 +105,7 @@ namespace telar::gui::application {
     auto* pane = findPaneMut(pane_id);
     const auto index = pane == nullptr ? ds::none : terminal::filter::indexOf(block_filter, *pane);
     // The block left the scrollback, or its rows were numbered anew: nothing is left to filter.
-    if (!index) {
+    if (pane == nullptr || !index) {
       static_cast<void>(feature::close(block_filter));
       if (pane != nullptr) {
         refreshFolds(*pane);
@@ -125,7 +126,7 @@ namespace telar::gui::application {
   bool Session::receiveFilterRows(const PaneRows& reply) {
     auto* pane = findPaneMut(reply.pane_id);
     const auto index = pane == nullptr ? ds::none : terminal::filter::indexOf(block_filter, *pane);
-    if (!index) {
+    if (pane == nullptr || !index) {
       return feature::fail(block_filter, reply.request_id);
     }
 

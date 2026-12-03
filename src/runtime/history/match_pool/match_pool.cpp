@@ -29,10 +29,11 @@ namespace telar::runtime {
     started_ = true;
     for (std::size_t worker = 1; worker < workers_; ++worker) {
       try {
-        helpers_.atMut(worker - 1) = startThread("start history match helper", [this, worker] {
-          help(worker);
+        [[tbc::unsafe("the helper borrows the pool, which neither moves nor copies, and whose destructor joins every helper started before any member is destroyed")]] auto helper = startThread("start history match helper", [&pool = *this, worker] {
+          pool.help(worker);
         });
 
+        helpers_.atMut(worker - 1) = std::move(helper);
         ++helpers_started_;
       } catch (...) {
         // The helpers that started share the work; with none, the asking thread does it alone.

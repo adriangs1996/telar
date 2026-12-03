@@ -137,14 +137,14 @@ namespace {
 
     for (const std::size_t length : {0, 1, 7, 16, 31, 32, 33, 1024, 128 * 1024}) {
       bytes.fill(73);
-      eraseSensitive(bytes.dataMut() + 1, length);
+      eraseSensitive(std::as_writable_bytes(bytes.viewMut().subspan(1, length)));
       check(bytes.front() == 73 && bytes[length + 1] == 73);
       check(std::all_of(bytes.begin() + 1, bytes.begin() + 1 + length, [](auto value) {
         return value == 0;
       }));
     }
 
-    eraseSensitive(nullptr, 0);
+    eraseSensitive(std::span<std::byte>{});
   }
 
   void testMemory() {

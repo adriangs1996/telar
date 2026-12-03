@@ -278,12 +278,16 @@ namespace {
 
     {
       bool locked = false;
-      LocalListener listener{path, [&locked, &path] { locked = ::access(path.c_str(), F_OK) != 0; }};
+      LocalListener listener{path, [&locked, &path] {
+                               locked = ::access(path.c_str(), F_OK) != 0;
+                             }};
       bool rejected = false;
 
       check(locked);
       try {
-        LocalListener duplicate{path, [&locked] { locked = false; }};
+        LocalListener duplicate{path, [&locked] {
+                                  locked = false;
+                                }};
       } catch (const SystemError&) {
         rejected = true;
       }

@@ -61,7 +61,7 @@ export {
   namespace telar::runtime {
 
     // Whether Codex's hook settings, where the CLI installs them, run `telar hook codex`.
-    bool codexHooksInstalled(const char* override_directory, std::string_view home) noexcept;
+    bool codexHooksInstalled(std::string_view override_directory, std::string_view home) noexcept;
 
     bool hooksInstalled(AgentProvider provider, SessionHost host) noexcept;
 

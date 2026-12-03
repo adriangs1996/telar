@@ -79,7 +79,12 @@ export {
     inline constexpr std::size_t description_title_bytes = 96;
     inline constexpr std::size_t agent_session_id_bytes = 16;
 
-    struct DescriptionOptions {
+    // Send and Sync, as Rust's `unsafe impl` would say: the options go to the generator's worker.
+    // - arguments views texts its caller keeps unchanged until every worker holding the options
+    //   is joined, the runtime's options, as Rust's `&'a [&'a str]` is Send and Sync; the span
+    //   and its views are standard types the rule does not see into (D9).
+    // - timeout is a count.
+    struct [[tbc::send]] [[tbc::sync]] DescriptionOptions {
       static constexpr std::chrono::milliseconds default_timeout{15'000};
       std::span<const std::string_view> arguments;
       std::chrono::milliseconds timeout{default_timeout};

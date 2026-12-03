@@ -72,7 +72,7 @@ export {
           if (header_length_ != header_.size()) {
             const auto count = std::min(header_.size() - header_length_, input.size());
 
-            std::memcpy(header_.dataMut() + header_length_, input.data(), count);
+            std::ranges::copy(input.first(count), header_.viewMut().subspan(header_length_, count).begin());
             header_length_ += count;
             input = input.subspan(count);
             if (header_length_ != header_.size()) {

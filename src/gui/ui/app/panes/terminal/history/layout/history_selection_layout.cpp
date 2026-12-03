@@ -115,10 +115,12 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (!clock_.isNull()) {
       clock_->attach(*this);
-      frame_connection_ = connect(window(), &QQuickWindow::afterAnimating, this, &HistorySelectionLayout::prepareFrame);
+      frame_connection_ = connect(scene_window, &QQuickWindow::afterAnimating, this, &HistorySelectionLayout::prepareFrame);
     }
 
     dirty_ = true;

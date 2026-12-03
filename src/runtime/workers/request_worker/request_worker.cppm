@@ -42,11 +42,25 @@ export {
     // request is accepted. That protocol is audited here, as the unsafe code behind a Rust channel is, so
     // the worker is [[tbc::shared]]; callers still see that it keeps what they submit.
     //
+    // Send and Sync, as Rust's `unsafe impl` would say, when `Service` is: the worker's thread and
+    // its owner share it, and each member is either one side's alone or synchronized.
+    // - service_ is built before the thread starts, which happens-before the thread's body; then
+    //   only the thread calls observe. The owner calls stop only in the destructor, and every
+    //   ObservationService's stop is empty, sets an atomic flag or closes a locked channel, which
+    //   is safe beside a running observe. That is a promise of each service the concept does not
+    //   state and no check enforces: a new service whose stop does more must keep it.
+    // - request_, result_, busy_ and stopping_ are read and written under mutex_ on both sides;
+    //   processing_ is the thread's alone. A result that views processing_ or the service is
+    //   consumed on the owner's thread before its next submit lets the thread replace either.
+    // - result_ready_ is atomic; signal_ and *completion_ are pipes, which the kernel serializes;
+    //   mutex_, ready_ and completed_ synchronize themselves.
+    // - thread_ is the owner's alone, and the destructor joins it before any member is destroyed.
+    //
     // Kept whole: tests instantiate it with their own fake Service (descent_test's DescentProbe over a
     // GatedLineageInspector).
     template <typename Service>
       requires ObservationService<std::remove_reference_t<Service>>
-    class [[tbc::shared]] [[tbc::generic]] ObservationWorker {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] ObservationWorker {
       using Request = std::remove_reference_t<Service>::Request;
       using Result = std::remove_reference_t<Service>::Result;
 
@@ -59,10 +73,14 @@ export {
       template <typename... Arguments>
       inline ObservationWorker(CompletionSignal* completion, std::in_place_t /*in_place*/, Arguments&&... arguments)
           : service_(std::forward<Arguments>(arguments)...),
-            completion_(completion),
-            thread_(startThread("Start observation worker", [this] {
-              run();
-            })) {}
+            completion_(completion) {
+        // Started once every member it reads is built, as thread_ comes last.
+        [[tbc::unsafe("the thread borrows the worker, which neither moves nor copies, and its destructor joins the thread before any member is destroyed")]] {
+          thread_ = startThread("Start observation worker", [&worker = *this] {
+            worker.run();
+          });
+        }
+      }
 
       inline ~ObservationWorker() {
         {
@@ -204,7 +222,6 @@ export {
       bool busy_ = false;
       std::atomic<bool> result_ready_{false};
       bool stopping_ = false;
-      // Last, so the thread starts once every member it reads is built.
       std::jthread thread_;
     };
 
@@ -391,11 +408,25 @@ export {
       { service.process(request, reply) } -> std::same_as<void>;
     };
 
+    // Send and Sync, as Rust's `unsafe impl` would say, when `Memory` and `Service` are: the worker's
+    // thread and its owner share it, and each member is either one side's alone or synchronized.
+    // - memory_ is a ConcurrentAllocator, which any number of threads may call at once.
+    // - service_ is lent by an owner that may call it beside the thread (acceptsInternal and stop
+    //   here, its own queries elsewhere), so the real condition on Service is Sync. The marker asks
+    //   Service for Send only, the trait it asks of the class, so that Sync is this comment's
+    //   promise, which each Service upholds by synchronizing what both threads call.
+    // - requests_, batch_, overflow_, completions_, outstanding_, stopping_, the active_ request
+    //   and queue_metrics_ are read and written under mutex_ on both sides; a Job taken out of the
+    //   queues is the thread's alone until its reply is queued under mutex_ again.
+    // - active_cancelled_ and internal_failures_ are atomic; signal_ is a pipe, which the kernel
+    //   serializes; mutex_ and the condition variables synchronize themselves.
+    // - thread_ is the owner's alone, and the destructor joins it before any member is destroyed.
+    //
     // Kept whole: tests instantiate it with their own fake Service (history_capacity_test's
     // ControlledHistoryService).
     template <ConcurrentAllocator Memory, typename Service>
       requires RequestService<Service, Memory>
-    class [[tbc::generic]] RequestWorker {
+    class [[tbc::send]] [[tbc::sync]] [[tbc::generic]] RequestWorker {
     public:
       inline explicit RequestWorker(Memory& memory, Service& service)
           : memory_(memory),
@@ -403,10 +434,14 @@ export {
             requests_(memory),
             batch_(memory),
             overflow_(memory),
-            completions_(memory),
-            thread_(startThread("start request worker", [this] {
-              run();
-            })) {}
+            completions_(memory) {
+        // Started once every member it reads is built, as thread_ comes last.
+        [[tbc::unsafe("the thread borrows the worker, which neither moves nor copies, and its destructor joins the thread before any member is destroyed")]] {
+          thread_ = startThread("start request worker", [&worker = *this] {
+            worker.run();
+          });
+        }
+      }
 
       inline ~RequestWorker() {
         {
@@ -958,7 +993,6 @@ export {
 #if TELAR_DIAGNOSTICS
       diagnostics::RequestQueueSnapshot queue_metrics_;
 #endif
-      // Last, so the thread starts once every member it reads is built.
       std::jthread thread_;
     };
 

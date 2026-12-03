@@ -130,7 +130,8 @@ namespace telar::runtime::cli {
 
     while (!connectExisting(connection, paths.socket.data())) {
       int status = 0;
-      if (::waitpid(child, &status, WNOHANG) == child) {
+      [[tbc::unsafe("waitpid writes one int, status")]] const bool exited = ::waitpid(child, &status, WNOHANG) == child;
+      if (exited) {
         return RuntimeStart::exited;
       }
 
@@ -181,12 +182,17 @@ namespace telar::runtime::cli {
     void stopRuntime(const char* socket) {
       ds::Option<RuntimeConnection> connection;
       if (!connectExisting(connection, socket)) {
-        std::puts("telar runtime is not running");
+        [[tbc::unsafe("puts reads a NUL-terminated literal")]] {
+          std::puts("telar runtime is not running");
+        }
+
         return;
       }
 
       connection.getMut().requestStop();
-      std::puts("telar runtime is stopping");
+      [[tbc::unsafe("puts reads a NUL-terminated literal")]] {
+        std::puts("telar runtime is stopping");
+      }
     }
 
   }
@@ -199,7 +205,10 @@ namespace telar::runtime::cli {
     command.push(tbc::raw(const_cast<char*>(runtime.cStr()))); // NOLINT(cppcoreguidelines-pro-type-const-cast): execv's C signature takes the arguments as char*, and does not write them
     command.extend({arguments.begin(), arguments.end()});
     command.push(nullptr);
-    ::execv(runtime.cStr(), command.data());
+    [[tbc::unsafe("cStr ends in a NUL, and command holds argv's NUL-terminated strings and the null that ends the list")]] {
+      ::execv(runtime.cStr(), command.data());
+    }
+
     throw SystemError{"Start telar-runtime, which must be installed beside telar"};
   }
 

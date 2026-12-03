@@ -171,15 +171,13 @@ namespace telar::msgpack {
 
     // The same bytes as text and as the bytes a value holds.
     std::span<const std::uint8_t> byteView(std::string_view text) noexcept {
-#pragma clang unsafe_buffer_usage begin
-      return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a byte may alias a character, and no cast-free view reads text as bytes
-#pragma clang unsafe_buffer_usage end
+      return ds::asBytes(text);
     }
 
   }
 
   tbc::val_a<std::string_view> Token::text() const noexcept {
-    return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): a character may alias a byte, and no cast-free view reads bytes as text
+    return ds::asText(bytes);
   }
 
   ds::Option<std::uint64_t> Reader::load(Width width, std::size_t skip) const noexcept {

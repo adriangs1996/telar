@@ -64,7 +64,7 @@ namespace telar::gui::platform {
 
     while (true) {
       waitReadable(descriptor, deadline);
-      const auto count = ::read(descriptor, chunk.bytes.dataMut(), chunk.bytes.size());
+      const auto count = sys::read(descriptor, chunk.bytes.viewMut());
       if (count < 0 && (sys::lastError() == EINTR || sys::lastError() == EAGAIN)) {
         continue;
       }
@@ -103,7 +103,8 @@ namespace telar::gui::platform {
 
   std::chrono::milliseconds ClipboardImagePipe::now() {
     timespec time{};
-    if (::clock_gettime(CLOCK_MONOTONIC, &time) != 0) {
+    [[tbc::unsafe("clock_gettime fills time, a timespec of this frame")]] const bool read = ::clock_gettime(CLOCK_MONOTONIC, &time) == 0;
+    if (!read) {
       throw std::runtime_error{"ClockFailed"};
     }
 
@@ -118,7 +119,7 @@ namespace telar::gui::platform {
       }
 
       pollfd waiting{.fd = descriptor, .events = POLLIN, .revents = 0};
-      const auto ready = ::poll(&waiting, 1, static_cast<int>(remaining.count()));
+      const auto ready = sys::poll(std::span{&waiting, 1}, static_cast<int>(remaining.count()));
       if (ready < 0 && sys::lastError() == EINTR) {
         continue;
       }

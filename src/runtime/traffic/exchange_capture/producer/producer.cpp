@@ -53,12 +53,17 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   BrotliDecoder<Memory>::BrotliDecoder(Memory& memory) noexcept
-      : memory_(memory),
-        state_(BrotliDecoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory_)) {}
+      : memory_(memory) {
+    [[tbc::unsafe("the decoder allocates through memory_, a field of this object, which cannot move and outlives state_")]] {
+      state_ = BrotliDecoderCreateInstance(&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory_);
+    }
+  }
 
   template <Allocator Memory>
   BrotliDecoder<Memory>::~BrotliDecoder() {
-    BrotliDecoderDestroyInstance(state_);
+    [[tbc::unsafe("state_ is null, which BrotliDecoderDestroyInstance ignores, or the instance the constructor created, freed only here")]] {
+      BrotliDecoderDestroyInstance(state_);
+    }
   }
 
   template <Allocator Memory>
@@ -71,7 +76,7 @@ namespace telar::runtime {
     auto available_output = output.size();
     const auto* next_input = input.data();
     auto* next_output = output.data();
-    const auto status = BrotliDecoderDecompressStream(state_, &available_input, &next_input, &available_output, &next_output, nullptr);
+    [[tbc::unsafe("state_ is not null, and the decoder reads at most input.size() bytes of input and writes at most output.size() bytes into output")]] const auto status = BrotliDecoderDecompressStream(state_, &available_input, &next_input, &available_output, &next_output, nullptr);
     if (status == BROTLI_DECODER_RESULT_SUCCESS || (status == BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT && available_output == 0)) {
       return output.size() - available_output;
     }
@@ -93,13 +98,18 @@ namespace telar::runtime {
   template <Allocator Memory>
   FlateDecoder<Memory>::FlateDecoder(Memory& memory) noexcept
       : memory_(memory),
-        stream_(flateStream(memory_)),
-        initialized_(inflateInit2(&stream_, -MAX_WBITS) == Z_OK) {}
+        stream_(flateStream(memory_)) {
+    [[tbc::unsafe("flateStream gave stream_ DecoderMemory's allocators, which take opaque, memory_, as theirs, and stream_ is a field of this decoder, which cannot move")]] {
+      initialized_ = inflateInit2(&stream_, -MAX_WBITS) == Z_OK;
+    }
+  }
 
   template <Allocator Memory>
   FlateDecoder<Memory>::~FlateDecoder() {
     if (initialized_) {
-      inflateEnd(&stream_);
+      [[tbc::unsafe("inflateInit2 set up stream_, a field of this object, which cannot move")]] {
+        inflateEnd(&stream_);
+      }
     }
   }
 
@@ -147,7 +157,7 @@ namespace telar::runtime {
     for (;;) {
       const auto previous_input = stream_.total_in;
       const auto previous_output = stream_.total_out;
-      const auto status = inflate(&stream_, flush);
+      [[tbc::unsafe("decode calls this only for an initialized stream_, whose next_in and next_out cover input and output with their sizes, and inflate stays within them")]] const auto status = inflate(&stream_, flush);
       if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR) {
         return ds::none;
       }
@@ -253,16 +263,20 @@ namespace telar::runtime {
   template <Allocator Memory>
   ZstdDecoder<Memory>::ZstdDecoder(Memory& memory) noexcept
       : allocator_(memory),
-        memory_(memory),
-        state_(ZSTD_createDCtx_advanced({&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory_})) {
-    if (state_ != nullptr) {
-      ZSTD_DCtx_setParameter(state_, ZSTD_d_forceIgnoreChecksum, ZSTD_d_ignoreChecksum);
+        memory_(memory) {
+    [[tbc::unsafe("the context allocates through memory_, a field of this object, which cannot move and outlives state_, and setParameter takes the context just created")]] {
+      state_ = ZSTD_createDCtx_advanced({&DecoderMemory<Memory>::allocate, &DecoderMemory<Memory>::release, &memory_});
+      if (state_ != nullptr) {
+        ZSTD_DCtx_setParameter(state_, ZSTD_d_forceIgnoreChecksum, ZSTD_d_ignoreChecksum);
+      }
     }
   }
 
   template <Allocator Memory>
   ZstdDecoder<Memory>::~ZstdDecoder() {
-    ZSTD_freeDCtx(state_);
+    [[tbc::unsafe("state_ is null, which ZSTD_freeDCtx accepts, or the context the constructor created, freed only here")]] {
+      ZSTD_freeDCtx(state_);
+    }
   }
 
   template <Allocator Memory>
@@ -279,7 +293,12 @@ namespace telar::runtime {
         return ds::none;
       }
 
-      while (const auto needed = ZSTD_nextSrcSizeToDecompress(state_)) {
+      for (;;) {
+        [[tbc::unsafe("state_ is not null, checked above")]] const auto needed = ZSTD_nextSrcSizeToDecompress(state_);
+        if (needed == 0) {
+          break;
+        }
+
         auto step = advance(cursor, frame, needed);
         if (step.done) {
           return step.result;
@@ -296,12 +315,13 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   bool ZstdDecoder<Memory>::begin(std::span<const std::uint8_t> input, Frame& frame) noexcept {
-    const auto header = ZSTD_getFrameHeader(&frame.header, input.data(), input.size());
+    [[tbc::unsafe("ZSTD_getFrameHeader reads at most input.size() bytes of input")]] const auto header = ZSTD_getFrameHeader(&frame.header, input.data(), input.size());
     if (header != 0 || frame.header.windowSize > maximum_window_bytes || (frame.header.frameType == ZSTD_frame && (input[frame_descriptor_offset] & dictionary_flags) != 0)) {
       return false;
     }
 
-    if (ZSTD_isError(ZSTD_decompressBegin(state_)) != 0U) {
+    [[tbc::unsafe("decode calls this only with a state_ it checked is not null, and ZSTD_isError reads only the code it is given")]] const bool started = ZSTD_isError(ZSTD_decompressBegin(state_)) == 0U;
+    if (!started) {
       return false;
     }
 
@@ -311,7 +331,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   auto ZstdDecoder<Memory>::advance(Cursor& cursor, Frame& frame, std::size_t needed) -> Step {
-    const auto kind = ZSTD_nextInputType(state_);
+    [[tbc::unsafe("decode calls this only with a state_ it checked is not null")]] const auto kind = ZSTD_nextInputType(state_);
     const bool block_data = kind == ZSTDnit_block || kind == ZSTDnit_lastBlock;
     const auto remaining = cursor.remaining();
 
@@ -399,8 +419,9 @@ namespace telar::runtime {
   template <Allocator Memory>
   auto ZstdDecoder<Memory>::decompress(Cursor& cursor, const Frame& frame, std::size_t needed) noexcept -> Step {
     const auto destination = cursor.output.subspan(cursor.produced);
-    const auto decoded = ZSTD_decompressContinue(state_, destination.data(), destination.size(), cursor.input.data(), needed);
-    if (ZSTD_isError(decoded) != 0U) {
+    [[tbc::unsafe("state_ is not null, checked by decode, the context writes at most destination.size() bytes into destination, and advance checked that cursor.input holds the needed bytes it reads")]] const auto decoded = ZSTD_decompressContinue(state_, destination.data(), destination.size(), cursor.input.data(), needed);
+    [[tbc::unsafe("ZSTD_isError reads only the code it is given")]] const bool failed = ZSTD_isError(decoded) != 0U;
+    if (failed) {
       return Step{.done = true};
     }
 
@@ -423,19 +444,22 @@ namespace telar::runtime {
       return logical_capacity;
     }
 
-    const auto content_size = ZSTD_getFrameContentSize(input.data(), input.size());
-    if (content_size >= logical_capacity || ZSTD_findFrameCompressedSize(input.data(), input.size()) != input.size()) {
-      return logical_capacity;
-    }
+    [[tbc::unsafe("ZSTD_getFrameContentSize and ZSTD_findFrameCompressedSize read at most input.size() bytes of input")]] {
+      const auto content_size = ZSTD_getFrameContentSize(input.data(), input.size());
+      if (content_size >= logical_capacity || ZSTD_findFrameCompressedSize(input.data(), input.size()) != input.size()) {
+        return logical_capacity;
+      }
 
-    return std::max<std::size_t>(1, content_size);
+      return std::max<std::size_t>(1, content_size);
+    }
   }
 
   template <Allocator Memory>
   ds::Option<std::size_t> ZstdDecoder<Memory>::copyLiteralPrefix(std::span<const std::uint8_t> input, std::span<std::uint8_t> destination, std::size_t block_capacity) {
     SensitiveAllocation storage{allocator_, block_capacity};
-    const auto decoded = ZSTD_decompressContinue(state_, storage.bytesMut().data(), storage.bytesMut().size(), input.data(), input.size());
-    if (ZSTD_isError(decoded)) {
+    [[tbc::unsafe("state_ is not null, checked by decode, the context writes at most storage's size into it, and reads at most input.size() bytes of input")]] const auto decoded = ZSTD_decompressContinue(state_, storage.bytesMut().data(), storage.bytesMut().size(), input.data(), input.size());
+    [[tbc::unsafe("ZSTD_isError reads only the code it is given")]] const bool failed = ZSTD_isError(decoded) != 0U;
+    if (failed) {
       return ds::none;
     }
 

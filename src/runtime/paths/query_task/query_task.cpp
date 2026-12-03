@@ -97,7 +97,7 @@ namespace telar::runtime {
     // Storage the allocator handed out for `count` values; empty when it had none.
     template <typename Value, Allocator Memory>
     std::span<Value> allocateValues(Memory& memory, std::size_t count) {
-      auto* const values = static_cast<Value*>(memory.allocate(count * sizeof(Value), alignof(Value)));
+      [[tbc::unsafe("the allocator returns null or the bytes asked at Value's alignment, for the constant counts this file passes, whose size does not overflow; IndexedPath and char are trivial")]] auto* const values = static_cast<Value*>(memory.allocate(count * sizeof(Value), alignof(Value)));
       if (values == nullptr) {
         return {};
       }
@@ -426,10 +426,10 @@ namespace telar::runtime {
       : memory_(memory),
         storage_(storage) {}
 
-  void PathIndexBuilder::build(const char* root) noexcept {
+  void PathIndexBuilder::build(std::string_view root) noexcept {
     TELAR_TRACE("paths.build");
     try {
-      const FileDescriptor directory{::open(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(root, combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
       if (!directory) {
         storage_.failure = PathBuildFailure::unreadable;
       } else {
@@ -481,8 +481,8 @@ namespace telar::runtime {
       const auto written = marker.viewMut();
       const auto after = std::ranges::copy(path, written.begin()).out;
 
-      *std::ranges::copy(git_marker, after).out = '\0';
-      if (::access(marker.data(), F_OK) == 0) {
+      std::ranges::copy(git_marker, after);
+      if (accessPath(std::string_view{marker.data(), path.size() + git_marker.size()}, F_OK) == 0) {
         return true;
       }
 
@@ -517,10 +517,10 @@ namespace telar::runtime {
     return relative.ends_with('/') || storage_.append(relative, PathKind::file);
   }
 
-  void PathIndexBuilder::tracked(const char* root) {
+  void PathIndexBuilder::tracked(std::string_view root) {
     Directories directories{memory_};
     Repositories repositories{memory_};
-    std::string_view top{root};
+    auto top = root;
 
     while (top.ends_with('/')) {
       top.remove_suffix(1);
@@ -552,10 +552,11 @@ namespace telar::runtime {
 
       *end++ = '/';
       end = std::ranges::copy(prefix.substr(0, prefix.size() - 1), end).out;
-      *std::ranges::copy(git_marker, end).out = '\0';
+      std::ranges::copy(git_marker, end);
 
       // A submodule that is not checked out is an empty directory of the outer repository.
-      if (::access(path.data(), F_OK) == 0) {
+      const bool checked_out = accessPath(std::string_view{path.data(), directory_size + git_marker.size()}, F_OK) == 0;
+      if (checked_out) {
         listTracked(std::string_view{path.data(), directory_size}, prefix, directories, repositories);
       }
     }
@@ -615,7 +616,7 @@ namespace telar::runtime {
     }
   }
 
-  void PathIndexBuilder::changes(const char* root) {
+  void PathIndexBuilder::changes(std::string_view root) {
     try {
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
       GitRepository git{memory_, root, deadline, storage_.cancelled};
@@ -646,20 +647,19 @@ namespace telar::runtime {
   }
 
   FileDescriptor PathIndexBuilder::openRelative(int root, std::string_view relative) {
-    FileDescriptor current{::fcntl(root, F_DUPFD_CLOEXEC, 3)}; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    [[tbc::unsafe("F_DUPFD_CLOEXEC takes the int passed and touches no memory; the kernel checks the descriptor")]] FileDescriptor current{::fcntl(root, F_DUPFD_CLOEXEC, 3)}; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
 
     while (current && !relative.empty()) {
       const auto separator = relative.find('/');
       const auto name = relative.substr(0, separator);
-      ds::Array<char, NAME_MAX + 1> component{};
 
       if (name.empty() || name.size() > NAME_MAX || name == "..") {
         current.reset();
         return current;
       }
 
-      std::ranges::copy(name, component.viewMut().begin());
-      current.reset(::openat(current.get(), component.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))); // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      current.reset(openAtPath(current.get(), name, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC)));
+
       if (separator == std::string_view::npos) {
         break;
       }
@@ -691,26 +691,25 @@ namespace telar::runtime {
   }
 
   void PathIndexBuilder::list(int directory, std::string_view prefix) {
-    FileDescriptor copy{::fcntl(directory, F_DUPFD_CLOEXEC, 3)}; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
-    std::unique_ptr<DIR, decltype(&::closedir)> stream{::fdopendir(copy.get()), ::closedir};
+    [[tbc::unsafe("F_DUPFD_CLOEXEC takes the int passed and touches no memory; the kernel checks the descriptor")]] FileDescriptor copy{::fcntl(directory, F_DUPFD_CLOEXEC, 3)}; // NOLINT(cppcoreguidelines-pro-type-vararg): fcntl's C signature is variadic
+    [[tbc::unsafe("the stream takes copy's descriptor when fdopendir succeeds, as copy releases it below, and closedir closes a non-null stream once")]] std::unique_ptr<DIR, decltype(&::closedir)> stream{::fdopendir(copy.get()), ::closedir};
     if (!stream) {
       return;
     }
 
     copy.release();
-    while (const auto* entry = ::readdir(stream.get())) { // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
+    while ([[tbc::unsafe("stream is the open stream checked above, this call's own")]] const auto* entry = ::readdir(stream.get())) { // NOLINT(concurrency-mt-unsafe): readdir is unsafe only on a stream that another thread reads too, and this stream is the call's own
       if (storage_.cancelled.load(std::memory_order_relaxed)) {
         return;
       }
 
-      const auto* const terminated = std::data(entry->d_name);
-      const std::string_view name{terminated};
+      const std::string_view name{std::data(entry->d_name)};
       if (name.starts_with('.')) {
         continue;
       }
 
       struct stat status{};
-      if (::fstatat(directory, terminated, &status, AT_SYMLINK_NOFOLLOW) != 0) {
+      if (fstatAtPath(directory, name, status, AT_SYMLINK_NOFOLLOW) != 0) {
         continue;
       }
 
@@ -760,7 +759,7 @@ namespace telar::runtime {
   }
 
   void PathIndex::build() noexcept {
-    builder_.build(root_.data());
+    builder_.build(root_.view());
   }
 
   bool PathIndex::complete() const noexcept {

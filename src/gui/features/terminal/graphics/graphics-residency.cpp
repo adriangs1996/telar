@@ -155,7 +155,9 @@ namespace telar::gui::features::terminal::graphics {
 
   void ImageResidencyTable::sweep(std::span<const bool, capacity> retained) noexcept {
     sweepRows(&retained, [](const void* context, std::uint16_t row, ImageTextureIdentity) -> bool {
-      return (*static_cast<const std::span<const bool, capacity>*>(context))[row];
+      [[tbc::unsafe("sweepRows hands back the context it is given, the address of retained")]] const auto& rows = *static_cast<const std::span<const bool, capacity>*>(context);
+
+      return rows[row];
     });
   }
 
@@ -245,6 +247,10 @@ namespace telar::gui::features::terminal::graphics {
   }
 
   void ImageResidencyTable::sweepRows(const void* context, Retained retained) {
+    if (retained == nullptr) {
+      return;
+    }
+
     std::size_t index = 0;
 
     while (index < count_) {
@@ -374,7 +380,10 @@ namespace telar::gui::features::terminal::graphics {
   }
 
   void ImageResidencyTable::discard(Row row) noexcept {
-    release_(resources_, handleOf(row));
+    if (release_ != nullptr) {
+      release_(resources_, handleOf(row));
+    }
+
     auto& state = states_.atMut(row);
     if (state.stage == ImageTextureStage::spare) {
       --spares_;

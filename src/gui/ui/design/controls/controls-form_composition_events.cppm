@@ -15,12 +15,14 @@ export namespace telar::gui::qt {
     { receiver.cancelComposition() } -> std::same_as<bool>;
   };
 
-  [[tbc::generic]] [[nodiscard]] bool cancelNativeComposition(CompositionReceiver auto& receiver, std::string_view event_type, const void* message) {
+  [[tbc::generic]] [[tbc::unchecked("message is null, or, when event_type is mac_generic_NSEvent, a live NSEvent")]] [[nodiscard]] bool cancelNativeComposition(CompositionReceiver auto& receiver, std::string_view event_type, const void* message) {
     const QWindow* const window = receiver.window();
 
-    return window != nullptr && receiver.hasActiveFocus() &&
-           platform::isCompositionCancellation(event_type, message, *window) &&
-           receiver.cancelComposition();
+    [[tbc::unsafe("cancelNativeComposition's precondition is isCompositionCancellation's")]] {
+      return window != nullptr && receiver.hasActiveFocus() &&
+             platform::isCompositionCancellation(event_type, message, *window) &&
+             receiver.cancelComposition();
+    }
   }
 
   class FormCompositionEvents final : public QAbstractNativeEventFilter {

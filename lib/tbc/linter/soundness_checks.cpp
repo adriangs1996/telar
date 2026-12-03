@@ -1,5 +1,7 @@
 #include "soundness_checks.hpp"
 
+#include "safety_checks.hpp"
+
 #include "view_type.hpp"
 
 #include <clang/AST/Expr.h>
@@ -186,7 +188,8 @@ namespace tbc_lint {
       }
 
       bool VisitCXXConstCastExpr(clang::CXXConstCastExpr* cast) {
-        if (allowed_casts_.contains(cast)) {
+        // A cast an unsafe region states its reason for is the region's to uphold (U3).
+        if (allowed_casts_.contains(cast) || inUnsafeRegion(*cast, context_)) {
           return true;
         }
 

@@ -34,7 +34,7 @@ export {
       [[nodiscard]] inline bool conflictsWith(const KeyBinding& other) const noexcept {
         const auto shared = std::min(length, other.length);
 
-        return std::equal(keys.begin(), keys.begin() + shared, other.keys.begin());
+        return std::ranges::equal(keys.view().first(shared), other.keys.view().first(shared));
       }
     };
 
@@ -63,7 +63,7 @@ export {
 
         const auto ordered = order_.viewMut().first(length_);
 
-        std::ranges::sort(ordered, [this](auto left, auto right) {
+        std::ranges::sort(ordered, [this](std::uint16_t left, std::uint16_t right) {
           return std::lexicographical_compare(bindings_[left].sequence().begin(), bindings_[left].sequence().end(), bindings_[right].sequence().begin(), bindings_[right].sequence().end(), [](KeyChord first, KeyChord second) {
             return compareChords(first, second) < 0;
           });

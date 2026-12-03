@@ -28,8 +28,15 @@ function(telar_managed_build)
       CMAKE_OSX_ARCHITECTURES CMAKE_OSX_DEPLOYMENT_TARGET CMAKE_OSX_SYSROOT
       CMAKE_TOOLCHAIN_FILE CMAKE_SYSROOT CMAKE_C_FLAGS CMAKE_CXX_FLAGS
       CMAKE_C_FLAGS_RELEASE CMAKE_CXX_FLAGS_RELEASE)
-    if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
-      set(value "${${variable}}")
+    set(value "${${variable}}")
+    # The language telar compiles in is its own (TelarBuild.cmake): a dependency is built and keyed
+    # as it was, and libc++ keeps units of different hardening modes apart where they link.
+    foreach(own IN ITEMS "${TELAR_CXX_LANGUAGE_FLAGS}" "${TELAR_LANGUAGE_FLAGS}")
+      if(own)
+        string(REPLACE " ${own}" "" value "${value}")
+      endif()
+    endforeach()
+    if(DEFINED ${variable} AND NOT "${value}" STREQUAL "")
       # A worktree reaches the clone's toolchain through a link. Key on the file
       # itself so every checkout finds the builds the others completed.
       if(variable STREQUAL "CMAKE_TOOLCHAIN_FILE")

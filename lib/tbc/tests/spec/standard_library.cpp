@@ -792,3 +792,96 @@ std::size_t standardFactoryKeeps() {
 }
 
 // END CASE
+
+// CASE: standard.reference_wrapper_growth
+// PAIR: standard.reference_wrapper
+// SOURCE: src/gui/ui/app/chrome/tabs/tabs_controller.cpp :: TabsController (the tabs are ordered as reference_wrappers of the workspace's tabs)
+// STATUS: implemented
+// CONTRACT: A std::reference_wrapper designates the object it wraps, as a `&T` does: built from it, made by std::ref or std::cref, or emplaced into a container, it borrows that object.
+// SCENARIO: A wrapper of the first element is read after the vector grows; reject at the growth.
+namespace standard {
+  struct wrapped_item {
+    int value = 0;
+  };
+}
+
+int standardReferenceWrapperGrowth(std::vector<standard::wrapped_item>& items) {
+  if (items.empty()) {
+    return 0;
+  }
+  const auto kept = std::cref(items.front());
+
+  items.push_back({}); // expected-error [tbc-invalidated-borrow]
+  return kept.get().value;
+}
+
+// END CASE
+
+// CASE: standard.reference_wrapper_list
+// PAIR: standard.reference_wrapper
+// SOURCE: src/gui/ui/app/chrome/tabs/tabs_controller.cpp :: TabsController (the tabs are ordered as reference_wrappers of the workspace's tabs)
+// STATUS: implemented
+// CONTRACT: A container of std::reference_wrapper borrows each object emplaced into it, as a Vec<&T> does.
+// SCENARIO: The wrappers outlive the items they were emplaced from; reject where the items end.
+int standardReferenceWrapperList() {
+  std::vector<std::reference_wrapper<const standard::wrapped_item>> ordered;
+
+  {
+    const std::vector<standard::wrapped_item> items{{1}, {2}};
+
+    for (const auto& item : items) {
+      ordered.emplace_back(item);
+    }
+  } // expected-error [tbc-invalidated-borrow]
+
+  return ordered.empty() ? 0 : ordered.front().get().value;
+}
+
+// END CASE
+
+// CASE: standard.reference_wrapper_field
+// PAIR: standard.reference_wrapper
+// SOURCE: src/gui/ui/app/chrome/activity/activity_controller.cpp :: ListedProcess (a listed process keeps the pane it was found in)
+// STATUS: implemented
+// CONTRACT: A std::reference_wrapper field keeps the object it was built from, as a `&'a T` field does.
+// SCENARIO: An aggregate keeps a wrapper of an element, which the vector's growth moves; reject at the growth.
+namespace standard {
+  struct wrapper_holder {
+    std::reference_wrapper<const wrapped_item> kept;
+  };
+}
+
+int standardReferenceWrapperField(std::vector<standard::wrapped_item>& items) {
+  if (items.empty()) {
+    return 0;
+  }
+  const standard::wrapper_holder held{items.front()};
+
+  items.push_back({}); // expected-error [tbc-invalidated-borrow]
+  return held.kept.get().value;
+}
+
+// END CASE
+
+// CASE: standard.reference_wrapper_valid
+// PAIR: standard.reference_wrapper
+// SOURCE: src/gui/ui/app/chrome/tabs/tabs_controller.cpp :: TabsController (the tabs are ordered as reference_wrappers of the workspace's tabs)
+// STATUS: implemented
+// CONTRACT: A std::reference_wrapper is valid while what it wraps is.
+// SCENARIO: Wrappers of the items are read while the items live and do not move; accept.
+int standardReferenceWrapperValid(const std::vector<standard::wrapped_item>& items) {
+  std::vector<std::reference_wrapper<const standard::wrapped_item>> ordered;
+
+  for (const auto& item : items) {
+    ordered.emplace_back(item);
+  }
+  int total = 0;
+
+  for (const auto& item : ordered) {
+    total += item.get().value;
+  }
+
+  return total;
+}
+
+// END CASE

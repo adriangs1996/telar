@@ -564,7 +564,8 @@ namespace telar::gui::qt {
     const auto previous_failed = failed_;
     const auto previous_cursor_hidden = cursor_hidden_;
 
-    if (controller_ == nullptr || window() == nullptr || pane_id_ == 0) {
+    const auto* const scene_window = window();
+    if (controller_ == nullptr || scene_window == nullptr || pane_id_ == 0) {
       surface_ = 0;
       cursor_hidden_ = false;
       if (previous_surface != surface_ || previous_cursor_hidden) {
@@ -574,7 +575,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    const bool cell_changed = resolveGrid();
+    const bool cell_changed = resolveGrid(*scene_window);
 
     surface_ = static_cast<std::uint8_t>(controller_->surface(pane_id_));
     cursor_hidden_ = controller_->hidesTerminalCursor(pane_id_);
@@ -632,11 +633,11 @@ namespace telar::gui::qt {
 
   // Reads the cell grid at the window's scale, announcing a change of the cell's size; true when
   // it changed.
-  bool PromptEditorItem::resolveGrid() {
+  bool PromptEditorItem::resolveGrid(const QQuickWindow& scene_window) {
     const auto previous_cell = QSizeF{cellWidth(), cellHeight()};
 
     try {
-      scale_ = window()->effectiveDevicePixelRatio();
+      scale_ = scene_window.effectiveDevicePixelRatio();
       resolved_ = CellTextGrid::resolve(grid_, scale_);
     } catch (const std::exception&) {
       resolved_ = {};
@@ -783,7 +784,9 @@ namespace telar::gui::qt {
     }
 
     for (auto index = used; index < runs_.size(); ++index) {
-      runs_[index]->setVisible(false);
+      if (auto* const run = runs_[index]; run != nullptr) {
+        run->setVisible(false);
+      }
     }
 
     if (!glows.isEmpty() || !glows_.isEmpty()) {
@@ -800,6 +803,9 @@ namespace telar::gui::qt {
     }
 
     auto* item = runs_[index];
+    if (item == nullptr) {
+      return;
+    }
 
     item->setGrid(grid_);
     const auto bytes = display_.view().substr(run.start, run.end - run.start);
@@ -1055,13 +1061,16 @@ namespace telar::gui::qt {
       template <typename Node, typename Create>
       Node& take(Create&& create) {
         if (next_ != nullptr) {
-          auto* child = static_cast<Node*>(next_);
+          [[tbc::unsafe("updatePaintNode gives each group children of one type, those this take creates, so the child is a Node")]] auto* child = static_cast<Node*>(next_);
 
           next_ = next_->nextSibling();
           return *child;
         }
 
         auto* child = std::forward<Create>(create)();
+        if (child == nullptr) {
+          std::terminate();
+        }
 
         parent_.appendChildNode(child);
         return *child;
@@ -1093,6 +1102,10 @@ namespace telar::gui::qt {
         material_.setColor(color);
       }
 
+      [[nodiscard]] QSGGeometry& line() noexcept {
+        return geometry_;
+      }
+
     private:
       QSGGeometry geometry_;
       QSGFlatColorMaterial material_;
@@ -1103,25 +1116,33 @@ namespace telar::gui::qt {
   // The root holds two groups, the selection's rectangles and the underlines' lines, so each
   // group's nodes are of one type and are reused in place.
   QSGNode* PromptEditorItem::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
-    auto* root = previous != nullptr ? previous : new QSGNode;
+    [[tbc::unsafe("the scene graph owns the root updatePaintNode returns and deletes it with the item's node")]] auto* root = previous != nullptr ? previous : new QSGNode;
     if (root->childCount() != 2) {
       clearSceneChildren(*root);
       appendSceneNode<QSGNode>(*root);
       appendSceneNode<QSGNode>(*root);
     }
 
-    if (window() == nullptr || resolved_.metrics.width <= 0) {
-      clearSceneChildren(*root->firstChild());
-      clearSceneChildren(*root->lastChild());
+    // The two groups exist from here on: the root was given them just above.
+    auto* const selections = root->firstChild();
+    auto* const underlines = root->lastChild();
+    if (selections == nullptr || underlines == nullptr) {
       return root;
     }
 
-    paintSelection(*root->firstChild());
-    paintUnderlines(*root->lastChild());
+    auto* const scene_window = window();
+    if (scene_window == nullptr || resolved_.metrics.width <= 0) {
+      clearSceneChildren(*selections);
+      clearSceneChildren(*underlines);
+      return root;
+    }
+
+    paintSelection(*selections, *scene_window);
+    paintUnderlines(*underlines);
     return root;
   }
 
-  void PromptEditorItem::paintSelection(QSGNode& group) const {
+  void PromptEditorItem::paintSelection(QSGNode& group, QQuickWindow& scene_window) const {
     ChildNodes selections{group};
     const auto width = cellWidth();
     const auto height = cellHeight();
@@ -1134,7 +1155,7 @@ namespace telar::gui::qt {
       }
 
       auto& rectangle = selections.take<QSGRectangleNode>([&] {
-        return window()->createRectangleNode();
+        return scene_window.createRectangleNode();
       });
 
       rectangle.setRect(range.column * width, (static_cast<int>(range.row) - first_row_) * height, range.columns * width, height);
@@ -1165,13 +1186,13 @@ namespace telar::gui::qt {
         return std::make_unique<UnderlineNode>().release();
       });
 
-      auto* geometry = node.geometry();
+      auto& geometry = node.line();
 
-      geometry->allocate(wavy ? points : (points / 2) * 2);
-      geometry->setDrawingMode(wavy ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines);
-      auto vertices = geometryVertices<QSGGeometry::Point2D>(*geometry, static_cast<std::size_t>(geometry->vertexCount()));
+      geometry.allocate(wavy ? points : (points / 2) * 2);
+      geometry.setDrawingMode(wavy ? QSGGeometry::DrawLineStrip : QSGGeometry::DrawLines);
+      auto vertices = geometryVertices<QSGGeometry::Point2D>(geometry, static_cast<std::size_t>(geometry.vertexCount()));
 
-      for (int index = 0; index < geometry->vertexCount(); ++index) {
+      for (int index = 0; index < geometry.vertexCount(); ++index) {
         const auto x = std::min(right, left + (index * step));
         const auto y = wavy ? baseline + (index % 2 == 0 ? -pixel : pixel) : baseline;
 

@@ -168,7 +168,9 @@ namespace telar::gui::qt {
   }
 
   void HistoryMetaLayout::updatePolish() {
-    density_ = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+
+    density_ = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     const auto ratio = input_.value(u"ratio"_s, 1).toDouble();
     if (!std::isfinite(ratio) || ratio <= 0) {
       return;

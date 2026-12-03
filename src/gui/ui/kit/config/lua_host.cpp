@@ -5,12 +5,9 @@ namespace telar::gui::qt {
 
   LuaHost::LuaHost(QObject* parent)
       : QObject(parent),
-        worker_(new QObject) {
+        worker_(std::make_unique<QObject>()) {
     thread_.setObjectName(u"telar-lua"_s);
-    if (worker_ != nullptr) {
-      worker_->moveToThread(&thread_);
-    }
-
+    worker_->moveToThread(&thread_);
     thread_.start();
   }
 
@@ -18,7 +15,7 @@ namespace telar::gui::qt {
     // Queued calls are dropped; a call already running ends within its Lua deadline.
     thread_.quit();
     thread_.wait();
-    delete worker_;
+    worker_.reset();
   }
 
 }

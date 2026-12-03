@@ -380,7 +380,7 @@ namespace telar::runtime::cli::pane_agents {
 
   namespace {
 
-    std::uint64_t current(const char* name, bool nonzero = false) {
+    std::uint64_t current(std::string_view name, bool nonzero = false) {
       const auto text = process_environment.lookup(name);
       const auto id = maybeUnsigned(text);
       if (!id || (nonzero && *id == 0)) {
@@ -402,7 +402,8 @@ namespace telar::runtime::cli::pane_agents {
       throw Failure{"InvalidPaneId"};
     }
 
-    std::uint64_t entityId(std::string_view target, const char* variable) {
+    // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): target argument, then environment variable name
+    std::uint64_t entityId(std::string_view target, std::string_view variable) {
       if (target == "--current") {
         const auto value = process_environment.lookup(variable);
         if (value.empty()) {
@@ -516,20 +517,21 @@ namespace telar::runtime::cli::pane_agents {
         return;
       }
 
-      const auto column = [&](std::string_view text, std::size_t width) {
-        out.text(text);
+      const auto column = [](Output& into, std::string_view text, std::size_t width) {
+        into.text(text);
         if (text.size() < width) {
-          out.data.resize(out.data.size() + width - text.size(), ' ');
+          into.data.resize(into.data.size() + width - text.size(), ' ');
         }
       };
 
-      const auto numeric = [&](std::uint64_t value, std::size_t width) {
-        const auto start = out.data.size();
+      // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the value comes before its width, as the text does in column
+      const auto numeric = [](Output& into, std::uint64_t value, std::size_t width) {
+        const auto start = into.data.size();
 
-        out.number(value);
-        const auto used = out.data.size() - start;
+        into.number(value);
+        const auto used = into.data.size() - start;
         if (used < width) {
-          out.data.resize(out.data.size() + width - used, ' ');
+          into.data.resize(into.data.size() + width - used, ' ');
         }
       };
 
@@ -542,12 +544,12 @@ namespace telar::runtime::cli::pane_agents {
       constexpr std::size_t workspace_width = 18;
       constexpr std::size_t tab_width = 14;
 
-      numeric(agent.pane_id, pane_width);
-      numeric(agent.pane_generation, generation_width);
-      column(status, status_width);
-      column(provider, provider_width);
-      column(agent.workspace_label, workspace_width);
-      column(agent.tab_label, tab_width);
+      numeric(out, agent.pane_id, pane_width);
+      numeric(out, agent.pane_generation, generation_width);
+      column(out, status, status_width);
+      column(out, provider, provider_width);
+      column(out, agent.workspace_label, workspace_width);
+      column(out, agent.tab_label, tab_width);
       out.text(agent.session_title).text("\n");
     }
 
@@ -1147,12 +1149,12 @@ namespace telar::runtime::cli::execution {
 
     // Reads what stdin holds now into `bytes`: none when it holds nothing yet, 0 at its end.
     ds::Option<std::size_t> readyInput(std::span<Byte> bytes) {
-      pollfd input{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0};
-      if (::poll(&input, 1, 0) <= 0) {
+      ds::Array input{pollfd{.fd = STDIN_FILENO, .events = POLLIN, .revents = 0}};
+      if (sys::poll(input.viewMut(), 0) <= 0) {
         return ds::none;
       }
 
-      const auto count = ::read(STDIN_FILENO, bytes.data(), bytes.size());
+      const auto count = sys::read(STDIN_FILENO, bytes);
       if (count < 0) {
         throw std::runtime_error{"ExecutionStdinFailed"};
       }
@@ -1492,7 +1494,7 @@ namespace telar::runtime::cli::pane_agents {
 
       while (total < buffer.size()) {
         const auto rest = buffer.subspan(total);
-        const auto count = ::read(STDIN_FILENO, rest.data(), rest.size());
+        const auto count = sys::read(STDIN_FILENO, rest);
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -1703,18 +1705,22 @@ namespace telar::runtime::cli::project_setup {
       std::string_view candidate;
 
       // Whether `token` of the completion begins within the recipe's own text.
-      [[nodiscard]] bool within(std::string_view token) const noexcept {
-        return static_cast<std::size_t>(token.data() - candidate.data()) < text.size();
+      [[nodiscard]] [[tbc::unchecked("token is a view the JSON parser gave of candidate")]] bool within(std::string_view token) const noexcept {
+        [[tbc::unsafe("by within's precondition token views candidate, so it begins at or past candidate's start")]] const auto offset = std::string_view{candidate.data(), token.data()}.size();
+
+        return offset < text.size();
       }
     };
 
     // Whether each element of the recipe's argv that began within its text is a string.
-    bool argvElementsAreStrings(const CompletedRecipe& recipe, JsonValue value) {
+    [[tbc::unchecked("value is one the JSON parser gave of recipe.candidate")]] bool argvElementsAreStrings(const CompletedRecipe& recipe, JsonValue value) {
       bool strings = true;
 
       value.eachElement([&](JsonValue element) {
-        if (recipe.within(element.encoded()) && !element.encoded().starts_with('"')) {
-          strings = false;
+        [[tbc::unsafe("element is an element of value, which by the precondition the parser gave of recipe.candidate, so it views candidate too")]] {
+          if (recipe.within(element.encoded()) && !element.encoded().starts_with('"')) {
+            strings = false;
+          }
         }
       });
 
@@ -1723,18 +1729,20 @@ namespace telar::runtime::cli::project_setup {
 
     // The diagnostic a member of the completed recipe gives, if any.
     template <Allocator Memory>
-    tbc::val_static<const char*> memberDiagnostic(Memory& memory, const CompletedRecipe& recipe, JsonValue key, JsonValue value) {
+    [[tbc::unchecked("key and value are a member the JSON parser gave of recipe.candidate")]] tbc::val_static<const char*> memberDiagnostic(Memory& memory, const CompletedRecipe& recipe, JsonValue key, JsonValue value) {
       const char* diagnostic = nullptr;
       ds::String<Memory> name{memory};
 
       key.string(name);
-      const auto key_end = static_cast<std::size_t>(key.encoded().data() - recipe.candidate.data()) + key.encoded().size();
+      [[tbc::unsafe("by memberDiagnostic's precondition key views recipe.candidate, so its encoding begins at or past candidate's start")]] const auto key_start = std::string_view{recipe.candidate.data(), key.encoded().data()}.size();
+      const auto key_end = key_start + key.encoded().size();
       if (key_end <= recipe.text.size() && name != "version" && name != "argv") {
         diagnostic = "UnknownField";
       }
 
-      const auto token_started = recipe.within(value.encoded());
-      if (token_started && name == "argv" && (!value.encoded().starts_with('[') || !argvElementsAreStrings(recipe, value))) {
+      [[tbc::unsafe("by memberDiagnostic's precondition value views recipe.candidate")]] const auto token_started = recipe.within(value.encoded());
+      [[tbc::unsafe("by memberDiagnostic's precondition value is one the parser gave of recipe.candidate")]] const bool argv_strings = !token_started || name != "argv" || !value.encoded().starts_with('[') || argvElementsAreStrings(recipe, value);
+      if (token_started && name == "argv" && (!value.encoded().starts_with('[') || !argv_strings)) {
         diagnostic = "UnexpectedToken";
       }
 
@@ -1754,7 +1762,8 @@ namespace telar::runtime::cli::project_setup {
 
       if (completed.encoded().starts_with('{')) {
         completed.eachMember([&](JsonValue key, JsonValue value) {
-          if (const auto* const found = memberDiagnostic(memory, recipe, key, value)) {
+          [[tbc::unsafe("completed is JsonValue::parse of candidate, recipe.candidate, so its members view it")]] const auto* const found = memberDiagnostic(memory, recipe, key, value);
+          if (found != nullptr) {
             diagnostic = found;
           }
         });
@@ -1881,7 +1890,8 @@ namespace telar::runtime::cli::project_setup {
       }
 
       struct stat inode{};
-      if (::fstat(file.get(), &inode) != 0 || std::cmp_greater(inode.st_size, max_recipe_bytes)) {
+      const bool described = sys::fstat(file.get(), inode) == 0;
+      if (!described || std::cmp_greater(inode.st_size, max_recipe_bytes)) {
         throw std::runtime_error{"InvalidProjectRecipe"};
       }
 
@@ -1891,7 +1901,7 @@ namespace telar::runtime::cli::project_setup {
       ds::Array<char, max_recipe_bytes> bytes{};
 
       for (;;) {
-        const auto count = ::read(file.get(), bytes.dataMut(), bytes.size());
+        const auto count = sys::read(file.get(), bytes.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }

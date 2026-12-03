@@ -6,6 +6,7 @@ module;
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -122,7 +123,7 @@ namespace {
     options.control_policy.clipboard_write = clipboard_write == "deny" ? control::Access::deny : clipboard_write == "ask" ? control::Access::ask
                                                                                                                           : control::Access::allow;
     options.control_policy.clipboard_read = clipboard_read == "deny" ? control::Access::deny : clipboard_read == "allow" ? control::Access::allow
-                                                                                                                       : control::Access::ask;
+                                                                                                                         : control::Access::ask;
 
     // The shells it starts mark their prompts with telar's scripts, installed in the directory.
     const auto scripts = shell ? ShellIntegration<ConcurrentMemory>::install(memory, directory + "/scripts") : ds::String<ConcurrentMemory>{memory};
@@ -318,5 +319,41 @@ export {
     std::string socket_;
     pid_t child_ = -1;
     int guard_ = -1;
+  };
+
+  // Serializes tests that open 64 pseudoterminals at once so parallel CTest workers do not exhaust
+  // macOS's system-wide PTY limit (kern.tty.ptmx_max can be 127 on CI runners).
+  class PtyCapacityLock {
+  public:
+    PtyCapacityLock() {
+      const auto path = std::format("/tmp/telar-test-pty-capacity-{}.lock", ::geteuid());
+
+      descriptor_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+      if (descriptor_ < 0) {
+        throw std::runtime_error{std::format("open {}: {}", path, std::strerror(errno))};
+      }
+
+      while (::flock(descriptor_, LOCK_EX) < 0) {
+        if (errno != EINTR) {
+          const int failure = errno;
+
+          ::close(descriptor_);
+          descriptor_ = -1;
+          throw std::runtime_error{std::format("flock {}: {}", path, std::strerror(failure))};
+        }
+      }
+    }
+
+    ~PtyCapacityLock() {
+      if (descriptor_ >= 0) {
+        ::close(descriptor_);
+      }
+    }
+
+    PtyCapacityLock(const PtyCapacityLock&) = delete;
+    PtyCapacityLock& operator=(const PtyCapacityLock&) = delete;
+
+  private:
+    int descriptor_ = -1;
   };
 }

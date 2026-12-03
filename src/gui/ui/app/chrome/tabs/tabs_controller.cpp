@@ -61,24 +61,24 @@ namespace telar::gui::qt {
 
     const auto& session = store_.session();
     const auto* active = session.activeTab();
-    QList<const Tab<Memory>*> ordered;
+    QList<std::reference_wrapper<const Tab<Memory>>> ordered;
 
     for (const auto& tab : session.tabs) {
       if (active != nullptr && sameWorkspace(tab->location.workspace, active->location.workspace)) {
-        ordered.append(&tab.get());
+        ordered.append(std::cref(tab.get()));
       }
     }
 
-    std::ranges::stable_sort(ordered, [](const auto* left, const auto* right) {
-      return left->position < right->position;
+    std::ranges::stable_sort(ordered, [](const Tab<Memory>& left, const Tab<Memory>& right) {
+      return left.position < right.position;
     });
 
     QList<QVariantMap> tabs;
 
     elements_.begin(ElementSlots::tab_slots);
-    for (const auto* tab : ordered) {
-      const auto* pane = session.findPane(tab->focused_pane);
-      auto record = tabRecord(*tab, pane, session.panes, std::span<const Agent<Memory>>{session.agents()}, tab == active);
+    for (const Tab<Memory>& tab : ordered) {
+      const auto* pane = session.findPane(tab.focused_pane);
+      auto record = tabRecord(tab, pane, session.panes, std::span<const Agent<Memory>>{session.agents()}, &tab == active);
 
       if (elements_.active()) {
         record.insert(u"elements"_s, elements_.elements(ElementSlots::tab_slots, record.value(u"key"_s).toString(), ElementSlots::tabItem(record, static_cast<int>(tabs.size()))));

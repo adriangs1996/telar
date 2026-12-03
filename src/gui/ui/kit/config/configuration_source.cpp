@@ -48,6 +48,9 @@ namespace telar::gui::qt {
     configuration_.themes.base = application::configuration::default_theme_values;
     configuration_.theme = projectTheme(configuration_.themes.base);
     const auto* style_hints = QGuiApplication::styleHints();
+    if (style_hints == nullptr) {
+      return;
+    }
 
     appearance_ = hostAppearance(style_hints->colorScheme());
     connect(style_hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme scheme) {
@@ -250,7 +253,7 @@ namespace telar::gui::qt {
       throw std::runtime_error{"ConfigurationNotLoaded"};
     }
 
-    const auto found = arguments_.constFind({reference, QByteArray{field}});
+    const auto found = arguments_.constFind({.reference = reference, .field = QByteArray{field}});
     if (found == arguments_.cend()) {
       throw std::invalid_argument{"Command is no longer configured"};
     }
@@ -344,7 +347,13 @@ namespace telar::gui::qt {
 
     for (const auto& name : std::span{package.manifest.actions}.first(package.manifest.action_count)) {
       if (runtime::plugins::stableId(name.view()) == action.action) {
-        return {.package = package, .action = name, .context = context, .configuration_generation = generation_->number(), .package_index = static_cast<std::size_t>(&package - packages.data())};
+        std::size_t package_index = 0;
+
+        while (package_index < packages.size() && &packages[package_index] != &package) {
+          ++package_index;
+        }
+
+        return {.package = package, .action = name, .context = context, .configuration_generation = generation_->number(), .package_index = package_index};
       }
     }
 
@@ -565,8 +574,8 @@ namespace telar::gui::qt {
 
       active_revision_ = work.revision;
 
-      const auto future = QtConcurrent::run([memory = &memory_, job = std::move(work)] {
-        return ConfigurationLoader::prepare(*memory, job);
+      [[tbc::unsafe("busy_ lets one task run at a time and the next start only after it finished, and the destructor waits for task_'s before memory_ goes")]] const auto future = QtConcurrent::run([&memory = memory_, job = std::move(work)] {
+        return ConfigurationLoader::prepare(memory, job);
       });
 
       busy_ = true;

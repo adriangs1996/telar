@@ -160,7 +160,7 @@ namespace telar::gui::qt {
     const Inputs inputs{
         .host = application::workbench::geometry(session),
         .terminal = display_.geometry.terminal,
-        .reserved = !shelf ? CellRectangle{} : tab->layout.reservedArea(),
+        .reserved = !shelf || tab == nullptr ? CellRectangle{} : tab->layout.reservedArea(),
         .density = display_.density,
         .shelf = shelf,
     };

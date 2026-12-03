@@ -146,10 +146,12 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (!clock_.isNull()) {
       clock_->attach(*this);
-      frame_connection_ = connect(window(), &QQuickWindow::afterAnimating, this, [this] {
+      frame_connection_ = connect(scene_window, &QQuickWindow::afterAnimating, this, [this] {
         // Queue the sample before this frame's polish pass. A deadline timer
         // waking after polish can skip the next display refresh.
         if (eligible() && next_sample_ns_) {
@@ -193,12 +195,13 @@ namespace telar::gui::qt {
   }
 
   std::size_t TabStripLayout::dropSlots(std::span<application::workbench::TabDropSlot> output) const {
-    if (!isVisible() || window() == nullptr) {
+    const auto* const scene_window = window();
+    if (!isVisible() || scene_window == nullptr) {
       return 0;
     }
 
     const auto origin = mapToScene(QPointF{});
-    const auto scale = window()->effectiveDevicePixelRatio();
+    const auto scale = scene_window->effectiveDevicePixelRatio();
     const auto count = std::min(drop_slot_count_, output.size());
 
     for (std::size_t index = 0; index < count; ++index) {
@@ -364,7 +367,8 @@ namespace telar::gui::qt {
         const auto utf8 = label.toUtf8();
         const std::string_view text{utf8.constData(), static_cast<std::size_t>(utf8.size())};
         if (fonts_->covers(text, false)) {
-          const auto display_scale = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+          const auto* const scene_window = window();
+          const auto display_scale = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
           const auto pixel_height = static_cast<std::uint16_t>(std::clamp(std::round(static_cast<float>(requested_size * display_scale)), 1.0F, ChromeMetrics::maximum_text));
           const auto shaped = fonts_->face(false).shape(text, pixel_height);
 
@@ -448,7 +452,8 @@ namespace telar::gui::qt {
     }
 
     if (workspace_) {
-      const auto density = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+      const auto* const scene_window = window();
+      const auto density = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
       const Rect physical{.x = static_cast<float>(bounds.x() * density), .y = static_cast<float>(bounds.y() * density), .width = static_cast<float>(bounds.width() * density), .height = static_cast<float>(bounds.height() * density)};
       const auto visible = motions_.place({.id = id, .bounds = physical, .immediate = dragging}, frame);
 
@@ -583,8 +588,8 @@ namespace telar::gui::qt {
     }
 
     clock_->requestSynchronization();
-    if (next_sample_ns_) {
-      window()->update();
+    if (auto* const scene_window = window(); next_sample_ns_ && scene_window != nullptr) {
+      scene_window->update();
     }
   }
 
@@ -603,7 +608,8 @@ namespace telar::gui::qt {
     const auto metrics = Geometry::Metrics::scaled(ratio);
     const auto available = static_cast<float>(width());
     const auto height = std::min(static_cast<float>(this->height()), Geometry::pill_height * ratio);
-    const auto density = window() == nullptr ? qreal{1} : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto density = scene_window == nullptr ? qreal{1} : scene_window->effectiveDevicePixelRatio();
     const auto top = static_cast<float>(std::floor((this->height() - static_cast<qreal>(height)) * density / 2) / density);
     QList<QVariantMap> records;
     ds::Array<Geometry::Measure, Geometry::maximum_tabs> sizes;

@@ -208,7 +208,10 @@ namespace telar::runtime::config {
           const auto rest = measured.subspan(offset);
           std::uint8_t cluster_width = 0;
 
-          offset += ghostty_unicode_grapheme_width(rest.data(), rest.size(), &cluster_width);
+          [[tbc::unsafe("the call reads at most rest.size() codepoints of rest, writes only cluster_width, and consumes one or more while any remain")]] {
+            offset += ghostty_unicode_grapheme_width(rest.data(), rest.size(), &cluster_width);
+          }
+
           width += std::max<unsigned>(1, cluster_width);
         }
 

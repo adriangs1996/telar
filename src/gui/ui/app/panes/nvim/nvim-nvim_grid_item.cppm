@@ -48,7 +48,7 @@ export namespace telar::gui::qt {
     void refresh();
     // A scroll moved the grid's rows `distance` pixels up: they are drawn where they were and
     // slide to their places, the rows that left sliding out ahead of them.
-    void slide(double distance, const application::nvim::Grid& current);
+    void slide(double distance, const application::nvim::Grid& current, QQuickWindow& scene_window, const ScrollConfiguration& scroll);
     // One display frame of a slide.
     void advance();
     void rest();

@@ -46,8 +46,21 @@ export {
     // The state is the C library's, reached by a pointer that never changes while the machine lives:
     // every call mutates it through that pointer, as Rust's Lua handle does through `&self`, so what a
     // value reads of it stays valid. The machine can be neither copied nor moved.
+    //
+    // Send, as Rust's `unsafe impl Send` would say: a state may run on any thread, one at a time,
+    // so the thread that built a machine may hand it to another and not touch it again.
+    // - state_ is owned: made in the constructor and closed in the destructor. What it points back
+    //   to is the machine itself, its allocator's context and its hook's, which stays where it is
+    //   while its owner moves; Lua keeps nothing of the thread that made it. state() lets a
+    //   caller store more pointers in it: each must stay valid and move with the machine, as the
+    //   configuration's modules and its decoder's concurrent allocator do; no check sees them.
+    // - memory_ is a reference to the allocator the state allocates from, so the machine is Send
+    //   when Memory is Sync; the marker asks Memory for Send, which every allocator that declares
+    //   Send meets, as each declares Sync too (MemoryAdapter says the same).
+    // - limits_, deadline_, instructions_ and used_bytes_ are values.
+    // Not Sync: every call mutates the state.
     template <Allocator Memory>
-    class [[tbc::shared]] Vm {
+    class [[tbc::shared]] [[tbc::send]] Vm {
     public:
       explicit Vm(Memory& memory, Limits limits = {});
       ~Vm();
@@ -154,7 +167,9 @@ export {
         auto&& visitor = std::forward<Visitor>(visit);
 
         visitNames(state, std::addressof(visitor), [](void* target, std::string_view name) {
-          (*static_cast<Target*>(target))(name);
+          [[tbc::unsafe("target is the visitor's address, which visitNames hands back unchanged while it runs")]] {
+            (*static_cast<Target*>(target))(name);
+          }
         });
       }
 
@@ -248,7 +263,9 @@ export {
         auto&& consumer = std::forward<Consumer>(consume);
 
         visitFields(std::addressof(consumer), [](void* target, std::string_view name, const Value& value) {
-          (*static_cast<Target*>(target))(name, value);
+          [[tbc::unsafe("target is the consumer's address, which visitFields hands back unchanged while it runs")]] {
+            (*static_cast<Target*>(target))(name, value);
+          }
         });
       }
 

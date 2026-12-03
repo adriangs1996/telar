@@ -48,23 +48,23 @@ namespace telar::gui::qt {
 
     struct ListedProcess {
       std::size_t source;
-      const ListedPane* pane;
+      std::reference_wrapper<const ListedPane> pane;
     };
 
     // Programs before idle shells; inside each, the newest foreground first. Ages sampled at different
     // moments compare as `age_a - sampled_a < age_b - sampled_b`, rearranged to stay unsigned.
     bool precedes(const ListedProcess& left, const ListedProcess& right) noexcept {
-      if (left.pane->shell != right.pane->shell) {
-        return !left.pane->shell;
+      if (left.pane.get().shell != right.pane.get().shell) {
+        return !left.pane.get().shell;
       }
 
-      const auto left_age = left.pane->age.age_ns + right.pane->age.sampled_ns;
-      const auto right_age = right.pane->age.age_ns + left.pane->age.sampled_ns;
+      const auto left_age = left.pane.get().age.age_ns + right.pane.get().age.sampled_ns;
+      const auto right_age = right.pane.get().age.age_ns + left.pane.get().age.sampled_ns;
       if (left_age != right_age) {
         return left_age < right_age;
       }
 
-      return std::tie(left.source, left.pane->pane_id) < std::tie(right.source, right.pane->pane_id);
+      return std::tie(left.source, left.pane.get().pane_id) < std::tie(right.source, right.pane.get().pane_id);
     }
 
     // The workspace the pane is in, when the list names it.
@@ -123,7 +123,7 @@ namespace telar::gui::qt {
             return agent.pane_id == pane.pane_id && agent.pane_generation == pane.pane_generation;
           });
           if (!held) {
-            processes.push({.source = index, .pane = &pane});
+            processes.push({.source = index, .pane = pane});
           }
         }
       }
@@ -297,7 +297,7 @@ namespace telar::gui::qt {
       const auto slot = sources[process.source].slot;
       const auto& source = store_.client(slot);
       const auto& version = *versions[slot];
-      const auto& pane = *process.pane;
+      const auto& pane = process.pane.get();
       const application::machines::MachineActivityTarget target{.source = source.key, .runtime_generation = source.runtime_generation, .owner = application::machines::MachineActivityTarget::Process{.pane_id = pane.pane_id, .pane_generation = pane.pane_generation}};
       const auto key = identity(target);
       const AgentRecordContext context{.machine = machine_label(version, slot), .connected = version.connected};

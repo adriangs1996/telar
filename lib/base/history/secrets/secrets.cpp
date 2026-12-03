@@ -699,14 +699,16 @@ namespace telar::runtime {
   ds::Option<SecretRedaction> redactSecrets(std::string_view text, std::span<char> out) noexcept {
     SecretRedaction result;
     std::size_t copied = 0;
+    // The bytes written so far, which `write` borrows apart from the counts of `result`.
+    std::size_t written = 0;
 
     const auto write = [&](std::string_view piece) noexcept {
-      if (piece.size() > out.size() - result.bytes) {
+      if (piece.size() > out.size() - written) {
         return false;
       }
 
-      std::ranges::copy(piece, out.begin() + static_cast<std::ptrdiff_t>(result.bytes));
-      result.bytes += piece.size();
+      std::ranges::copy(piece, out.begin() + static_cast<std::ptrdiff_t>(written));
+      written += piece.size();
       return true;
     };
 
@@ -727,6 +729,7 @@ namespace telar::runtime {
       return ds::none;
     }
 
+    result.bytes = written;
     return result;
   }
 

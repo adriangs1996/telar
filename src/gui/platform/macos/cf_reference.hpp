@@ -11,7 +11,7 @@ namespace telar::gui::platform {
   public:
     NativeReference() noexcept = default;
 
-    explicit NativeReference(Value value) noexcept
+    [[tbc::unchecked("value is null or a reference the caller owns, from a Create or Copy call or a retain, that nothing else releases")]] explicit NativeReference(Value value) noexcept
         : value_(value) {}
 
     ~NativeReference() {
@@ -26,7 +26,9 @@ namespace telar::gui::platform {
 
     NativeReference& operator=(NativeReference&& other) noexcept {
       if (this != &other) {
-        reset(std::exchange(other.value_, nullptr));
+        [[tbc::unsafe("other owned its reference, and hands it over: exchange leaves other without it")]] {
+          reset(std::exchange(other.value_, nullptr));
+        }
       }
 
       return *this;
@@ -40,11 +42,18 @@ namespace telar::gui::platform {
       return value_ != nullptr;
     }
 
-    void reset(Value value = nullptr) noexcept {
+    void reset() noexcept {
       if (value_ != nullptr) {
-        CFRelease(value_);
-      }
+        [[tbc::unsafe("value_ is the one reference this object owns, which the constructor's or reset's caller handed over, and CFRelease balances it once: value_ is cleared after it")]] {
+          CFRelease(value_);
+        }
 
+        value_ = nullptr;
+      }
+    }
+
+    [[tbc::unchecked("value is null or a reference the caller owns, from a Create or Copy call or a retain, that nothing else releases")]] void reset(Value value) noexcept {
+      reset();
       value_ = value;
     }
 

@@ -495,16 +495,17 @@ namespace telar::gui::application {
       throw EncodingError{"UnexpectedTabCreated"};
     }
 
-    const auto* const cached = std::ranges::find_if(tabs, [&](const auto& tab) {
+    const auto listed = tabs.view();
+    const auto cached = std::ranges::find_if(listed, [&](const auto& tab) {
       return sameTab(tab->location, message.location);
     });
 
-    const bool discovered = cached != tabs.end();
+    const bool discovered = cached != listed.end();
     if ((discovered && ((*cached)->loaded || (*cached)->loading || !(*cached)->layout.nodes().empty())) || findPane(message.root_pane_id) != nullptr) {
       throw EncodingError{"Tab or pane already exists"};
     }
 
-    const auto cached_index = static_cast<std::size_t>(cached - tabs.begin());
+    const auto cached_index = static_cast<std::size_t>(cached - listed.begin());
     const auto count = static_cast<std::size_t>(std::ranges::count_if(tabs, [&](const auto& tab) {
       return sameWorkspace(tab->location.workspace, message.location.workspace);
     })) - static_cast<std::size_t>(discovered);
@@ -704,7 +705,7 @@ namespace telar::gui::application {
     const auto active_closed = active_tab && sameTab(*active_tab, message.location);
     const auto* closing = findTab(message.location);
     const bool closing_known = closing != nullptr;
-    const auto position = closing_known ? closing->position : std::uint16_t{};
+    const auto position = closing != nullptr ? closing->position : std::uint16_t{};
     const auto replacement = features::workbench::tabAfterClose(tabs, message.location, position);
 
     discardTab(message.location);

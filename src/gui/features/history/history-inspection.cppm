@@ -77,10 +77,6 @@ export {
       }
 
     private:
-      [[nodiscard]] static std::int64_t floorDivide(std::int64_t value, std::int64_t divisor) noexcept;
-
-      [[nodiscard]] static std::int64_t positiveRemainder(std::int64_t value, std::int64_t divisor) noexcept;
-
       [[nodiscard]] static std::int64_t localSeconds(std::int64_t milliseconds, std::int16_t utc_offset_min) noexcept;
 
       [[nodiscard]] static std::size_t weekday(std::int64_t day) noexcept;

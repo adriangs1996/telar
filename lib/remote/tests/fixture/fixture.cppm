@@ -26,8 +26,8 @@ export namespace telar::remote::tests {
     explicit StateEnvironment(std::string_view path) noexcept
         : path_(path) {}
 
-    std::string_view lookup(const char* name) const override {
-      return std::string_view{name} == "TELAR_GATEWAY_STATE" ? path_ : std::string_view{};
+    std::string_view lookup(std::string_view name) const override {
+      return name == "TELAR_GATEWAY_STATE" ? path_ : std::string_view{};
     }
 
   private:

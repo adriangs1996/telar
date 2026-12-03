@@ -22,9 +22,12 @@ namespace telar::gui::qt {
   WindowFontCatalog& WindowFontCatalog::forWindow(QQuickWindow& window) {
     auto* catalog = window.findChild<WindowFontCatalog*>(QString{}, Qt::FindDirectChildrenOnly);
     if (catalog == nullptr) {
-      auto created = std::make_unique<WindowFontCatalog>(window);
+      // The window owns it as its child.
+      catalog = std::make_unique<WindowFontCatalog>(window).release();
+    }
 
-      catalog = created.release();
+    if (catalog == nullptr) {
+      std::terminate();
     }
 
     return *catalog;
@@ -102,15 +105,14 @@ namespace telar::gui::qt {
   }
 
   WindowFontCatalog::Discovery WindowFontCatalog::discover(fonts::FontQuery query, std::uint64_t generation) {
-    Discovery result{.query = query, .source = {}, .generation = generation};
+    Discovery result{.query = query, .font = ds::none, .generation = generation};
 
     try {
-      const auto data = loadFallbackFontData(query);
+      auto data = loadFallbackFontData(query);
       if (data) {
-        auto source = std::make_shared<const FontAsset>(*data);
-        const fonts::Face face{source->bytes(), source->match()};
+        const fonts::Face face{byteSpan(data->bytes), data->match};
         if (face.monochrome() && fonts::FontCoverage::covers(face, query.text())) {
-          result.source = std::move(source);
+          result.font = std::move(data);
         }
       }
     } catch (const std::exception&) {
@@ -143,19 +145,19 @@ namespace telar::gui::qt {
   }
 
   bool WindowFontCatalog::adopt(const Discovery& result) {
-    if (!result.source || collection_->count == fonts::maximum_fallback_faces) {
+    if (!result.font || collection_->count == fonts::maximum_fallback_faces) {
       return false;
     }
 
     for (std::size_t index = 0; index < collection_->count; ++index) {
-      if (fonts::sameFontMatch(result.source->match(), collection_->fallback[index]->match())) {
+      if (fonts::sameFontMatch(result.font->match, collection_->fallback[index]->match())) {
         return false;
       }
     }
 
     auto updated = std::make_shared<FontCollection>(*collection_);
 
-    updated->fallback.atMut(updated->count++) = result.source;
+    updated->fallback.atMut(updated->count++) = std::make_shared<const FontAsset>(*result.font);
     collection_ = std::move(updated);
     primary_collections_.clear();
 

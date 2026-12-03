@@ -303,14 +303,20 @@ namespace telar::runtime::cli::repository {
 
     FileDescriptor lockRepository(Memory& memory, int parent, std::string_view name) {
       const auto lock_name = ds::format(memory, "{}.lock", name);
-      auto file = openLockFile(parent, lock_name.data());
+      auto file = openLockFile(parent, lock_name);
       struct stat state{};
       constexpr unsigned group_and_other_permissions = 0077U;
-      if (!file || ::fstat(file.get(), &state) != 0 || !S_ISREG(state.st_mode) || state.st_uid != ::getuid() || state.st_nlink != 1 || (static_cast<unsigned>(state.st_mode) & group_and_other_permissions) != 0) {
+      const bool described = file && sys::fstat(file.get(), state) == 0;
+      if (!described || !S_ISREG(state.st_mode) || state.st_uid != ::getuid() || state.st_nlink != 1 || (static_cast<unsigned>(state.st_mode) & group_and_other_permissions) != 0) {
         throw std::runtime_error{"UnsafeRepositoryLock"};
       }
 
-      while (::flock(file.get(), LOCK_EX) != 0) {
+      for (;;) {
+        const bool locked = sys::flock(file.get(), LOCK_EX) == 0;
+        if (locked) {
+          break;
+        }
+
         if (sys::lastError() != EINTR) {
           throw std::runtime_error{sys::errorName(sys::lastError())};
         }
@@ -322,7 +328,8 @@ namespace telar::runtime::cli::repository {
     template <Allocator Memory>
     void clearPriorStage(Memory& memory, const Text& stage, std::string_view identity) {
       struct stat state{};
-      if (::lstat(stage.data(), &state) != 0) {
+      const bool found = lstatPath(stage, state) == 0;
+      if (!found) {
         if (sys::lastError() == ENOENT) {
           return;
         }
@@ -350,7 +357,7 @@ namespace telar::runtime::cli::repository {
       std::uint64_t total = 0;
 
       for (;;) {
-        const auto count = ::read(STDIN_FILENO, bytes.dataMut(), bytes.size());
+        const auto count = sys::read(STDIN_FILENO, bytes.viewMut());
         if (count < 0 && sys::lastError() == EINTR) {
           continue;
         }
@@ -398,19 +405,20 @@ namespace telar::runtime::cli::repository {
 
     clearPriorStage(memory, stage, options.identity);
     const auto stage_name = ds::format(memory, "{}.stage", base);
-    if (::mkdirat(parent.get(), stage_name.data(), private_directory_mode) != 0) {
+    const bool made = mkdirAtPath(parent.get(), stage_name, private_directory_mode) == 0;
+    if (!made) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
     StagingDirectory cleanup{stage.clone()};
     auto directory = file_transfer::openDirectory(stage);
-    FileDescriptor owner{::openat(directory.get(), "owner", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    FileDescriptor owner{openAtPath(directory.get(), "owner", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)};
     if (!owner) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
     writeText(options.identity, owner.get());
-    FileDescriptor bundle{::openat(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+    FileDescriptor bundle{openAtPath(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_WRONLY, O_CLOEXEC), private_file_mode)};
     if (!bundle) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
@@ -420,7 +428,8 @@ namespace telar::runtime::cli::repository {
     const auto staged_repository = ds::format(memory, "{}/repository", stage);
     const std::string_view root = existing ? existing->view() : staged_repository.view();
 
-    if (!existing && ::mkdirat(directory.get(), "repository", private_directory_mode) != 0) {
+    const bool made_repository = existing || mkdirAtPath(directory.get(), "repository", private_directory_mode) == 0;
+    if (!made_repository) {
       throw std::runtime_error{sys::errorName(sys::lastError())};
     }
 
@@ -441,10 +450,9 @@ namespace telar::runtime::cli::repository {
       git.read({"config", "remote.origin.url", options.transport});
       git.read({"checkout", "--detach", options.commit});
       const auto relative = ds::format(memory, "{}/repository", stage_name);
-      const Text published{memory, base};
 
       try {
-        file_transfer::publish(parent.get(), relative.data(), published.data());
+        file_transfer::publish(parent.get(), relative, base);
       } catch (const std::runtime_error& error) {
         throw std::runtime_error{std::string_view{error.what()} == "PathAlreadyExists" ? "RepositoryDestinationOccupied" : "RepositoryPublicationFailed"};
       }
@@ -561,7 +569,8 @@ namespace telar::runtime::cli::repository {
       const ProcessEnvironment environment;
       const auto base = environment.lookup("TMPDIR");
       auto temporary = ds::format(memory, "{}/telar-transfer-{:016x}{:016x}", base.empty() ? "/tmp" : base, randomIdentity(), randomIdentity());
-      if (::mkdir(temporary.data(), private_directory_mode) != 0) {
+      const bool made = mkdirPath(temporary, private_directory_mode) == 0;
+      if (!made) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -571,12 +580,12 @@ namespace telar::runtime::cli::repository {
     // The bundle file in the temporary directory. TMPDIR may sit behind a symlink (macOS's /var);
     // only the directory just created, private to this process, must not be one.
     FileDescriptor createBundle(const Text& temporary) {
-      const FileDescriptor directory{::open(temporary.data(), combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+      const FileDescriptor directory{openPath(temporary, combineFlags(O_RDONLY, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC))};
       if (!directory) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
-      FileDescriptor bundle{::openat(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_RDWR, O_CLOEXEC), private_file_mode)}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
+      FileDescriptor bundle{openAtPath(directory.get(), "history.bundle", combineFlags(O_CREAT, O_EXCL, O_RDWR, O_CLOEXEC), private_file_mode)};
       if (!bundle) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
@@ -630,9 +639,9 @@ namespace telar::runtime::cli::repository {
     const auto ref = ds::format(memory, "refs/telar/transfer/{}", temporary.view().substr(temporary.view().rfind('/') + 1));
 
     git.read({"update-ref", ref, commit, ""});
-    const auto delete_ref = [&] {
+    const auto delete_ref = [&ref, &commit](Git& repository) {
       try {
-        git.read({"update-ref", "-d", ref, commit});
+        repository.read({"update-ref", "-d", ref, commit});
       } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): deleting the transfer ref is best effort; one left behind names a commit the clone holds
       }
     };
@@ -651,11 +660,13 @@ namespace telar::runtime::cli::repository {
 
       git.bundle(revisions.view(), bundle.get());
       struct stat inode{};
-      if (::fstat(bundle.get(), &inode) != 0) {
+      const bool described = sys::fstat(bundle.get(), inode) == 0;
+      if (!described) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
-      if (::lseek(bundle.get(), 0, SEEK_SET) != 0) {
+      [[tbc::unsafe("lseek takes the descriptor bundle owns and an offset, and reads no memory")]] const bool rewound = ::lseek(bundle.get(), 0, SEEK_SET) == 0;
+      if (!rewound) {
         throw std::runtime_error{sys::errorName(sys::lastError())};
       }
 
@@ -673,10 +684,10 @@ namespace telar::runtime::cli::repository {
       const auto output = capture(words.view(), bundle.get());
       auto result = parsePrepared(memory, output, {.commit = commit, .identity = identity});
 
-      delete_ref();
+      delete_ref(git);
       return result;
     } catch (...) {
-      delete_ref();
+      delete_ref(git);
       throw;
     }
   }
@@ -1076,7 +1087,7 @@ namespace telar::runtime::cli::sessions {
     }
 
     bool confirmRemoval(const char* question) {
-      if (::isatty(STDIN_FILENO) == 0) {
+      if (!sys::isatty(STDIN_FILENO)) {
         throw Failure{"this removal needs a person to confirm it at a terminal"};
       }
 
@@ -1085,10 +1096,10 @@ namespace telar::runtime::cli::sessions {
 
       writeFormatted(STDERR_FILENO, "{}? [y/N] ", std::string_view{question});
       // The terminal hands over a line at most; what is left of a longer one waits for the next read.
-      auto count = ::read(STDIN_FILENO, buffer.dataMut(), buffer.size());
+      auto count = sys::read(STDIN_FILENO, buffer.viewMut());
 
       while (count < 0 && sys::lastError() == EINTR) {
-        count = ::read(STDIN_FILENO, buffer.dataMut(), buffer.size());
+        count = sys::read(STDIN_FILENO, buffer.viewMut());
       }
 
       if (count <= 0) {

@@ -1,0 +1,12 @@
+name: Lean
+description: Install elan, pinned by tag and digest; lake then installs the toolchain lib/tbc/formal/lean-toolchain names
+runs:
+  using: composite
+  steps:
+    - name: Install elan
+      shell: bash
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
+        echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  $RUNNER_TEMP/elan-init.sh" | shasum -a 256 -c -
+        sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"

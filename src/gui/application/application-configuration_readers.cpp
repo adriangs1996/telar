@@ -472,7 +472,7 @@ namespace telar::gui::application {
         item_(item) {}
 
   int ComponentInvocation::invoke(lua_State* state) {
-    const auto& invocation = *static_cast<const ComponentInvocation*>(lua_touserdata(state, 1));
+    [[tbc::unsafe("every caller hands invoke to Vm::invoke with a ComponentInvocation, which Lua passes as the light userdata of the first argument")]] const auto& invocation = *static_cast<const ComponentInvocation*>(lua_touserdata(state, 1));
 
     lua_rawgeti(state, LUA_REGISTRYINDEX, invocation.reference_);
     if (invocation.field_ != nullptr) {

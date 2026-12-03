@@ -87,12 +87,12 @@ namespace telar::runtime {
 
     // Reads the head of the file at `path`, `size` bytes long, into `head`: the text a preview
     // shows, cut at a whole character, or nothing of a file that is no text.
-    Head readHead(ds::Vec<char, ConcurrentMemory>& head, const char* path, std::uint64_t size) {
-      const FileDescriptor file{::open(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+    Head readHead(ds::Vec<char, ConcurrentMemory>& head, std::string_view path, std::uint64_t size) {
+      const FileDescriptor file{openPath(path, combineFlags(O_RDONLY, O_NOFOLLOW, O_NONBLOCK, O_CLOEXEC))};
 
       head.resize(FileLimits::text_bytes);
 
-      const auto read = file ? ::read(file.get(), head.dataMut(), head.size()) : 0;
+      const auto read = file ? sys::read(file.get(), head.viewMut()) : 0;
 
       head.truncate(read < 0 ? 0 : static_cast<std::size_t>(read));
 
@@ -137,7 +137,7 @@ namespace telar::runtime {
       static_cast<void>(git.stream({"diff", "HEAD", "--no-color", "--no-ext-diff", "--", name}, [&](std::span<const Byte> bytes) {
         const auto room = FileLimits::diff_bytes - std::min(diff.size(), FileLimits::diff_bytes);
         const auto taken = bytes.first(std::min(room, bytes.size()));
-        const std::string_view text{reinterpret_cast<const char*>(taken.data()), taken.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads them as text
+        const auto text = textView(taken);
 
         diff.extend(std::span<const char>{text});
         truncated = taken.size() < bytes.size();
@@ -650,9 +650,9 @@ namespace telar::runtime {
       throw RequestError{FailureCode::invalid_request, "A preview needs an absolute path"};
     }
 
-    const ds::String<ConcurrentMemory> path{memory_, request.path};
     struct stat status{};
-    if (::lstat(path.data(), &status) != 0) {
+
+    if (lstatPath(request.path, status) != 0) {
       throw RequestError{FailureCode::invalid_request, "The path does not exist"};
     }
 
@@ -662,14 +662,14 @@ namespace telar::runtime {
     std::size_t target_size = 0;
 
     if (kind == FileKind::link) {
-      const auto read = ::readlink(path.data(), target.viewMut().data(), target.size());
+      const auto read = readlinkPath(request.path, target.viewMut());
 
       target_size = read < 0 ? 0 : static_cast<std::size_t>(read);
     }
 
     head_.clear();
 
-    auto head = kind == FileKind::file ? readHead(head_, path.data(), size) : Head{};
+    auto head = kind == FileKind::file ? readHead(head_, request.path, size) : Head{};
 
     // The last commit that changed it, and the diff of what is not committed.
     Commit commit;

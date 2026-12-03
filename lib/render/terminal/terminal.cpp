@@ -267,12 +267,13 @@ namespace telar::render::terminal {
           break;
         case Marker::ordered:
         case Marker::footnote: {
-          const auto digits = text.viewMut().subspan(length, text.size() - 2 - length);
+          // The digits go through `put`, which borrows the text and its counts while the marker is written.
+          ds::Array<char, std::numeric_limits<decltype(block.number)>::digits10 + 1> number{};
+          const auto digits = number.viewMut();
           const char* const end = std::to_chars(digits.data(), std::to_address(digits.end()), block.number).ptr;
-          const auto written = static_cast<std::size_t>(end - digits.data());
+          const std::string_view written{digits.data(), end};
 
-          shown += written;
-          length += written;
+          put(written, written.size());
           put(block.marker == Marker::ordered ? "." : ":", 1);
           break;
         }

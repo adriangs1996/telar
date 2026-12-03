@@ -262,6 +262,17 @@ namespace telar::gui::application {
 
   namespace {
 
+    // The state of `machine`, as the readers that take it by reference want it.
+    template <Allocator Memory>
+    lua_State& stateOf(const runtime::lua::Vm<Memory>& machine) noexcept {
+      auto* state = machine.state();
+      if (state == nullptr) {
+        std::terminate();
+      }
+
+      return *state;
+    }
+
     // Records the descriptions and callbacks of the actions BindingActionReader reads, so that a
     // configured binding keeps only an index into them.
     template <Allocator Memory>
@@ -366,7 +377,7 @@ namespace telar::gui::application {
       }
 
       [[nodiscard]] ds::Option<features::components::ResolvedAction> resolve(const runtime::lua::Value& action) const {
-        return resolve_(action);
+        return resolve_(action, static_cast<std::uint32_t>(output_.bindings.size()));
       }
 
       void bind(features::components::ResolvedAction resolved) {
@@ -420,7 +431,7 @@ namespace telar::gui::application {
     return runtime::config::ConfigurationLayers::client(root, profile_.view(), [&](const runtime::lua::Value& client, const runtime::lua::Value* inherited) {
       const runtime::config::ClientDefinitions definitions{client, inherited};
       runtime::config::RetainedActionValidator validator{definitions, notices_, client_state_.commands};
-      BindingActionReader reader{*machine_.state(), validator, client_state_.commands, number_};
+      BindingActionReader reader{stateOf(machine_), validator, client_state_.commands, number_};
 
       return std::forward<Consumer>(consume)(reader);
     });
@@ -474,7 +485,7 @@ namespace telar::gui::application {
       : memory_(memory),
         machine_(memory),
         runtime_(ds::makeBox<runtime::config::RuntimeValues<Memory>>(memory, memory)),
-        components_(ds::makeBox<ComponentConfiguration>(memory, *machine_.state())),
+        components_(ds::makeBox<ComponentConfiguration>(memory, stateOf(machine_))),
         theme_picker_(ds::makeBox<features::configuration::ThemePicker>(memory)),
         descriptions_(memory),
         number_(source.generation) {
@@ -604,8 +615,8 @@ namespace telar::gui::application {
 
     auto result = ds::makeBox<features::components::RenderedElements<Memory>>(memory_, memory_);
     ds::Vec<int, Memory> handlers{memory_};
-    const auto release = [&] {
-      for (const auto handler : handlers) {
+    const auto release = [this](const ds::Vec<int, Memory>& references) {
+      for (const auto handler : references) {
         luaL_unref(machine_.state(), LUA_REGISTRYINDEX, handler);
       }
     };
@@ -618,8 +629,9 @@ namespace telar::gui::application {
 
       machine_.invoke(&ComponentInvocation::invoke, &invocation, 1);
       const runtime::lua::Value root{machine_.state(), -1, "element"};
-      const auto action = [&](const runtime::lua::Value& value) {
-        return elementAction(value, static_cast<std::uint32_t>(result->bindings.size()));
+      // The sink passes the index the action's binding takes, so this closure borrows no result.
+      const auto action = [this](const runtime::lua::Value& value, std::uint32_t binding) {
+        return elementAction(value, binding);
       };
 
       const auto callback = [&](const runtime::lua::Value& value) {
@@ -634,7 +646,7 @@ namespace telar::gui::application {
 
       runtime::config::ElementReader<features::components::ComponentColors, decltype(sink)>{sink, colors}.read(root);
     } catch (...) {
-      release();
+      release(handlers);
       client_state_.commands.endRender();
       lua_settop(machine_.state(), 0);
 
@@ -647,7 +659,7 @@ namespace telar::gui::application {
     auto& kept = handlersOf(instance);
 
     std::swap(kept.references, handlers);
-    release();
+    release(handlers);
 
     return result;
   }
@@ -690,8 +702,9 @@ namespace telar::gui::application {
 
   template <Allocator Memory>
   void ConfigurationGeneration<Memory>::forgetElements(std::uint64_t instance) noexcept {
-    const auto found = std::ranges::find(element_handlers_, instance, &ElementHandlers::instance);
-    if (found == element_handlers_.end()) {
+    const auto handlers = element_handlers_.view();
+    const auto found = std::ranges::find(handlers, instance, &ElementHandlers::instance);
+    if (found == handlers.end()) {
       return;
     }
 
@@ -699,7 +712,7 @@ namespace telar::gui::application {
       luaL_unref(machine_.state(), LUA_REGISTRYINDEX, reference);
     }
 
-    static_cast<void>(element_handlers_.remove(static_cast<std::size_t>(found - element_handlers_.begin())));
+    static_cast<void>(element_handlers_.remove(static_cast<std::size_t>(found - handlers.begin())));
   }
 
   template <Allocator Memory>
@@ -1026,7 +1039,7 @@ namespace telar::gui::application {
     components_.getMut().readDefinitions(client);
     const runtime::config::ClientDefinitions definitions{client, inherited};
     runtime::config::RetainedActionValidator validator{definitions, notices_, client_state_.commands};
-    BindingActionReader reader{*machine_.state(), validator, client_state_.commands, number_};
+    BindingActionReader reader{stateOf(machine_), validator, client_state_.commands, number_};
 
     if (runtime::config::ClientReader::listsBindings(client)) {
       descriptions_.replaceBindings();

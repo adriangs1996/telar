@@ -1,0 +1,14 @@
+# Reviewed list of cross-platform GUI + library production functions that must remain `accepted`
+# (precise) under `tbc-verify check`, keyed by mangled symbol identity so one overload cannot hide
+# another's loss. Platform ABI variants (`y` on macOS vs `m` on Linux for uint64_t) are separated by `|`.
+_ZN5telarW5telarW4baseW6memoryW10allocators16AllocationTotals6recordEm telar::AllocationTotals::record
+_ZNK5telarW5telarW4baseW11diagnosticsW6timing6Timing7averageEv telar::Timing::average
+_ZN5telar6render6detailW5telarW6renderW8document11encodedSizeEyyyy telar::render::detail::encodedSize|_ZN5telar6render6detailW5telarW6renderW8document11encodedSizeEmmmm telar::render::detail::encodedSize
+_ZN5telar4utf8W5telarW4baseW4textW4utf812scalarSecondEhh telar::utf8::scalarSecond
+_ZN5telar4utf8W5telarW4baseW4textW4utf814sequenceLengthEh telar::utf8::sequenceLength
+_ZN5telar3gui10foundation4coreW5telarW3guiW10foundationW4core10Utf8Scalar14sequenceLengthEh telar::gui::Utf8Scalar::sequenceLength
+_ZN5telar3gui10foundation4coreW5telarW3guiW10foundationW4core10Utf8Scalar5validEj telar::gui::Utf8Scalar::valid
+_ZN5telar3gui10foundation4coreW5telarW3guiW10foundationW4core16WheelAccumulator5resetEv telar::gui::WheelAccumulator::reset
+_ZN5telar3gui10foundation4keysW5telarW3guiW10foundationW4keys12KeyCharacter9codepointEj telar::gui::KeyCharacter::codepoint
+_ZN5telar3gui10foundation5fonts6glyphsW5telarW3guiW10foundationW5fonts3Box9dashCountEj telar::gui::glyphs::Box::dashCount
+_ZN5telar3gui10foundation5fontsW5telarW3guiW10foundationW5fonts12FontCoverage18isSelectorOrJoinerEj telar::gui::FontCoverage::isSelectorOrJoiner

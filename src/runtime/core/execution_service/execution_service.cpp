@@ -7,6 +7,7 @@ module telar.runtime.core.execution_service;
 import telar.sys.process;
 import telar.platform.error;
 import telar.platform.net;
+import telar.platform.paths;
 import telar.wire.clients;
 import telar.wire.layout;
 import telar.base.ds;
@@ -295,7 +296,7 @@ namespace telar::runtime {
     const auto items = workspaces.items();
 
     for (std::size_t index = 0; index < items.size(); ++index) {
-      if (items[index] == nullptr || items[index]->id != identity) {
+      if (const auto* const item = items[index]; item == nullptr || item->id != identity) {
         continue;
       }
 
@@ -466,7 +467,7 @@ namespace telar::runtime {
 
     constexpr std::size_t read_chunk_bytes = std::size_t{16} * 1024;
     ds::Array<Byte, read_chunk_bytes> bytes; // NOLINT(cppcoreguidelines-pro-type-member-init): the read fills what it returns; zeroing 16 KiB on every output event is work no read needs
-    const auto count = ::read(descriptor, bytes.dataMut(), bytes.size());
+    [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(descriptor, bytes.dataMut(), bytes.size());
     if (count > 0) {
       (standard_output ? execution->output : execution->error).append(std::span{bytes}.first(static_cast<std::size_t>(count)));
       return;
@@ -582,12 +583,12 @@ namespace telar::runtime {
     }
 
     // HOME as it is now, copied as Rust's env::var does: any later call may replace the environment.
-    const char* value = std::getenv("HOME"); // NOLINT(concurrency-mt-unsafe): POSIX has no thread-safe read of the environment
-    if (value == nullptr || value[0] != '/') {
+    const auto value = process_environment.lookup("HOME");
+    if (!value.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "DestinationHomeUnavailable"};
     }
 
-    const ds::String<ConcurrentMemory> home{memory_, std::string_view{value}};
+    const ds::String<ConcurrentMemory> home{memory_, value};
 
     const auto identity = model.workspaces.nextId();
     auto workspace = ds::makeBox<Workspace>(memory_, memory_, WorkspaceSpec{.id = identity, .path = home.view(), .name = "Administration"});
@@ -657,7 +658,7 @@ namespace telar::runtime {
 
     if (!execution.input.empty()) {
       const auto bytes = execution.input.readable();
-      const auto count = ::write(execution.process->input(), bytes.data(), bytes.size());
+      [[tbc::unsafe("bytes is the queue's readable span, and write reads at most bytes.size() bytes of it")]] const auto count = ::write(execution.process->input(), bytes.data(), bytes.size());
       if (count > 0) {
         execution.input.consume(static_cast<std::size_t>(count));
       } else if (count < 0 && !socketWouldBlock(sys::lastError())) {

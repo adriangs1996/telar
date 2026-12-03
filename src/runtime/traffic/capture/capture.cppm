@@ -65,7 +65,7 @@ export {
 
       void live();
 
-      void offline(const char* path);
+      void offline(std::string_view path);
 
     private:
       class Signals {
@@ -93,7 +93,7 @@ export {
 
         void notice(Kind kind, std::string_view interface, std::string_view message = {}, std::uint32_t index = 0);
 
-        void packet(std::uint32_t link_type, const pcap_pkthdr& header, const u_char* bytes, std::string_view interface, std::uint32_t index);
+        [[tbc::unchecked("bytes points at header.caplen readable bytes, alive through the call")]] void packet(std::uint32_t link_type, const pcap_pkthdr& header, const u_char* bytes, std::string_view interface, std::uint32_t index);
 
         FileDescriptor socket;
         ds::Vec<Byte, ErasingAllocator<Memory>> output;

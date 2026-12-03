@@ -178,13 +178,19 @@ namespace {
     check(store.count() == 0);
     auto first = CertificatePair::authority("Fixture authority", CertificatePair::private_lifetime);
 
-    store.add(first.certificate.get());
-    store.add(first.certificate.get());
+    [[tbc::unsafe("first owns the live certificate CertificatePair::authority made")]] {
+      store.add(first.certificate.get());
+      store.add(first.certificate.get());
+    }
+
     check(store.count() == 1);
     check(trusted(store, first));
     auto repeated_name = CertificatePair::authority("Fixture authority", CertificatePair::private_lifetime);
 
-    store.add(repeated_name.certificate.get());
+    [[tbc::unsafe("repeated_name owns the live certificate CertificatePair::authority made")]] {
+      store.add(repeated_name.certificate.get());
+    }
+
     check(store.count() == 2);
     check(trusted(store, first));
     check(trusted(store, repeated_name));
@@ -193,7 +199,10 @@ namespace {
     check(!trusted(store, untrusted_same_name));
     auto different = CertificatePair::authority("Another fixture", CertificatePair::private_lifetime);
 
-    store.add(different.certificate.get());
+    [[tbc::unsafe("different owns the live certificate CertificatePair::authority made")]] {
+      store.add(different.certificate.get());
+    }
+
     check(store.count() == 3);
 
     auto legacy = CertificatePair::authority("Fixture authority", CertificatePair::private_lifetime);
@@ -203,7 +212,10 @@ namespace {
     TlsHandle<X509_EXTENSION, X509_EXTENSION_free> removed{X509_delete_ext(legacy.certificate.get(), key_identifier)};
 
     check(removed != nullptr && X509_sign(legacy.certificate.get(), legacy.key.get(), EVP_sha256()) > 0);
-    store.add(legacy.certificate.get());
+    [[tbc::unsafe("legacy owns the live certificate CertificatePair::authority made")]] {
+      store.add(legacy.certificate.get());
+    }
+
     check(trusted(store, legacy));
     check(store.count() == 4);
 
@@ -228,7 +240,10 @@ namespace {
 
     check(X509_gmtime_adj(X509_getm_notAfter(expired.certificate.get()), -1) != nullptr);
     check(X509_sign(expired.certificate.get(), expired.key.get(), EVP_sha256()) > 0);
-    store.add(expired.certificate.get());
+    [[tbc::unsafe("expired owns the live certificate CertificatePair::authority made")]] {
+      store.add(expired.certificate.get());
+    }
+
     check(store.count() == 4);
 
     TlsTrustStore system{memory, library};

@@ -40,7 +40,7 @@ export {
       template <ByteStream Stream>
       [[tbc::generic]] inline StreamResult write(Stream& stream) noexcept {
         const auto rest = remaining();
-        const auto result = stream.write({reinterpret_cast<const std::uint8_t*>(rest.data()), rest.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the bytes may alias char, and no cast-free view reads text as bytes
+        const auto result = stream.write(ds::asBytes(rest));
         if (result.state == StreamResult::State::data) {
           offset_ += result.bytes;
         }
@@ -102,7 +102,8 @@ export {
         }
 
         const auto available = length_ + peeked.bytes;
-        const auto bytes = std::string_view{reinterpret_cast<const char*>(storage.data()), available}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
+        const auto peeked_storage = storage.first(available);
+        const auto bytes = ds::asText(peeked_storage);
         const auto overlap = delimiter.size() - 1;
         const auto boundary = bytes.find(delimiter, length_ > overlap ? length_ - overlap : 0);
         const auto expected = boundary == std::string_view::npos ? available : boundary + delimiter.size();
@@ -136,12 +137,13 @@ export {
           return interrupted({visible.state, 0, visible.waiting});
         }
 
-        const auto previous = std::string_view{reinterpret_cast<const char*>(storage.data()), length_};                    // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
-        const auto incoming = std::string_view{reinterpret_cast<const char*>(visible.bytes.data()), visible.bytes.size()}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): char may alias the bytes, and no cast-free view reads bytes as text
+        const auto kept = storage.first(length_);
+        const auto previous = ds::asText(kept);
+        const auto incoming = ds::asText(visible.bytes);
         const auto boundary = delimiterEnd(previous, incoming, delimiter);
         const auto consumed = boundary == std::string_view::npos ? visible.bytes.size() : boundary;
 
-        std::memcpy(storage.data() + length_, visible.bytes.data(), consumed);
+        std::ranges::copy(visible.bytes.first(consumed), storage.subspan(length_, consumed).begin());
         source.consume(consumed);
         length_ += consumed;
         waiting_ = StreamReadiness::readable;

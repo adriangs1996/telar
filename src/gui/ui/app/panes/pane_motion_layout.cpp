@@ -82,8 +82,8 @@ namespace telar::gui::qt {
     if (!frame_requested_ && next_sample_ns_ && now_ns >= *next_sample_ns_) {
       frame_requested_ = true;
       polish();
-      if (window() != nullptr) {
-        window()->update();
+      if (auto* const scene_window = window(); scene_window != nullptr) {
+        scene_window->update();
       }
     }
   }
@@ -94,10 +94,12 @@ namespace telar::gui::qt {
       clock_->detach(*this);
     }
 
-    clock_ = window() == nullptr ? nullptr : &WindowAnimationClock::forWindow(*window());
+    auto* const scene_window = window();
+
+    clock_ = scene_window == nullptr ? nullptr : &WindowAnimationClock::forWindow(*scene_window);
     if (clock_) {
       clock_->attach(*this);
-      frame_connection_ = connect(window(), &QQuickWindow::afterAnimating, this, [this] {
+      frame_connection_ = connect(scene_window, &QQuickWindow::afterAnimating, this, [this] {
         if (eligible() && next_sample_ns_) {
           frame_requested_ = true;
           polish();

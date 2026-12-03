@@ -75,6 +75,10 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::keyPressEvent(QKeyEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (editKey(*event)) {
       event->accept();
 
@@ -158,6 +162,10 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::inputMethodEvent(QInputMethodEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (discarding_composition_) {
       event->accept();
 
@@ -240,6 +248,10 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::mousePressEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (event->button() != Qt::LeftButton) {
       event->ignore();
 
@@ -259,6 +271,10 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::mouseMoveEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (dragging_) {
       editor_.selectRange(pressed_anchor_, pointerPosition(event->position().x()));
       publish(false);
@@ -267,6 +283,10 @@ namespace telar::gui::qt {
   }
 
   void NativeFormField::mouseReleaseEvent(QMouseEvent* event) {
+    if (event == nullptr) {
+      return;
+    }
+
     if (dragging_ && event->button() == Qt::LeftButton) {
       editor_.selectRange(pressed_anchor_, pointerPosition(event->position().x()));
       dragging_ = false;

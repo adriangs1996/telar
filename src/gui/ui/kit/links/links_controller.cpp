@@ -88,6 +88,9 @@ namespace telar::gui::qt {
 
     forwards_.atMut(slot) = std::make_unique<Forward>();
     auto* forward = forwards_.atMut(slot).get();
+    if (forward == nullptr) {
+      return;
+    }
 
     forward->destination = QByteArray{destination.data(), static_cast<qsizetype>(destination.size())};
     forward->remote = port;
@@ -151,6 +154,10 @@ namespace telar::gui::qt {
   }
 
   void LinksController::forwardEnded(Forward* ended) {
+    if (ended == nullptr) {
+      return;
+    }
+
     // A forward that never listened here could not be made: the person is told why. One that
     // did has only seen its port close there, which needs no word.
     if (ended->local == 0 && ended->pending) {

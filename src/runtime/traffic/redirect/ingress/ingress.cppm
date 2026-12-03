@@ -44,7 +44,9 @@ export {
       static_assert(std::is_trivially_copyable_v<Value>);
 
       if (bytes.size() < sizeof(Value)) {
-        std::abort();
+        [[tbc::unsafe("abort takes no argument and does not return")]] {
+          std::abort();
+        }
       }
 
       Value value{};
@@ -59,7 +61,9 @@ export {
       static_assert(std::is_trivially_copyable_v<Value>);
 
       if (bytes.size() < sizeof(Value)) {
-        std::abort();
+        [[tbc::unsafe("abort takes no argument and does not return")]] {
+          std::abort();
+        }
       }
 
       std::ranges::copy(std::as_bytes(std::span{&value, 1}), bytes.begin());
@@ -102,7 +106,9 @@ export {
       const auto length = std::min(static_cast<std::size_t>(written.size), line.size() - 1);
 
       line.atMut(length) = '\n';
-      static_cast<void>(::write(STDERR_FILENO, line.data(), length + 1));
+      [[tbc::unsafe("length is at most line.size() - 1, so write reads the length + 1 bytes of line up to its newline")]] {
+        static_cast<void>(::write(STDERR_FILENO, line.data(), length + 1));
+      }
     }
 
   }
@@ -229,9 +235,20 @@ export {
       static bool allows(uid_t uid) noexcept;
     };
 
+    // Send and Sync, as Rust's `unsafe impl` would say, when Sink and PeerPolicy are: its worker and
+    // its owner share it.
+    // - listener_ and peers_ are the worker's alone once the constructor built them; worker_ is
+    //   the owner's, and the destructor joins it before any member is destroyed.
+    // - sink_ is lent by an owner that shares it with the worker, which calls adopt on it, so the
+    //   real condition on Sink is Sync. The marker asks Sink for the trait asked of the class, so
+    //   for the class's Send, which a spawn asks, it asks Sink only for Send: that Sync is this
+    //   comment's promise, which each Sink upholds by synchronizing adopt.
+    // - wake_ is a pipe, which the kernel serializes; stopping_, stop_requested_ and status_ are
+    //   atomic.
+    //
     // Generic over the caller's sink and peer policy.
     template <typename Sink, typename PeerPolicy = PrivilegedPeer>
-    class [[tbc::generic]] Ingress {
+    class [[tbc::send]] [[tbc::sync]] [[tbc::generic]] Ingress {
       struct Peer {
         FileDescriptor socket;
         Incoming incoming;
@@ -242,10 +259,14 @@ export {
     public:
       inline explicit Ingress(std::string_view path, Sink& sink)
           : listener_(path),
-            sink_(sink),
-            worker_([this] {
-              run();
-            }) {}
+            sink_(sink) {
+        // Started once every member it reads is built, as worker_ comes last.
+        [[tbc::unsafe("the worker borrows the ingress, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
+          worker_ = std::thread([&ingress = *this] {
+            ingress.run();
+          });
+        }
+      }
 
       inline ~Ingress() {
         stopping_.store(true, std::memory_order_release);
@@ -288,7 +309,8 @@ export {
         }
 
         constexpr int poll_ms = 100;
-        if (::poll(descriptors.dataMut(), descriptors.size(), poll_ms) < 0 && sys::lastError() != EINTR) {
+        [[tbc::unsafe("poll reads and updates the descriptors.size() pollfds of descriptors")]] const auto polled = ::poll(descriptors.dataMut(), descriptors.size(), poll_ms);
+        if (polled < 0 && sys::lastError() != EINTR) {
           throw SystemError{"Poll redirected socket ingress"};
         }
 
@@ -320,7 +342,8 @@ export {
         for (auto& peer : peers_.viewMut()) {
           if (peer && peer->monitor) {
             status_.store(MonitorState::stopping, std::memory_order_release);
-            if (::send(peer->socket.get(), &stop_request, 1, 0) != 1) {
+            [[tbc::unsafe("send reads one byte, of stop_request, a constant Byte")]] const auto sent = ::send(peer->socket.get(), &stop_request, 1, 0);
+            if (sent != 1) {
               status_.store(MonitorState::cleanup_required, std::memory_order_release);
               peer.reset();
             }
@@ -393,7 +416,9 @@ export {
         plugins::FrameWriter writer{reply.viewMut()};
 
         writer.integer(static_cast<std::uint32_t>(::geteuid()));
-        return ::send(peer.socket.get(), reply.data(), reply.size(), 0) != static_cast<ssize_t>(reply.size());
+        [[tbc::unsafe("send reads reply.size() bytes, what reply holds")]] const auto sent = ::send(peer.socket.get(), reply.data(), reply.size(), 0);
+
+        return sent != static_cast<ssize_t>(reply.size());
       }
 
       // Hands the redirected connection the peer sent to the sink and tells the peer whether it was
@@ -401,21 +426,20 @@ export {
       inline static bool handOff(Peer& peer, Sink& sink) {
         auto connection = peer.incoming.take();
 
-        connection.lifetime.reset(::fcntl(peer.socket.get(), F_DUPFD_CLOEXEC, 0));
-        if (!connection.lifetime) {
-          throw SystemError{"Keep redirected connection lifetime"};
-        }
-
+        connection.lifetime = duplicateCloseOnExec(peer.socket.get(), 0);
         const Byte admitted = sink.adopt(std::move(connection)) ? 1 : 0;
 
-        ::send(peer.socket.get(), &admitted, sizeof(admitted), 0);
+        [[tbc::unsafe("send reads one byte, of admitted, a local Byte")]] {
+          ::send(peer.socket.get(), &admitted, sizeof(admitted), 0);
+        }
+
         return true;
       }
 
       inline static bool advanceMonitor(Peer& peer, std::atomic<MonitorState>& status) {
         for (std::size_t count = 0; count < 3; ++count) {
           Byte update = 0;
-          const auto received = ::recv(peer.socket.get(), &update, 1, 0);
+          [[tbc::unsafe("recv writes at most one byte, into update, a local Byte")]] const auto received = ::recv(peer.socket.get(), &update, 1, 0);
           if (received < 0 && socketWouldBlock(sys::lastError())) {
             return false;
           }
@@ -597,7 +621,8 @@ export {
       inline static void waitForAnswers(CompletionSignal& signal) {
         constexpr int poll_ms = 20;
         pollfd descriptor{.fd = signal.descriptor(), .events = POLLIN, .revents = 0};
-        if (::poll(&descriptor, 1, poll_ms) < 0 && sys::lastError() != EINTR) {
+        [[tbc::unsafe("poll reads and updates the one pollfd descriptor")]] const auto ready = ::poll(&descriptor, 1, poll_ms);
+        if (ready < 0 && sys::lastError() != EINTR) {
           throw SystemError{"Wait for redirect hostname resolution"};
         }
 
@@ -610,12 +635,14 @@ export {
 
         if (family == AF_INET) {
           const auto ipv4 = addressAs<sockaddr_in>(address.storage);
-          if (address.length != sizeof(sockaddr_in) || (::inet_ntop(AF_INET, &ipv4.sin_addr, host.dataMut(), host.size()) == nullptr)) {
+          [[tbc::unsafe("inet_ntop reads the in_addr of ipv4 and writes at most host.size() bytes into host, its text terminated")]] const bool formatted = address.length == sizeof(sockaddr_in) && ::inet_ntop(AF_INET, &ipv4.sin_addr, host.dataMut(), host.size()) != nullptr;
+          if (!formatted) {
             throw std::invalid_argument{"Invalid resolved IPv4 destination"};
           }
         } else if (family == AF_INET6) {
           const auto ipv6 = addressAs<sockaddr_in6>(address.storage);
-          if (address.length != sizeof(sockaddr_in6) || ipv6.sin6_scope_id != 0 || (::inet_ntop(AF_INET6, &ipv6.sin6_addr, host.dataMut(), host.size()) == nullptr)) {
+          [[tbc::unsafe("inet_ntop reads the in6_addr of ipv6 and writes at most host.size() bytes into host, its text terminated")]] const bool formatted = address.length == sizeof(sockaddr_in6) && ipv6.sin6_scope_id == 0 && ::inet_ntop(AF_INET6, &ipv6.sin6_addr, host.dataMut(), host.size()) != nullptr;
+          if (!formatted) {
             throw std::invalid_argument{"Invalid resolved IPv6 destination"};
           }
         } else {

@@ -1,3 +1,6 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+
 module telar.gui.foundation.model;
 
 import std;
@@ -334,11 +337,12 @@ namespace telar::gui::inline foundation::inline model {
 
   template <Allocator Memory>
   std::size_t WorkspaceReplica<Memory>::indexOf(std::uint64_t identity) const noexcept {
-    const auto row = std::ranges::find_if(entries_, [identity](const auto& entry) {
+    const auto entries = entries_.view();
+    const auto row = std::ranges::find_if(entries, [identity](const auto& entry) {
       return entry.location.kind == WorkspaceLocation::Kind::workspace && entry.location.id == identity;
     });
 
-    return row == entries_.end() ? entries_.size() : static_cast<std::size_t>(row - entries_.begin());
+    return static_cast<std::size_t>(row - entries.begin());
   }
 
   template <Allocator Memory>
@@ -386,7 +390,11 @@ namespace telar::gui::inline foundation::inline model {
     prepare(staging_entries_, retained, memory_);
     prepare(staging_worktrees_, snapshot.worktrees.size(), memory_);
     for (std::size_t index = 0; index < retained; ++index) {
-      assign(staging_entries_.atMut(index), *ordered[index]);
+      // The loops above set every entry below `count`, and `retained` is at most `count`.
+      const auto* entry = ordered[index];
+
+      TELAR_CHECK(entry != nullptr);
+      assign(staging_entries_.atMut(index), *entry);
     }
 
     for (std::size_t index = 0; index < snapshot.worktrees.size(); ++index) {
@@ -433,7 +441,7 @@ namespace telar::gui::inline foundation::inline model {
       }
 
       for (const auto* previous : ordered.first(index)) {
-        if (previous->workspace == entry.workspace) {
+        if (previous != nullptr && previous->workspace == entry.workspace) {
           throw std::invalid_argument{"DuplicateWorkspace"};
         }
       }

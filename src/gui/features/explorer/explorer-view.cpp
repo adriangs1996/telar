@@ -572,7 +572,7 @@ namespace telar::gui::features::explorer {
 
       struct Group {
         std::string_view title;
-        bool (*belongs)(const Change&) noexcept;
+        bool (&belongs)(const Change&) noexcept;
       };
 
       const ds::Array<Group, 3> groups{
@@ -1659,8 +1659,12 @@ namespace telar::gui::features::explorer {
       const std::int64_t step = delta < 0 ? -1 : 1;
       auto index = static_cast<std::int64_t>(window.cursor);
 
+      if (count <= 0) {
+        return;
+      }
+
       // Each row is looked at once at most for each step, so a list with nothing to select ends.
-      for (auto left = delta < 0 ? -delta : delta; left > 0 && count > 0; --left) {
+      for (auto left = delta < 0 ? -delta : delta; left > 0; --left) {
         for (std::int64_t seen = 0; seen < count; ++seen) {
           index = (index + step + count) % count;
           if (selectable(window.rows[static_cast<std::size_t>(index)].kind)) {
@@ -1669,7 +1673,7 @@ namespace telar::gui::features::explorer {
         }
       }
 
-      if (count > 0 && selectable(window.rows[static_cast<std::size_t>(index)].kind)) {
+      if (selectable(window.rows[static_cast<std::size_t>(index)].kind)) {
         choose(window, state, context, static_cast<std::size_t>(index));
       }
     }
@@ -2833,7 +2837,7 @@ namespace telar::gui::features::explorer {
       const auto* mark = markOf(view.marks, letter, here);
       if (mark == nullptr) {
         // One of that letter set on another machine is that machine's.
-        const auto* other = std::ranges::find(view.marks, letter, [](const Place& place) {
+        const auto* const other = std::ranges::find(view.marks, letter, [](const Place& place) {
           return place.letter.view();
         });
 
@@ -3895,7 +3899,7 @@ namespace telar::gui::features::explorer {
       // Where the window is, to return to when the path turns out to be nothing.
       const Back back{.machine = windowAt(view.windows, view.current).machine, .root = Text{view.memory, windowAt(view.windows, view.current).root.view()}, .selected = Text{view.memory, windowAt(view.windows, view.current).selected.view()}};
 
-      if (elsewhere) {
+      if (named != nullptr && elsewhere) {
         toMachine(view, named->id, path.empty() ? std::string_view{"~"} : path);
         // What a path of another machine is, its own listing says.
         expect(windowAt(view.windows, view.current), back, !path.empty());
@@ -4049,7 +4053,8 @@ namespace telar::gui::features::explorer {
         found.directory = entry.directory;
 
         // What they share shrinks to what this one shares with the ones before it.
-        const auto same = std::ranges::mismatch(found.shared, name).in1 - found.shared.begin();
+        const std::span shared{found.shared};
+        const auto same = std::ranges::mismatch(shared, name).in1 - shared.begin();
 
         found.shared = found.count == 0 ? name : found.shared.substr(0, static_cast<std::size_t>(same));
         if (found.count++ < ViewLimits::candidates && length + name.size() + 3 <= text.size()) {
@@ -4083,7 +4088,8 @@ namespace telar::gui::features::explorer {
           continue;
         }
 
-        const auto same = std::ranges::mismatch(shared, machine.label).in1 - shared.begin();
+        const std::span common{shared};
+        const auto same = std::ranges::mismatch(common, machine.label).in1 - common.begin();
 
         shared = count++ == 0 ? machine.label : shared.substr(0, static_cast<std::size_t>(same));
         ds::formatTo(listed, "{}:  ", machine.label);

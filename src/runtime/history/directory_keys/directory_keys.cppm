@@ -54,13 +54,10 @@ export namespace telar::runtime {
       Clock::time_point resolved;
     };
 
-    // What the helper shares with the keys, which outlives them while it waits on a hung mount.
-    struct Shared {
-      explicit Shared(ConcurrentMemory& memory);
+    // What only a thread that holds Shared's mutex reads or writes.
+    struct State {
+      explicit State(ConcurrentMemory& memory);
 
-      std::mutex mutex;
-      std::condition_variable asked;
-      std::condition_variable answered;
       ds::Map<ds::String<ConcurrentMemory>, Cached, ConcurrentMemory> cached;
       // The one path the helper resolves at a time, and what it found.
       FixedText<PATH_MAX> asking;
@@ -71,11 +68,29 @@ export namespace telar::runtime {
       bool stopping = false;
     };
 
-    static void cache(ConcurrentMemory& memory, Shared& shared, std::string_view path, std::string_view key);
-    static void resolve(ConcurrentMemory& memory, const std::shared_ptr<Shared>& owner, DirectoryResolver resolver) noexcept;
+    // What the helper shares with the keys, which outlives them while it waits on a hung mount.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say: the keys, every thread that asks them for a
+    // key, and the helper reach it through an Arc, and each member is synchronized.
+    // - mutex, asked and answered synchronize themselves.
+    // - state is read and written only by a thread that holds mutex: key and forget, on any thread
+    //   that asks; the destructor, on the keys' owner; resolve, on the helper.
+    // - state.cached allocates from a ConcurrentMemory, which any thread may call. The destructor
+    //   empties it under mutex before the keys go, so the last owner, on whichever thread, destroys
+    //   a map that frees nothing.
+    struct [[tbc::shared]] [[tbc::send]] [[tbc::sync]] Shared {
+      explicit Shared(ConcurrentMemory& memory);
 
-    ConcurrentMemory& memory_;
-    std::shared_ptr<Shared> shared_;
+      mutable std::mutex mutex;
+      mutable std::condition_variable asked;
+      mutable std::condition_variable answered;
+      mutable State state;
+    };
+
+    static void cache(ConcurrentMemory& memory, State& state, std::string_view path, std::string_view key);
+    static void resolve(ConcurrentMemory& memory, const Shared& shared, DirectoryResolver resolver) noexcept;
+
+    ds::Arc<Shared, SystemAllocator> shared_;
     std::jthread helper_;
   };
 

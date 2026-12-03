@@ -256,7 +256,8 @@ namespace telar::gui::qt {
       return;
     }
 
-    const auto density = window() == nullptr ? 1 : window()->effectiveDevicePixelRatio();
+    const auto* const scene_window = window();
+    const auto density = scene_window == nullptr ? 1 : scene_window->effectiveDevicePixelRatio();
     const auto advance = [&](const QString& name) {
       const auto value = measurements_.value(name).toDouble();
 

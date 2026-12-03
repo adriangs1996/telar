@@ -128,13 +128,17 @@ namespace telar::runtime {
     // Lets the connection end a statement while `cancelled` is set, for as long as it lives.
     class InterruptScope {
     public:
-      InterruptScope(Database& database, const std::atomic<bool>* cancelled) noexcept
+      [[tbc::unchecked("cancelled is null, or outlives this scope")]] InterruptScope(Database& database, const std::atomic<bool>* cancelled) noexcept
           : database_(database) {
-        database_.interruptWhen(cancelled);
+        [[tbc::unsafe("cancelled outlives this scope, whose destructor removes the handler")]] {
+          database_.interruptWhen(cancelled);
+        }
       }
 
       ~InterruptScope() {
-        database_.interruptWhen(nullptr);
+        [[tbc::unsafe("a null flag removes the handler and leaves none to outlive")]] {
+          database_.interruptWhen(nullptr);
+        }
       }
 
       InterruptScope(const InterruptScope&) = delete;
@@ -164,13 +168,13 @@ namespace telar::runtime {
       return request.match == HistoryMatch::fuzzy && !request.query.empty();
     }
 
-    // The bytes of `text` from `start`, at most `size`, cut on characters.
-    std::string_view slice(std::string_view text, std::size_t start, std::size_t size) {
+    // Where the character of `text` that holds byte `start` begins, at most its size.
+    std::size_t characterStart(std::string_view text, std::size_t start) noexcept {
       while (start > 0 && start < text.size() && utf8::isContinuation(static_cast<unsigned char>(text[start]))) {
         --start;
       }
 
-      return utf8Prefix(text.substr(std::min(start, text.size())), size);
+      return std::min(start, text.size());
     }
 
   }
@@ -392,7 +396,7 @@ namespace telar::runtime {
 
   }
 
-  HistoryStore::HistoryStore(ConcurrentMemory& memory, const char* path, const HistoryFilters& filters)
+  HistoryStore::HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters)
       : memory_(memory),
         filters_(filters),
         redaction_(memory),
@@ -410,8 +414,10 @@ namespace telar::runtime {
     ds::Array<char, max_history_host_bytes + 1> host{};
 
     // The machine's name, which a run recorded here carries.
-    if (::gethostname(host.dataMut(), host.size() - 1) == 0) {
-      host_.assign(utf8Prefix(std::string_view{host.data()}, max_history_host_bytes));
+    [[tbc::unsafe("gethostname writes at most size - 1 bytes of the zeroed host, whose last byte keeps it terminated")]] {
+      if (::gethostname(host.dataMut(), host.size() - 1) == 0) {
+        host_.assign(utf8Prefix(std::string_view{host.data()}, max_history_host_bytes));
+      }
     }
 
     // Only what is quick: an older file that needs its rows rewritten waits for upgrade().
@@ -455,6 +461,7 @@ namespace telar::runtime {
     // identity; the check is one lookup per import once none are left.
     rekeyImports(database_, memory_);
     database_.tryExecute("PRAGMA optimize=0x10002");
+
     prepared_ = true;
     upgraded_.store(true, std::memory_order_release);
   }
@@ -953,7 +960,7 @@ WHERE status = 2
 
       Statement statement{database_, sql};
 
-      bindPruneFilters(statement, matched, keys_, scope_key_);
+      bindPruneFilters(statement, matched, keys_, prune_scope_key_);
       if (request.keep_runs != 0) {
         statement.bind(query_parameter::keep, std::int64_t{request.keep_runs});
       }
@@ -1011,7 +1018,7 @@ WHERE status = 2
       for (std::int64_t read = page_rows; read == page_rows;) {
         page.rows.reset();
         page.rows.bind(rewrite_parameter::after, after);
-        bindPruneFilters(page.rows, request, keys_, scope_key_);
+        bindPruneFilters(page.rows, request, keys_, prune_scope_key_);
         page.rows.bind(rewrite_parameter::limit, page_rows);
         read = rewritePage(page, after);
       }
@@ -1082,6 +1089,7 @@ WHERE status = 2
     }
 
     database_.tryExecute("DELETE FROM command_output_fts WHERE rowid NOT IN (SELECT command_id FROM command_output)");
+
     convertVacuum();
     database_.tryExecute("PRAGMA incremental_vacuum(4096)");
     database_.tryExecute("PRAGMA optimize");
@@ -1233,7 +1241,9 @@ WHERE status = 2
     const auto size = [&] {
       struct stat state{};
 
-      return ::stat(wal.data(), &state) == 0 ? state.st_size : off_t{0};
+      [[tbc::unsafe("wal is zeroed and the path checked to fit before its last byte, so it is terminated")]] {
+        return ::stat(wal.data(), &state) == 0 ? state.st_size : off_t{0};
+      }
     };
 
     // As atuin does: a checkpoint that waits for nobody, then one that restarts the log.
@@ -1241,6 +1251,7 @@ WHERE status = 2
       const auto lock = readLock();
 
       database_.tryExecute("PRAGMA wal_checkpoint(PASSIVE)");
+
       if (size() > wal_bound) {
         database_.tryExecute("PRAGMA wal_checkpoint(RESTART)");
       }
@@ -1390,7 +1401,7 @@ WHERE status = 2
     }
 
     try {
-      const InterruptScope interrupt{readerOf(reader_, database_), cancelled};
+      [[tbc::unsafe("cancelled is this call's parameter, alive until it returns, and the scope ends inside it")]] const InterruptScope interrupt{readerOf(reader_, database_), cancelled};
 
       querySql(request, matcher, reply);
     } catch (const RequestError&) {
@@ -1701,8 +1712,10 @@ WHERE status = 2
     const bool matched = matcher.ranges({.original = plain, .folded = plain}, first.viewMut(), scratch) == 1;
     const auto found = first[0];
     const auto from = matched && found.start > excerpt_before ? found.start - excerpt_before : 0;
-    Excerpt excerpt{.text = slice(plain, from, max_history_excerpt_bytes)};
-    const auto offset = static_cast<std::uint32_t>(excerpt.text.data() - plain.data());
+    const auto start = characterStart(plain, from);
+    // The bytes from there, at most an excerpt's, cut on characters.
+    Excerpt excerpt{.text = utf8Prefix(plain.substr(start), max_history_excerpt_bytes)};
+    const auto offset = static_cast<std::uint32_t>(start);
 
     if (matched && found.start >= offset && found.start < offset + excerpt.text.size()) {
       excerpt.ranges.atMut(0) = {.start = found.start - offset, .end = static_cast<std::uint32_t>(std::min<std::size_t>(found.end - offset, excerpt.text.size()))};

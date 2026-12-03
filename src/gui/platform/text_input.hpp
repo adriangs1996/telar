@@ -9,7 +9,7 @@ namespace telar::gui::platform {
 #ifdef __APPLE__
   inline constexpr bool native_composition_events = true;
 
-  [[nodiscard]] bool isCompositionCancellation(std::string_view event_type, const void* message, const QWindow& window) noexcept;
+  [[tbc::unchecked("message is null, or, when event_type is mac_generic_NSEvent, a live NSEvent")]] [[nodiscard]] bool isCompositionCancellation(std::string_view event_type, const void* message, const QWindow& window) noexcept;
 
   // Whether the keyboard layout in use is one whose users take Option for Alt, as Ghostty
   // decides it: U.S., ABC (U.S. by another name) and U.S. International, where Option types
@@ -19,7 +19,7 @@ namespace telar::gui::platform {
 #else
   inline constexpr bool native_composition_events = false;
 
-  [[nodiscard]] inline bool isCompositionCancellation([[maybe_unused]] std::string_view event_type, [[maybe_unused]] const void* message, [[maybe_unused]] const QWindow& window) noexcept {
+  [[tbc::unchecked("message is null, or, when event_type is mac_generic_NSEvent, a live NSEvent")]] [[nodiscard]] inline bool isCompositionCancellation([[maybe_unused]] std::string_view event_type, [[maybe_unused]] const void* message, [[maybe_unused]] const QWindow& window) noexcept {
     return false;
   }
 

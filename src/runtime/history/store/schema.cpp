@@ -12,13 +12,24 @@ namespace telar::runtime {
 
     // The text of a function's single argument; none when it is NULL.
     ds::Option<std::string_view> argumentText(int count, sqlite3_value* const* values) {
-      if (count != 1 || sqlite3_value_type(values[0]) == SQLITE_NULL) { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): SQLite hands the arguments as an array of count values
+      if (count != 1) {
         return ds::none;
       }
 
-      const auto* bytes = reinterpret_cast<const char*>(sqlite3_value_text(values[0])); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic): SQLite's text is unsigned char
+      // SQLite hands the arguments as an array of count values, and a value's text, read before
+      // its length as SQLite asks, lives until the function returns.
+      [[tbc::unsafe("count is checked to be one, so values holds values[0]; the text holds the length bytes, and char may alias its unsigned char")]] {
+        sqlite3_value* const value = values[0]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): as above
+        if (sqlite3_value_type(value) == SQLITE_NULL) {
+          return ds::none;
+        }
 
-      return std::string_view{bytes == nullptr ? "" : bytes, static_cast<std::size_t>(sqlite3_value_bytes(values[0]))}; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): as above
+        const auto* bytes = reinterpret_cast<const char*>(sqlite3_value_text(value)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite's text is unsigned char
+        const auto length = static_cast<std::size_t>(sqlite3_value_bytes(value));
+
+        // No text is what SQLite answers when it ran out of memory converting the value.
+        return bytes == nullptr ? std::string_view{} : std::string_view{bytes, length};
+      }
     }
 
     // telar_fold(text): the text with historyFold's case fold, which a short query matches with
@@ -28,7 +39,10 @@ namespace telar::runtime {
       constexpr std::size_t small_text = 1024;
       const auto text = argumentText(count, values);
       if (!text) {
-        sqlite3_result_null(context);
+        [[tbc::unsafe("context is the one SQLite hands this call")]] {
+          sqlite3_result_null(context);
+        }
+
         return;
       }
 
@@ -37,30 +51,46 @@ namespace telar::runtime {
       void* large = nullptr;
 
       if (text->size() > out.size()) {
-        large = sqlite3_malloc64(text->size());
+        [[tbc::unsafe("sqlite3_malloc64 returns null or a block of the size asked")]] {
+          large = sqlite3_malloc64(text->size());
+        }
+
         if (large == nullptr) {
-          sqlite3_result_error_nomem(context);
+          [[tbc::unsafe("context is the one SQLite hands this call")]] {
+            sqlite3_result_error_nomem(context);
+          }
+
           return;
         }
 
-        out = {static_cast<char*>(large), text->size()}; // NOLINT(clang-diagnostic-unsafe-buffer-usage-in-container): SQLite's allocation of exactly that size
+        [[tbc::unsafe("large is sqlite3_malloc64's block of text->size() bytes")]] {
+          out = {static_cast<char*>(large), text->size()}; // NOLINT(clang-diagnostic-unsafe-buffer-usage-in-container): SQLite's allocation of exactly that size
+        }
       }
 
       const auto written = historyFold(*text, out);
 
-      sqlite3_result_text(context, out.data(), static_cast<int>(written), SQLITE_TRANSIENT);
-      sqlite3_free(large);
+      // The text is at most SQLITE_LIMIT_LENGTH bytes, which the database sets below int's range.
+      [[tbc::unsafe("context is the one SQLite hands this call; out holds the written bytes, at most the text's size, which SQLITE_TRANSIENT copies; large is null or sqlite3_malloc64's, freed once")]] {
+        sqlite3_result_text(context, out.data(), static_cast<int>(written), SQLITE_TRANSIENT);
+        sqlite3_free(large);
+      }
     }
 
     // telar_hash(text): the hash the history finds a command text by.
     void hashText(sqlite3_context* context, int count, sqlite3_value** values) { // NOLINT(misc-const-correctness): SQLite's function signature
       const auto text = argumentText(count, values);
       if (!text) {
-        sqlite3_result_null(context);
+        [[tbc::unsafe("context is the one SQLite hands this call")]] {
+          sqlite3_result_null(context);
+        }
+
         return;
       }
 
-      sqlite3_result_int64(context, HistoryTexts::hash(*text));
+      [[tbc::unsafe("context is the one SQLite hands this call")]] {
+        sqlite3_result_int64(context, HistoryTexts::hash(*text));
+      }
     }
 
     bool tableExists(Database& database, const char* table) {
@@ -104,7 +134,7 @@ namespace telar::runtime {
 
         kept.clear();
         marks.feed(byteView(content), [&](std::span<const std::uint8_t> run) {
-          kept.append({reinterpret_cast<const char*>(run.data()), run.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the output's bytes as text
+          kept.append(textView(run));
         });
 
         update.reset();
@@ -238,8 +268,10 @@ DROP TABLE command_v7;
   void registerHistoryFunctions(const Database& database) {
     const int flags = combineFlags(SQLITE_UTF8, SQLITE_DETERMINISTIC, SQLITE_INNOCUOUS);
 
-    checkSqlite(sqlite3_create_function_v2(database.handle(), "telar_fold", 1, flags, nullptr, foldText, nullptr, nullptr, nullptr));
-    checkSqlite(sqlite3_create_function_v2(database.handle(), "telar_hash", 1, flags, nullptr, hashText, nullptr, nullptr, nullptr));
+    [[tbc::unsafe("the handle is the database's open connection, and each function takes the one argument registered for it")]] {
+      checkSqlite(sqlite3_create_function_v2(database.handle(), "telar_fold", 1, flags, nullptr, foldText, nullptr, nullptr, nullptr));
+      checkSqlite(sqlite3_create_function_v2(database.handle(), "telar_hash", 1, flags, nullptr, hashText, nullptr, nullptr, nullptr));
+    }
   }
 
   void migrateHistory(Database& database) {

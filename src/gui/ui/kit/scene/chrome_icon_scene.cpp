@@ -127,11 +127,15 @@ namespace telar::gui::qt {
         transform.translate(static_cast<float>((position.anchor.x() / paint.scale) - paint.scene_origin.x()), static_cast<float>((position.anchor.y() / paint.scale) - paint.scene_origin.y()));
         setMatrix(transform);
         for (auto* mesh : meshes_) {
-          mesh->paint(position, ink(paint.color));
+          if (mesh != nullptr) {
+            mesh->paint(position, ink(paint.color));
+          }
         }
 
         for (auto* glyph : software_glyphs_) {
-          glyph->paint(*images_, paint, position);
+          if (glyph != nullptr) {
+            glyph->paint(*images_, paint, position);
+          }
         }
       }
 

@@ -17,3 +17,8 @@
 #else
 #define TELAR_ASSERT(...) ((__VA_ARGS__) ? static_cast<void>(0) : __builtin_verbose_trap("telar assertion", #__VA_ARGS__))
 #endif
+
+// A precondition a safe API keeps in every build, as Rust's indexing and unwrap panic in release: a
+// failure traps with the condition as its reason, so a caller that breaks it stops instead of
+// reaching undefined behavior.
+#define TELAR_CHECK(...) ((__VA_ARGS__) ? static_cast<void>(0) : __builtin_verbose_trap("telar check", #__VA_ARGS__)) // NOLINT(cppcoreguidelines-macro-usage): the condition is spelled in the trap's reason

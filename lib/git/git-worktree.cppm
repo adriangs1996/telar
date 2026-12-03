@@ -244,7 +244,7 @@ namespace telar::git {
     // A file of the work tree: its name in the directory `parent`, and what lstat found.
     struct FileAt {
       int parent = -1;
-      const char* name = nullptr;
+      std::string_view name;
       const struct stat& status;
     };
 

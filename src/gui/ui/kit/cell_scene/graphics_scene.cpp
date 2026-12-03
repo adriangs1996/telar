@@ -21,9 +21,9 @@ namespace telar::gui::qt {
   }
 
   void GraphicsScene::clearNodes() noexcept {
-    clearSceneChildren(*layers_.below_background);
-    clearSceneChildren(*layers_.below_text);
-    clearSceneChildren(*layers_.above_text);
+    clearSceneChildren(layers_.below_background);
+    clearSceneChildren(layers_.below_text);
+    clearSceneChildren(layers_.above_text);
     resolved_count_ = 0;
     draw_count_ = 0;
     invalidated_ = true;
@@ -57,14 +57,15 @@ namespace telar::gui::qt {
 
   QSGTransformNode& GraphicsScene::layer(std::int32_t z_index) const noexcept {
     if (z_index < below_background_limit) {
-      return *layers_.below_background;
+      return layers_.below_background;
     }
 
-    return z_index < 0 ? *layers_.below_text : *layers_.above_text;
+    return z_index < 0 ? layers_.below_text : layers_.above_text;
   }
 
   void GraphicsScene::synchronize(QQuickItem& owner, const application::terminal::graphics::GraphicsStore<Memory>& store, const ImageRows& rows, QSizeF cell, qreal scale) {
-    auto* images = WindowImages::findWindow(*owner.window());
+    const auto* const owner_window = owner.window();
+    auto* images = owner_window == nullptr ? nullptr : WindowImages::findWindow(*owner_window);
     if (images == nullptr) {
       throw std::logic_error{"Window image resources must be installed before synchronization"};
     }
@@ -201,7 +202,7 @@ namespace telar::gui::qt {
 
       if (const auto* image_texture = texture(store, placement.key)) {
         geometry.source = application::terminal::graphics::ImageGeometry::remapSource(geometry.source, base.source, application::terminal::graphics::ImageGeometry::textureSource(base.source, image_texture->bounds));
-        append(*layers_.below_text, image_texture->handle, geometry);
+        append(layers_.below_text, image_texture->handle, geometry);
       }
 
       return;

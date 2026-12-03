@@ -390,12 +390,15 @@ namespace telar::runtime::history_text {
   inline constexpr FoldPages fold_pages = buildFoldPages();
 
   // The first entry past the plane, where a lookup of a supplementary character starts.
-  inline constexpr std::size_t first_supplementary_entry = static_cast<std::size_t>(
-      std::ranges::find_if(fold_entries, [](const FoldEntry& entry) {
-        return entry.first >= first_supplementary;
-      }) -
-      fold_entries.begin()
-  );
+  inline constexpr std::size_t first_supplementary_entry = [] {
+    std::size_t entry = 0;
+
+    while (entry < fold_entries.size() && fold_entries[entry].first < first_supplementary) {
+      ++entry;
+    }
+
+    return entry;
+  }();
 
   struct Folded {
     std::uint32_t character;

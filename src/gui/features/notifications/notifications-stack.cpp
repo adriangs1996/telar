@@ -114,13 +114,13 @@ namespace telar::gui::features::notifications {
   }
 
   ds::Option<std::size_t> NotificationStack::motion(NotificationId id, float y) noexcept {
-    const auto* const found = std::ranges::find(motions_, id, &Motion::id);
-    if (found != motions_.end()) {
-      return static_cast<std::size_t>(found - motions_.begin());
+    const auto motions = motions_.viewMut();
+    const auto found = std::ranges::find(motions, id, &Motion::id);
+    if (found != motions.end()) {
+      return static_cast<std::size_t>(found - motions.begin());
     }
 
     constexpr NotificationId invalid;
-    const auto motions = motions_.viewMut();
     const auto vacant = std::ranges::find(motions, invalid, &Motion::id);
     if (vacant == motions.end()) {
       return ds::none;

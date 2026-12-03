@@ -277,6 +277,10 @@ namespace telar::gui::qt {
 
     std::ranges::sort(ordered, {}, &Tab<Memory>::position);
     for (const auto* tab : ordered) {
+      if (tab == nullptr) {
+        continue;
+      }
+
       application::palette::NavigationLabel label;
 
       label.append(application::palette::NavigationLabel::tab_prefix);

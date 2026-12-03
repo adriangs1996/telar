@@ -48,7 +48,9 @@ namespace telar::runtime::cli {
 
     // A Family outside the enum is a broken invariant: stop rather than read past the names.
     if (index >= family_names.size()) {
-      std::abort();
+      [[tbc::unsafe("abort takes no argument and does not return")]] {
+        std::abort();
+      }
     }
 
     return family_names[index];
@@ -99,12 +101,14 @@ namespace telar::runtime::cli {
   }
 
   void Output::flush() {
-    // Best effort: a command's status does not depend on stdout taking its text. fwrite reads the
-    // String's own data and size.
+    // Best effort: a command's status does not depend on stdout taking its text.
+    [[tbc::unsafe("fwrite reads data.size() bytes, the String's own, and stdout is the process's open stream")]] {
 #pragma clang unsafe_buffer_usage begin
-    static_cast<void>(std::fwrite(data.data(), 1, data.size(), stdout));
+      static_cast<void>(std::fwrite(data.data(), 1, data.size(), stdout));
 #pragma clang unsafe_buffer_usage end
-    static_cast<void>(std::fflush(stdout));
+      static_cast<void>(std::fflush(stdout));
+    }
+
     data.clear();
   }
 

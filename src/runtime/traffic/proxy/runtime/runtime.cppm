@@ -16,6 +16,7 @@ import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.runtime.host.stream_read_buffer;
 import telar.runtime.host.event_loop;
 import telar.runtime.traffic.control_protocol;
+import telar.runtime.traffic.proxy_control;
 import telar.runtime.traffic.proxy.relay_direction;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -169,7 +170,8 @@ export {
 
       inline void finish(CaptureSide side, CaptureOutcome outcome) noexcept {
         auto& half = select(side);
-        if (half) {
+        // A half starts only once begin found a producer, so the second test always passes with it.
+        if (half && producer_ != nullptr) {
           half.getMut().finish(outcome, Clock::now());
           producer_->publish(std::move(half));
         }
@@ -1184,6 +1186,11 @@ export {
       struct Stream;
       struct Endpoint;
 
+      // nghttp2 documents hd as the header that every member of a frame starts with.
+      [[tbc::unsafe("every member of the nghttp2_frame union starts with its nghttp2_frame_hd, so hd reads the header whichever member is active")]] inline static const auto& frameHeader(const nghttp2_frame& frame) noexcept {
+        return frame.hd;
+      }
+
       struct Half {
         inline Half(Local& memory, Stream& holder, bool response)
             : secure(memory),
@@ -1235,36 +1242,54 @@ export {
               owner(connection),
               child(child_side) {
           nghttp2_session_callbacks* raw_callbacks = nullptr;
-          if (nghttp2_session_callbacks_new(&raw_callbacks) != 0) {
-            throw std::bad_alloc{};
+
+          [[tbc::unsafe("callbacks_new writes the callbacks it allocates into raw_callbacks, and leaves it null when it fails")]] {
+            if (nghttp2_session_callbacks_new(&raw_callbacks) != 0) {
+              throw std::bad_alloc{};
+            }
           }
 
-          const auto callbacks = std::unique_ptr<nghttp2_session_callbacks, decltype(&nghttp2_session_callbacks_del)>{raw_callbacks, &nghttp2_session_callbacks_del};
+          [[tbc::unsafe("callbacks_del frees the callbacks callbacks_new allocated, once, when the unique_ptr ends")]] const auto callbacks = std::unique_ptr<nghttp2_session_callbacks, decltype(&nghttp2_session_callbacks_del)>{raw_callbacks, &nghttp2_session_callbacks_del};
 
-          nghttp2_session_callbacks_set_on_begin_headers_callback(callbacks.get(), &beginHeaders);
-          nghttp2_session_callbacks_set_on_header_callback(callbacks.get(), &header);
-          nghttp2_session_callbacks_set_on_data_chunk_recv_callback(callbacks.get(), &data);
-          nghttp2_session_callbacks_set_on_frame_recv_callback(callbacks.get(), &frame);
-          nghttp2_session_callbacks_set_on_stream_close_callback(callbacks.get(), &closed);
-          nghttp2_session_callbacks_set_on_frame_not_send_callback(callbacks.get(), &notSent);
+          [[tbc::unsafe("callbacks holds the live callbacks, and each callback is a noexcept function of the signature nghttp2 calls it with")]] {
+            nghttp2_session_callbacks_set_on_begin_headers_callback(callbacks.get(), &beginHeaders);
+            nghttp2_session_callbacks_set_on_header_callback(callbacks.get(), &header);
+            nghttp2_session_callbacks_set_on_data_chunk_recv_callback(callbacks.get(), &data);
+            nghttp2_session_callbacks_set_on_frame_recv_callback(callbacks.get(), &frame);
+            nghttp2_session_callbacks_set_on_stream_close_callback(callbacks.get(), &closed);
+            nghttp2_session_callbacks_set_on_frame_not_send_callback(callbacks.get(), &notSent);
+          }
+
           nghttp2_option* raw_options = nullptr;
-          if (nghttp2_option_new(&raw_options) != 0) {
-            throw std::bad_alloc{};
+
+          [[tbc::unsafe("option_new writes the options it allocates into raw_options, and leaves it null when it fails")]] {
+            if (nghttp2_option_new(&raw_options) != 0) {
+              throw std::bad_alloc{};
+            }
           }
 
-          const auto options = std::unique_ptr<nghttp2_option, decltype(&nghttp2_option_del)>{raw_options, &nghttp2_option_del};
+          [[tbc::unsafe("option_del frees the options option_new allocated, once, when the unique_ptr ends")]] const auto options = std::unique_ptr<nghttp2_option, decltype(&nghttp2_option_del)>{raw_options, &nghttp2_option_del};
 
-          nghttp2_option_set_no_auto_window_update(options.get(), 1);
-          nghttp2_option_set_max_outbound_ack(options.get(), maximum_streams);
-          const auto result = child ? nghttp2_session_server_new3(&session, callbacks.get(), this, options.get(), this->memory.callbacks()) : nghttp2_session_client_new3(&session, callbacks.get(), this, options.get(), this->memory.callbacks());
+          [[tbc::unsafe("options holds the live options, and each setter takes a value")]] {
+            nghttp2_option_set_no_auto_window_update(options.get(), 1);
+            nghttp2_option_set_max_outbound_ack(options.get(), maximum_streams);
+          }
+
+          // nghttp2 copies the callbacks, the options and the allocator, and calls back only while this
+          // endpoint parses or sends, after the constructor. The endpoint does not move, and close()
+          // deletes the session before its members end.
+          [[tbc::unsafe("the session takes this endpoint as user data, which stays in place and outlives it, and copies what else it is given")]] const auto result = child ? nghttp2_session_server_new3(&session, callbacks.get(), this, options.get(), this->memory.callbacks()) : nghttp2_session_client_new3(&session, callbacks.get(), this, options.get(), this->memory.callbacks());
           if (result != 0) {
             throw std::bad_alloc{};
           }
 
           const ds::Array<nghttp2_settings_entry, 4> settings{{{.settings_id = NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS, .value = maximum_streams}, {.settings_id = NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE, .value = wire_body_bytes}, {.settings_id = NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE, .value = HttpMessageLimits::head_bytes}, {.settings_id = NGHTTP2_SETTINGS_ENABLE_PUSH, .value = 0}}};
-          if (nghttp2_submit_settings(session, NGHTTP2_FLAG_NONE, settings.data(), child ? settings.size() - 1 : settings.size()) != 0) {
-            close();
-            throw std::bad_alloc{};
+
+          [[tbc::unsafe("session is the one created above, and the count passed is at most the entries settings holds, the server's leaving out ENABLE_PUSH, its last")]] {
+            if (nghttp2_submit_settings(session, NGHTTP2_FLAG_NONE, settings.data(), child ? settings.size() - 1 : settings.size()) != 0) {
+              close();
+              throw std::bad_alloc{};
+            }
           }
         }
 
@@ -1279,21 +1304,35 @@ export {
 
         inline void close() noexcept {
           if (session != nullptr) {
-            nghttp2_session_del(session);
+            [[tbc::unsafe("session is this endpoint's own, checked non-null, and is nulled right after so it is deleted once")]] {
+              nghttp2_session_del(session);
+            }
+
             session = nullptr;
           }
         }
 
+        // The connection that holds this endpoint, which nghttp2's callbacks re-enter.
+        [[tbc::unsafe("owner is never null: the connection's constructor gives both its endpoints tbc::raw(this), and neither the connection nor an endpoint copies or moves")]] [[nodiscard]] inline Http2EndpointConnection& connection() noexcept {
+          return *owner;
+        }
+
         // nghttp2 holds each stream by address and hands it back raw, as its callbacks re-enter the connection.
         [[nodiscard]] inline auto stream(std::int32_t id) const noexcept -> tbc::val_static<Stream*> {
-          return tbc::raw(static_cast<Stream*>(nghttp2_session_get_stream_user_data(session, id)));
+          [[tbc::unsafe("session lives from the constructor to the destructor, and the connection sets a stream's user data only to its Stream, so it is one or null")]] {
+            return tbc::raw(static_cast<Stream*>(nghttp2_session_get_stream_user_data(session, id)));
+          }
         }
 
         inline static int beginHeaders(nghttp2_session* /*session*/, const nghttp2_frame* frame, void* context) noexcept {
-          auto& endpoint = *static_cast<Endpoint*>(context);
+          if (frame == nullptr) {
+            return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
+          }
+
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
 
           try {
-            return endpoint.owner->beginHeaders(endpoint.child, *frame);
+            return endpoint.connection().beginHeaders(endpoint.child, *frame);
           } catch (...) {
             return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
           }
@@ -1301,25 +1340,35 @@ export {
 
         // These signatures are fixed by nghttp2's C callback ABI.
         inline static int header(nghttp2_session* /*session*/, const nghttp2_frame* frame, const std::uint8_t* name, std::size_t name_size, const std::uint8_t* value, std::size_t value_size, std::uint8_t /*flags*/, void* context) noexcept { // NOLINT(readability-function-size): nghttp2's header callback takes eight parameters
-          auto& endpoint = *static_cast<Endpoint*>(context);
-          auto* stream = endpoint.stream(frame->hd.stream_id);
+          if (frame == nullptr) {
+            return 0;
+          }
+
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+          Stream* stream = endpoint.stream(frameHeader(*frame).stream_id);
           if ((stream == nullptr) || stream->rejected) {
             return 0;
           }
 
           try {
-            endpoint.owner->header(endpoint.child, *stream, {reinterpret_cast<const char*>(name), name_size}, {reinterpret_cast<const char*>(value), value_size}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): nghttp2 hands a field as bytes, which char may alias
+            [[tbc::unsafe("nghttp2 hands the field's name_size and value_size bytes as bytes, which char may alias")]] {
+              endpoint.connection().header(endpoint.child, *stream, {reinterpret_cast<const char*>(name), name_size}, {reinterpret_cast<const char*>(value), value_size}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): nghttp2 hands a field as bytes, which char may alias
+            }
+
             return 0;
           } catch (...) {
-            endpoint.owner->reject(*stream, "http2_invalid_headers");
+            endpoint.connection().reject(*stream, "http2_invalid_headers");
             return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
           }
         }
 
         inline static int data(nghttp2_session* /*session*/, std::uint8_t flags, std::int32_t id, const std::uint8_t* data, std::size_t size, void* context) noexcept { // NOLINT(readability-function-size,bugprone-easily-swappable-parameters): nghttp2's data callback fixes these six parameters
-          auto& endpoint = *static_cast<Endpoint*>(context);
-          if (nghttp2_session_consume_connection(endpoint.session, size) != 0) {
-            return NGHTTP2_ERR_CALLBACK_FAILURE;
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+
+          [[tbc::unsafe("the session calling back is endpoint's own, live, and consume takes a count")]] {
+            if (nghttp2_session_consume_connection(endpoint.session, size) != 0) {
+              return NGHTTP2_ERR_CALLBACK_FAILURE;
+            }
           }
 
           auto* stream = endpoint.stream(id);
@@ -1328,23 +1377,28 @@ export {
           }
 
           try {
-            endpoint.owner->data(endpoint.child, *stream, {data, size}, (flags & NGHTTP2_FLAG_END_STREAM) != 0);
+            endpoint.connection().data(endpoint.child, *stream, {data, size}, (flags & NGHTTP2_FLAG_END_STREAM) != 0);
           } catch (...) {
-            endpoint.owner->reject(*stream, "http2_buffer_limit");
+            endpoint.connection().reject(*stream, "http2_buffer_limit");
           }
 
           return 0;
         }
 
         inline static int frame(nghttp2_session* /*session*/, const nghttp2_frame* frame, void* context) noexcept {
-          auto& endpoint = *static_cast<Endpoint*>(context);
+          if (frame == nullptr) {
+            return NGHTTP2_ERR_CALLBACK_FAILURE;
+          }
+
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
 
           try {
-            endpoint.owner->frame(endpoint.child, *frame);
+            endpoint.connection().frame(endpoint.child, *frame);
             return 0;
           } catch (...) {
-            if (auto* stream = endpoint.stream(frame->hd.stream_id)) {
-              endpoint.owner->reject(*stream, "http2_message_failed");
+            Stream* stream = endpoint.stream(frameHeader(*frame).stream_id);
+            if (stream != nullptr) {
+              endpoint.connection().reject(*stream, "http2_message_failed");
               return 0;
             }
 
@@ -1353,19 +1407,22 @@ export {
         }
 
         inline static int closed(nghttp2_session* /*session*/, std::int32_t id, std::uint32_t error, void* context) noexcept { // NOLINT(bugprone-easily-swappable-parameters): nghttp2's stream close callback fixes these parameters
-          auto& endpoint = *static_cast<Endpoint*>(context);
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
           if (auto* stream = endpoint.stream(id)) {
             (endpoint.child ? stream->child_closed : stream->origin_closed) = true;
             if (endpoint.child && error == NGHTTP2_NO_ERROR && stream->response.discard_body && stream->response.streaming && stream->origin_id && !stream->origin_closed && !stream->rejected) {
               stream->origin_canceled_for_head = true;
-              nghttp2_submit_rst_stream(endpoint.owner->origin_.session, 0, stream->origin_id, NGHTTP2_CANCEL);
+
+              [[tbc::unsafe("the origin's session lives as long as its connection, and rst_stream takes ids and a code")]] {
+                nghttp2_submit_rst_stream(endpoint.connection().origin_.session, 0, stream->origin_id, NGHTTP2_CANCEL);
+              }
             }
 
-            if (error != NGHTTP2_NO_ERROR && !endpoint.owner->closing_) {
+            if (error != NGHTTP2_NO_ERROR && !endpoint.connection().closing_) {
               if (!endpoint.child && stream->origin_canceled_for_head) {
-                endpoint.owner->capture_.observe(Http2Direction::response, {.kind = Http2Event::Kind::stream_reset, .stream = static_cast<std::uint32_t>(stream->child_id)});
+                endpoint.connection().capture_.observe(Http2Direction::response, {.kind = Http2Event::Kind::stream_reset, .stream = static_cast<std::uint32_t>(stream->child_id)});
               } else {
-                endpoint.owner->reject(*stream, "http2_stream_reset", error);
+                endpoint.connection().reject(*stream, "http2_stream_reset", error);
               }
             }
           }
@@ -1374,20 +1431,26 @@ export {
         }
 
         inline static int notSent(nghttp2_session* /*session*/, const nghttp2_frame* frame, int /*error*/, void* context) noexcept {
-          auto& endpoint = *static_cast<Endpoint*>(context);
-
-          if (frame->hd.type != NGHTTP2_HEADERS) {
+          if (frame == nullptr) {
             return 0;
           }
 
-          for (auto& slot : endpoint.owner->streams_.viewMut()) {
+          [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+          const auto type = frameHeader(*frame).type;
+          const auto id = frameHeader(*frame).stream_id;
+
+          if (type != NGHTTP2_HEADERS) {
+            return 0;
+          }
+
+          for (auto& slot : endpoint.connection().streams_.viewMut()) {
             auto* stream = tbc::raw(slot ? &slot.getMut() : nullptr);
-            if ((stream == nullptr) || (endpoint.child ? stream->child_id : stream->origin_id) != frame->hd.stream_id) {
+            if ((stream == nullptr) || (endpoint.child ? stream->child_id : stream->origin_id) != id) {
               continue;
             }
 
             (endpoint.child ? stream->child_closed : stream->origin_closed) = true;
-            endpoint.owner->reject(*stream, "http2_headers_not_sent");
+            endpoint.connection().reject(*stream, "http2_headers_not_sent");
             break;
           }
 
@@ -1429,7 +1492,10 @@ export {
           auto& lower = names_.backMut();
 
           std::ranges::transform(lower.view(), lower.dataMut(), asciiLower);
-          fields_.push({reinterpret_cast<std::uint8_t*>(lower.dataMut()), reinterpret_cast<std::uint8_t*>(const_cast<char*>(field.value.data())), lower.size(), field.value.size(), NGHTTP2_NV_FLAG_NONE}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-type-const-cast): nghttp2_nv takes a field's text as mutable bytes, which it only reads
+
+          [[tbc::unsafe("nghttp2_nv takes a field's texts as mutable bytes, which char may alias and which nghttp2 only reads")]] {
+            fields_.push({reinterpret_cast<std::uint8_t*>(lower.dataMut()), reinterpret_cast<std::uint8_t*>(const_cast<char*>(field.value.data())), lower.size(), field.value.size(), NGHTTP2_NV_FLAG_NONE}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-type-const-cast): nghttp2_nv takes a field's text as mutable bytes, which it only reads
+          }
         }
 
         [[nodiscard]] inline auto bytes() const noexcept -> std::span<const nghttp2_nv> {
@@ -1582,9 +1648,11 @@ export {
 
       // Whether a side ended or the origin went away, and nothing is left in flight or to send.
       [[nodiscard]] inline bool drained() const noexcept {
-        const bool drained_origin = origin_.eof || (origin_.output_size == 0 && !nghttp2_session_want_write(origin_.session));
+        [[tbc::unsafe("each endpoint's session lives from its constructor to its destructor, and want_write only reads it")]] {
+          const bool drained_origin = origin_.eof || (origin_.output_size == 0 && !nghttp2_session_want_write(origin_.session));
 
-        return (origin_.eof || child_.eof || draining_) && inflight() == 0 && child_.output_size == 0 && !nghttp2_session_want_write(child_.session) && drained_origin;
+          return (origin_.eof || child_.eof || draining_) && inflight() == 0 && child_.output_size == 0 && !nghttp2_session_want_write(child_.session) && drained_origin;
+        }
       }
 
       // When the half's message is next due: its hook's deadline while one decides, the end of its
@@ -1632,20 +1700,25 @@ export {
       }
 
       inline int beginHeaders(bool child, const nghttp2_frame& frame) {
-        if (frame.hd.type != NGHTTP2_HEADERS) {
+        const auto& head = frameHeader(frame);
+        if (head.type != NGHTTP2_HEADERS) {
           return 0;
         }
 
-        auto* stream = side(child).stream(frame.hd.stream_id);
-        if ((stream == nullptr) && child && frame.headers.cat == NGHTTP2_HCAT_REQUEST && !draining_) {
+        auto* stream = side(child).stream(head.stream_id);
+        [[tbc::unsafe("the frame's type is HEADERS, checked above, so headers is its active member")]] const bool request = frame.headers.cat == NGHTTP2_HCAT_REQUEST;
+
+        if ((stream == nullptr) && child && request && !draining_) {
           for (auto& slot : streams_.viewMut()) {
             if (slot) {
               continue;
             }
 
-            slot = ds::makeBox<Stream>(memory_, memory_, frame.hd.stream_id);
+            slot = ds::makeBox<Stream>(memory_, memory_, head.stream_id);
             stream = tbc::raw(slot ? &slot.getMut() : nullptr);
-            if (nghttp2_session_set_stream_user_data(side(child).session, frame.hd.stream_id, stream) != 0) {
+
+            [[tbc::unsafe("the child's session is live, and the user data is the Stream just boxed in streams_, which stays until both sessions closed it")]] const bool attached = nghttp2_session_set_stream_user_data(side(child).session, head.stream_id, stream) == 0;
+            if (!attached) {
               throw std::runtime_error{"Set HTTP/2 stream identity"};
             }
 
@@ -1711,22 +1784,23 @@ export {
       }
 
       inline void frame(bool child, const nghttp2_frame& frame) {
-        if (frame.hd.type == NGHTTP2_GOAWAY) {
+        const auto& head = frameHeader(frame);
+        if (head.type == NGHTTP2_GOAWAY) {
           goaway(child, frame);
           return;
         }
 
-        auto* stream = side(child).stream(frame.hd.stream_id);
-        if ((stream == nullptr) || stream->rejected || (frame.hd.type != NGHTTP2_HEADERS && frame.hd.type != NGHTTP2_DATA)) {
+        auto* stream = side(child).stream(head.stream_id);
+        if ((stream == nullptr) || stream->rejected || (head.type != NGHTTP2_HEADERS && head.type != NGHTTP2_DATA)) {
           return;
         }
 
         auto& half = Http2EndpointConnection::half(child, *stream);
-        if (frame.hd.type == NGHTTP2_HEADERS && !half.trailer_block && !headers(child, half, frame)) {
+        if (head.type == NGHTTP2_HEADERS && !half.trailer_block && !headers(child, half, frame)) {
           return;
         }
 
-        if ((frame.hd.flags & NGHTTP2_FLAG_END_STREAM) && !stream->rejected) {
+        if ((head.flags & NGHTTP2_FLAG_END_STREAM) && !stream->rejected) {
           endStream(child, half);
         }
       }
@@ -1734,18 +1808,22 @@ export {
       // A side stops taking streams: the origin's refuses the streams it will not answer, and the
       // other side is told.
       inline void goaway(bool child, const nghttp2_frame& frame) {
+        [[tbc::unsafe("frame() passes only a frame whose type is GOAWAY, so goaway is its active member")]] const auto& away = frame.goaway;
+
         draining_ = true;
         if (!child) {
           // By index: what each stream does borrows this connection.
           for (std::size_t index = 0; index < streams_.size(); ++index) {
             auto* stream = tbc::raw(streams_[index] ? &streams_.atMut(index).getMut() : nullptr);
-            if (stream && (stream->origin_id == 0 || stream->origin_id > frame.goaway.last_stream_id)) {
+            if (stream && (stream->origin_id == 0 || stream->origin_id > away.last_stream_id)) {
               reject(*stream, "http2_origin_goaway", NGHTTP2_REFUSED_STREAM);
             }
           }
         }
 
-        check(nghttp2_submit_goaway(side(!child).session, NGHTTP2_FLAG_NONE, child ? 0 : highest_forwarded_, frame.goaway.error_code, nullptr, 0));
+        [[tbc::unsafe("the other side's session lives as long as this connection, and the GOAWAY carries no opaque data, null and zero bytes")]] {
+          check(nghttp2_submit_goaway(side(!child).session, NGHTTP2_FLAG_NONE, child ? 0 : highest_forwarded_, away.error_code, nullptr, 0));
+        }
       }
 
       // A half's head arrived whole; false when it was an interim response, which goes on apart.
@@ -1772,7 +1850,7 @@ export {
           forward(half, false);
         }
 
-        if (child && policy.enabled && !half.streaming && !half.stream.rejected && ((frame.hd.flags & NGHTTP2_FLAG_END_STREAM) == 0)) {
+        if (child && policy.enabled && !half.streaming && !half.stream.rejected && ((frameHeader(frame).flags & NGHTTP2_FLAG_END_STREAM) == 0)) {
           answerContinue(half);
         }
 
@@ -1815,7 +1893,11 @@ export {
         Fields fields{secure_};
 
         fields.add({.name = ":status", .value = "100"});
-        check(nghttp2_submit_headers(child_.session, NGHTTP2_FLAG_NONE, half.stream.child_id, nullptr, fields.bytes().data(), fields.bytes().size(), nullptr));
+
+        [[tbc::unsafe("the child's session lives as long as this connection, and submit_headers copies the fields.bytes().size() fields it is given")]] {
+          check(nghttp2_submit_headers(child_.session, NGHTTP2_FLAG_NONE, half.stream.child_id, nullptr, fields.bytes().data(), fields.bytes().size(), nullptr));
+        }
+
         half.message.headers.remove("expect");
       }
 
@@ -1863,7 +1945,7 @@ export {
             half.message.decodeBody(half.queue.readable());
           }
 
-          if (!half.interception.begin(memory_, *control_, context(half), half.message)) {
+          if (control_ == nullptr || !half.interception.begin(memory_, *control_, context(half), half.message)) {
             forward(half, false);
           }
         } catch (...) {
@@ -1875,6 +1957,11 @@ export {
         using Outcome = HttpInterceptionSlot<Local>::Outcome;
 
         if (half.interception.waiting()) {
+          // A slot waits only on a ticket begin took from control_, so control_ is set whenever it waits.
+          if (control_ == nullptr) {
+            return;
+          }
+
           try {
             const auto outcome = half.interception.poll(*control_, half.message);
             if (outcome == Outcome::pending) {
@@ -1925,13 +2012,17 @@ export {
         Fields fields{secure_};
         ds::Array<char, 3> status{};
 
-        std::to_chars(status.dataMut(), status.dataMut() + status.size(), half.message.status);
+        const auto digits = status.viewMut();
+
+        std::to_chars(digits.data(), std::to_address(digits.end()), half.message.status);
         fields.add({.name = ":status", .value = {status.data(), status.size()}});
         for (const auto& field : half.message.headers.fields()) {
           fields.add({.name = field.name(), .value = field.value()});
         }
 
-        check(nghttp2_submit_headers(child_.session, NGHTTP2_FLAG_NONE, half.stream.child_id, nullptr, fields.bytes().data(), fields.bytes().size(), nullptr));
+        [[tbc::unsafe("the child's session lives as long as this connection, and submit_headers copies the fields.bytes().size() fields it is given")]] {
+          check(nghttp2_submit_headers(child_.session, NGHTTP2_FLAG_NONE, half.stream.child_id, nullptr, fields.bytes().data(), fields.bytes().size(), nullptr));
+        }
       }
 
       inline void forward(Half& half, bool changed) {
@@ -1956,7 +2047,9 @@ export {
         ds::Array<char, 3> status{};
 
         if (half.message.response) {
-          std::to_chars(status.dataMut(), status.dataMut() + status.size(), half.message.status);
+          const auto digits = status.viewMut();
+
+          std::to_chars(digits.data(), std::to_address(digits.end()), half.message.status);
           fields.add({.name = ":status", .value = {status.data(), status.size()}});
         } else {
           fields.add({.name = ":method", .value = half.message.method});
@@ -1976,9 +2069,11 @@ export {
         auto& endpoint = target(half);
 
         if (half.message.response) {
-          check(nghttp2_submit_response2(endpoint.session, half.stream.child_id, fields.bytes().data(), fields.bytes().size(), half.message.bodyless() ? nullptr : &provider));
+          [[tbc::unsafe("the target's session lives as long as this connection; it copies the fields and the provider, whose Half lives in its Stream until both sessions closed it")]] {
+            check(nghttp2_submit_response2(endpoint.session, half.stream.child_id, fields.bytes().data(), fields.bytes().size(), half.message.bodyless() ? nullptr : &provider));
+          }
         } else {
-          const auto id = nghttp2_submit_request2(endpoint.session, nullptr, fields.bytes().data(), fields.bytes().size(), &provider, &half.stream);
+          [[tbc::unsafe("the origin's session lives as long as this connection; it copies the fields and the provider, and the Half and the Stream, its user data, live until both sessions closed it")]] const auto id = nghttp2_submit_request2(endpoint.session, nullptr, fields.bytes().data(), fields.bytes().size(), &provider, &half.stream);
 
           check(id);
           half.stream.origin_id = id;
@@ -2022,14 +2117,18 @@ export {
           const auto digits = length.viewMut();
           const auto formatted = std::to_chars(digits.data(), std::to_address(digits.end()), half.queue.size());
 
-          half.message.headers.append("content-length", {length.data(), static_cast<std::size_t>(formatted.ptr - digits.data())});
+          half.message.headers.append("content-length", std::string_view{digits.data(), formatted.ptr});
         }
       }
 
       // Returning DEFERRED parks only this data provider; nghttp2 can send every other stream.
       inline static nghttp2_ssize readBody(nghttp2_session* session, std::int32_t id, std::uint8_t* output, std::size_t capacity, std::uint32_t* flags, nghttp2_data_source* source, void* context) noexcept { // NOLINT(readability-function-size): nghttp2's read callback takes seven parameters
-        auto& endpoint = *static_cast<Endpoint*>(context);
-        auto& half = *static_cast<Half*>(source->ptr);
+        if (flags == nullptr) {
+          return NGHTTP2_ERR_CALLBACK_FAILURE;
+        }
+
+        [[tbc::unsafe("nghttp2 passes back the user data the session was created with, this Endpoint")]] auto& endpoint = *static_cast<Endpoint*>(context);
+        [[tbc::unsafe("the provider forward() submits holds its Half as ptr, the member nghttp2 hands back")]] auto& half = *static_cast<Half*>(source->ptr);
         if (half.stream.rejected) {
           return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
         }
@@ -2045,23 +2144,27 @@ export {
         std::ranges::copy(bytes, output);
         half.queue.consume(count);
         if (half.streaming) {
-          endpoint.owner->credit(half, count);
+          endpoint.connection().credit(half, count);
         }
 
         if (half.queue.empty() && half.ended) {
           *flags |= NGHTTP2_DATA_FLAG_EOF;
+
           if (!half.message.trailers.fields().empty()) {
             try {
-              Fields fields{endpoint.owner->secure_};
+              Fields fields{endpoint.connection().secure_};
 
               for (const auto& field : half.message.trailers.fields()) {
                 fields.add({.name = field.name(), .value = field.value()});
               }
 
               *flags |= NGHTTP2_DATA_FLAG_NO_END_STREAM;
-              check(nghttp2_submit_trailer(session, id, fields.bytes().data(), fields.bytes().size()));
+
+              [[tbc::unsafe("the session calling back is live, and submit_trailer copies the fields.bytes().size() fields it is given")]] {
+                check(nghttp2_submit_trailer(session, id, fields.bytes().data(), fields.bytes().size()));
+              }
             } catch (...) {
-              endpoint.owner->reject(half.stream, "http2_trailer_failed");
+              endpoint.connection().reject(half.stream, "http2_trailer_failed");
               return NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE;
             }
           }
@@ -2073,14 +2176,19 @@ export {
       inline void credit(Half& half, std::size_t count) noexcept {
         count = std::min(count, half.uncredited);
         if (count != 0U) {
-          nghttp2_session_consume_stream(source(half).session, sourceId(half), count);
+          [[tbc::unsafe("the source's session lives as long as this connection, and consume_stream takes an id and a count")]] {
+            nghttp2_session_consume_stream(source(half).session, sourceId(half), count);
+          }
+
           half.uncredited -= count;
         }
       }
 
       inline void resume(Half& half) noexcept {
         if (half.forwarded && !half.stream.rejected) {
-          nghttp2_session_resume_data(target(half).session, targetId(half));
+          [[tbc::unsafe("the target's session lives as long as this connection, and resume_data takes an id")]] {
+            nghttp2_session_resume_data(target(half).session, targetId(half));
+          }
         }
       }
 
@@ -2097,11 +2205,15 @@ export {
         cancel(stream.request);
         cancel(stream.response);
         if (!stream.child_closed) {
-          nghttp2_submit_rst_stream(child_.session, NGHTTP2_FLAG_NONE, stream.child_id, code);
+          [[tbc::unsafe("the child's session is live, and rst_stream takes ids and a code")]] {
+            nghttp2_submit_rst_stream(child_.session, NGHTTP2_FLAG_NONE, stream.child_id, code);
+          }
         }
 
         if (stream.origin_id && !stream.origin_closed) {
-          nghttp2_submit_rst_stream(origin_.session, NGHTTP2_FLAG_NONE, stream.origin_id, code);
+          [[tbc::unsafe("the origin's session is live, and rst_stream takes ids and a code")]] {
+            nghttp2_submit_rst_stream(origin_.session, NGHTTP2_FLAG_NONE, stream.origin_id, code);
+          }
         }
 
         auto event = identity_.event();
@@ -2139,9 +2251,9 @@ export {
 
         side(child).read_wait = StreamReadiness::readable;
         // The session calls back into this connection while it parses the input.
-        const auto consumed = nghttp2_session_mem_recv2(side(child).session, input.data(), read.bytes);
+        [[tbc::unsafe("the session lives as long as this connection, and mem_recv2 reads the read.bytes bytes the read wrote into input")]] const auto consumed = nghttp2_session_mem_recv2(side(child).session, input.data(), read.bytes);
 
-        eraseSensitive(input.dataMut(), read.bytes);
+        eraseSensitive(std::as_writable_bytes(input.viewMut().first(read.bytes)));
         if (consumed < 0 || static_cast<std::size_t>(consumed) != read.bytes) {
           fail("http2_connection_failed");
         }
@@ -2178,7 +2290,7 @@ export {
         try {
           if (endpoint.output_size == 0) {
             const std::uint8_t* bytes = nullptr;
-            const auto size = nghttp2_session_mem_send2(endpoint.session, &bytes);
+            [[tbc::unsafe("the session lives as long as this connection, and mem_send2 points bytes at the size bytes it returns, kept until its next call")]] const auto size = nghttp2_session_mem_send2(endpoint.session, &bytes);
             if (size < 0) {
               fail("http2_output_failed");
               return false;
@@ -2211,7 +2323,7 @@ export {
           endpoint.write_wait = StreamReadiness::writable;
           endpoint.output_offset += result.bytes;
           if (endpoint.output_offset == endpoint.output_size) {
-            eraseSensitive(endpoint.output.getMut().bytesMut().data(), endpoint.output_size);
+            eraseSensitive(std::as_writable_bytes(endpoint.output.getMut().bytesMut().first(endpoint.output_size)));
             endpoint.output_size = 0;
           }
 
@@ -2229,8 +2341,10 @@ export {
           result.include(endpoint.read_wait);
         }
 
-        if ((!endpoint.eof || endpoint.child) && (endpoint.output_size != 0 || nghttp2_session_want_write(endpoint.session))) {
-          result.include(endpoint.write_wait);
+        [[tbc::unsafe("an endpoint's session lives from its constructor to its destructor, and want_write only reads it")]] {
+          if ((!endpoint.eof || endpoint.child) && (endpoint.output_size != 0 || nghttp2_session_want_write(endpoint.session))) {
+            result.include(endpoint.write_wait);
+          }
         }
 
         return result;
@@ -2238,7 +2352,9 @@ export {
 
       inline static void check(int result) {
         if (result < 0) {
-          throw std::runtime_error{nghttp2_strerror(result)};
+          [[tbc::unsafe("nghttp2_strerror returns a static NUL-terminated message for any code")]] {
+            throw std::runtime_error{nghttp2_strerror(result)};
+          }
         }
       }
 
@@ -2319,7 +2435,7 @@ export {
 
         const auto count = std::min(prefix_.bytes().size(), bytes.size());
 
-        std::memcpy(bytes.data(), prefix_.bytes().data(), count);
+        std::ranges::copy(prefix_.bytes().first(count), bytes.first(count).begin());
         prefix_.consume(count);
         return {.state = StreamResult::State::data, .bytes = count};
       }
@@ -2331,7 +2447,7 @@ export {
 
         const auto count = std::min(prefix_.bytes().size(), bytes.size());
 
-        std::memcpy(bytes.data(), prefix_.bytes().data(), count);
+        std::ranges::copy(prefix_.bytes().first(count), bytes.first(count).begin());
         return {.state = StreamResult::State::data, .bytes = count};
       }
 
@@ -2946,10 +3062,6 @@ export {
         std::string_view endpoint;
       };
 
-      struct DirectoryCloser {
-        void operator()(DIR* directory) const noexcept;
-      };
-
       void identify(std::string_view endpoint) noexcept;
 
       tbc::val_a<ds::Option<Record>> recall(std::string_view name, tbc::mut_a<ds::Vec<unsigned char, Memory>> bytes) const noexcept;
@@ -2958,27 +3070,16 @@ export {
       template <typename Visitor>
       [[tbc::generic]] void scan(const Visitor& visit) const noexcept {
         try {
-          FileDescriptor descriptor{::openat(directory_, ".", combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): openat's C signature is variadic
-          if (!descriptor) {
-            return;
-          }
-
-          std::unique_ptr<DIR, DirectoryCloser> directory{::fdopendir(descriptor.get())};
-          if (!directory) {
-            return;
-          }
-
-          descriptor.release();
-
+          DirectoryStream directory{directory_};
           ds::Vec<unsigned char, Memory> bytes{memory_};
 
           for (std::size_t scanned = 0; scanned < maximum_scanned_entries; ++scanned) {
-            const auto* entry = ::readdir(directory.get()); // NOLINT(concurrency-mt-unsafe): the directory stream is this call's own, which no other thread reads
+            const auto* entry = directory.next();
             if (entry == nullptr) {
               return;
             }
 
-            const std::string_view name{entry->d_name};
+            const std::string_view name{std::data(entry->d_name)};
             if (entry->d_type != DT_REG || name == filename() || !isPortFile(name)) {
               continue;
             }
@@ -3066,8 +3167,26 @@ export {
     // The proxy's worker thread. It keeps `this`, and the connections it accepts keep its options, its
     // secret and its observations, so it stays where it was built; other threads only stop it and read
     // atomics, which is audited here.
+    //
+    // Send and Sync, as Rust's `unsafe impl` would say, when Poller is Send and Resolver is Send and
+    // Sync. The marker asks each argument for the trait asked of the class, so an event loop that is
+    // only Send, as Kqueue, makes tbc see this class as not Sync, which is stricter than it needs; for
+    // the class's Send it asks Resolver only for Send, so Resolver's Sync is this comment's promise.
+    // - poller_, slots_, occupied_, refusal_, refusal_watch_, accept_after_ and generation_ are the
+    //   worker's alone once the constructor registered the poller's descriptors; worker_ is the
+    //   owner's, and the destructor joins it before any member is destroyed.
+    // - memory_ is a ConcurrentMemory; options_ and secret_ are written before the worker starts and
+    //   only read after; interception_ is a TlsInterception, which another thread may suspend and
+    //   replace and which synchronizes that itself.
+    // - listener_'s socket is the worker's, which closes it on exit; other threads read only its
+    //   port, which no one writes after construction.
+    // - observations_ counts atomically and hands captures to a CaptureProducer that locks;
+    //   adoptions_ is a channel that locks; *flows_ is a FlowControl, which proxy threads share;
+    //   resolutions_ registers with the resolutions' mutex; the signals are pipes; active_,
+    //   limit_drops_, stopping_ and failed_ are atomic.
+    //
     // Generic over the caller's event loop and resolver.
-    class [[tbc::shared]] [[tbc::generic]] ProxyService {
+    class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] [[tbc::generic]] ProxyService {
     public:
       inline explicit ProxyService(ConcurrentMemory& memory, ProxyServiceParts parts, ProxyListener listener, traffic::FlowControl* flows = nullptr)
           : memory_(memory),
@@ -3087,11 +3206,13 @@ export {
           poller_.watch(flows_->descriptor(), flow_token);
         }
 
-        worker_ = std::thread{
-            [this] {
-              run();
-            },
-        };
+        [[tbc::unsafe("the worker borrows the service, which neither moves nor copies, and whose destructor joins the worker before any member is destroyed")]] {
+          worker_ = std::thread{
+              [&service = *this] {
+                service.run();
+              },
+          };
+        }
       }
 
       inline ~ProxyService() {
@@ -3526,10 +3647,22 @@ export {
 export {
   namespace telar::runtime {
 
+    // The control backend's worker reaches it through traffic::control::ProxyControl while the
+    // runtime's thread runs it. Each override is safe beside every other use, as that port's Sync
+    // asks:
+    // - proxyPort reads the client identity client_ shares, which the constructor built and
+    //   nothing writes after.
+    // - redirectStatus and stopRedirect reach redirect_, set by the constructor, whose status and
+    //   stop request are atomic.
+    // - authorityStatus and manageAuthority read memory_, a ConcurrentMemory, library_ and
+    //   authority_directory_, set by the constructor, and reach interception_, which keeps its
+    //   authority under its mutex and its suspension atomic. Only the control worker calls
+    //   manageAuthority, one request at a time.
+    //
     // Generic over the caller's event loop, resolver and tap.
     template <EventLoop Poller, HostnameResolver Resolver, typename Tap = IgnoreCaptureTap>
       requires CaptureTap<Tap>
-    class [[tbc::generic]] ProxyRuntime {
+    class [[tbc::generic]] ProxyRuntime : public traffic::control::ProxyControl {
     public:
       inline explicit ProxyRuntime(ConcurrentMemory& memory, const ProxyOptions<ConcurrentMemory>& options, std::string_view endpoint, bool inherit_legacy)
         requires std::same_as<Tap, IgnoreCaptureTap>
@@ -3545,14 +3678,14 @@ export {
         const proxy_trust::Paths trust_paths{memory, path};
         struct stat record_state{};
         const auto record_path = trust_paths.file(proxy_trust::Record::filename);
-        const bool has_trust_record = ::lstat(record_path.data(), &record_state) == 0;
+        [[tbc::unsafe("record_path is a ds::String, whose bytes are followed by a NUL, and lstat writes only record_state")]] const bool has_trust_record = ::lstat(record_path.data(), &record_state) == 0;
         if (!options.enabled && !has_trust_record) {
           return;
         }
 
         library_.emplace(memory);
         const auto destination = trust_paths.nativeDestination(memory, process_environment);
-        proxy_trust::SystemCommand trust_command{memory, stderr};
+        [[tbc::unsafe("stderr is the process's standard error stream, open until the process exits")]] proxy_trust::SystemCommand trust_command{memory, stderr};
         proxy_trust::Service system_trust{memory, *library_, trust_paths, trust_command, destination};
         if (const auto rotated = system_trust.rotateIfNeeded()) {
           reportProxy("trust", "installed ", {rotated->fingerprint.data(), rotated->fingerprint.size()});
@@ -3566,7 +3699,7 @@ export {
 
         raiseDescriptorLimit();
         createPrivateDirectory(path);
-        FileDescriptor directory{::open(path.data(), combineFlags(O_DIRECTORY, O_RDONLY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
+        [[tbc::unsafe("path is a ds::String, whose bytes are followed by a NUL, and without O_CREAT open reads no mode")]] FileDescriptor directory{::open(path.data(), combineFlags(O_DIRECTORY, O_RDONLY, O_NOFOLLOW, O_CLOEXEC))}; // NOLINT(cppcoreguidelines-pro-type-vararg): open's C signature is variadic
         if (!directory) {
           throw SystemError{"Open proxy authority directory"};
         }
@@ -3645,31 +3778,23 @@ export {
         return {service_->counters().snapshot(), service_->active(), service_->limitDrops()};
       }
 
-      inline redirect::MonitorState redirectStatus() const noexcept {
+      [[nodiscard]] inline ds::Option<std::uint16_t> proxyPort() const noexcept override {
+        return clientConfiguration().status().port;
+      }
+
+      [[nodiscard]] inline redirect::MonitorState redirectStatus() const noexcept override {
         return redirect_ ? redirect_->status() : redirect::MonitorState::idle;
       }
 
-      inline void stopRedirect() noexcept {
+      inline void stopRedirect() noexcept override {
         if (redirect_) {
           redirect_.getMut().stop();
         }
       }
 
-      struct AuthorityStatus {
-        // The hexadecimal digits of a SHA-1 and of a SHA-256 digest.
-        static constexpr std::size_t sha1_digits = 40;
-        static constexpr std::size_t sha256_digits = 64;
+      using AuthorityStatus = traffic::control::AuthorityStatus;
 
-        bool active = false;
-        bool accepting = false;
-        proxy_trust::Status trust = proxy_trust::Status::absent;
-        ds::Array<char, sha1_digits> fingerprint_sha1{};
-        ds::Array<char, sha256_digits> fingerprint_sha256{};
-        ds::Array<Byte, PemDocument::maximum_bytes> certificate{};
-        std::size_t certificate_bytes = 0;
-      };
-
-      inline AuthorityStatus authorityStatus(bool include_certificate = false) const {
+      [[nodiscard]] inline AuthorityStatus authorityStatus(bool include_certificate = false) const override {
         AuthorityStatus result;
 
         if (!interception_) {
@@ -3701,6 +3826,10 @@ export {
         }
 
         return result;
+      }
+
+      inline void manageAuthority(proxy_trust::Action action, proxy_trust::TrustCommandRunner& executor) override {
+        manageAuthority<proxy_trust::TrustCommandRunner>(action, executor);
       }
 
       // Keep each handshake's signer alive independently. If store or file updates
@@ -3779,10 +3908,13 @@ export {
         constexpr rlim_t wanted = (ProxyConnectionPolicy::capacity * descriptors_per_connection) + NameResolutions<Resolver>::capacity + reserved_descriptors;
         constexpr rlim_t descriptor_limit = 1024;
         static_assert(wanted == descriptor_limit);
-        rlimit limit;
-        if (::getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
-          limit.rlim_cur = std::min(limit.rlim_max, wanted);
-          ::setrlimit(RLIMIT_NOFILE, &limit);
+        rlimit limit{};
+
+        [[tbc::unsafe("getrlimit writes one rlimit, into limit, and setrlimit reads the one getrlimit filled")]] {
+          if (::getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < wanted) {
+            limit.rlim_cur = std::min(limit.rlim_max, wanted);
+            ::setrlimit(RLIMIT_NOFILE, &limit);
+          }
         }
       }
 

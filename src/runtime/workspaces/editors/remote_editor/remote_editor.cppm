@@ -49,7 +49,7 @@ export {
       static constexpr std::size_t output_limit = std::size_t{16} * 1024;
 
       std::string_view command(Session& session, std::span<const std::string_view> arguments);
-      static bool ownedPath(const char* path, bool directory) noexcept;
+      [[tbc::unchecked("path is a C string")]] static bool ownedPath(const char* path, bool directory) noexcept;
       void scan(Session& session, std::string_view root, bool descend);
       void discoverNeovim(Session& session);
       void discoverVim(Session& session);

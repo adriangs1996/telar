@@ -113,7 +113,7 @@ namespace telar::runtime::plugins {
         return false;
       }
 
-      const auto count = ::poll(watches.dataMut(), watches.size(), timeout);
+      [[tbc::unsafe("poll reads and writes the watches.size() pollfds of watches")]] const auto count = ::poll(watches.dataMut(), watches.size(), timeout);
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -146,7 +146,7 @@ namespace telar::runtime::plugins {
     std::size_t drained = 0;
 
     while (process_.error() >= 0 && drained < maximum_error_drain_bytes) {
-      const auto count = ::read(process_.error(), bytes.dataMut(), bytes.size());
+      [[tbc::unsafe("read writes at most bytes.size() bytes into bytes")]] const auto count = ::read(process_.error(), bytes.dataMut(), bytes.size());
       if (count < 0 && sys::lastError() == EINTR) {
         continue;
       }
@@ -166,7 +166,9 @@ namespace telar::runtime::plugins {
       try {
         error_.append({bytes.data(), retained});
       } catch (...) {
-        std::abort();
+        [[tbc::unsafe("abort ends the process without returning")]] {
+          std::abort();
+        }
       }
 
       drained += received;
@@ -230,11 +232,11 @@ namespace telar::runtime::plugins {
   template <Allocator Memory>
   Session<Memory>::Session(Memory& memory, const SessionOptions& options)
       : memory_(memory),
-        process_(spawn(options)),
+        process_(spawn(memory, options)),
         stream_(PipeEnds{.input = process_.output(), .output = process_.input()}, SessionIo{process_, options.cancellation}),
         channel_(stream_),
         timeout_(options.timeout),
-        tracing_(options.trace_path != nullptr) {}
+        tracing_(!options.trace_path.empty()) {}
 
   template <Allocator Memory>
   Session<Memory>::~Session() {
@@ -311,12 +313,18 @@ namespace telar::runtime::plugins {
   }
 
   template <Allocator Memory>
-  PipeProcess Session<Memory>::spawn(const SessionOptions& options) {
-    const TapWorkerOptions worker{.entry = options.entry, .traffic = options.traffic, .trace_path = options.trace_path};
-    const auto arguments = TapWorkerOptions::arguments(worker, options.executable);
+  PipeProcess Session<Memory>::spawn(Memory& memory, const SessionOptions& options) {
+    // Copies of the texts the worker's argv names, each followed by the NUL a String keeps.
+    const ds::String<Memory> executable{memory, options.executable};
+    const ds::String<Memory> entry{memory, options.entry};
+    const ds::String<Memory> trace_path{memory, options.trace_path};
+    const TapWorkerOptions worker{.entry = entry.data(), .traffic = options.traffic, .trace_path = trace_path.empty() ? nullptr : trace_path.data()};
+    const auto arguments = TapWorkerOptions::arguments(worker, executable.data());
     const ds::Array<char*, 1> environment{nullptr};
 
-    return PipeProcess{SpawnSpec{.executable = options.executable, .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
+    [[tbc::unsafe("executable, entry and trace_path are Strings of this frame, each followed by a NUL and alive through the call; arguments views them and literals and ends in a null, and environment holds only the null")]] {
+      return PipeProcess{SpawnSpec{.executable = executable.data(), .cwd = "/", .arguments = arguments.data(), .environment = environment.data(), .size = {}}, ProcessInput::buffered_socket};
+    }
   }
 
   template <Allocator Memory>
@@ -783,7 +791,7 @@ namespace telar::runtime::plugins {
 
   void TrafficBridge::write(Connection& connection) {
     const auto bytes = connection.output.readable();
-    const auto count = ::send(connection.socket.get(), bytes.data(), bytes.size(), 0);
+    [[tbc::unsafe("send reads at most bytes.size() bytes of bytes, the readable part of the output queue")]] const auto count = ::send(connection.socket.get(), bytes.data(), bytes.size(), 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       return;
     }
@@ -799,7 +807,7 @@ namespace telar::runtime::plugins {
     if (!connection.input) {
       const auto prefix_bytes = connection.registration.stage == TrafficStage::control ? traffic::control::Protocol::prefix_bytes : traffic::Protocol::prefix_bytes;
       const auto pending = connection.prefix.viewMut().subspan(connection.prefix_bytes, prefix_bytes - connection.prefix_bytes);
-      const auto count = ::recv(connection.socket.get(), pending.data(), pending.size(), 0);
+      [[tbc::unsafe("recv writes at most pending.size() bytes into pending, a subspan of the prefix")]] const auto count = ::recv(connection.socket.get(), pending.data(), pending.size(), 0);
       if (count < 0 && socketWouldBlock(sys::lastError())) {
         return ds::none;
       }
@@ -830,7 +838,7 @@ namespace telar::runtime::plugins {
 
     const auto bytes = connection.input.getMut().bytesMut();
     const auto rest = bytes.subspan(connection.received);
-    const auto count = ::recv(connection.socket.get(), rest.data(), rest.size(), 0);
+    [[tbc::unsafe("recv writes at most rest.size() bytes into rest, a subspan of the frame's bytes")]] const auto count = ::recv(connection.socket.get(), rest.data(), rest.size(), 0);
     if (count < 0 && socketWouldBlock(sys::lastError())) {
       return ds::none;
     }
@@ -851,6 +859,10 @@ namespace telar::runtime::plugins {
     return frame;
   }
 
+  SteadyClock::time_point SteadyClock::now() noexcept {
+    return std::chrono::steady_clock::now();
+  }
+
   template <WorkerClock Clock>
   Worker<Clock>::Worker(ConcurrentMemory& memory, const ServiceSpec& specification, ResultQueue<ConcurrentMemory>& results, TapBudget& budget, WorkerLaunch launch)
       : memory_(memory),
@@ -859,10 +871,14 @@ namespace telar::runtime::plugins {
         budget_(budget),
         launch_(launch),
         entry_(memory, specification.entry.view()),
-        trace_path_(memory),
-        thread_([this] {
-          run();
-        }) {}
+        trace_path_(memory) {
+    // Started once every member it reads is built, as thread_ comes last.
+    [[tbc::unsafe("the thread borrows the worker, which neither moves nor copies, and whose destructor joins the thread before any member is destroyed")]] {
+      thread_ = std::jthread([&worker = *this] {
+        worker.run();
+      });
+    }
+  }
 
   template <WorkerClock Clock>
   Worker<Clock>::~Worker() {
@@ -992,7 +1008,9 @@ namespace telar::runtime::plugins {
   bool Worker<Clock>::awaitCancellation() noexcept {
     ds::Array watches{pollfd{.fd = cancellation_.descriptor(), .events = POLLIN, .revents = 0}, pollfd{.fd = launch_.cancellation.descriptor(), .events = POLLIN, .revents = 0}};
 
-    return ::poll(watches.dataMut(), watches.size(), -1) >= 0 || sys::lastError() == EINTR;
+    [[tbc::unsafe("poll reads and writes the watches.size() pollfds of watches")]] {
+      return ::poll(watches.dataMut(), watches.size(), -1) >= 0 || sys::lastError() == EINTR;
+    }
   }
 
   template <WorkerClock Clock>
@@ -1058,7 +1076,7 @@ namespace telar::runtime::plugins {
     }
 
     prepareTrace();
-    session_.emplace(memory_, SessionOptions{.executable = launch_.executable, .entry = entry_.data(), .cancellation = cancellation_, .timeout = launch_.timeout, .trace_path = trace_path_.empty() ? nullptr : trace_path_.data(), .traffic = traffic});
+    session_.emplace(memory_, SessionOptions{.executable = launch_.executable, .entry = entry_.view(), .cancellation = cancellation_, .timeout = launch_.timeout, .trace_path = trace_path_.view(), .traffic = traffic});
   }
 
   template <WorkerClock Clock>
@@ -1116,6 +1134,6 @@ namespace telar::runtime::plugins {
   template class ResultQueue<ConcurrentMemory>;
   template class Session<Memory>;
   template class Session<ConcurrentMemory>;
-  template class Worker<std::chrono::steady_clock>;
+  template class Worker<SteadyClock>;
 
 }

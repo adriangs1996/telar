@@ -183,7 +183,7 @@ export {
     struct MachinePicker {
       using Matches = RankedMatches<MachineToken, Machines::capacity>;
       // Scores a label against a query; nothing when it does not match.
-      using Scorer = ds::Option<std::uint32_t> (*)(std::string_view label, std::string_view query) noexcept;
+      using Scorer = ds::Option<std::uint32_t> (&)(std::string_view label, std::string_view query) noexcept;
 
       enum class Intent : std::uint8_t {
         none,

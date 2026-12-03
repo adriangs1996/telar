@@ -84,7 +84,9 @@ namespace telar::gui::features::terminal::graphics {
         return {
             .context = &callable,
             .call = [](const void* context, std::uint64_t pane_id) -> Result {
-              return static_cast<Result>((*static_cast<const Callable*>(context))(pane_id));
+              [[tbc::unsafe("context is the callable this call was made of, which operator() passes back unchanged while the pause that takes it runs")]] {
+                return static_cast<Result>((*static_cast<const Callable*>(context))(pane_id));
+              }
             },
         };
       }

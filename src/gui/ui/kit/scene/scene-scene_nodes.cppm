@@ -11,6 +11,12 @@ export namespace telar::gui::qt {
     last,
   };
 
+  [[tbc::hot_path]] inline bool softwareRendered(const QQuickWindow& window) {
+    const auto* renderer = window.rendererInterface();
+
+    return renderer != nullptr && renderer->graphicsApi() == QSGRendererInterface::Software;
+  }
+
   [[tbc::hot_path]] inline std::unique_ptr<QSGImageNode> createSceneImage(const QQuickWindow& window) {
     std::unique_ptr<QSGImageNode> node{window.createImageNode()};
     if (!node) {
@@ -65,12 +71,16 @@ export namespace telar::gui::qt {
     const auto* left = &first;
     const auto* right = &second;
 
-    for (auto depth = first_depth; depth > second_depth; --depth) {
+    for (auto depth = first_depth; depth > second_depth && left != nullptr; --depth) {
       left = left->parent();
     }
 
-    for (auto depth = second_depth; depth > first_depth; --depth) {
+    for (auto depth = second_depth; depth > first_depth && right != nullptr; --depth) {
       right = right->parent();
+    }
+
+    if (left == nullptr || right == nullptr) {
+      return false;
     }
 
     if (left == right) {
@@ -80,6 +90,9 @@ export namespace telar::gui::qt {
     while (left->parent() != right->parent()) {
       left = left->parent();
       right = right->parent();
+      if (left == nullptr || right == nullptr) {
+        return false;
+      }
     }
 
     for (const auto* sibling = left->nextSibling(); sibling != nullptr; sibling = sibling->nextSibling()) {
