@@ -312,16 +312,16 @@ namespace telar::runtime {
 
   int openPath(std::string_view path, int flags, mode_t mode) noexcept {
     return withTerminatedPath(path, [&](const char* terminated) noexcept {
-      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
-        return (static_cast<unsigned>(flags) & static_cast<unsigned>(O_CREAT)) != 0 ? ::open(terminated, flags, mode) : ::open(terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX open is variadic
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; open ignores mode when flags do not require it")]] {
+        return ::open(terminated, flags, mode); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX open is variadic
       }
     });
   }
 
   int openAtPath(int directory, std::string_view path, int flags, mode_t mode) noexcept {
     return withTerminatedPath(path, [&](const char* terminated) noexcept {
-      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; mode is passed only when creating a file")]] {
-        return (static_cast<unsigned>(flags) & static_cast<unsigned>(O_CREAT)) != 0 ? ::openat(directory, terminated, flags, mode) : ::openat(directory, terminated, flags); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX openat is variadic
+      [[tbc::unsafe("withTerminatedPath NUL-terminated the path; openat ignores mode when flags do not require it")]] {
+        return ::openat(directory, terminated, flags, mode); // NOLINT(cppcoreguidelines-pro-type-vararg): POSIX openat is variadic
       }
     });
   }

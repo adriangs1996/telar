@@ -326,9 +326,20 @@ export {
   class PtyCapacityLock {
   public:
     PtyCapacityLock() {
-      descriptor_ = ::open("/tmp/telar-test-pty-capacity.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-      if (descriptor_ >= 0) {
-        while (::flock(descriptor_, LOCK_EX) < 0 && errno == EINTR) {
+      const auto path = std::format("/tmp/telar-test-pty-capacity-{}.lock", ::geteuid());
+
+      descriptor_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+      if (descriptor_ < 0) {
+        throw std::runtime_error{std::format("open {}: {}", path, std::strerror(errno))};
+      }
+
+      while (::flock(descriptor_, LOCK_EX) < 0) {
+        if (errno != EINTR) {
+          const int failure = errno;
+
+          ::close(descriptor_);
+          descriptor_ = -1;
+          throw std::runtime_error{std::format("flock {}: {}", path, std::strerror(failure))};
         }
       }
     }

@@ -630,7 +630,7 @@ namespace telar::runtime::cli::machine {
 
     ds::Array<char, local_label_bytes> name{};
 
-    const bool named = sys::gethostname(name.viewMut().first(name.size() - 1)) == 0;
+    const bool named = sys::gethostname(name.viewMut()) == 0;
 
     result.assign(named ? std::string_view{name.data()} : std::string_view{"localhost"});
     return result;

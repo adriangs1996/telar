@@ -147,7 +147,7 @@ namespace telar::remote {
       ds::Array<char, Endpoint::host_bytes + 1> name{};
       Endpoint endpoint;
 
-      static_cast<void>(sys::gethostname(name.viewMut().first(name.size() - 1)));
+      static_cast<void>(sys::gethostname(name.viewMut()));
 
       std::string_view host{name.data()};
 
@@ -200,7 +200,7 @@ namespace telar::remote {
       ds::Array<char, AuthorizedClients::name_bytes + 1> host{};
       std::string_view address;
 
-      static_cast<void>(sys::gethostname(host.viewMut().first(host.size() - 1)));
+      static_cast<void>(sys::gethostname(host.viewMut()));
 
       std::string_view name{host.data()};
 

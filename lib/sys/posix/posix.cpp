@@ -176,7 +176,7 @@ namespace telar::sys {
       return -1;
     }
 
-    [[tbc::unsafe("gethostname writes at most name.size() - 1 bytes, and the last byte is NUL-terminated")]] const int result = ::gethostname(name.data(), name.size() - 1);
+    [[tbc::unsafe("gethostname writes at most name.size() bytes into name, and the last byte is NUL-terminated")]] const int result = ::gethostname(name.data(), name.size());
 
     name.back() = '\0';
     return result;

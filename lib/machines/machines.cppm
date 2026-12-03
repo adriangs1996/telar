@@ -70,7 +70,14 @@ export {
         }
 
         if (!text.empty()) {
-          std::ranges::copy(text, storage_.viewMut().subspan(length_).begin());
+          const auto destination = storage_.viewMut().subspan(length_, text.size());
+
+          if (std::less<const char*>{}(text.data(), destination.data())) {
+            std::ranges::copy_backward(text, destination.end());
+          } else if (text.data() != destination.data()) {
+            std::ranges::copy(text, destination.begin());
+          }
+
           length_ += text.size();
         }
       }
