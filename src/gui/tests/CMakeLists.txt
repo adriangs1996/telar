@@ -305,8 +305,9 @@ if(TELAR_GUI_NATIVE)
     TELAR_GUI_SUGGESTION_FIXTURE="${TELAR_PROCESS_SOURCE_DIR}/ui/app/tests/runtime/suggestion_engine_fixture.py")
   if(TELAR_GUI_TEST_RUNTIME)
     get_filename_component(gui_test_runtime_directory "${TELAR_GUI_TEST_RUNTIME}" DIRECTORY)
+    # The whole program takes about 130 s on a busy laptop: twice that before it counts as hung.
     telar_add_test(gui-quick COMMAND gui-quick-test
-      LABELS gui.ui ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}" "PATH=${gui_test_runtime_directory}:$ENV{PATH}" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 120)
+      LABELS gui.ui ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}" "PATH=${gui_test_runtime_directory}:$ENV{PATH}" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 260)
     # The cases of the explorer, which the program skips unless they are named: the whole
     # program runs close to its time, so they have a test of their own. The one with an editor
     # needs a Neovim.
