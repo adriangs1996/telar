@@ -63,7 +63,7 @@ local function blend(fg, bg, alpha)
   return channel(16) * 65536 + channel(8) * 256 + channel(0)
 end
 
--- Slot groups made so far, painted again when a theme clears every group.
+-- Slot groups made so far, painted again when a theme clears every group, with the rows each keeps.
 local defined = {}
 local slot_bg = nil
 
@@ -273,8 +273,14 @@ end
 
 local function put_slot(name, slot, rows)
   if not defined[name] then
-    defined[name] = true
     api.nvim_set_hl(0, name, { bg = slot_bg })
+  end
+
+  -- The runtime sees the rows a grid shows; told those the slot keeps, it knows how many a
+  -- window's top hides.
+  if defined[name] ~= rows then
+    defined[name] = rows
+    vim.rpcnotify(vim.g.telar_channel, "telar_slot", name, rows)
   end
 
   local lines = {}

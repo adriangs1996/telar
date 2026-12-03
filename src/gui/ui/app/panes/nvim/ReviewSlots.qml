@@ -36,6 +36,10 @@ Item {
             readonly property real pad: 6 * root.ratio
             // The rows the thread takes at this width: what the editor is told when it keeps others.
             readonly property int needed: Math.max(1, Math.ceil((thread.implicitHeight + 2 * pad + 2 * pad) / cell))
+            // The rows the editor keeps, some of them past the grid's edges; past the bottom it
+            // keeps at least the rows shown.
+            readonly property int kept: modelData.rows + modelData.hiddenAbove
+            readonly property int whole: modelData.cutBelow ? Math.max(kept, needed) : kept
 
             objectName: "reviewSlot_" + modelData.key
             x: modelData.x
@@ -49,7 +53,8 @@ Item {
                 if (typeof root === "undefined" || !root || slot.hunk || !slot.first) {
                     return;
                 }
-                if (slot.needed !== slot.modelData.rows) {
+                // Past the bottom, only fewer rows than it shows are known to be too many.
+                if (slot.modelData.cutBelow ? slot.needed < slot.kept : slot.needed !== slot.kept) {
                     root.editor.measureSlot(slot.modelData.kind, slot.modelData.id, slot.needed);
                 }
             }
@@ -109,13 +114,15 @@ Item {
                 }
             }
 
-            // A thread: its first comment, its replies under it.
+            // A thread: its first comment, its replies under it, in all the rows the editor keeps
+            // for it. The slot shows those in the grid: the bottom of a card the top cuts.
             Rectangle {
+                objectName: "reviewCardFrame"
                 visible: !slot.hunk && slot.first !== null
                 x: 0
-                y: slot.pad
+                y: slot.pad - slot.modelData.hiddenAbove * slot.cell
                 width: Math.min(parent.width - slot.pad, theme.bodySize * 60)
-                height: parent.height - 2 * slot.pad
+                height: slot.whole * slot.cell - 2 * slot.pad
                 radius: 5 * root.ratio
                 color: root.colors.surface0 ?? root.colors.background
                 border.width: slot.first && slot.first.open ? 2 : 1

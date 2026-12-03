@@ -531,33 +531,63 @@ namespace telar::runtime {
     return true;
   }
 
-  void NvimScreen::highlightName(std::uint32_t id, std::string_view name) {
+  // One more than the place in slot_marks_ of the slot group `name` names, made when it is new;
+  // zero for a name that is not a slot's, or no room for another.
+  std::uint16_t NvimScreen::slotMark(std::string_view name) {
     constexpr std::string_view card = "TelarReviewSlot_";
     constexpr std::string_view hunk = "TelarReviewHunk_";
     constexpr std::size_t most_marks = 8192;
     const bool is_card = name.starts_with(card);
 
-    if (id >= NvimLimits::highlights || (!is_card && !name.starts_with(hunk))) {
-      return;
+    if (!is_card && !name.starts_with(hunk)) {
+      return 0;
     }
 
     const auto number = parseExact<std::uint64_t>(name.substr(card.size()));
 
     if (!number || *number == 0) {
+      return 0;
+    }
+
+    const auto kind = is_card ? ReviewSlotKind::card : ReviewSlotKind::hunk;
+    const auto marks = slot_marks_.view();
+    const auto found = std::ranges::find_if(marks, [&](const NvimSlotMark& mark) {
+      return mark.kind == kind && mark.id == *number;
+    });
+
+    if (found != marks.end()) {
+      return static_cast<std::uint16_t>(found - marks.begin() + 1);
+    }
+
+    if (slot_marks_.size() >= most_marks) {
+      return 0;
+    }
+
+    slot_marks_.push({.kind = kind, .id = *number});
+    return static_cast<std::uint16_t>(slot_marks_.size());
+  }
+
+  void NvimScreen::highlightName(std::uint32_t id, std::string_view name) {
+    if (id >= NvimLimits::highlights) {
       return;
     }
 
-    const NvimSlotMark mark{.kind = is_card ? ReviewSlotKind::card : ReviewSlotKind::hunk, .id = *number};
+    const auto mark = slotMark(name);
+
+    if (mark == 0) {
+      return;
+    }
 
     if (id >= slot_of_.size()) {
       slot_of_.resize(std::size_t{id} + 1, 0);
     }
 
-    if (slot_of_[id] != 0) {
-      slot_marks_.atMut(slot_of_[id] - 1U) = mark;
-    } else if (slot_marks_.size() < most_marks) {
-      slot_marks_.push(mark);
-      slot_of_.atMut(id) = static_cast<std::uint16_t>(slot_marks_.size());
+    slot_of_.atMut(id) = mark;
+  }
+
+  void NvimScreen::slotRows(std::string_view name, std::uint16_t rows) {
+    if (const auto mark = slotMark(name); mark != 0) {
+      slot_marks_.atMut(mark - 1U).rows = rows;
     }
   }
 

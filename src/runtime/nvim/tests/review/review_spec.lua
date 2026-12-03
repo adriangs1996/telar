@@ -410,8 +410,18 @@ local thread = api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details
 check(thread[1] == 27 and not thread[3].virt_lines_above and #thread[3].virt_lines == 3, "the thread's slot is 3 rows under line 28")
 check(thread[3].virt_lines[1][1][2] == "TelarReviewSlot_7", "slot rows carry TelarReviewSlot_7")
 check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).bg ~= nil or api.nvim_get_hl(0, { name = "Normal" }).bg == nil, "the slot group has the editor's background")
+-- The rows a slot keeps, as the runtime was last told them.
+local function kept_rows(name)
+  for index = #sent, 1, -1 do
+    if sent[index].method == "telar_slot" and sent[index].message[1] == name then
+      return sent[index].message[2]
+    end
+  end
+end
+
 _G.__telar_review(vim.json.encode({ kind = "measured", id = "7", slot = "card", rows = 5 }))
 check(#api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details = true })[3].virt_lines == 5, "measured resizes the slot")
+check(kept_rows("TelarReviewSlot_7") == 5, "and the runtime is told the rows it keeps")
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 check(#api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details = true })[3].virt_lines == 5, "a measured slot keeps its rows when placed again")
 

@@ -155,7 +155,8 @@ namespace telar::runtime {
     // neither.
     // Adds row `row` of `grid` to the first `count` slots of `found`, which has room for one
     // more, when it has a slot cell: a slot is the rows in a run whose first slot cell names it,
-    // its column the indent. Gives how many slots `found` has then.
+    // its column the indent. Until the grid is read, `hidden_above` holds the rows its editor
+    // keeps for it. Gives how many slots `found` has then.
     std::size_t slotRow(const NvimScreen& screen, const NvimScreenGrid& grid, std::uint16_t row, std::span<NvimSlot> found, std::size_t count) {
       for (std::uint16_t column = 0; const auto& cell : grid.row(row)) {
         const auto mark = cell.highlight != 0 ? screen.slotOf(cell.highlight) : ds::none;
@@ -172,7 +173,7 @@ namespace telar::runtime {
           return count;
         }
 
-        found[count] = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .indent = column};
+        found[count] = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .hidden_above = mark->rows, .indent = column};
         return count + 1;
       }
 
@@ -659,6 +660,15 @@ namespace telar::runtime {
 
       for (std::uint16_t row = 0; row < grid.rows && count < found.size(); ++row) {
         count = slotRow(screen, grid, row, found.viewMut(), count);
+      }
+
+      // A slot shows fewer rows than it keeps where the grid's edge cuts it: the rest are above
+      // it when it starts the grid, or when it ends before the grid does (a winbar above it).
+      for (std::size_t index = 0; index < count; ++index) {
+        auto& slot = found.atMut(index);
+        const auto kept = slot.hidden_above;
+
+        slot.hidden_above = kept > slot.rows && (slot.row == 0 || slot.row + slot.rows < grid.rows) ? static_cast<std::uint16_t>(kept - slot.rows) : 0;
       }
 
       write(payload_, NvimSlots{.pane_id = pane_, .frame_id = frame_, .grid = grid.id, .slots = found.view().first(count)});

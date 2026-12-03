@@ -786,6 +786,70 @@ namespace {
   const telar::testing::Case case_scroll{"nvim_frames.scroll_is_replayed", scrollIsReplayed};
   const telar::testing::Case case_frame{"nvim_frames.float_frame_is_sent_when_it_changes", floatFrameIsSentWhenItChanges};
   const telar::testing::Case case_text{"nvim_frames.screen_text_is_composed", screenTextIsComposed};
+  // hl_attr_define of highlight `id`, made of the groups `names` as ext_hlstate says.
+  void defineSlot(msgpack::Writer& writer, std::uint32_t id, std::initializer_list<std::string_view> names) {
+    writer.array(2);
+    writer.string("hl_attr_define");
+    writer.array(4);
+    writer.unsignedInteger(id);
+    writer.map(1);
+    writer.string("background");
+    writer.unsignedInteger(0x3f3f3f);
+    writer.map(0);
+    writer.array(static_cast<std::uint32_t>(names.size()));
+    for (const auto name : names) {
+      writer.map(2);
+      writer.string("kind");
+      writer.string("syntax");
+      writer.string("hi_name");
+      writer.string(name);
+    }
+  }
+
+  // A row of grid 2 of a slot: four blank cells, then one of the slot's, then five blank.
+  void slotLine(msgpack::Writer& writer, std::uint32_t row, std::uint32_t highlight) {
+    writer.array(2);
+    writer.string("grid_line");
+    writer.array(5);
+    writer.unsignedInteger(2);
+    writer.unsignedInteger(row);
+    writer.unsignedInteger(0);
+    writer.array(3);
+    writer.array(3);
+    writer.string(" ");
+    writer.unsignedInteger(0);
+    writer.unsignedInteger(4);
+    writer.array(2);
+    writer.string(" ");
+    writer.unsignedInteger(highlight);
+    writer.array(3);
+    writer.string(" ");
+    writer.unsignedInteger(0);
+    writer.unsignedInteger(5);
+    writer.boolean(false);
+  }
+
+  // The slots a frame for a client that has frame `seen` sends.
+  std::vector<NvimSlot> slotsOf(NvimFrames& frames, const NvimScreen& screen, std::uint64_t seen) {
+    std::vector<NvimSlot> found;
+    std::vector<Byte> scratch(64 * 1024);
+
+    frames.begin(screen, {.pane_id = pane_id, .seen = seen});
+    while (!frames.next(screen).empty()) {
+    }
+
+    for (auto payload = frames.slots(screen); !payload.empty(); payload = frames.slots(screen)) {
+      DecodeStorage storage{scratch};
+      const auto message = Codec::decode<NvimSlots>(payload, storage);
+
+      check(message.pane_id == pane_id && message.grid == 2, "the slots name their pane and grid");
+      found.insert(found.end(), message.slots.begin(), message.slots.end());
+    }
+
+    static_cast<void>(frames.end(screen));
+    return found;
+  }
+
   // The review module's slots: rows whose cells use a highlight its groups made, found by the
   // group's name that ext_hlstate gives, and sent with the grid's frame.
   void reviewSlots() {
@@ -794,102 +858,96 @@ namespace {
     NvimScreen screen{memory};
     NvimFrames frames{memory};
 
-    const auto define = [](msgpack::Writer& writer, std::uint32_t id, std::initializer_list<std::string_view> names) {
-      writer.array(2);
-      writer.string("hl_attr_define");
-      writer.array(4);
-      writer.unsignedInteger(id);
-      writer.map(1);
-      writer.string("background");
-      writer.unsignedInteger(0x3f3f3f);
-      writer.map(0);
-      writer.array(static_cast<std::uint32_t>(names.size()));
-      for (const auto name : names) {
-        writer.map(2);
-        writer.string("kind");
-        writer.string("syntax");
-        writer.string("hi_name");
-        writer.string(name);
-      }
-    };
-
-    // Four blank cells, then one of the slot's.
-    const auto slot = [](msgpack::Writer& writer, std::uint32_t row, std::uint32_t highlight) {
-      writer.array(2);
-      writer.string("grid_line");
-      writer.array(5);
-      writer.unsignedInteger(2);
-      writer.unsignedInteger(row);
-      writer.unsignedInteger(0);
-      writer.array(3);
-      writer.array(3);
-      writer.string(" ");
-      writer.unsignedInteger(0);
-      writer.unsignedInteger(4);
-      writer.array(2);
-      writer.string(" ");
-      writer.unsignedInteger(highlight);
-      writer.array(3);
-      writer.string(" ");
-      writer.unsignedInteger(0);
-      writer.unsignedInteger(5);
-      writer.boolean(false);
-    };
-
-    const auto slotsOf = [&](std::uint64_t seen) {
-      std::vector<NvimSlot> found;
-      std::vector<Byte> scratch(64 * 1024);
-
-      frames.begin(screen, {.pane_id = pane_id, .seen = seen});
-      while (!frames.next(screen).empty()) {
-      }
-
-      for (auto payload = frames.slots(screen); !payload.empty(); payload = frames.slots(screen)) {
-        DecodeStorage storage{scratch};
-        const auto message = Codec::decode<NvimSlots>(payload, storage);
-
-        check(message.pane_id == pane_id && message.grid == 2, "the slots name their pane and grid");
-        found.insert(found.end(), message.slots.begin(), message.slots.end());
-      }
-
-      static_cast<void>(frames.end(screen));
-      return found;
-    };
-
     redraw(screen, memory, 2, [](msgpack::Writer& writer) {
       event(writer, "grid_resize", {2, 10, 6});
       fill(writer, 2, 0, "a", 10);
     });
-    check(slotsOf(0).empty(), "an editor that never defined a slot sends none");
+    check(slotsOf(frames, screen, 0).empty(), "an editor that never defined a slot sends none");
 
     redraw(screen, memory, 6, [&](msgpack::Writer& writer) {
-      define(writer, 9, {"TelarReviewSlot_12"});
-      define(writer, 10, {"Normal", "TelarReviewHunk_3"});
-      define(writer, 11, {"TelarReviewSlot_x"});
-      slot(writer, 1, 10);
-      slot(writer, 2, 9);
-      slot(writer, 3, 9);
+      defineSlot(writer, 9, {"TelarReviewSlot_12"});
+      defineSlot(writer, 10, {"Normal", "TelarReviewHunk_3"});
+      defineSlot(writer, 11, {"TelarReviewSlot_x"});
+      slotLine(writer, 1, 10);
+      slotLine(writer, 2, 9);
+      slotLine(writer, 3, 9);
     });
 
-    const auto found = slotsOf(0);
+    const auto found = slotsOf(frames, screen, 0);
 
     check(found.size() == 2, "a hunk header and one thread");
     check(found[0].kind == ReviewSlotKind::hunk && found[0].id == 3 && found[0].row == 1 && found[0].rows == 1 && found[0].indent == 4, "the header, at its column");
     check(found[1].kind == ReviewSlotKind::card && found[1].id == 12 && found[1].row == 2 && found[1].rows == 2 && found[1].indent == 4, "the thread's rows, in one slot");
     check(!screen.slotOf(11), "a name that is not a slot's marks nothing");
-    check(slotsOf(screen.flushed()).empty(), "a grid that did not change sends no slots again");
+    check(slotsOf(frames, screen, screen.flushed()).empty(), "a grid that did not change sends no slots again");
 
     redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
       fill(writer, 2, 2, "b", 10);
       fill(writer, 2, 3, "b", 10);
     });
 
-    const auto after = slotsOf(screen.flushed() - 1);
+    const auto after = slotsOf(frames, screen, screen.flushed() - 1);
 
     check(after.size() == 1 && after[0].kind == ReviewSlotKind::hunk, "a grid whose slot went says so");
   }
 
+  // Issue #30's table, as Neovim 0.12.5 drew it (`nvim-embed-probe --slots`): a slot of 3 rows
+  // under line 50 of a 200-line buffer, in a window of 12 rows, scrolled by grid_line and
+  // grid_scroll. A slot the top cuts says how many of its rows are above it.
+  void reviewSlotViews() {
+    testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    NvimScreen screen{memory};
+    NvimFrames frames{memory};
+    constexpr std::uint32_t rows = 12;
+    constexpr std::uint32_t slot_highlight = 9;
+
+    // The rows of the buffer as the window shows them, from 0: lines 1 to 50, the slot's 3, then
+    // lines 51 to 200.
+    const auto draw = [&](msgpack::Writer& writer, std::uint32_t row, std::uint32_t shown) {
+      if (shown >= 50 && shown < 53) {
+        slotLine(writer, row, slot_highlight);
+      } else {
+        fill(writer, 2, row, "x", 10);
+      }
+    };
+    const auto view = [&](std::uint32_t top) {
+      redraw(screen, memory, rows, [&](msgpack::Writer& writer) {
+        for (std::uint32_t row = 0; row < rows; ++row) {
+          draw(writer, row, top + row);
+        }
+      });
+      return slotsOf(frames, screen, 0);
+    };
+    const auto scrolled = [&](std::uint32_t top) {
+      redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
+        event(writer, "grid_scroll", {2, 0, rows, 0, 10, 1, 0});
+        draw(writer, rows - 1, top + rows - 1);
+      });
+      return slotsOf(frames, screen, 0);
+    };
+    const auto is = [](const std::vector<NvimSlot>& found, std::uint16_t row, std::uint16_t count, std::uint16_t hidden) {
+      return found.size() == 1 && found[0].id == 7 && found[0].row == row && found[0].rows == count && found[0].hidden_above == hidden;
+    };
+
+    redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
+      event(writer, "grid_resize", {2, 10, rows});
+      defineSlot(writer, slot_highlight, {"TelarReviewSlot_7"});
+    });
+    check(is(view(51), 0, 2, 0), "rows the top cuts, before the editor says how many it keeps, hide none");
+    screen.slotRows("TelarReviewSlot_7", 3);
+
+    check(is(view(44), 6, 3, 0), "line 45 at the top: rows 6 to 8, right under line 50");
+    check(is(view(39), 11, 1, 0), "line 40 at the top: row 11 alone, the bottom cuts the rest");
+    check(is(view(49), 1, 3, 0), "line 50 at the top: rows 1 to 3");
+    check(is(scrolled(50), 0, 3, 0), "one Ctrl-E with smoothscroll: rows 0 to 2, the view starts in the slot");
+    check(is(scrolled(51), 0, 2, 1), "one more: rows 0 and 1, one hidden above");
+    check(is(scrolled(52), 0, 1, 2), "and one more: row 0, two hidden above");
+    check(view(99).empty(), "line 100 at the top: no slot");
+  }
+
   const telar::testing::Case case_review_slots{"nvim_frames.review_slots", reviewSlots};
+  const telar::testing::Case case_review_slot_views{"nvim_frames.review_slot_views", reviewSlotViews};
   const telar::testing::Case case_removed{"nvim_frames.removed_grids_are_forgotten", removedGridsAreForgotten};
   const telar::testing::Case case_large{"nvim_frames.large_grid_crosses_in_several_messages", largeGridCrossesInSeveralMessages};
   const telar::testing::Case case_cursor{"nvim_frames.cursor_and_mode", cursorAndMode};

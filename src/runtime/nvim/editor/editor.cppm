@@ -233,6 +233,7 @@ export {
       void explore(msgpack::Reader& reader);
       void listed(msgpack::Reader& reader);
       void reviewed(msgpack::Reader& reader);
+      void slotted(msgpack::Reader& reader);
       void picked(msgpack::Reader& reader);
       // Publishes a change made outside a redraw, unless a redraw under way will.
       void publish(bool was_settled) noexcept;

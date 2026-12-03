@@ -131,7 +131,10 @@ before its slot cell, as removed lines draw their own gutter with `virt_lines_le
 
 Each group is defined with the editor's background (`bg` of `Normal`) and nothing else. The runtime
 finds those cells in the grid and tells the window where each slot is; its column is the window's
-text offset.
+text offset. Whenever a slot's rows change, Lua tells the runtime how many it keeps with
+`vim.rpcnotify(vim.g.telar_channel, "telar_slot", group, rows)`: a slot the grid's top cuts then
+says how many of its rows are hidden above it (`hidden_above`), and the window draws the bottom
+of its card there. A card the bottom cuts shows its top.
 
 ## Turns
 

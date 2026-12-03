@@ -654,6 +654,9 @@ namespace telar::gui::qt {
             {u"width"_s, std::max<qreal>(0, bounds.width() - indent)},
             {u"height"_s, slot.rows * cell.height()},
             {u"rows"_s, static_cast<int>(slot.rows)},
+            // What the grid's edges cut: rows kept above the top, and whether the bottom ends it.
+            {u"hiddenAbove"_s, static_cast<int>(slot.hidden_above)},
+            {u"cutBelow"_s, std::cmp_greater_equal(slot.row + slot.rows, grid->screen.rows())},
             {u"cards"_s, slotCards(editor, slot.kind, slot.id)},
         });
       }

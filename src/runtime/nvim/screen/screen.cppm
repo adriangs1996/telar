@@ -154,6 +154,8 @@ export {
     struct NvimSlotMark {
       ReviewSlotKind kind{};
       std::uint64_t id = 0;
+      // The rows the editor keeps for it, as the review module said; zero until it says.
+      std::uint16_t rows = 0;
     };
 
     // Every `*_at` is the flush that last changed what it names: a client that has flush N is
@@ -418,6 +420,8 @@ export {
       // Highlight `id` stands for the group `name`: a slot's when it is `TelarReviewSlot_<id>` or
       // `TelarReviewHunk_<index>`, and nothing else.
       void highlightName(std::uint32_t id, std::string_view name);
+      // The slot of group `name` keeps `rows` rows, some of which a grid may not show.
+      void slotRows(std::string_view name, std::uint16_t rows);
       // The index of a link's URL, one more than where it is kept; zero once the links are full.
       [[nodiscard]] std::uint16_t link(std::string_view url);
 
@@ -482,7 +486,7 @@ export {
       [[nodiscard]] std::uint64_t highlightsAt() const noexcept;
       // The slot highlight `id` marks, or none.
       [[nodiscard]] ds::Option<NvimSlotMark> slotOf(std::uint16_t id) const noexcept;
-      // Whether a slot highlight was ever defined: its grids then carry their slots.
+      // Whether a slot was ever named: its grids then carry their slots.
       [[nodiscard]] bool keptSlots() const noexcept;
       [[nodiscard]] NvimHighlight defaults() const noexcept;
       // Copies a cell's text to `destination` and says how many bytes it is; none for the right
@@ -520,6 +524,7 @@ export {
       [[nodiscard]] NvimScreenGrid* find(std::uint32_t id) noexcept;
       NvimScreenGrid& add(std::uint32_t id);
       [[nodiscard]] std::uint32_t intern(std::string_view text);
+      std::uint16_t slotMark(std::string_view name);
       void dropClusters() noexcept;
       // Replaces the clusters of one row, which is then sent again.
       static bool dropClusters(std::span<NvimCell> row) noexcept;
@@ -539,6 +544,7 @@ export {
       ds::Vec<NvimHighlight, ConcurrentMemory> highlights_;
       // By highlight id: one more than the slot's place in slot_marks_, zero for none.
       ds::Vec<std::uint16_t, ConcurrentMemory> slot_of_;
+      // One for each slot, however many highlights its group was given.
       ds::Vec<NvimSlotMark, ConcurrentMemory> slot_marks_;
       ds::Vec<ds::String<ConcurrentMemory>, ConcurrentMemory> links_;
       ds::Vec<Cluster, ConcurrentMemory> clusters_;
