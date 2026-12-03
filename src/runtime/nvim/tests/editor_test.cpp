@@ -137,7 +137,7 @@ namespace {
       NvimEditor editor{memory, {.columns = 80, .rows = 24}, {}};
       const auto asked = drain(editor);
 
-      check(!describe(editor, asked[0].id, 9) && editor.state() == NvimState::failed && !editor.failure().empty(), "a Neovim older than the editor reads is refused, with the reason");
+      check(!describe(editor, asked[0].id, 11) && editor.state() == NvimState::failed && !editor.failure().empty(), "a Neovim older than the editor reads is refused, with the reason");
       check(!editor.input("x") && drain(editor).empty(), "and is asked nothing more");
     }
 

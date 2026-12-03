@@ -384,7 +384,16 @@ environment; the Neovim telar provisioned; the one telar's own package ships und
 `share/telar/nvim/VERSION`, beside the directory of its programs; the `nvim` on the
 runtime's `PATH`. On a Linux host without glibc, where the releases of Neovim do not run,
 only the first and the last are tried. It needs
-Neovim 0.11 or later: an older one is refused and its pane closes.
+Neovim 0.12 or later: an older one is refused and its pane closes. Neovim 0.11 does not say
+in which order it composes floats and messages, which the runtime reads.
+
+The rows a review keeps for its cards were checked on Neovim 0.12.5 with `nvim-embed-probe
+--clean --slots` (built by `cmake --build out/dev --target nvim-embed-probe`): a slot of 3
+rows under line 50 of a 200-line buffer, in a window of 12 rows, is at rows 6–8 with line 45
+at the top, row 11 alone with line 40 at the top, rows 1–3 with line 50 at the top, rows 0–2
+one `Ctrl-E` later with `smoothscroll`, rows 0–1 with one row hidden above after another, and
+nowhere with line 100 at the top. Neovim 0.11.7, read with its shorter msg_set_pos let
+through, kept the same rows; its floats are what it fails on.
 
 ```sh
 telar integration install editor

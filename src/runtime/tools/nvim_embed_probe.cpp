@@ -3,10 +3,12 @@
 // runtime spends decoding, and whether the assumptions the editor's design makes about Neovim
 // hold with the configuration it loads.
 //
-//   nvim-embed-probe [--nvim PATH] [--clean] [--surfaces] [--samples N] [--file FILE] [--cwd DIR]
+//   nvim-embed-probe [--nvim PATH] [--clean] [--surfaces] [--slots] [--samples N] [--file FILE] [--cwd DIR]
 //
 // --clean starts Neovim without the user's configuration; --surfaces asks it for the command
-// line, the completion menu, messages and the tab line as events instead of cells.
+// line, the completion menu, messages and the tab line as events instead of cells. --slots
+// checks only what a review's slot looks like to the runtime: the rows a 3-row slot under line
+// 50 of a 200-line buffer takes in a window of 12 rows, scrolled as issue #30's table says.
 
 #include <cerrno>
 #include <csignal>
@@ -23,11 +25,11 @@ import telar.base.memory.allocators;
 import telar.platform.process;
 import telar.vocabulary;
 import telar.runtime.nvim.editor;
+import telar.runtime.nvim.frames;
 import telar.runtime.nvim.screen;
 import telar.wire.nvim;
 import telar.wire.pane_io;
-import telar.wire.vocabulary;
-import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.vocabulary;
 
 namespace {
@@ -44,6 +46,7 @@ namespace {
     std::size_t samples = 300;
     bool clean = false;
     bool surfaces = false;
+    bool slots = false;
   };
 
   struct Samples {
@@ -71,7 +74,8 @@ namespace {
   class Session {
   public:
     Session(ConcurrentMemory& memory, const Options& options)
-        : editor_(memory, {.columns = 120, .rows = 40}, {.command_line = options.surfaces, .completion = options.surfaces, .messages = options.surfaces, .tabs = options.surfaces}) {
+        // For --slots, a window of 12 rows over its status line and the command line.
+        : editor_(memory, {.columns = 120, .rows = static_cast<std::uint16_t>(options.slots ? 14 : 40)}, {.command_line = options.surfaces, .completion = options.surfaces, .messages = options.surfaces, .tabs = options.surfaces}) {
       std::vector<std::string_view> arguments{options.nvim, "--embed"};
 
       if (options.clean) {
@@ -245,6 +249,77 @@ namespace {
     return static_cast<std::size_t>(std::ranges::count_if(screen.grids(), [&](const auto& grid) {
       return grid->placement == placement;
     }));
+  }
+
+  // The slots the runtime finds in the window's grid once Neovim settled after `command`,
+  // printed as `rows FIRST-LAST hidden_above N`, or `none`.
+  void printSlots(ConcurrentMemory& memory, Session& session, std::string_view view, std::string_view command) {
+    NvimFrames frames{memory};
+    std::vector<Byte> scratch(64 * 1024);
+    std::string found;
+
+    const auto flushes = session.flushes();
+
+    session.editor().command(command);
+    session.pump(std::chrono::seconds{3}, [&] {
+      return session.flushes() != flushes;
+    });
+    session.settle(std::chrono::seconds{3}, std::chrono::milliseconds{200});
+
+    const auto& screen = session.editor().screen();
+
+    frames.begin(screen, {.pane_id = 1, .seen = 0});
+    while (!frames.next(screen).empty()) {
+    }
+
+    for (auto payload = frames.slots(screen); !payload.empty(); payload = frames.slots(screen)) {
+      DecodeStorage storage{scratch};
+      const auto message = Codec::decode<NvimSlots>(payload, storage);
+
+      for (const auto& slot : message.slots) {
+        found += std::format(" grid {} rows {}-{} hidden_above {}", message.grid, slot.row, slot.row + slot.rows - 1, slot.hidden_above);
+      }
+    }
+
+    static_cast<void>(frames.end(screen));
+    std::println("{:<44}{}", view, found.empty() ? std::string{" none"} : found);
+  }
+
+  // Issue #30, section 5.9: the review module's slot, a run of virtual lines in a group of its
+  // own, seen through ext_hlstate in the grid of a window of 12 rows.
+  int slots(const Options& options) {
+    testing::TestMemory adapter;
+    ConcurrentMemory& memory = adapter;
+    Session session{memory, options};
+
+    if (!session.pump(std::chrono::seconds{20}, [&] {
+          return session.flushes() > 0;
+        })) {
+      std::println("FAILED before the first flush: {}", session.editor().failure());
+      return 1;
+    }
+
+    session.settle();
+    session.editor().command("enew | call setline(1, map(range(1, 200), 'printf(\"line %d\", v:val)'))");
+    // As the review module's put_slot keeps rows for a card.
+    session.editor().command("lua vim.api.nvim_set_hl(0, 'TelarReviewSlot_7', { bg = 0x202020 }); vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace('probe'), 49, 0, { id = 7, virt_lines = { { { ' ', 'TelarReviewSlot_7' } }, { { ' ', 'TelarReviewSlot_7' } }, { { ' ', 'TelarReviewSlot_7' } } } }); vim.rpcnotify(vim.g.telar_channel, 'telar_slot', 'TelarReviewSlot_7', 3)");
+    session.settle();
+
+    for (const auto& grid : session.editor().screen().grids()) {
+      if (grid->placement == NvimPlacement::window) {
+        std::println("window grid {} of {} rows", grid->id, grid->rows);
+      }
+    }
+
+    printSlots(memory, session, "line 45 at the top", "normal! 45zt");
+    printSlots(memory, session, "line 40 at the top, slot partly below", "normal! 40zt");
+    printSlots(memory, session, "line 50 at the top", "normal! 50zt");
+    printSlots(memory, session, "one Ctrl-E from there, smoothscroll", "set smoothscroll | execute \"normal! \\<C-e>\"");
+    printSlots(memory, session, "one Ctrl-E more", "execute \"normal! \\<C-e>\"");
+    printSlots(memory, session, "and one more", "execute \"normal! \\<C-e>\"");
+    printSlots(memory, session, "line 100 at the top", "set nosmoothscroll | normal! 100zt");
+    session.stop();
+    return 0;
   }
 
   int run(const Options& options) {
@@ -478,6 +553,8 @@ int main(int argc, char** argv) {
       options.clean = true;
     } else if (argument == "--surfaces") {
       options.surfaces = true;
+    } else if (argument == "--slots") {
+      options.slots = true;
     } else {
       std::println(stderr, "nvim-embed-probe: unknown argument {}", argument);
       return 2;
@@ -485,7 +562,7 @@ int main(int argc, char** argv) {
   }
 
   try {
-    return run(options);
+    return options.slots ? slots(options) : run(options);
   } catch (const std::exception& failure) {
     std::println(stderr, "nvim-embed-probe: {}", failure.what());
     return 1;

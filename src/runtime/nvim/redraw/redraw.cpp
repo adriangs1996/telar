@@ -523,7 +523,7 @@ namespace telar::runtime {
 
       auto* grid = context.screen.place(id, NvimPlacement::floating);
 
-      // Neovim 0.11 added the order it composes floats in and where it put this one.
+      // Neovim 0.12 added the order it composes floats in and where it put this one.
       if (grid == nullptr || !floatAnchor(arguments, *grid) || !arguments.count(grid->z_index) || !arguments.count(grid->composition_index) || !arguments.integer(screen_row) || !arguments.integer(screen_column)) {
         return false;
       }

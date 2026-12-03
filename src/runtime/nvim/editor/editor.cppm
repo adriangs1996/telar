@@ -123,8 +123,9 @@ export {
     class NvimEditor {
     public:
       // The oldest Neovim whose UI events this reads, as its major version times a thousand plus
-      // its minor one: 0.11 added the order floats are composed in.
-      static constexpr std::uint64_t minimum_version = 11;
+      // its minor one: 0.12 added the order floats and messages are composed in, which 0.11's
+      // win_float_pos and msg_set_pos lack.
+      static constexpr std::uint64_t minimum_version = 12;
       // The bytes waiting for Neovim to read them, past which input is dropped.
       static constexpr std::size_t output_limit = std::size_t{4} * 1024 * 1024;
       static constexpr std::size_t input_limit = std::size_t{64} * 1024;
