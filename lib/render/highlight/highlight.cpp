@@ -213,8 +213,8 @@ namespace telar::render::highlight {
     return index == 0 || text_[index - 1] == '\n';
   }
 
-  std::size_t Lexer::quoted(std::size_t begin, std::string_view close, bool multiline) const noexcept {
-    const bool escapes = !(language_->literal_single && close == "'");
+  std::size_t Lexer::quoted(const Language& language, std::size_t begin, std::string_view close, bool multiline) const noexcept {
+    const bool escapes = !(language.literal_single && close == "'");
 
     for (std::size_t index = begin; index < text_.size();) {
       if (escapes && text_[index] == '\\') {
@@ -231,33 +231,33 @@ namespace telar::render::highlight {
     return text_.size();
   }
 
-  Token Lexer::word(std::size_t begin) const noexcept {
+  Token Lexer::word(const Language& language, std::size_t begin) const noexcept {
     auto end = begin;
 
-    while (end < text_.size() && (wordPart(text_[end]) || (language_->keys && text_[end] == '-'))) {
+    while (end < text_.size() && (wordPart(text_[end]) || (language.keys && text_[end] == '-'))) {
       ++end;
     }
 
-    return {.begin = begin, .end = end, .role = wordRole(begin, end)};
+    return {.begin = begin, .end = end, .role = wordRole(language, begin, end)};
   }
 
-  Role Lexer::wordRole(std::size_t begin, std::size_t end) const noexcept {
+  Role Lexer::wordRole(const Language& language, std::size_t begin, std::size_t end) const noexcept {
     const auto text = slice(begin, end);
     const auto after = end < text_.size() ? text_[end] : '\n';
 
-    if (listed(language_->keywords, text)) {
+    if (listed(language.keywords, text)) {
       return Role::keyword;
     }
 
-    if (listed(language_->types, text)) {
+    if (listed(language.types, text)) {
       return Role::type;
     }
 
-    if (listed(language_->constants, text)) {
+    if (listed(language.constants, text)) {
       return Role::constant;
     }
 
-    if (language_->keys && after == ':' && (end + 1 == text_.size() || blank(text_[end + 1]))) {
+    if (language.keys && after == ':' && (end + 1 == text_.size() || blank(text_[end + 1]))) {
       return Role::keyword;
     }
 
@@ -265,7 +265,7 @@ namespace telar::render::highlight {
       return Role::function;
     }
 
-    if (language_->cased && !text.empty() && upper(text.front())) {
+    if (language.cased && !text.empty() && upper(text.front())) {
       return text.size() > 1 && std::ranges::none_of(text, lower) ? Role::constant : Role::type;
     }
 
@@ -277,7 +277,7 @@ namespace telar::render::highlight {
     Token token{.begin = begin, .end = text_.size()};
 
     if (language_ != nullptr) {
-      token = language_->diff ? diffLine(begin) : code(begin);
+      token = language_->diff ? diffLine(begin) : code(*language_, begin);
     }
 
     // Every token takes a byte at least, and none runs past the text.
@@ -302,42 +302,42 @@ namespace telar::render::highlight {
     return token;
   }
 
-  Token Lexer::code(std::size_t begin) const noexcept {
+  Token Lexer::code(const Language& language, std::size_t begin) const noexcept {
     const char byte = text_[begin];
 
-    if (at(begin, language_->block_open)) {
-      return {.begin = begin, .end = closed(language_->block_close, begin + language_->block_open.size()), .role = Role::comment};
+    if (at(begin, language.block_open)) {
+      return {.begin = begin, .end = closed(language.block_close, begin + language.block_open.size()), .role = Role::comment};
     }
 
-    if (at(begin, language_->line_comment) && (!language_->word_comments || begin == 0 || blank(text_[begin - 1]))) {
+    if (at(begin, language.line_comment) && (!language.word_comments || begin == 0 || blank(text_[begin - 1]))) {
       return {.begin = begin, .end = lineEnd(begin), .role = Role::comment};
     }
 
-    if (language_->long_strings && at(begin, "[[")) {
+    if (language.long_strings && at(begin, "[[")) {
       return {.begin = begin, .end = closed("]]", begin + 2), .role = Role::string};
     }
 
-    if (language_->triple_quotes && (at(begin, R"(""")") || at(begin, "'''"))) {
-      return {.begin = begin, .end = quoted(begin + 3, slice(begin, begin + 3), true), .role = Role::string};
+    if (language.triple_quotes && (at(begin, R"(""")") || at(begin, "'''"))) {
+      return {.begin = begin, .end = quoted(language, begin + 3, slice(begin, begin + 3), true), .role = Role::string};
     }
 
-    if (language_->multiline_quotes.contains(byte)) {
-      return {.begin = begin, .end = quoted(begin + 1, slice(begin, begin + 1), true), .role = Role::string};
+    if (language.multiline_quotes.contains(byte)) {
+      return {.begin = begin, .end = quoted(language, begin + 1, slice(begin, begin + 1), true), .role = Role::string};
     }
 
-    if (language_->quotes.contains(byte)) {
-      const bool lifetime = language_->lifetimes && byte == '\'' && begin + 2 < text_.size() && wordStart(text_[begin + 1]) && text_[begin + 2] != '\'';
+    if (language.quotes.contains(byte)) {
+      const bool lifetime = language.lifetimes && byte == '\'' && begin + 2 < text_.size() && wordStart(text_[begin + 1]) && text_[begin + 2] != '\'';
 
       // A lifetime stays one plain byte.
-      return lifetime ? Token{.begin = begin, .end = begin + 1} : Token{.begin = begin, .end = quoted(begin + 1, slice(begin, begin + 1), false), .role = Role::string};
+      return lifetime ? Token{.begin = begin, .end = begin + 1} : Token{.begin = begin, .end = quoted(language, begin + 1, slice(begin, begin + 1), false), .role = Role::string};
     }
 
-    if (language_->directives && byte == '#' && lineStart(begin)) {
-      return {.begin = begin, .end = word(begin + 1).end, .role = Role::keyword};
+    if (language.directives && byte == '#' && lineStart(begin)) {
+      return {.begin = begin, .end = word(language, begin + 1).end, .role = Role::keyword};
     }
 
-    if (language_->symbols && byte == ':' && begin + 1 < text_.size() && wordStart(text_[begin + 1])) {
-      return {.begin = begin, .end = word(begin + 1).end, .role = Role::constant};
+    if (language.symbols && byte == ':' && begin + 1 < text_.size() && wordStart(text_[begin + 1])) {
+      return {.begin = begin, .end = word(language, begin + 1).end, .role = Role::constant};
     }
 
     if (digit(byte)) {
@@ -351,7 +351,7 @@ namespace telar::render::highlight {
     }
 
     if (wordStart(byte)) {
-      return word(begin);
+      return word(language, begin);
     }
 
     return {.begin = begin, .end = begin + 1};

@@ -55,10 +55,10 @@ export namespace telar::render::highlight {
     [[nodiscard]] Token scan() noexcept;
     // A diff's line; and a token of any other language's text.
     [[nodiscard]] Token diffLine(std::size_t begin) const noexcept;
-    [[nodiscard]] Token code(std::size_t begin) const noexcept;
-    [[nodiscard]] Token word(std::size_t begin) const noexcept;
-    [[nodiscard]] Role wordRole(std::size_t begin, std::size_t end) const noexcept;
-    [[nodiscard]] std::size_t quoted(std::size_t begin, std::string_view close, bool multiline) const noexcept;
+    [[nodiscard]] Token code(const Language& language, std::size_t begin) const noexcept;
+    [[nodiscard]] Token word(const Language& language, std::size_t begin) const noexcept;
+    [[nodiscard]] Role wordRole(const Language& language, std::size_t begin, std::size_t end) const noexcept;
+    [[nodiscard]] std::size_t quoted(const Language& language, std::size_t begin, std::string_view close, bool multiline) const noexcept;
     // Where the line that holds `from` ends, and where the first `close` from `from` ends: the
     // text's end when there is none.
     [[nodiscard]] std::size_t lineEnd(std::size_t from) const noexcept;
