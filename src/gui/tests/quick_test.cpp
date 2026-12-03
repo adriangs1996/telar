@@ -1962,7 +1962,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto start = hunk.value(QStringLiteral("new_start")).toInt();
       const auto place = hunk.value(QStringLiteral("path")).toString() + QStringLiteral(":%1-%2").arg(start + 2).arg(start + 3);
 
-      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n```cpp\nif (count > size_) return \"too many\"; // keep it\n```\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
+      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n| count | keeps |\n|---|---|\n| `< size_` | the rest |\n| `>= size_` | none |\n\n- [x] trim tested\n- [ ] wrap tested\n\n```cpp\nif (count > size_) return \"too many\"; // keep it\n```\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
 
       const auto editorView = [&] {
         const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
@@ -2025,6 +2025,18 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       }));
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardSeverity")).empty());
       QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
+      // Its body is drawn by the document's own blocks: the alert, the list and its tasks, the
+      // table and the code.
+      QStringList kinds;
+
+      for (const auto* block : test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardBlock"))) {
+        const auto record = block->property("modelData").toMap();
+
+        kinds.append(record.value(QStringLiteral("kind")).toString() + QLatin1Char(':') + record.value(QStringLiteral("callout")).toString() + QLatin1Char(':') + record.value(QStringLiteral("marker")).toString());
+      }
+
+      QVERIFY2(kinds.contains(QStringLiteral("paragraph:caution:")) && kinds.contains(QStringLiteral("table::")) && kinds.contains(QStringLiteral("code::")), qPrintable(kinds.join(QLatin1Char(' '))));
+      QVERIFY2(kinds.contains(QStringLiteral("paragraph::☑")) && kinds.contains(QStringLiteral("paragraph::☐")), qPrintable(kinds.join(QLatin1Char(' '))));
       shoot(QStringLiteral("review-editor"));
 
       // With TELAR_EDITOR_METRICS set to a file, how long `j` and `k` take from the view to the
@@ -2073,6 +2085,173 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
         matchEditorReference(window_->grabWindow().copy(editorView()->mapRectToScene(editorView()->boundingRect()).toAlignedRect()), QStringLiteral("review-card"));
       }
+
+      // The person's own comment, on the hunk's first line: its header says whose it is, that it
+      // is pending and where, and it offers the keys of a pending comment.
+      const auto agent_thread = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("id")).toULongLong();
+      const auto keyOf = [](const QString& description) {
+        return QStringLiteral("<Cmd>lua for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, 'n')) do if map.desc == '%1' then vim.api.nvim_feedkeys(map.lhs, 'm', false) end end<CR>").arg(description);
+      };
+      // The float a comment is written in, by its title; empty while none shows.
+      const auto floatTitle = [&] {
+        const auto* editor = editorView()->editorState();
+
+        if (editor != nullptr) {
+          for (const auto& grid : editor->grids) {
+            if (grid->placement == application::nvim::NvimPlacement::floating && !grid->title.empty()) {
+              return QString::fromUtf8(grid->title.data(), static_cast<qsizetype>(grid->title.size()));
+            }
+          }
+        }
+
+        return QString{};
+      };
+      const auto ownCard = [&] {
+        for (const auto& slot : kept(QStringLiteral("card"))) {
+          const auto first = slot.toMap().value(QStringLiteral("cards")).toList().value(0).toMap();
+
+          if (first.value(QStringLiteral("authorKind")).toString() == QStringLiteral("you")) {
+            return first;
+          }
+        }
+
+        return QVariantMap{};
+      };
+      const auto line = QStringLiteral("line %1").arg(start);
+
+      editorView()->forceActiveFocus();
+      editorView()->send(QStringLiteral("<Cmd>%1<CR>").arg(start) + keyOf(QStringLiteral("Review: comment on the line, or reply to the open thread")));
+      QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
+      editorView()->send(QStringLiteral("Mine: keep **one** wrap.<Esc><Cmd>w<CR>"));
+      QTRY_VERIFY2_WITH_TIMEOUT(!ownCard().isEmpty(), qPrintable(shown()), runtime_wait_ms);
+      const auto own = ownCard();
+
+      QCOMPARE(QStringList({own.value(QStringLiteral("author")).toString(), own.value(QStringLiteral("state")).toString(), own.value(QStringLiteral("anchor")).toString()}).join(QStringLiteral(" · ")), QStringLiteral("you · pending · ") + line);
+      const auto own_keys = own.value(QStringLiteral("actions")).toStringList();
+
+      QVERIFY2(own_keys.contains(QStringLiteral("reply")) && own_keys.contains(QStringLiteral("edit")) && own_keys.contains(QStringLiteral("remove")), qPrintable(own_keys.join(QLatin1Char(' '))));
+      QTRY_VERIFY_WITH_TIMEOUT(floatTitle().isEmpty(), runtime_wait_ms);
+
+      // Reply on the person's card opens the float that writes a reply to its thread.
+      const auto own_thread = own.value(QStringLiteral("id")).toULongLong();
+      const auto reply = [&]() -> QQuickItem* {
+        const auto found = test::visualItems(*window_->contentItem(), QStringLiteral("reviewSlot_card%1").arg(own_thread));
+
+        return found.empty() ? nullptr : test::visualItems(*found.front(), QStringLiteral("reviewCardAction_reply")).value(0);
+      };
+
+      QTRY_VERIFY_WITH_TIMEOUT(reply() != nullptr && reply()->isVisible() && reply()->width() > 0, runtime_wait_ms);
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, reply()->mapRectToScene(reply()->boundingRect()).center().toPoint());
+      QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Esc><Esc>"));
+      QTRY_VERIFY_WITH_TIMEOUT(floatTitle().isEmpty(), runtime_wait_ms);
+
+      // The agent's card measured, then scrolled half out at the top and at the bottom: the
+      // grid's edge cuts it, it shows the part still in the grid, and it never covers code.
+      const auto slotOf = [&](std::uint64_t id) {
+        for (const auto& slot : kept(QStringLiteral("card"))) {
+          if (slot.toMap().value(QStringLiteral("id")).toULongLong() == id) {
+            return slot.toMap();
+          }
+        }
+
+        return QVariantMap{};
+      };
+      // The slot's item drawn for the review as it is now, not one a former frame left behind.
+      const auto slotItem = [&]() -> QQuickItem* {
+        const auto current = slotOf(agent_thread);
+
+        for (auto* item : test::visualItems(*window_->contentItem(), QStringLiteral("reviewSlot_card%1").arg(agent_thread))) {
+          if (item->property("modelData").toMap() == current) {
+            return item;
+          }
+        }
+
+        return nullptr;
+      };
+      const auto agent_to = start + 3;
+      // Where the slot is and how much of it shows; it changes with each row scrolled.
+      const auto placed = [&] {
+        const auto slot = slotOf(agent_thread);
+
+        return QStringList{slot.value(QStringLiteral("y")).toString(), slot.value(QStringLiteral("rows")).toString(), slot.value(QStringLiteral("hiddenAbove")).toString()}.join(QLatin1Char(','));
+      };
+      const auto scrollUntil = [&](const std::function<bool()>& reached, int most) {
+        for (int step = 0; step < most && !reached(); ++step) {
+          const auto before = placed();
+
+          editorView()->send(QStringLiteral("<C-e>"));
+          QTRY_VERIFY_WITH_TIMEOUT(placed() != before, runtime_wait_ms);
+        }
+
+        QVERIFY2(reached(), qPrintable(placed()));
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      };
+
+      editorView()->send(QStringLiteral("<Cmd>set smoothscroll scrolloff=0 | normal! %1zt<CR>").arg(agent_to));
+      const auto measured = [&] {
+        QString grids;
+
+        for (const auto& grid : editorView()->editorState()->grids) {
+          grids += QStringLiteral(" grid %1 placement %2 rows %3 height %4 row %5;").arg(grid->id).arg(static_cast<int>(grid->placement)).arg(grid->screen.rows()).arg(grid->height).arg(grid->row);
+        }
+
+        return (slotItem() == nullptr ? QStringLiteral("no slot") : QStringLiteral("%1 needs %2 keeps %3 cell %4").arg(placed()).arg(slotItem()->property("needed").toInt()).arg(slotItem()->property("kept").toInt()).arg(editorView()->property("cellHeight").toReal())) + grids;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(slotItem() != nullptr && slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt() == 0 && !slotOf(agent_thread).value(QStringLiteral("cutBelow")).toBool() && slotItem()->property("needed").toInt() == slotItem()->property("kept").toInt(), qPrintable(measured() + shown()), runtime_wait_ms);
+      const auto whole = slotOf(agent_thread).value(QStringLiteral("rows")).toInt();
+      const auto half = whole / 2;
+      const auto cell = editorView()->property("cellHeight").toReal();
+      const auto pad = slotItem()->property("pad").toReal();
+      // The card's frame and its slot, and the top and bottom of the editor's lowest window, in the
+      // window's pixels.
+      const auto rectOf = [](const QQuickItem* item) {
+        return item->mapRectToScene(QRectF{QPointF{}, item->size()});
+      };
+      const auto frameRect = [&] {
+        return rectOf(test::visualItems(*slotItem(), QStringLiteral("reviewCardFrame")).value(0));
+      };
+      const auto gridEdges = [&] {
+        QPointF edges{-1, -1};
+        std::int32_t lowest = -1;
+
+        for (const auto& grid : editorView()->editorState()->grids) {
+          if (grid->placement == application::nvim::NvimPlacement::window && grid->row > lowest) {
+            lowest = grid->row;
+            edges = {editorView()->mapToScene(QPointF{0, grid->row * cell}).y(), editorView()->mapToScene(QPointF{0, (grid->row + grid->screen.rows()) * cell}).y()};
+          }
+        }
+
+        return edges;
+      };
+
+      QVERIFY2(whole >= 4, qPrintable(QString::number(whole)));
+      scrollUntil([&] {
+        return slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt() == half;
+      }, 4 * whole);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(slotOf(agent_thread).value(QStringLiteral("rows")).toInt(), whole - half);
+      QVERIFY(slotItem()->clip());
+      QCOMPARE(rectOf(slotItem()).top(), gridEdges().x());
+      QCOMPARE(rectOf(slotItem()).height(), (whole - half) * cell);
+      QVERIFY2(qAbs(frameRect().top() - (rectOf(slotItem()).top() - half * cell + pad)) < 1 && qAbs(frameRect().bottom() - (rectOf(slotItem()).bottom() - pad)) < 1, "cut at the top, it shows its bottom part");
+      shoot(QStringLiteral("review-card-cut-top"));
+
+      // A short window under another, its top line the thread's last: the bottom cuts the card.
+      editorView()->send(QStringLiteral("<Cmd>aboveleft new | wincmd j | resize %1 | normal! %2zt<CR>").arg(1 + half).arg(agent_to));
+      QTRY_VERIFY2_WITH_TIMEOUT(slotOf(agent_thread).value(QStringLiteral("cutBelow")).toBool() && slotItem() != nullptr && qFuzzyCompare(rectOf(slotItem()).bottom(), gridEdges().y()), qPrintable(measured()), runtime_wait_ms);
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      QCOMPARE(slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt(), 0);
+      QVERIFY2(slotOf(agent_thread).value(QStringLiteral("rows")).toInt() < whole, qPrintable(measured()));
+      QCOMPARE(rectOf(slotItem()).height(), slotOf(agent_thread).value(QStringLiteral("rows")).toInt() * cell);
+      QVERIFY2(qAbs(frameRect().top() - (rectOf(slotItem()).top() + pad)) < 1 && qAbs(frameRect().bottom() - (rectOf(slotItem()).top() + whole * cell - pad)) < 1, "cut at the bottom, it shows its top part");
+      shoot(QStringLiteral("review-card-cut-bottom"));
+      editorView()->send(QStringLiteral("<Cmd>only | set nosmoothscroll scrolloff& | normal! gg<CR>"));
 
       // Review with Agent starts a new reviewer in a tab of its own: a fake `claude`, then a fake
       // `pi`, first on the runtime's PATH, write down their arguments and directory and stay
