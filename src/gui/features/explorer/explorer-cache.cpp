@@ -625,13 +625,6 @@ namespace telar::gui::features::explorer {
       return false;
     }
 
-    const auto keep = [&](std::string_view text) {
-      const auto offset = static_cast<std::uint32_t>(review.text.size());
-
-      review.text.extend(std::span<const char>{text});
-      return offset;
-    };
-
     review.known = true;
     review.stale = false;
     review.refused = false;
@@ -647,6 +640,15 @@ namespace telar::gui::features::explorer {
     review.changed = review.ran ? answer.evidence->changed : 0;
     review.text.clear();
     review.files.clear();
+
+    auto& text = review.text;
+    const auto keep = [&text](std::string_view piece) {
+      const auto offset = static_cast<std::uint32_t>(text.size());
+
+      text.extend(std::span<const char>{piece});
+      return offset;
+    };
+
     for (const auto& told : answer.files) {
       review.files.push({
           .path = keep(told.path),

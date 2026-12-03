@@ -877,9 +877,7 @@ namespace telar::gui::features::nvim {
       card.flags |= NvimCard::plain;
       card.document.clear();
 
-      const auto source = editor->card_parts.view();
-
-      card.text.assign(std::string_view{reinterpret_cast<const char*>(source.data()), source.size()}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the source's bytes, as text
+      card.text.assign(ds::asText(editor->card_parts.view()));
     }
 
     editor->card_parts.clear();

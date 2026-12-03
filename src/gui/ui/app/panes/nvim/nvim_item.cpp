@@ -597,7 +597,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    const auto value = static_cast<nvim::ReviewAction>(found - review_actions.begin());
+    const auto value = static_cast<nvim::ReviewAction>(std::distance(review_actions.begin(), found));
 
     controller_->act({.pane_id = pane_id_, .kind = kind == u"hunk"_s ? nvim::ReviewSlotKind::hunk : nvim::ReviewSlotKind::card, .id = id, .comment = comment, .action = value});
   }

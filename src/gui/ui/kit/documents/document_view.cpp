@@ -284,8 +284,9 @@ namespace telar::gui::qt {
         opening.append(u"<span style=\"color:%1\">"_s.arg(color(colors, role)));
       }
 
-      const auto close = [&] {
-        lines.append(u"<span style=\"white-space:pre-wrap\">%1</span>"_s.arg(std::exchange(line, {})));
+      // Takes the line per call: the loop builds it between calls.
+      const auto close = [&lines](QString& ended) {
+        lines.append(u"<span style=\"white-space:pre-wrap\">%1</span>"_s.arg(std::exchange(ended, {})));
       };
 
       while (lexer.next(token)) {
@@ -300,12 +301,12 @@ namespace telar::gui::qt {
             break;
           }
 
-          close();
+          close(line);
           rest.remove_prefix(end + 1);
         }
       }
 
-      close();
+      close(line);
       return lines;
     }
 
