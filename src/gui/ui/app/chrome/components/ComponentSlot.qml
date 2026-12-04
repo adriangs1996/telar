@@ -18,6 +18,8 @@ Item {
     property real ratio: 1
     property bool sharedOverflow: false
     property var fittedLevels: null
+    // The slot holds `telar.bar.tabs()`: the bar draws the tab strip over it.
+    readonly property bool tabs: surface.kind === "tabs"
     readonly property var hiddenRoots: visual.item?.hiddenRoots ?? []
     readonly property var fitNodes: visual.item?.fitNodes ?? []
     readonly property real overflowWidth: visual.item?.overflowWidth ?? 0
@@ -30,8 +32,7 @@ Item {
     Loader {
         id: visual
         anchors.fill: parent
-        // Legacy tabs slots are ignored here; navigation owns the tab strip.
-        active: root.surface.kind !== "empty" && root.surface.kind !== "tabs"
+        active: root.surface.kind !== "empty" && !root.tabs
         sourceComponent: content
     }
 

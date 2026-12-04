@@ -14,8 +14,8 @@ namespace telar::gui::features::components {
 
   Definitions::Definitions() noexcept {
     slots_.fill(no_reference);
-    sources_.atMut(static_cast<std::size_t>(Position::bottom_left)).kind = SourceKind::metrics;
-    sources_.atMut(static_cast<std::size_t>(Position::bottom_right)).kind = SourceKind::tabs;
+    sources_.atMut(static_cast<std::size_t>(Position::bottom_left)).kind = SourceKind::tabs;
+    sources_.atMut(static_cast<std::size_t>(Position::top_right)).kind = SourceKind::metrics;
     sources_.atMut(static_cast<std::size_t>(Position::footer_left)).kind = SourceKind::metrics;
   }
 

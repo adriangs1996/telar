@@ -1537,9 +1537,12 @@ export {
           }
         }
 
+        // A declared bottom lays out the bars anew: without `top`, its right slot is empty too.
         const auto top = bars.field("top");
         if (top.present()) {
           visit(BarPosition::top_right, top.field("right"));
+        } else if (bottom.present()) {
+          visit(BarPosition::top_right, top);
         }
 
         const auto footer = bars.field("sidebar_footer");
