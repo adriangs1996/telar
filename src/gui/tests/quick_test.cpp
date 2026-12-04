@@ -2001,7 +2001,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QTRY_VERIFY2_WITH_TIMEOUT(!kept(QStringLiteral("hunk")).isEmpty(), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
-      QTRY_COMPARE_WITH_TIMEOUT(editorView()->tabline().value(QStringLiteral("tabs")).toList().size(), change_set.value(QStringLiteral("files")).toArray().size(), runtime_wait_ms);
+      QTRY_COMPARE_WITH_TIMEOUT(editorView()->tabline().value(QStringLiteral("tabs")).toList().size(), 1, runtime_wait_ms);
+      QTRY_COMPARE_WITH_TIMEOUT(editorView()->tabline().value(QStringLiteral("buffers")).toList().size(), change_set.value(QStringLiteral("files")).toArray().size(), runtime_wait_ms);
 
       const auto card = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("cards")).toList().first().toMap();
 
