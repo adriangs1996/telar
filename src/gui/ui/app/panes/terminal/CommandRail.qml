@@ -15,21 +15,12 @@ Item {
     property var typography: ({small: 11 * root.ratio, body: 12 * root.ratio})
     property real ratio: 1
     property bool moving: true
-    readonly property var segments: root.view ? root.view.railSegments : []
+    readonly property var segments: root.view ? root.view.railSegments : null
+    readonly property real rows: root.view ? root.view.railRows : 1
     readonly property real viewTop: root.view ? root.view.railTop : 0
     readonly property real viewHeight: root.view ? root.view.railHeight : 1
     // Only while there is more than a view to map.
     readonly property bool useful: root.viewHeight < 1
-
-    // The command whose segment is at `fraction` of the rail's height, or -1.
-    function segmentAt(fraction) {
-        for (const segment of root.segments) {
-            if (fraction >= segment.top && fraction < segment.top + segment.height) {
-                return segment.index;
-            }
-        }
-        return -1;
-    }
 
     visible: root.useful || (root.view && root.view.railMatches.length > 0)
     width: (hover.hovered || dragArea.pressed ? 12 : 8) * root.ratio
@@ -64,18 +55,20 @@ Item {
         delegate: Rectangle {
             id: segment
 
-            required property var modelData
-            readonly property string outcome: segment.modelData.state
+            required property int index
+            required property var record
+            readonly property string outcome: segment.record.state
+            readonly property real rowCount: Math.max(0, (segment.record.end < 0 ? root.rows : segment.record.end) - segment.record.first)
             readonly property color tone: segment.outcome === "failed" ? root.colors.red : segment.outcome === "succeeded" ? root.colors.green : segment.outcome === "running" ? root.colors.accent : segment.outcome === "session" ? root.colors.mauve : segment.outcome === "background" ? root.colors.overlay0 : root.colors.overlay1
 
             x: 1 * root.ratio
-            y: segment.modelData.top * root.height
+            y: (segment.record.first / root.rows) * root.height
             width: root.width - 2 * root.ratio
-            height: Math.max(2 * root.ratio, segment.modelData.height * root.height - root.ratio)
+            height: Math.max(2 * root.ratio, (segment.rowCount / root.rows) * root.height - root.ratio)
             radius: Math.min(width / 2, 2 * root.ratio)
             color: segment.tone
-            opacity: segment.modelData.folded ? 0.3 : segment.outcome === "failed" ? 0.9 : 0.55
-            border.width: segment.modelData.selected ? Math.max(1, root.ratio) : 0
+            opacity: segment.record.folded ? 0.3 : segment.outcome === "failed" ? 0.9 : 0.55
+            border.width: segment.record.selected ? Math.max(1, root.ratio) : 0
             border.color: root.colors.accent
 
             MouseArea {
@@ -83,14 +76,14 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.view.selectBlock(segment.modelData.index)
+                onClicked: root.view.selectBlock(segment.index)
             }
 
             // The command, and where and when it ran.
             ChromeToolTip {
                 x: -implicitWidth - 8 * root.ratio
-                visible: segmentArea.containsMouse && (segment.modelData.tip ?? "").length > 0
-                text: segment.modelData.tip ?? ""
+                visible: segmentArea.containsMouse && (segment.record.tip ?? "").length > 0
+                text: segment.record.tip ?? ""
                 colors: root.colors
                 typography: root.typography
                 ratio: root.ratio
@@ -103,15 +96,15 @@ Item {
         model: root.segments
 
         delegate: ChromeText {
-            required property var modelData
-            visible: (modelData.marks ?? "").length > 0
+            required property var record
+            visible: (record.marks ?? "").length > 0
             x: -implicitWidth - 3 * root.ratio
-            y: modelData.top * root.height
+            y: (record.first / root.rows) * root.height
             width: implicitWidth
             height: implicitHeight
             pixelSize: 11 * root.ratio
             emphasized: true
-            text: modelData.marks ?? ""
+            text: record.marks ?? ""
             color: root.colors.peach
         }
     }
@@ -169,7 +162,7 @@ Item {
                 if (dragArea.dragged) {
                     return;
                 }
-                const index = root.segmentAt((thumb.y + mouse.y) / root.height);
+                const index = root.view.railSegmentAt((thumb.y + mouse.y) / root.height);
                 if (index >= 0) {
                     root.view.selectBlock(index);
                 }

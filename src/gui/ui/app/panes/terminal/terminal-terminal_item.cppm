@@ -182,9 +182,15 @@ export namespace telar::gui::qt {
       return sticky_block_;
     }
 
-    [[tbc::hot_path]] [[nodiscard]] inline QVariantList railSegments() const {
-      return rail_segments_;
+    [[tbc::hot_path]] [[nodiscard]] inline QAbstractItemModel* railSegments() noexcept {
+      return &rail_segments_;
     }
+
+    [[tbc::hot_path]] [[nodiscard]] inline qreal railRows() const noexcept {
+      return rail_rows_;
+    }
+
+    [[qt::invokable]] [[nodiscard]] int railSegmentAt(qreal fraction) const;
 
     [[tbc::hot_path]] [[nodiscard]] inline int foldFrom() const noexcept {
       return fold_from_;
@@ -383,7 +389,7 @@ export namespace telar::gui::qt {
       QVariantList finished;
     };
 
-    [[nodiscard]] QVariantList railSegmentsFor(std::uint64_t shown) const;
+    [[nodiscard]] QList<QVariantMap> railSegmentRecords() const;
     [[nodiscard]] QVariantMap pinnedBlock() const;
     // The search's matches on the rows drawn, and on the rail.
     void markMatches();
@@ -495,7 +501,8 @@ export namespace telar::gui::qt {
     std::uint64_t block_copy_serial_ = 0;
     QVariantList finished_below_;
     QVariantMap sticky_block_;
-    QVariantList rail_segments_;
+    ListModel rail_segments_;
+    qreal rail_rows_ = 1;
     qreal rail_top_ = 0;
     qreal rail_height_ = 1;
     ds::Vec<TerminalRow, Memory> drawn_rows_{adapter_};
@@ -629,7 +636,8 @@ export namespace telar::gui::qt {
         telar::qt::property("rowsArrived", &TerminalItem::rowsArrived).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("finishedBelow", &TerminalItem::finishedBelow).withNotify(&TerminalItem::placeChanged),
         telar::qt::property("stickyBlock", &TerminalItem::stickyBlock).withNotify(&TerminalItem::stickyChanged),
-        telar::qt::property("railSegments", &TerminalItem::railSegments).withNotify(&TerminalItem::blocksChanged),
+        telar::qt::property("railSegments", &TerminalItem::railSegments).constant(),
+        telar::qt::property("railRows", &TerminalItem::railRows).withNotify(&TerminalItem::scrollChanged),
         telar::qt::property("foldFrom", &TerminalItem::foldFrom).withNotify(&TerminalItem::scrollChanged),
         telar::qt::property("foldOffset", &TerminalItem::foldOffset).withNotify(&TerminalItem::scrollChanged),
         telar::qt::property("railMatches", &TerminalItem::railMatches).withNotify(&TerminalItem::matchesChanged),

@@ -2003,6 +2003,32 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       });
     }
 
+    [[qt::slot]] static void commandRailKeepsSegmentsAsScrollbackGrows() {
+      withRealShell(telar_config, [](ApplicationController& application, QQuickWindow&, TerminalItem& terminal, QQuickItem&, std::uint64_t pane, const QTemporaryDir&) {
+        runCommand(application, terminal, pane, "seq 1 32");
+        runCommand(application, terminal, pane, "seq 1 40");
+        auto* const segments = terminal.railSegments();
+
+        QTRY_COMPARE_WITH_TIMEOUT(segments->rowCount(), 2, runtime_wait_ms);
+        const QPersistentModelIndex first{segments->index(0, 0)};
+        const auto record = first.data(ListModel::record_role).toMap();
+        const auto rows = terminal.railRows();
+
+        QVERIFY(record.value(QStringLiteral("tip")).toString().startsWith(QStringLiteral("seq 1 32")));
+        runCommand(application, terminal, pane, "seq 1 100");
+        QTRY_COMPARE_WITH_TIMEOUT(segments->rowCount(), 3, runtime_wait_ms);
+        QTRY_VERIFY_WITH_TIMEOUT(terminal.railRows() > rows, runtime_wait_ms);
+        QCOMPARE(first.row(), 0);
+        QCOMPARE(first.data(ListModel::record_role).toMap(), record);
+        const auto middle = (record.value(QStringLiteral("first")).toReal() + record.value(QStringLiteral("end")).toReal()) / 2;
+
+        QCOMPARE(terminal.railSegmentAt(middle / terminal.railRows()), 0);
+        QCOMPARE(terminal.railSegmentAt(1), -1);
+        terminal.toggleFold(0);
+        QTRY_VERIFY_WITH_TIMEOUT(first.data(ListModel::record_role).toMap().value(QStringLiteral("folded")).toBool(), runtime_wait_ms);
+      });
+    }
+
     // Each separator says where its command ran: the directory and the branch, and pinned over
     // its output when it started; the rail says it all under the pointer. Output no command
     // printed, as a background job's, is marked down its rows instead of standing a separator.

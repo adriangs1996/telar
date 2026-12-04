@@ -775,7 +775,8 @@ namespace telar::gui::qt {
   void TerminalItem::refreshScrollViews(bool segments_changed) {
     const auto* current = pane();
     QVariantMap sticky;
-    QVariantList segments;
+    bool telar = false;
+    qreal rail_rows = 1;
     qreal rail_top = 0;
     qreal rail_height = 1;
     Arrivals arrivals;
@@ -787,14 +788,12 @@ namespace telar::gui::qt {
       const auto rows = static_cast<std::uint64_t>(screen.rows());
       const auto cell = rowHeight();
       const auto top = mapsRows() ? top_row_ : static_cast<std::uint64_t>(screen.scroll().offset);
-      const bool telar = controller_->configuration().prompt.mode == PromptMode::telar && current->shell.shell != IntegratedShell::none && !screen.modes().alternate_screen;
       const auto part = cell > 0 ? shift_ / cell : 0;
 
-      rail_top = static_cast<qreal>((static_cast<double>(top) + part) / static_cast<double>(shown));
-      rail_height = std::min<qreal>(1, static_cast<qreal>(rows) / static_cast<qreal>(shown));
-      if (telar && segments_changed) {
-        segments = railSegmentsFor(shown);
-      }
+      telar = controller_->configuration().prompt.mode == PromptMode::telar && current->shell.shell != IntegratedShell::none && !screen.modes().alternate_screen;
+      rail_rows = static_cast<qreal>(shown);
+      rail_top = (static_cast<qreal>(top) + part) / rail_rows;
+      rail_height = std::min<qreal>(1, static_cast<qreal>(rows) / rail_rows);
 
       if (telar && mapsRows() && controller_->configuration().scroll.sticky_headers) {
         sticky = pinnedBlock();
@@ -808,12 +807,12 @@ namespace telar::gui::qt {
       stickyChanged();
     }
 
-    if (segments_changed && segments != rail_segments_) {
-      rail_segments_ = std::move(segments);
-      blocksChanged();
+    if (segments_changed) {
+      rail_segments_.reconcile(telar ? railSegmentRecords() : QList<QVariantMap>{});
     }
 
-    if (std::not_equal_to<>{}(rail_top, rail_top_) || std::not_equal_to<>{}(rail_height, rail_height_)) {
+    if (std::not_equal_to<>{}(rail_rows, rail_rows_) || std::not_equal_to<>{}(rail_top, rail_top_) || std::not_equal_to<>{}(rail_height, rail_height_)) {
+      rail_rows_ = rail_rows;
       rail_top_ = rail_top;
       rail_height_ = rail_height;
       scrollChanged();
@@ -826,8 +825,8 @@ namespace telar::gui::qt {
     }
   }
 
-  // A segment per command, its share of the `shown` rows.
-  QVariantList TerminalItem::railSegmentsFor(std::uint64_t shown) const {
+  // Keep the row positions stable as the live end grows. The rail scales them by its row count.
+  QList<QVariantMap> TerminalItem::railSegmentRecords() const {
     const auto* current = pane();
     if (current == nullptr || controller_ == nullptr) {
       return {};
@@ -837,17 +836,15 @@ namespace telar::gui::qt {
     const auto& blocks = current->blocks;
     const auto selected = controller_->prompt().selectedBlock(pane_id_);
     const auto& session = controller_->session();
-    QVariantList segments;
+    QList<QVariantMap> segments;
 
+    segments.reserve(static_cast<qsizetype>(blocks.size()));
     for (std::size_t index = 0; index < blocks.size(); ++index) {
-      const auto first = folds.display(blocks[index].row);
-      const auto end = index + 1 < blocks.size() ? folds.display(blocks[index + 1].row) : shown;
-
-      segments.push_back(QVariantMap{
-          {u"index"_s, static_cast<int>(index)},
+      segments.append(QVariantMap{
+          {u"key"_s, static_cast<qulonglong>(GuiSession::blockKey(*current, index))},
           {u"state"_s, stateName(blocks[index].state)},
-          {u"top"_s, static_cast<qreal>(first) / static_cast<qreal>(shown)},
-          {u"height"_s, static_cast<qreal>(end > first ? end - first : 0) / static_cast<qreal>(shown)},
+          {u"first"_s, static_cast<qreal>(folds.display(blocks[index].row))},
+          {u"end"_s, index + 1 < blocks.size() ? static_cast<qreal>(folds.display(blocks[index + 1].row)) : -1.0},
           {u"selected"_s, selected == index},
           {u"folded"_s, session.folded({.pane_id = pane_id_, .index = index})},
           {u"marks"_s, markLetters(*current, index)},
@@ -856,6 +853,22 @@ namespace telar::gui::qt {
     }
 
     return segments;
+  }
+
+  int TerminalItem::railSegmentAt(qreal fraction) const {
+    for (int index = 0; index < rail_segments_.rowCount(); ++index) {
+      const auto record = rail_segments_.index(index).data(ListModel::record_role).toMap();
+      const auto first = record.value(u"first"_s).toReal();
+      const auto end = record.value(u"end"_s).toReal();
+      const auto top = first / rail_rows_;
+      const auto height = std::max<qreal>(0, (end < 0 ? rail_rows_ : end) - first) / rail_rows_;
+
+      if (fraction >= top && fraction < top + height) {
+        return index;
+      }
+    }
+
+    return -1;
   }
 
   // The command whose output the top row shows while its separator is above the view.
