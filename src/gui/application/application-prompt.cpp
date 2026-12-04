@@ -413,7 +413,11 @@ namespace telar::gui::application::prompt {
       return true;
     }
 
-    if (pane->screen.cursor().x != 0) {
+    const auto& cursor = pane->screen.cursor();
+    constexpr auto prompt_rows = static_cast<Byte>(RowFlag::prompt) | static_cast<Byte>(RowFlag::prompt_continuation);
+
+    // The shell can report a command running while the screen still shows its echoed input.
+    if (cursor.x != 0 && (pane->screen.rowFlags(cursor.y) & prompt_rows) == 0) {
       return false;
     }
 

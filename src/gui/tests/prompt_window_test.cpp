@@ -225,9 +225,9 @@ namespace {
     return std::unique_ptr<QQuickItem>{qobject_cast<QQuickItem*>(object.release())};
   }
 
-  // A screen with some output and the shell's prompt on the last row, flagged as the runtime
-  // flags a row its integrated shell marked; or `last` there, the cursor after it.
-  void sendPromptScreen(WireRuntime& runtime, std::uint64_t frame_id, std::string_view last = "adrian@host ~/src/telar % ") {
+  // The last row is a marked shell prompt or an unmarked question from a program.
+  void sendPromptScreen(WireRuntime& runtime, std::uint64_t frame_id, std::string_view question = {}) {
+    const auto last = question.empty() ? std::string_view{"adrian@host ~/src/telar % "} : question;
     const ds::Array<std::string_view, rows> lines{"$ make", "[1/2] Building runtime", "[2/2] Linking telar", "", "", last};
     std::vector<Cell> cells;
 
@@ -241,7 +241,10 @@ namespace {
     const ds::Array spans{FrameSpan{.start = 0, .count = static_cast<std::uint32_t>(cells.size()), .cells = CellRunCodec::encode(cells, encoded)}};
     ds::Array<Byte, rows> flags{};
 
-    flags.atMut(rows - 1) = static_cast<Byte>(RowFlag::prompt);
+    if (question.empty()) {
+      flags.atMut(rows - 1) = static_cast<Byte>(RowFlag::prompt);
+    }
+
     FrameBody frame{.pane_id = pane_id, .frame_id = frame_id, .cols = columns, .rows = rows, .cursor = {.visible = true, .x = static_cast<std::uint16_t>(lines.back().size()), .y = rows - 1}, .scroll = {.total_rows = rows}, .text_metadata = TextMetadata{.row_flags = flags}, .spans = spans};
 
     frame.input_modes.bracketed_paste = true;
@@ -307,11 +310,11 @@ namespace {
 
     runtime.send(PaneShell{.pane_id = pane_id, .shell = IntegratedShell::zsh, .phase = ShellPhase::running, .canonical = true, .echo = true, .signal_keys = true, .interrupt = 3});
     QTRY_COMPARE_WITH_TIMEOUT(application.prompt()->surface(pane_id), application::prompt::Surface::running, wait_ms);
-    // Running, the line leaves and the terminal settles back under it.
-    QCOMPARE(line.property("liftRows").toInt(), 0);
-    // The program printed a question and waits after it: the keys go to the program, and the
-    // separators show the key that interrupts it.
+    QVERIFY(editor->cursorHidden());
+    // The program's question takes over from the held prompt and receives the keys.
     sendPromptScreen(runtime, 2, "Overwrite the build? [y/N] ");
+    QTRY_VERIFY_WITH_TIMEOUT(!editor->cursorHidden(), wait_ms);
+    QCOMPARE(line.property("liftRows").toInt(), 0);
     QTest::qWait(settle_ms);
     type(terminal, "make test");
     QVERIFY(!line.property("queueing").toBool());
@@ -333,6 +336,7 @@ namespace {
     // Tab opens the spec's choices above the command.
     runtime.send(PaneShell{.pane_id = pane_id, .shell = IntegratedShell::zsh, .phase = ShellPhase::prompt, .shell_foreground = true, .commands = 1, .status = 2});
     QTRY_COMPARE_WITH_TIMEOUT(application.prompt()->surface(pane_id), application::prompt::Surface::editor, wait_ms);
+    sendPromptScreen(runtime, 3);
     QKeyEvent clear{QEvent::KeyPress, Qt::Key_U, NativeKeyAdapter::control_modifier};
 
     QCoreApplication::sendEvent(&terminal, &clear);

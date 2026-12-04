@@ -443,6 +443,7 @@ namespace {
   struct Row {
     std::uint64_t frame_id = 0;
     std::uint16_t column = 0;
+    Byte flags = 0;
   };
 
   // One row of two cells.
@@ -452,7 +453,7 @@ namespace {
     constexpr std::size_t cell_capacity = 64;
     ds::Array<Byte, cell_capacity> encoded{};
     const ds::Array spans{FrameSpan{.start = 0, .count = 2, .cells = CellRunCodec::encode(cells, encoded.viewMut())}};
-    const ds::Array<Byte, 1> flags{};
+    const ds::Array<Byte, 1> flags{row.flags};
     FrameBody frame;
 
     frame.pane_id = 1;
@@ -494,6 +495,16 @@ namespace {
     check(!prompt::hidesTerminalCursor(client, 1), "a shell that never marked a command keeps its cursor");
     deliver(client, atPrompt(2));
     check(prompt::surface(client, 1) == prompt::Surface::editor && prompt::hidesTerminalCursor(client, 1), "at the prompt the editor has the keys, so the terminal's cursor is not drawn");
+
+    deliverRow(client, {.frame_id = 4, .column = 1, .flags = static_cast<Byte>(RowFlag::prompt)});
+    typeKeys(client, "ls");
+    check(enter(client) == prompt::Outcome::run, "Enter submits the command");
+    deliver(client, running(2));
+    check(prompt::surface(client, 1) == prompt::Surface::running && prompt::hidesTerminalCursor(client, 1), "the running state can arrive while the screen still shows the shell prompt");
+    deliverRow(client, {.frame_id = 5, .column = 1, .flags = static_cast<Byte>(RowFlag::prompt_continuation)});
+    check(prompt::hidesTerminalCursor(client, 1), "the terminal cursor stays hidden on a wrapped command echo");
+    deliverRow(client, {.frame_id = 6, .column = 1});
+    check(!prompt::hidesTerminalCursor(client, 1), "the program can show its own input cursor");
   }
 
   // A command is marked found or missing while it is typed: an answer that lists every command
