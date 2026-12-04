@@ -142,6 +142,8 @@ Item {
                 color: (pane.record.explorer ?? false) ? root.colors.surface_dim : root.colors.paneBackground
                 replaceBackground: true
                 backdropColor: root.colors.workbenchBackground
+                // The terminal background replaces every pixel inside the viewport.
+                paintOcclusion: Qt.rect(viewport.x - x, viewport.y - y, viewport.width, viewport.height)
             }
 
             Repeater {
