@@ -286,6 +286,35 @@ namespace {
       QCOMPARE(window.grabWindow(), original);
     }
 
+    [[qt::slot]] static void outlineBandsKeepVisiblePixels() {
+      QQuickWindow window;
+
+      window.resize(320, 240);
+      window.setColor(background());
+      NativeRoundedRectangle outline{window.contentItem()};
+
+      outline.setPosition({31.25, 27.5});
+      outline.setSize({245.25, 175.5});
+      outline.setBorderColor(Qt::yellow);
+      outline.setBorderAlpha(0.65);
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
+
+      for (const auto radius : {0.0, 3.0, 23.0}) {
+        for (const auto width : {0.75, 4.0, 16.0}) {
+          outline.setRadius(radius);
+          outline.setBorderWidth(width);
+          // A subpixel exclusion keeps the full quad and serves as the pixel oracle.
+          outline.setPaintOcclusion({0, 0, 0.125, 0.125});
+          const auto full = window.grabWindow();
+
+          QVERIFY(!full.isNull());
+          outline.setPaintOcclusion({});
+          QCOMPARE(window.grabWindow(), full);
+        }
+      }
+    }
+
     [[qt::slot]] static void projectiveParentUsesHomogeneousOrigin() {
       QQuickWindow window;
 
@@ -451,6 +480,7 @@ namespace {
   const QtCase<RoundedRectangleTest, "originalShaderAtlas"> case_original_shader_atlas{"rounded_rectangle.original_shader_atlas"};
   const QtCase<RoundedRectangleTest, "backgroundReplacementKeepsFinalAlphaAndOpaqueInk"> case_background_replacement_keeps_final_alpha_and_opaque_ink{"rounded_rectangle.background_replacement_keeps_final_alpha_and_opaque_ink"};
   const QtCase<RoundedRectangleTest, "shadowBandsKeepVisiblePixels"> case_shadow_bands_keep_visible_pixels{"rounded_rectangle.shadow_bands_keep_visible_pixels"};
+  const QtCase<RoundedRectangleTest, "outlineBandsKeepVisiblePixels"> case_outline_bands_keep_visible_pixels{"rounded_rectangle.outline_bands_keep_visible_pixels"};
   const QtCase<RoundedRectangleTest, "projectiveParentUsesHomogeneousOrigin"> case_projective_parent_uses_homogeneous_origin{"rounded_rectangle.projective_parent_uses_homogeneous_origin"};
   const QtCase<RoundedRectangleTest, "mutationsAndEmptyGeometry"> case_mutations_and_empty_geometry{"rounded_rectangle.mutations_and_empty_geometry"};
   const QtCase<RoundedRectangleTest, "geometricClipAndReset"> case_geometric_clip_and_reset{"rounded_rectangle.geometric_clip_and_reset"};

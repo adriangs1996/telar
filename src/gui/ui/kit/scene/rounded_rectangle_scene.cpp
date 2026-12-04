@@ -147,13 +147,18 @@ namespace telar::gui::qt {
 
     ds::Array<Rect, 4> visibleBands(RoundedRectanglePaint paint, Rect covered) {
       const Rect full{.width = paint.shape.size.x, .height = paint.shape.size.y};
+      const auto& style = paint.shape.style;
 
-      if (covered.empty()) {
-        return {full, {}, {}, {}};
+      if (covered.empty() && !style.replace_background && style.fill.a == 0 && style.border_width > 0) {
+        // Inside both the corners and the inner edge of the border, the shader is transparent.
+        const auto inset = std::max(style.radius, style.border_width);
+
+        covered = full.inset(inset, inset);
+      } else {
+        covered.x -= paint.origin.x;
+        covered.y -= paint.origin.y;
       }
 
-      covered.x -= paint.origin.x;
-      covered.y -= paint.origin.y;
       // Keep a physical pixel around the cut so a fractional pane edge cannot reveal it.
       const auto cut = full.intersect(covered.inset(1, 1));
       if (cut.empty()) {
