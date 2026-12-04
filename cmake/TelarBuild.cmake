@@ -18,12 +18,30 @@ if(NOT "23" IN_LIST CMAKE_CXX_COMPILER_IMPORT_STD)
 endif()
 option(TELAR_DIAGNOSTICS "Enable allocation and timing diagnostics outside Debug" OFF)
 option(TELAR_SANITIZERS "Instrument all owned C++ targets with ASan/UBSan" OFF)
+set(TELAR_PGO "" CACHE STRING "Profile-guided optimization: generate counters or use a merged profile file")
 
 if(NOT CMAKE_GENERATOR STREQUAL "Ninja")
   message(FATAL_ERROR "Telar C++ modules require Ninja; run python3 tools/bootstrap-cpp.py and configure with -G Ninja")
 endif()
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR CMAKE_CXX_COMPILER_VERSION VERSION_LESS 23.1.5)
   message(FATAL_ERROR "Telar requires LLVM Clang 23.1.5 or newer. Use the pinned tools/bootstrap-cpp.py toolchain (AppleClang cannot scan these modules).")
+endif()
+
+if(TELAR_PGO STREQUAL "generate")
+  add_compile_options(-fprofile-generate)
+  add_link_options(-fprofile-generate)
+elseif(TELAR_PGO)
+  get_filename_component(telar_profile "${TELAR_PGO}" ABSOLUTE)
+  if(NOT EXISTS "${telar_profile}" OR IS_DIRECTORY "${telar_profile}")
+    message(FATAL_ERROR "TELAR_PGO needs a merged LLVM profile file: ${telar_profile}")
+  endif()
+
+  # A retrained profile changes the compiler command even if its input name stays the same.
+  file(SHA256 "${telar_profile}" telar_profile_hash)
+  set(telar_build_profile "${CMAKE_BINARY_DIR}/telar-pgo-${telar_profile_hash}.profdata")
+  configure_file("${telar_profile}" "${telar_build_profile}" COPYONLY)
+  add_compile_options("-fprofile-use=${telar_build_profile}")
+  add_link_options("-fprofile-use=${telar_build_profile}")
 endif()
 
 # Archive and index each static library in one llvm-ar run, with no separate ranlib.

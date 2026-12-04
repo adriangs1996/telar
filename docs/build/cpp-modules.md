@@ -104,6 +104,28 @@ toolchain: ejecutar primero el bootstrap y usar el PATH anterior. `tools/cpp exe
 sin modificar la configuración global del shell. `just runtime-build`,
 `just gui-build`, `just editor` y las recetas lint usan la misma selección.
 
+### Optimización guiada por perfiles
+
+`TELAR_PGO=generate` instrumenta Telar. Ejecuta cargas representativas, combina sus perfiles con
+el `llvm-profdata` del toolchain y compila la misma revisión con `TELAR_PGO` apuntando al perfil
+combinado. Deja la opción vacía para la compilación Release habitual. Este ejemplo entrena el
+runtime con las cargas del probe existente y compila ambas variantes sin la GUI.
+
+```sh
+tools/cpp configure release -B out/pgo-train -- -DTELAR_BUILD_GUI=OFF -DBUILD_TESTING=ON -DTELAR_PGO=generate
+tools/cpp build release -B out/pgo-train -- --target telar-runtime runtime-probe
+LLVM_PROFILE_FILE="$PWD/out/pgo-train/profiles/%m.profraw" PYTHONPATH=src/runtime/tools \
+  python3 -c 'from pathlib import Path
+from bench_runtime_probe import CASES, timed
+for case in CASES:
+    timed(Path("out/pgo-train/src/runtime").resolve(), case, 800)'
+pgo_profdata=$(tools/cpp exec -- clang++ --print-prog-name=llvm-profdata)
+"$pgo_profdata" merge out/pgo-train/profiles -o out/pgo-train/runtime.profdata
+tools/cpp configure release -B out/pgo-use -- -DTELAR_BUILD_GUI=OFF -DBUILD_TESTING=ON \
+  -DTELAR_PGO="$PWD/out/pgo-train/runtime.profdata"
+tools/cpp build release -B out/pgo-use -- --target telar-runtime runtime-probe
+```
+
 Base instala fuentes de módulos y exportaciones CMake, sin BMI del
 productor. Base comprueba que el consumidor use la misma configuración y versión
 de compilador que el archivo estático instalado. El check de paquete instala en
