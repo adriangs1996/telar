@@ -741,14 +741,13 @@ own Lua, see [Mods](mods.md); `client.components` names those slots.
 footer row. The shared configuration requires exactly one `telar.bar.tabs()`
 source in `bottom`.
 
-The native app keeps workspace navigation and tabs together in its top bar.
-Its configurable components occupy the full-width bottom bar: `bottom.left`,
-`bottom.center` and `bottom.right` retain their order and alignment, while
-`telar.bar.tabs()` leaves its slot empty because the tabs are already above.
-Existing `top.right` content follows the right slot, immediately before the
-reserved TLS badge, so existing configurations stay visible. The TLS badge has
-priority over every component and remains visible while interception is active
-or Telar's system trust is installed.
+The native app's top bar holds the machine and its workspaces, with the
+`top.right` slot at its right end. The bottom bar holds `bottom.left`,
+`bottom.center` and `bottom.right` in their order and alignment; the slot with
+`telar.bar.tabs()` draws the tabs of the workspace in front, with the new-tab
+button beside them, and takes the room the other slots leave. The TLS badge
+has priority over every component and remains visible while interception is
+active or Telar's system trust is installed.
 
 A bar is built from components that Telar draws itself: the configuration says
 what to show and Telar decides how it looks, so a bar follows the theme, the
@@ -784,16 +783,16 @@ bars = {
 }
 ```
 
-When `client.bars` is absent, the bottom slots contain metrics on the left and
-tabs on the right and `top.right` is empty. If
-`bottom` is present, omitted positions are empty and one declared position
-still has to contain the tabs.
+When `client.bars` is absent, the tabs are in `bottom.left` and the metrics in
+`top.right`. If `bottom` is present, omitted positions are empty, `top.right`
+too unless `top` is declared, and one declared bottom position still has to
+contain the tabs.
 
 `sidebar_footer` remains accepted for compatibility, with at most three sources
 and no `telar.bar.tabs()`. The window does not display these slots.
 Place metrics and other visible components in `bottom` instead.
 Prefix and copy mode replace the native bottom components with the mode chip and
-key hints, preserving TLS and top navigation.
+key hints beside the tabs, preserving the tabs, TLS and top navigation.
 
 Each position accepts one source:
 

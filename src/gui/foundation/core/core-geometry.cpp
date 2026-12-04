@@ -116,7 +116,8 @@ namespace telar::gui::inline foundation::inline core {
     const auto left = requested > 0 ? requested : margin;
 
     geometry.sidebar = {.x = 0, .y = chrome.top_bar, .width = requested, .height = std::max(0.0F, height - chrome.top_bar)};
-    geometry.status = {.x = left, .y = height - chrome.status_bar, .width = std::max(0.0F, width - left), .height = chrome.status_bar};
+    // The bar meets the sidebar, or the window's edge on a rail; its content keeps its own inset.
+    geometry.status = {.x = requested, .y = height - chrome.status_bar, .width = std::max(0.0F, width - requested), .height = chrome.status_bar};
     geometry.terminal = {.x = left, .y = chrome.top_bar + padding_y, .width = std::max(0.0F, width - left - margin), .height = std::max(0.0F, height - chrome.top_bar - chrome.status_bar - padding_y * 2)};
 
     return geometry;

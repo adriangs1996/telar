@@ -11454,8 +11454,8 @@ return {api_version=2, client={keybindings={
       constexpr auto configuration = R"(
       local t = require('telar')
       return {api_version=2,client={bars={bottom={
-        left=t.bar.metrics(),center=t.bar.tabs(),right=t.bar.machines(),
-      },top={right=t.bar.static(t.ui.label({text=string.rep('Priority λ ',8),priority=100}))}}}}
+        left=t.bar.metrics(),center=t.bar.tabs(),right=t.bar.static(t.ui.label({text=string.rep('Priority λ ',8),priority=100})),
+      },top={right=t.bar.machines()}}}}
     )";
 
       writeTestFile(path, configuration);
@@ -11466,12 +11466,12 @@ return {api_version=2, client={keybindings={
       };
 
       QTRY_COMPARE_WITH_TIMEOUT(nodes("left").size(), 4, runtime_wait_ms);
-      QCOMPARE(nodes("right").size(), 1);
+      QCOMPARE(nodes("top").size(), 1);
       for (const auto& node : nodes("left")) {
         QCOMPARE(node.toMap().value(QStringLiteral("priority")).toInt(), 40);
       }
 
-      QCOMPARE(nodes("right").first().toMap().value(QStringLiteral("priority")).toInt(), 40);
+      QCOMPARE(nodes("top").first().toMap().value(QStringLiteral("priority")).toInt(), 40);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       const auto caption = QStringLiteral("Priority λ ").repeated(8);
       const auto* label = componentItem(QStringLiteral("label"), caption);
@@ -11492,9 +11492,14 @@ return {api_version=2, client={keybindings={
       const auto ratio = summary->property("ratio").toReal();
       const auto full_width = summary->implicitWidth();
       constexpr qreal bar_spacing = 40;
-      // The bottom bar starts right of the full-height sidebar; the summary fits or hides as one item.
+      // The bottom bar starts right of the full-height sidebar, and the tabs keep their floor in it;
+      // the summary fits or hides as one item.
       const auto bar_left = client_->display()->geometry().value(QStringLiteral("status")).toRectF().x();
-      const auto narrow_width = qCeil(bar_left + label->implicitWidth() + (bar_spacing * ratio) + (full_width / 2));
+      const auto* status = window_->findChild<QQuickItem*>(QStringLiteral("statusBar"));
+
+      QVERIFY(status != nullptr);
+      const auto tabs_floor = status->property("tabsFloor").toReal();
+      const auto narrow_width = qCeil(bar_left + label->implicitWidth() + tabs_floor + (2 * bar_spacing * ratio) + (full_width / 2));
 
       QVERIFY(narrow_width >= window_->minimumWidth());
       window_->resize(narrow_width, original_size.height());
@@ -11679,8 +11684,8 @@ return {api_version=2, client={keybindings={
         return t.panel({title=name..' action',render=function(ctx) return ui.text(name..' source') end})
       end
       return {api_version=2,client={
-        bars={bottom={left=contents('left','Left kept'),center=t.bar.tabs(),right=contents('right','Right kept')},top={right=contents('legacy','Legacy tail')}},
-        panels={left=panel('left'),right=panel('right'),legacy=panel('legacy')},
+        bars={bottom={left=contents('left','Left kept'),center=t.bar.tabs(),right=contents('right','Right kept')}},
+        panels={left=panel('left'),right=panel('right')},
       }}
     )";
 
@@ -11699,11 +11704,6 @@ return {api_version=2, client={keybindings={
 
       QTRY_COMPARE_WITH_TIMEOUT(overflow_controls().size(), 1, runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
-      const auto* legacy = componentItem(QStringLiteral("label"), QStringLiteral("Legacy tail"));
-      const auto* right = componentItem(QStringLiteral("label"), QStringLiteral("Right kept"));
-
-      QVERIFY(legacy != nullptr && right != nullptr);
-      QCOMPARE(legacy->mapRectToScene(legacy->boundingRect()).center().y(), right->mapRectToScene(right->boundingRect()).center().y());
       auto* control = overflow_controls().front();
       QQmlExpression popup_expression{QQmlEngine::contextForObject(control), control, QStringLiteral("overflowPopup")};
 
@@ -11712,7 +11712,7 @@ return {api_version=2, client={keybindings={
       QVERIFY(popup != nullptr);
       const auto screenshot = qEnvironmentVariable("TELAR_GUI_TEST_SHARED_OVERFLOW_SCREENSHOT");
 
-      for (const auto& source : {QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("legacy")}) {
+      for (const auto& source : {QStringLiteral("left"), QStringLiteral("right")}) {
         const auto bounds = control->mapRectToScene(control->boundingRect());
 
         QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, bounds.center().toPoint());
@@ -11739,6 +11739,45 @@ return {api_version=2, client={keybindings={
         QTest::keyClick(window_, Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!client_->components()->panel().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
       }
+    }
+
+    [[qt::slot]] void configuredTopRightSitsInTheTopBarAndTabsInTheBottomBar() {
+      const auto cleanup = qScopeGuard([this] {
+        client_->loadConfiguration({}, {}, {});
+      });
+
+      const QTemporaryDir directory;
+
+      QVERIFY(directory.isValid());
+      const auto path = directory.filePath(QStringLiteral("config.lua"));
+      constexpr auto configuration = R"(
+      local t = require('telar')
+      return {api_version=2,client={
+        bars={bottom={left=t.bar.tabs(),right=t.bar.static(t.ui.label('Bottom right'))},top={right=t.bar.static(t.ui.label('Top right'))}},
+      }}
+    )";
+
+      writeTestFile(path, configuration);
+      client_->loadConfiguration(path, {}, {});
+      QVERIFY2(client_->status()->error().isEmpty(), qPrintable(client_->status()->error()));
+      QTRY_VERIFY_WITH_TIMEOUT(componentItem(QStringLiteral("label"), QStringLiteral("Top right")) != nullptr, runtime_wait_ms);
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      const auto geometry = client_->display()->geometry();
+      const auto navigation = geometry.value(QStringLiteral("navigation")).toRectF();
+      const auto status = geometry.value(QStringLiteral("status")).toRectF();
+      const auto* top = componentItem(QStringLiteral("label"), QStringLiteral("Top right"));
+      const auto* bottom = componentItem(QStringLiteral("label"), QStringLiteral("Bottom right"));
+      const auto* strip = window_->findChild<QQuickItem*>(QStringLiteral("tabStripLayout"));
+
+      QVERIFY(bottom != nullptr && strip != nullptr);
+      const auto top_bounds = top->mapRectToScene(top->boundingRect());
+      const auto strip_bounds = strip->mapRectToScene(strip->boundingRect());
+
+      QVERIFY(navigation.contains(top_bounds.center()));
+      QVERIFY(top_bounds.center().x() > navigation.center().x());
+      QVERIFY(status.contains(bottom->mapRectToScene(bottom->boundingRect()).center()));
+      QVERIFY(status.contains(strip_bounds.center()));
+      QVERIFY(strip_bounds.left() < status.center().x());
     }
 
     [[qt::slot]] void configuredOverflowActionReplacesItsMenu() {

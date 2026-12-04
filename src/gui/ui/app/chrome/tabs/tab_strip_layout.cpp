@@ -397,13 +397,15 @@ namespace telar::gui::qt {
       const auto kind = record.value(u"activityKind"_s).toInt();
       const auto status_width = kind == static_cast<int>(application::activity::TabActivity::Kind::progress) ? ProgressGeometry::compactWidth(ratio) : record.value(u"statusWidth"_s).toFloat() * ratio;
       const auto title = record.value(u"title"_s, record.value(u"label"_s)).toString();
-      const auto path = record.value(u"path"_s).toString();
+      const auto elements = record.value(u"elements"_s).toMap();
+      // The workspace names the folder, so a tab makes room for its path only where a mod draws it.
+      const auto path = elements.contains(u"tab"_s) || elements.contains(u"tab_path"_s) ? record.value(u"path"_s).toString() : QString{};
       const auto stacked = std::min(static_cast<std::size_t>(std::max<qsizetype>(record.value(u"cards"_s).toList().size(), 1)), Geometry::chip_widths.size());
       const auto caption = captionAdvance(title) + (path.isEmpty() ? 0 : (Geometry::path_gap * ratio) + captionAdvance(path));
 
       sizes[slot] = {.caption = caption, .chip = Geometry::chip_widths[stacked - 1] * ratio, .status = status_width};
       // A mod tab that sets a root width takes exactly that width.
-      const auto drawn = record.value(u"elements"_s).toMap().value(u"tab"_s).toMap().value(u"nodes"_s).toList();
+      const auto drawn = elements.value(u"tab"_s).toMap().value(u"nodes"_s).toList();
       if (!drawn.isEmpty()) {
         const auto width = drawn.front().toMap().value(u"width"_s).toFloat();
         if (width >= 0) {

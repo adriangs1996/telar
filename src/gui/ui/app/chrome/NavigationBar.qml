@@ -16,6 +16,9 @@ NativeRoundedRectangle {
     // lists every machine.
     property MachineChromeController machineChrome: null
     readonly property var machine: machineChrome?.active ?? ({})
+    // The components the bar's right slot shows, `bars.top.right`, and the host metrics they read.
+    property ComponentsController components: null
+    property var hostMetrics: ({})
     // A mod's top bar, which replaces every control; the window buttons keep their inset.
     property var drawn: null
     property real ratio: 1
@@ -44,13 +47,14 @@ NativeRoundedRectangle {
     readonly property real glyphSide: Math.round(toggleSide * 0.6)
     // One gap between controls, 8 points on the default bar, growing with it as they do.
     readonly property real controlGap: Math.round(height * 0.18)
-    // The bar reads in the order of what holds what: the machine, its workspaces, then the tabs
-    // of the workspace in front. The tabs keep tabsFloor before the other two get any room, so
-    // a narrow window shortens those first: the machine's label down to labelFloor, then the
-    // workspaces' names, then the workspaces that do not fit.
-    readonly property real tabsFloor: 220 * ratio
+    // The bar reads in the order of what holds what: the machine, then its workspaces; the
+    // configured components sit on the right. The components keep their width while the
+    // workspaces still fit with only the active one named, so a narrow window shortens the
+    // machine's label down to labelFloor, then the workspaces' names, then the components.
     readonly property real labelFloor: 72 * ratio
-    readonly property real sideRoom: Math.max(0, paletteButton.x - identity.x - 3 * controlGap - tabsFloor)
+    readonly property real rightRoom: Math.max(0, paletteButton.x - identity.x - 3 * controlGap - machineFloor - track.shortWidth)
+    readonly property real sideEnd: (rightSlot.width > 0 ? rightSlot.x : paletteButton.x) - controlGap
+    readonly property real sideRoom: Math.max(0, sideEnd - identity.x)
     readonly property real machineWanted: identity.preferredWidth
     readonly property real machineFloor: Math.min(machineWanted, identity.minimumWidth + labelFloor)
     // Every workspace's name while they fit beside the machine's shortest label, else only the
@@ -58,8 +62,6 @@ NativeRoundedRectangle {
     readonly property real trackWanted: sideRoom - controlGap - machineFloor >= track.namedWidth ? track.namedWidth : track.shortWidth
     readonly property real machineRoom: Math.min(sideRoom, Math.max(machineFloor, Math.min(machineWanted, sideRoom - controlGap - trackWanted)))
     readonly property real trackRoom: Math.max(0, sideRoom - identity.width - controlGap)
-    readonly property real tabsLeft: (track.width > 0 ? track.x + track.width : identity.x + identity.width) + 2 * controlGap
-    readonly property real tabsWidth: Math.max(0, paletteButton.x - controlGap - tabsLeft)
 
     color: colors.topbarBackground
     replaceBackground: true
@@ -150,7 +152,7 @@ NativeRoundedRectangle {
         id: paletteButton
         objectName: "paletteButton"
         visible: root.drawn === null
-        x: createTab.x - 4 * root.ratio - width
+        x: root.width - root.padding - width
         y: (parent.height - height) / 2
         width: root.toggleSide
         height: width
@@ -166,41 +168,20 @@ NativeRoundedRectangle {
         onClicked: root.paletteRequested()
     }
 
-    ChromeButton {
-        id: createTab
-        objectName: "createTabButton"
-        visible: root.drawn === null
-        x: root.width - root.padding - width
-        y: (parent.height - height) / 2
-        width: root.toggleSide
-        height: width
-        colors: root.colors
-        pixelSize: root.typography.body + 4 * root.ratio
-        emphasized: true
-        cornerRadius: ChromeStyle.controlRadius * root.ratio
-        text: "+"
-        Accessible.name: "New tab"
-        onClicked: root.tabCreated()
-    }
-
-    TerminalTabs {
-        controller: root.tabs
-        visible: root.drawn === null
-        model: root.tabModel
-        x: root.tabsLeft
-        width: root.tabsWidth
-        centered: true
-        createBounds: Qt.rect(createTab.x - x, createTab.y, createTab.width, createTab.height)
+    ComponentSlot {
+        id: rightSlot
+        objectName: "topBarRight"
+        visible: root.drawn === null && width > 0
+        x: paletteButton.x - root.controlGap - width
+        width: root.drawn === null ? Math.min(implicitWidth, root.rightRoom) : 0
         height: root.height
+        controller: root.components
+        hostMetrics: root.hostMetrics
+        machineChrome: root.machineChrome
+        surface: root.components?.bars?.top ?? ({kind: "empty"})
         colors: root.colors
         typography: root.typography
         ratio: root.ratio
-        textScale: root.textScale
-        prefixPending: root.prefixPending
-        onSelected: key => root.tabSelected(key)
-        onClosed: key => root.tabClosed(key)
-        onRenamed: root.tabRenamed()
-        onElementActivated: (slot, key, revision, element) => root.elementActivated(slot, key, revision, element)
     }
 
     ElementHost {

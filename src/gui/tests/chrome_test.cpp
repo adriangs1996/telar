@@ -381,45 +381,53 @@ namespace {
       QCOMPARE(actual, expected);
     }
 
-    [[qt::slot]] static void tabsLiveInNavigationRatherThanConfiguredBottomSlots() {
+    [[qt::slot]] static void tabsLiveInTheirConfiguredBottomSlotAndStayThroughAMode() {
+      ApplicationMemory application_memory;
+      ApplicationAllocator& memory = application_memory.memory();
+      ApplicationController application{memory};
       QQuickWindow window;
       QQmlEngine engine;
       ListModel tabs;
 
       constexpr int width = 1000;
+      const ChromeMetrics chrome;
 
       tabs.reconcile(tabRecords({.count = 2, .active = 0}));
-      const auto properties = navigationProperties(tabs, width);
-      const auto navigation = createChrome(engine, QStringLiteral("NavigationBar"), properties);
+      const auto navigation = createChrome(engine, QStringLiteral("NavigationBar"), navigationProperties(tabs, width));
+      auto properties = tabProperties(tabs, width);
+
+      properties.insert(QStringLiteral("height"), chrome.status_bar);
+      properties.insert(QStringLiteral("tabModel"), properties.take(QStringLiteral("model")));
+      properties.insert(QStringLiteral("metrics"), metricsRecord(features::status_bar::metrics(features::status_bar::State{})));
+      properties.insert(QStringLiteral("components"), QVariant::fromValue(application.components()));
+      properties.insert(QStringLiteral("tabs"), QVariant::fromValue(application.tabs()));
+      const auto status = createChrome(engine, QStringLiteral("StatusBar"), properties);
 
       navigation->setParentItem(window.contentItem());
-      window.resize(width, ChromeMetrics{}.top_bar);
+      status->setParentItem(window.contentItem());
+      status->setY(chrome.top_bar);
+      window.resize(width, chrome.top_bar + chrome.status_bar);
       window.show();
-      QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), fixture_wait_ms);
-      const auto* strip = navigation->findChild<TabStripLayout*>(QStringLiteral("tabStripLayout"));
+      QVERIFY(test::waitForSynchronizedFrame(window, fixture_wait_ms));
+      // The top bar draws no tabs; the default bars put them in the bottom bar's left slot.
+      QVERIFY(navigation->findChild<TabStripLayout*>() == nullptr);
+      QTRY_COMPARE_WITH_TIMEOUT(visualItems(*status, QStringLiteral("tabPill")).size(), 2, fixture_wait_ms);
+      const auto* well = visualItems(*status, QStringLiteral("tabWell")).front();
+      const auto* create = visualItems(*status, QStringLiteral("createTabButton")).front();
+      const auto well_bounds = well->mapRectToItem(status.get(), well->boundingRect());
+      const auto create_bounds = create->mapRectToItem(status.get(), create->boundingRect());
 
-      QVERIFY(strip != nullptr);
-      QTRY_COMPARE_WITH_TIMEOUT(visualItems(*navigation, QStringLiteral("tabPill")).size(), 2, fixture_wait_ms);
-      QVERIFY(navigation->setProperty("rail", true));
-      QTRY_VERIFY_WITH_TIMEOUT(strip->width() > 0, fixture_wait_ms);
-      // The room of the tabs starts above the sidebar, and the tabs sit in the middle of it.
-      const auto* room = strip->parentItem();
+      QVERIFY(well_bounds.left() < width / 8);
+      // The new-tab button follows the well rather than the end of the bar.
+      QVERIFY(create_bounds.left() >= well_bounds.right());
+      QVERIFY2(create_bounds.left() - well_bounds.right() < create_bounds.width(), qPrintable(QStringLiteral("well ends %1, button at %2").arg(well_bounds.right()).arg(create_bounds.left())));
 
-      QVERIFY(room->mapToItem(navigation.get(), QPointF{}).x() < fixture_sidebar_width);
-      QVERIFY(room->mapToItem(navigation.get(), QPointF{room->width(), 0}).x() <= width);
-      QTRY_VERIFY_WITH_TIMEOUT(strip->x() > room->width() / 4, fixture_wait_ms);
+      QVERIFY(status->setProperty("mode", QVariantMap{{QStringLiteral("kind"), 1}, {QStringLiteral("hints"), QVariantList{}}}));
+      QVERIFY(test::waitForSynchronizedFrame(window, fixture_wait_ms));
+      const auto* mode = visualItems(*status, QStringLiteral("modeBadge")).front()->parentItem();
 
-      const QVariantMap bottom_properties{
-          {QStringLiteral("controller"), QVariant::fromValue(static_cast<QObject*>(nullptr))},
-          {QStringLiteral("surface"), QVariantMap{{QStringLiteral("kind"), QStringLiteral("tabs")}}},
-          {QStringLiteral("colors"), themeColors(Configuration{})},
-          {QStringLiteral("typography"), properties.value(QStringLiteral("typography"))},
-      };
-
-      const auto bottom = createChrome(engine, QStringLiteral("ComponentSlot"), bottom_properties);
-
-      QCOMPARE(bottom->implicitWidth(), qreal{0});
-      QVERIFY(bottom->findChild<TabStripLayout*>() == nullptr);
+      QVERIFY(well->isVisible() && create->isVisible() && mode->isVisible());
+      QVERIFY(mode->mapToItem(status.get(), QPointF{}).x() >= create_bounds.right());
     }
 
     [[qt::slot]] static void selectedTabEmphasisDoesNotMoveAdjacentTabs() {
@@ -449,7 +457,7 @@ namespace {
       QCOMPARE(tabBounds(*layout->items(), 1), before[1]);
     }
 
-    [[qt::slot]] static void machineWorkspacesAndTabsReadInThatOrderInBothSidebarModes() {
+    [[qt::slot]] static void machineThenWorkspacesReadInThatOrderInBothSidebarModes() {
       ApplicationMemory application_memory;
       ApplicationAllocator& memory = application_memory.memory();
       ApplicationController application{memory};
@@ -458,7 +466,6 @@ namespace {
       ListModel tabs;
       ListModel workspaces;
 
-      // Wide enough that the tabs do not fill their room.
       constexpr int width = 1200;
       constexpr int controls_inset = 80;
       constexpr std::size_t workspace_count = 3;
@@ -478,9 +485,7 @@ namespace {
       window.resize(width, ChromeMetrics{}.top_bar);
       window.show();
       QVERIFY(test::waitForSynchronizedFrame(window, fixture_wait_ms));
-      const auto* layout = navigation->findChild<TabStripLayout*>(QStringLiteral("tabStripLayout"));
-
-      QVERIFY(layout != nullptr);
+      QVERIFY(navigation->findChild<TabStripLayout*>() == nullptr);
       const auto machines = visualItems(*navigation, QStringLiteral("topBarMachineLabel"));
       const auto tracks = visualItems(*navigation, QStringLiteral("workspaceTrack"));
 
@@ -506,14 +511,6 @@ namespace {
 
         QVERIFY(machine_bounds.left() >= controls_inset);
         QVERIFY(machine_bounds.right() <= track_bounds.left());
-        QVERIFY(track_bounds.right() < layout->mapToItem(navigation.get(), QPointF{}).x());
-        // The tabs sit in the middle of the room the bar leaves them after the track.
-        const auto* well = visualItems(*navigation, QStringLiteral("tabWell")).front();
-        const auto* strip = well->parentItem();
-
-        QVERIFY(well->width() < strip->width());
-        QVERIFY2(qAbs(well->x() + well->width() / 2 - strip->width() / 2) <= 1, qPrintable(QStringLiteral("well %1+%2 in %3").arg(well->x()).arg(well->width()).arg(strip->width())));
-        QVERIFY(strip->mapToItem(navigation.get(), QPointF{}).x() > track_bounds.right());
         // Three workspaces in a wide bar: every name fits, so every one shows.
         qsizetype named = 0;
 

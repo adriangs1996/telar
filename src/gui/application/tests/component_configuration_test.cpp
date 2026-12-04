@@ -171,6 +171,10 @@ return {api_version = 2, client = {
 
     check(overlay.definitions().source(features::components::Position::bottom_left).kind == features::components::SourceKind::tabs && overlay.definitions().source(features::components::Position::bottom_center).kind == features::components::SourceKind::empty, "a declared bottom bar must replace omitted slots");
     check(overlay.bar(features::components::Position::bottom_left).empty() && overlay.bar(features::components::Position::bottom_right).text(overlay.bar(features::components::Position::bottom_right).nodes()[0].text) == "override", "inherited static content must not leak into replaced slots");
+    check(overlay.definitions().source(features::components::Position::top_right).kind == features::components::SourceKind::empty, "a declared bottom bar without a top bar must empty the inherited top-right slot");
+    const features::components::Definitions defaults;
+
+    check(defaults.source(features::components::Position::bottom_left).kind == features::components::SourceKind::tabs && defaults.source(features::components::Position::top_right).kind == features::components::SourceKind::metrics && defaults.source(features::components::Position::bottom_right).kind == features::components::SourceKind::empty, "the default bars must put the tabs bottom-left and the metrics top-right");
     const application::ConfigurationGeneration reindexed{memory, selection("reindexed")};
     const auto inherited_binding = reindexed.definitionAction(reindexed.input().configured[0].action);
 

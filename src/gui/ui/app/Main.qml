@@ -36,6 +36,8 @@ Window {
         NavigationBar {
             tabs: telar.tabs
             machineChrome: telar.machineChrome
+            components: telar.components
+            hostMetrics: telar.status.hostMetrics
             drawn: telar.components.elementBars.top_bar ?? null
             x: root.geometry.navigation.x
             y: root.geometry.navigation.y
@@ -129,8 +131,13 @@ Window {
         }
 
         StatusBar {
+            objectName: "statusBar"
             components: telar.components
             machineChrome: telar.machineChrome
+            tabs: telar.tabs
+            tabModel: telar.tabs.rows
+            prefixPending: telar.status.prefixPending
+            textScale: telar.display.chromeTextScale
             drawn: telar.components.elementBars.bottom_bar ?? null
             x: root.geometry.status.x
             y: root.geometry.status.y
@@ -145,6 +152,10 @@ Window {
             mode: telar.status.mode
             ratio: root.ratio
             onDiagnosticDismissed: telar.status.dismiss()
+            onTabSelected: key => telar.commands.execute(WindowActions.Action.select_tab, key)
+            onTabClosed: key => telar.commands.execute(WindowActions.Action.close_tab, key)
+            onTabRenamed: telar.commands.execute(WindowActions.Action.rename_tab)
+            onTabCreated: telar.commands.execute(WindowActions.Action.new_tab)
             onElementActivated: (slot, key, revision, element) => telar.commands.activateElement(slot, key, revision, element)
         }
 

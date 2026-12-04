@@ -23,6 +23,9 @@ Item {
     readonly property real slack: Math.max(0, width - 2 * wellPadding - layout.stripBounds.width)
     readonly property real middle: centered ? Math.round(slack / 2) : 0
     property real offset: 0
+    // The well's edges in the strip's coordinates, where the bar places what sits beside the tabs.
+    readonly property real wellLeft: layout.x + layout.stripBounds.x - wellPadding
+    readonly property real wellRight: wellLeft + Math.min(width, layout.stripBounds.width + 2 * wellPadding)
     readonly property real captionSize: typography.title
     readonly property real scaling: typography.title / 14
     signal selected(string key)
@@ -67,7 +70,7 @@ Item {
 
     NativeRoundedRectangle {
         objectName: "tabWell"
-        x: layout.x + layout.stripBounds.x - root.wellPadding
+        x: root.wellLeft
         y: layout.stripBounds.y - root.wellPadding
         width: Math.min(root.width, layout.stripBounds.width + 2 * root.wellPadding)
         height: Math.min(root.height, layout.stripBounds.height + 2 * root.wellPadding)
@@ -193,20 +196,6 @@ Item {
                 emphasized: true
                 visible: !tab.record.compact && !tab.drawn && !tab.elements.tab_title
                 elide: Text.ElideRight
-            }
-
-            ChromeText {
-                objectName: "tabPath"
-                x: caption.x + caption.width + layout.style.pathGap
-                y: tab.record.caption.y
-                width: Math.max(0, tab.record.caption.x + tab.record.caption.width - x)
-                height: tab.record.caption.height
-                text: tab.source.path ?? ""
-                pixelSize: root.captionSize
-                color: root.colors.subtext0
-                visible: !tab.record.compact && !tab.drawn && !tab.elements.tab_path && width > 0 && text.length > 0
-                elide: Text.ElideNone
-                fadeWidth: implicitWidth > width ? layout.style.fadeWidth : 0
             }
 
             NativeTabActivity {

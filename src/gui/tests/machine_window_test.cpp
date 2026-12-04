@@ -1346,7 +1346,7 @@ namespace {
 
       QVERIFY(window != nullptr);
       constexpr QSize wide{1440, 1320};
-      constexpr QSize narrow{900, 1320};
+      constexpr QSize narrow{640, 1320};
       constexpr qreal sidebar_width = 300;
 
       window->resize(wide);
@@ -1467,7 +1467,8 @@ namespace {
         return found.size() == 1 ? found.front() : nullptr;
       };
 
-      // The bar, left to right: the machine, its workspaces, the tabs of the one in front.
+      // The top bar, left to right: the machine, then its workspaces; the tabs of the one in front
+      // sit in the bottom bar.
       auto* machine = one("topBarMachine");
       auto* track = one("workspaceTrack");
       auto* strip = one("tabStripLayout");
@@ -1477,7 +1478,7 @@ namespace {
       QCOMPARE(textOf(one("topBarMachineLabel")), QStringLiteral("Workstation"));
       QCOMPARE(textOf(one("topBarMachineInitial")), QStringLiteral("W"));
       QVERIFY(machine->mapToScene({machine->width(), 0}).x() <= track->mapToScene({0, 0}).x());
-      QVERIFY(track->mapToScene({track->width(), 0}).x() <= strip->mapToScene({0, 0}).x());
+      QVERIFY(track->mapToScene({0, track->height()}).y() <= strip->mapToScene({0, 0}).y());
       const auto segments = visualItems(*track, QStringLiteral("workspaceSegment"));
 
       QCOMPARE(segments.size(), projects.size());
@@ -1617,7 +1618,7 @@ namespace {
       QVERIFY(waitForSynchronizedFrame(*window, wait_ms));
       QCOMPARE(named(), qsizetype{1});
       QCOMPARE(track->property("shownCount").toInt(), static_cast<int>(projects.size()));
-      QVERIFY(track->mapToScene({track->width(), 0}).x() <= strip->mapToScene({0, 0}).x());
+      QVERIFY(track->mapToScene({0, track->height()}).y() <= strip->mapToScene({0, 0}).y());
       QVERIFY(capture("chrome-narrow.png"));
     }
 
