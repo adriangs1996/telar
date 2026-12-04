@@ -10,6 +10,7 @@ telar_add_library(telar-wire
     layout/layout.cpp
     nvim/nvim.cpp
     pane_io/pane_io.cpp
+    review/review.cpp
     vocabulary/vocabulary.cpp
     worktrees/worktrees.cpp
   # The textual headers of the codecs, serializers and protocol messages its modules own,

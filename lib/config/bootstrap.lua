@@ -266,6 +266,23 @@ function telar.action.edit(options)
 	return { kind = "command-tab", command = { "telar", "edit", place }, label = "edit" }
 end
 
+-- Reviews changes in the editor pane of the focused tab: `telar review SOURCE`, which the window
+-- runs itself. Without a source, the palette lists them: the worktree's changes, each worktree
+-- ahead of its base, or a range typed as `A..B` or a pull request as `pr:N`.
+function telar.action.review(options)
+	if type(options) == "string" then
+		options = { source = options }
+	end
+	local source = options and options.source
+	if source == nil or source == "" then
+		return { kind = "review-changes" }
+	end
+	if type(source) ~= "string" then
+		error("telar.action.review takes its source as a string", 2)
+	end
+	return { kind = "command-tab", command = { "telar", "review", source }, label = "review" }
+end
+
 function telar.action.command_tab(options)
 	return { kind = "command-tab", command = options.command, label = options.label }
 end
@@ -325,6 +342,7 @@ for _, name in ipairs({
 	"process-review-files",
 	"process-review-logs",
 	"theme-picker",
+	"review-changes",
 }) do
 	local stable_name = name
 	telar.action[name:gsub("-", "_")] = function()

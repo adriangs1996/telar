@@ -73,8 +73,11 @@ export {
       // answers; cqp00016 adds StageAttachment and AttachmentStaged, the image a window pastes
       // into an agent's pane of another machine; cqp00017 adds QueryWorktrees and
       // RepositoryWorktrees, the checkouts git lists of a repository, and the explorer's lens of
-      // worktrees. Peers without them reject the messages.
-      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '1', '7'};
+      // worktrees; cqp00018 adds the review of a change set: QueryReview, ReviewChangeSet,
+      // ReviewChanged, ReviewComment and ReviewCommented, the explorer's review lens, and the
+      // editor's NvimReview, NvimSlots, NvimCard, NvimSlotMeasured and NvimCardAction. Peers
+      // without them reject the messages.
+      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '1', '8'};
 
       // The schemas a client of this build can speak with a runtime, oldest first. Each added
       // messages to the one before it and left the layouts of the others alone, so a client that
@@ -98,9 +101,10 @@ export {
         cqp00015,
         cqp00016,
         cqp00017,
+        cqp00018,
       };
 
-      inline constexpr Dialect current_dialect = Dialect::cqp00017;
+      inline constexpr Dialect current_dialect = Dialect::cqp00018;
 
       // The first dialect whose runtime completes from one directory, CompleteWords' path,
       // directory and executable providers; an older one is asked with FindPaths.
@@ -122,7 +126,11 @@ export {
       // older one is given the tree instead.
       inline constexpr Dialect worktree_lens = Dialect::cqp00017;
 
-      inline constexpr ds::Array<SchemaId, 17> dialect_schemas{
+      // The first dialect whose runtime reviews a change set and keeps an explorer on its lens;
+      // an older one is given the tree instead.
+      inline constexpr Dialect review_lens = Dialect::cqp00018;
+
+      inline constexpr ds::Array<SchemaId, 18> dialect_schemas{
           SchemaId{'8', '7', '6', 'b', '4', '8', '0', 'd'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '2'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '3'},
@@ -139,6 +147,7 @@ export {
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '4'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '5'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '6'},
+          SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '7'},
           schema_id,
       };
 
@@ -224,6 +233,11 @@ export {
           Addition{.tag = ClientTag::query_history_command_stats, .dialect = Dialect::cqp00015},
           Addition{.tag = ClientTag::stage_attachment, .dialect = Dialect::cqp00016},
           Addition{.tag = ClientTag::query_worktrees, .dialect = Dialect::cqp00017},
+          Addition{.tag = ClientTag::query_review, .dialect = Dialect::cqp00018},
+          Addition{.tag = ClientTag::nvim_review, .dialect = Dialect::cqp00018},
+          Addition{.tag = ClientTag::nvim_slot_measured, .dialect = Dialect::cqp00018},
+          Addition{.tag = ClientTag::nvim_card_action, .dialect = Dialect::cqp00018},
+          Addition{.tag = ClientTag::review_comment, .dialect = Dialect::cqp00018},
       };
 
       // The first dialect whose runtime understands `tag`.

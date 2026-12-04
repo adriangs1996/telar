@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -8,6 +9,7 @@ import telar.platform.process;
 import telar.testing;
 import telar.runtime.core.tests.protocol_peer;
 import telar.runtime.core.tests.runtime_host;
+import telar.wire.clients;
 import telar.wire.clipboard;
 import telar.wire.content;
 import telar.wire.editor;
@@ -15,6 +17,7 @@ import telar.wire.files;
 import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
@@ -178,7 +181,23 @@ namespace {
       } else if (method == "nvim_exec_lua") {
         script(reader);
       } else if (method == "nvim_paste") {
-        typed_ += std::string{reader.string().valueOr("")};
+        const auto pasted = std::string{reader.string().valueOr("")};
+
+        // A request of the review, as review.lua sends it, with KEY for the key its review has.
+        if (pasted.starts_with(R"({"op")")) {
+          auto request = pasted;
+
+          if (const auto at = request.find("KEY"); at != std::string::npos) {
+            request.replace(at, 3, review_key_);
+          }
+
+          tell("telar_review", 1, [&](msgpack::Writer& writer) {
+            writer.string(request);
+          });
+          return;
+        }
+
+        typed_ += pasted;
         draw("pasted", false);
       } else if (method == "nvim_input_mouse") {
         draw("clicked", false);
@@ -193,7 +212,7 @@ namespace {
     // A notification, as what runs in Neovim sends the runtime.
     template <typename Parameters>
     static void tell(std::string_view name, std::uint32_t count, Parameters parameters) {
-      ds::Array<std::uint8_t, 256> bytes{};
+      ds::Array<std::uint8_t, 1024> bytes{};
       msgpack::Writer writer{bytes.viewMut()};
 
       writer.array(3);
@@ -249,6 +268,8 @@ namespace {
         const auto text = start == std::string::npos ? std::string{"none"} : reply.substr(start + 3, reply.find('\x1b', start) - start - 3);
 
         draw("clipboard " + (text.empty() ? std::string{"empty"} : text), false);
+      } else if (source.starts_with("return __telar_review")) {
+        reviewed(std::string{reader.string().valueOr("")});
       } else if (source.starts_with("__telar_theme")) {
         ++themes_;
       } else if (source.starts_with("__telar_navigate")) {
@@ -282,6 +303,29 @@ namespace {
       }
     }
 
+    // What the review tells the editor: the key of the review it opens, and its notices, drawn
+    // without the bytes past ASCII the stand-in's cells do not split.
+    void reviewed(const std::string& json) {
+      const auto text = [&](std::string_view name) {
+        const auto field = std::format(R"("{}":")", name);
+        const auto start = json.find(field);
+
+        return start == std::string::npos ? std::string{} : json.substr(start + field.size(), json.find('"', start + field.size()) - start - field.size());
+      };
+
+      if (json.contains(R"("kind":"open")")) {
+        review_key_ = text("key");
+        draw("review open", false);
+      } else if (json.contains(R"("kind":"notify")")) {
+        auto message = text("message");
+
+        std::erase_if(message, [](char byte) {
+          return static_cast<unsigned char>(byte) >= 0x80;
+        });
+        draw(message, false);
+      }
+    }
+
     static void listBuffers(std::uint64_t token) {
       tell("telar_buffers", 2, [&](msgpack::Writer& writer) {
         writer.unsignedInteger(token);
@@ -305,7 +349,7 @@ namespace {
       write(writer.written());
     }
 
-    static void line(msgpack::Writer& writer, std::uint32_t row, std::string_view text) {
+    void line(msgpack::Writer& writer, std::uint32_t row, std::string_view text) const {
       writer.array(2);
       writer.string("grid_line");
       writer.array(5);
@@ -326,7 +370,7 @@ namespace {
       writer.array(3);
       writer.string(" ");
       writer.unsignedInteger(0);
-      writer.unsignedInteger(32);
+      writer.unsignedInteger(columns_ > text.size() ? columns_ - text.size() : 1);
       writer.boolean(false);
     }
 
@@ -388,6 +432,7 @@ namespace {
     std::uint64_t themes_ = 0;
     std::uint64_t held_ = 0;
     std::string typed_;
+    std::string review_key_;
   };
 
   int fakeNvim(int argc, char** argv) {
@@ -413,6 +458,14 @@ namespace {
         const runtime::ExecutablePath self;
 
         std::filesystem::create_symlink(self.view(), programs + "/nvim");
+      }
+
+      // And git, which a review runs.
+      ds::Array<char, PATH_MAX> git{};
+      const char* path = std::getenv("PATH");
+
+      if (runtime::findExecutable({.path = path == nullptr ? "/usr/bin:/bin" : path, .program = "git"}, git.viewMut())) {
+        std::filesystem::create_symlink(git.data(), programs + "/git");
       }
 
       // The runtime starts as a child of this process and looks nvim up along its PATH.
@@ -535,8 +588,8 @@ namespace {
   }
 
   // Opens an editor pane beside `beside`, checking the client is told its kind before its id.
-  Editor openEditor(ProtocolPeer& peer, const PaneOpened& beside, std::uint64_t request = 2) {
-    peer.send(CreateNvimPane{.request_id = request, .location = beside.location, .size = size, .cwd = "/tmp"});
+  Editor openEditor(ProtocolPeer& peer, const PaneOpened& beside, std::uint64_t request = 2, std::string_view cwd = "/tmp") {
+    peer.send(CreateNvimPane{.request_id = request, .location = beside.location, .size = size, .cwd = cwd});
     peer.deadline(std::chrono::seconds{10});
     const auto notice = peer.receive<PaneKindNotice>();
     const auto opened = peer.receive<PaneOpened>();
@@ -1062,6 +1115,92 @@ namespace {
     check(peer.exchange<PaneOpened>(CreatePane{.request_id = 3, .location = terminal.location, .size = size, .launch = Launch{.cwd = "/tmp", .arguments = cat}}).created);
   }
 
+  // E2E-5: comments sent to an agent whose pane cannot take them now stay pending, and the editor
+  // says why. A repository with one change, an editor that reviews it with one pending comment,
+  // and in a tab of its own a pane for the agent, `cat`; `send` names it by `generation`.
+  struct ReviewDelivery {
+    explicit ReviewDelivery()
+        : root(home.path()),
+          work(root + "/work") {
+      // The review's comments are this case's own.
+      ::setenv("HOME", root.c_str(), 1);                        // NOLINT(concurrency-mt-unsafe): the runtime host starts after it, in this process
+      ::setenv("XDG_STATE_HOME", (root + "/state").c_str(), 1); // NOLINT(concurrency-mt-unsafe): the runtime host starts after it, in this process
+      ::setenv("XDG_DATA_HOME", (root + "/data").c_str(), 1);   // NOLINT(concurrency-mt-unsafe): the runtime host starts after it, in this process
+      std::filesystem::create_directories(work);
+      std::ofstream{work + "/notes.md"} << "one\ntwo\nthree\n";
+      git("init -q -b main");
+      git("add -A");
+      git("commit -q -m first");
+      std::ofstream{work + "/notes.md"} << "one\n2\nthree\n";
+      editor_host.emplace();
+      peer.emplace(editor_host->host->socket());
+      const auto terminal = peer->exchange<PaneOpened>(OpenPane{.request_id = 1, .size = size, .launch = Launch{.cwd = work, .arguments = cat}});
+
+      editor = openEditor(*peer, terminal, 2, work);
+      editor.until(*peer, "ready");
+      agent = peer->exchange<TabCreated>(CreateTab{.request_id = 3, .workspace = terminal.location.workspace, .label = "Agent", .size = size, .launch = Launch{.cwd = work, .arguments = cat}});
+      peer->send(NvimReview{.pane_id = editor.pane, .source = "uncommitted"});
+      editor.until(*peer, "review open");
+      paste(R"({"op":"comment","key":"KEY","path":"notes.md","from":2,"to":2,"source":"Two, as a word"})");
+    }
+
+    void git(std::string_view arguments) const {
+      const auto command = std::format("cd '{}' && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c user.name=telar -c user.email=telar@localhost {} > /dev/null", work, arguments);
+
+      check(std::system(command.c_str()) == 0, command);
+    }
+
+    // What the editor's review sends the runtime.
+    void paste(std::string_view request) {
+      peer->send(NvimPaste{.pane_id = editor.pane, .text = bytes(request)});
+    }
+
+    // Sends the pending comments to the agent's pane at `generation`, and waits for the editor's
+    // notice to end in `said`.
+    void send(std::uint64_t generation, std::string_view said) {
+      paste(std::format(R"({{"op":"send","key":"KEY","pane":{},"generation":{}}})", agent.root_pane_id, generation));
+      while (editor.cells.empty() || !editor.row(0).ends_with(said)) {
+        editor.next(*peer);
+      }
+    }
+
+    // The review's comments as `telar review --json` lists them.
+    void pending() {
+      const auto read = peer->exchange<ReviewChangeSet>(QueryReview{.request_id = 9, .path = work, .source = ""});
+
+      check(read.comments.size() == 1 && read.comments[0].state == ReviewCommentState::pending, "the comment stays pending");
+    }
+
+    runtime::TemporaryDirectory home{"/tmp/telar-review-send-XXXXXX"};
+    std::string root;
+    std::string work;
+    std::optional<EditorHost> editor_host;
+    std::optional<ProtocolPeer> peer;
+    Editor editor;
+    TabCreated agent;
+  };
+
+  void testReviewToAFocusedAgentStaysPending() {
+    ReviewDelivery review;
+    // A window shows the agent's pane focused: the prompt would land in what the person types.
+    ProtocolPeer window{review.editor_host->host->socket()};
+    const ds::Array<ClientLayoutNode, 1> nodes{ClientLayoutPane{review.agent.root_pane_id}};
+    const ds::Array<ClientTabLayout, 1> layouts{ClientTabLayout{review.agent.location, review.agent.root_pane_id, false, true, nodes}};
+
+    window.send(RequestRuntimeState{.client_identity = 64, .interactive = true});
+    window.send(UpdateClientLayout{true, 29, false, review.agent.location, layouts});
+    window.exchange<ClientList>(QueryClients{.request_id = 6});
+    review.send(review.agent.pane_generation, std::format("pane {} is focused in a window; comments stay pending.", review.agent.root_pane_id));
+    review.pending();
+  }
+
+  void testReviewToAChangedPaneStaysPending() {
+    ReviewDelivery review;
+
+    review.send(review.agent.pane_generation + 1, "That agent's pane changed; pick again.");
+    review.pending();
+  }
+
   const telar::testing::Case case_draws{"nvim_pane_wire.editor_pane_draws_and_takes_input", testEditorPaneDrawsAndTakesInput};
   const telar::testing::Case case_size{"nvim_pane_wire.editor_pane_follows_its_size", testEditorPaneFollowsItsSize};
   const telar::testing::Case case_tab{"nvim_pane_wire.editor_tab_is_announced", testEditorTabIsAnnounced};
@@ -1080,6 +1219,8 @@ namespace {
   const telar::testing::Case case_session{"nvim_pane_wire.editor_returns_with_the_session", testEditorReturnsWithTheSession};
   const telar::testing::Case case_configuration_replaces{"nvim_pane_wire.configuration_replaces_the_machines", testConfigurationReplacesTheMachines};
   const telar::testing::Case case_close{"nvim_pane_wire.closing_ends_the_editor", testClosingEndsTheEditor};
+  const telar::testing::Case case_review_focused{"nvim_pane_wire.review_to_a_focused_agent_stays_pending", testReviewToAFocusedAgentStaysPending};
+  const telar::testing::Case case_review_changed{"nvim_pane_wire.review_to_a_changed_pane_stays_pending", testReviewToAChangedPaneStaysPending};
   const telar::testing::Case case_missing{"nvim_pane_wire.missing_neovim_fails_the_request", testMissingNeovimFailsTheRequest};
 
 }

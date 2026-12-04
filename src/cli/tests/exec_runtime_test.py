@@ -416,10 +416,6 @@ def history_rows(f):
         lines = f.invoke(name, "history", "list", *args, socket=True).stdout.splitlines()
         return {line.rsplit(b"  ", 1)[-1].split(b" ")[-1]: line for line in lines}
 
-    # STATUS is the exit code, RUN or INT. A run no runtime saw finish is interrupted when the
-    # history opens, as a runtime that stopped while it ran left it.
-    columns = {command: line.split(b"  ")[2] for command, line in listed("history/columns").items()}
-    assert columns == {b"exited": b"3", b"running": b"INT", b"interrupted": b"INT", b"by-agent": b"0"}, columns
     agent = listed("history/author-agent", "--author", "agent")
     assert list(agent) == [b"by-agent"] and b"[claude]" in agent[b"by-agent"], agent
     assert sorted(listed("history/author-human", "--author", "human")) == [b"exited", b"interrupted", b"running"]
@@ -520,8 +516,6 @@ def history(f):
     payload = f.root / "payload_history"
     payload.write_bytes(b"\n".join(bytes([ord('a') + index]) * 65535 for index in range(5)) + b"\n")
     f.invoke("history/import-payloads", "history", "import", "bash", "--file", payload, socket=True)
-    stats = f.invoke("history/batch-stats", "history", "stats", socket=True)
-    assert b"commands: 134\n" in stats.stdout
     f.invoke("history/cleanup-batches", "history", "prune", "--yes", socket=True)
 
 

@@ -1031,7 +1031,7 @@ FocusScope {
 
                             required property var record
                             required property int index
-                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "worktree" || record.kind === "match"
+                            readonly property bool entry: record.kind === "entry" || record.kind === "added" || record.kind === "change" || record.kind === "pane" || record.kind === "worktree" || record.kind === "match" || record.kind === "review"
                             readonly property real leading: root.gutter + record.depth * root.indent
                             // A heading or a note, which the list says in the window's own font.
                             readonly property bool said: record.kind === "header" || record.kind === "note"
@@ -1215,7 +1215,7 @@ FocusScope {
                                 CellText {
                                     width: implicitWidth
                                     height: parent.height
-                                    visible: row.record.kind === "change" && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
+                                    visible: (row.record.kind === "change" || row.record.kind === "review") && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
                                     text: "+" + row.record.linesAdded
                                     grid: root.tinyGrid
                                     color: root.colors.green
@@ -1225,10 +1225,88 @@ FocusScope {
                                 CellText {
                                     width: implicitWidth
                                     height: parent.height
-                                    visible: row.record.kind === "change" && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
+                                    visible: (row.record.kind === "change" || row.record.kind === "review") && (row.record.linesAdded > 0 || row.record.linesRemoved > 0)
                                     text: "−" + row.record.linesRemoved
                                     grid: root.tinyGrid
                                     color: root.colors.red
+                                }
+
+                                // In the review lens: its open blockers, how many of its hunks
+                                // were viewed, and a bar.
+                                CellText {
+                                    objectName: "explorerReviewBlockers"
+                                    width: implicitWidth
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.blockers > 0
+                                    text: row.record.blockers + (row.record.blockers === 1 ? " blocker" : " blockers")
+                                    grid: root.tinyGrid
+                                    color: root.colors.red
+                                }
+
+                                // The flags the runtime's configuration raised on it.
+                                Repeater {
+                                    model: row.record.kind === "review" && (row.record.flags ?? "").length > 0 ? row.record.flags.split(" ") : []
+
+                                    delegate: Item {
+                                        id: flagChip
+
+                                        required property var modelData
+
+                                        objectName: "explorerReviewFlag"
+                                        y: Math.round(((parent?.height ?? height) - height) / 2)
+                                        width: flagText.implicitWidth + 8 * root.ratio
+                                        height: Math.round((root.tinyGrid.cellHeight ?? 14) + 2 * root.ratio)
+
+                                        NativeRoundedRectangle {
+                                            anchors.fill: parent
+                                            radius: 3 * root.ratio
+                                            color: "transparent"
+                                            borderWidth: root.edge
+                                            borderColor: root.colors.yellow
+                                            borderAlpha: 1
+                                        }
+
+                                        CellText {
+                                            id: flagText
+                                            x: 4 * root.ratio
+                                            width: implicitWidth
+                                            height: parent.height
+                                            text: flagChip.modelData.replace(/_/g, " ")
+                                            grid: root.tinyGrid
+                                            color: root.colors.yellow
+                                        }
+                                    }
+                                }
+
+                                CellText {
+                                    objectName: "explorerReviewViewed"
+                                    width: implicitWidth
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.hunks > 0
+                                    text: row.record.viewed + " of " + row.record.hunks + " viewed"
+                                    grid: root.tinyGrid
+                                    color: row.record.viewed >= row.record.hunks ? root.colors.green : root.colors.subtext0
+                                }
+
+                                Item {
+                                    width: Math.round(28 * root.ratio)
+                                    height: parent.height
+                                    visible: row.record.kind === "review" && row.record.hunks > 0
+
+                                    Rectangle {
+                                        y: Math.round((parent.height - height) / 2)
+                                        width: parent.width
+                                        height: Math.max(2, Math.round(3 * root.ratio))
+                                        radius: height / 2
+                                        color: root.colors.surface1
+
+                                        Rectangle {
+                                            width: parent.width * Math.min(1, row.record.viewed / Math.max(1, row.record.hunks))
+                                            height: parent.height
+                                            radius: parent.radius
+                                            color: root.colors.green
+                                        }
+                                    }
                                 }
 
                                 // An editor of its machine has it in a buffer: a ring, and a
@@ -1287,8 +1365,8 @@ FocusScope {
                                 Item {
                                     width: Math.max(Math.round(2.4 * (root.smallGrid.cellWidth ?? 8)), below.visible ? below.implicitWidth : 0)
                                     height: parent.height
-                                    // A pane and a worktree are no paths git says something of.
-                                    visible: row.record.kind !== "pane" && row.record.kind !== "worktree"
+                                    // A pane, a worktree and a file of the review are no paths git says something of here.
+                                    visible: row.record.kind !== "pane" && row.record.kind !== "worktree" && row.record.kind !== "review"
 
                                     CellText {
                                         id: below
@@ -1429,7 +1507,8 @@ FocusScope {
                                 visible: row.record.kind === "note"
                                 text: row.record.kind === "note" ? (row.record.name ?? "") : ""
                                 pixelSize: 11 * root.ratio
-                                color: root.colors.overlay1
+                                // The review's evidence is green when it passed and red when not.
+                                color: (row.record.tone ?? "context") === "context" ? root.colors.overlay1 : root.toneColor(row.record.tone)
                             }
 
                             // A removed row's name is struck through.

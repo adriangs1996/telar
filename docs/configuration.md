@@ -153,6 +153,7 @@ delete your configuration.
 | Optional model-generated titles and command suggestions | [Runtime model commands](#runtime-model-commands) |
 | Custom bars, menus and panels | [Bars](#bars) |
 | Actions and shortcuts | [Bindings](#bindings) |
+| What puts a file first in a review | [Review flags](#review-flags) |
 | Runtime settings and Lua restrictions | [Environment and reload](#environment-and-reload) |
 
 The remaining Lua snippets are **fields or expressions to merge into your
@@ -1512,6 +1513,14 @@ have no default binding, and plugins cannot run them. `telar process` and
 `telar.action.theme_picker()` opens the [theme picker](#theme-picker) over the
 window. It has no default binding, and plugins cannot run it.
 
+`telar.action.review({ source = "worktree:fix-auth" })`, or `telar.action.review("main..HEAD")`,
+opens that [review](editor.md#review-changes) in the editor pane of the focused tab: the
+window runs `telar review SOURCE` itself. Without a source it opens the palette's list of
+them, as **Review changes…** does: the worktree's uncommitted changes, each worktree telar
+made that is ahead of its base, with its count, and a range typed as `A..B` or a pull request
+as `pr:N`. In the palette,
+`%` starts that list. It has no default binding.
+
 `telar.action.path_picker()` opens a fuzzy finder over the files and
 directories under the focused pane's directory, anchored at its cursor. Enter
 pastes the chosen path relative to the pane's directory, Alt+Enter pastes it
@@ -1797,6 +1806,56 @@ The client encodes the result for the focused pane's current cursor, keypad,
 and bracketed-paste modes. Raw terminal escape sequences are not part of the
 Lua API.
 
+## Review flags
+
+A review's flags are predicates over each changed file. A file a flag raises on comes first in
+the explorer's [review lens](explorer.md#six-lenses), the files with more flags before, with a
+chip for each. A flag never blocks a review, a stage or a commit. telar raises five of its own:
+
+| Flag | Raises on |
+| --- | --- |
+| `test_removed` | A deleted test file, or an added line that skips or disables a test (`it.skip`, `xit`, `@pytest.mark.skip`, `#[ignore]`, `GTEST_SKIP`, `@Disabled`, `t.Skip(`...) |
+| `ci` | CI configuration: `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/`, `Jenkinsfile`... |
+| `dependencies` | A dependency manifest or lock file (`package.json`, `Cargo.lock`, `go.mod`, `Gemfile`, `pyproject.toml`...), or a CMake file whose changed lines bring in a package |
+| `mode` | A file whose mode changed, such as one made executable |
+| `secret` | An added line in which telar's history redaction finds a token or a private key |
+
+`runtime.review.flags` adds a flag, replaces one of telar's under the same name, or turns one off
+with `false`. A profile's `runtime.review.flags` applies over the root's:
+
+```lua
+runtime = {
+  review = {
+    flags = {
+      secret = false,
+      migration = function(file)
+        return file.path:find("^db/migrate/") ~= nil
+      end,
+    },
+  },
+},
+```
+
+A predicate gets one file and raises the flag when it returns anything but `nil` or `false`. The
+file is a table of:
+
+| Field | Value |
+| --- | --- |
+| `path`, `old_path` | Its path from the repository's root; `old_path` only for a rename |
+| `status` | `added`, `modified`, `deleted`, `renamed` or `type_changed` |
+| `group` | `code`, `tests`, `docs` or `folded` |
+| `binary` | Whether git diffs it as binary |
+| `old_mode`, `new_mode` | Its modes in octal, such as `100755`; `""` when it has none on that side |
+| `added`, `removed` | Its added and removed lines, as strings |
+| `secrets` | How many of its added lines hold a token or a private key |
+
+A flag is named by at most 32 letters, digits, `_` or `-`, and a configuration names at most 16;
+`telar config check` refuses anything else. The review evaluates the file again in a disposable
+VM of its own, once for each change set it has not seen, and keeps only the names each predicate
+raised. One predicate may use 5 million instructions and 100 ms on one file, and all of them 2 s
+on a change set: a predicate that fails or runs out drops for the rest of the change set, and
+one that would take longer leaves its files unflagged.
+
 ## Environment and reload
 
 The configuration VM exposes base, coroutine, math, string, table, and UTF-8
@@ -1835,7 +1894,8 @@ the presenter observes that version and paints the new appearance on its paced
 frame.
 
 The runtime evaluates the same file in a disposable VM and retains only typed,
-validated values. No Lua state or closure enters the runtime process.
+validated values. No Lua state or closure outlives that VM; a review's
+[flags](#review-flags) evaluate the file again in one of their own.
 `runtime.history.path` is resolved relative to the directory containing
 `config.lua`; its parent directory must already exist.
 `runtime.history.command_filters` and `cwd_filters` each accept at most 64

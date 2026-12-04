@@ -273,7 +273,7 @@ export {
       // "horizontal"} is "split-horizontal".
       static tbc::val_a<std::string_view> builtinName(const lua::Value& action, tbc::val_a<std::string_view> kind);
 
-      static constexpr ds::Array<std::string_view, 65> builtin_names{"new-editor", "new-editor-tab", "editor-files", "editor-grep", "editor-buffers", "next-machine", "previous-machine", "machine-picker", "add-machine", "explorer", "monitor", "process-picker", "process-terminate", "process-kill", "process-stop", "process-continue", "process-lower-priority", "process-copy-command", "process-focus-pane", "process-review-stack", "process-review-files", "process-review-logs", "scroll-pane-up", "scroll-pane-down", "split-horizontal", "split-vertical", "focus-left", "focus-right", "focus-up", "focus-down", "navigate-left", "navigate-right", "navigate-up", "navigate-down", "resize-left", "resize-right", "resize-up", "resize-down", "toggle-pane-fullscreen", "toggle-sidebar", "resize-sidebar-left", "resize-sidebar-right", "toggle-workspace-list", "leave-worktree", "forget-gone-worktrees", "new-workspace", "rename-workspace", "close-pane", "new-tab", "next-tab", "previous-tab", "rename-tab", "close-tab", "move-tab-previous", "move-tab-next", "detach", "copy-mode", "goto-picker", "palette", "history-palette", "path-picker", "suggest-command", "close-panel", "refresh-panel", "theme-picker"};
+      static constexpr ds::Array<std::string_view, 66> builtin_names{"new-editor", "new-editor-tab", "editor-files", "editor-grep", "editor-buffers", "next-machine", "previous-machine", "machine-picker", "add-machine", "explorer", "monitor", "process-picker", "process-terminate", "process-kill", "process-stop", "process-continue", "process-lower-priority", "process-copy-command", "process-focus-pane", "process-review-stack", "process-review-files", "process-review-logs", "scroll-pane-up", "scroll-pane-down", "split-horizontal", "split-vertical", "focus-left", "focus-right", "focus-up", "focus-down", "navigate-left", "navigate-right", "navigate-up", "navigate-down", "resize-left", "resize-right", "resize-up", "resize-down", "toggle-pane-fullscreen", "toggle-sidebar", "resize-sidebar-left", "resize-sidebar-right", "toggle-workspace-list", "leave-worktree", "forget-gone-worktrees", "new-workspace", "rename-workspace", "close-pane", "new-tab", "next-tab", "previous-tab", "rename-tab", "close-tab", "move-tab-previous", "move-tab-next", "detach", "copy-mode", "goto-picker", "palette", "history-palette", "path-picker", "suggest-command", "close-panel", "refresh-panel", "theme-picker", "review-changes"};
 
       static void builtin(const lua::Value& value);
       static bool validIndex(std::string_view number) noexcept;
@@ -2281,6 +2281,8 @@ export {
       unstage,
       discard,
       commit,
+      // The review of the changes, or of the worktree, under the selection.
+      review,
       cycle_sort,
       toggle_hidden,
       toggle_ignored,
@@ -2301,7 +2303,7 @@ export {
 
     // The name the configuration gives each command, in the order of the commands. `none` names
     // no command a key can take.
-    inline constexpr ds::Array<std::string_view, 81> explorer_command_names{
+    inline constexpr ds::Array<std::string_view, 82> explorer_command_names{
         "none",
         "down",
         "up",
@@ -2369,6 +2371,7 @@ export {
         "unstage",
         "discard",
         "commit",
+        "review",
         "cycle_sort",
         "toggle_hidden",
         "toggle_ignored",

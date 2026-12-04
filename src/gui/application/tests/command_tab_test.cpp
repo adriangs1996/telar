@@ -186,6 +186,36 @@ namespace {
     check(budget.liveBytes() == 0, "command generations must release every injected allocation");
   }
 
+  // `telar.action.review`: with a source, the command the window runs itself; without one, the
+  // palette's list of sources.
+  void reviewActionsNameTheirSource() {
+    telar::testing::TestMemory adapter;
+    telar::Memory& memory = adapter;
+    const application::ConfigurationSourceText source{
+        .source = R"(
+          return {api_version=2,client={keybindings={
+            telar.bind({'r'},telar.action.review('worktree:fix')),
+            telar.bind({'R'},telar.action.review())}}}
+        )",
+        .directory = {},
+        .profile = {},
+    };
+    const application::ConfigurationGeneration generation{memory, source};
+    const auto configured = generation.input().configured;
+    const auto tab = std::ranges::find(configured, BindingActionKind::command_tab, [](const auto& binding) {
+      return binding.action.kind;
+    });
+
+    check(tab != configured.end(), "a source is a command");
+
+    const auto& named = requireValue(generation.commandTab(tab->action));
+
+    check(named.argv().size() == 3 && named.arguments[0] == "telar" && named.arguments[1] == "review" && named.arguments[2] == "worktree:fix", "a source is `telar review SOURCE`");
+    check(std::ranges::any_of(configured, [](const auto& binding) {
+      return binding.action.kind == BindingActionKind::review_changes;
+    }), "none opens the palette's sources");
+  }
+
   void aLargeBatchCanExpireItsEarlierRecentRows() {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
@@ -478,6 +508,7 @@ namespace {
     }
   }
 
+  const telar::testing::Case case_review_actions{"command_tab.review_actions_name_their_source", reviewActionsNameTheirSource};
   const telar::testing::Case case_retained_and_recent_command_lifetimes{"command_tab.retained_and_recent_command_lifetimes", retainedAndRecentCommandLifetimes};
   const telar::testing::Case case_command_references_preserve_bit_patterns_and_reject_malformed_ids{"command_tab.command_references_preserve_bit_patterns_and_reject_malformed_ids", commandReferencesPreserveBitPatternsAndRejectMalformedIds};
   const telar::testing::Case case_render_rows_remain_valid_until_the_next_render{"command_tab.render_rows_remain_valid_until_the_next_render", renderRowsRemainValidUntilTheNextRender};

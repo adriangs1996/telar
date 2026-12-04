@@ -85,6 +85,7 @@ Window {
             onTransferCancelled: id => telar.explorer.cancelTransfer(id)
             onAgentSelected: key => telar.commands.execute(WindowActions.Action.select_agent, key)
             onAgentPeekRequested: key => telar.commands.peekActivity(key)
+            onAgentReviewRequested: key => telar.commands.reviewActivity(key)
             onSidebarResized: requestedWidth => telar.display.setSidebarWidth(requestedWidth)
             onElementActivated: (slot, key, revision, element) => telar.commands.activateElement(slot, key, revision, element)
         }

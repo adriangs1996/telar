@@ -20,6 +20,7 @@ Options:
                   or 80)
 
 Limits: render.max_markdown_bytes (4 MiB of source) and render.max_document_bytes (6000 KiB
-of rendered document). Invalid UTF-8 is shown as U+FFFD. Raw HTML is shown verbatim.
+of rendered document). A code block past 64 KiB is not coloured. Invalid UTF-8 is shown as
+U+FFFD. Raw HTML is shown verbatim.
 
 Exit status: 0 after showing the document, 1 when the source cannot be read or exceeds a limit.

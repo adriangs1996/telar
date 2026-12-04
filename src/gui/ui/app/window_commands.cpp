@@ -109,6 +109,7 @@ namespace telar::gui::qt {
       case window_actions::Action::process_review_files:
       case window_actions::Action::process_review_logs:
       case window_actions::Action::theme_picker:
+      case window_actions::Action::review_changes:
         return PaneDirection::down;
       }
 
@@ -186,6 +187,7 @@ namespace telar::gui::qt {
       case window_actions::Action::process_review_files:
       case window_actions::Action::process_review_logs:
       case window_actions::Action::theme_picker:
+      case window_actions::Action::review_changes:
         return Dialog::none;
       }
 
@@ -196,7 +198,7 @@ namespace telar::gui::qt {
     ds::Option<window_actions::Action> nativeAction(BindingActionKind kind) noexcept {
       using Native = window_actions::Action;
       using Binding = BindingActionKind;
-      constexpr auto actions = ds::Array<std::pair<Binding, Native>, 55>{
+      constexpr auto actions = ds::Array<std::pair<Binding, Native>, 56>{
           {
               {Binding::new_tab, Native::new_tab},
               {Binding::new_editor, Native::new_editor},
@@ -253,6 +255,7 @@ namespace telar::gui::qt {
               {Binding::process_review_files, Native::process_review_files},
               {Binding::process_review_logs, Native::process_review_logs},
               {Binding::theme_picker, Native::theme_picker},
+              {Binding::review_changes, Native::review_changes},
           },
       };
 
@@ -597,6 +600,7 @@ namespace telar::gui::qt {
     case BindingActionKind::process_review_files:
     case BindingActionKind::process_review_logs:
     case BindingActionKind::theme_picker:
+    case BindingActionKind::review_changes:
     case BindingActionKind::palette:
     case BindingActionKind::callback:
     case BindingActionKind::expression:
@@ -632,8 +636,12 @@ namespace telar::gui::qt {
     const auto command = configuration_source_.commandTab(action, resolved);
     if (!command) {
       notified(u"That command tab expired"_s);
-    } else if (application::nvim::editCommand(store_.sessionMut(), command->argv())) {
-      // `telar.action.edit`: the window opened the file itself, without a tab for the command.
+    } else if (const auto argv = command->argv(); argv.size() == 2 && argv[0] == "telar" && argv[1] == "review") {
+      // `telar.action.review()` without a source: the palette lists them.
+      dialogs_.showPalette(application::palette::PaletteMode::review);
+    } else if (application::nvim::reviewCommand(store_.sessionMut(), command->argv()) || application::nvim::editCommand(store_.sessionMut(), command->argv())) {
+      // `telar.action.review(SOURCE)` and `telar.action.edit`: the window opened the review or the
+      // file itself, without a tab for the command.
       return;
     } else if (application::workbench::createCommandTab(store_.sessionMut(), *command) == application::TabCreationOutcome::busy) {
       notified(u"tabs.one_operation_in_flight: limit 1 tab operation reached"_s);
@@ -680,6 +688,12 @@ namespace telar::gui::qt {
   void WindowCommands::peekActivity(const QString& identity) {
     interact([&] {
       activity_selection_.select(identity, true);
+    });
+  }
+
+  void WindowCommands::reviewActivity(const QString& identity) {
+    interact([&] {
+      activity_selection_.select(identity, false, true);
     });
   }
 
@@ -736,6 +750,7 @@ namespace telar::gui::qt {
     case ClientAction::plugin_disable:
     case ClientAction::plugin_run:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       return false;
     }
 
@@ -830,6 +845,7 @@ namespace telar::gui::qt {
     case ClientAction::plugin_list:
     case ClientAction::plugin_get:
     case ClientAction::editor_open:
+    case ClientAction::review_open:
       application::UnsupportedClientCommand{}(message, reply);
       return;
     }
@@ -1014,7 +1030,7 @@ namespace telar::gui::qt {
       return;
     }
 
-    if (requestOverlay(action)) {
+    if (requestOverlay(action) || requestPalette(action)) {
       return;
     }
 
@@ -1029,12 +1045,8 @@ namespace telar::gui::qt {
     } else if (action == window_actions::Action::history) {
       dialogs_.show(Dialog::history);
       history_.open();
-    } else if (action == window_actions::Action::palette || action == window_actions::Action::goto_picker) {
-      dialogs_.showPalette(action == window_actions::Action::palette ? application::palette::PaletteMode::all : application::palette::PaletteMode::navigate);
     } else if (action == window_actions::Action::path_picker) {
       dialogs_.showPaths();
-    } else if (action == window_actions::Action::suggest_command) {
-      dialogs_.showPalette(application::palette::PaletteMode::suggest);
     } else if (action == window_actions::Action::new_workspace || action == window_actions::Action::rename_tab || action == window_actions::Action::rename_workspace) {
       dialogs_.show(dialogFor(action));
     } else if (action == window_actions::Action::copy_mode) {
@@ -1066,6 +1078,24 @@ namespace telar::gui::qt {
     }
 
     return false;
+  }
+
+  bool WindowCommands::requestPalette(window_actions::Action action) {
+    using application::palette::PaletteMode;
+
+    if (action == window_actions::Action::palette) {
+      dialogs_.showPalette(PaletteMode::all);
+    } else if (action == window_actions::Action::goto_picker) {
+      dialogs_.showPalette(PaletteMode::navigate);
+    } else if (action == window_actions::Action::suggest_command) {
+      dialogs_.showPalette(PaletteMode::suggest);
+    } else if (action == window_actions::Action::review_changes) {
+      dialogs_.showPalette(PaletteMode::review);
+    } else {
+      return false;
+    }
+
+    return true;
   }
 
   void WindowCommands::cancelCurrentInteraction() {
@@ -1158,6 +1188,7 @@ namespace telar::gui::qt {
     case window_actions::Action::process_review_files:
     case window_actions::Action::process_review_logs:
     case window_actions::Action::theme_picker:
+    case window_actions::Action::review_changes:
       return false;
     }
 

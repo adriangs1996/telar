@@ -56,6 +56,10 @@ export {
       // The files the editor's buffers show, which is no surface: the same rule tells it.
       [[nodiscard]] std::span<const Byte> openFiles(const NvimScreen& screen);
 
+      // The next NvimSlots of the frame: where the review's slots are on a grid that changed, for
+      // an editor that ever defined one; empty once every such grid was written.
+      [[nodiscard]] std::span<const Byte> slots(const NvimScreen& screen);
+
       // The NvimFrame that ends the frame.
       [[nodiscard]] std::span<const Byte> end(const NvimScreen& screen);
 
@@ -80,6 +84,7 @@ export {
       std::uint64_t seen_ = 0;
       std::uint64_t frame_ = 0;
       std::size_t grid_ = 0;
+      std::size_t slot_grid_ = 0;
       std::uint32_t row_ = 0;
       // Whether the grid being sent has had its first message, whether every row of it goes, and
       // whether the client moves the rows it has as the grid's last scrolls did.

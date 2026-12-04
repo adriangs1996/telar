@@ -27,6 +27,7 @@ import telar.wire.editor;
 import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.vocabulary;
 import telar.base.ds;
 import telar.base.memory.allocators;
@@ -163,10 +164,19 @@ namespace {
     check(application::nvim::editCommand(client, named.view()) && transport.last<NvimOpen>().path == "/srv/app/docs/notes.md" && transport.last<NvimOpen>().line == 5, "a file named from the pane's directory, at its line");
     check(!application::nvim::editCommand(client, other.view()) && !application::nvim::editCommand(client, named.view().first(2)), "any other command is not the editor's");
 
+    // `telar.action.review(SOURCE)`: the review opens in the tab's editor, without a tab of its own.
+    const ds::Array<std::string_view, 3> reviewed{"telar", "review", "worktree:fix"};
+
+    check(application::nvim::reviewCommand(client, reviewed.view()) && transport.last<NvimReview>().source == "worktree:fix" && transport.last<NvimReview>().pane_id == editor_pane, "a review opens in the editor of the tab");
+    check(!application::nvim::reviewCommand(client, reviewed.view().first(2)) && !application::nvim::reviewCommand(client, other.view()), "without a source the palette lists them; any other command is not the review's");
+
     // The same from another program, through the runtime: `telar edit FILE:LINE`.
     application::workbench::focusPane(client, 1);
     deliver(client, ClientCommand{.request_id = 9, .route = {.id = 1, .generation = 1}, .action = ClientAction::editor_open, .target_id = 1, .value = 12, .text = "/srv/app/third.cpp"});
     check(transport.last<NvimOpen>().path == "/srv/app/third.cpp" && transport.last<NvimOpen>().line == 12 && transport.last<CompleteClientCommand>().status == ClientCommandStatus::admitted, "a routed command opens the file and is admitted");
+    application::workbench::focusPane(client, 1);
+    deliver(client, ClientCommand{.request_id = 10, .route = {.id = 1, .generation = 1}, .action = ClientAction::review_open, .target_id = 1, .text = "uncommitted"});
+    check(transport.last<NvimReview>().source == "uncommitted" && transport.last<NvimReview>().pane_id == editor_pane && transport.last<CompleteClientCommand>().status == ClientCommandStatus::admitted, "`telar review` from a pane opens the review in its tab's editor");
   }
 
   // The focus leaves an editor by its side when it has no window there, which the runtime says.
@@ -353,6 +363,28 @@ namespace {
     check(transport.count(ClientTag::request_snapshot) == snapshots + 1 && transport.last<RequestSnapshot>().pane_id == editor_pane, "the screen is asked for whole, once");
   }
 
+  // A tab another client opens or closes in the workspace makes the window ask each pane for its
+  // screen whole. The editor's comes back under the frame the window already has: taken and
+  // acknowledged, or the runtime holds every later frame and prompt for an acknowledgement.
+  void resyncTakesTheEditorsScreenAgain() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openEditor(client, transport);
+    const Row row{8, 0, "telar"};
+
+    deliver(client, NvimGrid{.pane_id = editor_pane, .frame_id = 1, .grid = 1, .columns = 8, .rows = 1, .full = true, .spans = {&row.span, 1}});
+    check(deliver(client, NvimFrame{.pane_id = editor_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"}) == application::Change::editor);
+    deliver(client, ResyncRequired{.workspace = client.findPane(editor_pane)->location.workspace});
+    check(transport.last<RequestSnapshot>().pane_id == editor_pane, "the editor's screen is asked for whole");
+
+    const auto acks = transport.count(ClientTag::frame_ack);
+
+    deliver(client, NvimGrid{.pane_id = editor_pane, .frame_id = 1, .grid = 1, .columns = 8, .rows = 1, .full = true, .spans = {&row.span, 1}});
+    check(deliver(client, NvimFrame{.pane_id = editor_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"}) == application::Change::editor && transport.count(ClientTag::frame_ack) == acks + 1, "the frame that stands alone is shown and acknowledged");
+  }
+
   void promptIsAnsweredThroughTheSession() {
     SystemAllocator memory;
     Transport transport;
@@ -489,6 +521,7 @@ namespace {
   const telar::testing::Case case_navigation{"nvim_session.navigation_asks_the_editor_first", navigationAsksTheEditorFirst};
   const telar::testing::Case case_explorer{"nvim_session.editor_tells_the_explorer", editorTellsTheExplorer};
   const telar::testing::Case case_lost{"nvim_session.lost_frame_asks_for_the_screen_once", lostFrameAsksForTheScreenOnce};
+  const telar::testing::Case case_resync{"nvim_session.resync_takes_the_editors_screen_again", resyncTakesTheEditorsScreenAgain};
   const telar::testing::Case case_prompt{"nvim_session.prompt_is_answered_through_the_session", promptIsAnsweredThroughTheSession};
   const telar::testing::Case case_clipboard{"nvim_session.clipboard_read_is_allowed_in_the_editor", clipboardReadIsAllowedInTheEditor};
   const telar::testing::Case case_tab{"nvim_session.editor_tab_is_a_tab_like_any_other", editorTabIsATabLikeAnyOther};

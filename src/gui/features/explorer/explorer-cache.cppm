@@ -10,6 +10,7 @@ import telar.base.ds;
 import telar.tbc;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.review;
 import telar.wire.runtime;
 
 export namespace telar::gui::features::explorer {
@@ -55,6 +56,10 @@ export namespace telar::gui::features::explorer {
     // runtime lists them at all: the session says so when the explorer opens.
     Worktrees worktrees;
     bool lists_worktrees = false;
+    // The review of the worktree a window on its lens is in, and whether this machine's runtime
+    // reviews at all.
+    Review review;
+    bool reviews = false;
     // The paths inspected: the selected one's preview, and each file whose diff a row unfolds.
     ds::Vec<ds::Box<Inspection, Memory>, Memory> inspections;
     // What a filter found below a window's root, and whether this machine's runtime searches
@@ -125,6 +130,8 @@ export namespace telar::gui::features::explorer {
     touches,
     // The worktrees of the repository `path` is in.
     worktrees,
+    // The review of the worktree `path` is in.
+    review,
   };
 
   struct Need {
@@ -157,6 +164,9 @@ export namespace telar::gui::features::explorer {
   bool receive(State& state, const DirectorySizes& sizes);
   bool receive(State& state, const RepositoryChanges& changes);
   bool receive(State& state, const RepositoryWorktrees& answer);
+  bool receive(State& state, const ReviewChangeSet& answer);
+  // A review of the worktree `root` changed: what is held of it is asked again.
+  bool receive(State& state, const ReviewChanged& changed) noexcept;
   bool receive(State& state, const FileInspection& inspection);
   bool receive(State& state, const FilesChanged& changed);
   bool receive(State& state, const ChangesCommitted& committed);

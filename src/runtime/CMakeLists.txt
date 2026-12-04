@@ -55,6 +55,12 @@ configure_file(plugins/bootstrap.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/p
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua" TELAR_TRAFFIC_API)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua")
 configure_file(plugins/traffic_api.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/traffic_api.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua" TELAR_REVIEW_FLAGS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua")
+configure_file(review/flags/flags.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/review_flags.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/review/service/pi_reviewer.ts" TELAR_PI_REVIEWER)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/review/service/pi_reviewer.ts")
+configure_file(review/service/pi_reviewer.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/pi_reviewer.inc" @ONLY)
 # The shell integration scripts are compiled in: remote hosts receive only the executables.
 foreach(script IN ITEMS "ZSHENV=zshenv.zsh" "ZSH=telar.zsh" "BASH=telar.bash" "FISH=telar.fish" "SSH=ssh.sh" "REMOTE=remote.sh")
   string(REPLACE "=" ";" script "${script}")
@@ -76,7 +82,7 @@ configure_file(terminal/shell_completion/scripts.inc.in "${CMAKE_CURRENT_BINARY_
 # What an embedded Neovim is taught is compiled in too: telar's side of the conversation, and
 # the modules of integrations/nvim it loads without anything installed on the host.
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../integrations/nvim/lua/telar" telar_nvim_modules)
-foreach(script IN ITEMS "BOOTSTRAP=${CMAKE_CURRENT_SOURCE_DIR}/nvim/editor/bootstrap.lua" "INIT=${telar_nvim_modules}/init.lua" "THEME=${telar_nvim_modules}/theme.lua" "TINT=${telar_nvim_modules}/tint.lua" "NAVIGATE=${telar_nvim_modules}/navigate.lua")
+foreach(script IN ITEMS "BOOTSTRAP=${CMAKE_CURRENT_SOURCE_DIR}/nvim/editor/bootstrap.lua" "INIT=${telar_nvim_modules}/init.lua" "THEME=${telar_nvim_modules}/theme.lua" "TINT=${telar_nvim_modules}/tint.lua" "NAVIGATE=${telar_nvim_modules}/navigate.lua" "REVIEW=${telar_nvim_modules}/review.lua")
   string(REPLACE "=" ";" script "${script}")
   list(GET script 0 script_name)
   list(GET script 1 script_file)
@@ -139,7 +145,7 @@ endif()
 
 # The domains of docs/build/modules.json (process_layers), lowest first.
 foreach(domain IN ITEMS diagnostics transport server/config suggestions host workers
-    terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files nvim metrics terminal history
+    terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files nvim metrics terminal history review
     terminal/command_capture terminal/graphics agents traffic/tap agents/observation core/model
     traffic/http1 traffic/http traffic/exchange_capture traffic/http2 traffic/tls traffic/redirect
     traffic traffic/proxy plugins workspaces/editors core/persistence core server)

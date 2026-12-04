@@ -191,6 +191,7 @@ export {
       case ServerTag::nvim_tab_line:
       case ServerTag::nvim_open_files:
       case ServerTag::nvim_prompt:
+      case ServerTag::nvim_slots:
         return DeliveryLane::cells;
       case ServerTag::agent_snapshot:
         return DeliveryLane::agents;
@@ -215,6 +216,7 @@ export {
       case ServerTag::pane_scrollback:
         return DeliveryLane::scrollback;
       case ServerTag::pane_document:
+      case ServerTag::nvim_card:
         return DeliveryLane::document;
       case ServerTag::pane_git:
         return DeliveryLane::git;
@@ -269,6 +271,9 @@ export {
       case ServerTag::directory_sizes:
       case ServerTag::repository_changes:
       case ServerTag::repository_worktrees:
+      case ServerTag::review_change_set:
+      case ServerTag::review_changed:
+      case ServerTag::review_commented:
       case ServerTag::file_inspection:
       case ServerTag::files_changed:
       case ServerTag::changes_committed:

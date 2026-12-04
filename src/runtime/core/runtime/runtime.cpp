@@ -16,6 +16,7 @@ import telar.platform.paths;
 import telar.plugins;
 import telar.runtime.workspaces.git_status;
 import telar.runtime.terminal.text_reader;
+import telar.runtime.terminal.command_capture.tracker;
 import telar.base.editors;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
@@ -503,6 +504,11 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
+  const AgentRegistry<ConcurrentMemory>& AgentService<Poller, History>::registry() const noexcept {
+    return agents_;
+  }
+
+  template <EventLoop Poller, HistoryEventSink History>
   void AgentService<Poller, History>::observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider) {
     auto* agent = agents_.findMut(pane.id, pane.generation);
     if (agent != nullptr && agent->process_identity && provider == AgentProvider::unknown) {
@@ -667,6 +673,11 @@ namespace telar::runtime {
     }
 
     sounds_.clear();
+  }
+
+  template <EventLoop Poller, HistoryEventSink History>
+  std::span<const AgentSoundNotification> AgentService<Poller, History>::sounds() const noexcept {
+    return sounds_.queued();
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1043,7 +1054,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request) {
+  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const ClientStore& clients, const LaunchTab& request, std::uint64_t origin) {
     if (request.launch.cwd_source != 0) {
       throw RequestError{FailureCode::invalid_request, "A background tab requires an explicit working directory"};
     }
@@ -1064,11 +1075,12 @@ namespace telar::runtime {
         launch.cwd = ownDirectory(directory, workspace.path);
       }
 
-      const auto pane = panes.launch(model, {.owner_colors = owner_colors, .bare_prompt = bare_prompt, .location = TabLocation{.workspace = {.id = request.workspace}, .tab_id = tab_id}, .size = request.size}, launch).core.id;
+      const auto pane = panes.launch(model, {.owner_colors = ownerColors(model.workspaces, clients, request.workspace), .bare_prompt = ownerBarePrompt(model.workspaces, clients, request.workspace), .location = TabLocation{.workspace = {.id = request.workspace}, .tab_id = tab_id}, .size = request.size}, launch).core.id;
 
       require(model.workspaces, WorkspaceLocation{.id = request.workspace}).tabs.backMut().panes.push(pane);
       ++model.next_tab_id;
       ++model.workspace_revision;
+      notify(request.workspace, origin);
       return pane;
     } catch (...) {
       if (auto* current = model.workspaces.find(request.workspace)) {
@@ -1081,10 +1093,9 @@ namespace telar::runtime {
 
   template <EventLoop Poller, HistoryEventSink History>
   void WorkspaceService<Poller, History>::launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request) {
-    const auto pane = launchBackground(model, panes, ownerColors(model.workspaces, clients, request.workspace), ownerBarePrompt(model.workspaces, clients, request.workspace), request);
+    const auto pane = launchBackground(model, panes, clients, request, client_id);
     const auto& launched = Panes::require(model.panes, pane);
 
-    notify(launched.location.workspace.id, client_id);
     sendOpened(requireClient(clients, client_id), request.request_id, launched, false);
   }
 
@@ -1779,7 +1790,7 @@ namespace telar::runtime {
 
       launch.cwd = ownDirectory(directory, require(model.worktrees, request.worktree).path);
       launch.cwd_source = 0;
-      pane = services.workspaces.launchBackground(model, services.panes, Workspaces::ownerColors(model.workspaces, clients, workspace), Workspaces::ownerBarePrompt(model.workspaces, clients, workspace), LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch});
+      pane = services.workspaces.launchBackground(model, services.panes, clients, LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch}, client_id);
     } catch (...) {
       if (created) {
         model.workspaces.erase(workspace);
@@ -1985,6 +1996,7 @@ namespace telar::runtime {
         agent_files_(memory),
         file_moves_(memory),
         descriptions_(memory, background_, options.descriptions),
+        reviews_(memory, {.database = ds::String<ConcurrentMemory>{memory, options.review.empty() ? std::string_view{":memory:"} : options.review}.data(), .program = options.cli_executable, .configuration = options.review_configuration, .profile = options.review_profile, .data_home = options.data_home}),
         telemetry_(options.socket, proxy.status()) {
     model_.cli_executable = options.cli_executable;
     model_.capture_output = options.capture_output;
@@ -2009,6 +2021,7 @@ namespace telar::runtime {
     poller_.watch(workspace_git_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(shell_git_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(words_.descriptor(), eventToken(EventSource::worker, 0));
+    poller_.watch(reviews_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(shell_words_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(remote_entries_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(worktree_detection_.descriptor(), eventToken(EventSource::worker, 0));
@@ -2454,6 +2467,8 @@ namespace telar::runtime {
         background_.noteTouch({.pane = message.pane_id, .actor = TouchActor::agent, .provider = provider, .text = message.event, .directory = std::string_view{pane->core.cwd}, .seconds = secondsNow()});
       }
     }
+
+    reviewWrite(message.pane_id, message.event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -2839,6 +2854,510 @@ namespace telar::runtime {
     });
   }
 
+  namespace {
+
+    // `{"kind":"notify","message":…,"level":"warn"}`, which the review module shows with vim.notify.
+    tbc::val_a<ds::String<ConcurrentMemory>> reviewNotice(tbc::mut_a<ConcurrentMemory> memory, std::string_view message) {
+      ds::String<ConcurrentMemory> json{memory, R"({"kind":"notify","message":)"};
+
+      appendJsonText(json, message);
+      json.append(R"(,"level":"warn"})");
+      return json;
+    }
+
+    std::string_view slotName(ReviewSlotKind kind) noexcept {
+      return kind == ReviewSlotKind::hunk ? "hunk" : "card";
+    }
+
+    std::string_view actionName(ReviewAction action) noexcept {
+      switch (action) {
+        case ReviewAction::open:
+          return "open";
+        case ReviewAction::reply:
+          return "reply";
+        case ReviewAction::edit:
+          return "edit";
+        case ReviewAction::remove:
+          return "delete";
+        case ReviewAction::accept:
+          return "accept";
+        case ReviewAction::dismiss:
+          return "dismiss";
+        case ReviewAction::apply:
+          return "apply";
+        case ReviewAction::expand:
+          return "expand";
+        case ReviewAction::show_all:
+          return "show_all";
+        case ReviewAction::toggle_viewed:
+          return "toggle_viewed";
+      }
+
+      return "open";
+    }
+
+    // `{"kind":…,"id":"<id>","slot":…` and what `fields` adds, then `}`.
+    template <typename Fields>
+    tbc::val_a<ds::String<ConcurrentMemory>> slotCall(tbc::mut_a<ConcurrentMemory> memory, std::string_view kind, ReviewSlotKind slot, std::uint64_t id, const Fields& fields) {
+      ds::String<ConcurrentMemory> json{memory};
+
+      ds::formatTo(json, R"({{"kind":"{}","id":"{}","slot":"{}")", kind, id, slotName(slot));
+      fields(json);
+      json.push('}');
+      return json;
+    }
+
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimReview& message) {
+    const auto& client = requireClient(clients_, identity);
+    auto pane = requireNvim(model_.panes, message.pane_id);
+
+    if (client.attachment(message.pane_id) == nullptr) {
+      throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::editor;
+    request.pane = pane.core.id;
+    request.path.assign(pane.core.cwd.view());
+    request.text.assign(R"({"op":"open","source":)");
+    appendJsonText(request.text, message.source);
+    request.text.append(R"(,"path":)");
+    appendJsonText(request.text, message.path);
+    request.text.push('}');
+    pane.body.driver = client.id;
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimSlotMeasured& message) {
+    const auto json = slotCall(memory_, "measured", message.kind, message.id, [&](ds::String<ConcurrentMemory>& out) {
+      ds::formatTo(out, R"(,"rows":{})", message.rows);
+    });
+
+    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
+      return editor.review(json.view());
+    });
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimCardAction& message) {
+    // A button on a reply acts on that reply; the thread's own on the thread.
+    const auto id = message.comment != 0 ? message.comment : message.id;
+    const auto json = slotCall(memory_, "action", message.kind, id, [&](ds::String<ConcurrentMemory>& out) {
+      out.append(R"(,"action":")");
+      out.append(actionName(message.action));
+      out.push('"');
+    });
+
+    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
+      return editor.review(json.view());
+    });
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryReview& message) {
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::query;
+    request.client = requireClient(clients_, identity).id;
+    request.request_id = message.request_id;
+    request.path.assign(message.path);
+    request.source.assign(message.source);
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReviewComment& message) {
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::comment;
+    request.client = requireClient(clients_, identity).id;
+    request.request_id = message.request_id;
+    request.path.assign(message.path);
+    request.source.assign(message.source);
+    request.target = message.target;
+    request.file.assign(message.file);
+    request.from = message.from;
+    request.to = message.to;
+    request.reply_to = message.reply_to;
+    request.text.assign(message.text);
+
+    // The pane the CLI runs in names who wrote it: its agent's provider, or `agent`.
+    if (const auto* pane = message.pane_id != 0 ? model_.panes.find(message.pane_id) : nullptr) {
+      request.author_pane = pane->id;
+      if (const auto* agent = agents_.find(pane->id, pane->generation)) {
+        const auto* manifest = model_.manifests.find(agent->provider);
+
+        request.author.assign(manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
+      }
+    }
+
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::askReview(ReviewRequest&& request) {
+    request.now = static_cast<std::uint64_t>(wallMilliseconds());
+    for (const auto* worktree : model_.worktrees.items()) {
+      if (worktree == nullptr) {
+        continue;
+      }
+
+      auto& entry = request.worktrees.emplace(request.worktrees.memory());
+
+      entry.path.assign(worktree->path.view());
+      entry.branch.assign(worktree->branch.view());
+      entry.title.assign(worktree->title.view());
+      entry.base.assign(worktree->base.view());
+    }
+
+    for (const auto& agent : agents_.registry().records()) {
+      const auto* pane = model_.panes.find(agent->pane);
+
+      if (pane == nullptr || pane->generation != agent->generation) {
+        continue;
+      }
+
+      const auto* manifest = model_.manifests.find(agent->provider);
+      auto& entry = request.agents.emplace(request.agents.memory());
+
+      entry.pane = pane->id;
+      entry.generation = pane->generation;
+      entry.provider.assign(manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
+      entry.status.assign(agentStatusName(agent->status));
+      entry.directory.assign(pane->cwd.view());
+      entry.last_event.assign(agent->event.view());
+    }
+
+    reviewEvidence(request);
+
+    const auto pane = request.pane;
+    const auto client = request.client;
+    const auto request_id = request.request_id;
+
+    if (reviews_.request(std::move(request))) {
+      return;
+    }
+
+    constexpr std::string_view busy = "The review is busy; try again.";
+
+    if (pane != 0) {
+      noticeReview(pane, busy);
+    } else if (auto* asker = clients_.find(client)) {
+      asker->connection.send(RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = busy});
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewEvidence(ReviewRequest& request) {
+    // Each shell's last build or test command that ended, for the review's evidence: the blocks
+    // it keeps, newest first, read only when asked.
+    // shortcut: only blocks still in the scrollback count, so `clear` forgets a run; keep each pane's last one if that matters.
+    ds::Array<CommandBlockRecord, PaneBlocks::capacity> blocks; // NOLINT(cppcoreguidelines-pro-type-member-init): records writes each block it counts before it is read
+
+    for (const auto* pane : model_.panes.items()) {
+      if (pane == nullptr) {
+        continue;
+      }
+
+      const auto* terminal = pane->template as<TerminalBody>();
+      if (terminal == nullptr || !terminal->blocks) {
+        continue;
+      }
+
+      for (const auto& block : terminal->blocks->records(blocks) | std::views::reverse) {
+        const bool ended = block.state == CommandBlockState::succeeded || block.state == CommandBlockState::failed || (block.state == CommandBlockState::interrupted && block.status != 0);
+
+        // A command of a remote shell ran on another machine's files.
+        if (!ended || block.nest == CommandBlockNest::inside || !buildsOrTests(block.command)) {
+          continue;
+        }
+
+        auto& entry = request.commands.emplace(request.commands.memory());
+
+        entry.command.assign(block.command);
+        entry.directory.assign(block.directory.empty() ? pane->cwd.view() : block.directory);
+        entry.exit_code = block.status;
+        entry.finished = static_cast<std::uint64_t>(std::max<std::int64_t>(0, block.started_ms)) + block.duration_ms;
+        break;
+      }
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::noticeReview(std::uint64_t pane_id, std::string_view message) {
+    tellReview(pane_id, reviewNotice(memory_, message).view());
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::tellReview(std::uint64_t pane_id, std::string_view json) {
+    const auto found = asNvim(model_.panes.find(pane_id));
+
+    if (!found || found->core.close_requested || found->core.output_closed) {
+      return;
+    }
+
+    auto pane = *found;
+
+    try {
+      if (pane.body.editor.review(json)) {
+        panes_.flushEditor(pane);
+      }
+    } catch (const std::exception&) {
+      panes_.failEditor(pane);
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewed(ReviewResult& result) {
+    const std::string_view calls{result.editor.data(), result.editor.size()};
+    std::size_t start = 0;
+
+    for (std::size_t index = 0; index < result.editor_ends.size(); ++index) {
+      const auto end = result.editor_ends[index];
+
+      tellReview(result.editor_panes[index], calls.substr(start, end - start));
+      start = end;
+    }
+
+    // A card goes to the window that drives its editor, while it shows it.
+    start = 0;
+    for (std::size_t index = 0; index < result.card_ends.size(); ++index) {
+      const auto end = result.card_ends[index];
+      const auto editor = asNvim(model_.panes.find(result.card_panes[index]));
+      auto* driver = editor ? clients_.find(editor->body.driver) : nullptr;
+
+      if (driver != nullptr && driver->attachment(editor->core.id) != nullptr) {
+        driver->connection.sendPayload(result.cards.view().subspan(start, end - start));
+      }
+
+      start = end;
+    }
+
+    if (!result.reply.empty()) {
+      if (auto* client = clients_.find(result.client)) {
+        client->connection.sendPayload(result.reply.view());
+      }
+    }
+
+    if (!result.changed.empty()) {
+      for (auto* client : clients_.items()) {
+        if (client != nullptr && client->role == ClientRole::interactive) {
+          client->connection.send(ReviewChanged{.root = result.changed.view()});
+        }
+      }
+    }
+
+    if (!result.notification.empty()) {
+      for (auto* client : clients_.items()) {
+        if (client != nullptr && client->role == ClientRole::interactive) {
+          client->connection.sendPayload(result.notification.view());
+        }
+      }
+    }
+
+    if (result.delivery) {
+      deliverReview(result.pane, *result.delivery);
+    }
+
+    askReviewNext(result);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::askReviewNext(const ReviewResult& result) {
+    auto* const editor = result.next.empty() ? nullptr : model_.panes.find(result.pane);
+    if (editor == nullptr) {
+      return;
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::editor;
+    request.pane = editor->id;
+    request.text.assign(result.next.view());
+    request.path.assign(editor->cwd.view());
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewFinishedTurns() {
+    // A ready sound is a turn that went from working to done.
+    for (std::size_t index = 0; index < agents_.sounds().size(); ++index) {
+      const auto sound = agents_.sounds()[index];
+
+      if (sound.sound != AgentSound::ready) {
+        continue;
+      }
+
+      ReviewRequest request{memory_};
+
+      request.kind = ReviewRequestKind::finished;
+      ds::formatTo(request.text, R"({{"pane":{},"generation":{}}})", sound.pane_id, sound.pane_generation);
+      askReview(std::move(request));
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::reviewWrite(std::uint64_t pane_id, std::string_view event) {
+    const auto written = writtenPath(event);
+    const auto* pane = written.empty() ? nullptr : model_.panes.find(pane_id);
+
+    if (pane == nullptr) {
+      return;
+    }
+
+    ReviewRequest request{memory_};
+
+    request.kind = ReviewRequestKind::wrote;
+    ds::formatTo(request.text, R"({{"pane":{},"generation":{}}})", pane->id, pane->generation);
+    request.path.assign(pane->cwd.view());
+    request.file.assign(written);
+    // A write the worker has no room for is a hunk it cannot give a turn: no one is told.
+    static_cast<void>(reviews_.request(std::move(request)));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::deliverReview(std::uint64_t editor, const ReviewDelivery& delivery) {
+    auto editor_pane = asNvim(model_.panes.find(editor));
+    auto* driver = editor_pane ? clients_.find(editor_pane->body.driver) : nullptr;
+
+    if (driver == nullptr) {
+      noticeReview(editor, "No window shows this editor; comments stay pending.");
+      return;
+    }
+
+    std::uint64_t pane = delivery.pane;
+
+    if (!delivery.program.empty()) {
+      const auto started = startReviewer(editor, delivery);
+      if (!started) {
+        return;
+      }
+
+      pane = *started;
+      ++model_.workspace_revision;
+    } else if (!promptReviewer(editor, delivery)) {
+      return;
+    }
+
+    // The receipt the worker marks the comments sent by, with whom they went to.
+    ds::String<ConcurrentMemory> receiver{memory_};
+    ReviewRequest request{memory_};
+
+    ds::formatTo(receiver, "{} · pane {}", delivery.provider.view(), pane);
+    request.kind = ReviewRequestKind::delivered;
+    request.pane = editor;
+    request.text.assign(delivery.receipt.view().substr(0, delivery.receipt.size() - 1));
+    request.text.append(R"(,"to":)");
+    appendJsonText(request.text, receiver.view());
+    if (const auto* agent = model_.panes.find(pane)) {
+      ds::formatTo(request.text, R"(,"agent":{},"generation":{})", agent->id, agent->generation);
+    }
+
+    request.text.push('}');
+    askReview(std::move(request));
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  ds::Option<std::uint64_t> Runtime<Poller, Background>::startReviewer(std::uint64_t editor, const ReviewDelivery& delivery) {
+    // Its tab's size until a window shows it.
+    constexpr std::uint16_t columns = 120;
+    constexpr std::uint16_t rows = 40;
+    // The provider's program, from its manifest, with the prompt as its argument, in a new tab of
+    // the worktree's workspace, or of the editor's. Copied: launching changes the model they are in.
+    ds::String<ConcurrentMemory> label{memory_};
+    ds::String<ConcurrentMemory> program{memory_};
+    bool known = false;
+
+    for (const auto& entry : model_.manifests.entries()) {
+      if (entry.name.view() == delivery.program.view() && !entry.process_names.entries().empty()) {
+        label.assign(entry.name.view());
+        program.assign(entry.process_names.entries()[0].view());
+        known = true;
+      }
+    }
+
+    if (!known) {
+      noticeReview(editor, "telar does not know how to start that agent.");
+      return ds::none;
+    }
+
+    auto workspace = Panes::require(model_.panes, editor).location.workspace.id;
+
+    for (const auto* worktree : model_.worktrees.items()) {
+      if (worktree != nullptr && worktree->path.view() == delivery.directory.view() && worktree->workspace) {
+        workspace = *worktree->workspace;
+      }
+    }
+
+    ds::Vec<std::string_view, ConcurrentMemory> arguments{memory_};
+
+    arguments.push(program.view());
+    for (const auto& argument : delivery.arguments.view()) {
+      arguments.push(argument.view());
+    }
+
+    arguments.push(delivery.text.view());
+    try {
+      return workspaces_.launchBackground(
+          model_,
+          panes_,
+          clients_,
+          LaunchTab{.request_id = 1, .workspace = workspace, .label = label.view(), .size = {.cols = columns, .rows = rows, .cell_width_px = 0, .cell_height_px = 0}, .launch = {.cwd = delivery.directory.view(), .arguments = arguments.view()}},
+          0
+      );
+    } catch (const RequestError& error) {
+      noticeReview(editor, error.what());
+      return ds::none;
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  bool Runtime<Poller, Background>::promptReviewer(std::uint64_t editor, const ReviewDelivery& delivery) {
+    // shortcut: the runtime asks as the editor's window, which is told this request's completion
+    // under an id no window uses; a full input queue is told only to it.
+    const SendPaneText request{.request_id = std::numeric_limits<std::uint64_t>::max(), .pane_id = delivery.pane, .pane_generation = delivery.generation, .mode = PaneTextMode::prompt, .text = delivery.text.view()};
+
+    try {
+      const auto driver = asNvim(model_.panes.find(editor))->body.driver;
+
+      agents_.sendText(model_, panes_, requireClient(clients_, driver), request, Agents::focused(clients_, client_layouts_, delivery.pane));
+      return true;
+    } catch (const RequestError& error) {
+      const auto code = error.code();
+      ds::String<ConcurrentMemory> message{memory_};
+
+      if (code == FailureCode::pane_focused || code == FailureCode::agent_blocked) {
+        ds::formatTo(message, "{} · pane {}{}", delivery.provider.view(), delivery.pane, code == FailureCode::pane_focused ? " is focused in a window; comments stay pending." : " is waiting for a decision; comments stay pending.");
+      } else {
+        message.assign("That agent's pane changed; pick again.");
+      }
+
+      noticeReview(editor, message.view());
+      return false;
+    }
+  }
+
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimMenuSelect& message) {
@@ -3092,6 +3611,17 @@ namespace telar::runtime {
     }
 
     readClipboard(pane, pulse.clipboard_read);
+    if (pulse.review) {
+      pane.body.editor.takeReviews([&](std::string_view json) {
+        ReviewRequest request{memory_};
+
+        request.kind = ReviewRequestKind::editor;
+        request.pane = pane.core.id;
+        request.text.assign(json);
+        request.path.assign(pane.core.cwd.view());
+        askReview(std::move(request));
+      });
+    }
 
     auto* driver = clients_.find(pane.body.driver);
     if (driver == nullptr || driver->attachment(pane.core.id) == nullptr) {
@@ -3727,6 +4257,10 @@ namespace telar::runtime {
       worktrees_.observed(model_, result);
     });
 
+    reviews_.collect([&](ReviewResult& result) {
+      reviewed(result);
+    });
+
     background_.collect([&](std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {
       deliverBackgroundReply(client_id, request_tag, payload);
     });
@@ -4133,6 +4667,7 @@ namespace telar::runtime {
     }));
 
     timeout = std::min(timeout, workspace_git_.tick(model_, now));
+    reviewFinishedTurns();
     deliverQueued();
 
     for (std::size_t slot = 0; slot < clients_.items().size(); ++slot) {

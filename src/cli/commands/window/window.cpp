@@ -300,6 +300,11 @@ namespace telar::runtime::cli::window {
       return !named ? 0 : parseExact<std::uint64_t>(*named).valueOr(0);
     }
 
+    // The pane a command acts on: the editor's commands act from the pane they were run in.
+    std::uint64_t targetOf(const RoutedOptions& options) noexcept {
+      return options.action == ClientAction::editor_open || options.action == ClientAction::review_open ? callingPane() : options.target_id;
+    }
+
     int routed(Session& session, const RoutedOptions& options, Text& output) {
       const auto list = session.exchange<ClientList>(QueryClients{});
       // A command that names no window goes to the one last typed in.
@@ -311,7 +316,7 @@ namespace telar::runtime::cli::window {
       Text absolute{output.memory()};
       const bool edits = options.action == ClientAction::editor_open;
       const auto text = edits ? fromHere(absolute, options.text) : options.text;
-      const auto target_id = edits ? callingPane() : options.target_id;
+      const auto target_id = targetOf(options);
 
       if (text.size() > maximum_command_text) {
         throw Failure{"InvalidClientCommandText"};

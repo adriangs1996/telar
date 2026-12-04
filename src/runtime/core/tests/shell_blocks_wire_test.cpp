@@ -9,6 +9,7 @@ import telar.runtime.core.tests.runtime_host;
 import telar.wire.content;
 import telar.wire.history;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
@@ -762,5 +763,42 @@ namespace {
 
   const telar::testing::Case case_correction_edited{"shell_blocks.correction_edited_leaves_no_running_block", correctionEditedLeavesNoRunningBlock};
   const telar::testing::Case case_real_shell_keeps_every_mark{"shell_blocks.real_shell_keeps_every_mark_of_one_read", realShellKeepsEveryMarkOfOneRead};
+
+  // A test a pane's shell ran in a worktree is the evidence of its review: the command, its exit
+  // code, and the files of the change set written after it.
+  void aTestIsTheEvidenceOfAReview() {
+    ShellPane shell{"bash"};
+    const auto work = shell.home.path + "/work";
+    const auto git = [&](std::string_view arguments) {
+      const auto command = std::format("cd '{}' && GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -c user.name=telar -c user.email=telar@localhost {} > /dev/null", work, arguments);
+
+      check(std::system(command.c_str()) == 0, command);
+    };
+    const auto evidence = [&] {
+      const auto set = shell.peer.exchange<ReviewChangeSet>(QueryReview{.request_id = ++shell.request, .path = work});
+
+      return set.evidence ? std::format("{} {} {}", set.evidence->command, set.evidence->exit_code, set.evidence->changed) : std::string{"none"};
+    };
+
+    std::filesystem::create_directories(work);
+    std::ofstream{work + "/notes.md"} << "one\n";
+    git("init -q -b main");
+    git("add -A");
+    git("commit -q -m first");
+    std::ofstream{work + "/notes.md"} << "two\n";
+    shell.prompt(0);
+    shell.run("cd work");
+    check(evidence() == "none", "nothing tested the worktree yet");
+    shell.run("ctest --version >/dev/null 2>&1; (exit 3)");
+
+    const auto failed = evidence();
+
+    check(failed == "ctest --version >/dev/null 2>&1; (exit 3) 3 0", std::format("the test, its exit code, nothing written since: {}", failed));
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    std::ofstream{work + "/notes.md"} << "three\n";
+    check(evidence().ends_with(" 3 1"), "a file written after it");
+  }
+
+  const telar::testing::Case case_review_evidence{"shell_blocks.a_test_is_the_evidence_of_a_review", aTestIsTheEvidenceOfAReview};
 
 }

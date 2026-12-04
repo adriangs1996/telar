@@ -490,6 +490,19 @@ Footnote[^1].
       check(widest <= 60, "wrapped to width");
     }
 
+    // Fenced code takes its language's colours, line by line; a language it does not know stays
+    // in the one colour of code.
+    void terminalCode() {
+      ds::String<Memory> output{memory};
+
+      terminal::render(parse("```cpp\nint x = \"s\"; /* a\nb */\n```\n\n```text\nint y\n```\n"), 60, output);
+      const std::string_view view{output};
+
+      check(view.find("\x1b[0;33mint") != std::string_view::npos && view.find("\x1b[0;32m\"s\"") != std::string_view::npos, "a type and a string in their colours");
+      check(view.find("\x1b[0;2m/* a\x1b[0m\n") != std::string_view::npos && view.find("\x1b[0;2mb */") != std::string_view::npos, "a comment over two lines keeps its colour on each");
+      check(view.find("\x1b[0;36mint y") != std::string_view::npos, "an unknown language stays plain code");
+    }
+
   }
 
   const telar::testing::Case case_structure{"render.structure", structure};
@@ -501,5 +514,6 @@ Footnote[^1].
   const telar::testing::Case case_terminal_text{"render.terminal_text", terminalText};
   const telar::testing::Case case_numeric_entities{"render.markdown_numeric_entities", numericEntities};
   const telar::testing::Case case_wide_characters{"render.terminal_wide_characters", terminalWideCharacters};
+  const telar::testing::Case case_terminal_code{"render.terminal_code", terminalCode};
 
 }

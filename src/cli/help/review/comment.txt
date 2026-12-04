@@ -1,0 +1,21 @@
+telar review comment: Add a comment to the review, as a draft the person accepts or dismisses
+
+Usage: telar review comment FILE:LINE[-END] TEXT [--source SOURCE] [--json] [--socket PATH]
+       telar review comment --hunk FILE:LINE TEXT [...]
+       telar review comment --global TEXT [...]
+       telar review comment --reply ID TEXT [...]
+
+FILE is a path of the change set, from the worktree's root; LINE and END are lines of
+its new side, from 1. `--hunk` comments on the hunk that holds that line, `--global`
+on the whole review, `--reply ID` answers comment ID, as the prompt of `<leader>ra`
+asks: a reply is filed for the person to read, not as a draft. TEXT is Markdown, at most 16 KiB. SOURCE is the review's source; without it,
+the one last opened in the worktree.
+
+Effects: the runtime keeps the comment with the review of the worktree the command
+runs in; an editor showing the file draws it as a card. Its author is the agent of
+the pane the command runs in (TELAR_PANE_ID), a label any process can set. An agent's
+comment only adds text: it cannot mark hunks viewed, accept drafts, stage, revert or
+send.
+
+Results: `Commented: ID`, or JSON `id`. Exit 0; 1 for a file or a line outside the
+change set, a text past its cap, or a comment to reply to that is not there.

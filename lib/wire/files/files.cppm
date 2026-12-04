@@ -752,13 +752,15 @@ export {
 
     // What a window of the explorer lists: the tree below its root, what git says changed, the
     // files the panes touched lately, the panes, or the worktrees of the root's repository.
-    // `worktrees` came with cqp00017; an older runtime is given `tree` instead.
+    // `worktrees` came with cqp00017 and `review`, the files of the worktree's review, with
+    // cqp00018; an older runtime is given `tree` instead.
     enum class ExplorerLens : Byte {
       tree = 0,
       changes = 1,
       touched = 2,
       panes = 3,
       worktrees = 4,
+      review = 5,
     };
 
     // What orders the rows of a window.
@@ -798,7 +800,7 @@ export {
               Field<&ExplorerWindow::machine, Text16<FileLimits::name_bytes>, "machine">,
               Field<&ExplorerWindow::root, Text16<FileLimits::path_bytes>, "root">,
               Field<&ExplorerWindow::selected, Text16<FileLimits::path_bytes>, "selected">,
-              Field<&ExplorerWindow::lens, EnumByte<ExplorerLens, std::to_underlying(ExplorerLens::worktrees)>, "lens">,
+              Field<&ExplorerWindow::lens, EnumByte<ExplorerLens, std::to_underlying(ExplorerLens::review)>, "lens">,
               Field<&ExplorerWindow::sort, EnumByte<ExplorerSort, std::to_underlying(ExplorerSort::modified)>, "sort">,
               Field<&ExplorerWindow::scope, EnumByte<ExplorerScope, std::to_underlying(ExplorerScope::machine)>, "scope">,
               Field<&ExplorerWindow::follow, BoolByte, "follow">,

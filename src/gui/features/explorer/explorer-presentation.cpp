@@ -566,6 +566,47 @@ namespace telar::gui::features::explorer {
       look.lines_removed = change.removed;
     }
 
+    void reviewLook(RowLook& look, const Seen& seen) {
+      const auto& review = seen.state.review;
+      if (seen.row.item >= review.files.size()) {
+        return;
+      }
+
+      const auto& file = review.files[seen.row.item];
+
+      putPath(look, nameOf(seen.window, seen.state, seen.row));
+      look.lines_added = file.added;
+      look.lines_removed = file.removed;
+      look.hunks = file.hunks;
+      look.viewed = file.viewed;
+      look.blockers = file.blockers;
+      put(look.flags, review.flags(file));
+      look.removed = file.status == ReviewStatus::deleted;
+      look.added = file.status == ReviewStatus::added;
+    }
+
+    // The note atop the review lens: `✓ ctest -L review · exit 0 · 2 min ago · 3 files changed
+    // since`, or that nothing built or tested the worktree.
+    void evidenceLook(RowLook& look, const Seen& seen) {
+      constexpr std::uint64_t thousand = 1000;
+      const auto& review = seen.state.review;
+
+      if (!review.ran) {
+        put(look.name, "no build or test run in this worktree");
+        return;
+      }
+
+      ShortText since;
+
+      if (review.changed == 0) {
+        put(since, "no file");
+      } else {
+        write(since, "{} {}", review.changed, review.changed == 1 ? "file" : "files");
+      }
+
+      write(look.name, "{} {} · exit {} · {} ago · {} changed since", review.exit_code == 0 ? "✓" : "✗", review.command.view(), review.exit_code, age(review.finished / thousand, seen.context.now).view(), since.view());
+    }
+
     void paneLook(RowLook& look, const Seen& seen) {
       const auto& roster = seen.context.roster;
 
@@ -1447,11 +1488,19 @@ namespace telar::gui::features::explorer {
     case RowKind::worktree:
       worktreeLook(result, seen);
       break;
+    case RowKind::review:
+      reviewLook(result, seen);
+      break;
     case RowKind::match:
       matchLook(result, seen);
       break;
-    case RowKind::header:
     case RowKind::note:
+      if (window.lens == Lens::review && row.item == evidence_note) {
+        evidenceLook(result, seen);
+      }
+
+      break;
+    case RowKind::header:
     case RowKind::diff:
       break;
     }
@@ -1744,6 +1793,7 @@ namespace telar::gui::features::explorer {
             {.group = "Git, sizes and what shows", .keys = {{key(Command::stage), key(Command::unstage)}}, .label = "stage, unstage"},
             {.group = "Git, sizes and what shows", .keys = {{key(Command::discard)}}, .label = "discard changes, through the plan"},
             {.group = "Git, sizes and what shows", .keys = {{key(Command::commit)}}, .label = ":commit with a message"},
+            {.group = "Git, sizes and what shows", .keys = {{key(Command::review)}}, .label = "review the changes, the worktree"},
             {.group = "Git, sizes and what shows", .keys = {{key(Command::cycle_sort)}}, .label = "sort by name, size, time"},
             {.group = "Git, sizes and what shows", .keys = {{key(Command::toggle_hidden), key(Command::toggle_ignored)}}, .label = "dotfiles, what git ignores"},
             {.group = "Git, sizes and what shows", .keys = {{key(Command::refresh)}}, .label = "read again"},
@@ -1861,6 +1911,13 @@ namespace telar::gui::features::explorer {
     const auto& worktrees = state.worktrees;
 
     result.atMut(4) = {.name = "worktrees", .count = static_cast<std::uint32_t>(worktrees.items.size()), .counted = worktrees.known && !worktrees.items.empty(), .current = current == Lens::worktrees};
+    // The files of the review left to view.
+    const auto& review = state.review;
+    const auto unviewed = static_cast<std::uint32_t>(std::ranges::count_if(review.files, [](const Reviewed& file) {
+      return file.viewed < file.hunks;
+    }));
+
+    result.atMut(std::to_underlying(Lens::review)) = {.name = "review", .count = unviewed, .counted = review.known && !review.files.empty(), .current = current == Lens::review};
     return result;
   }
 
@@ -1901,7 +1958,7 @@ namespace telar::gui::features::explorer {
       return result;
     }
 
-    if (row.kind != RowKind::entry && row.kind != RowKind::change && row.kind != RowKind::match) {
+    if (row.kind != RowKind::entry && row.kind != RowKind::change && row.kind != RowKind::match && row.kind != RowKind::review) {
       return result;
     }
 

@@ -29,6 +29,8 @@ export {
           return "Open tab →";
         case NotificationTarget::Kind::workspace:
           return "Open workspace →";
+        case NotificationTarget::Kind::review:
+          return "Review →";
         case NotificationTarget::Kind::none:
           return {};
         }

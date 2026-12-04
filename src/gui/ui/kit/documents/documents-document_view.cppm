@@ -1,4 +1,4 @@
-export module telar.gui.ui.app.panes.documents:document_view;
+export module telar.gui.ui.kit.documents:document_view;
 
 import std;
 import telar.gui.qt;
@@ -20,7 +20,8 @@ export namespace telar::gui::qt {
     // 0 for the document that covers the pane; else one drawn in place of rows it stands for.
     // Each block: kind (paragraph, heading, code, rule, table, html), level, quote, list,
     // marker, callout, calloutTitle, opensCallout, tight, and by kind: html (rich text), text and
-    // info (verbatim), or columns and rows (lists of cells, each with html and align).
+    // info (verbatim) with code (rich text) when the info names a language telar colours, or
+    // columns and rows (lists of cells, each with html and align).
     explicit DocumentView(QObject* parent = nullptr);
 
     [[nodiscard]] DocumentsController* controller() const noexcept;
@@ -43,6 +44,10 @@ export namespace telar::gui::qt {
     // Opens a link the document shows, when it is a web or mail address; other schemes, such as
     // file: or a custom handler, stay text.
     [[nodiscard]] [[qt::invokable]] bool openLink(const QString& target) const;
+
+    // Lines of code as rich text, one per line, in the colours of the language a name or file
+    // extension gives; plain and escaped when it gives none.
+    [[nodiscard]] [[qt::invokable]] QStringList highlighted(const QString& text, const QString& language) const;
 
     [[qt::signal]] void controllerChanged();
     [[qt::signal]] void paneIdChanged();

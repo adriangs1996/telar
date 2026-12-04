@@ -5,6 +5,7 @@ import telar.tbc;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.wire.nvim;
+import telar.wire.review;
 import telar.wire.vocabulary;
 import telar.runtime.nvim.screen;
 
@@ -152,6 +153,33 @@ namespace telar::runtime {
 
     // What a cell is of a character two cells wide: its left half, the empty right one, or
     // neither.
+    // Adds row `row` of `grid` to the first `count` slots of `found`, which has room for one
+    // more, when it has a slot cell: a slot is the rows in a run whose first slot cell names it,
+    // its column the indent. Until the grid is read, `hidden_above` holds the rows its editor
+    // keeps for it. Gives how many slots `found` has then.
+    std::size_t slotRow(const NvimScreen& screen, const NvimScreenGrid& grid, std::uint16_t row, std::span<NvimSlot> found, std::size_t count) {
+      for (std::uint16_t column = 0; const auto& cell : grid.row(row)) {
+        const auto mark = cell.highlight != 0 ? screen.slotOf(cell.highlight) : ds::none;
+
+        if (!mark) {
+          ++column;
+          continue;
+        }
+
+        auto* last = count == 0 ? nullptr : &found[count - 1];
+
+        if (last != nullptr && last->kind == mark->kind && last->id == mark->id && last->row + last->rows == row) {
+          ++last->rows;
+          return count;
+        }
+
+        found[count] = {.kind = mark->kind, .id = mark->id, .row = row, .rows = 1, .hidden_above = mark->rows, .indent = column};
+        return count + 1;
+      }
+
+      return count;
+    }
+
     constexpr CellWidth widthOf(const NvimCell& cell) noexcept {
       if ((cell.flags & NvimCell::continuation) != 0) {
         return CellWidth::continuation;
@@ -225,6 +253,7 @@ namespace telar::runtime {
     seen_ = target.seen < screen.removedForgottenAt() ? 0 : target.seen;
     frame_ = screen.flushed();
     grid_ = 0;
+    slot_grid_ = 0;
     row_ = 0;
     started_ = false;
     whole_ = false;
@@ -609,6 +638,43 @@ namespace telar::runtime {
 
     write(payload_, NvimOpenFiles{.pane_id = pane_, .files = files.view().first(count)});
     return payload_.view();
+  }
+
+  std::span<const Byte> NvimFrames::slots(const NvimScreen& screen) {
+    const auto grids = screen.grids();
+
+    if (!screen.keptSlots()) {
+      return {};
+    }
+
+    while (slot_grid_ < grids.size()) {
+      const auto& grid = *grids[slot_grid_++];
+
+      if (!changedSince(grid, seen_)) {
+        continue;
+      }
+
+      ds::Array<NvimSlot, ReviewWireLimits::slots> found{};
+      std::size_t count = 0;
+
+      for (std::uint16_t row = 0; row < grid.rows && count < found.size(); ++row) {
+        count = slotRow(screen, grid, row, found.viewMut(), count);
+      }
+
+      // A slot shows fewer rows than it keeps where the grid's edge cuts it: the rest are above
+      // it when it starts the grid, or when it ends before the grid does (a winbar above it).
+      for (std::size_t index = 0; index < count; ++index) {
+        auto& slot = found.atMut(index);
+        const auto kept = slot.hidden_above;
+
+        slot.hidden_above = kept > slot.rows && (slot.row == 0 || slot.row + slot.rows < grid.rows) ? static_cast<std::uint16_t>(kept - slot.rows) : 0;
+      }
+
+      write(payload_, NvimSlots{.pane_id = pane_, .frame_id = frame_, .grid = grid.id, .slots = found.view().first(count)});
+      return payload_.view();
+    }
+
+    return {};
   }
 
   std::span<const Byte> NvimFrames::end(const NvimScreen& screen) {

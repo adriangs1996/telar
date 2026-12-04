@@ -135,6 +135,228 @@ has changes that were not written, and its plan warns before it moves or deletes
 When it moves or renames a file, the buffer that shows it shows it under its new name, with
 its changes and its undo, and nothing is written for it.
 
+## Review changes
+
+![A review in the editor: the hunk's header names its symbol, and an agent's blocker draft as a card under it, with coloured code, a suggestion drawn as a diff, and a button for each key](images/telar-review.png)
+
+```sh
+telar review                    # what changed in the worktree you are in
+telar review worktree:fix-auth  # a worktree telar made, against where it branched
+telar review main..HEAD         # a range of commits, read only
+telar review pr:7               # a pull request, fetched into a worktree of its own
+```
+
+For `A..B`, the editor shows the files as they were in commit `B` in read-only buffers.
+
+`pr:N` fetches `refs/pull/N/head` from `origin` into `<repository>-worktrees/pr-N`, beside the
+repository. The diff and the editor's read-only buffers use the fetched commit. The comparison
+starts at its merge-base with the default branch. Asked
+again from the repository, it fetches again; from that worktree, it does not. The worktree is
+untrusted when telar makes it, until you run `:Telar trust` on one of its files:
+
+- git runs none of the repository's hooks, fsmonitor or filter drivers there, as for every
+  review;
+- the editor starts no language server for its files and reads none of its project files
+  (`.nvim.lua`, `.nvimrc`, `.exrc`, or a plugin's that asks `vim.secure.read`), whatever your
+  configuration asks;
+- the project configuration of agents and of Neovim stays off disk, so an agent you start there
+  loads none of it: any `.claude`, `.codex`, `.cursor`, `.gemini`, `.opencode` or `.pi` directory, and
+  any `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `opencode.json`,
+  `opencode.jsonc`, `.nvim.lua`, `.nvimrc` or `.exrc`. Git keeps them in the index
+  (skip-worktree) until `:Telar trust` checks them out. The editor shows them from the fetched
+  commit.
+- **Review with Agent** offers only new reviewers (see Review with Agent below). Agents already
+  running are not listed, since they have a shell. With neither `claude` nor `pi` on `PATH` it
+  says so. **Fix** and **Ask** still send to the agent you pick.
+
+Telar loads no project configuration of its own in any worktree, and runs its
+`.telar/setup.json` only when `--setup` asks.
+
+`:Telar export` posts the review of a pull request to GitHub through `gh`, as a pending review
+you submit there: each comment you wrote and each agent's draft you accepted, on the lines it
+holds, and the global ones as the review's body. Drafts, replies and dismissed, outdated or
+applied comments stay in telar. GitHub places the comments on the pull request's latest head, so
+export before it moves.
+
+A review opens one editor tab per changed file and selects the first unseen hunk. Click a file's
+tab or use `]f` and `[f` to navigate. Scroll the tab strip sideways when the tabs overflow.
+The strip shows up to 128 tabs. Neovim's `:tabs` lists every open tab.
+The editor loads a file's hunks and comments when you select it. Opening the same review again
+reuses its tabs. The same review opens with `:Telar review [SOURCE]` in the
+editor, `gr` in the [explorer](explorer.md#six-lenses), **Review changes…** in the palette,
+`telar.action.review()` from a key. **Review** on the card of an agent whose turn left changes
+opens it elsewhere: in a new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or
+the uncommitted changes of a workspace on no branch), with the explorer in its review lens; it
+also marks that turn as seen.
+
+![The palette's review sources: the worktree's uncommitted changes, worktrees ahead of their base, a typed range or pull request](images/telar-review-palette.png)
+
+Each changed file shows whole: added lines tinted, removed lines between them, the words that
+changed tinted stronger, and the unchanged lines folded (`zR` unfolds the file, `zM` folds it
+back). Above each hunk the window draws its header: `@@ -a,b +c,d @@`, the function, class or
+method it is in, where it is among the hunks, and `not viewed` or `✓ viewed`, which a click
+toggles. The review remembers what you viewed by the content of each hunk: a hunk that changes
+again is unseen again.
+
+The symbol comes from the buffer's tree-sitter parser, once each time the file is placed; a
+language without a parser shows none. Some changes are noise, and the review says so instead of
+asking you to read them:
+
+- A hunk that changes only whitespace folds with the unchanged lines, its header says
+  `whitespace only`, and the fold's text counts it. `zR` shows it.
+- A block of 3 or more lines removed in one place and added unchanged in another, in the same
+  file or another file of the review, is a move: the header of the side it left says
+  `moved to path:line`, its removed lines are dimmed, and the header of the side it reached says
+  `moved from path:line`. Lines are compared without the spaces at their ends, so a block that
+  moved into another indentation is still one move. Only whole runs of removed and added lines
+  count: a block moved and edited around in one hunk is not detected.
+
+| Key | What it does |
+|---|---|
+| `]c` `[c` | Next and previous hunk |
+| `]f` `[f` | Next and previous file, past the folded ones |
+| `]T` `[T` | First hunk of the next and previous turn of the agent that wrote the file |
+| `<leader>rv` | Mark the hunk viewed, or not |
+| `<leader>rs` | Stage the hunk, or unstage it |
+| `<leader>rx` | Revert the hunk in the buffer |
+| `gs` | The base side by side, in diff mode; a file whose diff is too large (`diff too large, gs opens it side by side`) shows no hunks, and `gs` reads its base from git |
+| `<leader>rc` | Comment on the line, the selected lines, or reply to the open thread |
+| `<leader>re` `<leader>rd` | Edit or delete your pending comment |
+| `]t` `[t` | Open the next and previous thread |
+| `<leader>ro` `<leader>rO` | Expand or collapse the open thread; show it whole over the pane |
+| `<leader>ry` `<leader>rn` | Accept or dismiss the open draft |
+| `<leader>rp` | Put the open thread's suggestion in the buffer, in place of the lines it is on |
+| `<leader>rf` | Fix your pending comments with an agent |
+| `<leader>rr` | Review with an agent |
+| `<leader>ra` | Ask an agent about the line or the selected lines |
+
+A comment is Markdown, and the window draws each thread as a card under the lines it is about,
+with its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
+`dismissed`, `outdated`, `applied`) and a button for each key that acts on it. A comment on
+lines that changed since is `outdated`. HTML in a comment shows as text, and only `http`,
+`https` and `mailto` links open, on a click. Fenced code is coloured in the theme's syntax
+colours when its fence names a language `telar render` knows (`telar render --help`).
+
+The first alert of a comment gives it a severity chip: `> [!CAUTION]` a **blocker**,
+`> [!WARNING]` **should fix**, `> [!NOTE]` and `> [!TIP]` a **note**. The explorer's review lens counts each
+file's blockers that are still open. A comment on lines can suggest the text to put in their
+place, as on GitHub:
+
+````markdown
+```suggestion
+    lines_.eraseFront(dropped);
+```
+````
+
+The card draws it as a diff, the lines it is on removed and the block's lines added, coloured in
+the language the file's extension names, and
+`<leader>rp` (or **Apply**) puts it in the buffer: nothing is written, `u` undoes it, and the
+comment becomes `applied`. If those lines changed since the comment was written, it says `Those
+lines changed since the suggestion.` and changes nothing.
+
+**Fix with Agent** sends your pending comments, each with its file, lines and hunk, to an
+agent you pick among the ones working in the same worktree, or a new one. **Review with Agent**
+asks one for findings, and **Ask** for an answer: an agent files them with `telar review
+comment` (see `telar review comment --help`). An agent's findings arrive as drafts you accept or
+dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
+hunks viewed, accept drafts, stage, revert or send.
+
+**Review with Agent** lists new reviewers first, `New reviewer · Claude Code (read-only)` when
+`claude` is on the runtime's `PATH` and `New reviewer · Pi (read-only)` when `pi` is: a fresh
+session judges a change more fairly than the one that wrote it, and one of another provider more
+fairly still, since a model favours its own output. When an agent of one of the two wrote the
+change, as far as telar saw (a turn of its pane wrote a hunk, or it works in the worktree), the
+other's reviewer comes first; otherwise Claude Code's does. Picked, telar starts it in a new tab
+of the review's worktree with the review prompt. Claude Code gets these flags:
+
+```sh
+claude --restricted --tools Read,Grep,Glob,Bash \
+  --allowedTools 'Bash(telar review comment *)' 'Bash(telar review --json SOURCE)' \
+  --permission-mode dontAsk --strict-mcp-config [--settings SIGN_IN] -- PROMPT
+```
+
+It reads and searches files, lists the review and files drafts, and runs the shell commands
+Claude Code judges read-only inside the worktree, such as `git log`, `git diff` or `wc -l`. A
+command that reads outside the worktree (`cat /etc/hosts`, `ls ~`), writes (`touch`) or reaches
+the network (`curl`), a compound one such as `telar review comment … && curl …`, a command
+substitution, the web and MCP servers are denied, not asked. `--restricted` loads no Claude Code
+settings file, yours or the project's, so no allow rule gives it more, and its file tools read
+nothing outside the worktree.
+Your sign-in still reaches it: telar reads your own settings file (`$CLAUDE_CONFIG_DIR/settings.json`,
+else `~/.claude/settings.json`, never the project's) and passes `--settings` with only
+`apiKeyHelper`, `proxyAuthHelper`, `awsAuthRefresh`, `awsCredentialExport`, `gcpAuthRefresh`,
+`otelHeadersHelper` and the variables of `env` that pick and reach the model provider
+(`ANTHROPIC_*`, `AWS_*`, `VERTEX_REGION_*`, `CLAUDE_CODE_USE_BEDROCK` and the other provider
+switches, their `CLAUDE_CODE_SKIP_*_AUTH`, client certificates, `CLOUD_ML_REGION`,
+`GOOGLE_APPLICATION_CREDENTIALS`, the proxy variables and `NODE_EXTRA_CA_CERTS`). Permissions,
+hooks, MCP servers, plugins and every other key stay out. telar reads the file only when it is
+yours, no one else may write it, and it is valid JSON of at most 1 MiB; otherwise the reviewer
+starts without `--settings`.
+
+Pi has no rule that allows one command and not another, so its reviewer gets no shell at all:
+
+```sh
+pi --no-extensions -e ~/.local/share/telar/pi/reviewer.ts [-e ~/.pi/agent/extensions/telar.ts] \
+  --no-mcp --no-skills --no-prompt-templates --no-approve --no-context-files \
+  --tools read,grep,find,ls,telar_review,telar_review_comment --telar-review SOURCE \
+  --append-system-prompt 'You have no shell: …' -- PROMPT
+```
+
+telar writes `reviewer.ts` (in `$XDG_DATA_HOME/telar/pi`, or `~/.local/share/telar/pi`, mode 0600
+in a 0700 directory) each time it starts one. Its two tools run `telar review --json SOURCE` and `telar review comment
+TARGET TEXT --source SOURCE`, from their arguments and never through a shell, and hand the model
+at most 50 KB of what telar prints; it also keeps `read`, `grep`, `find` and `ls` inside the
+worktree. No other extension, MCP server, skill or prompt template loads, nor the project's `.pi`
+configuration, nor `AGENTS.md` or `CLAUDE.md`, which are written for the author. Telar's own
+extension, the one `telar integration install pi` writes, loads too when it is there, so the
+sidebar still shows the reviewer working. Real calls showed `curl` refused for want of a shell,
+a file it was asked to write not written, a file outside the worktree refused, and both tools
+running `telar` with the arguments above.
+
+Codex is not offered: its read-only sandbox also refuses the Unix socket `telar review comment`
+connects to.
+
+A coordinator agent, or a script, runs the same loop with three commands and nothing else:
+
+```sh
+cd "$WORKTREE"
+telar review --json | jq -r '.hunks[] | "\(.path):\(.new_start)"' | while read -r place; do
+  telar review comment --hunk "$place" "$(check-hunk "$place")"
+done
+telar agent prompt "$FIXER" "Fix what \`telar review --json\` lists as accepted"
+```
+
+Its comments are drafts until you accept them, and nothing it runs accepts a draft, marks a
+hunk viewed, stages, reverts or sends.
+
+The review says what last built or tested its worktree, so you know whether the change you read
+was run: the last build or test command a shell in a pane ran in the worktree (or a directory
+below it, but not in a worktree telar made inside it), its exit code, and how many files of the
+change set were written after it finished. The status line shows it as `✓ ctest -L review`,
+`✗ make exit 2 · 3 changed since`, or `no build or test run`; the explorer's review lens shows
+it on its first line. A command counts when one of the commands of its line, between `&&`,
+`||`, `;` and `|`, and past `NAME=value`, `time` and `env`, starts with one of: `make`, `gmake`,
+`ninja`, `ctest`, `cmake --build`, `pytest`, `python -m pytest`, `rspec`, `bundle exec rspec`,
+`rake`, `bundle exec rake`, `just`, `gradle`, `gradlew`, `mvn`, `mvnw`, `bazel`, `bazelisk`,
+`tox`, `jest`, `vitest`, `phpunit`, `xcodebuild`, `cargo build`, `cargo test`,
+`cargo nextest`, `go build`, `go test`, `npm test`, `npm run build`, `npm run test` (and the
+same for `pnpm`, `yarn` and `bun`, with `pnpm build` and `yarn build`; `run test:unit` counts
+too), `dotnet build`, `dotnet test`, `swift build`, `swift test`, `zig build`, `mix test`,
+`deno test`, `meson test` and `meson compile`. Only shells with telar's integration (zsh, bash,
+fish) report their commands, and a command counts while its block is in the pane's
+scrollback: `clear` takes it away. The evidence is read again each time the review is.
+
+`vim.b.telar_review` holds the review's state for a status line: `hunk`, `hunks`, `viewed`,
+`pending`, `folds_closed`, `folds`, `partial`, and `evidence`, absent when nothing built or
+tested, with its `command`, `exit_code`, `finished` (milliseconds since the epoch) and `changed`.
+`partial` is `true` while the review has read only the file it opened: `hunks` and `viewed` then
+count only the files read so far, and telar's status line says `hunk 1 of … · viewed 0 of …`
+until the rest is read.
+`telar review --json` prints the change set, its hunks, its comments and its `evidence`.
+
+The review's own git calls run no hook, fsmonitor, filter driver or external diff of the
+repository.
+
 ## telar's theme
 
 The editor's colorscheme is the theme of the window that shows it: the same colors color the
@@ -176,7 +398,16 @@ environment; the Neovim telar provisioned; the one telar's own package ships und
 `share/telar/nvim/VERSION`, beside the directory of its programs; the `nvim` on the
 runtime's `PATH`. On a Linux host without glibc, where the releases of Neovim do not run,
 only the first and the last are tried. It needs
-Neovim 0.11 or later: an older one is refused and its pane closes.
+Neovim 0.12 or later: an older one is refused and its pane closes. Neovim 0.11 does not say
+in which order it composes floats and messages, which the runtime reads.
+
+The rows a review keeps for its cards were checked on Neovim 0.12.5 with `nvim-embed-probe
+--clean --slots` (built by `cmake --build out/dev --target nvim-embed-probe`): a slot of 3
+rows under line 50 of a 200-line buffer, in a window of 12 rows, is at rows 6–8 with line 45
+at the top, row 11 alone with line 40 at the top, rows 1–3 with line 50 at the top, rows 0–2
+one `Ctrl-E` later with `smoothscroll`, rows 0–1 with one row hidden above after another, and
+nowhere with line 100 at the top. Neovim 0.11.7, read with its shorter msg_set_pos let
+through, kept the same rows; its floats are what it fails on.
 
 ```sh
 telar integration install editor
@@ -269,14 +500,15 @@ out/dev/src/runtime/nvim-embed-probe --clean     # the same against the Neovim o
 a key takes from the view to the frame that shows it, and `TELAR_EDITOR_SHOTS=DIR` makes it
 save the window at each step. `TELAR_EDITOR_METRICS_KEYS=N` types that many keys, enough of
 them to make the window scroll while it types, and `TELAR_EDITOR_METRICS_SURFACE=cmdline`
-types them in the command line. Without `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND`
+types them in the command line. The case `reviewCardMarkdown` writes the same measure for `j`
+and `k` in a review's buffer and in the same file outside the review. Without `QT_QPA_PLATFORM=offscreen` and `QT_QUICK_BACKEND`
 the case runs in a window of the desktop, drawn as the one you use is; only the measurement
 is meant to pass there.
 
 ## Its reference pictures
 
 `src/gui/tests/references/editor` keeps a picture of each surface of the editor pane, with
-the Zenburn preset and with Vesper. `just gui-references` runs the same case with each preset
+the Zenburn preset and with Vesper, a review with an agent's card among them. `just gui-references` runs the same case with each preset
 and fails when a surface is apart from its picture in more than 2 % of its pixels;
 `just gui-references update` takes them again, and the change shows in the diff of the
 pictures. They are of macOS's fonts, drawn offscreen, so the comparison is run when asked

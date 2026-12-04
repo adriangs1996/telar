@@ -130,6 +130,10 @@ def cases():
     yield ['edit', '/tmp/a.cpp:12', '--client', '7'], {}, 0, None, (34, None, 12)
     yield ['edit', '/tmp/a.cpp'], {}, 0, None, (34, None, None)
     yield ['edit'], {}, 1, '', None
+    # A review, by its source or the worktree's uncommitted changes, routed as `edit` is.
+    yield ['review', 'worktree:fix', '--client', '7'], {}, 0, None, (35, None, None)
+    yield ['review'], {}, 0, None, (35, None, None)
+    yield ['review', '--client', '7'], {'empty': True}, 2, '', None
     yield ['pane', 'scroll', '5', '-3', '--client', '7'], {}, 0, None, (11, 5, -3)
     yield ['pane', 'close', '5', '--client', '7'], {}, 0, None, (7, 5, None)
     yield ['config','show','--client','7','--json'], {'text':'{"x":1.0,"y":1e2,"z":1e-20,"a":1e300,"b":-0.0,"c":1e999,"d":1e-999}'}, 0, '{"x":1,"y":100,"z":0.'+'0'*19+'1,"a":1'+'0'*300+',"b":-0,"c":1e999,"d":0}\n', None

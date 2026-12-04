@@ -1,8 +1,10 @@
-module telar.gui.ui.app.panes.documents;
+module telar.gui.ui.kit.documents;
 
 import std;
+import telar.base.ds;
 import telar.gui.qt;
 import telar.render.document;
+import telar.render.highlight;
 import telar.tbc;
 
 namespace telar::gui::qt {
@@ -161,7 +163,14 @@ namespace telar::gui::qt {
       using Inline = application::Pane<Memory>::InlineDocument;
       const auto* const found = std::ranges::find(pane->inline_documents, key.document_id, &Inline::id);
       if (found == pane->inline_documents.end()) {
-        return nullptr;
+        // An editor's review card: its key names one version of its document, which never changes.
+        const auto* card = controller == nullptr ? nullptr : controller->card(key.pane_id, key.document_id);
+        if (card == nullptr || (card->flags & application::nvim::NvimCard::plain) != 0) {
+          return nullptr;
+        }
+
+        state = {.shown = true, .version = 1};
+        return &card->document;
       }
 
       // An inline document never changes once whole.
@@ -246,6 +255,61 @@ namespace telar::gui::qt {
       QString muted_style_;
     };
 
+    // The theme's colour for each role of highlighted code but plain, which keeps the block's:
+    // the window's syntax palette, and the diff colours of the review.
+    constexpr ds::Array<ColorRole, 10> code_colors{
+        ColorRole{.name = "syntax_keyword", .fallback = "#c6a0f6"},
+        ColorRole{.name = "syntax_type", .fallback = "#eed49f"},
+        ColorRole{.name = "syntax_func", .fallback = "#8aadf4"},
+        ColorRole{.name = "syntax_string", .fallback = "#a6da95"},
+        ColorRole{.name = "syntax_number", .fallback = "#f5a97f"},
+        ColorRole{.name = "syntax_builtin_constant", .fallback = "#f5a97f"},
+        ColorRole{.name = "syntax_comment", .fallback = "#a5adcb"},
+        ColorRole{.name = "green", .fallback = "#a6da95"},
+        ColorRole{.name = "red", .fallback = "#ed8796"},
+        ColorRole{.name = "blue", .fallback = "#8aadf4"},
+    };
+    static_assert(code_colors.size() == std::to_underlying(render::highlight::Role::meta), "a colour for each role but plain, in Role's order");
+
+    // Code as Qt rich text in its language's colours, a string per line, each keeping its spaces.
+    // Every byte of the code is escaped; the only markup is the fixed spans written here.
+    QStringList codeLines(std::string_view text, const render::highlight::Language* language, const QVariantMap& colors) {
+      QStringList opening;
+      QStringList lines;
+      QString line;
+      render::highlight::Lexer lexer{language, text};
+      render::highlight::Token token;
+
+      for (const auto& role : code_colors) {
+        opening.append(u"<span style=\"color:%1\">"_s.arg(color(colors, role)));
+      }
+
+      // Takes the line per call: the loop builds it between calls.
+      const auto close = [&lines](QString& ended) {
+        lines.append(u"<span style=\"white-space:pre-wrap\">%1</span>"_s.arg(std::exchange(ended, {})));
+      };
+
+      while (lexer.next(token)) {
+        const auto role = std::to_underlying(token.role);
+
+        for (auto rest = text.substr(token.begin, token.end - token.begin);;) {
+          const auto end = rest.find('\n');
+          const auto piece = fromUtf8(rest.substr(0, end)).toHtmlEscaped();
+
+          line += role == 0 || piece.isEmpty() ? piece : opening[role - 1] + piece + u"</span>"_s;
+          if (end == std::string_view::npos) {
+            break;
+          }
+
+          close(line);
+          rest.remove_prefix(end + 1);
+        }
+      }
+
+      close(line);
+      return lines;
+    }
+
     // A table's cells, a row of `block.columns` at a time.
     QVariantList tableRows(const Document& document, const render::Block& block, const RichText& rich) {
       QVariantList rows;
@@ -264,6 +328,20 @@ namespace telar::gui::qt {
       }
 
       return rows;
+    }
+
+    // What a block of code or HTML shows: its source and info string, and code of a language
+    // the highlighter knows in that language's colours.
+    void putSource(QVariantMap& item, const Document& document, const render::Block& block, const QVariantMap& colors) {
+      const auto text = document.view(render::Span{.offset = block.first, .size = block.count});
+      const auto info = document.view(block.info);
+      const auto* language = block.kind == BlockKind::code ? render::highlight::language(info) : nullptr;
+
+      item.insert(u"text"_s, fromUtf8(text));
+      item.insert(u"info"_s, fromUtf8(info));
+      if (language != nullptr) {
+        item.insert(u"code"_s, codeLines(text, language, colors).join(u"<br/>"_s));
+      }
     }
 
   }
@@ -362,6 +440,13 @@ namespace telar::gui::qt {
     return QDesktopServices::openUrl(url);
   }
 
+  QStringList DocumentView::highlighted(const QString& text, const QString& language) const {
+    const auto bytes = text.toUtf8();
+    const auto name = language.toUtf8();
+
+    return codeLines({bytes.constData(), static_cast<std::size_t>(bytes.size())}, render::highlight::language({name.constData(), static_cast<std::size_t>(name.size())}), colors_);
+  }
+
   void DocumentView::setDocumentId(qulonglong id) {
     if (document_id_ != id) {
       document_id_ = id;
@@ -418,8 +503,7 @@ namespace telar::gui::qt {
         break;
       case BlockKind::code:
       case BlockKind::html:
-        item.insert(u"text"_s, fromUtf8(document.view(render::Span{.offset = block.first, .size = block.count})));
-        item.insert(u"info"_s, fromUtf8(document.view(block.info)));
+        putSource(item, document, block, colors_);
         break;
       case BlockKind::table:
         item.insert(u"columns"_s, block.columns);

@@ -127,6 +127,12 @@ export namespace telar::gui::features::explorer {
     std::uint32_t below = 0;
     std::uint32_t lines_added = 0;
     std::uint32_t lines_removed = 0;
+    // In the review lens: the file's hunks, the ones viewed, its open blockers, and the names of
+    // its flags, separated by spaces.
+    std::uint32_t hunks = 0;
+    std::uint32_t viewed = 0;
+    std::uint32_t blockers = 0;
+    LineText flags;
     // Its size, and its share of the largest beside it, in thousandths. A directory not measured
     // yet has neither.
     ShortText size;
@@ -230,7 +236,7 @@ export namespace telar::gui::features::explorer {
   // A line of the help: the group it is listed under, the keys that do it as the map has them,
   // none for a command no key names, and what they do.
   inline constexpr std::size_t help_keys_bytes = 64;
-  inline constexpr std::size_t help_lines = 65;
+  inline constexpr std::size_t help_lines = 66;
 
   struct HelpLine {
     Word group;
