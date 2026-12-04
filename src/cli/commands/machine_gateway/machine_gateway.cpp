@@ -17,6 +17,7 @@ import telar.sys.socket;
 import telar.platform.primitives;
 import telar.wire.vocabulary;
 import telar.base.ds;
+import telar.base.text.utf8;
 
 namespace telar::runtime::cli::config_receive {
 
@@ -2853,10 +2854,21 @@ namespace telar::runtime::cli::port_sharing {
     // Asks the gateway to share or to stop sharing a port, and waits for its answer.
     bool ask(int gateway, std::string_view verb, std::uint16_t port, std::string_view origin) {
       ds::Array<char, line_bytes> line{};
-      const auto written = std::format_to_n(line.dataMut(), line.size() - 1, "{} {} {}\n", verb, port, origin);
+      const auto prefix = std::format_to_n(line.dataMut(), line.size() - 1, "{} {} ", verb, port);
+      const auto prefix_size = static_cast<std::size_t>(prefix.size);
+      if (prefix_size >= line.size()) {
+        return false;
+      }
+
+      const auto tail = line.viewMut().subspan(prefix_size);
+
+      origin = utf8Prefix(origin, tail.size() - 1);
+      std::ranges::copy(origin, tail.begin());
+      tail[origin.size()] = '\n';
+
       ds::Array entries{pollfd{.fd = gateway, .events = POLLIN, .revents = 0}};
 
-      if (writeDescriptor(gateway, byteView(std::string_view{line.data(), static_cast<std::size_t>(written.size)})) != 0) {
+      if (writeDescriptor(gateway, byteView(std::string_view{line.data(), prefix_size + origin.size() + 1})) != 0) {
         return false;
       }
 
