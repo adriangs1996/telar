@@ -4,6 +4,8 @@ static_assert(true);
 #endif
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,6 +13,8 @@ static_assert(true);
 import telar.testing;
 import telar.gui.application.tests.session_fixture;
 import telar.gui.application;
+import telar.gui.features.terminal.graphics;
+import telar.gui.tests.allocation_gate;
 import telar.wire.clipboard;
 import telar.wire.content;
 import telar.gui.foundation.core;
@@ -437,6 +441,65 @@ namespace {
     check(client.reuseRestored(1, 0, application::BlockReuse::edit) && prompt::line(client, 1)->text() == "make deploy", "a restored command goes back to the editor");
   }
 
+  std::size_t replaceBlocksWithAllocationBudget(ds::Option<std::size_t> permitted) {
+    SystemAllocator system;
+    BudgetAllocator counted{system, std::numeric_limits<std::size_t>::max()};
+    telar::gui::test::AllocationGate gate{counted};
+    MemoryAdapter adapter{gate};
+    features::terminal::graphics::GraphicsBudget budget;
+    application::Pane<Memory> pane{adapter, 1, budget};
+    const std::string old_command(128, 'a');
+    const std::string new_command(max_block_command_bytes, 'b');
+    const ds::Array original{
+        CommandBlock{.command = old_command, .directory = "/restored", .restored = true},
+        CommandBlock{.row = 5, .rows = 1, .state = CommandBlockState::succeeded, .command = "trimmed"},
+        CommandBlock{.row = 10, .rows = 1, .state = CommandBlockState::succeeded, .command = old_command, .branch = "kept"},
+    };
+    const ds::Array update{
+        CommandBlock{.command = new_command, .restored = true},
+        CommandBlock{.command = "also restored", .restored = true},
+        CommandBlock{.row = 20, .rows = 1, .state = CommandBlockState::succeeded, .command = new_command},
+        CommandBlock{.row = 30, .rows = 1, .command = "next"},
+    };
+
+    pane.setBlocks(original.view());
+    static_cast<void>(pane.blocks.retain([](const CommandBlock& block) {
+      return block.row != 5;
+    }));
+
+    const auto before = counted.allocations();
+    bool refused = false;
+
+    gate.permit(permitted);
+    try {
+      pane.setBlocks(update.view());
+    } catch (const std::bad_alloc&) {
+      refused = true;
+    }
+
+    const auto allocations = counted.allocations() - before;
+    gate.permit(ds::none);
+    if (permitted) {
+      check(refused && allocations == *permitted, "the requested allocation must fail");
+      check(pane.blocks.size() == 1 && pane.kept_blocks == 0 && pane.blocks[0].command == old_command && pane.blocks[0].branch == "kept");
+      check(pane.restored.size() == 1 && pane.restored[0].command == old_command && pane.restored[0].directory == "/restored");
+      pane.setBlocks(update.view());
+    }
+
+    check(pane.blocks.size() == 3 && pane.kept_blocks == 1 && pane.blocks[0].command == old_command && pane.blocks[1].command == new_command);
+    check(pane.restored.size() == 2 && pane.restored[0].command == new_command);
+    return allocations;
+  }
+
+  void blocksSurviveAllocationFailure() {
+    const auto allocations = replaceBlocksWithAllocationBudget(ds::none);
+
+    check(allocations > 0);
+    for (std::size_t permitted = 0; permitted < allocations; ++permitted) {
+      static_cast<void>(replaceBlocksWithAllocationBudget(permitted));
+    }
+  }
+
   // Output no command printed is a block of its own: no prompt or command rows, its output from
   // its row to the next block's, stepped to, copied and filtered as any output.
   void backgroundOutputIsABlock() {
@@ -495,6 +558,7 @@ namespace {
   const telar::testing::Case case_marks_name_blocks{"block_session.marks_name_blocks", marksNameBlocks};
   const telar::testing::Case case_long_command_tells_of_its_end{"block_session.long_command_tells_of_its_end", longCommandTellsOfItsEnd};
   const telar::testing::Case case_blocks_keep_their_place_and_restored_ones_stay_apart{"block_session.blocks_keep_their_place_and_restored_ones_stay_apart", blocksKeepTheirPlaceAndRestoredOnesStayApart};
+  const telar::testing::Case case_blocks_survive_allocation_failure{"block_session.blocks_survive_allocation_failure", blocksSurviveAllocationFailure};
   const telar::testing::Case case_background_output_is_a_block{"block_session.background_output_is_a_block", backgroundOutputIsABlock};
   const telar::testing::Case case_background_output_ends_above_the_redrawn_prompt{"block_session.background_output_ends_above_the_redrawn_prompt", backgroundOutputEndsAboveTheRedrawnPrompt};
   const telar::testing::Case case_filter_shows_only_the_matching_lines{"block_session.filter_shows_only_the_matching_lines", filterShowsOnlyTheMatchingLines};

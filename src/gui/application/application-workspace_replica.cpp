@@ -110,16 +110,6 @@ namespace telar::gui::application {
       restored_bytes += textBytes(block);
     }
 
-    restored.clear();
-    restored_text.clear();
-    restored_text.reserve(restored_bytes);
-    for (const auto& block : commands.first(restored_count)) {
-      appendText(restored_text, block);
-    }
-
-    restored.extend(commands.first(restored_count));
-    bindText(restored.viewMut(), restored_text.view());
-
     const auto live = commands.subspan(restored_count);
     // The blocks older than the first the runtime sends, ended, stay; the oldest go past the
     // limit. Nothing sent is a cleared scrollback, which keeps none.
@@ -138,8 +128,32 @@ namespace telar::gui::application {
     // The kept blocks' text follows one another's, which may come after dropped blocks' text.
     const auto [text_first, text_end] = textOf(kept_from, older);
 
-    // They stay at the text's start; the pane's own copy of the new text follows, so no block
-    // views text that moves.
+    std::size_t bytes = text_end - text_first;
+
+    for (const auto& block : live) {
+      bytes += textBytes(block);
+    }
+
+    // Reserve before replacing either list, and repair any moved views before another allocation.
+    blocks.reserveForGrowth(older - kept_from + live.size());
+    restored.reserveForGrowth(restored_count);
+    if (restored_bytes > restored_text.capacity()) {
+      restored_text.reserve(restored_bytes);
+      bindText(restored.viewMut(), restored_text.view());
+    }
+
+    blocks_text.reserve(bytes);
+
+    restored.clear();
+    restored_text.clear();
+    for (const auto& block : commands.first(restored_count)) {
+      appendText(restored_text, block);
+    }
+
+    restored.extend(commands.first(restored_count));
+    bindText(restored.viewMut(), restored_text.view());
+
+    // Compact the kept text before copying the new blocks' text.
     blocks_text.truncate(text_end);
     blocks_text.remove(0, text_first);
     blocks.truncate(older);
@@ -150,14 +164,7 @@ namespace telar::gui::application {
       return position++ >= kept_from;
     }));
 
-    std::size_t bytes = 0;
-
-    for (const auto& block : live) {
-      bytes += textBytes(block);
-    }
-
     // A restored block the runtime sent out of its place has no rows to stand on here.
-    blocks_text.reserve(blocks_text.size() + bytes);
     for (const auto& block : live) {
       if (!block.restored) {
         appendText(blocks_text, block);

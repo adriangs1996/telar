@@ -628,6 +628,13 @@ export {
         }
       }
 
+      // Makes the same room as an append would, without adding any values yet.
+      void reserveForGrowth(std::size_t count) {
+        if (count > capacity_) {
+          reallocate(grownCapacity(count));
+        }
+      }
+
       // Takes the value itself, as Rust's `push` does, so a value read from this Vec is copied before the
       // call can move the storage it lies in.
       Value& push(Value value) {
