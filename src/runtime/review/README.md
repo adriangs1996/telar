@@ -92,8 +92,9 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 - `open`: `{ key, source, label, root, readonly, base, files = [File], hunks, viewed, pending, path?, line? }`.
   `root` is the worktree's absolute path; `files` are in lens order (flagged, the most flags first; then code, tests, docs, folded; by path).
   `path`/`line` are where to open: the file and new line of the first unseen hunk, unless the
-  request named a path. Lua opens tabs for the listed files and selects that file. The runtime
-  follows with its `file`. Selecting another tab asks for that file's hunks and comments.
+  request named a path. Lua lists buffers for the changed files and opens the selected buffer in
+  the current window. The runtime follows with its `file`. Selecting another buffer asks for
+  that file's hunks and comments.
 - `file`: `{ key, path, head?, base?, status?, hunks = [Hunk], comments = [Comment], summary = Summary }`.
   One call places everything for that file. In a read-only review, Lua loads `head:path` into the
   review buffer, or an empty buffer for `status = "deleted"`. The runtime uses the same commit for

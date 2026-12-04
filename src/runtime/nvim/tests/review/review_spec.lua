@@ -173,7 +173,9 @@ vim.wo.foldmethod, vim.wo.foldtext, vim.wo.foldminlines = "indent", "'before'", 
 local original_tab = api.nvim_get_current_tabpage()
 local original_buf = api.nvim_get_current_buf()
 api.nvim_buf_set_lines(original_buf, 0, -1, false, { "unsaved work" })
-local before_tabs = #sent
+local before_open = #sent
+local hidden = vim.o.hidden
+vim.o.hidden = false
 
 local open_fixture = vim.json.encode({
   kind = "open",
@@ -198,28 +200,33 @@ local open_fixture = vim.json.encode({
 })
 _G.__telar_review(open_fixture)
 local buf = api.nvim_get_current_buf()
-local scrollback_tab = api.nvim_get_current_tabpage()
-local tabs = api.nvim_list_tabpages()
+local listed = {}
 local names = {}
-for index = 2, #tabs do
-  local file = api.nvim_win_get_buf(api.nvim_tabpage_get_win(tabs[index]))
-  names[#names + 1] = api.nvim_buf_get_name(file):sub(#repo + 2)
+for _, item in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
+  if item.name:sub(1, #repo + 1) == repo .. "/" then
+    local path = item.name:sub(#repo + 2)
+    listed[path] = item.bufnr
+    names[#names + 1] = path
+  end
 end
-check(vim.deep_equal(names, { "src/ring.hpp", "src/scrollback.cpp", "tests/scrollback_test.cpp", "docs/configuration.md", "assets/ref.png" }), "every changed file gets an editor tab: " .. vim.inspect(names))
-check(tabs[1] == original_tab and vim.bo[original_buf].modified and api.nvim_buf_get_lines(original_buf, 0, 1, false)[1] == "unsaved work", "opening review tabs leaves unsaved work in its tab")
-check(not asked_file(before_tabs), "opening tabs does not ask for background files")
+check(vim.deep_equal(names, { "src/ring.hpp", "src/scrollback.cpp", "tests/scrollback_test.cpp", "docs/configuration.md", "assets/ref.png" }), "every changed file gets a listed buffer: " .. vim.inspect(names))
+check(vim.deep_equal(api.nvim_list_tabpages(), { original_tab }), "opening a review stays in the current tab")
+check(vim.bo[original_buf].modified and api.nvim_buf_get_lines(original_buf, 0, 1, false)[1] == "unsaved work", "opening a review preserves unsaved work even with hidden disabled")
+check(not asked_file(before_open) and not api.nvim_buf_is_loaded(listed["src/ring.hpp"]), "opening a review leaves background files unloaded and does not ask for their hunks")
 vim.bo[original_buf].modified = false
+vim.o.hidden = hidden
+local before_reopen = api.nvim_list_bufs()
 _G.__telar_review(open_fixture)
-check(vim.deep_equal(api.nvim_list_tabpages(), tabs) and api.nvim_get_current_tabpage() == scrollback_tab, "reopening the review reuses its tabs and focuses the selected file")
+check(vim.deep_equal(api.nvim_list_bufs(), before_reopen) and api.nvim_get_current_buf() == buf, "reopening the review reuses its buffers and focuses the selected file")
 check(api.nvim_buf_get_name(buf) == repo .. "/src/scrollback.cpp", "open edits the file under the review's root")
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 
 local ns = api.nvim_get_namespaces().telar_review
 check(api.nvim_win_get_cursor(0)[1] == 22, "the cursor starts on the line the open named")
-api.nvim_set_current_tabpage(tabs[2])
-check(last_sent("file").path == "src/ring.hpp", "selecting a tab asks for that file's review")
-api.nvim_set_current_tabpage(scrollback_tab)
-check(last_sent("file").path == "src/scrollback.cpp", "returning to a tab restores that file's review")
+api.nvim_set_current_buf(listed["src/ring.hpp"])
+check(last_sent("file").path == "src/ring.hpp", "selecting a buffer asks for that file's review")
+api.nvim_set_current_buf(buf)
+check(last_sent("file").path == "src/scrollback.cpp", "returning to a buffer restores that file's review")
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 
 local function marks()
@@ -642,10 +649,17 @@ local reviewed = vim.trim(run({ "git", "-c", "user.name=t", "-c", "user.email=t@
 run({ "git", "reset", "-q" })
 local local_line = api.nvim_buf_get_lines(buf, 21, 22, false)
 api.nvim_buf_set_lines(buf, 21, 22, false, { "// unrelated buffer edit" })
-_G.__telar_review(vim.json.encode({ kind = "open", key = "k2", source = "HEAD~1..HEAD", root = repo, readonly = true, files = { { path = "src/scrollback.cpp" } }, hunks = 2, viewed = 0, pending = 0, path = "src/scrollback.cpp", line = 22 }))
+_G.__telar_review(vim.json.encode({ kind = "open", key = "k2", source = "HEAD~1..HEAD", root = repo, readonly = true, files = { { path = "src/scrollback.cpp" }, { path = "src/ring.hpp" } }, hunks = 3, viewed = 0, pending = 0, path = "src/scrollback.cpp", line = 22 }))
 _G.__telar_review(vim.json.encode({ kind = "file", key = "k2", path = "src/scrollback.cpp", head = reviewed, status = "modified", hunks = scrollback_hunks, comments = {}, summary = summary }))
 local range_buf = api.nvim_get_current_buf()
-check(range_buf ~= buf and not vim.bo.modifiable, "a range uses a read-only buffer of its own")
+check(range_buf ~= buf and not vim.bo.modifiable and vim.bo.buflisted, "a range uses a listed, read-only buffer of its own")
+local range_ring = vim.fn.bufnr("telar-review://commit/k2/src/ring.hpp")
+check(vim.bo[range_ring].buflisted and not api.nvim_buf_is_loaded(range_ring), "a background snapshot is listed without loading it")
+api.nvim_set_current_buf(range_ring)
+check(api.nvim_get_current_tabpage() == original_tab and last_sent("file").key == "k2" and last_sent("file").path == "src/ring.hpp", "selecting a snapshot buffer uses its range in the same tab")
+api.nvim_set_current_buf(buf)
+check(last_sent("file").key == "k1" and last_sent("file").path == "src/scrollback.cpp", "a working-tree buffer still selects its own review")
+api.nvim_set_current_buf(range_buf)
 check(api.nvim_buf_get_lines(buf, 21, 22, false)[1] == "// unrelated buffer edit" and vim.bo[buf].modified, "a range leaves the modified buffer alone")
 api.nvim_buf_set_lines(buf, 21, 22, false, local_line)
 vim.bo[buf].modified = false
@@ -671,11 +685,11 @@ check(vim.wo.foldmethod == "indent" and vim.wo.foldtext == "'before'" and vim.wo
 vim.cmd("buffer " .. buf)
 check(vim.wo.foldmethod == "manual" and vim.deep_equal(closed(), expected), "coming back folds the file again")
 
--- ]f selects the next file's tab and asks for its hunks.
+-- ]f selects the next file's buffer in the same tab and asks for its hunks.
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 press("]f")
-check(api.nvim_get_current_tabpage() == tabs[4] and last_sent("file").path == "tests/scrollback_test.cpp", "]f selects the next file's tab and asks for it")
-api.nvim_set_current_tabpage(scrollback_tab)
+check(api.nvim_get_current_tabpage() == original_tab and api.nvim_get_current_buf() == listed["tests/scrollback_test.cpp"] and last_sent("file").path == "tests/scrollback_test.cpp", "]f switches buffers in place and asks for the next file")
+api.nvim_set_current_buf(buf)
 
 -- An open answered from one file: the runtime sends that file with it, and the totals once it read the rest.
 local partial = { hunks = 1, viewed = 0, pending = 0, partial = true }

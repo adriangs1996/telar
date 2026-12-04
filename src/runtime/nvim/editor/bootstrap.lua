@@ -694,7 +694,7 @@ function _G.__telar_review(json)
   require("telar.review").receive(json)
 end
 
--- The listed buffers that have a name, most recently used first.
+-- The listed buffers that the file picker can open by path, most recently used first.
 function _G.__telar_buffers(token)
   local buffers = vim.fn.getbufinfo({ buflisted = 1 })
   table.sort(buffers, function(one, other)
@@ -703,7 +703,7 @@ function _G.__telar_buffers(token)
 
   local names = {}
   for _, buffer in ipairs(buffers) do
-    if buffer.name ~= "" then
+    if buffer.name ~= "" and not vim.b[buffer.bufnr].telar_review_path then
       names[#names + 1] = vim.fn.fnamemodify(buffer.name, ":~:.")
     end
   end
