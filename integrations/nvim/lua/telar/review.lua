@@ -741,65 +741,34 @@ local function load_snapshot(buf, review, path, head, status)
   return true
 end
 
-local function open_file(review, path)
+local function review_buffer(review, path)
   local buf = vim.fn.bufadd(buffer_name(review, path))
-  local tab = review.tabs[path]
-  if tab and api.nvim_tabpage_is_valid(tab) then
-    local file = vim.t[tab].telar_review_file
-    if file and file.key == review.key and file.buf == buf and api.nvim_win_get_buf(api.nvim_tabpage_get_win(tab)) == buf then
-      api.nvim_set_current_tabpage(tab)
-      return buf
-    end
+
+  if review.readonly and not vim.b[buf].telar_review_path then
+    vim.bo[buf].buftype = "nofile"
+    vim.bo[buf].bufhidden = "hide"
+    vim.bo[buf].swapfile = false
+    vim.bo[buf].modifiable = false
+    vim.b[buf].telar_review_path = vim.fs.joinpath(review.root, path)
   end
 
-  if review.readonly then
-    if not vim.b[buf].telar_review_path then
-      vim.bo[buf].buftype = "nofile"
-      vim.bo[buf].bufhidden = "hide"
-      vim.bo[buf].swapfile = false
-      vim.bo[buf].modifiable = false
-      vim.b[buf].telar_review_path = vim.fs.joinpath(review.root, path)
-    end
-  else
-    vim.bo[buf].buflisted = true
-  end
-
-  local current = api.nvim_get_current_buf()
-  if current ~= buf then
-    local window = vim.iter(vim.fn.win_findbuf(buf)):find(function(win)
-      return api.nvim_win_get_config(win).relative == ""
-    end)
-    if window then
-      api.nvim_set_current_win(window)
-    elseif api.nvim_buf_get_name(current) == "" and not vim.bo[current].modified and #api.nvim_tabpage_list_wins(0) == 1 then
-      api.nvim_win_set_buf(0, buf)
-    else
-      vim.cmd("tab sbuffer " .. buf)
-    end
-  end
-
-  tab = api.nvim_get_current_tabpage()
-  review.tabs[path] = tab
-  vim.t[tab].telar_review_file = { key = review.key, path = path, buf = buf }
+  vim.b[buf].telar_review_file = { key = review.key, path = path }
+  vim.bo[buf].buflisted = true
   return buf
 end
 
--- Only the file on screen needs its hunks and cards. Entering a tab again also tells the
+-- Only the file on screen needs its hunks and cards. Entering a buffer again also tells the
 -- runtime which file is on screen now.
 local function ask_file(buf)
   if opening then
     return
   end
 
-  local tab_file = vim.t.telar_review_file
-  if tab_file and tab_file.buf ~= buf then
-    tab_file = nil
-  end
-
-  local review = reviews[tab_file and tab_file.key or latest]
+  local file = vim.b[buf].telar_review_file
+  local review = reviews[file and file.key or latest]
   local path
   if review and review.readonly then
-    path = tab_file and tab_file.path
+    path = file and file.path
   elseif review then
     local root = vim.uv.fs_realpath(review.root) or review.root
     local name = api.nvim_buf_get_name(buf)
@@ -924,7 +893,9 @@ local function next_file(forward)
     return
   end
 
-  local buf = open_file(review, file.path)
+  local buf = review_buffer(review, file.path)
+  latest = review.key
+  vim.cmd("hide buffer " .. buf)
   local placed = buffers[buf]
   local line = placed and first_unseen(placed)
   if line then
@@ -1406,6 +1377,15 @@ api.nvim_create_autocmd("BufWinEnter", {
   end,
 })
 
+api.nvim_create_autocmd("BufWinLeave", {
+  group = group,
+  callback = function(event)
+    if api.nvim_get_current_buf() == event.buf then
+      restore_window(api.nvim_get_current_win())
+    end
+  end,
+})
+
 api.nvim_create_autocmd("BufWipeout", {
   group = group,
   callback = function(event)
@@ -1526,7 +1506,6 @@ local handlers = {
   open = function(data)
     local summary = data.summary or {}
     data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = summary.evidence, partial = summary.partial }
-    data.tabs = reviews[data.key] and reviews[data.key].tabs or {}
     reviews[data.key] = data
     latest = data.key
     if not data.path then
@@ -1535,11 +1514,22 @@ local handlers = {
 
     opening = true
     local opened, buf = pcall(function()
+      local previous = api.nvim_get_current_buf()
+      local empty = api.nvim_buf_get_name(previous) == "" and vim.bo[previous].buftype == "" and not vim.bo[previous].modified
+        and vim.fn.undotree().seq_last == 0 and api.nvim_buf_line_count(previous) == 1
+        and api.nvim_buf_get_lines(previous, 0, 1, false)[1] == "" and #vim.fn.win_findbuf(previous) == 1
+
       for _, file in ipairs(data.files or {}) do
-        open_file(data, file.path)
+        review_buffer(data, file.path)
       end
 
-      return open_file(data, data.path)
+      local selected = review_buffer(data, data.path)
+      vim.cmd("hide buffer " .. selected)
+      if empty and previous ~= selected and api.nvim_buf_is_valid(previous) then
+        vim.bo[previous].buflisted = false
+      end
+
+      return selected
     end)
     opening = false
     if not opened then
