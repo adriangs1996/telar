@@ -101,6 +101,7 @@ namespace telar::gui::qt {
     }
 
     // QML owns the controller; this item registers with it and unregisters before it changes.
+    drawn_.screen.reset();
     controller_ = tbc::raw(controller);
     prepared_frame_.pane = {};
     prepared_frame_.links.reset();
@@ -189,6 +190,7 @@ namespace telar::gui::qt {
 
     wheel_.reset();
     pane_id_ = next;
+    drawn_.screen.reset();
     font_row_revisions_.clear();
     presented_frame_id_ = 0;
     prepared_frame_.pane = {};
@@ -236,6 +238,7 @@ namespace telar::gui::qt {
 
   void TerminalItem::invalidateMachine() {
     wheel_.reset();
+    drawn_.screen.reset();
     preedit_.clear();
     font_row_revisions_.clear();
     prepared_frame_.pane = {};

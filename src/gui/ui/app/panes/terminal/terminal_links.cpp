@@ -68,11 +68,11 @@ namespace telar::gui::qt {
     }
 
     const auto key = drawnScreenKey();
-    if (drawn_.screen && drawn_.screen_key == key) {
+    if (drawn_.screen && drawn_.screen->columns() != 0 && drawn_.attachment_generation == current->attachment_generation && drawn_.screen_key == key) {
       return &*drawn_.screen;
     }
 
-    if (!drawn_.screen) {
+    if (!drawn_.screen || drawn_.attachment_generation != current->attachment_generation) {
       drawn_.screen.emplace(controller_->memory());
     }
 
@@ -83,21 +83,35 @@ namespace telar::gui::qt {
     drawn_.links.clear();
     drawn_.runs.clear();
     drawn_.uris.clear();
+    drawn_.next_sources.resize(view_rows_.size());
+    drawn_.changed_rows.resize(view_rows_.size());
     for (std::size_t index = 0; index < view_rows_.size(); ++index) {
-      appendDrawnRow(index);
+      const auto source = appendDrawnRow(index);
+
+      drawn_.changed_rows.atMut(index) = index >= drawn_.sources.size() || drawn_.sources[index] != source;
+      drawn_.next_sources.atMut(index) = source;
     }
 
     std::ranges::sort(drawn_.runs.viewMut(), {}, &MetadataRun::start);
-    drawn_.screen.getMut().compose(screen.columns(), drawn_.spans.view(), drawn_.flags.view(), TextMetadata{.status = screen.metadataStatus(), .row_flags = drawn_.flags.view(), .links = drawn_.links.view(), .runs = drawn_.runs.view(), .uris = drawn_.uris.view()});
+    try {
+      drawn_.screen.getMut().compose(screen.columns(), drawn_.spans.view(), drawn_.flags.view(), TextMetadata{.status = screen.metadataStatus(), .row_flags = drawn_.flags.view(), .links = drawn_.links.view(), .runs = drawn_.runs.view(), .uris = drawn_.uris.view()}, drawn_.changed_rows.view());
+    } catch (...) {
+      drawn_.screen.reset();
+      throw;
+    }
+
+    std::swap(drawn_.sources, drawn_.next_sources);
+    drawn_.spans.clear();
+    drawn_.attachment_generation = current->attachment_generation;
     drawn_.screen_key = key;
     return &*drawn_.screen;
   }
 
   // Drawn row `index`, with its links, onto the drawn screen being put together.
-  void TerminalItem::appendDrawnRow(std::size_t index) const {
+  TerminalItem::DrawnRowSource TerminalItem::appendDrawnRow(std::size_t index) const {
     const auto* current = pane();
     if (current == nullptr) {
-      return;
+      return {};
     }
 
     const auto& screen = current->screen;
@@ -114,16 +128,17 @@ namespace telar::gui::qt {
     const auto& view = view_rows_[index];
     if (view.exists && view.screen_row >= 0) {
       const auto row = static_cast<std::uint32_t>(view.screen_row);
+      const auto first = row * columns;
+      const auto runs = screen.linkRuns();
+      auto run = std::ranges::lower_bound(runs, first, {}, &MetadataRun::start);
 
       drawn_.spans.push(screen.row(row));
       drawn_.flags.push(screen.rowFlags(row));
-      for (const auto& run : screen.linkRuns()) {
-        if (run.start >= row * columns && run.start < (row + 1) * columns) {
-          link(run.start - (row * columns), run.len, screen.linkAt(run.start));
-        }
+      for (; run != runs.end() && run->start < first + columns; ++run) {
+        link(run->start - first, run->len, screen.linkAt(run->start));
       }
 
-      return;
+      return {.kind = DrawnRowSource::Kind::live, .row = row, .revision = screen.rowRevision(row)};
     }
 
     const auto stable = current->scrollback_trimmed + view.row;
@@ -134,11 +149,12 @@ namespace telar::gui::qt {
         link(kept_link.column, kept_link.length, kept_link.uri);
       });
 
-      return;
+      return {.kind = DrawnRowSource::Kind::kept, .row = stable, .revision = kept->revision};
     }
 
     drawn_.spans.push({});
     drawn_.flags.push(0);
+    return {};
   }
 
   ds::Option<CellPosition> TerminalItem::visibleCellAt(QPointF position) const noexcept {

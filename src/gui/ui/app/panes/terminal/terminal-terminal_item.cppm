@@ -408,7 +408,22 @@ export namespace telar::gui::qt {
     // the links under the pointer; nothing while the view draws the screen's own rows.
     [[nodiscard]] const Screen<Memory>* drawnScreen() const;
     [[nodiscard]] std::uint64_t drawnScreenKey() const noexcept;
-    void appendDrawnRow(std::size_t index) const;
+
+    struct DrawnRowSource {
+      enum class Kind : std::uint8_t {
+        missing,
+        live,
+        kept,
+      };
+
+      Kind kind = Kind::missing;
+      std::uint64_t row = 0;
+      std::uint64_t revision = 0;
+
+      bool operator==(const DrawnRowSource&) const = default;
+    };
+
+    [[nodiscard]] DrawnRowSource appendDrawnRow(std::size_t index) const;
     // The cell drawn at `position`, counted from the top of the scrollback; on a row past the
     // last that exists, that last row.
     [[nodiscard]] ds::Option<CopyPoint> cellAt(QPointF position) const noexcept;
@@ -542,15 +557,22 @@ export namespace telar::gui::qt {
             flags(memory),
             links(memory),
             runs(memory),
-            uris(memory) {}
+            uris(memory),
+            sources(memory),
+            next_sources(memory),
+            changed_rows(memory) {}
 
       ds::Option<Screen<Memory>> screen;
       std::uint64_t screen_key = 0;
+      std::uint64_t attachment_generation = 0;
       ds::Vec<std::span<const CellValue>, Memory> spans;
       ds::Vec<Byte, Memory> flags;
       ds::Vec<MetadataLink, Memory> links;
       ds::Vec<MetadataRun, Memory> runs;
       ds::Vec<Byte, Memory> uris;
+      ds::Vec<DrawnRowSource, Memory> sources;
+      ds::Vec<DrawnRowSource, Memory> next_sources;
+      ds::Vec<std::uint8_t, Memory> changed_rows;
     };
 
     mutable DrawnCache drawn_{adapter_};

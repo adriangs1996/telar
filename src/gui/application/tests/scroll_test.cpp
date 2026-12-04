@@ -2,6 +2,7 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -221,6 +222,23 @@ namespace {
     const auto found = application::terminal::links::CellLinks::resolve(drawn, CellPosition{.x = linked_column, .y = 0});
 
     check(found && found->start.x == linked_column && found->start.y == 0, "a link on a composed screen resolves where it is drawn");
+
+    Screen<telar::ConcurrentMemory> full{memory};
+    const ds::Array updated{row->cells, cache.find(from)->cells};
+    const ds::Array<std::uint8_t, rows> changed{0, 1};
+    constexpr std::string_view replacement = "https://updated.example/";
+    const ds::Array new_links{MetadataLink{.len = static_cast<std::uint16_t>(replacement.size())}};
+    const TextMetadata metadata{.row_flags = drawn_flags, .links = new_links, .runs = drawn_runs, .uris = byteView(replacement)};
+
+    drawn.compose(columns, updated, drawn_flags, metadata, changed);
+    full.compose(columns, updated, drawn_flags, metadata);
+    check(std::ranges::equal(drawn.cells(), full.cells(), [](const CellValue& left, const CellValue& right) {
+      return left.width == right.width && left.style == right.style && left.utf8() == right.utf8();
+    }),
+        "keeping an unchanged row preserves the composed cells");
+    const auto updated_link = application::terminal::links::CellLinks::resolve(drawn, {.x = linked_column});
+
+    check(updated_link && updated_link->target.text() == replacement, "link metadata can change while its row's cells stay the same");
   }
 
   void sessionAsksForRowsBeyondTheScreen() {

@@ -307,11 +307,17 @@ export namespace telar::gui::inline foundation::inline terminal {
     // A screen put together from rows a view draws, each with its flags; `runs` start at cells
     // counted from the first row's first. It shows its rows from row 0 of a scrollback of as
     // many, with no cursor.
-    void compose(std::uint16_t columns, std::span<const std::span<const CellValue>> rows, std::span<const Byte> flags, const TextMetadata& metadata) {
+    void compose(std::uint16_t columns, std::span<const std::span<const CellValue>> rows, std::span<const Byte> flags, const TextMetadata& metadata, std::span<const std::uint8_t> changed_rows = {}) {
+      const bool reuse = columns == columns_ && rows.size() == rows_ && changed_rows.size() == rows.size();
+
       columns_ = columns;
       rows_ = static_cast<std::uint16_t>(rows.size());
       cells_.resize(static_cast<std::size_t>(columns_) * rows_);
       for (std::size_t row = 0; row < rows.size(); ++row) {
+        if (reuse && !changed_rows[row]) {
+          continue;
+        }
+
         const auto cells = rows[row].first(std::min<std::size_t>(columns_, rows[row].size()));
 
         std::ranges::copy(cells, cells_.viewMut().begin() + static_cast<std::ptrdiff_t>(row * columns_));
