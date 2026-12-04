@@ -1008,7 +1008,9 @@ namespace {
 
     check(field(refreshed, "hunks") == "8" && !refreshed.contains("local-only.txt"), "a local edit cannot hide PR hunks or add local files to the review");
     check(hunkIds(scrollback).size() == 2 && field(scrollback, "head") + "\n" == fixture.git(fixture.worktree(), "rev-parse HEAD"), "the editor receives the fetched commit and its hunks");
-    check(fixture.git(worktree, "diff --name-only") == "src/scrollback.cpp\n", "the local edit is preserved");
+    std::ifstream edited{worktree + "/src/scrollback.cpp"};
+
+    check(std::string{std::istreambuf_iterator<char>{edited}, {}} == original, "the local edit is preserved");
     check(kept_off(), "checked out again, still off disk");
     std::filesystem::rename(marker, std::format("{}/telar-trusted", directory.substr(0, directory.size() - 1)));
     check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
