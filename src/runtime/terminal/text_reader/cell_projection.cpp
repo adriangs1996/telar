@@ -215,12 +215,19 @@ namespace telar::runtime {
       }
 
       cell.width = width == GHOSTTY_CELL_WIDE_WIDE ? CellWidth::wide : CellWidth::single;
-      projectContent(raw, cells, column, cell);
+      const auto codepoint = static_cast<std::uint32_t>(cell_layout::codepoint(raw));
+
+      if (cell_layout::content_tag(raw) == GHOSTTY_CELL_CONTENT_CODEPOINT && codepoint < one_byte_end) {
+        [[clang::always_inline]] cell.length = encodeCodepoint(codepoint, cell.text.viewMut());
+      } else {
+        projectContent(raw, cells, column, cell);
+      }
+
       destination[column] = cell;
     }
   }
 
-  void CellProjection::projectContent(GhosttyCell raw, GhosttyRenderStateRowCells cells, std::size_t column, ScreenCell& cell) const {
+  [[gnu::noinline]] void CellProjection::projectContent(GhosttyCell raw, GhosttyRenderStateRowCells cells, std::size_t column, ScreenCell& cell) const {
     switch (static_cast<GhosttyCellContentTag>(cell_layout::content_tag(raw))) {
     case GHOSTTY_CELL_CONTENT_CODEPOINT:
       cell.length = encodeCodepoint(static_cast<std::uint32_t>(cell_layout::codepoint(raw)), cell.text.viewMut());
