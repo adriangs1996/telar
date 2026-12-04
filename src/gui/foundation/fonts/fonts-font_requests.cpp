@@ -10,7 +10,17 @@ namespace telar::gui::inline foundation::inline fonts {
 
   bool FontCoverage::covers(const Face& face, std::string_view text) {
     while (!text.empty()) {
-      const auto length = Utf8Scalar::sequenceLength(static_cast<unsigned char>(text.front()));
+      const auto leading = static_cast<unsigned char>(text.front());
+      if (leading < Utf8Scalar::continuation_prefix) {
+        if (!face.covers(leading)) {
+          return false;
+        }
+
+        text.remove_prefix(1);
+        continue;
+      }
+
+      const auto length = Utf8Scalar::sequenceLength(leading);
       if (length == 0 || length > Utf8Scalar::leading_masks.size() || length > text.size()) {
         throw std::invalid_argument{"InvalidFontCoverageUtf8"};
       }

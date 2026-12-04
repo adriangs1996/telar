@@ -38,6 +38,33 @@ namespace {
   constexpr std::string_view branch_symbol = "\u2387";
   constexpr std::size_t mixed_span_count = 5;
 
+  void singleByteCoverage(FontFixture<telar::ConcurrentMemory>& fonts) {
+    constexpr unsigned ascii_end = 0x80;
+
+    for (const auto role : {FontRole::primary, FontRole::symbols}) {
+      const auto& face = fonts.face(role);
+
+      for (unsigned scalar = 0; scalar < ascii_end; ++scalar) {
+        const auto byte = static_cast<char>(scalar);
+
+        check(FontCoverage::covers(face, {&byte, 1}) == face.covers(static_cast<char32_t>(scalar)));
+      }
+
+      for (unsigned scalar = ascii_end; scalar <= std::numeric_limits<unsigned char>::max(); ++scalar) {
+        const auto byte = static_cast<char>(scalar);
+        bool rejected = false;
+
+        try {
+          static_cast<void>(FontCoverage::covers(face, {&byte, 1}));
+        } catch (const std::invalid_argument&) {
+          rejected = true;
+        }
+
+        check(rejected, "one byte outside ASCII is invalid UTF-8");
+      }
+    }
+  }
+
   void queryPreservesWholeClusters() {
     const auto query = FontQuery::create("e\u200d\ufe0f\U000e0100\u0301");
 
@@ -254,6 +281,7 @@ namespace {
   }
 
   const telar::testing::Case case_query_preserves_whole_clusters{"font_cascade.query_preserves_whole_clusters", queryPreservesWholeClusters};
+  const telar::testing::Case case_single_byte_coverage{"font_cascade.single_byte_coverage", withFonts<singleByteCoverage>};
   const telar::testing::Case case_requests_bound_and_retire_work{"font_cascade.requests_bound_and_retire_work", requestsBoundAndRetireWork};
   const telar::testing::Case case_overflow_retries_remain_bounded{"font_cascade.overflow_retries_remain_bounded", overflowRetriesRemainBounded};
   const telar::testing::Case case_natural_and_mixed_runs{"font_cascade.natural_and_mixed_runs", withFonts<naturalAndMixedRuns>};
