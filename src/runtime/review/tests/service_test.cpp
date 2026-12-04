@@ -884,6 +884,37 @@ namespace {
     check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"expand","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
   }
 
+  void reviewsTheCommittedRange() {
+    if (program().empty()) {
+      return;
+    }
+
+    const Fixture fixture;
+
+    std::ofstream{fixture.worktree() + "/docs/configuration.md"} << "committed line\n";
+    static_cast<void>(fixture.git(fixture.worktree(), "-c user.name=telar -c user.email=telar@localhost commit -q -am 'Reviewed change'"));
+    std::ofstream{fixture.main() + "/docs/configuration.md"} << "local line\n";
+
+    Reviewer reviewer{database(fixture)};
+    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("main..fix-scrollback", fixture.main()));
+    const auto key = field(Reviewer::payload(opened, "open"), "key");
+    const auto held = [&](const std::string& action) {
+      return Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), action), "file");
+    };
+
+    static_cast<void>(held(std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key)));
+    const auto comment = std::format(R"({{"op":"comment","key":"{}","path":"docs/configuration.md","from":1,"to":1,"source":"```suggestion\nreplacement\n```"}})", key);
+    const auto file = held(comment);
+    const auto head = fixture.git(fixture.worktree(), "rev-parse HEAD");
+
+    check(field(file, "head") + "\n" == head, "the editor receives the reviewed commit");
+    check(file.contains(R"("anchored":["committed line"])"), "the comment is anchored to the commit's text");
+    std::ofstream{fixture.main() + "/docs/configuration.md"} << "another local line\n";
+    const auto refreshed = held(std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key));
+
+    check(refreshed.contains(R"("anchored":["committed line"])") && refreshed.contains(R"("state":"pending")"), "a local edit cannot invalidate a comment on a commit");
+  }
+
   // E2E-10: `pr:7` from a bare remote holding refs/pull/7/head, fetched into a worktree of its
   // own and marked untrusted, with no hook, fsmonitor or filter driver of the repository run.
   void reviewsAPullRequest() {
@@ -967,7 +998,17 @@ namespace {
     check(settings.contains("\"new_start\":1"), std::format("the review still shows what it adds: {}", settings));
 
     // Asked again from the repository it is fetched and checked out again; from the worktree, not.
-    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main())), "open").empty(), "opened again");
+    const auto original = fixture.git(fixture.main(), "show HEAD:src/scrollback.cpp");
+
+    std::ofstream{worktree + "/src/scrollback.cpp"} << original;
+    std::ofstream{worktree + "/local-only.txt"} << "outside the PR\n";
+    const auto reopened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
+    const auto refreshed = Reviewer::payload(reviewer.next(reopened, fixture.main()), "summary");
+    const auto scrollback = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", field(opened, "key"))), "file");
+
+    check(field(refreshed, "hunks") == "8" && !refreshed.contains("local-only.txt"), "a local edit cannot hide PR hunks or add local files to the review");
+    check(hunkIds(scrollback).size() == 2 && field(scrollback, "head") + "\n" == fixture.git(fixture.worktree(), "rev-parse HEAD"), "the editor receives the fetched commit and its hunks");
+    check(fixture.git(worktree, "diff --name-only") == "src/scrollback.cpp\n", "the local edit is preserved");
     check(kept_off(), "checked out again, still off disk");
     std::filesystem::rename(marker, std::format("{}/telar-trusted", directory.substr(0, directory.size() - 1)));
     check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
@@ -1397,6 +1438,7 @@ namespace {
   const telar::testing::Case case_builds{"service.namesBuildsAndTests", namesBuildsAndTests};
   const telar::testing::Case case_evidence{"e2e.showsTheLastBuildOrTest", showsTheLastBuildOrTest};
   const telar::testing::Case case_pull{"e2e.reviewsAPullRequest", reviewsAPullRequest};
+  const telar::testing::Case case_range{"e2e.reviewsTheCommittedRange", reviewsTheCommittedRange};
   const telar::testing::Case case_bytes{"service.sendsOnlyTheFileOnScreen", sendsOnlyTheFileOnScreen};
   const telar::testing::Case case_kept{"service.keepsHunksByContent", keepsHunksByContent};
   const telar::testing::Case case_first{"service.opensOneFileFirst", opensOneFileFirst};

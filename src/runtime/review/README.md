@@ -92,10 +92,11 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
 - `open`: `{ key, source, label, root, readonly, base, files = [File], hunks, viewed, pending, path?, line? }`.
   `root` is the worktree's absolute path; `files` are in lens order (flagged, the most flags first; then code, tests, docs, folded; by path).
   `path`/`line` are where to open: the file and new line of the first unseen hunk, unless the
-  request named a path. Lua edits that file (absolute `root/path`) and the runtime follows with its
-  `file`, which Lua does not ask for.
-- `file`: `{ key, path, hunks = [Hunk], comments = [Comment], summary = Summary }`. One call places
-  everything for that file: Lua clears its namespace in that buffer first.
+  request named a path. Lua opens that file and the runtime follows with its `file`.
+- `file`: `{ key, path, head?, base?, status?, hunks = [Hunk], comments = [Comment], summary = Summary }`.
+  One call places everything for that file. In a read-only review, Lua loads `head:path` into the
+  review buffer, or an empty buffer for `status = "deleted"`. The runtime uses the same commit for
+  the diff and comment anchors. Working-tree reviews open `root/path`.
   - `Hunk = { id, index, old_start, old_count, new_start, new_count, viewed, staged, turn?, lines = [[mark, text]], words = [[line, from, to]], whitespace?, moves? }`:
     `index` counts from 1 across the review; `mark` is `" "`, `"-"` or `"+"`; `words` index `lines`
     from 0, bytes `from` to `to` of that line's text. `turn` is the turn of the agent that wrote

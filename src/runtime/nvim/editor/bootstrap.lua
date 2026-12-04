@@ -587,8 +587,9 @@ local function untrusted_path(path)
   return directory and vim.uv.fs_stat(directory .. "/telar-untrusted") ~= nil
 end
 
-local function untrusted(buffer)
-  return untrusted_path(vim.api.nvim_buf_get_name(buffer or 0))
+local function blocks_lsp(buffer)
+  buffer = buffer or 0
+  return vim.b[buffer].telar_review_path ~= nil or untrusted_path(vim.api.nvim_buf_get_name(buffer))
 end
 
 -- 'exrc' (.nvim.lua, .nvimrc, .exrc) and plugins that read project settings go through it.
@@ -605,7 +606,7 @@ for _, name in ipairs({ "start", "start_client" }) do
   local start = vim.lsp[name]
   vim.lsp[name] = function(config, options)
     local buffer = type(options) == "table" and options.bufnr or nil
-    if untrusted(buffer) then
+    if blocks_lsp(buffer) then
       return nil
     end
 
@@ -614,7 +615,7 @@ for _, name in ipairs({ "start", "start_client" }) do
 end
 
 local function trust()
-  local name = vim.api.nvim_buf_get_name(0)
+  local name = vim.b.telar_review_path or vim.api.nvim_buf_get_name(0)
   local directory = name ~= "" and git_directory(name)
   if not directory or not vim.uv.fs_stat(directory .. "/telar-untrusted") then
     vim.notify("Telar: this file is not in an untrusted worktree")
@@ -642,15 +643,6 @@ local function trust()
   end
 
   assert(vim.uv.fs_rename(directory .. "/telar-untrusted", directory .. "/telar-trusted"))
-  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.b[buffer].telar_kept_off then
-      vim.b[buffer].telar_kept_off = nil
-      vim.bo[buffer].modifiable = true
-      vim.bo[buffer].buftype = ""
-      vim.bo[buffer].modified = false
-    end
-  end
-
   -- What the configuration starts for a file's type starts now, in every buffer of the worktree.
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
     if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].filetype ~= "" and git_directory(vim.api.nvim_buf_get_name(buffer)) == directory then
@@ -679,7 +671,7 @@ vim.api.nvim_create_user_command("Telar", function(command)
   elseif name == "export" then
     require("telar.review").export()
   elseif name == "explore" then
-    vim.rpcnotify(channel, "telar_explore", vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or "")
+    vim.rpcnotify(channel, "telar_explore", vim.b.telar_review_path or (vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""))
   else
     vim.notify("Telar: files, grep, buffers, explore, review, trust or export", vim.log.levels.ERROR)
   end

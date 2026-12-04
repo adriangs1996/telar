@@ -4,6 +4,8 @@
 -- asks, until `:Telar trust`.
 local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local bootstrap = vim.fs.normalize(here .. "/../../editor/bootstrap.lua")
+local project = vim.fs.normalize(here .. "/../../../../..")
+package.path = project .. "/integrations/nvim/lua/?.lua;" .. project .. "/integrations/nvim/lua/?/init.lua;" .. package.path
 local checks, failures = 0, 0
 
 local function check(condition, message)
@@ -102,9 +104,14 @@ vim.cmd.edit(root .. "/repo/main.c")
 check(started == 1, "the repository itself is trusted")
 
 vim.cmd.edit(root .. "/repo-worktrees/pr-7/main.c")
+local head = git("-C", worktree, "rev-parse", "HEAD")
+_G.__telar_review(vim.json.encode({ kind = "open", key = "pr", label = "pr:7", root = worktree, readonly = true, path = "main.c" }))
+_G.__telar_review(vim.json.encode({ kind = "file", key = "pr", path = "main.c", head = head }))
+check(vim.bo.filetype == "c" and not vim.bo.modifiable and started == 1, "a PR snapshot has a filetype and no language server")
 vim.cmd("Telar trust")
 check(vim.uv.fs_stat(directory .. "/telar-trusted") ~= nil and vim.uv.fs_stat(directory .. "/telar-untrusted") == nil, "trusting renames the marker")
 check(started == 2, "after trust, what the configuration starts starts")
+check(not vim.bo.modifiable, "trusting preserves the read-only snapshot")
 check(started_in(), "after trust, its exrc is read as the configuration asks")
 check(vim.fn.readfile(worktree .. "/.claude/settings.json")[1] == "{}", "trust checks out what was kept off disk")
 check(git("-C", worktree, "ls-files", "-v", "--", ".claude/settings.json") == "H .claude/settings.json", "and git tracks it again")

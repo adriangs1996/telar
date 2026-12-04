@@ -146,8 +146,11 @@ telar review main..HEAD         # a range of commits, read only
 telar review pr:7               # a pull request, fetched into a worktree of its own
 ```
 
+For `A..B`, the editor shows the files as they were in commit `B` in read-only buffers.
+
 `pr:N` fetches `refs/pull/N/head` from `origin` into `<repository>-worktrees/pr-N`, beside the
-repository, and reviews it read-only against its merge-base with the default branch. Asked
+repository. The diff and the editor's read-only buffers use the fetched commit. The comparison
+starts at its merge-base with the default branch. Asked
 again from the repository, it fetches again; from that worktree, it does not. The worktree is
 untrusted when telar makes it, until you run `:Telar trust` on one of its files:
 
@@ -160,8 +163,8 @@ untrusted when telar makes it, until you run `:Telar trust` on one of its files:
   loads none of it: any `.claude`, `.codex`, `.cursor`, `.gemini`, `.opencode` or `.pi` directory, and
   any `.mcp.json`, `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `opencode.json`,
   `opencode.jsonc`, `.nvim.lua`, `.nvimrc` or `.exrc`. Git keeps them in the index
-  (skip-worktree), so the review still shows their changes, and the editor opens them from the
-  index, read-only. `:Telar trust` checks them out.
+  (skip-worktree) until `:Telar trust` checks them out. The editor shows them from the fetched
+  commit.
 - **Review with Agent** offers only new reviewers (see Review with Agent below). Agents already
   running are not listed, since they have a shell. With neither `claude` nor `pi` on `PATH` it
   says so. **Fix** and **Ask** still send to the agent you pick.

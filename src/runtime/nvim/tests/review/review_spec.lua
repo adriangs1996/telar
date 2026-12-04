@@ -603,14 +603,25 @@ check(api.nvim_get_hl(0, { name = "TelarReviewAdded" }).bg == blend(green, backg
 check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).bg ~= nil, "slot groups are defined again after the theme")
 
 -- Range reviews are read-only.
+run({ "git", "add", "-u" })
+local reviewed_tree = vim.trim(run({ "git", "write-tree" }))
+local reviewed = vim.trim(run({ "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", reviewed_tree, "-p", "HEAD", "-m", "reviewed" }))
+run({ "git", "reset", "-q" })
+local local_line = api.nvim_buf_get_lines(buf, 21, 22, false)
+api.nvim_buf_set_lines(buf, 21, 22, false, { "// unrelated buffer edit" })
 _G.__telar_review(vim.json.encode({ kind = "open", key = "k2", source = "HEAD~1..HEAD", root = repo, readonly = true, files = { { path = "src/scrollback.cpp" } }, hunks = 2, viewed = 0, pending = 0, path = "src/scrollback.cpp", line = 22 }))
-_G.__telar_review(file_call("k2", scrollback_hunks, {}))
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k2", path = "src/scrollback.cpp", head = reviewed, status = "modified", hunks = scrollback_hunks, comments = {}, summary = summary }))
+local range_buf = api.nvim_get_current_buf()
+check(range_buf ~= buf and not vim.bo.modifiable, "a range uses a read-only buffer of its own")
+check(api.nvim_buf_get_lines(buf, 21, 22, false)[1] == "// unrelated buffer edit" and vim.bo[buf].modified, "a range leaves the modified buffer alone")
+api.nvim_buf_set_lines(buf, 21, 22, false, local_line)
+vim.bo[buf].modified = false
 api.nvim_win_set_cursor(0, { 22, 0 })
 sent = {}
 press(" rs")
 check(#sent == 0 and last_notice() == "This review is of a range: it is read-only.", "stage refuses a range")
 press(" rx")
-check(api.nvim_buf_get_lines(buf, 21, 22, false)[1] == "  std::size_t Scrollback::trim(std::size_t budget) noexcept {" and last_notice() == "This review is of a range: it is read-only.", "revert refuses a range")
+check(api.nvim_buf_get_lines(range_buf, 21, 22, false)[1] == "  std::size_t Scrollback::trim(std::size_t budget) noexcept {" and last_notice() == "This review is of a range: it is read-only.", "the range shows the committed line and refuses revert")
 
 -- gs: the base beside the file, both in diff mode.
 local review_win = api.nvim_get_current_win()
@@ -660,14 +671,15 @@ check(vim.b.telar_review.partial == nil, "no longer partial")
 _G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "placed again, it stays on new line 14, hunk 1")
 
--- A pull request's file kept off disk until trust opens from git's index, read-only, and is placed.
+-- A pull request's file kept off disk until trust opens from its commit, even if the index differs.
+local committed = run({ "git", "cat-file", "blob", reviewed .. ":docs/configuration.md" })
 run({ "git", "update-index", "--skip-worktree", "--", "docs/configuration.md" })
-local indexed = run({ "git", "cat-file", "blob", ":docs/configuration.md" })
+check(run({ "git", "cat-file", "blob", ":docs/configuration.md" }) ~= committed, "the index contains a different version")
 os.remove(repo .. "/docs/configuration.md")
 _G.__telar_review(vim.json.encode({ kind = "open", key = "k3", label = "pr:7", root = repo, readonly = true, files = { { path = "docs/configuration.md", status = "modified" } }, hunks = 1, viewed = 0, pending = 0, path = "docs/configuration.md", line = 1 }))
-check(vim.bo.buftype == "nofile" and not vim.bo.modifiable and vim.b.telar_kept_off, "a file kept off disk opens read-only")
-check(table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n") .. "\n" == indexed, "with the index's content")
-_G.__telar_review(vim.json.encode({ kind = "file", key = "k3", path = "docs/configuration.md", hunks = {}, comments = {}, summary = summary }))
+_G.__telar_review(vim.json.encode({ kind = "file", key = "k3", path = "docs/configuration.md", head = reviewed, status = "modified", hunks = {}, comments = {}, summary = summary }))
+check(vim.bo.buftype == "nofile" and not vim.bo.modifiable, "a file kept off disk opens read-only")
+check(table.concat(api.nvim_buf_get_lines(0, 0, -1, false), "\n") .. "\n" == committed, "with the reviewed commit's content")
 check(vim.b.telar_review ~= nil and vim.b.telar_review.hunks == 5, "and is placed from the file the runtime sends with the open")
 
 -- `:Telar export` posts what the person wrote and accepted to the pull request, as a pending review.

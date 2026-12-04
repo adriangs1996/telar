@@ -167,7 +167,10 @@ end
 -- The lines of a blob git keeps, `rev:path`; nil when git cannot read it. No hook or fsmonitor
 -- runs, and cat-file applies no filter.
 local function blob_lines(root, object)
-  local read = vim.system({ "git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob", object }, { text = true }):wait()
+  local read = vim.system({ "git", "-C", root, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "cat-file", "blob", object }, {
+    text = true,
+    env = { GIT_NO_LAZY_FETCH = "1", GIT_TERMINAL_PROMPT = "0" },
+  }):wait()
   if read.code ~= 0 then
     return nil
   end
@@ -547,6 +550,7 @@ local function place(buf, data)
   state = state or {}
   buffers[buf] = state
   state.key, state.path = data.key, data.path
+  state.base = data.base or review.base
 
   local hunks = data.hunks or {}
   table.sort(hunks, function(one, other)
@@ -702,14 +706,58 @@ local function place(buf, data)
 end
 
 local function buffer_of(review, path)
-  local name = vim.fs.joinpath(review.root, path)
-  local real = vim.uv.fs_realpath(name) or name
+  local name = review.readonly and ("telar-review://commit/" .. vim.uri_encode(review.key) .. "/" .. path) or vim.fs.joinpath(review.root, path)
+  local real = not review.readonly and vim.uv.fs_realpath(name) or name
   for _, buf in ipairs(api.nvim_list_bufs()) do
     local named = api.nvim_buf_get_name(buf)
     if named == name or named == real then
       return buf
     end
   end
+
+  return nil, name
+end
+
+local function load_snapshot(buf, review, path, head, status)
+  if not head then
+    notify("No commit was supplied for " .. path .. ".", warn)
+    return false
+  end
+
+  if vim.b[buf].telar_review_head == head then
+    return true
+  end
+
+  local lines = status == "deleted" and {} or blob_lines(review.root, head .. ":" .. path)
+  if not lines then
+    notify("git could not read the reviewed version of " .. path .. ".", warn)
+    return false
+  end
+
+  vim.bo[buf].modifiable = true
+  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].modified = false
+  vim.b[buf].telar_review_head = head
+  return true
+end
+
+local function open_file(review, path)
+  if not review.readonly then
+    vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(review.root, path)))
+    return api.nvim_get_current_buf()
+  end
+
+  local buf, name = buffer_of(review, path)
+  if not buf then
+    buf = api.nvim_create_buf(false, true)
+    api.nvim_buf_set_name(buf, name)
+    vim.bo[buf].modifiable = false
+    vim.b[buf].telar_review_path = vim.fs.joinpath(review.root, path)
+  end
+
+  api.nvim_win_set_buf(0, buf)
+  return buf
 end
 
 -- Keys -------------------------------------------------------------------------------------
@@ -815,8 +863,8 @@ local function next_file(forward)
     return
   end
 
-  vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(review.root, file.path)))
-  local placed = buffers[api.nvim_get_current_buf()]
+  local buf = open_file(review, file.path)
+  local placed = buffers[buf]
   local line = placed and first_unseen(placed)
   if line then
     jump(line)
@@ -921,7 +969,7 @@ local function side_by_side()
   local base
   if file and file.too_large then
     -- No hunks came to undo: the base is git's.
-    base = file.status == "added" and {} or blob_lines(review.root, review.base .. ":" .. (file.old_path or state.path))
+    base = file.status == "added" and {} or blob_lines(review.root, state.base .. ":" .. (file.old_path or state.path))
     if not base then
       notify("git could not read the base of this file.", warn)
       return
@@ -951,6 +999,7 @@ local function side_by_side()
   api.nvim_buf_set_name(scratch, name)
   api.nvim_buf_set_lines(scratch, 0, -1, false, base)
   vim.bo[scratch].modifiable = false
+  vim.b[scratch].telar_review_path = vim.b[buf].telar_review_path
   vim.bo[scratch].filetype = filetype
   vim.cmd("diffthis")
 end
@@ -1405,25 +1454,10 @@ end
 
 local levels = { info = info, warn = warn, error = vim.log.levels.ERROR }
 
--- A buffer of a file of the latest review asks for its hunks once, however it was opened.
--- A file of an untrusted worktree's project configuration is kept off its disk until
--- `:Telar trust`, so no agent started there loads it: the review shows it from git's index.
-local function from_index(buf, root, path)
-  local lines = blob_lines(root, ":" .. path)
-  if not lines then
-    return
-  end
-
-  vim.bo[buf].buftype = "nofile"
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.b[buf].telar_kept_off = true
-  notify("Kept off disk until :Telar trust, so no agent started in this worktree loads it.", info)
-end
-
+-- A working-tree file of the latest review asks for its hunks once, however it was opened.
 local function ask_file(buf)
   local review = latest and reviews[latest]
-  if not review or asked[buf] == review.key or (buffers[buf] and buffers[buf].key == review.key) then
+  if not review or review.readonly or asked[buf] == review.key or (buffers[buf] and buffers[buf].key == review.key) then
     return
   end
 
@@ -1438,10 +1472,6 @@ local function ask_file(buf)
   local path = name:sub(#root + 2)
   for _, file in ipairs(review.files or {}) do
     if file.path == path then
-      if not real and review.readonly and file.status ~= "deleted" and not vim.b[buf].telar_kept_off then
-        from_index(buf, root, path)
-      end
-
       asked[buf] = review.key
       if path ~= following then
         send({ op = "file", key = review.key, path = path })
@@ -1470,8 +1500,7 @@ local handlers = {
     end
 
     following = data.path
-    vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(data.root, data.path)))
-    local buf = api.nvim_get_current_buf()
+    local buf = open_file(data, data.path)
     if buffers[buf] and buffers[buf].key == data.key and data.line then
       jump(data.line)
     else
@@ -1487,6 +1516,16 @@ local handlers = {
     local buf = review and buffer_of(review, data.path)
     if not buf then
       return
+    end
+
+    if review.readonly then
+      if not load_snapshot(buf, review, data.path, data.head, data.status) then
+        return
+      end
+
+      if vim.bo[buf].filetype == "" then
+        vim.bo[buf].filetype = vim.filetype.match({ filename = vim.b[buf].telar_review_path, buf = buf }) or ""
+      end
     end
 
     place(buf, data)

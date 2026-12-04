@@ -1021,16 +1021,18 @@ namespace telar::runtime {
       }
 
       // What the command printed, or none when it failed.
-      ds::Option<std::string_view> run(std::span<const std::string_view> arguments) {
+      ds::Option<std::string_view> run(std::span<const std::string_view> arguments, std::string_view attributes = {}) {
         return printed(git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
+          if (!attributes.empty()) {
+            command.setEnvironment({.name = "GIT_ATTR_SOURCE", .value = attributes});
+          }
+
           return output_.run(command, deadline_);
         }));
       }
 
-      ds::Option<std::string_view> run(std::initializer_list<std::string_view> arguments) {
-        return printed(git_.with(arguments, [&](Command<ConcurrentMemory>& command) {
-          return output_.run(command, deadline_);
-        }));
+      ds::Option<std::string_view> run(std::initializer_list<std::string_view> arguments, std::string_view attributes = {}) {
+        return run(std::span<const std::string_view>{arguments}, attributes);
       }
 
       // The first line of what the command printed, or none.
@@ -1435,6 +1437,7 @@ namespace telar::runtime {
     ChangeSet set;
     ds::Vec<std::uint64_t, ConcurrentMemory> staged;
     ds::Vec<std::uint64_t, ConcurrentMemory> viewed;
+
     // Each shown hunk, in the review's order: its file's index in the set, and the hunk's index
     // in the file.
     struct Place {
@@ -1444,6 +1447,28 @@ namespace telar::runtime {
 
     ds::Vec<Place, ConcurrentMemory> order;
     Evidence evidence;
+
+    bool readContent(ConcurrentMemory& memory, std::string_view path, Text& out) const {
+      Text object{memory};
+
+      if (head.empty()) {
+        object.assign(root.view());
+        object.push('/');
+        object.append(path);
+
+        return readFile(object.view(), out);
+      }
+
+      object.assign(head.view());
+      object.push(':');
+      object.append(path);
+
+      Git git{memory, root.view()};
+      const auto blob = git.run({"cat-file", "blob", object.view()});
+
+      out.assign(blob ? blob->substr(0, file_bytes) : std::string_view{});
+      return blob.hasValue();
+    }
 
     [[nodiscard]] bool isViewed(std::uint64_t id) const noexcept {
       return std::ranges::find(viewed.view(), id) != viewed.view().end();
@@ -1564,9 +1589,9 @@ namespace telar::runtime {
       return true;
     }
 
-    // Where HEAD left the commit `base`, into `out`; refused with `none` when they share no commit.
-    void mergeBase(Git& git, std::string_view base, const char* none, Text& out) {
-      const auto found = git.line({"merge-base", "--end-of-options", base, "HEAD"});
+    // Where the reviewed commit left its base; refused when they share no commit.
+    void mergeBase(Git& git, std::string_view base, const char* none, Text& out, std::string_view head = "HEAD") {
+      const auto found = git.line({"merge-base", "--end-of-options", base, head});
       if (!found || found->empty()) {
         throw Refusal{none};
       }
@@ -1645,7 +1670,7 @@ namespace telar::runtime {
     // `pr:N`: origin's refs/pull/N/head, fetched to refs/telar/pr/N and checked out detached in
     // `<repository>-worktrees/pr-N`, which is untrusted when it is made. `root` is the worktree the
     // review was asked in, and becomes the pull request's; in that worktree nothing is fetched again.
-    void pullWorktree(ConcurrentMemory& memory, std::string_view number, Text& root) {
+    void pullWorktree(ConcurrentMemory& memory, std::string_view number, Text& root, std::string_view ref) {
       Git git{memory, root.view(), fetch_time};
       const auto common = git.line({"rev-parse", "--path-format=absolute", "--git-common-dir"});
 
@@ -1661,13 +1686,11 @@ namespace telar::runtime {
         return;
       }
 
-      Text ref{memory, "refs/telar/pr/"};
       Text spec{memory, "+refs/pull/"};
 
-      ref.append(number);
       spec.append(number);
       spec.append("/head:");
-      spec.append(ref.view());
+      spec.append(ref);
       if (!git.run({"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--end-of-options", "origin", spec.view()})) {
         throw Refusal{"Could not fetch that pull request from origin."};
       }
@@ -1675,10 +1698,10 @@ namespace telar::runtime {
       if (accessPath(path.view(), F_OK) == 0) {
         Git checkout{memory, path.view()};
 
-        if (!checkout.run({"checkout", "--quiet", "--detach", ref.view()})) {
+        if (!checkout.run({"checkout", "--quiet", "--detach", ref})) {
           throw Refusal{"The pull request's worktree has changes of its own; nothing was checked out."};
         }
-      } else if (!git.run({"worktree", "add", "--quiet", "--detach", "--", path.view(), ref.view()})) {
+      } else if (!git.run({"worktree", "add", "--quiet", "--detach", "--", path.view(), ref})) {
         throw Refusal{"Could not make a worktree for that pull request."};
       }
 
@@ -1789,7 +1812,7 @@ namespace telar::runtime {
     }
 
     // Folds what git's attributes mark generated or -diff: it is listed, never diffed.
-    void foldAttributed(ConcurrentMemory& memory, Git& git, ChangeSet& set) {
+    void foldAttributed(ConcurrentMemory& memory, Git& git, ChangeSet& set, std::string_view head) {
       Text attributes{memory};
       ds::Vec<std::string_view, ConcurrentMemory> folded{memory};
 
@@ -1804,7 +1827,7 @@ namespace telar::runtime {
           arguments.push(set.text(file.path));
         }
 
-        if (const auto checked = git.run(arguments.view())) {
+        if (const auto checked = git.run(arguments.view(), head)) {
           attributes.assign(*checked);
         }
       }
@@ -2125,9 +2148,12 @@ namespace telar::runtime {
     evidence(request, session);
   }
 
-  // `pr:N` compares the pull request's worktree with where it left the base branch.
+  // `pr:N` compares the fetched commit with where it left the base branch.
   void ReviewService::basePull(std::string_view number, Text& root, Session& session) {
-    pullWorktree(memory_, number, root);
+    Text ref{memory_, "refs/telar/pr/"};
+
+    ref.append(number);
+    pullWorktree(memory_, number, root, ref.view());
 
     Git git{memory_, root.view()};
     Text base_branch{memory_};
@@ -2137,7 +2163,11 @@ namespace telar::runtime {
       throw Refusal{"No base branch: neither origin's HEAD, main nor master."};
     }
 
-    mergeBase(git, base_commit.view(), "The pull request shares no commit with the base branch.", session.base);
+    if (!commitOf(git, ref.view(), session.head, memory_)) {
+      throw Refusal{"Could not read the fetched pull request commit."};
+    }
+
+    mergeBase(git, base_commit.view(), "The pull request shares no commit with the base branch.", session.base, session.head.view());
     session.head_label.assign("pr-");
     session.head_label.append(number);
   }
@@ -2260,7 +2290,7 @@ namespace telar::runtime {
     const std::string_view head = session.head.view();
     // `--histogram`, as the hunks are read, so the counts are theirs.
     const auto listed = head.empty() ? git.run({"diff", "-z", "--raw", "--numstat", "--no-abbrev", "--histogram", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, "--"})
-                                     : git.run({"diff", "-z", "--raw", "--numstat", "--no-abbrev", "--histogram", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, head, "--"});
+                                     : git.run({"diff", "-z", "--raw", "--numstat", "--no-abbrev", "--histogram", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--end-of-options", base, head, "--"}, head);
     Text raw{memory_};
 
     if (listed) {
@@ -2283,7 +2313,7 @@ namespace telar::runtime {
 
       diffArguments(session, listing, arguments);
 
-      const auto diff = git.run(arguments.view());
+      const auto diff = git.run(arguments.view(), head);
 
       diffed_ += listing.missing;
       if (!diff || !splitDiff(*diff, listing.fresh, listing.fresh_sections)) {
@@ -2313,7 +2343,7 @@ namespace telar::runtime {
       addUntracked(memory_, git, session.root.view(), session.set);
     }
 
-    foldAttributed(memory_, git, session.set);
+    foldAttributed(memory_, git, session.set, head);
 
     // The hunks the index holds against HEAD, by their ids.
     session.staged.clear();
@@ -2679,12 +2709,8 @@ namespace telar::runtime {
     }
 
     Text content{memory_};
-    Text full{memory_};
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path);
-    if (!readFile(full.view(), content)) {
+    if (!session.readContent(memory_, path, content)) {
       content.clear();
     }
 
@@ -2698,6 +2724,10 @@ namespace telar::runtime {
     Text id{memory_};
 
     json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
+    if (!session.head.empty()) {
+      json.field("head", session.head.view()).field("base", session.base.view()).field("status", statusName(file->status));
+    }
+
     json.key("hunks").openArray();
     const auto hunks = session.set.hunks(*file);
 
@@ -3053,13 +3083,9 @@ namespace telar::runtime {
       return;
     }
 
-    Text full{memory_};
     Text content{memory_};
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(found->path);
-    static_cast<void>(readFile(full.view(), content));
+    static_cast<void>(session.readContent(memory_, found->path, content));
 
     const ShownFile shown{.pane = request.pane, .comments = comments, .content = content.view(), .now = request.now};
     const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())) | extra);
@@ -3345,15 +3371,10 @@ namespace telar::runtime {
     }
 
     Text content{memory_};
-    Text full{memory_};
     ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
     Text author{memory_};
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path);
-
-    const bool tracked = readFile(full.view(), content) && turnsOf(session, *file, content.view(), turns);
+    const bool tracked = session.head.empty() && session.readContent(memory_, path, content) && turnsOf(session, *file, content.view(), turns);
 
     for (std::size_t place = 0; place < hunks.size(); ++place) {
       authorOf(tracked, tracked ? turns[place] : 0, author);
@@ -3456,7 +3477,6 @@ namespace telar::runtime {
     Text source{memory_};
     Text document{memory_};
     Text content{memory_};
-    Text full{memory_};
 
     readText(parsed, "path", path);
     readText(parsed, "source", raw);
@@ -3489,10 +3509,7 @@ namespace telar::runtime {
     auto last = static_cast<std::uint32_t>(readNumber(parsed, "to").valueOr(first));
     const auto parent = readNumber(parsed, "parent").valueOr(0);
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path.view());
-    static_cast<void>(readFile(full.view(), content));
+    static_cast<void>(session.readContent(memory_, path.view(), content));
     if (parent != 0) {
       bool known = false;
 
@@ -4031,12 +4048,8 @@ namespace telar::runtime {
   void ReviewService::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const {
     const auto* file = session.set.find(path);
     Text content{memory_};
-    Text full{memory_};
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path);
-    static_cast<void>(readFile(full.view(), content));
+    static_cast<void>(session.readContent(memory_, path, content));
 
     const ReviewHunk* found = nullptr;
 
@@ -4163,7 +4176,6 @@ namespace telar::runtime {
     Text question{memory_};
     Text clean{memory_};
     Text content{memory_};
-    Text full{memory_};
     Text excerpt{memory_};
 
     readText(ask, "path", path);
@@ -4176,10 +4188,7 @@ namespace telar::runtime {
       throw Refusal{"Ask about lines of a file in this review, with a question."};
     }
 
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path.view());
-    static_cast<void>(readFile(full.view(), content));
+    static_cast<void>(session.readContent(memory_, path.view(), content));
 
     // The question is kept as a comment of its own, so the answer has a thread to land in.
     const auto id = store_.add(
@@ -4361,7 +4370,6 @@ namespace telar::runtime {
     Session session{memory_};
     Text source{memory_};
     Text content{memory_};
-    Text full{memory_};
 
     resolve(request, request.path.view(), request.source.view(), session, {});
     if (request.text.size() > ReviewWireLimits::comment_bytes) {
@@ -4408,10 +4416,7 @@ namespace telar::runtime {
     }
 
     stored.path = path.view();
-    full.assign(session.root.view());
-    full.push('/');
-    full.append(path.view());
-    if (!path.empty() && readFile(full.view(), content)) {
+    if (!path.empty() && session.readContent(memory_, path.view(), content)) {
       stored.anchor_hash = linesHash(content.view(), stored.from, stored.to);
     }
 
