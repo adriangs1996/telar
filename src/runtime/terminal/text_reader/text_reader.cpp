@@ -203,10 +203,13 @@ namespace telar::runtime {
   }
 
   bool ScreenCell::operator==(const ScreenCell& other) const noexcept {
-    // Compared as its bytes, which it has no padding among.
-    using Words = ds::Array<std::uint64_t, sizeof(ScreenCell) / sizeof(std::uint64_t)>;
+    if (text[0] != other.text[0]) {
+      return false;
+    }
 
-    return std::bit_cast<Words>(*this) == std::bit_cast<Words>(other);
+    [[tbc::unsafe("both operands refer to live ScreenCell objects of sizeof(ScreenCell) bytes, and ScreenCell has no padding")]] {
+      return std::memcmp(this, &other, sizeof(ScreenCell)) == 0;
+    }
   }
 
   Cell ScreenCell::view() const noexcept {
