@@ -1016,6 +1016,36 @@ namespace {
     check(alive.count() == 0 && memory.liveBytes() == 0);
   }
 
+  struct RefusingCopy : Counted {
+    using Counted::Counted;
+
+    RefusingCopy(const RefusingCopy& other)
+        : Counted(other) {
+      if (value == 2) {
+        throw std::runtime_error{"copy refused"};
+      }
+    }
+
+    RefusingCopy(RefusingCopy&&) noexcept = default;
+  };
+
+  void testVecFromValuesCopyFailure() {
+    SystemAllocator system;
+    BudgetAllocator memory{system, 1 << 20};
+    Lives alive;
+    const ds::Array source{RefusingCopy{1, alive}, RefusingCopy{2, alive}};
+    bool refused = false;
+
+    try {
+      const ds::Vec<RefusingCopy, decltype(memory)> copy{memory, source.view()};
+    } catch (const std::runtime_error&) {
+      refused = true;
+    }
+
+    check(refused && alive.count() == 2);
+    check(memory.liveBytes() == 0, "a failed copy returns the vector's storage");
+  }
+
   // retain keeps the accepted values in order, destroys each dropped one once, and works for values
   // that only move.
   void testVecRetain() {
@@ -1444,6 +1474,7 @@ namespace {
   const telar::testing::Case case_string_format{"ds.string_format", testStringFormat};
   const telar::testing::Case case_vec_clone_of_clones{"ds.vec_clone_of_clones", testVecCloneOfClones};
   const telar::testing::Case case_vec_from_values{"ds.vec_from_values", testVecFromValues};
+  const telar::testing::Case case_vec_from_values_copy_failure{"ds.vec_from_values_copy_failure", testVecFromValuesCopyFailure};
   const telar::testing::Case case_shrink_to_fit{"ds.shrink_to_fit", testShrinkToFit};
   const telar::testing::Case case_string_self_edits{"ds.string_self_edits", testStringSelfEdits};
   const telar::testing::Case case_vec_edges{"ds.vec_edges", testVecEdges};

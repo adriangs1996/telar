@@ -470,7 +470,7 @@ export {
       // `to_vec` does: a copy is not expected to grow.
       Vec(tbc::mut_a<Memory> memory, std::span<const Value> values)
         requires std::is_copy_constructible_v<Value>
-          : memory_(&memory) {
+          : Vec(memory) {
         reserve(values.size());
         extend(values);
       }
