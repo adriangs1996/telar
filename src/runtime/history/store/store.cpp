@@ -1262,7 +1262,7 @@ WHERE status = 2
     applyChanges(feed_, applying_, index_);
   }
 
-  void HistoryStore::applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, HistoryIndex& index) {
+  void HistoryStore::applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, HistoryIndex& index) try {
     feed.drain(applying);
     for (const auto& change : applying.view()) {
       switch (change.kind) {
@@ -1288,9 +1288,14 @@ WHERE status = 2
     }
 
     applying.clear();
+  } catch (...) {
+    // The drained changes are already in SQLite, which can rebuild the partial index.
+    applying.clear();
+    index.reset();
+    throw;
   }
 
-  bool HistoryStore::loadIndex(std::size_t pages) {
+  bool HistoryStore::loadIndex(std::size_t pages) try {
     if (index_.complete() || index_.overflowed()) {
       return index_.complete();
     }
@@ -1332,6 +1337,9 @@ WHERE status = 2
     }
 
     return false;
+  } catch (...) {
+    index_.reset();
+    throw;
   }
 
   void HistoryStore::warm() {

@@ -130,6 +130,7 @@ namespace telar::runtime {
     place_ids_.clear();
     context_table_.clear();
     context_ids_.clear();
+    pane_started_.clear();
     pane_last_.clear();
     follow_counts_.clear();
     for (auto& entry : cache_.viewMut()) {
@@ -721,17 +722,17 @@ namespace telar::runtime {
     if (const auto index = cachedEntry(matcher)) {
       if (cache_[*index]->count < records_.size()) {
         // Taken out while it grows, as the matching reads the index it is part of.
-        auto scored = std::move(cache_.atMut(*index).getMut().scored);
-        const auto counted = cache_[*index]->count;
+        auto entry = std::move(cache_.atMut(*index).getMut());
 
-        matchInto(matcher, {}, counted, scored, cancelled);
+        cache_.atMut(*index).reset();
+
+        matchInto(matcher, {}, entry.count, entry.scored, cancelled);
         if (cancelledBy(cancelled)) {
-          cache_.atMut(*index).reset();
           return {};
         }
 
-        cache_.atMut(*index).getMut().scored = std::move(scored);
-        cache_.atMut(*index).getMut().count = records_.size();
+        entry.count = records_.size();
+        cache_.atMut(*index).emplace(std::move(entry));
       }
 
       cache_.atMut(*index).getMut().used = cache_clock_;
@@ -892,6 +893,9 @@ namespace telar::runtime {
     // The score of each text for this query, by a stamp instead of a clear per query.
     if (stamps_.size() < records_.size()) {
       stamps_.resize(records_.size());
+    }
+
+    if (stamped_scores_.size() < records_.size()) {
       stamped_scores_.resize(records_.size());
     }
 

@@ -79,6 +79,80 @@ namespace {
     return found;
   }
 
+  struct IndexAllocationGate {
+    SystemAllocator system;
+    ds::Option<std::size_t> remaining;
+    std::size_t allocations = 0;
+
+    void* allocate(std::size_t size, std::size_t alignment) noexcept {
+      if (remaining) {
+        if (*remaining == 0) {
+          return nullptr;
+        }
+
+        --remaining.getMut();
+      }
+
+      ++allocations;
+      return system.allocate(size, alignment);
+    }
+
+    void deallocate(void* pointer, std::size_t size, std::size_t alignment) noexcept {
+      system.deallocate(pointer, size, alignment);
+    }
+  };
+
+  std::size_t queryIndexWithAllocationBudget(bool already_loaded, ds::Option<std::size_t> permitted) {
+    IndexAllocationGate gate;
+    SynchronizedAllocator synchronized{gate};
+    MemoryAdapter memory{synchronized};
+    HistoryStore store{memory, ":memory:"};
+    EncodedReply<ConcurrentMemory> reply{memory};
+    const auto owner = session(1, "/workspace");
+    const QueryHistory query{.request_id = 1, .query = "printf", .limit = 10};
+    const std::vector<std::string> expected{"printf first", "printf second"};
+
+    finished(store, owner, "printf first", "/one");
+    store.flush();
+    if (already_loaded) {
+      check(commands(store, reply, query) == std::vector<std::string>{"printf first"});
+    }
+
+    finished(store, owner, "printf second", "/two");
+    store.flush();
+
+    const auto before = gate.allocations;
+    bool refused = false;
+
+    gate.remaining = permitted;
+    try {
+      check(commands(store, reply, query) == expected);
+    } catch (const std::bad_alloc&) {
+      refused = true;
+    }
+
+    const auto allocations = gate.allocations - before;
+    gate.remaining.reset();
+    check(refused == static_cast<bool>(permitted));
+    if (permitted) {
+      check(allocations == *permitted, "the requested index or query allocation must fail");
+      check(commands(store, reply, query) == expected, "a retry must read every committed matching command");
+    }
+
+    return allocations;
+  }
+
+  void testIndexRecoversFromAllocationFailure() {
+    for (const bool already_loaded : {false, true}) {
+      const auto allocations = queryIndexWithAllocationBudget(already_loaded, ds::none);
+
+      check(allocations > 0);
+      for (std::size_t permitted = 0; permitted < allocations; ++permitted) {
+        static_cast<void>(queryIndexWithAllocationBudget(already_loaded, permitted));
+      }
+    }
+  }
+
   void testMigratesLegacySchema() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
@@ -888,6 +962,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   const telar::testing::Case case_workspaces_skip_no_paths_against_the_limit{"history_store.workspaces_skip_no_paths_against_the_limit", testWorkspacesSkipNoPathsAgainstTheLimit};
   const telar::testing::Case case_stats_of_a_long_command{"history_store.stats_of_a_long_command", testStatsOfALongCommand};
   const telar::testing::Case case_failed_write_rolls_back{"history_store.failed_write_rolls_back", testFailedWriteRollsBack};
+  const telar::testing::Case case_index_recovers_from_allocation_failure{"history_store.index_recovers_from_allocation_failure", testIndexRecoversFromAllocationFailure};
   const telar::testing::Case case_page_respects_payload_cap{"history_store.page_respects_payload_cap", testPageRespectsPayloadCap};
   const telar::testing::Case case_prune_failed_only{"history_store.prune_failed_only", testPruneFailedOnly};
   const telar::testing::Case case_workspace_scope{"history_store.workspace_scope", testWorkspaceScope};
