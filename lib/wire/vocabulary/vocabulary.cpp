@@ -917,8 +917,4 @@ namespace telar {
     }
   }
 
-  void BodySchema<FrameBody>::validate(const FrameBody& frame) {
-    frame.validate();
-  }
-
 }

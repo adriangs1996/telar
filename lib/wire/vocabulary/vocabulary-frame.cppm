@@ -308,8 +308,6 @@ export {
 
     template <>
     struct BodySchema<FrameBody> : FrameSerializer {
-      static void validate(const FrameBody& frame);
-
       // Generic over the frame message the caller encodes.
       template <typename Frame>
       [[tbc::generic]] static void encodeBody(const Frame& frame, std::span<Byte>& output) {
