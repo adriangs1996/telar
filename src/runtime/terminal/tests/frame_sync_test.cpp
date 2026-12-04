@@ -207,6 +207,14 @@ namespace {
       check(frame.text_metadata && frame.text_metadata->status == MetadataStatus::complete);
       check(frame.text_metadata->runs.size() == 1 && frame.text_metadata->runs[0].len == 4);
       check(linkAt(*frame.text_metadata, 2) == first_uri);
+
+      terminal.feed(bytes("\x1b[2J"));
+      terminal.refresh();
+      const auto& screen = terminal.screen();
+      const auto metadata = screen.metadata.view(screen.row_flags);
+
+      check(metadata.status == MetadataStatus::complete);
+      check(metadata.links.empty() && metadata.runs.empty() && metadata.uris.empty());
     }
 
     std::string many_links;

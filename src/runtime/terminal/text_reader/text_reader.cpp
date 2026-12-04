@@ -88,6 +88,13 @@ namespace telar::runtime {
     runs_.clear();
     uris_.clear();
     status_ = MetadataStatus::complete;
+
+    if (std::ranges::any_of(row_flags, [](Byte flags) { return (flags & static_cast<Byte>(RowFlag::hyperlinks)) != 0; })) {
+      captureLinkedRows(state, iterator, row_flags, columns);
+    }
+  }
+
+  void TextMetadataCapture::captureLinkedRows(GhosttyRenderState state, GhosttyRenderStateRowIterator iterator, std::span<const Byte> row_flags, std::uint16_t columns) {
     LinkTable table;
 
     [[tbc::unsafe("state and iterator are borrowed for the call, or null, which libghostty rejects; ROW_ITERATOR reads the handle &iterator points to and fills that iterator with the state's rows")]] {

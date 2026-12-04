@@ -46,9 +46,7 @@ export {
 
       [[nodiscard]] tbc::val_a<TextMetadata> view(tbc::val_a<std::span<const Byte>> row_flags) const noexcept;
 
-      // Not inlined: Terminal::refresh runs on every frame and captures only when rows with links
-      // changed; the link table in its frame would put every frame's calls on deeper stack pages.
-      [[gnu::noinline]] void capture(GhosttyRenderState state, GhosttyRenderStateRowIterator iterator, std::span<const Byte> row_flags, std::uint16_t columns);
+      void capture(GhosttyRenderState state, GhosttyRenderStateRowIterator iterator, std::span<const Byte> row_flags, std::uint16_t columns);
 
     private:
       struct Identity {
@@ -70,6 +68,9 @@ export {
         tbc::val_a<ds::Array<Identity, maximum_links>> identities{};
         ds::Array<std::uint16_t, maximum_links * 2> slots{};
       };
+
+      // Keep the link table off the stack when there are no links to capture.
+      [[gnu::noinline]] void captureLinkedRows(GhosttyRenderState state, GhosttyRenderStateRowIterator iterator, std::span<const Byte> row_flags, std::uint16_t columns);
 
       // The text is the terminal's, which the string only points at, as a raw pointer lends no borrow.
       [[tbc::unchecked("value.ptr points at value.len readable bytes, or value.len is 0")]] static tbc::val_a<std::string_view> stringView(tbc::val_a<GhosttyString> value) noexcept;
