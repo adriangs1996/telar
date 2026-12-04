@@ -241,6 +241,51 @@ namespace {
       QCOMPARE(blended.pixelColor(qRound(40 * density), qRound(40 * density)).alpha(), 255);
     }
 
+    [[qt::slot]] static void shadowBandsKeepVisiblePixels() {
+      QQuickWindow window;
+
+      window.resize(320, 240);
+      window.setColor(Qt::transparent);
+      NativeRoundedRectangle outer{window.contentItem()};
+      NativeRoundedRectangle middle{window.contentItem()};
+      NativeRoundedRectangle inner{window.contentItem()};
+      NativeRoundedRectangle surface{window.contentItem()};
+      constexpr QRectF pane{31.25, 27.5, 245.25, 175.5};
+      constexpr qreal radius = 12;
+      constexpr qreal offset = 5;
+      qreal spread = 12;
+
+      for (auto* shadow : {&outer, &middle, &inner}) {
+        shadow->setPosition({pane.x() - spread, pane.y() - spread + offset});
+        shadow->setSize({pane.width() + 2 * spread, pane.height() + 2 * spread});
+        shadow->setRadius(radius + spread);
+        shadow->setColor(QColor::fromRgbF(0, 0, 0, 0.09F));
+        spread -= 4;
+      }
+
+      surface.setPosition(pane.topLeft());
+      surface.setSize(pane.size());
+      surface.setRadius(radius);
+      surface.setReplaceBackground(true);
+      surface.setColor(QColor::fromRgbF(0.2F, 0.4F, 0.6F, 0.65F));
+      surface.setBackdropColor(QColor::fromRgbF(0.1F, 0.1F, 0.1F, 0.5F));
+      window.show();
+      QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), wait_ms);
+      const auto original = window.grabWindow();
+
+      QVERIFY(!original.isNull());
+      for (auto* shadow : {&outer, &middle, &inner}) {
+        shadow->setPaintOcclusion({pane.topLeft() - shadow->position(), pane.size()});
+      }
+
+      QCOMPARE(window.grabWindow(), original);
+      for (auto* shadow : {&outer, &middle, &inner}) {
+        shadow->setPaintOcclusion({});
+      }
+
+      QCOMPARE(window.grabWindow(), original);
+    }
+
     [[qt::slot]] static void projectiveParentUsesHomogeneousOrigin() {
       QQuickWindow window;
 
@@ -405,6 +450,7 @@ namespace {
 
   const QtCase<RoundedRectangleTest, "originalShaderAtlas"> case_original_shader_atlas{"rounded_rectangle.original_shader_atlas"};
   const QtCase<RoundedRectangleTest, "backgroundReplacementKeepsFinalAlphaAndOpaqueInk"> case_background_replacement_keeps_final_alpha_and_opaque_ink{"rounded_rectangle.background_replacement_keeps_final_alpha_and_opaque_ink"};
+  const QtCase<RoundedRectangleTest, "shadowBandsKeepVisiblePixels"> case_shadow_bands_keep_visible_pixels{"rounded_rectangle.shadow_bands_keep_visible_pixels"};
   const QtCase<RoundedRectangleTest, "projectiveParentUsesHomogeneousOrigin"> case_projective_parent_uses_homogeneous_origin{"rounded_rectangle.projective_parent_uses_homogeneous_origin"};
   const QtCase<RoundedRectangleTest, "mutationsAndEmptyGeometry"> case_mutations_and_empty_geometry{"rounded_rectangle.mutations_and_empty_geometry"};
   const QtCase<RoundedRectangleTest, "geometricClipAndReset"> case_geometric_clip_and_reset{"rounded_rectangle.geometric_clip_and_reset"};

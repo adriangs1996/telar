@@ -13,6 +13,7 @@ Item {
     property real step: 4 * ratio
     property real offset: 5 * ratio
     property real strength: 0.07
+    property bool coveredBySurface: false
 
     Repeater {
         model: root.layers
@@ -25,6 +26,7 @@ Item {
             height: root.height + spread * 2
             radius: root.cornerRadius + spread
             color: Qt.rgba(0, 0, 0, root.strength)
+            paintOcclusion: root.coveredBySurface ? Qt.rect(spread, spread - root.offset, root.width, root.height) : Qt.rect(0, 0, 0, 0)
         }
     }
 }

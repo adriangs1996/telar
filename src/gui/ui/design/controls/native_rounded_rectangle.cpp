@@ -145,6 +145,18 @@ namespace telar::gui::qt {
     }
   }
 
+  QRectF NativeRoundedRectangle::paintOcclusion() const {
+    return paint_occlusion_;
+  }
+
+  void NativeRoundedRectangle::setPaintOcclusion(const QRectF& bounds) {
+    if (paint_occlusion_ != bounds) {
+      paint_occlusion_ = bounds;
+      paintOcclusionChanged();
+      update();
+    }
+  }
+
   QSGNode* NativeRoundedRectangle::updatePaintNode(QSGNode* previous, [[maybe_unused]] UpdatePaintNodeData* data) {
     auto* const scene_window = window();
     if (scene_window == nullptr) {
@@ -186,7 +198,9 @@ namespace telar::gui::qt {
       }
     }
 
-    return paintRoundedRectangleAt(*scene_window, previous, paint, density);
+    const auto covered = paint_occlusion_.isEmpty() ? Rect{} : physicalClipBounds(paint_occlusion_, density).valueOr(Rect{});
+
+    return paintRoundedRectangleAt(*scene_window, previous, paint, density, covered);
   }
 
   void NativeRoundedRectangle::geometryChange(const QRectF& current, const QRectF& previous) {

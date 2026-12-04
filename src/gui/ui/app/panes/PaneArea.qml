@@ -127,6 +127,7 @@ Item {
                 ratio: root.ratio
                 cornerRadius: pane.record.frameRadius * root.ratio
                 strength: 0.09
+                coveredBySurface: true
                 visible: pane.framed && pane.record.focused && !pane.record.fullscreen
             }
 

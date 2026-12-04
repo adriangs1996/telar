@@ -135,11 +135,37 @@ namespace telar::gui::qt {
     constexpr std::size_t triangle_vertices = 6;
     constexpr ds::Array<Point, triangle_vertices> corners{{{.x = 0, .y = 0}, {.x = 1, .y = 0}, {.x = 1, .y = 1}, {.x = 0, .y = 0}, {.x = 1, .y = 1}, {.x = 0, .y = 1}}};
 
-    ShapeVertex shapeVertex(RoundedRectanglePaint paint, Point corner, qreal density) {
+    ShapeVertex shapeVertexAt(RoundedRectanglePaint paint, Point local, qreal density) {
       const auto shape = paint.shape;
-      const Point local{.x = corner.x * shape.size.x, .y = corner.y * shape.size.y};
 
       return {.position = {.x = static_cast<float>(static_cast<qreal>(paint.origin.x + local.x) / density), .y = static_cast<float>(static_cast<qreal>(paint.origin.y + local.y) / density)}, .local = local, .size = shape.size, .outline = {.x = shape.style.radius, .y = shape.style.border_width}, .fill = shape.style.fill, .border = shape.style.border, .backdrop = shape.style.backdrop};
+    }
+
+    ShapeVertex shapeVertex(RoundedRectanglePaint paint, Point corner, qreal density) {
+      return shapeVertexAt(paint, {.x = corner.x * paint.shape.size.x, .y = corner.y * paint.shape.size.y}, density);
+    }
+
+    ds::Array<Rect, 4> visibleBands(RoundedRectanglePaint paint, Rect covered) {
+      const Rect full{.width = paint.shape.size.x, .height = paint.shape.size.y};
+
+      if (covered.empty()) {
+        return {full, {}, {}, {}};
+      }
+
+      covered.x -= paint.origin.x;
+      covered.y -= paint.origin.y;
+      // Keep a physical pixel around the cut so a fractional pane edge cannot reveal it.
+      const auto cut = full.intersect(covered.inset(1, 1));
+      if (cut.empty()) {
+        return {full, {}, {}, {}};
+      }
+
+      return {
+          Rect{.width = full.width, .height = cut.y},
+          Rect{.y = cut.y, .width = cut.x, .height = cut.height},
+          Rect{.x = cut.right(), .y = cut.y, .width = full.width - cut.right(), .height = cut.height},
+          Rect{.y = cut.bottom(), .width = full.width, .height = full.height - cut.bottom()},
+      };
     }
 
     const QSGGeometry::AttributeSet& shapeAttributes() {
@@ -168,9 +194,9 @@ namespace telar::gui::qt {
         setMaterial(&material_);
       }
 
-      void refresh(RoundedRectanglePaint paint, qreal density) {
+      void refresh(RoundedRectanglePaint paint, qreal density, Rect covered) {
         const auto shape = paint.shape;
-        if (shape_ == shape && std::equal_to<>{}(density_, density) && origin_ == paint.origin) {
+        if (shape_ == shape && std::equal_to<>{}(density_, density) && origin_ == paint.origin && covered_ == covered) {
           return;
         }
 
@@ -181,10 +207,29 @@ namespace telar::gui::qt {
         shape_ = shape;
         origin_ = paint.origin;
         density_ = density;
-        const auto vertices = geometryVertices<ShapeVertex>(geometry_, corners.size());
+        covered_ = covered;
+        const auto bands = visibleBands(paint, covered);
+        const auto vertex_count = static_cast<int>(std::ranges::count_if(bands, [](Rect band) {
+          return !band.empty();
+        })) * static_cast<int>(triangle_vertices);
 
-        for (std::size_t index = 0; index < corners.size(); ++index) {
-          vertices[index] = shapeVertex(paint, corners[index], density);
+        if (geometry_.vertexCount() != vertex_count) {
+          geometry_.allocate(vertex_count);
+        }
+
+        const auto vertices = geometryVertices<ShapeVertex>(geometry_, static_cast<std::size_t>(vertex_count));
+        std::size_t index = 0;
+
+        for (const auto band : bands) {
+          if (band.empty()) {
+            continue;
+          }
+
+          for (const auto corner : corners) {
+            const Point local{.x = band.x + (corner.x * band.width), .y = band.y + (corner.y * band.height)};
+
+            vertices[index++] = shapeVertexAt(paint, local, density);
+          }
         }
 
         geometry_.markVertexDataDirty();
@@ -196,6 +241,7 @@ namespace telar::gui::qt {
       ShapeMaterial material_;
       RoundedRectangle shape_;
       Point origin_;
+      Rect covered_;
       qreal density_ = 0;
     };
 
@@ -274,7 +320,7 @@ namespace telar::gui::qt {
     }
   }
 
-  QSGNode* paintRoundedRectangleAt(QQuickWindow& window, QSGNode* previous, RoundedRectanglePaint paint, qreal density) {
+  QSGNode* paintRoundedRectangleAt(QQuickWindow& window, QSGNode* previous, RoundedRectanglePaint paint, qreal density, Rect covered) {
     if (softwareRendered(window)) {
       return paintSoftwareRoundedRectangleAt(window, previous, paint, density);
     }
@@ -285,12 +331,12 @@ namespace telar::gui::qt {
       auto replacement = std::make_unique<RoundedRectangleNode>();
 
       owner.reset();
-      replacement->refresh(paint, density);
+      replacement->refresh(paint, density, covered);
 
       return replacement.release();
     }
 
-    node->refresh(paint, density);
+    node->refresh(paint, density, covered);
 
     return owner.release();
   }

@@ -34,6 +34,9 @@ export namespace telar::gui::qt {
     [[nodiscard]] QRectF paintClip() const;
     void setPaintClip(const QRectF& bounds);
     void resetPaintClip();
+    // A later replacement surface covers this part of the shape, in item coordinates.
+    [[nodiscard]] QRectF paintOcclusion() const;
+    void setPaintOcclusion(const QRectF& bounds);
 
     [[qt::signal]] void colorChanged();
     [[qt::signal]] void compositionChanged();
@@ -42,6 +45,7 @@ export namespace telar::gui::qt {
     [[qt::signal]] void radiusChanged();
     [[qt::signal]] void borderWidthChanged();
     [[qt::signal]] void paintClipChanged();
+    [[qt::signal]] void paintOcclusionChanged();
 
   protected:
     QSGNode* updatePaintNode(QSGNode* previous, UpdatePaintNodeData* data) override;
@@ -58,6 +62,7 @@ export namespace telar::gui::qt {
     float border_alpha_ = 1;
     tbc::val_self<AncestorGeometry> ancestors_;
     ds::Option<QRectF> paint_clip_;
+    QRectF paint_occlusion_;
 
   public:
     static constexpr auto qt_properties = telar::qt::properties(
@@ -68,7 +73,8 @@ export namespace telar::gui::qt {
         telar::qt::property("borderAlpha", &NativeRoundedRectangle::borderAlpha).withWrite(&NativeRoundedRectangle::setBorderAlpha).withNotify(&NativeRoundedRectangle::borderAlphaChanged),
         telar::qt::property("radius", &NativeRoundedRectangle::radius).withWrite(&NativeRoundedRectangle::setRadius).withNotify(&NativeRoundedRectangle::radiusChanged),
         telar::qt::property("borderWidth", &NativeRoundedRectangle::borderWidth).withWrite(&NativeRoundedRectangle::setBorderWidth).withNotify(&NativeRoundedRectangle::borderWidthChanged),
-        telar::qt::property("paintClip", &NativeRoundedRectangle::paintClip).withWrite(&NativeRoundedRectangle::setPaintClip).withNotify(&NativeRoundedRectangle::paintClipChanged).withReset(&NativeRoundedRectangle::resetPaintClip)
+        telar::qt::property("paintClip", &NativeRoundedRectangle::paintClip).withWrite(&NativeRoundedRectangle::setPaintClip).withNotify(&NativeRoundedRectangle::paintClipChanged).withReset(&NativeRoundedRectangle::resetPaintClip),
+        telar::qt::property("paintOcclusion", &NativeRoundedRectangle::paintOcclusion).withWrite(&NativeRoundedRectangle::setPaintOcclusion).withNotify(&NativeRoundedRectangle::paintOcclusionChanged)
     );
   };
 
