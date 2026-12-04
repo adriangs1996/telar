@@ -3944,7 +3944,7 @@ namespace telar::runtime {
       // An editor's client that starts over has no frame: the next one stands alone.
       attachment->editor_seen = 0;
       attachment->editor_sent = 0;
-      attachment->frames.requestSnapshot();
+      attachment->frames.resynchronize();
     }
   }
 

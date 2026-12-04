@@ -276,11 +276,13 @@ export {
 
       void requestSnapshot() noexcept;
 
+      void resynchronize() noexcept;
+
       bool needsSnapshot(const Screen& screen) const noexcept;
 
-      bool waitingForAck() const noexcept;
+      std::size_t outstandingCount() const noexcept;
 
-      bool waitingForAck(const Screen& screen) const noexcept;
+      bool windowFull(const Screen& screen) const noexcept;
 
       std::uint64_t observedRevision() const noexcept;
 
@@ -324,9 +326,7 @@ export {
       tbc::val_a<ds::Vec<Byte, ConcurrentMemory>> previous_metadata_;
       std::uint64_t metadata_revision_ = 0;
       FrameBody previous_header_{};
-      std::uint64_t next_frame_id_ = 1;
-      std::uint64_t acknowledged_id_ = 0;
-      std::uint64_t outstanding_id_ = 0;
+      std::uint64_t first_outstanding_id_ = 0;
       std::uint64_t observed_revision_ = 0;
       bool snapshot_pending_ = true;
     };

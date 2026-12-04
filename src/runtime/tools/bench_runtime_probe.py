@@ -7,6 +7,9 @@ probe waits for the frame that shows it. The sample is the probe's own timer aro
 in ns per frame. The probe's dump (screens, text, matches, resize and reconnect) must be the
 same bytes for both builds.
 
+The delayed-ack workload times pairs of updates. The second update is requested while the
+first frame's acknowledgement is held for up to 10 ms.
+
 With --count, each sample instead runs the runtime under /usr/bin/time -l twice, serving the
 probe with the sample's frames and with two warmup frames, and reports the difference of the
 runtime's retired instructions and elapsed cycles per frame: start-up, the probe's fixed
@@ -45,7 +48,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tools'))
 from benchmark_host import HostLoadGate
 
 # The workloads of runtime_probe.cpp's fixture with a deterministic dump.
-CASES = ('sparse', 'full', 'unicode', 'bulk', 'scroll', 'graphemes', 'modes', 'links', 'mixed', 'graphics-cursor', 'colors')
+CASES = ('sparse', 'full', 'unicode', 'bulk', 'scroll', 'graphemes', 'modes', 'links', 'mixed', 'graphics-cursor', 'colors', 'delayed-ack')
 WARMUP_FRAMES = 2
 COUNTERS = {'instructions': re.compile(r'^\s*(\d+)\s+instructions retired\s*$', re.M),
             'cycles': re.compile(r'^\s*(\d+)\s+cycles elapsed\s*$', re.M)}
@@ -278,7 +281,8 @@ def main():
                 summary[name].update(ratios=ratios[name], median_paired_ratio=statistics.median(ratios[name]),
                                      wins=sum(ratio < 1 for ratio in ratios[name]))
 
-            line = f"{case:16} {metric:12} {summary['baseline']['median']:14.1f} -> {summary['candidate']['median']:14.1f} per frame  " \
+            unit = 'pair of updates' if case == 'delayed-ack' else 'frame'
+            line = f"{case:16} {metric:12} {summary['baseline']['median']:14.1f} -> {summary['candidate']['median']:14.1f} per {unit}  " \
                    f"ratio {summary['candidate']['median_paired_ratio']:.4f}  wins {summary['candidate']['wins']}/{options.pairs}"
             if options.control:
                 statistic, p = separation(ratios['candidate'], ratios['control'])

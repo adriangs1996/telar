@@ -393,7 +393,7 @@ namespace telar::runtime::diagnostics {
       response_queue_high_water += client->connection.responseHighWater();
       accumulate(response_queue_dropped, client->connection.droppedResponses());
       for (const auto& attachment : client->attachments) {
-        outstanding_frames += static_cast<std::size_t>(attachment->frames.waitingForAck());
+        outstanding_frames += attachment->frames.outstandingCount();
         accumulate(graphics_storage.transfer_bytes, attachment->graphics.transferBytes());
       }
     }

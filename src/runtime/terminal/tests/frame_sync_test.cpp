@@ -79,16 +79,23 @@ namespace {
 
     screen.cells.atMut(17).text.atMut(0) = 'X';
     screen.row_revisions.atMut(0) = ++screen.revision;
-    check(sync.prepare(screen).empty());
-    check(sync.acknowledge(1));
-    check(!sync.acknowledge(1));
     storage = DecodeStorage{decoded.viewMut()};
     frame = Codec::decode<PaneFrame>(sync.prepare(screen), storage);
     check(frame.frame_id == 2);
     check(frame.base_frame_id == 1);
     check(frame.spans.size() == 1);
     check(changedText(frame, 17) == "X");
-    check(sync.acknowledge(2));
+
+    screen.cells.atMut(18).text.atMut(0) = 'Y';
+    screen.row_revisions.atMut(0) = ++screen.revision;
+    check(sync.outstandingCount() == 2 && sync.windowFull(screen));
+    check(sync.prepare(screen).empty() && !sync.acknowledge(3));
+    check(sync.acknowledge(1) && !sync.acknowledge(1));
+    storage = DecodeStorage{decoded.viewMut()};
+    frame = Codec::decode<PaneFrame>(sync.prepare(screen), storage);
+    check(frame.frame_id == 3 && frame.base_frame_id == 2);
+    check(!changedText(frame, 17) && changedText(frame, 18) == "Y");
+    check(sync.acknowledge(3) && !sync.acknowledge(2) && sync.outstandingCount() == 0);
 
     const auto allocations = budget.allocations();
 
@@ -108,6 +115,27 @@ namespace {
       check(frame.input_modes.paste_events == enabled && frame.spans.empty());
       check(sync.acknowledge(frame.frame_id));
       check(sync.prepare(screen).empty());
+    }
+
+    for (const bool resize : {false, true}) {
+      sync.requestSnapshot();
+      storage = DecodeStorage{decoded.viewMut()};
+      const auto oldest = Codec::decode<PaneFrame>(sync.prepare(screen), storage).frame_id;
+      screen.cursor.visible = !screen.cursor.visible;
+      ++screen.revision;
+      check(!sync.prepare(screen).empty() && sync.windowFull(screen));
+
+      if (resize) {
+        screen.resize(81, 24);
+      } else {
+        sync.resynchronize();
+      }
+
+      storage = DecodeStorage{decoded.viewMut()};
+      frame = Codec::decode<PaneFrame>(sync.prepare(screen), storage);
+      check(frame.base_frame_id == 0 && frame.frame_id == oldest + 2 && frame.cols == screen.cols);
+      check(!sync.acknowledge(oldest) && !sync.acknowledge(oldest + 1));
+      check(sync.outstandingCount() == 1 && sync.acknowledge(frame.frame_id));
     }
   }
 

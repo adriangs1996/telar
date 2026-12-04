@@ -469,12 +469,11 @@ namespace telar::runtime {
 
   bool FrameSync::acknowledge(std::uint64_t frame_id) noexcept {
     TELAR_DIAGNOSTIC(diagnostics::TimedScope timing{counters_.value.ack});
-    if (frame_id == 0 || frame_id != outstanding_id_) {
+    if (first_outstanding_id_ == 0 || frame_id < first_outstanding_id_ || frame_id > previous_header_.frame_id) {
       return false;
     }
 
-    acknowledged_id_ = frame_id;
-    outstanding_id_ = 0;
+    first_outstanding_id_ = frame_id == previous_header_.frame_id ? 0 : frame_id + 1;
     return true;
   }
 
@@ -482,16 +481,21 @@ namespace telar::runtime {
     snapshot_pending_ = true;
   }
 
+  void FrameSync::resynchronize() noexcept {
+    first_outstanding_id_ = 0;
+    requestSnapshot();
+  }
+
   bool FrameSync::needsSnapshot(const Screen& screen) const noexcept {
     return snapshot_pending_ || screen.cols != previous_header_.cols || screen.rows != previous_header_.rows;
   }
 
-  bool FrameSync::waitingForAck() const noexcept {
-    return outstanding_id_ != 0;
+  std::size_t FrameSync::outstandingCount() const noexcept {
+    return first_outstanding_id_ == 0 ? 0 : static_cast<std::size_t>(previous_header_.frame_id - first_outstanding_id_ + 1);
   }
 
-  bool FrameSync::waitingForAck(const Screen& screen) const noexcept {
-    return waitingForAck() && screen.cols == previous_header_.cols && screen.rows == previous_header_.rows;
+  bool FrameSync::windowFull(const Screen& screen) const noexcept {
+    return outstandingCount() == 2 && screen.cols == previous_header_.cols && screen.rows == previous_header_.rows;
   }
 
   std::uint64_t FrameSync::observedRevision() const noexcept {
@@ -502,19 +506,18 @@ namespace telar::runtime {
     TELAR_TRACE("frame_sync.prepare");
     TELAR_DIAGNOSTIC(diagnostics::TimedScope timing{counters_.value.encode});
     if (screen.cols != previous_header_.cols || screen.rows != previous_header_.rows) {
-      outstanding_id_ = 0;
-      snapshot_pending_ = true;
+      resynchronize();
       baseline_.resize(screen.cells.size());
       cell_bytes_.resize(screen.cells.size() * maximum_cell_bytes);
       payload_.resize(std::min(max_payload_size, (screen.cells.size() * maximum_cell_bytes) + maximum_metadata_bytes));
     }
 
-    if (waitingForAck() || (!snapshot_pending_ && observed_revision_ == screen.revision)) {
+    if (windowFull(screen) || (!snapshot_pending_ && observed_revision_ == screen.revision)) {
       return {};
     }
 
     FrameBody header = frameHeader(screen);
-    const bool full = snapshot_pending_ || acknowledged_id_ == 0;
+    const bool full = snapshot_pending_;
     bool metadata_changed = false;
     std::size_t metadata_size = previous_metadata_.size();
 
@@ -542,8 +545,9 @@ namespace telar::runtime {
       }
     }
 
-    header.frame_id = next_frame_id_;
-    header.base_frame_id = full ? 0 : acknowledged_id_;
+    header.frame_id = previous_header_.frame_id + 1;
+    // The client applies the stream in order and acknowledges the newest frame it presents.
+    header.base_frame_id = full ? 0 : previous_header_.frame_id;
     if (full || metadata_changed) {
       header.text_metadata = screen.metadata.view(screen.row_flags);
     }
@@ -579,7 +583,10 @@ namespace telar::runtime {
     // The header without the views of this frame, which the next one is compared with.
     previous_header_ = FrameBody{.pane_id = header.pane_id, .frame_id = header.frame_id, .base_frame_id = header.base_frame_id, .cols = header.cols, .rows = header.rows, .cursor = header.cursor, .mouse = header.mouse, .input_modes = header.input_modes, .pointer_shape = header.pointer_shape, .scroll = header.scroll};
     observed_revision_ = screen.revision;
-    outstanding_id_ = next_frame_id_++;
+    if (first_outstanding_id_ == 0) {
+      first_outstanding_id_ = header.frame_id;
+    }
+
     snapshot_pending_ = false;
     return std::span<const Byte>{payload_}.first(size);
   }

@@ -8,6 +8,7 @@ static_assert(true);
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <poll.h>
 #include <sys/socket.h>
 #include <termios.h>
 #include <unistd.h>
@@ -192,6 +193,17 @@ public:
     waitForMarker(sequence);
   }
 
+  void nextWithDelayedAck(unsigned sequence) {
+    defer_ack_ = true;
+    next(sequence);
+    delayed_ack_id_ = header_.frame_id;
+    ack_deadline_ = std::chrono::steady_clock::now() + std::chrono::milliseconds{10};
+    next(sequence + 1);
+    delayed_ack_id_ = 0;
+    defer_ack_ = false;
+    send(FrameAck{.pane_id = pane_id_, .frame_id = header_.frame_id});
+  }
+
   void resize(std::uint16_t columns, std::uint16_t rows) {
     send(PaneResize{.pane_id = pane_id_, .size = {.cols = columns, .rows = rows, .cell_width_px = 8, .cell_height_px = 16}});
     while (header_.cols != columns || header_.rows != rows) {
@@ -316,6 +328,22 @@ private:
   }
 
   void receive() {
+    if (delayed_ack_id_ != 0) {
+      const auto remaining = ack_deadline_ - std::chrono::steady_clock::now();
+      pollfd descriptor{.fd = client_.descriptor(), .events = POLLIN, .revents = 0};
+      const auto result = remaining.count() <= 0 ? 0 : ::poll(&descriptor, 1, static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(remaining).count()));
+
+      if (result == 0) {
+        send(FrameAck{.pane_id = pane_id_, .frame_id = std::exchange(delayed_ack_id_, 0)});
+      } else if (result < 0) {
+        if (errno == EINTR) {
+          return;
+        }
+
+        throw SocketError{"Probe poll failed"};
+      }
+    }
+
     const auto payload = client_.receiveFrame(incoming_);
     DecodeStorage storage{scratch_};
 
@@ -405,7 +433,9 @@ private:
     header_ = frame;
     header_.spans = {};
     header_.text_metadata.reset();
-    client_.send(FrameAck{.pane_id = frame.pane_id, .frame_id = frame.frame_id});
+    if (!defer_ack_) {
+      client_.send(FrameAck{.pane_id = frame.pane_id, .frame_id = frame.frame_id});
+    }
   }
 
   std::string socket_path_;
@@ -416,6 +446,9 @@ private:
   std::vector<Byte> metadata_;
   std::vector<ScreenCell> cells_;
   FrameBody header_{};
+  std::chrono::steady_clock::time_point ack_deadline_{};
+  std::uint64_t delayed_ack_id_ = 0;
+  bool defer_ack_ = false;
   std::uint64_t pane_id_ = 0;
   bool exited_ = false;
   std::uint64_t pane_generation_ = 0;
@@ -492,8 +525,9 @@ int main(int argc, char** argv) {
     const unsigned iterations = static_cast<unsigned>(std::stoul(argv[3]));
     Probe probe{argv[1]};
     const bool concurrent = std::string_view{argv[2]} == "concurrent";
+    const bool delayed_ack = std::string_view{argv[2]} == "delayed-ack";
 
-    probe.open(argv[0], concurrent ? "sparse" : argv[2]);
+    probe.open(argv[0], (concurrent || delayed_ack) ? "sparse" : argv[2]);
     if (concurrent) {
       measureConcurrent(probe, argv, iterations);
       return 0;
@@ -505,7 +539,11 @@ int main(int argc, char** argv) {
     const auto begin = std::chrono::steady_clock::now();
 
     for (unsigned sequence = 1; sequence <= iterations; ++sequence) {
-      probe.next(sequence);
+      if (delayed_ack) {
+        probe.nextWithDelayedAck(2 * sequence - 1);
+      } else {
+        probe.next(sequence);
+      }
     }
 
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - begin).count();
@@ -516,8 +554,9 @@ int main(int argc, char** argv) {
     probe.resize(100, 30);
     probe.dump(dump);
     probe.resize(80, 24);
-    probe.reconnect(iterations);
-    probe.next(iterations + 1);
+    const auto last_sequence = delayed_ack ? 2 * iterations : iterations;
+    probe.reconnect(last_sequence);
+    probe.next(last_sequence + 1);
     probe.dump(dump);
     probe.finish();
     std::printf("{\"iterations\":%u,\"elapsed_ns\":%lld,\"ns_per_iteration\":%.3f}\n", iterations, static_cast<long long>(elapsed), static_cast<double>(elapsed) / iterations);

@@ -463,7 +463,7 @@ namespace telar::runtime {
     case DeliveryLane::blocks:
       return blocks(output.connection, attachment, pane);
     case DeliveryLane::exit:
-      return exit(output, attachment, pane.core, pane.body.media->idle() && !attachment.frames.waitingForAck());
+      return exit(output, attachment, pane.core, pane.body.media->idle() && attachment.frames.outstandingCount() == 0);
     case DeliveryLane::graphics:
       return graphics(output, attachment, pane, output.timeout);
     case DeliveryLane::document:
@@ -626,7 +626,7 @@ namespace telar::runtime {
   }
 
   bool AttachmentDelivery::cells(Output& output, Attachment& attachment, PaneRef<TerminalBody> pane, Clock::time_point now, std::chrono::nanoseconds& timeout) {
-    if (attachment.frames.waitingForAck(pane.body.terminal.screen())) {
+    if (attachment.frames.windowFull(pane.body.terminal.screen())) {
       return false;
     }
 
