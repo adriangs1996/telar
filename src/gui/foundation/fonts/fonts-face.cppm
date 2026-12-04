@@ -172,6 +172,7 @@ export {
 
       void selectFace(tbc::val_a<std::span<const std::uint8_t>> bytes, const FontMatch& match);
       void applyVariation(const FontVariation& variation);
+      void readAsciiMetrics();
       void initializeShaping();
       [[nodiscard]] OwnedSize createSize(std::uint16_t pixel_height);
       void selectSize(std::uint16_t pixel_height);
@@ -187,6 +188,7 @@ export {
       std::uint16_t active_height_ = 0;
       // The widest printable ASCII advance in font units, 0 when the face has none.
       FT_Pos ascii_advance_ = 0;
+      ds::Array<bool, 128> ascii_coverage_{};
     };
 
   }

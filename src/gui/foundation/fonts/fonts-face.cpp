@@ -68,33 +68,6 @@ namespace telar::gui::inline foundation::inline fonts {
       return result;
     }
 
-    // Terminal cells hold the text a grid shows, so they follow printable ASCII instead of
-    // `hhea.advanceWidthMax`: a single wide glyph, such as U+0132 in Atkinson Hyperlegible Mono
-    // or the icons of a Nerd Font, would otherwise widen every cell. Unscaled advances include
-    // the active variation. Bitmap faces keep the size's own maximum.
-    FT_Pos asciiAdvance(FT_Face face) {
-      if (FT_IS_SCALABLE(face) == 0) {
-        return 0;
-      }
-
-      constexpr FT_ULong first_printable = 0x21;
-      constexpr FT_ULong last_printable = 0x7E;
-      FT_Pos widest = 0;
-
-      for (auto scalar = first_printable; scalar <= last_printable; ++scalar) {
-        FT_Fixed advance = 0;
-
-        [[tbc::unsafe("face is the caller's live face: FT_Get_Char_Index only reads it, and FT_Get_Advance writes only advance")]] {
-          const auto index = FT_Get_Char_Index(face, scalar);
-          if (index != 0 && FT_Get_Advance(face, index, FT_LOAD_NO_SCALE, &advance) == 0) {
-            widest = std::max(widest, advance);
-          }
-        }
-      }
-
-      return widest;
-    }
-
   }
 
   Face::Face(std::span<const std::uint8_t> bytes, const FontMatch& match) {
@@ -116,7 +89,27 @@ namespace telar::gui::inline foundation::inline fonts {
     }
 
     applyVariation(match.variation);
-    ascii_advance_ = asciiAdvance(face_.get());
+    readAsciiMetrics();
+  }
+
+  void Face::readAsciiMetrics() {
+    // Wide icons must not widen every cell. Bitmap faces keep the size's own maximum advance.
+    const auto scalable = FT_IS_SCALABLE(face_.get()) != 0;
+    constexpr FT_ULong first_printable = 0x21;
+    constexpr FT_ULong last_printable = 0x7E;
+
+    for (FT_ULong scalar = 0; scalar < ascii_coverage_.size(); ++scalar) {
+      FT_Fixed advance = 0;
+
+      [[tbc::unsafe("face_ is live: FT_Get_Char_Index only reads it, and FT_Get_Advance writes only advance")]] {
+        const auto index = FT_Get_Char_Index(face_.get(), scalar);
+
+        ascii_coverage_.atMut(scalar) = index != 0;
+        if (scalable && scalar >= first_printable && scalar <= last_printable && index != 0 && FT_Get_Advance(face_.get(), index, FT_LOAD_NO_SCALE, &advance) == 0) {
+          ascii_advance_ = std::max(ascii_advance_, advance);
+        }
+      }
+    }
   }
 
   void Face::initializeShaping() {
@@ -451,6 +444,10 @@ namespace telar::gui::inline foundation::inline fonts {
   }
 
   bool Face::covers(char32_t scalar) const noexcept {
+    if (scalar < ascii_coverage_.size()) {
+      return ascii_coverage_[scalar];
+    }
+
     [[tbc::unsafe("face_ is a live face, which FT_Get_Char_Index only reads")]] {
       return FT_Get_Char_Index(face_.get(), static_cast<FT_ULong>(scalar)) != 0;
     }
