@@ -305,6 +305,8 @@ if(TELAR_GUI_NATIVE)
     TELAR_GUI_SUGGESTION_FIXTURE="${TELAR_PROCESS_SOURCE_DIR}/ui/app/tests/runtime/suggestion_engine_fixture.py")
   if(TELAR_GUI_TEST_RUNTIME)
     get_filename_component(gui_test_runtime_directory "${TELAR_GUI_TEST_RUNTIME}" DIRECTORY)
+    telar_add_test(gui-prompt-typing COMMAND gui-prompt-window-test ARGS typesMultilineLoop
+      LABELS gui.ui ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}" "PATH=${gui_test_runtime_directory}:$ENV{PATH}" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 60)
     # The whole program takes about 130 s on a busy laptop: twice that before it counts as hung.
     telar_add_test(gui-quick COMMAND gui-quick-test
       LABELS gui.ui ENVIRONMENT "TELAR_GUI_TEST_RUNTIME=${TELAR_GUI_TEST_RUNTIME}" "PATH=${gui_test_runtime_directory}:$ENV{PATH}" QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 260)

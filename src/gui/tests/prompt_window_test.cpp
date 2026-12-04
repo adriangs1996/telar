@@ -10,6 +10,7 @@ static_assert(true);
 #include <QWheelEvent>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <climits>
 #include <concepts>
@@ -64,7 +65,9 @@ static_assert(true);
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QIODevice>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QLocalServer>
 #include <QLocalSocket>
@@ -260,6 +263,12 @@ namespace {
     }
   }
 
+  void pressReturn(TerminalItem& terminal) {
+    QKeyEvent press{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r")};
+
+    QCoreApplication::sendEvent(&terminal, &press);
+  }
+
   // A paste shows on the line at once; typed keys stay on it until Enter sends the command whole,
   // and once the command runs the keys go to it.
   void runsTypedCommand(ApplicationController& application, WireRuntime& runtime, QQuickWindow& window, TerminalItem& terminal, QQuickItem& line) {
@@ -273,14 +282,18 @@ namespace {
 
     QCoreApplication::sendEvent(&terminal, &wipe);
     QVERIFY(editor->empty());
+    QVERIFY(waitForSynchronizedFrame(window, wait_ms));
 
     const auto before = runtime.count(ClientTag::pane_input);
     const auto commands_before = runtime.count(ClientTag::run_pane_command);
+    const auto terminal_revision = terminal.preparedFrame().revision;
 
     type(terminal, "git log --oneline -n 3 | grep fix");
     QCOMPARE(runtime.count(ClientTag::pane_input), before);
     QTRY_VERIFY_WITH_TIMEOUT(line.property("inputShown").toBool(), wait_ms);
     QTRY_VERIFY_WITH_TIMEOUT(terminal.promptRow() >= 0, wait_ms);
+    QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+    QCOMPARE(terminal.preparedFrame().revision, terminal_revision);
     // A one-row prompt on the screen's last row: the context takes the prompt's row and the
     // editor the one past the screen, which the terminal rises by.
     QCOMPARE(terminal.promptTop(), rows - 1);
@@ -942,7 +955,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
   // runs with them. The runtime reads `runtime_config` when one is given, and no configuration
   // otherwise. Needs TELAR_GUI_TEST_RUNTIME and /bin/zsh.
   template <typename Body>
-  void withRealShell(const QByteArray& config, Body body, const QByteArray& runtime_config = {}) {
+  void withRealShell(const QByteArray& config, Body body, const QByteArray& runtime_config = {}, QSize size = screen_size) {
     const auto executable = qEnvironmentVariable("TELAR_GUI_TEST_RUNTIME");
     if (executable.isEmpty() || !QFileInfo::exists(QStringLiteral("/bin/zsh"))) {
       QSKIP("Set TELAR_GUI_TEST_RUNTIME to a runtime executable; needs /bin/zsh");
@@ -993,7 +1006,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
     application.loadConfiguration(config_path, {}, {});
     QQuickWindow window;
 
-    window.resize(screen_size);
+    window.resize(size);
     application.setWindow(window);
     application.machines()->open(socket);
     QTRY_COMPARE_WITH_TIMEOUT(application.panes()->rows()->rowCount(), 1, runtime_wait_ms);
@@ -1006,9 +1019,8 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
 
     terminal.setController(application.terminals());
     terminal.setPaneId(QString::number(pane));
-    terminal.setSize(QSizeF{screen_size});
+    terminal.setSize(QSizeF{size});
     // The pieces a pane stacks over its terminal: the separators, the rail and the line.
-    constexpr QPointF rail_position{700, 12};
     constexpr qreal rail_height = 180;
     QQmlEngine engine;
     const auto grid = application.display()->geometry().value(QStringLiteral("typography")).toMap().value(QStringLiteral("grid"));
@@ -1018,7 +1030,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
     const auto rail = createChrome(engine, QStringLiteral("CommandRail"), {{QStringLiteral("view"), QVariant::fromValue(static_cast<QObject*>(&terminal))}, {QStringLiteral("colors"), application.colors()}});
 
     rail->setParentItem(&terminal);
-    rail->setPosition(rail_position);
+    rail->setPosition({static_cast<qreal>(size.width() - 20), 12});
     rail->setHeight(rail_height);
     const auto line = createPromptLine(engine, application, terminal, pane);
 
@@ -1030,6 +1042,97 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
     body(application, window, terminal, *line, pane, directory);
   }
 
+  void typeLoop(ApplicationController& application, QQuickWindow& window, TerminalItem& terminal, std::uint64_t pane, int wpm) {
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    static constexpr std::string_view loop = "for i in $(seq 1 5); do\n    print \"typing-$i\"\ndone";
+    constexpr int keys_per_word = 5;
+    const auto interval = std::chrono::duration_cast<Clock::duration>(std::chrono::minutes{1}) / (wpm * keys_per_word);
+    const auto commands = application.pane(pane)->shell.commands;
+
+    QVERIFY(waitForSynchronizedFrame(window, wait_ms));
+    QVERIFY(terminal.hasActiveFocus());
+
+    struct Frames {
+      std::atomic<std::size_t> edited{0};
+      std::size_t synchronized = 0;
+      std::array<std::atomic<Clock::duration::rep>, loop.size()> swapped{};
+    };
+
+    const auto frames = std::make_shared<Frames>();
+    const QObject observer;
+    QObject::connect(&window, &QQuickWindow::afterSynchronizing, &observer, [frames] {
+      frames->synchronized = frames->edited.load();
+    },
+        Qt::DirectConnection);
+
+    QObject::connect(&window, &QQuickWindow::frameSwapped, &observer, [frames] {
+      if (frames->synchronized != 0) {
+        Clock::duration::rep empty = 0;
+
+        frames->swapped.at(frames->synchronized - 1).compare_exchange_strong(empty, Clock::now().time_since_epoch().count());
+      }
+    },
+        Qt::DirectConnection);
+
+    std::array<Clock::time_point, loop.size()> sent;
+    const auto start = Clock::now();
+    for (std::size_t index = 0; index < loop.size(); ++index) {
+      // Input follows the typing clock even when the previous key has not reached a frame.
+      const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(start + interval * static_cast<Clock::duration::rep>(index) - Clock::now());
+      if (remaining.count() > 0) {
+        QTest::qWait(static_cast<int>(remaining.count()));
+      }
+
+      sent.at(index) = Clock::now();
+      if (loop[index] == '\n') {
+        pressReturn(terminal);
+      } else {
+        type(terminal, loop.substr(index, 1));
+      }
+
+      const auto line = application.prompt()->line(pane);
+
+      QVERIFY(line);
+      QCOMPARE(line->text(), loop.substr(0, index + 1));
+      QCOMPARE(application.pane(pane)->shell.commands, commands);
+      frames->edited.store(index + 1);
+    }
+
+    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(start + interval * static_cast<Clock::duration::rep>(loop.size()) - Clock::now());
+    if (remaining.count() > 0) {
+      QTest::qWait(static_cast<int>(remaining.count()));
+    }
+
+    frames->edited.store(0);
+    pressReturn(terminal);
+    QTRY_COMPARE_WITH_TIMEOUT(application.pane(pane)->shell.commands, commands + 1, runtime_wait_ms);
+    QTRY_COMPARE_WITH_TIMEOUT(application.prompt()->surface(pane), application::prompt::Surface::editor, runtime_wait_ms);
+    QCOMPARE(application.pane(pane)->shell.status, 0);
+    const QRegularExpression output{QStringLiteral("(?m)^typing-1 *\n^typing-2 *\n^typing-3 *\n^typing-4 *\n^typing-5 *(?:\n|$)")};
+
+    QTRY_VERIFY_WITH_TIMEOUT(output.match(screenText(application.pane(pane)->screen)).hasMatch(), runtime_wait_ms);
+
+    QJsonArray swaps;
+    QJsonArray dispatch;
+
+    for (std::size_t index = 0; index < loop.size(); ++index) {
+      const auto swap = frames->swapped.at(index).load();
+
+      swaps.append(swap == 0 ? QJsonValue{QJsonValue::Null} : QJsonValue{Milliseconds{Clock::duration{swap} - sent.at(index).time_since_epoch()}.count()});
+      dispatch.append(Milliseconds{sent.at(index) - start}.count());
+    }
+
+    const QJsonObject report{
+        {QStringLiteral("dispatch_ms"), dispatch},
+        {QStringLiteral("swap_ms"), swaps},
+        {QStringLiteral("width_px"), qRound(window.width() * window.effectiveDevicePixelRatio())},
+        {QStringLiteral("height_px"), qRound(window.height() * window.effectiveDevicePixelRatio())},
+    };
+
+    qInfo().noquote() << "prompt-typing" << QJsonDocument{report}.toJson(QJsonDocument::Compact);
+  }
+
   class [[qt::object]] PromptWindowTest : public QObject {
   public:
     static const QMetaObject staticMetaObject;
@@ -1039,6 +1142,25 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
     static void qt_static_metacall(QObject* object, QMetaObject::Call call, int id, void** args);
 
   private:
+    [[qt::slot]] static void typesMultilineLoop() {
+      bool measured = false;
+      const int requested_wpm = qEnvironmentVariableIntValue("TELAR_GUI_TEST_PROMPT_TYPING_WPM", &measured);
+      const int wpm = measured ? requested_wpm : 120;
+
+      QVERIFY(!qEnvironmentVariableIsSet("TELAR_GUI_TEST_PROMPT_TYPING_WPM") || measured);
+      QVERIFY(wpm == 100 || wpm == 120);
+      withRealShell("return {api_version=2,client={prompt={mode='telar'}},gui={cursor={blink=false}}}", [wpm, measured](ApplicationController& application, QQuickWindow& window, TerminalItem& terminal, QQuickItem&, std::uint64_t pane, const QTemporaryDir&) {
+        if (measured) {
+          QTest::qWait(settle_ms);
+        }
+
+        terminal.setSize(QSizeF{window.size()});
+        typeLoop(application, window, terminal, pane, wpm);
+      },
+          {},
+          measured ? QSize{1920, 1080} : screen_size);
+    }
+
     // The prompt line takes the keys of a shell at its prompt, sends the finished command as one
     // paste and Enter, and stands in for the shell's prompt rows.
     [[qt::slot]] static void lineEditsAndRunsCommands() {
@@ -1052,7 +1174,7 @@ command = "switch" : "Switch branches" | "status" : "Show the working tree statu
       QFile file{config};
 
       QVERIFY(file.open(QIODevice::WriteOnly));
-      file.write("return {api_version=2,client={prompt={mode='telar',shell_prompt='hide'}}}");
+      file.write("return {api_version=2,client={prompt={mode='telar',shell_prompt='hide'}},gui={cursor={blink=false}}}");
       file.close();
       application.loadConfiguration(config, {}, {});
       QVERIFY2(application.status()->error().isEmpty(), qPrintable(application.status()->error()));

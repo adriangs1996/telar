@@ -211,7 +211,17 @@ namespace telar::gui::qt {
     }
 
     if (const auto* pane = store_.session().findPane(pane_id); pane != nullptr && pane->attached && frame_pacer_) {
-      frame_pacer_.getMut().requestInputFrame({.pane_id = pane->id, .frame_id = pane->screen.frameId(), .attached = true, .attachment_generation = pane->attachment_generation, .graphics_revision = pane->graphics.revision()});
+      frame_pacer_.getMut().requestInputFrame(application::window::FramePacer::Pane{.pane_id = pane->id, .frame_id = pane->screen.frameId(), .attached = true, .attachment_generation = pane->attachment_generation, .graphics_revision = pane->graphics.revision()});
+    }
+  }
+
+  void FramePresenter::requestPromptFrame(std::uint64_t pane_id) {
+    if (frame_pacer_) {
+      const auto* terminal = terminals_.visible(pane_id);
+      if (terminal != nullptr && terminal->hasActiveFocus()) {
+        // A local edit has no new runtime frame to check for input grace.
+        frame_pacer_.getMut().requestInputFrame(ds::none);
+      }
     }
   }
 

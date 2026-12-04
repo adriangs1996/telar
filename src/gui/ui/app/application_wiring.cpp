@@ -107,6 +107,10 @@ namespace telar::gui::qt {
 
   void ApplicationController::initializePrompt() {
     connect(&terminals_, &TerminalController::terminalChanged, &prompt_, &PromptController::refresh);
+    connect(&prompt_, &PromptController::lineChanged, this, [this](qulonglong pane_id) {
+      frames_.requestPromptFrame(pane_id);
+    });
+
     connect(this, &ApplicationController::configurationChanged, &prompt_, &PromptController::configure);
     connect(&prompt_, &PromptController::historyRequested, this, [this] {
       commands_.execute(window_actions::Action::history);

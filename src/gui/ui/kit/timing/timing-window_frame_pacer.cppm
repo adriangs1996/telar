@@ -110,7 +110,7 @@ export namespace telar::gui::qt {
       return false;
     }
 
-    [[tbc::generic]] void requestInputFrame(application::window::FramePacer::Pane pane) {
+    [[tbc::generic]] void requestInputFrame(ds::Option<application::window::FramePacer::Pane> pane) {
       if constexpr (std::derived_from<Window, QWindow>) {
         if (!platform::supportsImmediateWindowUpdates()) {
           return;
@@ -124,7 +124,8 @@ export namespace telar::gui::qt {
         return;
       }
 
-      if (!pacer_.canAdvanceInput(pane, Clock::nowNanoseconds())) {
+      const auto now_ns = Clock::nowNanoseconds();
+      if (!(pane ? pacer_.canAdvanceInput(*pane, now_ns) : pacer_.idle(now_ns))) {
         return;
       }
 

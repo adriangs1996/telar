@@ -73,6 +73,21 @@ just checks           # lifetimes, blank lines, interface bodies and standard co
 Extra arguments go to CTest, for example `just runtime-test -R server-cli`.
 CI runs the C++ workflows in [`.github/workflows`](../.github/workflows).
 
+Run the prompt typing benchmark from a desktop session with `/bin/zsh` available.
+
+```sh
+tools/cpp configure release -- -DBUILD_TESTING=ON
+tools/cpp build release -- --target gui-prompt-window-test telar telar-runtime
+python3 src/gui/tools/bench_prompt_typing.py \
+  out/release/src/gui/gui-prompt-window-test out/release/src/runtime/telar \
+  /tmp/telar-prompt-typing
+```
+
+It types and runs a multiline loop at 100 and 120 WPM, using five keystrokes
+per word. The report records time from key dispatch to Qt's frame swap, missed
+individual swaps, and dispatch delays. Pass `--baseline` with another Release
+test executable containing the same case to alternate builds.
+
 ## Development diagnostics
 
 Debug builds, and optimized builds configured with `-DTELAR_DIAGNOSTICS=ON`,

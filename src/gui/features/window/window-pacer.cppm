@@ -38,6 +38,8 @@ export {
 
       void noteInput(Pane pane, std::uint64_t now_ns) noexcept;
 
+      [[nodiscard]] bool idle(std::uint64_t now_ns) const noexcept;
+
       [[nodiscard]] bool canAdvanceInput(Pane pane, std::uint64_t now_ns) const noexcept;
 
       [[nodiscard]] ds::Option<std::uint64_t> waitUntil(std::span<const Pane> panes, std::uint64_t now_ns) const noexcept;

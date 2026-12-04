@@ -234,6 +234,26 @@ namespace {
       QCOMPARE(window.admitted(), 1);
     }
 
+    [[qt::slot]] static void localInputAdvancesOnlyAfterIdle() {
+      FrameFixture window;
+
+      ControlledClock::now_ns = next_input_ns;
+      window.framePacer().requestInputFrame(telar::ds::none);
+      QVERIFY(!window.framePacer().pending());
+
+      ControlledClock::now_ns = idle_input_ns;
+      window.framePacer().requestInputFrame(telar::ds::none);
+      window.framePacer().requestInputFrame(telar::ds::none);
+      QVERIFY(window.framePacer().pending());
+      QVERIFY(waitForGuiCondition([&] {
+        return window.admitted() == 1;
+      },
+          wait_ms));
+
+      window.framePacer().requestInputFrame(telar::ds::none);
+      QVERIFY(!window.framePacer().pending());
+    }
+
     [[qt::slot]] static void graphicsOnlyInputRequestsOneFrameAfterIdle() {
       FrameFixture window;
 

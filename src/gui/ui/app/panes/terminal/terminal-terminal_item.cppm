@@ -295,6 +295,16 @@ export namespace telar::gui::qt {
     void refreshBlocks();
     void refreshBlockFilter();
 
+    struct PromptPlacement {
+      bool editing = false;
+      ds::Option<std::uint16_t> held_column;
+      ds::Option<std::size_t> selected_block;
+
+      bool operator==(const PromptPlacement&) const = default;
+    };
+
+    [[nodiscard]] PromptPlacement promptPlacement() const noexcept;
+
     // Emits blockCopied for a copy of one of this pane's blocks since the last one it told of.
     void announceBlockCopy();
     void resizeTerminal();
@@ -438,6 +448,7 @@ export namespace telar::gui::qt {
     TerminalController* controller_ = nullptr;
     std::uint64_t pane_id_ = 0;
     ds::Vec<std::uint8_t, Memory> hidden_rows_{adapter_};
+    PromptPlacement prompt_placement_;
     // The drawn row the shell's prompt ends on, painted only up to where telar's editor follows it.
     ds::Option<CellPosition> prompt_cut_ = ds::none;
     QVariantList separators_;

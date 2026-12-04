@@ -58,9 +58,14 @@ namespace telar::gui::features::window {
     inputs_.atMut(vacant.valueOr(oldest)) = InputGrace{.pane = pane, .started_ns = now_ns};
   }
 
-  bool FramePacer::canAdvanceInput(Pane pane, std::uint64_t now_ns) const noexcept {
+  bool FramePacer::idle(std::uint64_t now_ns) const noexcept {
     constexpr std::uint64_t idle_intervals = 2;
-    if (last_preparation_ns_ && (now_ns < *last_preparation_ns_ || now_ns - *last_preparation_ns_ < interval_ns_ * idle_intervals)) {
+
+    return !last_preparation_ns_ || (now_ns >= *last_preparation_ns_ && now_ns - *last_preparation_ns_ >= interval_ns_ * idle_intervals);
+  }
+
+  bool FramePacer::canAdvanceInput(Pane pane, std::uint64_t now_ns) const noexcept {
+    if (!idle(now_ns)) {
       return false;
     }
 

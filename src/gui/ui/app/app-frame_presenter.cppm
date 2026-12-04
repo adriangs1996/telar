@@ -81,6 +81,7 @@ export namespace telar::gui::qt {
     void reconsider();
     // The pane the session last changed asks for a frame.
     void request();
+    void requestPromptFrame(std::uint64_t pane_id);
     // The pacer the clients' sessions ask frames from.
     [[nodiscard]] ds::Option<WindowFramePacer<>>& pacer() noexcept;
 

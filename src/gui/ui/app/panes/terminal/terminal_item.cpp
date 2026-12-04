@@ -119,10 +119,18 @@ namespace telar::gui::qt {
       });
 
       connect(&controller_->prompt(), &PromptController::lineChanged, this, [this](qulonglong pane_id) {
-        if (pane_id == pane_id_) {
-          refreshBlocks();
-          update();
+        if (pane_id != pane_id_) {
+          return;
         }
+
+        const auto placement = promptPlacement();
+        // The editor paints its own text. The terminal only needs to follow where it sits.
+        if (placement.editing && placement == prompt_placement_) {
+          return;
+        }
+
+        refreshBlocks();
+        update();
       });
 
       connect(controller_, &TerminalController::configurationChanged, this, &TerminalItem::measure);
@@ -1056,6 +1064,18 @@ namespace telar::gui::qt {
     }
   }
 
+  TerminalItem::PromptPlacement TerminalItem::promptPlacement() const noexcept {
+    if (controller_ == nullptr) {
+      return {};
+    }
+
+    const auto& prompt = controller_->prompt();
+    const bool editing = prompt.surface(pane_id_) == application::prompt::Surface::editor;
+    const auto line = editing ? prompt.line(pane_id_) : ds::none;
+
+    return {.editing = editing, .held_column = line ? line->heldColumn() : ds::none, .selected_block = prompt.selectedBlock(pane_id_)};
+  }
+
   // The rows painted empty, and the separators and rail drawn for the commands the shell ran.
   // Read on the GUI thread whenever the pane or its editor changes, for the next paint.
   void TerminalItem::refreshBlocks() {
@@ -1067,6 +1087,9 @@ namespace telar::gui::qt {
     announceBlockCopy();
     hidden_rows_.clear();
     prompt_cut_ = ds::none;
+    const auto placement = promptPlacement();
+
+    prompt_placement_ = placement;
     if (current != nullptr && controller_ != nullptr) {
       const auto& screen = current->screen;
       const auto rows = static_cast<std::size_t>(screen.rows());
@@ -1084,14 +1107,12 @@ namespace telar::gui::qt {
       };
 
       hidden_rows_.resize(drawn.count, 0);
-      const bool editing = controller_->prompt().surface(pane_id_) == application::prompt::Surface::editor;
-      auto prompt = promptRows(screen, editing, GuiSession::liveFrom(*current));
+      auto prompt = promptRows(screen, placement.editing, GuiSession::liveFrom(*current));
 
       prompt.kept = keep;
       // The line holds the command it sent: it stays where the shell's line started while the
       // shell echoes the command, which moves its cursor.
-      const auto line = editing ? controller_->prompt().line(pane_id_) : ds::none;
-      const auto held = line ? line->heldColumn() : ds::none;
+      const auto held = placement.held_column;
       auto cursor = screen.cursor();
 
       if (held) {
@@ -1099,7 +1120,7 @@ namespace telar::gui::qt {
       }
 
       prompt_cut_ = promptCut(drawn, prompt, cursor);
-      hideShellPrompt(hidden_rows_, drawn, prompt, *current, editing);
+      hideShellPrompt(hidden_rows_, drawn, prompt, *current, placement.editing);
 
       places = rowPlaces(*current, drawn, prompt, top_row_);
       if (held && places.cursor_column >= 0) {
@@ -1112,7 +1133,7 @@ namespace telar::gui::qt {
         const SeparatorContext context{
             .session = controller_->sessionMut(),
             .pane_id = pane_id_,
-            .selected = controller_->prompt().selectedBlock(pane_id_),
+            .selected = placement.selected_block,
             .live_session = liveSession(*current),
             .host = host,
             .mapped = mapped,
