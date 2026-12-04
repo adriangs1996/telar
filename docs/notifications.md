@@ -168,6 +168,12 @@ GUI cards use proportional typography, rounded surfaces, a severity icon and
 a close control. Their width is capped at 360 logical chrome pixels. The body
 wraps to three lines at word or grapheme boundaries and truncates with an
 ellipsis. A targeted card displays an explicit action such as "Open pane".
+The card of an agent whose turn is done in a workspace git says has changes
+reads "Review": a click goes to the agent's workspace and opens the
+[review](editor.md#review-changes) of the agent's worktree (`worktree:BRANCH`) in a new tab, with
+the explorer beside it in its review lens, and marks the turn as seen. That
+target is the window's own; `telar notification show` names a pane, a tab or a
+workspace.
 The layout scales with GUI chrome metrics and fits the workbench viewport.
 
 Entry and exit translate and fade the whole card over 200 ms, keeping its

@@ -151,6 +151,7 @@
       "metrics",
       "terminal",
       "history",
+      "review",
       "terminal/command_capture",
       "terminal/graphics",
       "agents",
@@ -238,6 +239,7 @@
       "commands/worktree",
       "commands/machine",
       "commands/launch_commands",
+      "commands/review",
       "tests"
     ]
   },
@@ -312,6 +314,7 @@
     "lib/remote/streams/streams.cppm": "telar.remote.streams",
     "lib/remote/tests/fixture/fixture.cppm": "telar.remote.tests.fixture",
     "lib/render/document/document.cppm": "telar.render.document",
+    "lib/render/highlight/highlight.cppm": "telar.render.highlight",
     "lib/render/markdown/markdown.cppm": "telar.render.markdown",
     "lib/render/terminal/terminal.cppm": "telar.render.terminal",
     "lib/shell/syntax/syntax.cppm": "telar.shell.syntax",
@@ -343,6 +346,7 @@
     "lib/wire/monitor/monitor.cppm": "telar.wire.monitor",
     "lib/wire/nvim/nvim.cppm": "telar.wire.nvim",
     "lib/wire/pane_io/pane_io.cppm": "telar.wire.pane_io",
+    "lib/wire/review/review.cppm": "telar.wire.review",
     "lib/wire/runtime/runtime.cppm": "telar.wire.runtime",
     "lib/wire/vocabulary/vocabulary-cells.cppm": "telar.wire.vocabulary:cells",
     "lib/wire/vocabulary/vocabulary-codec.cppm": "telar.wire.vocabulary:codec",
@@ -364,6 +368,7 @@
     "src/cli/commands/machine/machine.cppm": "telar.cli.commands.machine",
     "src/cli/commands/machine_gateway/machine_gateway.cppm": "telar.cli.commands.machine_gateway",
     "src/cli/commands/monitor/monitor.cppm": "telar.cli.commands.monitor",
+    "src/cli/commands/review/review.cppm": "telar.cli.commands.review",
     "src/cli/commands/plugin/plugin.cppm": "telar.cli.commands.plugin",
     "src/cli/commands/project_setup/project_setup.cppm": "telar.cli.commands.project_setup",
     "src/cli/commands/tab/tab.cppm": "telar.cli.commands.tab",
@@ -719,9 +724,6 @@
     "src/gui/ui/app/panes/attachments/clipboard/clipboard-attachment_preview.cppm": "telar.gui.ui.app.panes.attachments.clipboard:attachment_preview",
     "src/gui/ui/app/panes/attachments/clipboard/clipboard-clipboard_images.cppm": "telar.gui.ui.app.panes.attachments.clipboard:clipboard_images",
     "src/gui/ui/app/panes/attachments/clipboard/clipboard.cppm": "telar.gui.ui.app.panes.attachments.clipboard",
-    "src/gui/ui/app/panes/documents/documents-document_view.cppm": "telar.gui.ui.app.panes.documents:document_view",
-    "src/gui/ui/app/panes/documents/documents-documents_controller.cppm": "telar.gui.ui.app.panes.documents:documents_controller",
-    "src/gui/ui/app/panes/documents/documents.cppm": "telar.gui.ui.app.panes.documents",
     "src/gui/ui/app/panes/header/header-pane_chrome_style.cppm": "telar.gui.ui.app.panes.header:pane_chrome_style",
     "src/gui/ui/app/panes/header/header-pane_header_layout.cppm": "telar.gui.ui.app.panes.header:pane_header_layout",
     "src/gui/ui/app/panes/header/header.cppm": "telar.gui.ui.app.panes.header",
@@ -795,6 +797,9 @@
     "src/gui/ui/kit/config/config-plugin_packages.cppm": "telar.gui.ui.kit.config:plugin_packages",
     "src/gui/ui/kit/config/config-theme_choice_file.cppm": "telar.gui.ui.kit.config:theme_choice_file",
     "src/gui/ui/kit/config/config.cppm": "telar.gui.ui.kit.config",
+    "src/gui/ui/kit/documents/documents-document_view.cppm": "telar.gui.ui.kit.documents:document_view",
+    "src/gui/ui/kit/documents/documents-documents_controller.cppm": "telar.gui.ui.kit.documents:documents_controller",
+    "src/gui/ui/kit/documents/documents.cppm": "telar.gui.ui.kit.documents",
     "src/gui/ui/kit/fonts/fonts-box_font.cppm": "telar.gui.ui.kit.fonts:box_font",
     "src/gui/ui/kit/fonts/fonts-bundled_fonts.cppm": "telar.gui.ui.kit.fonts:bundled_fonts",
     "src/gui/ui/kit/fonts/fonts-chrome_fonts.cppm": "telar.gui.ui.kit.fonts:chrome_fonts",
@@ -941,6 +946,12 @@
     "src/runtime/plugins/service/service.cppm": "telar.runtime.plugins.service",
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
+    "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
+    "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
+    "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
+    "src/runtime/review/store/store.cppm": "telar.runtime.review.store",
+    "src/runtime/review/tests/fixture/fixture.cppm": "telar.runtime.review.tests.fixture",
+    "src/runtime/review/worker/worker.cppm": "telar.runtime.review.worker",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
@@ -1096,6 +1107,7 @@
     "src/gui/tests/platform/promised_file.hpp": "Objective-C++ ABI",
     "src/gui/tests/platform/window_activation.hpp": "Objective-C++ ABI",
     "src/gui/tools/animation_presentation.hpp": "Objective-C++ ABI",
+    "src/runtime/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled",
     "src/runtime/terminal/tests/control_parser_156.hpp": "Test or tool support (local textual fixture)"
   },
   "macro_headers": [
@@ -1276,6 +1288,7 @@
     ],
     "lib/render": [
       "telar.render.document",
+      "telar.render.highlight",
       "telar.render.markdown",
       "telar.render.terminal"
     ],
@@ -1313,6 +1326,7 @@
       "telar.wire.nvim",
       "telar.wire.monitor",
       "telar.wire.pane_io",
+      "telar.wire.review",
       "telar.wire.runtime",
       "telar.wire.vocabulary",
       "telar.wire.worktrees"
@@ -1341,6 +1355,9 @@
     ],
     "src/cli/commands/monitor": [
       "telar.cli.commands.monitor"
+    ],
+    "src/cli/commands/review": [
+      "telar.cli.commands.review"
     ],
     "src/cli/commands/plugin": [
       "telar.cli.commands.plugin"
@@ -1552,6 +1569,10 @@
       "telar.runtime.plugins.service",
       "telar.runtime.plugins.tap_configuration",
       "telar.runtime.plugins.worker"
+    ],
+    "src/runtime/review": [
+      "telar.runtime.review.service",
+      "telar.runtime.review.worker"
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"

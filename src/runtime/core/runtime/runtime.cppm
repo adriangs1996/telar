@@ -48,8 +48,11 @@ import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.runtime.host.process_table;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.worktrees;
+import telar.runtime.review.service;
+import telar.runtime.review.worker;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.base.text.json;
@@ -159,6 +162,8 @@ export {
 
       [[nodiscard]] const Agent* find(std::uint64_t pane, std::uint64_t generation) const noexcept;
 
+      [[nodiscard]] const AgentRegistry<ConcurrentMemory>& registry() const noexcept;
+
       void observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider);
 
       void observeProcess(Pane& pane, const ProcessProbeResult& observation);
@@ -171,6 +176,9 @@ export {
 
       // Sends the agent sounds reported since the last delivery to subscribed clients.
       void deliverSounds(ClientStore& clients) noexcept;
+
+      // The agent sounds reported since the last delivery.
+      [[nodiscard]] std::span<const AgentSoundNotification> sounds() const noexcept;
 
     private:
       // Stamps an agent whose projection changed, named by its pane: it may queue for a description and
@@ -278,6 +286,13 @@ export {
       // The editor's configuration, $XDG_CONFIG_HOME/telar/editor: the directory its Neovim
       // reads, which a client's NvimConfiguration replaces. Empty refuses one.
       std::string_view editor_configuration;
+      // review.db: what the person viewed and wrote in reviews. Empty keeps it in memory, for as
+      // long as the runtime runs.
+      std::string_view review;
+      // The config.lua whose `runtime.review.flags` flag a review's files, empty for none, and the
+      // profile selected.
+      std::string_view review_configuration;
+      std::string_view review_profile;
     };
 
   }
@@ -362,8 +377,9 @@ export {
       void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateTab& request);
       void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreateTab& request);
 
-      // A tab launched without a client, in the colors of its workspace's geometry owner.
-      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ConfigureTerminalColors* owner_colors, bool bare_prompt, const LaunchTab& request);
+      // A tab launched without a client, in the colors of its workspace's geometry owner. The
+      // clients that view its workspace, but `origin` (zero for none), are told of it.
+      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ClientStore& clients, const LaunchTab& request, std::uint64_t origin);
 
       void launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request);
 
@@ -757,6 +773,12 @@ export {
       void handle(std::uint64_t identity, const NvimPreview& message);
       void handle(std::uint64_t identity, const NvimList& message);
       void handle(std::uint64_t identity, const NvimConfiguration& message);
+      // The review: an editor's, a window's measures and clicks on it, and the CLI's.
+      void handle(std::uint64_t identity, const NvimReview& message);
+      void handle(std::uint64_t identity, const NvimSlotMeasured& message);
+      void handle(std::uint64_t identity, const NvimCardAction& message);
+      void handle(std::uint64_t identity, const QueryReview& message);
+      void handle(std::uint64_t identity, const ReviewComment& message);
       void handle(std::uint64_t identity, const FindText& message);
       // The explorer's requests on files, each answered on the files worker.
       void handle(std::uint64_t identity, const ListDirectory& message);
@@ -907,6 +929,34 @@ export {
 
       void collectBackground();
 
+      // Hands the review's worker a request, with the worktrees and agents only this thread
+      // knows; whoever asked is told when too many wait.
+      void askReview(ReviewRequest&& request);
+      // Adds each shell's last build or test command that ended, the review's evidence.
+      void reviewEvidence(ReviewRequest& request);
+      // Delivers what the review's worker answered: to editors, windows, the client that asked,
+      // and the agent a prompt is for.
+      void reviewed(ReviewResult& result);
+      // Asks, as its editor would, what a result says the editor pane that asked needs next: the
+      // rest of a review an open answered in part, once the editor has the file it opens.
+      void askReviewNext(const ReviewResult& result);
+      // Types a review's prompt into an agent's pane, or starts a new agent with it.
+      void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Starts the new agent a review's prompt is for, in a tab of the worktree's workspace or else
+      // the editor's; none when it did not start, which the editor's person is told.
+      ds::Option<std::uint64_t> startReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Types a review's prompt into its agent's pane, as the window that drives the editor would;
+      // false when it could not, which the editor's person is told.
+      bool promptReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
+      // Asks the review's worker what each agent whose turn just ended changed of a review sent to it.
+      void reviewFinishedTurns();
+      // Hands the review's worker the file an agent's tool line says it wrote, to give its hunks a turn.
+      void reviewWrite(std::uint64_t pane_id, std::string_view event);
+      // Hands the review module of an editor pane a JSON object.
+      void tellReview(std::uint64_t pane_id, std::string_view json);
+      // Shows the person at an editor pane a warning of the review's.
+      void noticeReview(std::uint64_t pane_id, std::string_view message);
+
       // A completion's words, or a command's spec, for the client that asked.
       void deliverWords(const WordResult& result);
       // Fails the waiting completion request the word service let go to make room, if it did.
@@ -1000,6 +1050,7 @@ export {
       // What the changes of the explorers move, from their request to their answer.
       FileMoves file_moves_;
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
+      ReviewWorker reviews_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
       static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
       Clock::time_point next_pane_poll_;

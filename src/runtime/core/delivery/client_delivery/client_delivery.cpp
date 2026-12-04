@@ -427,6 +427,10 @@ namespace telar::runtime {
       output.connection.sendPayload(files);
     }
 
+    for (auto slots = frames.slots(screen); !slots.empty(); slots = frames.slots(screen)) {
+      output.connection.sendPayload(slots);
+    }
+
     output.connection.sendPayload(frames.end(screen));
     attachment.editor_sent = frames.frame();
     slots_.atMut(attachment.slot).cells_current = true;

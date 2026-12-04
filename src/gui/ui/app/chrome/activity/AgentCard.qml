@@ -149,7 +149,7 @@ ActivityFrame {
 
         ChromeText {
             objectName: "agentSignal"
-            width: Math.max(0, detailRow.width - (outcome.width > 0 ? outcome.width + root.geometry.gap : 0))
+            width: Math.max(0, detailRow.width - (outcome.width > 0 ? outcome.width + root.geometry.gap : 0) - (review.visible ? review.width + root.geometry.gap : 0))
             height: detailRow.height
             text: root.happening
             color: root.process ? root.colors.subtext0 : root.colors[root.record.signalColor]
@@ -227,6 +227,42 @@ ActivityFrame {
                 visible: outcome.finished && text.length > 0
             }
         }
+    }
+
+    // Review, once a finished turn left changes: the editor of the agent's tab opens them.
+    NativeRoundedRectangle {
+        id: review
+        objectName: "agentReview"
+        readonly property bool shown: !root.drawn && (root.record.reviewable ?? false)
+        x: root.geometry.textInset + root.rowWidth - width
+        y: root.geometry.agentDetailY
+        z: 3
+        width: shown ? Math.ceil(reviewLabel.implicitWidth) + 2 * root.geometry.gap : 0
+        height: root.geometry.agentDetailRow
+        radius: height / 2
+        color: reviewHover.hovered ? root.colors.surface1 : root.colors.surface0
+        visible: shown
+
+        ChromeText {
+            id: reviewLabel
+            anchors.centerIn: parent
+            text: "Review"
+            color: root.colors.chromeText
+            pixelSize: root.typography.small
+        }
+
+        HoverHandler {
+            id: reviewHover
+            cursorShape: Qt.PointingHandCursor
+        }
+
+        TapHandler {
+            onTapped: root.reviewRequested(root.record.key)
+        }
+
+        Accessible.role: Accessible.Button
+        Accessible.name: "Review the changes of " + (root.record.title ?? "the agent")
+        Accessible.onPressAction: root.reviewRequested(root.record.key)
     }
 
     // The third row: where it works. Its project, tab and directory with the branch at the end, or

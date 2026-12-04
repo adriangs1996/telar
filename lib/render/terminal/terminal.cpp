@@ -2,6 +2,7 @@ module telar.render.terminal;
 
 import std;
 import telar.base.ds;
+import telar.render.highlight;
 
 namespace telar::render::terminal {
 
@@ -463,23 +464,64 @@ namespace telar::render::terminal {
           output_.push('\n');
         }
 
-        bool marker = info.empty();
-        std::size_t start = 0;
+        // Code takes its language's colours, once per block; raw HTML stays dim.
+        highlight::Lexer lexer{block.kind == BlockKind::code ? highlight::language(info) : nullptr, text};
+        const std::string_view plain = block.kind == BlockKind::html ? "\x1b[2m" : roleColor(highlight::Role::plain);
+        highlight::Token token;
 
-        while (start <= text.size()) {
-          auto end = text.find('\n', start);
-          if (end == std::string_view::npos) {
-            end = text.size();
+        prefix(block, info.empty());
+        output_.append("  ");
+        while (lexer.next(token)) {
+          const auto color = token.role == highlight::Role::plain ? plain : roleColor(token.role);
+
+          for (auto rest = text.substr(token.begin, token.end - token.begin);;) {
+            const auto end = rest.find('\n');
+
+            if (end != 0 && !rest.empty()) {
+              output_.append(color);
+              appendClean(rest.substr(0, end));
+            }
+
+            if (end == std::string_view::npos) {
+              break;
+            }
+
+            output_.append(reset);
+            output_.push('\n');
+            prefix(block, false);
+            output_.append("  ");
+            rest.remove_prefix(end + 1);
           }
-
-          prefix(block, marker);
-          marker = false;
-          output_.append(block.kind == BlockKind::html ? std::string_view{"\x1b[2m  "} : std::string_view{"\x1b[36m  "});
-          appendClean(text.substr(start, end - start));
-          output_.append(reset);
-          output_.push('\n');
-          start = end + 1;
         }
+
+        output_.append(reset);
+        output_.push('\n');
+      }
+
+      // Each starts from no style, so a comment's dimness ends with it.
+      static std::string_view roleColor(highlight::Role role) noexcept {
+        switch (role) {
+        case highlight::Role::keyword:
+          return "\x1b[0;35m";
+        case highlight::Role::type:
+        case highlight::Role::number:
+        case highlight::Role::constant:
+          return "\x1b[0;33m";
+        case highlight::Role::function:
+        case highlight::Role::meta:
+          return "\x1b[0;34m";
+        case highlight::Role::string:
+        case highlight::Role::inserted:
+          return "\x1b[0;32m";
+        case highlight::Role::deleted:
+          return "\x1b[0;31m";
+        case highlight::Role::comment:
+          return "\x1b[0;2m";
+        case highlight::Role::plain:
+          break;
+        }
+
+        return "\x1b[0;36m";
       }
 
       // Text with control characters dropped and tabs expanded to spaces.

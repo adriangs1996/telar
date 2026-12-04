@@ -73,6 +73,7 @@ export namespace telar::gui::qt { // NOLINT(modernize-concat-nested-namespaces):
       process_review_files,
       process_review_logs,
       theme_picker,
+      review_changes,
     };
     // What the palette's machine list asks of the chosen machine.
     enum class [[qt::qenum]] MachineEditAction : quint8 {

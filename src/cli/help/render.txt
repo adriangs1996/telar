@@ -9,6 +9,8 @@ The content is rendered by this command, never by the window. Inside a Telar pan
 styled text that the window draws as a native document in place, in the pane's scrollback;
 --pager shows it over the whole pane until you quit instead. Elsewhere it prints the styled
 text alone. Images are never fetched; the window opens a link when clicked, and only http,
-https and mailto links.
+https and mailto links. Fenced code is coloured by the language its fence names: C and C++,
+Rust, Go, Python, JavaScript and TypeScript, Lua, shell, JSON, YAML, Ruby and diff; code in
+any other language stays plain.
 
 `telar render markdown --help` explains the arguments, formats and limits.

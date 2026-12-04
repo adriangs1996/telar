@@ -19,11 +19,13 @@ static_assert(true);
 import std;
 import telar.testing;
 import telar.base.memory.allocators;
+import telar.base.ds;
 import telar.config.client;
 import telar.gui.features.explorer;
 import telar.gui.foundation.keys;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 
@@ -50,6 +52,10 @@ namespace telar::gui::test {
     std::vector<FileTouch> touches;
     // The worktrees git lists of its repository, the repository's own first.
     std::vector<RepositoryWorktree> worktrees;
+    // The files of the review of the repository's uncommitted changes, in the runtime's order.
+    std::vector<ReviewFileRow> review;
+    // What last built or tested the worktree, none when nothing did.
+    ds::Option<ReviewEvidence> evidence;
     bool repository = true;
     std::string root;
     std::string branch;
@@ -292,6 +298,14 @@ namespace telar::gui::test {
           telar::testing::check(receive(state, RepositoryWorktrees{.request_id = request, .path = path, .worktrees = inside ? std::span<const RepositoryWorktree>{disk.worktrees} : std::span<const RepositoryWorktree>{}}));
           break;
         }
+        case NeedKind::review:
+          if (!disk.repository || !path.starts_with(disk.root)) {
+            telar::testing::check(fail(state, RequestFailed{.request_id = request, .code = FailureCode::invalid_request, .message = "not in a git repository"}));
+            break;
+          }
+
+          telar::testing::check(receive(state, ReviewChangeSet{.request_id = request, .source = "uncommitted", .label = "uncommitted", .root = disk.root, .files = disk.review, .evidence = disk.evidence}));
+          break;
         }
 
         settle();

@@ -24,7 +24,7 @@ namespace {
   using namespace telar::gui::features::palette;
 
   void queryModesPreserveTheActualSearch() {
-    for (const auto mode : {PaletteMode::navigate, PaletteMode::actions, PaletteMode::machines, PaletteMode::suggest}) {
+    for (const auto mode : {PaletteMode::navigate, PaletteMode::actions, PaletteMode::machines, PaletteMode::suggest, PaletteMode::review}) {
       std::string text{static_cast<char>(mode)};
 
       text.append("name @ second");

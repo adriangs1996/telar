@@ -993,6 +993,7 @@ namespace telar::runtime::config {
     copy.proxy = proxy.clone();
     copy.plugins = plugins;
     copy.configuration_directory = configuration_directory;
+    copy.configuration_file = configuration_file;
     copy.manifests = manifests;
     copy.limits = limits;
     copy.graphics = graphics;

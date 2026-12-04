@@ -549,6 +549,7 @@ Item {
                     onLoaded: terminal.focusSelectedPane()
                     sourceComponent: NvimPane {
                         controller: root.editors
+                        documents: root.documents
                         paneId: pane.record.key
                         colors: root.colors
                         typography: root.typography

@@ -20,6 +20,8 @@ Item {
     default property alias content: cardContent.data
     signal selected(string key)
     signal peekRequested(string key)
+    // Review on an agent's card: what its finished turn changed.
+    signal reviewRequested(string key)
     signal hoverRequested(string key)
 
     implicitWidth: geometry.width

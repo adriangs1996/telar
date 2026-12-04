@@ -291,10 +291,17 @@ local function tell_files()
   end
 end
 
+local reporting_files = false
 vim.api.nvim_create_autocmd({ "BufModifiedSet", "BufEnter", "BufWritePost", "WinEnter", "TabEnter", "TabClosed", "DiagnosticChanged", "BufAdd", "BufDelete", "BufWipeout", "BufFilePost", "VimEnter" }, {
   group = group,
   callback = function()
+    if reporting_files then
+      return
+    end
+
+    reporting_files = true
     vim.schedule(function()
+      reporting_files = false
       tell_tabs()
       tell_files()
     end)
@@ -557,24 +564,135 @@ vim.api.nvim_create_autocmd("UIEnter", {
   end,
 })
 
+-- The git directory of the worktree `path` is in, or nil.
+local function git_directory(path)
+  local dot = vim.fs.find(".git", { upward = true, path = vim.fs.dirname(path) })[1]
+  local stat = dot and vim.uv.fs_stat(dot)
+  if not stat or stat.type == "directory" then
+    return dot
+  end
+
+  local file = io.open(dot, "r")
+  local named = file and file:read("*l")
+  if file then
+    file:close()
+  end
+
+  local directory = named and named:match("^gitdir: (.+)$")
+  if directory and not directory:match("^/") then
+    directory = vim.fs.joinpath(vim.fs.dirname(dot), directory)
+  end
+
+  return directory and vim.fs.normalize(directory)
+end
+
+-- A pull request's worktree is untrusted until `:Telar trust`: no language server starts for a
+-- file in it and none of its project files is read, whatever the user's configuration asks. Set
+-- before that configuration is read.
+local function untrusted_path(path)
+  local directory = path ~= "" and git_directory(path)
+  return directory and vim.uv.fs_stat(directory .. "/telar-untrusted") ~= nil
+end
+
+local function blocks_lsp(buffer)
+  buffer = buffer or 0
+  return vim.b[buffer].telar_review_path ~= nil or untrusted_path(vim.api.nvim_buf_get_name(buffer))
+end
+
+-- 'exrc' (.nvim.lua, .nvimrc, .exrc) and plugins that read project settings go through it.
+local secure_read = vim.secure.read
+vim.secure.read = function(path)
+  if type(path) == "string" and untrusted_path(vim.fn.fnamemodify(path, ":p")) then
+    return nil
+  end
+
+  return secure_read(path)
+end
+
+for _, name in ipairs({ "start", "start_client" }) do
+  local start = vim.lsp[name]
+  vim.lsp[name] = function(config, options)
+    local buffer = type(options) == "table" and options.bufnr or nil
+    if blocks_lsp(buffer) then
+      return nil
+    end
+
+    return start(config, options)
+  end
+end
+
+local function trust()
+  local name = vim.b.telar_review_path or vim.api.nvim_buf_get_name(0)
+  local directory = name ~= "" and git_directory(name)
+  if not directory or not vim.uv.fs_stat(directory .. "/telar-untrusted") then
+    vim.notify("Telar: this file is not in an untrusted worktree")
+    return
+  end
+
+  -- The project configuration the review kept off disk is checked out first: if git cannot,
+  -- the worktree stays untrusted.
+  local marker = io.open(directory .. "/telar-untrusted", "rb")
+  local listed = marker and marker:read("a") or ""
+  if marker then
+    marker:close()
+  end
+
+  if listed ~= "" then
+    local top = vim.system({ "git", "-C", vim.fs.dirname(name), "rev-parse", "--show-toplevel" }, { text = true }):wait()
+    local root = top.code == 0 and vim.trim(top.stdout)
+    for _, command in ipairs({ { "update-index", "--no-skip-worktree", "-z", "--stdin" }, { "checkout-index", "--force", "-z", "--stdin" } }) do
+      local result = root and vim.system(vim.list_extend({ "git" }, command), { cwd = root, stdin = listed, text = true }):wait()
+      if not result or result.code ~= 0 then
+        vim.notify("Telar: git could not check out the project configuration; the worktree stays untrusted", vim.log.levels.ERROR)
+        return
+      end
+    end
+  end
+
+  assert(vim.uv.fs_rename(directory .. "/telar-untrusted", directory .. "/telar-trusted"))
+  -- What the configuration starts for a file's type starts now, in every buffer of the worktree.
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buffer) and vim.bo[buffer].filetype ~= "" and git_directory(vim.api.nvim_buf_get_name(buffer)) == directory then
+      vim.api.nvim_exec_autocmds("FileType", { buffer = buffer, modeline = false })
+    end
+  end
+
+  vim.notify("Telar: this worktree is trusted")
+end
+
 -- `:Telar files`, `:Telar grep` and `:Telar buffers` ask the window for its picker, and
 -- `:Telar explore` for its explorer, on the directory of the file being edited with that file
--- selected.
+-- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default;
+-- `:Telar trust` trusts a pull request's worktree, `:Telar export` posts its review to GitHub.
 local sources = { "files", "grep", "buffers" }
 vim.api.nvim_create_user_command("Telar", function(command)
-  if vim.tbl_contains(sources, command.args) then
-    vim.rpcnotify(channel, "telar_pick", command.args)
-  elseif command.args == "explore" then
-    vim.rpcnotify(channel, "telar_explore", vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or "")
+  local name, source = command.fargs[1], command.fargs[2]
+  if name == "review" and #command.fargs <= 2 then
+    require("telar.review").open(source)
+  elseif #command.fargs > 1 then
+    vim.notify("Telar: only review takes a source", vim.log.levels.ERROR)
+  elseif vim.tbl_contains(sources, name) then
+    vim.rpcnotify(channel, "telar_pick", name)
+  elseif name == "trust" then
+    trust()
+  elseif name == "export" then
+    require("telar.review").export()
+  elseif name == "explore" then
+    vim.rpcnotify(channel, "telar_explore", vim.b.telar_review_path or (vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""))
   else
-    vim.notify("Telar: files, grep, buffers or explore", vim.log.levels.ERROR)
+    vim.notify("Telar: files, grep, buffers, explore, review, trust or export", vim.log.levels.ERROR)
   end
 end, {
-  nargs = 1,
-  complete = function()
-    return { "files", "grep", "buffers", "explore" }
+  nargs = "+",
+  complete = function(_, line)
+    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review", "trust", "export" } or {}
   end,
 })
+
+-- What the runtime tells the review of the files it shows: one JSON object a call.
+function _G.__telar_review(json)
+  require("telar.review").receive(json)
+end
 
 -- The listed buffers that have a name, most recently used first.
 function _G.__telar_buffers(token)

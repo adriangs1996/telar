@@ -65,7 +65,7 @@ namespace telar::gui::features::explorer {
     }
 
     constexpr bool selectable(RowKind kind) noexcept {
-      return kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::worktree || kind == RowKind::match;
+      return kind == RowKind::entry || kind == RowKind::added || kind == RowKind::change || kind == RowKind::pane || kind == RowKind::worktree || kind == RowKind::match || kind == RowKind::review;
     }
 
     // Whether a lens lists the files of the machine: the panes and the worktrees are no files.
@@ -146,6 +146,7 @@ namespace telar::gui::features::explorer {
       case RowKind::pane:
       case RowKind::worktree:
       case RowKind::match:
+      case RowKind::review:
         return RowHeights::entry;
       case RowKind::header:
         return RowHeights::header;
@@ -681,6 +682,61 @@ namespace telar::gui::features::explorer {
       }
     }
 
+    // The files of the review of the worktree the window's root is in, flagged files then code
+    // first, as the runtime orders them: each a file to open at its first hunk not viewed.
+    void buildReview(Window& window, const State& state) {
+      const auto& review = state.review;
+
+      if (!state.reviews) {
+        window.loading = false;
+        pushText(window, {.kind = RowKind::note}, "the runtime of this machine reviews nothing; update telar there");
+        return;
+      }
+
+      window.loading = !review.known || !review.covers(window.root.view());
+      if (window.loading) {
+        return;
+      }
+
+      // What last built or tested the worktree comes first, in the tone of its exit; the
+      // presentation writes it, with how long ago it was.
+      if (!review.files.empty()) {
+        const auto exited = review.exit_code == 0 ? DiffTone::added : DiffTone::removed;
+
+        pushText(window, {.kind = RowKind::note, .tone = review.ran ? exited : DiffTone::context, .item = evidence_note}, {});
+      }
+
+      const auto listed = window.rows.size();
+      // Flagged files come first, under a title of their own.
+      constexpr ds::Array<std::string_view, 5> titles{"Code", "Tests", "Docs", "Folded", "Flagged"};
+      constexpr std::size_t flagged = 4;
+      std::size_t titled = titles.size();
+
+      for (std::size_t index = 0; index < review.files.size(); ++index) {
+        const auto& file = review.files[index];
+        const auto path = review.path(file);
+
+        if (!holdsFolded(path, window.filter.view())) {
+          continue;
+        }
+
+        if (const auto group = file.flags_size > 0 ? flagged : static_cast<std::size_t>(file.group); group != titled && group < titles.size()) {
+          pushText(window, {.kind = RowKind::header}, titles[group]);
+          titled = group;
+        }
+
+        pushText(window, {.kind = RowKind::review, .item = static_cast<std::uint32_t>(index)}, path);
+      }
+
+      if (window.rows.size() == listed) {
+        const std::string_view unlisted = review.files.empty() ? "nothing to review: no changes" : "no file matches";
+
+        pushText(window, {.kind = RowKind::note}, review.refused ? "not in a git repository" : unlisted);
+      } else if (review.truncated) {
+        pushText(window, {.kind = RowKind::note}, "the review lists more files than shown");
+      }
+    }
+
     // The first row `window` may show with the row `last` whole in its room: as far above it as
     // fits. It walks the rows of one page, however many the window has.
     std::size_t topFor(const Window& window, std::size_t last) noexcept {
@@ -942,6 +998,9 @@ namespace telar::gui::features::explorer {
         break;
       case Lens::worktrees:
         buildWorktrees(window, state);
+        break;
+      case Lens::review:
+        buildReview(window, state);
         break;
       }
 
@@ -1616,6 +1675,12 @@ namespace telar::gui::features::explorer {
     case RowKind::worktree:
       if (row.item < state.worktrees.items.size()) {
         path.assign(state.worktrees.path(state.worktrees.items[row.item]));
+      }
+
+      break;
+    case RowKind::review:
+      if (row.item < state.review.files.size()) {
+        join(path, {.directory = state.review.root.view(), .name = state.review.path(state.review.files[row.item])});
       }
 
       break;
@@ -2635,6 +2700,22 @@ namespace telar::gui::features::explorer {
       return true;
     }
 
+    // The pane a review opens from: the tab's editor when it has one, else the focused pane, whose
+    // tab gets one.
+    std::uint64_t editorPane(const Context& context) noexcept {
+      for (const auto& pane : context.panes) {
+        if (pane.kind == PaneKind::editor) {
+          return pane.id;
+        }
+      }
+
+      const auto* focused = focusedPane(context);
+
+      return focused == nullptr ? 0 : focused->id;
+    }
+
+    Action reviewFile(View& view, const State& state, const Context& context);
+
     Action enter(View& view, const State& state, const Context& context) {
       const auto& window = windowAt(view.windows, view.current);
       if (window.rows.empty()) {
@@ -2654,6 +2735,10 @@ namespace telar::gui::features::explorer {
         const auto& pane = context.roster.panes[row.item];
 
         return {.kind = ActionKind::focus_pane, .pane = pane.id, .machine = pane.machine};
+      }
+
+      if (row.kind == RowKind::review) {
+        return reviewFile(view, state, context);
       }
 
       if (single && row.directory) {
@@ -3014,6 +3099,63 @@ namespace telar::gui::features::explorer {
       return {.kind = view.pinned ? ActionKind::unpin : ActionKind::pin};
     }
 
+    // `gr`: the review of what changed, from the lens of changes, or of the selected worktree
+    // against where it branched, from the lens of worktrees. The window goes to its lens.
+    Action review(View& view, const State& state, const Context& context) {
+      const auto& window = windowAt(view.windows, view.current);
+
+      if (!state.reviews) {
+        say(view, "The runtime of this machine reviews nothing; update telar there", Tone::error);
+        return {};
+      }
+
+      if (window.lens == Lens::worktrees) {
+        if (window.rows.empty() || window.rows[window.cursor].kind != RowKind::worktree || window.rows[window.cursor].item >= state.worktrees.items.size()) {
+          say(view, "gr reviews the selected worktree", Tone::error);
+          return {};
+        }
+
+        const auto& checkout = state.worktrees.items[window.rows[window.cursor].item];
+        const auto branch = state.worktrees.branch(checkout);
+
+        if (branch.empty()) {
+          say(view, "A detached worktree has no branch to review", Tone::error);
+          return {};
+        }
+
+        view.text.assign("worktree:");
+        view.text.append(branch);
+        view.paths.clear();
+        view.paths.push(Text{view.memory, state.worktrees.path(checkout)});
+        go(view, {.root = view.paths[0].view()});
+        setLens(view, state, context, Lens::review);
+        return {.kind = ActionKind::review_worktree, .machine = window.machine};
+      }
+
+      if (window.lens != Lens::changes && window.lens != Lens::review) {
+        say(view, "gr reviews from the lens of changes or of worktrees", Tone::error);
+        return {};
+      }
+
+      view.text.assign("uncommitted");
+      view.paths.clear();
+      setLens(view, state, context, Lens::review);
+      return {.kind = ActionKind::review, .pane = editorPane(context), .machine = window.machine};
+    }
+
+    // Enter on a file of the review: the tab's editor opens the review on it, at its first hunk
+    // not viewed.
+    Action reviewFile(View& view, const State& state, const Context& context) {
+      const auto& window = windowAt(view.windows, view.current);
+      const auto& row = window.rows[window.cursor];
+
+      view.text.assign(state.review.source.view());
+      view.paths.clear();
+      view.paths.push(Text{view.memory});
+      pathOf(view.paths.atMut(0), window, state, context, row);
+      return {.kind = ActionKind::review, .pane = editorPane(context), .machine = window.machine};
+    }
+
     // `gf`: the files chosen open in the editor of the tab.
     Action openFiles(View& view, const State& state, const Context& context) {
       const auto& window = windowAt(view.windows, view.current);
@@ -3044,7 +3186,11 @@ namespace telar::gui::features::explorer {
       }
 
       const auto& row = window.rows[window.cursor];
-      // A worktree is gone into, as a directory of the tree is.
+      // A worktree is gone into, as a directory of the tree is; a file of the review opens in it.
+      if (row.kind == RowKind::review) {
+        return reviewFile(view, state, context);
+      }
+
       if (row.kind == RowKind::worktree) {
         return enter(view, state, context);
       }
@@ -3543,6 +3689,8 @@ namespace telar::gui::features::explorer {
       case Command::commit:
         startCommand(view, "commit ");
         break;
+      case Command::review:
+        return review(view, state, context);
       case Command::cycle_sort:
         cycleSort(view, state, context);
         break;
@@ -3934,6 +4082,10 @@ namespace telar::gui::features::explorer {
         return Lens::worktrees;
       }
 
+      if (name == "review") {
+        return Lens::review;
+      }
+
       return ds::none;
     }
 
@@ -4114,7 +4266,7 @@ namespace telar::gui::features::explorer {
     }
 
     // The names the command line takes, as `<Tab>` completes them.
-    constexpr ds::Array<std::string_view, 32> command_names{
+    constexpr ds::Array<std::string_view, 33> command_names{
         "cancel",
         "cd",
         "changes",
@@ -4134,6 +4286,7 @@ namespace telar::gui::features::explorer {
         "q!",
         "qa",
         "quit",
+        "review",
         "scope",
         "sp",
         "split",
@@ -4307,6 +4460,7 @@ namespace telar::gui::features::explorer {
     }
 
     go(view, {.root = root, .selected = revealed.path});
+    windowAt(view.windows, view.current).lens = revealed.lens;
     place(view, state, context, context.host);
     return true;
   }
@@ -4764,11 +4918,11 @@ namespace telar::gui::features::explorer {
       return nullptr;
     }
 
-    // The window of `machine` on the lens of worktrees that git is asked about: the one that takes
-    // the keys when it is one, else the first; none when no window is.
-    tbc::val_a<const Window*> worktreesWindow(tbc::ref_a<View> view, std::uint64_t machine) noexcept {
+    // The window of `machine` on `lens` that git is asked about: the one that takes the keys when
+    // it is one, else the first; none when no window is.
+    tbc::val_a<const Window*> lensWindow(tbc::ref_a<View> view, std::uint64_t machine, Lens lens) noexcept {
       const auto lists = [&](const Window& window) {
-        return window.machine == machine && window.lens == Lens::worktrees;
+        return window.machine == machine && window.lens == lens;
       };
 
       if (view.current < view.windows.size() && lists(*view.windows[view.current])) {
@@ -4847,9 +5001,15 @@ namespace telar::gui::features::explorer {
       return wanted;
     }
 
-    // The worktrees of one window on their lens alone, for the same reason.
-    if (const auto* listing = worktreesWindow(view, machine)) {
+    // The worktrees of one window on their lens alone, for the same reason; and the review.
+    if (const auto* listing = lensWindow(view, machine, Lens::worktrees)) {
       if (auto wanted = lacking(state, NeedKind::worktrees, listing->root.view())) {
+        return wanted;
+      }
+    }
+
+    if (const auto* listing = lensWindow(view, machine, Lens::review)) {
+      if (auto wanted = lacking(state, NeedKind::review, listing->root.view())) {
         return wanted;
       }
     }

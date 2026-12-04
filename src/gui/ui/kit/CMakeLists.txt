@@ -1,5 +1,6 @@
 add_subdirectory(cell_scene)
 add_subdirectory(config)
+add_subdirectory(documents)
 add_subdirectory(fonts)
 add_subdirectory(input)
 add_subdirectory(links)

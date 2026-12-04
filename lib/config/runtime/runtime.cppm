@@ -457,6 +457,8 @@ export {
       tbc::val_a<ProxyOptions<Memory>> proxy;
       plugins::Specifications plugins;
       FixedText<PATH_MAX> configuration_directory;
+      // The configuration read, resolved; empty without one.
+      FixedText<PATH_MAX> configuration_file;
       AgentManifests manifests = builtinManifests();
       tbc::val_a<LimitNotices> limits;
       GraphicsLimits graphics;

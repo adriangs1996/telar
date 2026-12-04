@@ -15,6 +15,8 @@ FocusScope {
     required property var colors
     required property var typography
     property real ratio: 1
+    // What draws the Markdown of the review's cards.
+    property DocumentsController documents: null
     // The last command line run and when it closed: the output a command prints right after
     // is titled by it.
     property string lastCommand: ""
@@ -49,6 +51,17 @@ FocusScope {
         controller: root.controller
         paneId: root.paneId
         onPressed: root.pressed()
+
+        ReviewSlots {
+            anchors.fill: parent
+            z: 5
+            editor: view
+            paneId: root.paneId
+            documents: root.documents
+            colors: root.colors
+            typography: root.typography
+            ratio: root.ratio
+        }
 
         Repeater {
             model: view.grids

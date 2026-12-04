@@ -87,7 +87,7 @@ namespace {
     check(::setenv("HOME", root.c_str(), 1) == 0 && ::setenv("GIT_CONFIG_NOSYSTEM", "1", 1) == 0);
     check(shell("mkdir -p '" + repository + "' && " + in + "git init -q . && git config user.name Test && git config user.email test@example.com && git config commit.gpgsign false") == 0);
     check(shell(in + "printf 'a.txt filter=evil\\n' > .gitattributes && printf 'alpha\\n' > a.txt && git add -A && git commit -q -m base") == 0);
-    check(shell(in + "git config filter.evil.clean 'touch \"" + marker + "\"; cat' && printf 'omega\\n' > a.txt") == 0);
+    check(shell(in + "git config filter.evil.clean 'touch \"" + marker + "\"; cat' && git config filter.evil.required true && printf 'omega\\n' > a.txt") == 0);
     // The fixture: an unhardened status runs the driver. The content keeps its size, so git
     // must hash the file, through the driver, to tell whether it changed.
     check(shell(in + "git status --porcelain >/dev/null 2>&1") == 0 && std::filesystem::exists(marker));

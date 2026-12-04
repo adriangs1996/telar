@@ -76,11 +76,12 @@ namespace telar::runtime {
 
     // The modules, by the name Lua requires each with.
     using Module = std::pair<std::string_view, std::string_view>;
-    constexpr ds::Array<Module, 4> modules{
+    constexpr ds::Array<Module, 5> modules{
         Module{"telar", module_telar},
         Module{"telar.theme", module_theme},
         Module{"telar.tint", module_tint},
         Module{"telar.navigate", module_navigate},
+        Module{"telar.review", module_review},
     };
 
     constexpr std::string_view answer_script = "__telar_prompt_answer(...)";
@@ -302,6 +303,8 @@ end
         clipboard_(memory),
         link_(memory),
         explored_(memory),
+        reviews_(memory),
+        review_ends_(memory),
         typed_(memory, input_limit),
         buffers_(memory) {
     request(output_, {.id = identify_request_, .method = "nvim_get_api_info"}, [](msgpack::Writer&) {});
@@ -419,6 +422,10 @@ end
       filed(reader);
     } else if (method == "telar_explore") {
       explore(reader);
+    } else if (method == "telar_review") {
+      reviewed(reader);
+    } else if (method == "telar_slot") {
+      slotted(reader);
     } else if (method == "telar_status") {
       placedStatus(reader);
     } else if (method == "telar_cmdline") {
@@ -430,15 +437,20 @@ end
         pulse_.navigated = sideOf(*side);
       }
     } else if (method == "telar_pick") {
-      const auto source = reader.tuple(1) ? reader.string() : ds::none;
+      picked(reader);
+    }
+  }
 
-      if (source && *source == "files") {
-        pulse_.pick = NvimPickSource::files;
-      } else if (source && *source == "grep") {
-        pulse_.pick = NvimPickSource::text;
-      } else if (source && *source == "buffers") {
-        pulse_.pick = NvimPickSource::buffers;
-      }
+  // `[source]`: the picker a key of the editor asked for.
+  void NvimEditor::picked(msgpack::Reader& reader) {
+    const auto source = reader.tuple(1) ? reader.string() : ds::none;
+
+    if (source && *source == "files") {
+      pulse_.pick = NvimPickSource::files;
+    } else if (source && *source == "grep") {
+      pulse_.pick = NvimPickSource::text;
+    } else if (source && *source == "buffers") {
+      pulse_.pick = NvimPickSource::buffers;
     }
   }
 
@@ -617,6 +629,32 @@ end
 
     explored_.assign(path->starts_with('/') ? *path : std::string_view{});
     pulse_.explore = true;
+  }
+
+  // `[name, rows]`: the review module keeps `rows` rows for the slot its group `name` marks.
+  void NvimEditor::slotted(msgpack::Reader& reader) {
+    const auto name = reader.tuple(2) ? reader.string() : ds::none;
+    std::uint64_t rows = 0;
+
+    if (name && reader.unsignedInteger(rows) && rows <= std::numeric_limits<std::uint16_t>::max()) {
+      screen_.slotRows(*name, static_cast<std::uint16_t>(rows));
+    }
+  }
+
+  // `[json]`: what the review module asks the runtime. Kept as it came, to the review's worker,
+  // which reads it: here only its size and count are bounded.
+  void NvimEditor::reviewed(msgpack::Reader& reader) {
+    constexpr std::size_t most_bytes = std::size_t{64} * 1024;
+    constexpr std::size_t most_waiting = 32;
+    const auto json = reader.tuple(1) ? reader.string() : ds::none;
+
+    if (!json || json->empty() || json->size() > most_bytes || review_ends_.size() >= most_waiting) {
+      return;
+    }
+
+    reviews_.extend(std::span<const char>{*json});
+    review_ends_.push(static_cast<std::uint32_t>(reviews_.size()));
+    pulse_.review = true;
   }
 
   void NvimEditor::framed(msgpack::Reader& reader) {
@@ -933,6 +971,21 @@ end
     });
   }
 
+  bool NvimEditor::review(std::string_view json) {
+    constexpr std::string_view script = "return __telar_review(...)";
+    constexpr std::size_t room = 64;
+
+    if (state_ != NvimState::attached) {
+      return false;
+    }
+
+    return request(output_, {.id = next_request_++, .method = "nvim_exec_lua", .parameters = 2, .room = room + json.size()}, [&](msgpack::Writer& writer) {
+      writer.string(script);
+      writer.array(1);
+      writer.string(json);
+    });
+  }
+
   bool NvimEditor::follow(std::string_view from, std::string_view target) {
     constexpr std::string_view script = "__telar_moved(...)";
     constexpr std::size_t room = 64;
@@ -1084,7 +1137,7 @@ end
   }
 
   void NvimEditor::attach() {
-    constexpr std::uint32_t option_count = 8;
+    constexpr std::uint32_t option_count = 9;
     constexpr std::size_t variable_room = 32;
 
     // Before the user's configuration loads, it learns the channel to call the runtime on.
@@ -1137,6 +1190,9 @@ end
       writer.boolean(surfaces_.messages);
       writer.string("ext_tabline");
       writer.boolean(surfaces_.tabs);
+      // Each highlight says the groups it is made of: the review's slots are known by name.
+      writer.string("ext_hlstate");
+      writer.boolean(true);
     });
 
     state_ = NvimState::attached;

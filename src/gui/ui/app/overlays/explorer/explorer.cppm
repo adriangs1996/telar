@@ -49,8 +49,8 @@ export namespace telar::gui::qt {
     [[nodiscard]] bool takes(application::explorer::Side side);
     // An editor asked for the explorer on a file of the machine that shows: it opens, or the
     // window that has the keys goes, to the file's directory, with the file selected. Without
-    // a path, to `directory`.
-    void reveal(std::string_view path, std::string_view directory);
+    // a path, to `directory`, through `lens`.
+    void reveal(const application::explorer::Revealed& revealed);
     [[nodiscard]] const QVariantList& windows() const noexcept;
     [[nodiscard]] const QVariantList& lenses() const noexcept;
     [[nodiscard]] QString scope() const;

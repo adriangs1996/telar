@@ -312,7 +312,14 @@ as do those of an agent telar cannot read (`unknown`). An agent in a worktree
 takes its task's title, or its branch when it has none, as its title; any other
 agent takes the title its session reports, or its provider's name.
 
-The second row says what happens there, and has the row to itself: the question
+The second row says what happens there, and has the row to itself, but for a
+**Review** button on its right once a turn is done in a repository with changes:
+a click goes to the agent's workspace and opens the [review](editor.md#review-changes)
+of the agent's worktree (`worktree:BRANCH`) in a new tab, with the explorer beside it in its
+review lens, and marks the turn as seen.
+
+![A finished agent's card with its Review button, and the notification of its turn](images/telar-review-agent.png)
+ Otherwise: the question
 or request in yellow while the agent is blocked, the error in red when it
 failed, the plan's step while it works on a plan with the plan's count on the
 right, its latest event while it works without one, and its final answer once

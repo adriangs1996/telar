@@ -951,17 +951,24 @@ namespace telar::gui::qt {
   }
 
   void ApplicationController::askExplorer(std::uint64_t pane_id) {
-    // `:Telar explore`: the explorer shows the file the editor is on, or its directory.
+    // `:Telar explore`: the explorer shows the file the editor is on, or its directory. A review
+    // an agent's card opened shows its worktree in the review's lens.
     if (const auto* editor = application::nvim::editor(session(), pane_id); editor != nullptr && editor->explores) {
       const auto* pane = application::findPane(session().panes, pane_id);
-      const auto asked = editor->explore.view();
-      const auto where = pane == nullptr ? std::string_view{} : pane->cwd.view();
+      const bool review = editor->explores_review;
+      const auto asked = review ? std::string_view{} : editor->explore.view();
+      const auto cwd = pane == nullptr ? std::string_view{} : pane->cwd.view();
+      const auto where = review ? editor->explore.view() : cwd;
       // Kept apart from the session, which the explorer changes while it reads them.
       const QByteArray path{asked.data(), static_cast<qsizetype>(asked.size())};
       const QByteArray directory{where.data(), static_cast<qsizetype>(where.size())};
 
       application::nvim::explored(sessionMut(), pane_id);
-      explorer_.reveal({path.constData(), static_cast<std::size_t>(path.size())}, {directory.constData(), static_cast<std::size_t>(directory.size())});
+      explorer_.reveal({
+          .path = {path.constData(), static_cast<std::size_t>(path.size())},
+          .directory = {directory.constData(), static_cast<std::size_t>(directory.size())},
+          .lens = review ? application::explorer::Lens::review : application::explorer::Lens::tree,
+      });
     }
   }
 

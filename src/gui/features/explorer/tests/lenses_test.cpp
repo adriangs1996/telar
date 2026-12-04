@@ -117,6 +117,27 @@ namespace {
     check(explorer.names() == Names{"bash"}, "a filter narrows the panes by name or directory");
   }
 
+  // The runtime lists flagged files first: they show under a title of their own, with a chip for
+  // each flag, and the groups follow.
+  void testFlaggedFilesComeFirstWithTheirChips() {
+    Explorer explorer;
+
+    explorer.state.reviews = true;
+    explorer.disk.review = {
+        {.path = ".github/workflows/ci.yml", .status = ReviewStatus::added, .group = ReviewGroup::code, .added = 4, .hunks = 1, .flags = "ci secret"},
+        {.path = "src/ring_test.cpp", .status = ReviewStatus::modified, .group = ReviewGroup::tests, .added = 1, .hunks = 1, .flags = "test_removed"},
+        {.path = "src/main.cpp", .status = ReviewStatus::modified, .group = ReviewGroup::code, .added = 6, .removed = 2, .hunks = 3},
+        {.path = "docs/usage.md", .status = ReviewStatus::modified, .group = ReviewGroup::docs, .added = 2, .hunks = 1},
+    };
+
+    explorer.start();
+    explorer.type("6gt");
+    explorer.answer();
+    check(explorer.names() == Names{"no build or test run in this worktree", "Flagged", ".github/workflows/ci.yml", "src/ring_test.cpp", "Code", "src/main.cpp", "Docs", "docs/usage.md"}, "flagged files first, under their own title");
+    check(explorer.row("ci.yml").flags.view() == "ci secret" && explorer.row("ring_test.cpp").flags.view() == "test_removed", "each row names its flags");
+    check(explorer.row("main.cpp").flags.view().empty(), "a file without a flag names none");
+  }
+
   void testTheWorktreesAreTheOnesOfTheRootsRepository() {
     Explorer explorer;
     const std::string nested = "/home/dev/telar/.claude/worktrees/fix-panes";
@@ -209,9 +230,94 @@ namespace {
     check(explorer.names() == Names{"the runtime of this machine lists no worktrees"});
   }
 
+  void testTheReviewListsWhatChangedByGroup() {
+    Explorer explorer;
+
+    explorer.state.reviews = true;
+    explorer.disk.review = {
+        {.path = "src/main.cpp", .status = ReviewStatus::modified, .group = ReviewGroup::code, .added = 6, .removed = 2, .hunks = 3, .viewed = 1},
+        {.path = "src/ring_test.cpp", .status = ReviewStatus::added, .group = ReviewGroup::tests, .added = 40, .hunks = 1},
+        {.path = "docs/usage.md", .status = ReviewStatus::modified, .group = ReviewGroup::docs, .added = 12, .removed = 7, .hunks = 2, .viewed = 2},
+        {.path = "Cargo.lock", .status = ReviewStatus::modified, .group = ReviewGroup::folded, .added = 300, .removed = 280, .folded = true},
+    };
+
+    explorer.start();
+    check(!lenses(explorer.view, explorer.state, explorer.context())[5].counted, "the runtime is asked for the review only once a window shows it");
+    explorer.type("6gt");
+    explorer.answer();
+    check(window(explorer.view).lens == Lens::review && explorer.state.review.covers("/home/dev/telar"), "the sixth lens is the review of the repository");
+    check(explorer.names() == Names{"no build or test run in this worktree", "Code", "src/main.cpp", "Tests", "src/ring_test.cpp", "Docs", "docs/usage.md", "Folded", "Cargo.lock"}, "its files by group, code first, as the runtime orders them, under what last built or tested the worktree");
+    check(countOf(explorer, 5) == 2, "the lens counts the files with a hunk not viewed");
+
+    const auto main = explorer.row("main.cpp");
+
+    check(main.hunks == 3 && main.viewed == 1 && main.lines_added == 6 && main.lines_removed == 2 && explorer.row("ring_test.cpp").added, "each with its lines, its hunks and the ones viewed");
+
+    // The last build or test command of a pane in the worktree: green when it passed, red when not.
+    explorer.disk.evidence = ReviewEvidence{.command = "ctest -L review", .exit_code = 0, .finished = (explorer.now - 120) * 1000, .changed = 3};
+    invalidate(explorer.state, "");
+    explorer.answer();
+
+    const auto passed = explorer.row("✓ ctest -L review · exit 0 · 2 min ago · 3 files changed since");
+
+    check(passed.kind == RowKind::note && passed.tone == DiffTone::added, "a success, with how long ago and what changed since");
+    explorer.disk.evidence = ReviewEvidence{.command = "make", .exit_code = 2, .finished = (explorer.now - 7200) * 1000, .changed = 1};
+    invalidate(explorer.state, "");
+    explorer.answer();
+    check(explorer.row("✗ make · exit 2 · 2 h ago · 1 file changed since").tone == DiffTone::removed, "a failure");
+
+    // Enter on a file opens the review in the tab's editor, on that file.
+    check(explorer.selected() == "/home/dev/telar/src/main.cpp", "a row is the file of the worktree it names");
+
+    auto action = explorer.type("<CR>");
+
+    check(action.kind == ActionKind::review && action.pane == 12 && explorer.view.text.view() == "uncommitted" && explorer.view.paths.size() == 1 && explorer.view.paths[0].view() == "/home/dev/telar/src/main.cpp", "Enter opens the review in the editor of the tab, on the file");
+
+    // A file that changed has the runtime asked again.
+    invalidate(explorer.state, "");
+    check(lacks(explorer.state, {.kind = NeedKind::review, .path = "/home/dev/telar"}), "the review is read again");
+    explorer.answer();
+
+    // gr from the lens of changes reviews them; elsewhere it says where it works.
+    explorer.type("2gt");
+    action = explorer.type("gr");
+    check(action.kind == ActionKind::review && window(explorer.view).lens == Lens::review && explorer.view.text.view() == "uncommitted" && explorer.view.paths.empty(), "gr on the changes reviews them all");
+    explorer.type("1gt");
+    check(explorer.type("gr").kind == ActionKind::none && explorer.view.message.view() == "gr reviews from the lens of changes or of worktrees", "the tree is not reviewed");
+
+    // From the worktrees lens, gr reviews the selected worktree against where it branched.
+    const std::string nested = "/home/dev/telar/.claude/worktrees/fix-panes";
+
+    explorer.disk.worktrees = {
+        {.path = "/home/dev/telar", .branch = "lifetime-speed", .head = "31d2299b4000", .main = true},
+        {.path = nested, .branch = "fix-panes", .head = "8a1f00c2e911"},
+        {.path = "/home/dev/telar-wt/docs-pass", .head = "31d2299b4000"},
+    };
+    explorer.files[nested] = {{"src", true}};
+    explorer.type("5gt");
+    explorer.answer();
+    explorer.type("j");
+    action = explorer.type("gr");
+    check(action.kind == ActionKind::review_worktree && explorer.view.text.view() == "worktree:fix-panes" && window(explorer.view).root.view() == nested && window(explorer.view).lens == Lens::review, "gr on a worktree reviews its branch, from its root");
+    explorer.type("5gt");
+    explorer.answer();
+    explorer.type("G");
+    check(explorer.type("gr").kind == ActionKind::none && explorer.view.message.view() == "A detached worktree has no branch to review");
+
+    // :review names the lens; a runtime that reviews nothing says so.
+    explorer.type(":");
+    explorer.enter("review");
+    check(window(explorer.view).lens == Lens::review, ":review shows the lens");
+    explorer.state.reviews = false;
+    explorer.type("1gt6gt");
+    check(explorer.names() == Names{"the runtime of this machine reviews nothing; update telar there"});
+  }
+
   const telar::testing::Case case_changes{"lenses.the_changes_are_the_ones_below_the_root", testTheChangesAreTheOnesBelowTheRoot};
   const telar::testing::Case case_touched{"lenses.a_filter_narrows_what_was_touched", testAFilterNarrowsWhatWasTouched};
   const telar::testing::Case case_panes{"lenses.the_panes_are_the_ones_of_the_windows_machine", testThePanesAreTheOnesOfTheWindowsMachine};
+  const telar::testing::Case case_review{"lenses.the_review_lists_what_changed_by_group", testTheReviewListsWhatChangedByGroup};
+  const telar::testing::Case case_flagged{"lenses.flagged_files_come_first_with_their_chips", testFlaggedFilesComeFirstWithTheirChips};
   const telar::testing::Case case_worktrees{"lenses.the_worktrees_are_the_ones_of_the_roots_repository", testTheWorktreesAreTheOnesOfTheRootsRepository};
 
 }

@@ -11,6 +11,7 @@ import telar.gui.features.terminal.links;
 import telar.wire.clipboard;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.vocabulary;
 
 export namespace telar::gui::application::nvim {
@@ -29,6 +30,7 @@ export namespace telar::gui::application::nvim {
   using features::nvim::PickMatch;
   using features::nvim::PopupMenu;
   using features::nvim::Prompt;
+  using features::nvim::ReviewCard;
   using features::nvim::Slice;
   using features::nvim::StatusLine;
   using features::nvim::StatusPiece;
@@ -45,7 +47,15 @@ export namespace telar::gui::application::nvim {
   using telar::NvimPickSource;
   using telar::NvimPlacement;
   using telar::NvimPromptKind;
+  using telar::NvimCard;
+  using telar::NvimCardAction;
+  using telar::ReviewAction;
+  using telar::ReviewAuthor;
+  using telar::ReviewSeverity;
+  using telar::ReviewSlotKind;
 
+  using features::nvim::card;
+  using features::nvim::cardOfDocument;
   using features::nvim::coverDefaultRow;
   using features::nvim::findInLine;
   using features::nvim::notation;
@@ -73,6 +83,22 @@ export namespace telar::gui::application::nvim {
 
   // A mouse event on a cell of one of the pane's grids.
   void point(Session& session, const NvimMouse& event);
+
+  // Opens the review `source` in the pane's editor, on `path` when it names one of its files.
+  // False when the pane is no editor this window reaches.
+  bool review(Session& session, std::uint64_t pane_id, std::string_view source, std::string_view path);
+  // Opens the review `source` in an editor of its own, in a new tab at `directory`.
+  bool reviewIn(Session& session, std::string_view directory, std::string_view source);
+  // The same in a tab of `workspace`, going there first when another shows, with the explorer
+  // on `directory` in the review's lens once the review opens.
+  bool reviewInWorkspace(Session& session, WorkspaceLocation workspace, std::string_view directory, std::string_view source);
+
+  // The window drew a review slot of the pane in `rows` rows; and a button of a card or a hunk
+  // header was clicked.
+  void measureSlot(Session& session, std::uint64_t pane_id, ReviewSlotKind kind, std::uint64_t id, std::uint16_t rows);
+  void act(Session& session, const NvimCardAction& action);
+  // The thread shown over the pane went from sight. False when none showed.
+  bool closeThread(Session& session, std::uint64_t pane_id) noexcept;
 
   // Whether the pane has the keyboard's focus in this window.
   void focus(Session& session, std::uint64_t pane_id, bool focused);
@@ -122,6 +148,13 @@ export namespace telar::gui::application::nvim {
   // from the focused pane's directory when it names none. False for any other command, and
   // where the window could not open it: a tab then runs the command, which says why.
   bool editCommand(Session& session, std::span<const std::string_view> arguments);
+
+  // Reviews `source` in the editor of the focused pane's tab, as `review` does from that pane.
+  bool reviewHere(Session& session, std::string_view source);
+
+  // Runs `telar review SOURCE` itself when that is what `arguments` are, as
+  // `telar.action.review` gives them. False for any other command.
+  bool reviewCommand(Session& session, std::span<const std::string_view> arguments);
 
   // Opens the picker of the focused tab's editor pane, which takes the focus. False when the
   // tab has no editor pane.
@@ -193,6 +226,10 @@ export namespace telar::gui::application::nvim {
 // What the session routes here. Not exported: ui never calls these.
 namespace telar::gui::application::nvim {
 
+  // The window went to another workspace for a review, and its requests were answered: the
+  // review's tab is asked for once that workspace shows, and forgotten when another does.
+  void arriveForReview(Session& session);
+
   Change receive(Session& session, const PaneKindNotice& message);
   Change receive(Session& session, const NvimGrid& message);
   Change receive(Session& session, const NvimFrame& message);
@@ -205,6 +242,8 @@ namespace telar::gui::application::nvim {
   Change receive(Session& session, const NvimPick& message);
   Change receive(Session& session, const NvimOpenFiles& message);
   Change receive(Session& session, const NvimExplore& message);
+  Change receive(Session& session, const NvimSlots& message);
+  Change receive(Session& session, const NvimCard& message);
   Change receive(Session& session, const NvimLink& message);
   Change receive(Session& session, const ClipboardDesktopRequest& message);
   Change receive(Session& session, const ClipboardDesktopExecute& message);

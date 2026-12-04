@@ -126,6 +126,11 @@ export {
       query_history_command_stats = 0x79,
       stage_attachment = 0x7a,
       query_worktrees = 0x7b,
+      query_review = 0x7c,
+      nvim_review = 0x7d,
+      nvim_slot_measured = 0x7e,
+      nvim_card_action = 0x7f,
+      review_comment = 0x80,
     };
 
     enum class ServerTag : Byte {
@@ -229,6 +234,11 @@ export {
       history_command_stats = 0xe6,
       attachment_staged = 0xe7,
       repository_worktrees = 0xe8,
+      review_change_set = 0xe9,
+      review_changed = 0xea,
+      nvim_slots = 0xeb,
+      nvim_card = 0xec,
+      review_commented = 0xed,
     };
 
     struct RequestRuntimeState {
@@ -597,6 +607,16 @@ export {
         return "stage_attachment";
       case ClientTag::query_worktrees:
         return "query_worktrees";
+      case ClientTag::query_review:
+        return "query_review";
+      case ClientTag::nvim_review:
+        return "nvim_review";
+      case ClientTag::nvim_slot_measured:
+        return "nvim_slot_measured";
+      case ClientTag::nvim_card_action:
+        return "nvim_card_action";
+      case ClientTag::review_comment:
+        return "review_comment";
       }
 
       return {};
@@ -802,6 +822,16 @@ export {
         return "attachment_staged";
       case ServerTag::repository_worktrees:
         return "repository_worktrees";
+      case ServerTag::review_change_set:
+        return "review_change_set";
+      case ServerTag::review_changed:
+        return "review_changed";
+      case ServerTag::nvim_slots:
+        return "nvim_slots";
+      case ServerTag::nvim_card:
+        return "nvim_card";
+      case ServerTag::review_commented:
+        return "review_commented";
       case ServerTag::pane_theme:
         return "pane_theme";
       }
@@ -921,6 +951,9 @@ export {
       // Shows the file `text` names in the editor pane of a tab, at line `value` when it is not
       // zero; `target_id` is the pane the command came from, when it came from one.
       editor_open = 34,
+      // Opens the review `text` names (`uncommitted` when empty) in the editor pane of a tab;
+      // `target_id` is the pane the command came from, when it came from one. cqp00018.
+      review_open = 35,
     };
 
     enum class ClientCommandStatus : Byte {
@@ -1217,6 +1250,8 @@ export {
         pane = 1,
         tab = 2,
         workspace = 3,
+        // The review of what the agent of pane `id` changed.
+        review = 4,
       };
 
       Kind kind = Kind::none;
@@ -1523,7 +1558,7 @@ export {
 
     template <>
     struct BodySchema<ClientCommand>
-        : Serializer<Field<&ClientCommand::request_id, NonzeroU64, "request_id">, Field<&ClientCommand::route, ValueCodec<ClientRoute>, "route">, Field<&ClientCommand::action, EnumByte<ClientAction, std::to_underlying(ClientAction::editor_open)>, "action">, Field<&ClientCommand::status, EnumByte<ClientCommandStatus, 3>, "status">, Field<&ClientCommand::target_id, u64, "target_id">, Field<&ClientCommand::value, i64, "value">, Field<&ClientCommand::text, Utf8Text16<max_client_command_text_bytes>, "text">> {};
+        : Serializer<Field<&ClientCommand::request_id, NonzeroU64, "request_id">, Field<&ClientCommand::route, ValueCodec<ClientRoute>, "route">, Field<&ClientCommand::action, EnumByte<ClientAction, std::to_underlying(ClientAction::review_open)>, "action">, Field<&ClientCommand::status, EnumByte<ClientCommandStatus, 3>, "status">, Field<&ClientCommand::target_id, u64, "target_id">, Field<&ClientCommand::value, i64, "value">, Field<&ClientCommand::text, Utf8Text16<max_client_command_text_bytes>, "text">> {};
 
     template <>
     struct BodySchema<ClientLayoutPane>
@@ -1553,7 +1588,7 @@ export {
     };
 
     template <>
-    struct BodySchema<NotificationTarget> : TaggedIdSerializer<NotificationTarget, 3> {};
+    struct BodySchema<NotificationTarget> : TaggedIdSerializer<NotificationTarget, 4> {};
 
     template <>
     struct BodySchema<NotificationBody>

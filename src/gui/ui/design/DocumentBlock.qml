@@ -126,12 +126,14 @@ Item {
 
                 Text {
                     id: code
+                    objectName: "documentCode"
                     x: block.theme.bodySize * 0.8
                     y: block.theme.bodySize * 0.6 + parent.labelHeight
                     width: parent.width - block.theme.bodySize * 1.6
                     wrapMode: Text.WrapAnywhere
-                    textFormat: Text.PlainText
-                    text: block.modelData.text
+                    // Code in a language telar colours comes as rich text, once per document.
+                    textFormat: block.modelData.code ? Text.RichText : Text.PlainText
+                    text: block.modelData.code || block.modelData.text
                     color: block.modelData.kind === "html" ? block.theme.colorOf("muted", "#a5adcb") : block.theme.colorOf("foreground", "#cad3f5")
                     font.family: block.theme.monoFamily
                     font.pixelSize: block.theme.bodySize * 0.9

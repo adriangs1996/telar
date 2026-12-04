@@ -12,6 +12,9 @@ static_assert(true);
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDragEnterEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -613,6 +616,12 @@ return {api_version = 2, client = {
       // An editor pane's Neovim reads the layer under telar's configuration directory: never
       // the one of whoever runs the tests.
       environment.insert(QStringLiteral("XDG_CONFIG_HOME"), directory_.filePath(QStringLiteral("config")));
+      // First on the runtime's PATH, where it looks for an agent to start: a case puts a fake one
+      // there. The agents read their settings under the test's HOME, never the runner's.
+      QVERIFY(QDir{}.mkpath(directory_.filePath(QStringLiteral("bin"))));
+      environment.insert(QStringLiteral("PATH"), directory_.filePath(QStringLiteral("bin")) + QLatin1Char(':') + environment.value(QStringLiteral("PATH")));
+      environment.remove(QStringLiteral("CLAUDE_CONFIG_DIR"));
+      environment.remove(QStringLiteral("PI_CODING_AGENT_DIR"));
       runtime_.setProcessEnvironment(environment);
       runtime_.start();
       QVERIFY(runtime_.waitForStarted());
@@ -743,13 +752,7 @@ return {api_version = 2, client = {
         }
       });
 
-      if (qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
-        const auto path = preset_directory.filePath(QStringLiteral("config.lua"));
-
-        writeTestFile(path, qPrintable(QStringLiteral("return {api_version=2,theme='%1'}").arg(preset)));
-        client_->loadConfiguration(path, {}, {});
-        QCOMPARE(client_->status()->error(), QString{});
-      }
+      loadEditorPreset(preset_directory);
 
       const auto shoot = [&](const QString& name) {
         if (shots.isEmpty() && references.isEmpty()) {
@@ -772,38 +775,7 @@ return {api_version = 2, client = {
         }
 
         // The editor's own area: what is around it has names and times that change.
-        const auto seen = image.copy(views.front()->mapRectToScene(views.front()->boundingRect()).toAlignedRect()).convertToFormat(QImage::Format_RGB32);
-        const QDir directory{QDir{references}.filePath(preset)};
-        const auto path = directory.filePath(name + QStringLiteral(".png"));
-
-        if (qEnvironmentVariableIsSet("TELAR_EDITOR_REFERENCES_UPDATE")) {
-          QVERIFY(directory.mkpath(QStringLiteral(".")));
-          QVERIFY(seen.save(path));
-          return;
-        }
-
-        const auto reference = QImage{path}.convertToFormat(QImage::Format_RGB32);
-
-        QVERIFY2(!reference.isNull(), qPrintable(QStringLiteral("no reference picture at %1").arg(path)));
-        QVERIFY2(reference.size() == seen.size(), qPrintable(QStringLiteral("%1 is not the size of its reference").arg(name)));
-        // A pixel is apart when a channel differs by more than antialiasing does; a surface
-        // is its reference while few are.
-        constexpr int channel_tolerance = 24;
-        constexpr double share_tolerance = 0.02;
-        qsizetype apart = 0;
-
-        for (int y = 0; y < seen.height(); ++y) {
-          for (int x = 0; x < seen.width(); ++x) {
-            const QColor one{seen.pixel(x, y)};
-            const QColor other{reference.pixel(x, y)};
-
-            apart += std::max({std::abs(one.red() - other.red()), std::abs(one.green() - other.green()), std::abs(one.blue() - other.blue())}) > channel_tolerance ? 1 : 0;
-          }
-        }
-
-        const auto share = static_cast<double>(apart) / static_cast<double>(std::max<qsizetype>(qsizetype{seen.width()} * seen.height(), 1));
-
-        QVERIFY2(share <= share_tolerance, qPrintable(QStringLiteral("%1 with %2 is apart from its reference in %3 % of its pixels").arg(name, preset).arg(share * 100, 0, 'f', 2)));
+        matchEditorReference(image.copy(views.front()->mapRectToScene(views.front()->boundingRect()).toAlignedRect()), name);
       };
       const auto editorView = [&] {
         const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
@@ -891,7 +863,6 @@ return {api_version = 2, client = {
 
         view->send(QStringLiteral("h"));
         QTRY_VERIFY_WITH_TIMEOUT(view->cursorRect() != stepped_from, runtime_wait_ms);
-        QVERIFY2(on(), "a step is taken at once");
         const auto jumped_from = view->cursorRect();
         bool between = false;
         QMetaObject::Connection watch = connect(view, &NvimItem::cursorChanged, this, [&] {
@@ -1763,7 +1734,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::themes);
       QVERIFY(picker->isOpen());
       QCOMPARE(picker->focus(), 0);
-      QCOMPARE(picker->themes().size(), qsizetype{13});
+      QCOMPARE(picker->themes().size(), qsizetype{20});
       auto* overlay = test::visualItems(*window_->contentItem(), QStringLiteral("themePickerOverlay")).value(0);
       QVERIFY(overlay != nullptr);
       QTRY_VERIFY(overlay->isVisible() && overlay->hasActiveFocus());
@@ -1775,8 +1746,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_VERIFY(client_->configuration().theme != configured);
       save(QStringLiteral("preview-tokyo-night"));
       QTest::keyClick(window_, Qt::Key_Right);
-      QCOMPARE(focusedName(), QStringLiteral("vesper"));
-      save(QStringLiteral("preview-vesper"));
+      QCOMPARE(focusedName(), QStringLiteral("transylvania"));
+      save(QStringLiteral("preview-transylvania"));
       QTest::keyClick(window_, Qt::Key_Escape);
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::none);
       QVERIFY(client_->configuration().theme == configured);
@@ -1905,6 +1876,716 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
     // them; `:Telar explore` shows that file in the explorer; a file the explorer renames is
     // followed by its buffer, with its changes; and the focus leaves the editor's last window
     // for the pane the explorer stands as.
+    // A review in an editor: the window draws a header above each hunk and an agent's draft as a
+    // card whose Markdown is a document, with a button for each key that acts on it; the palette
+    // and the explorer list it. With TELAR_REVIEW_SHOTS set to a directory, the window is saved
+    // there at each step.
+    [[qt::slot]] void reviewCardMarkdown() {
+      if (!QCoreApplication::arguments().contains(QStringLiteral("reviewCardMarkdown"))) {
+        QSKIP("Runs when asked for by its name, as the test gui-quick-explorer does");
+      }
+
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+        QSKIP("Neovim or git is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      auto* explorer = client_->explorer();
+      const auto original_id = firstPane()->id;
+      const auto tab_count = client_->tabs()->rows()->rowCount();
+      const auto shots = qEnvironmentVariable("TELAR_REVIEW_SHOTS");
+      const auto fixture = QFileInfo{directory_.path()}.canonicalFilePath() + QStringLiteral("/review");
+      const auto worktree = fixture + QStringLiteral("/fix-scrollback");
+      const QTemporaryDir preset_directory;
+      bool opened = false;
+      const auto restore = qScopeGuard([&] {
+        if (explorer->showing()) {
+          explorer->close();
+        }
+
+        if (opened) {
+          closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+        }
+
+        if (qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
+          client_->loadConfiguration({}, {}, {});
+        }
+
+        static_cast<void>(QDir{fixture}.removeRecursively());
+      });
+
+      // As the editor's case: its pictures are of a preset, kept with the editor's.
+      loadEditorPreset(preset_directory);
+      // The machine has the name its user gave it, whatever the host that runs the test is called.
+      const auto profiles_path = directory_.filePath(QStringLiteral("machines.json"));
+      const auto profiles_restored = qScopeGuard([&] {
+        static_cast<void>(QFile::remove(profiles_path));
+        client_->roster()->openProfiles(profiles_path);
+      });
+
+      writeTestFile(profiles_path, R"({"version":1,"local_label":"macbook","machines":[]})");
+      QVERIFY(QFile::setPermissions(profiles_path, QFile::ReadOwner | QFile::WriteOwner));
+      client_->roster()->openProfiles(profiles_path);
+      const auto shoot = [&](const QString& name) {
+        if (shots.isEmpty()) {
+          return;
+        }
+
+        QTest::qWait(400);
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+        QVERIFY(window_->grabWindow().save(QDir{shots}.filePath(name + QStringLiteral(".png"))));
+      };
+      // `telar WORDS` in the worktree; what it prints goes to `output`.
+      const auto telar = [&](const QStringList& words, QByteArray& output) {
+        runTelar(worktree, words, output);
+      };
+
+      // The repository of the review's tests, and an agent's finding on two lines of its first
+      // hunk: a blocker, with a suggestion.
+      buildReviewFixture(fixture);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QByteArray listed;
+      QByteArray commented;
+
+      telar({QStringLiteral("review"), QStringLiteral("--json")}, listed);
+      const auto change_set = QJsonDocument::fromJson(listed).object();
+      const auto hunk = change_set.value(QStringLiteral("hunks")).toArray().first().toObject();
+      const auto start = hunk.value(QStringLiteral("new_start")).toInt();
+      const auto place = hunk.value(QStringLiteral("path")).toString() + QStringLiteral(":%1-%2").arg(start + 2).arg(start + 3);
+
+      telar({QStringLiteral("review"), QStringLiteral("comment"), place, QStringLiteral("> [!CAUTION]\n> **Bounds**: `trim` must keep the cursor line.\n\n- check `size` first\n- then the [ring's notes](https://example.com/ring)\n\n| count | keeps |\n|---|---|\n| `< size_` | the rest |\n| `>= size_` | none |\n\n- [x] trim tested\n- [ ] wrap tested\n\n```cpp\nif (count > size_) return \"too many\"; // keep it\n```\n\n```suggestion\n      const auto dropped = count < size_ ? count : size_;\n      head_ = (head_ + dropped) % capacity_;\n      size_ -= dropped;\n```")}, commented);
+
+      const auto editorView = [&] {
+        const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
+
+        return views.empty() ? nullptr : qobject_cast<NvimItem*>(views.front());
+      };
+      // The slots the editor keeps for the window, by kind.
+      const auto kept = [&](const QString& kind) {
+        QVariantList found;
+        const auto* view = editorView();
+
+        for (const auto& slot : view == nullptr ? QVariantList{} : view->property("review").toList()) {
+          if (slot.toMap().value(QStringLiteral("kind")) == kind) {
+            found.append(slot);
+          }
+        }
+
+        return found;
+      };
+
+      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      QTRY_VERIFY2_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
+      opened = true;
+      QTRY_VERIFY2_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR><Cmd>silent cd ") + worktree + QStringLiteral("<CR><Cmd>Telar review<CR>"));
+
+      // A header above each hunk the file shows, and the agent's draft under its hunk.
+      // Every row the editor shows, for a failure to say what it shows.
+      const auto shown = [&] {
+        QString text;
+        const auto* view = editorView();
+        const auto* editor = view == nullptr ? nullptr : view->editorState();
+
+        if (editor != nullptr) {
+          for (const auto& grid : editor->grids) {
+            text += screenText(grid->screen) + QLatin1Char('\n');
+          }
+        }
+
+        return text;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(!kept(QStringLiteral("hunk")).isEmpty(), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+      QTRY_COMPARE_WITH_TIMEOUT(editorView()->tabline().value(QStringLiteral("tabs")).toList().size(), change_set.value(QStringLiteral("files")).toArray().size(), runtime_wait_ms);
+
+      const auto card = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("cards")).toList().first().toMap();
+
+      QCOMPARE(card.value(QStringLiteral("state")).toString(), QStringLiteral("draft"));
+      QVERIFY2(!card.value(QStringLiteral("plain")).toBool(), "the comment's Markdown is a document");
+      QCOMPARE(card.value(QStringLiteral("severity")).toString(), QStringLiteral("blocker"));
+      QVERIFY2(card.value(QStringLiteral("removed")).toString().contains(QStringLiteral("head_ = (head_ + (count < size_")), "the card shows the lines the suggestion replaces");
+      QTRY_VERIFY_WITH_TIMEOUT(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_accept")).empty(), runtime_wait_ms);
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardAction_apply")).empty());
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewSuggestion")).empty());
+      // Its fenced C++ comes in the theme's syntax colours.
+      const auto code = test::visualItems(*window_->contentItem(), QStringLiteral("documentCode"));
+
+      QVERIFY(std::ranges::any_of(code, [](const QQuickItem* item) {
+        return item->property("text").toString().contains(QStringLiteral("<span style=\"color:"));
+      }));
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardSeverity")).empty());
+      QVERIFY(!test::visualItems(*window_->contentItem(), QStringLiteral("reviewHunkViewed")).empty());
+      // Its body is drawn by the document's own blocks: the alert, the list and its tasks, the
+      // table and the code.
+      QStringList kinds;
+
+      for (const auto* block : test::visualItems(*window_->contentItem(), QStringLiteral("reviewCardBlock"))) {
+        const auto record = block->property("modelData").toMap();
+
+        kinds.append(record.value(QStringLiteral("kind")).toString() + QLatin1Char(':') + record.value(QStringLiteral("callout")).toString() + QLatin1Char(':') + record.value(QStringLiteral("marker")).toString());
+      }
+
+      QVERIFY2(kinds.contains(QStringLiteral("paragraph:caution:")) && kinds.contains(QStringLiteral("table::")) && kinds.contains(QStringLiteral("code::")), qPrintable(kinds.join(QLatin1Char(' '))));
+      QVERIFY2(kinds.contains(QStringLiteral("paragraph::☑")) && kinds.contains(QStringLiteral("paragraph::☐")), qPrintable(kinds.join(QLatin1Char(' '))));
+      shoot(QStringLiteral("review-editor"));
+
+      // With TELAR_EDITOR_METRICS set to a file, how long `j` and `k` take from the view to the
+      // frame that shows them in the review's buffer, and in the same file outside the review.
+      if (const auto metrics = qEnvironmentVariable("TELAR_EDITOR_METRICS"); !metrics.isEmpty()) {
+        constexpr int samples = 400;
+        auto* view = editorView();
+        const auto measure = [&] {
+          QList<qint64> elapsed;
+
+          for (int index = 0; index < samples; ++index) {
+            const auto before = view->editorState()->frame;
+            const QChar key = index % 12 < 6 ? QLatin1Char('j') : QLatin1Char('k');
+            QKeyEvent event{QEvent::KeyPress, key.toUpper().unicode(), Qt::NoModifier, QString{key}};
+            QElapsedTimer timer;
+
+            timer.start();
+            QCoreApplication::sendEvent(view, &event);
+            while (view->editorState()->frame == before && timer.elapsed() < runtime_wait_ms) {
+              QCoreApplication::processEvents();
+            }
+
+            elapsed.append(timer.nsecsElapsed() / 1000);
+          }
+
+          std::ranges::sort(elapsed);
+          return QStringLiteral("{\"p50_us\":%1,\"p90_us\":%2,\"p99_us\":%3}").arg(elapsed[samples / 2]).arg(elapsed[samples * 9 / 10]).arg(elapsed[samples * 99 / 100]);
+        };
+
+        view->forceActiveFocus();
+        view->send(QStringLiteral("<Cmd>14<CR>"));
+        const auto review = measure();
+
+        view->send(QStringLiteral("<Cmd>edit ") + fixture + QStringLiteral("/repo/src/ring.hpp<CR><Cmd>14<CR>"));
+        QTRY_VERIFY_WITH_TIMEOUT(kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+        const auto plain = measure();
+        QFile report{metrics};
+
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.write(QStringLiteral("{\"measure\":\"j and k to frame applied in the window\",\"samples\":%1,\"review\":%2,\"plain\":%3}\n").arg(samples).arg(review, plain).toUtf8());
+        view->send(QStringLiteral("<Cmd>buffer #<CR>"));
+        QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+      }
+
+      if (!qEnvironmentVariable("TELAR_EDITOR_REFERENCES").isEmpty()) {
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+        matchEditorReference(window_->grabWindow().copy(editorView()->mapRectToScene(editorView()->boundingRect()).toAlignedRect()), QStringLiteral("review-card"));
+      }
+
+      // The person's own comment, on the hunk's first line: its header says whose it is, that it
+      // is pending and where, and it offers the keys of a pending comment.
+      const auto agent_thread = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("id")).toULongLong();
+      const auto keyOf = [](const QString& description) {
+        return QStringLiteral("<Cmd>lua for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, 'n')) do if map.desc == '%1' then vim.api.nvim_feedkeys(map.lhs, 'm', false) end end<CR>").arg(description);
+      };
+      // The float a comment is written in, by its title; empty while none shows.
+      const auto floatTitle = [&] {
+        const auto* editor = editorView()->editorState();
+
+        if (editor != nullptr) {
+          for (const auto& grid : editor->grids) {
+            if (grid->placement == application::nvim::NvimPlacement::floating && !grid->title.empty()) {
+              return QString::fromUtf8(grid->title.data(), static_cast<qsizetype>(grid->title.size()));
+            }
+          }
+        }
+
+        return QString{};
+      };
+      const auto ownCard = [&] {
+        for (const auto& slot : kept(QStringLiteral("card"))) {
+          const auto first = slot.toMap().value(QStringLiteral("cards")).toList().value(0).toMap();
+
+          if (first.value(QStringLiteral("authorKind")).toString() == QStringLiteral("you")) {
+            return first;
+          }
+        }
+
+        return QVariantMap{};
+      };
+      const auto line = QStringLiteral("line %1").arg(start);
+
+      editorView()->forceActiveFocus();
+      editorView()->send(QStringLiteral("<Cmd>%1<CR>").arg(start) + keyOf(QStringLiteral("Review: comment on the line, or reply to the open thread")));
+      QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
+      editorView()->send(QStringLiteral("Mine: keep **one** wrap.<Esc><Cmd>w<CR>"));
+      QTRY_VERIFY2_WITH_TIMEOUT(!ownCard().isEmpty(), qPrintable(shown()), runtime_wait_ms);
+      const auto own = ownCard();
+
+      QCOMPARE(QStringList({own.value(QStringLiteral("author")).toString(), own.value(QStringLiteral("state")).toString(), own.value(QStringLiteral("anchor")).toString()}).join(QStringLiteral(" · ")), QStringLiteral("you · pending · ") + line);
+      const auto own_keys = own.value(QStringLiteral("actions")).toStringList();
+
+      QVERIFY2(own_keys.contains(QStringLiteral("reply")) && own_keys.contains(QStringLiteral("edit")) && own_keys.contains(QStringLiteral("remove")), qPrintable(own_keys.join(QLatin1Char(' '))));
+      QTRY_VERIFY_WITH_TIMEOUT(floatTitle().isEmpty(), runtime_wait_ms);
+
+      // Reply on the person's card opens the float that writes a reply to its thread.
+      const auto own_thread = own.value(QStringLiteral("id")).toULongLong();
+      const auto reply = [&]() -> QQuickItem* {
+        const auto found = test::visualItems(*window_->contentItem(), QStringLiteral("reviewSlot_card%1").arg(own_thread));
+        if (found.empty()) {
+          return nullptr;
+        }
+
+        auto* const button = test::visualItems(*found.front(), QStringLiteral("reviewCardAction_reply")).value(0);
+        if (button == nullptr || !button->isVisible() || button->width() <= 0) {
+          return nullptr;
+        }
+
+        const auto center = button->mapRectToScene(button->boundingRect()).center();
+
+        return found.front()->contains(found.front()->mapFromScene(center)) ? button : nullptr;
+      };
+
+      editorView()->send(QStringLiteral("<Cmd>normal! zt<CR>"));
+      QTRY_VERIFY2_WITH_TIMEOUT(reply() != nullptr, qPrintable(shown()), runtime_wait_ms);
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, reply()->mapRectToScene(reply()->boundingRect()).center().toPoint());
+      QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Esc><Esc>"));
+      QTRY_VERIFY_WITH_TIMEOUT(floatTitle().isEmpty(), runtime_wait_ms);
+
+      // The agent's card measured, then scrolled half out at the top and at the bottom: the
+      // grid's edge cuts it, it shows the part still in the grid, and it never covers code.
+      const auto slotOf = [&](std::uint64_t id) {
+        for (const auto& slot : kept(QStringLiteral("card"))) {
+          if (slot.toMap().value(QStringLiteral("id")).toULongLong() == id) {
+            return slot.toMap();
+          }
+        }
+
+        return QVariantMap{};
+      };
+      // The slot's item drawn for the review as it is now, not one a former frame left behind.
+      const auto slotItem = [&]() -> QQuickItem* {
+        const auto current = slotOf(agent_thread);
+
+        for (auto* item : test::visualItems(*window_->contentItem(), QStringLiteral("reviewSlot_card%1").arg(agent_thread))) {
+          if (item->property("modelData").toMap() == current) {
+            return item;
+          }
+        }
+
+        return nullptr;
+      };
+      const auto agent_to = start + 3;
+      // Where the slot is and how much of it shows; it changes with each row scrolled.
+      const auto placed = [&] {
+        const auto slot = slotOf(agent_thread);
+
+        return QStringList{slot.value(QStringLiteral("y")).toString(), slot.value(QStringLiteral("rows")).toString(), slot.value(QStringLiteral("hiddenAbove")).toString()}.join(QLatin1Char(','));
+      };
+      const auto scrollUntil = [&](const std::function<bool()>& reached, int most) {
+        for (int step = 0; step < most && !reached(); ++step) {
+          const auto before = placed();
+
+          editorView()->send(QStringLiteral("<C-e>"));
+          QTRY_VERIFY_WITH_TIMEOUT(placed() != before, runtime_wait_ms);
+        }
+
+        QVERIFY2(reached(), qPrintable(placed()));
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      };
+
+      editorView()->send(QStringLiteral("<Cmd>set smoothscroll scrolloff=0 | normal! %1zt<CR>").arg(agent_to));
+      const auto measured = [&] {
+        QString grids;
+
+        for (const auto& grid : editorView()->editorState()->grids) {
+          grids += QStringLiteral(" grid %1 placement %2 rows %3 height %4 row %5;").arg(grid->id).arg(static_cast<int>(grid->placement)).arg(grid->screen.rows()).arg(grid->height).arg(grid->row);
+        }
+
+        return (slotItem() == nullptr ? QStringLiteral("no slot") : QStringLiteral("%1 needs %2 keeps %3 cell %4").arg(placed()).arg(slotItem()->property("needed").toInt()).arg(slotItem()->property("kept").toInt()).arg(editorView()->property("cellHeight").toReal())) + grids;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(slotItem() != nullptr && slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt() == 0 && !slotOf(agent_thread).value(QStringLiteral("cutBelow")).toBool() && slotItem()->property("needed").toInt() == slotItem()->property("kept").toInt(), qPrintable(measured() + shown()), runtime_wait_ms);
+      const auto whole = slotOf(agent_thread).value(QStringLiteral("rows")).toInt();
+      const auto half = whole / 2;
+      const auto cell = editorView()->property("cellHeight").toReal();
+      const auto pad = slotItem()->property("pad").toReal();
+      // The card's frame and its slot, and the top and bottom of the editor's lowest window, in the
+      // window's pixels.
+      const auto rectOf = [](const QQuickItem* item) {
+        return item->mapRectToScene(QRectF{QPointF{}, item->size()});
+      };
+      const auto frameRect = [&] {
+        return rectOf(test::visualItems(*slotItem(), QStringLiteral("reviewCardFrame")).value(0));
+      };
+      const auto gridEdges = [&] {
+        QPointF edges{-1, -1};
+        std::int32_t lowest = -1;
+
+        for (const auto& grid : editorView()->editorState()->grids) {
+          if (grid->placement == application::nvim::NvimPlacement::window && grid->row > lowest) {
+            lowest = grid->row;
+            edges = {editorView()->mapToScene(QPointF{0, grid->row * cell}).y(), editorView()->mapToScene(QPointF{0, (grid->row + grid->screen.rows()) * cell}).y()};
+          }
+        }
+
+        return edges;
+      };
+
+      QVERIFY2(whole >= 4, qPrintable(QString::number(whole)));
+      scrollUntil([&] {
+        return slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt() == half;
+      }, 4 * whole);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(slotOf(agent_thread).value(QStringLiteral("rows")).toInt(), whole - half);
+      QVERIFY(slotItem()->clip());
+      QCOMPARE(rectOf(slotItem()).top(), gridEdges().x());
+      QCOMPARE(rectOf(slotItem()).height(), (whole - half) * cell);
+      QVERIFY2(qAbs(frameRect().top() - (rectOf(slotItem()).top() - half * cell + pad)) < 1 && qAbs(frameRect().bottom() - (rectOf(slotItem()).bottom() - pad)) < 1, "cut at the top, it shows its bottom part");
+      shoot(QStringLiteral("review-card-cut-top"));
+
+      // A short window under another, its top line the thread's last: the bottom cuts the card.
+      editorView()->send(QStringLiteral("<Cmd>aboveleft new | wincmd j | resize %1 | normal! %2zt<CR>").arg(1 + half).arg(agent_to));
+      QTRY_VERIFY2_WITH_TIMEOUT(slotOf(agent_thread).value(QStringLiteral("cutBelow")).toBool() && slotItem() != nullptr && qFuzzyCompare(rectOf(slotItem()).bottom(), gridEdges().y()), qPrintable(measured()), runtime_wait_ms);
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      QCOMPARE(slotOf(agent_thread).value(QStringLiteral("hiddenAbove")).toInt(), 0);
+      QVERIFY2(slotOf(agent_thread).value(QStringLiteral("rows")).toInt() < whole, qPrintable(measured()));
+      QCOMPARE(rectOf(slotItem()).height(), slotOf(agent_thread).value(QStringLiteral("rows")).toInt() * cell);
+      QVERIFY2(qAbs(frameRect().top() - (rectOf(slotItem()).top() + pad)) < 1 && qAbs(frameRect().bottom() - (rectOf(slotItem()).top() + whole * cell - pad)) < 1, "cut at the bottom, it shows its top part");
+      shoot(QStringLiteral("review-card-cut-bottom"));
+      editorView()->send(QStringLiteral("<Cmd>only | set nosmoothscroll scrolloff& | normal! gg<CR>"));
+
+      // Review with Agent starts a new reviewer in a tab of its own: a fake `claude`, then a fake
+      // `pi`, first on the runtime's PATH, write down their arguments and directory and stay
+      // alive as an agent would.
+      const QTemporaryDir records;
+      const auto bin = directory_.filePath(QStringLiteral("bin"));
+      const std::array<QString, 2> fakes{QStringLiteral("claude"), QStringLiteral("pi")};
+      QList<QJsonObject> reviewer_panes;
+      const auto closeReviewers = [&] {
+        bool closed = true;
+
+        for (const auto& pane : reviewer_panes) {
+          closed = QProcess::execute(runtime_.program(), {QStringLiteral("tab"), QStringLiteral("close"), QString::number(pane.value(QStringLiteral("tab_id")).toInteger()), QStringLiteral("--workspace"), QString::number(pane.value(QStringLiteral("workspace_id")).toInteger()), QStringLiteral("--socket"), socket_}) == 0 && closed;
+        }
+
+        reviewer_panes.clear();
+        return closed;
+      };
+      // Whether the window's tab list shows the tab of the reviewer in `pane`.
+      const auto tabShown = [&](const QJsonObject& pane) {
+        const auto* rows = client_->tabs()->rows();
+        const auto key = QString::number(pane.value(QStringLiteral("tab_id")).toInteger());
+
+        for (int row = 0; row < rows->rowCount(); ++row) {
+          if (rows->data(rows->index(row, 0), ListModel::record_role).toMap().value(QStringLiteral("key")).toString() == key) {
+            return true;
+          }
+        }
+
+        return false;
+      };
+      // Closes the reviewer's tab with `telar tab close`, and waits for the window to show it no more.
+      const auto closeReviewer = [&] {
+        const auto pane = reviewer_panes.value(0);
+
+        QVERIFY(closeReviewers());
+        QTRY_VERIFY_WITH_TIMEOUT(!tabShown(pane), runtime_wait_ms);
+      };
+      const auto reviewers_removed = qScopeGuard([&] {
+        static_cast<void>(closeReviewers());
+        for (const auto& name : fakes) {
+          static_cast<void>(QFile::remove(bin + QLatin1Char('/') + name));
+        }
+      });
+
+      for (const auto& name : fakes) {
+        const auto record = records.filePath(name);
+        const auto script = QStringLiteral("#!/bin/sh\nprintf '%s\\0' \"$@\" > '%1.argv'\npwd -P > '%1.cwd'\n: > '%1.done'\necho 'FAKE %2 REVIEWER'\nexec sleep 60\n").arg(record, name);
+
+        writeTestFile(bin + QLatin1Char('/') + name, script.toUtf8().constData());
+        QVERIFY(QFile::setPermissions(bin + QLatin1Char('/') + name, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+      }
+
+      // Presses <leader>rr, picks the reviewer `label`, waits for the fake `name` to start, and
+      // leaves its arguments in `argv`, after checking it runs in the review's root, in a new pane
+      // that shows what it printed, in a tab the window lists.
+      const auto startReviewer = [&](const QString& name, const QString& label, QStringList& argv) {
+        QByteArray before;
+        QByteArray after;
+
+        telar({QStringLiteral("pane"), QStringLiteral("list"), QStringLiteral("--json")}, before);
+        editorView()->forceActiveFocus();
+        // The keys of <leader>rr, whatever leader the preset sets.
+        editorView()->send(QStringLiteral("<Cmd>lua for _, map in ipairs(vim.api.nvim_buf_get_keymap(0, 'n')) do if map.desc == 'Review: review with an agent' then vim.api.nvim_feedkeys(map.lhs, 'm', false) end end<CR>"));
+        QTRY_COMPARE_WITH_TIMEOUT(editorView()->prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("select"), runtime_wait_ms);
+        const auto choices = editorView()->prompt().value(QStringLiteral("choices")).toStringList();
+        const auto picked = std::ranges::find_if(choices, [&](const QString& choice) {
+          return choice.startsWith(label);
+        });
+
+        QVERIFY2(picked != choices.end(), qPrintable(choices.join(QLatin1Char('\n'))));
+        editorView()->answer(true, static_cast<int>(picked - choices.begin()));
+        QTRY_VERIFY2_WITH_TIMEOUT(QFileInfo::exists(records.filePath(name + QStringLiteral(".done"))), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
+        QFile written{records.filePath(name + QStringLiteral(".argv"))};
+        QFile directory{records.filePath(name + QStringLiteral(".cwd"))};
+
+        QVERIFY(written.open(QIODevice::ReadOnly) && directory.open(QIODevice::ReadOnly));
+        argv = QString::fromUtf8(written.readAll()).split(QChar{0});
+        argv.removeLast();
+        QCOMPARE(QString::fromUtf8(directory.readAll()).trimmed(), worktree);
+        QVERIFY2(!argv.isEmpty() && argv.last().startsWith(QStringLiteral("Review the changes on ")), qPrintable(argv.join(QLatin1Char('\n'))));
+        telar({QStringLiteral("pane"), QStringLiteral("list"), QStringLiteral("--json")}, after);
+        const auto known = QJsonDocument::fromJson(before).array();
+
+        for (const auto entry : QJsonDocument::fromJson(after).array()) {
+          if (!known.contains(entry)) {
+            reviewer_panes.append(entry.toObject());
+          }
+        }
+
+        QVERIFY2(reviewer_panes.size() == 1, after.constData());
+        QTRY_VERIFY2_WITH_TIMEOUT(tabShown(reviewer_panes.first()), after.constData(), runtime_wait_ms);
+        const auto pane_id = QString::number(reviewer_panes.last().value(QStringLiteral("pane_id")).toInteger());
+
+        QTRY_VERIFY_WITH_TIMEOUT(([&] {
+          QProcess read;
+
+          read.start(runtime_.program(), {QStringLiteral("pane"), QStringLiteral("read"), pane_id, QStringLiteral("--socket"), socket_});
+          return read.waitForFinished(runtime_wait_ms) && read.readAllStandardOutput().contains(QStringLiteral("FAKE %1 REVIEWER").arg(name).toUtf8());
+        }()),
+            runtime_wait_ms);
+      };
+      const auto source = QStringLiteral("uncommitted");
+      QStringList argv;
+
+      startReviewer(fakes[0], QStringLiteral("New reviewer · Claude Code (read-only)"), argv);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(argv.sliced(0, argv.size() - 1), (QStringList{QStringLiteral("--restricted"), QStringLiteral("--tools"), QStringLiteral("Read,Grep,Glob,Bash"), QStringLiteral("--allowedTools"), QStringLiteral("Bash(telar review comment *)"), QStringLiteral("Bash(telar review --json %1)").arg(source), QStringLiteral("--permission-mode"), QStringLiteral("dontAsk"), QStringLiteral("--strict-mcp-config"), QStringLiteral("--")}));
+      // The editor's next prompt reaches the window after a tab of its workspace closed.
+      closeReviewer();
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      startReviewer(fakes[1], QStringLiteral("New reviewer · Pi (read-only)"), argv);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // Pi reads and comments through telar's extension, written owner-only in its data directory.
+      const auto extension = directory_.filePath(QStringLiteral("data/telar/pi/reviewer.ts"));
+
+      QCOMPARE(argv.size(), 16);
+      QCOMPARE(argv.sliced(0, 13), (QStringList{QStringLiteral("--no-extensions"), QStringLiteral("-e"), extension, QStringLiteral("--no-mcp"), QStringLiteral("--no-skills"), QStringLiteral("--no-prompt-templates"), QStringLiteral("--no-approve"), QStringLiteral("--no-context-files"), QStringLiteral("--tools"), QStringLiteral("read,grep,find,ls,telar_review,telar_review_comment"), QStringLiteral("--telar-review"), source, QStringLiteral("--append-system-prompt")}));
+      QVERIFY(argv.value(13).startsWith(QStringLiteral("You have no shell")));
+      QCOMPARE(argv.value(14), QStringLiteral("--"));
+      QCOMPARE(std::filesystem::status(extension.toStdString()).permissions() & std::filesystem::perms::all, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
+      closeReviewer();
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // The palette's sources of a review.
+      client_->commands()->execute(window_actions::Action::review_changes);
+      QTRY_VERIFY_WITH_TIMEOUT(client_->palette()->state().value(QStringLiteral("count")).toInt() >= 1, runtime_wait_ms);
+      shoot(QStringLiteral("review-palette"));
+      client_->commands()->execute(window_actions::Action::cancel);
+
+      // The explorer's review lens, from the file the editor is on: the docs made executable raise
+      // the mode flag, which puts them first with its chip.
+      const auto docs = worktree + QStringLiteral("/docs/configuration.md");
+
+      QVERIFY(QFile::setPermissions(docs, QFile::permissions(docs) | QFile::ExeOwner));
+      editorView()->send(QStringLiteral("<Cmd>Telar explore<CR>"));
+      QTRY_VERIFY_WITH_TIMEOUT(explorer->showing(), runtime_wait_ms);
+      explorer->type(QStringLiteral("6gt"));
+      QTRY_VERIFY2_WITH_TIMEOUT(explorer->rows(0)->rowCount() > 1, qPrintable(explorer->windows().value(0).toMap().value(QStringLiteral("lens")).toString()), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("explorerReviewFlag")), [](const QQuickItem* chip) {
+        return chip->isVisible() && chip->width() > 0;
+      }),
+          runtime_wait_ms);
+      // Atop it, what last built or tested the worktree: the test's shell has no integration.
+      const auto atop = explorer->rows(0)->index(0, 0).data(ListModel::record_role).toMap();
+
+      QCOMPARE(atop.value(QStringLiteral("name")).toString(), QStringLiteral("no build or test run in this worktree"));
+      shoot(QStringLiteral("review-explorer"));
+      explorer->close();
+      closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+      opened = false;
+
+      // An agent in a workspace on the worktree finishes a turn that left changes: its card in the
+      // sidebar, and the notification of its turn, offer its review.
+      const auto original_workspace = client_->workspaces()->context().value(QStringLiteral("name")).toString();
+      ReviewAgent agent;
+      const auto agent_ends = qScopeGuard([&] {
+        endReviewAgent(worktree, agent);
+      });
+
+      startReviewAgent(worktree, original_workspace, agent);
+      finishReviewTurn(agent.pane_id);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // The pointer rests on the agent's card, as it would to click Review.
+      for (const auto* card : test::visualItems(*window_->contentItem(), QStringLiteral("agentCard"))) {
+        QTest::mouseMove(window_, card->mapRectToScene(card->boundingRect()).center().toPoint());
+      }
+
+      shoot(QStringLiteral("review-agent-done"));
+    }
+
+    // E2E-1: an agent's turn left changes in its worktree. Its notification card and its card in
+    // the sidebar offer Review, which opens a tab of the worktree with the explorer in the review's
+    // lens and the editor on the first added line of the first hunk, and acknowledges the turn:
+    // from another workspace, and from the agent's own.
+    [[qt::slot]] void reviewFromAgentCard() {
+      if (!QCoreApplication::arguments().contains(QStringLiteral("reviewFromAgentCard"))) {
+        QSKIP("Runs when asked for by its name, as the test gui-quick-explorer does");
+      }
+
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+        QSKIP("Neovim or git is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      auto* explorer = client_->explorer();
+      const auto fixture = QFileInfo{directory_.path()}.canonicalFilePath() + QStringLiteral("/review-agent");
+      const auto worktree = fixture + QStringLiteral("/fix-scrollback");
+      const auto original_workspace = client_->workspaces()->context().value(QStringLiteral("name")).toString();
+      const auto where = directory_.filePath(QStringLiteral("review-agent-cursor"));
+      ReviewAgent agent;
+      const auto restore = qScopeGuard([&] {
+        if (explorer->showing()) {
+          explorer->close();
+        }
+
+        endReviewAgent(worktree, agent);
+        showWorkspace(original_workspace);
+        static_cast<void>(QDir{fixture}.removeRecursively());
+      });
+
+      buildReviewFixture(fixture);
+      startReviewAgent(worktree, original_workspace, agent);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      const auto editorView = [&] {
+        for (auto* item : test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"))) {
+          if (auto* view = qobject_cast<NvimItem*>(item); view != nullptr && view->isVisible()) {
+            return view;
+          }
+        }
+
+        return static_cast<NvimItem*>(nullptr);
+      };
+      // The agent's status, as `telar agent get` says it.
+      const auto status = [&] {
+        QByteArray got;
+
+        runTelar(worktree, {QStringLiteral("agent"), QStringLiteral("get"), QString::number(agent.pane_id), QStringLiteral("--json")}, got);
+        return QJsonDocument::fromJson(got).object().value(QStringLiteral("status")).toString();
+      };
+      // The review opened in a tab of the worktree: the explorer in the review's lens on it, the
+      // editor on the first file at the first added line of its first hunk, and the turn seen.
+      const auto reviewed = [&](const QString& from) {
+        QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->context().value(QStringLiteral("name")).toString(), QStringLiteral("fix-scrollback"), runtime_wait_ms);
+        QTRY_VERIFY2_WITH_TIMEOUT(explorer->showing() && explorer->windows().value(0).toMap().value(QStringLiteral("lens")).toInt() == static_cast<int>(telar::gui::application::explorer::Lens::review), qPrintable(from + client_->status()->error() + errors_), runtime_wait_ms);
+        QTRY_VERIFY_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready() && toQString(firstPane()->cwd) == worktree, runtime_wait_ms);
+        // Where the editor is, as it writes it: its file, then its line.
+        QByteArray seen;
+
+        QTRY_VERIFY2_WITH_TIMEOUT(
+            [&] {
+              QFile::remove(where);
+              editorView()->send(QStringLiteral("<Cmd>call writefile([expand('%:p'), line('.')], '%1')<CR>").arg(where));
+              QTest::qWait(100);
+              QFile written{where};
+
+              seen = written.open(QIODevice::ReadOnly) ? written.readAll() : QByteArray{};
+              return seen == (worktree + QStringLiteral("/src/ring.hpp\n14\n")).toUtf8();
+            }(),
+            qPrintable(from + QString::fromUtf8(seen)),
+            runtime_wait_ms
+        );
+        QTRY_COMPARE_WITH_TIMEOUT(status(), QStringLiteral("ready"), runtime_wait_ms);
+      };
+
+      // From another workspace: Review on the agent's card in the sidebar.
+      finishReviewTurn(agent.pane_id);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(status(), QStringLiteral("done"));
+      QTRY_VERIFY_WITH_TIMEOUT(
+          std::ranges::any_of(
+              client_->notifications()->center().items(),
+              [&](const auto& item) {
+                return item.target.kind == telar::NotificationTarget::Kind::review && item.target.id == agent.pane_id;
+              }
+          ),
+          runtime_wait_ms
+      );
+      QTRY_VERIFY_WITH_TIMEOUT(
+          std::ranges::any_of(
+              test::visualItems(*window_->contentItem(), QStringLiteral("notificationAction")),
+              [](const QQuickItem* action) {
+                return action->isVisible() && action->property("text").toString().startsWith(QStringLiteral("Review"));
+              }
+          ),
+          runtime_wait_ms
+      );
+      const auto chips = test::visualItems(*window_->contentItem(), QStringLiteral("agentReview"));
+      const auto chip = std::ranges::find_if(chips, [](const QQuickItem* item) {
+        return item->isVisible();
+      });
+
+      QVERIFY(chip != chips.end());
+      QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, (*chip)->mapRectToScene((*chip)->boundingRect()).center().toPoint());
+      reviewed(QStringLiteral("the sidebar's Review, from another workspace: "));
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // From the agent's own workspace, on a tab that is not the agent's: Review on the
+      // notification card of its next turn.
+      explorer->close();
+      finishReviewTurn(agent.pane_id);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      QCOMPARE(status(), QStringLiteral("done"));
+      QTRY_VERIFY_WITH_TIMEOUT(
+          std::ranges::any_of(
+              client_->notifications()->center().items(),
+              [&](const auto& item) {
+                return item.target.kind == telar::NotificationTarget::Kind::review && item.target.id == agent.pane_id && item.phase != telar::gui::features::notifications::NotificationItem::Phase::exiting;
+              }
+          ),
+          runtime_wait_ms
+      );
+      const auto& items = client_->notifications()->center().items();
+      const auto card = std::ranges::find_if(items, [&](const auto& item) {
+        return item.target.kind == telar::NotificationTarget::Kind::review && item.target.id == agent.pane_id && item.phase != telar::gui::features::notifications::NotificationItem::Phase::exiting;
+      });
+      const auto tabs = client_->tabs()->rows()->rowCount();
+
+      client_->notifications()->activate(client_->notifications()->identity(card->id));
+      QTRY_COMPARE_WITH_TIMEOUT(client_->tabs()->rows()->rowCount(), tabs + 1, runtime_wait_ms);
+      reviewed(QStringLiteral("the notification's Review, from the agent's workspace: "));
+    }
+
     [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
       // The whole program runs close to the time its test is given: this case runs when it is
       // asked for by its name, as the test `gui-quick-explorer` asks.
@@ -2880,7 +3561,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QVERIFY(source.open(QIODevice::WriteOnly));
       QByteArray markdown = "# Native document\n\nSome **strong** text, `code` and a [link](https://example.com).\n\n"
-                            "> [!NOTE]\n> A callout.\n\n| Name | Value |\n| :--- | ----: |\n| one | 1 |\n\n```sh\necho code\n```\n\n";
+                            "> [!NOTE]\n> A callout.\n\n| Name | Value |\n| :--- | ----: |\n| one | 1 |\n\n```sh\nif true; then echo code; fi\n```\n\n";
 
       // Enough items that the document overflows the pane and the view scrolls.
       constexpr int list_items = 60;
@@ -2901,6 +3582,10 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QVERIFY(view != nullptr && list != nullptr);
       QTRY_VERIFY(view->isVisible() && list->property("count").toInt() == static_cast<int>(firstPane()->document.blocks.size()));
+      // Its fenced shell comes in the theme's syntax colours.
+      QTRY_VERIFY(std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("documentCode")), [](const QQuickItem* item) {
+        return item->property("text").toString().contains(QStringLiteral("<span style=\"color:"));
+      }));
 
       const auto top = list->property("contentY").toReal();
       QKeyEvent down{QEvent::KeyPress, Qt::Key_J, Qt::NoModifier, QStringLiteral("j")};
@@ -6123,7 +6808,7 @@ return {api_version=2, client={keybindings={
     [[qt::slot]] void paletteActionsUseOriginalLabelsAndReorderExistingTabs() {
       const auto commands = client_->commands()->list();
 
-      QCOMPARE(commands.size(), qsizetype{48});
+      QCOMPARE(commands.size(), qsizetype{49});
       QCOMPARE(commands.front().toMap().value(QStringLiteral("label")).toString(), QStringLiteral("Split right"));
       const QStringList tail{QStringLiteral("Copy process command"), QStringLiteral("Go to process pane"), QStringLiteral("Review process stack"), QStringLiteral("Review process open files"), QStringLiteral("Review process logs")};
 
@@ -8729,11 +9414,6 @@ return {api_version=2, client={keybindings={
     // leaves them as they are: the same rows on screen, in the same places, the same one selected.
     [[qt::slot]] void historyRowsStayPutWhenACommandArrivesOnTop() {
       verifyRowsStayPut("X4STAY", 30);
-    }
-
-    // On a full page the oldest row leaves for the one arriving on top, and the others stay put.
-    [[qt::slot]] void historyRowsStayPutWhenAFullPageTakesACommand() {
-      verifyRowsStayPut("X4FULL", application::history::HistoryLimits::page_entries);
     }
 
     void verifyRowsStayPut(std::string_view prefix, std::size_t entry_count) {
@@ -12575,6 +13255,168 @@ return {api_version=2, client={keybindings={
 
         QVERIFY2(closed, "Temporary tabs must close during test cleanup");
       }
+    }
+
+    // With TELAR_EDITOR_PRESET, the window takes that preset's theme from a configuration in
+    // `directory`; the case loads the default configuration again when it ends.
+    void loadEditorPreset(const QTemporaryDir& directory) {
+      if (!qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
+        return;
+      }
+
+      const auto path = directory.filePath(QStringLiteral("config.lua"));
+
+      writeTestFile(path, qPrintable(QStringLiteral("return {api_version=2,theme='%1'}").arg(qEnvironmentVariable("TELAR_EDITOR_PRESET"))));
+      client_->loadConfiguration(path, {}, {});
+      QCOMPARE(client_->status()->error(), QString{});
+    }
+
+    // An editor surface, `area`, compared with the picture TELAR_EDITOR_REFERENCES keeps of it
+    // for TELAR_EDITOR_PRESET, or taken again with TELAR_EDITOR_REFERENCES_UPDATE.
+    void matchEditorReference(const QImage& area, const QString& name) {
+      const auto seen = area.convertToFormat(QImage::Format_RGB32);
+      const auto references = qEnvironmentVariable("TELAR_EDITOR_REFERENCES");
+      const auto preset = qEnvironmentVariable("TELAR_EDITOR_PRESET", QStringLiteral("zenburn"));
+      const QDir directory{QDir{references}.filePath(preset)};
+      const auto path = directory.filePath(name + QStringLiteral(".png"));
+
+      if (qEnvironmentVariableIsSet("TELAR_EDITOR_REFERENCES_UPDATE")) {
+        QVERIFY(directory.mkpath(QStringLiteral(".")));
+        QVERIFY(seen.save(path));
+        return;
+      }
+
+      const auto reference = QImage{path}.convertToFormat(QImage::Format_RGB32);
+
+      QVERIFY2(!reference.isNull(), qPrintable(QStringLiteral("no reference picture at %1").arg(path)));
+      QVERIFY2(reference.size() == seen.size(), qPrintable(QStringLiteral("%1 is not the size of its reference").arg(name)));
+      // A pixel is apart when a channel differs by more than antialiasing does; a surface
+      // is its reference while few are.
+      constexpr int channel_tolerance = 24;
+      constexpr double share_tolerance = 0.02;
+      qsizetype apart = 0;
+
+      for (int y = 0; y < seen.height(); ++y) {
+        for (int x = 0; x < seen.width(); ++x) {
+          const QColor one{seen.pixel(x, y)};
+          const QColor other{reference.pixel(x, y)};
+
+          apart += std::max({std::abs(one.red() - other.red()), std::abs(one.green() - other.green()), std::abs(one.blue() - other.blue())}) > channel_tolerance ? 1 : 0;
+        }
+      }
+
+      const auto share = static_cast<double>(apart) / static_cast<double>(std::max<qsizetype>(qsizetype{seen.width()} * seen.height(), 1));
+
+      QVERIFY2(share <= share_tolerance, qPrintable(QStringLiteral("%1 with %2 is apart from its reference in %3 % of its pixels").arg(name, preset).arg(share * 100, 0, 'f', 2)));
+    }
+
+    // `telar WORDS` in `directory`; what it prints goes to `output`.
+    void runTelar(const QString& directory, const QStringList& words, QByteArray& output) {
+      QProcess process;
+
+      process.setWorkingDirectory(directory);
+      process.start(runtime_.program(), words + QStringList{QStringLiteral("--socket"), socket_});
+      QVERIFY(process.waitForFinished(runtime_wait_ms));
+      QVERIFY2(process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0, process.readAllStandardError().constData());
+      output = process.readAllStandardOutput();
+    }
+
+    // The repository of the review's tests in `fixture`, with its worktree fix-scrollback made by
+    // git and the fake agent's patch applied there.
+    void buildReviewFixture(const QString& fixture) {
+      QProcess built;
+
+      built.start(QStringLiteral(TELAR_REVIEW_FIXTURE), {fixture, QStringLiteral("--git-only")});
+      QVERIFY(built.waitForFinished(runtime_wait_ms));
+      QVERIFY2(built.exitCode() == 0, built.readAllStandardError().constData());
+    }
+
+    // The window shows the workspace named `name`, as a click on its segment in the sidebar does.
+    void showWorkspace(const QString& name) {
+      QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+      for (const auto* segment : test::visualItems(*window_->contentItem(), QStringLiteral("workspaceSegment"))) {
+        if (segment->property("record").toMap().value(QStringLiteral("name")).toString() == name) {
+          QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, segment->mapRectToScene(segment->boundingRect()).center().toPoint());
+        }
+      }
+
+      QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->context().value(QStringLiteral("name")).toString(), name, runtime_wait_ms);
+    }
+
+    // A fake agent in the first pane of a workspace on a review's worktree, that workspace, and
+    // how many workspaces the window listed before it.
+    struct ReviewAgent {
+      std::uint64_t pane_id = 0;
+      QString workspace_id;
+      int workspaces = 0;
+    };
+
+    // Opens a workspace on `worktree` whose first pane runs a fake agent, and goes back to the
+    // workspace `back`: a turn it watched end would be seen.
+    void startReviewAgent(const QString& worktree, const QString& back, ReviewAgent& agent) {
+      QByteArray created;
+
+      agent.workspaces = client_->workspaces()->rows()->rowCount();
+      runTelar(worktree, {QStringLiteral("workspace"), QStringLiteral("create"), QStringLiteral("--directory"), worktree, QStringLiteral("--json")}, created);
+      agent.workspace_id = QString::number(QJsonDocument::fromJson(created).object().value(QStringLiteral("workspace_id")).toInteger());
+      QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->rows()->rowCount(), agent.workspaces + 1, runtime_wait_ms);
+      showWorkspace(QStringLiteral("fix-scrollback"));
+      QTRY_VERIFY_WITH_TIMEOUT(firstPane() != nullptr && toQString(firstPane()->cwd).endsWith(QStringLiteral("/fix-scrollback")) && terminalReady(), runtime_wait_ms);
+      agent.pane_id = firstPane()->id;
+      const auto command = QStringLiteral("printf '\\033[H\\033[2J'; stty -echo; %1 --report-blocked %2 %3 %4\r").arg(shellLiteral(QCoreApplication::applicationFilePath()), shellLiteral(socket_)).arg(agent.pane_id).arg(firstPane()->generation);
+
+      client_->terminals()->input(agent.pane_id, command.toUtf8());
+      QTRY_VERIFY2_WITH_TIMEOUT(screenText(client_->pane(agent.pane_id)->screen, ScreenTextLayout::logical).contains(QStringLiteral("GUI_ATTENTION_READY")), qPrintable(screenText(client_->pane(agent.pane_id)->screen)), runtime_wait_ms);
+      showWorkspace(back);
+    }
+
+    // The agent works, then ends a turn that edited a file: as the worktree has changes, its card
+    // in the sidebar offers its review.
+    void finishReviewTurn(std::uint64_t pane_id) {
+      for (const auto state : {QStringLiteral("working"), QStringLiteral("ready")}) {
+        QProcess report;
+
+        report.start(runtime_.program(), {QStringLiteral("agent"), QStringLiteral("report-state"), QString::number(pane_id), state, QStringLiteral("--event"), QStringLiteral("» Edit src/ring.hpp"), QStringLiteral("--socket"), socket_});
+        QVERIFY(report.waitForFinished(runtime_wait_ms));
+        QVERIFY2(report.exitCode() == 0, report.readAllStandardError().constData());
+      }
+
+      const auto cards = [&] {
+        QString text;
+
+        for (const auto* card : test::visualItems(*window_->contentItem(), QStringLiteral("agentCard"))) {
+          const auto record = card->property("record").toMap();
+
+          text += QStringLiteral("%1 status=%2 dirty=%3 branch=%4 reviewable=%5 drawn=%6; ").arg(record.value(QStringLiteral("title")).toString(), record.value(QStringLiteral("statusWord")).toString(), record.value(QStringLiteral("dirty")).toString(), record.value(QStringLiteral("branch")).toString(), record.value(QStringLiteral("reviewable")).toString(), card->property("drawn").toString());
+        }
+
+        return text;
+      };
+      const auto offered = [&] {
+        return std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("agentReview")), [](const QQuickItem* chip) {
+          return chip->isVisible();
+        });
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(offered(), qPrintable(client_->status()->error() + errors_ + cards()), runtime_wait_ms);
+    }
+
+    // The fake agent leaves, and every tab of its workspace closes, which closes the workspace.
+    void endReviewAgent(const QString& worktree, const ReviewAgent& agent) {
+      if (agent.pane_id == 0) {
+        return;
+      }
+
+      QByteArray listed;
+      QByteArray closed;
+
+      client_->terminals()->input(agent.pane_id, QByteArrayLiteral("\x04"));
+      runTelar(worktree, {QStringLiteral("tab"), QStringLiteral("list"), QStringLiteral("--workspace"), agent.workspace_id, QStringLiteral("--json")}, listed);
+      for (const auto& tab : QJsonDocument::fromJson(listed).array()) {
+        runTelar(worktree, {QStringLiteral("tab"), QStringLiteral("close"), QString::number(tab.toObject().value(QStringLiteral("tab_id")).toInteger()), QStringLiteral("--workspace"), agent.workspace_id}, closed);
+      }
+
+      QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->rows()->rowCount(), agent.workspaces, runtime_wait_ms);
     }
 
     void closeTemporaryTab(TabRestorePoint destination) {

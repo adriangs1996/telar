@@ -108,10 +108,10 @@ says neither, since the heaviest of a part is not the heaviest.
 
 ![The preview of a directory, with its heaviest entries](images/telar-explorer-heaviest.png)
 
-## Five lenses
+## Six lenses
 
-`gt` and `gT` go from one to the next, and `1gt` to `5gt` go to one, as `:tree`, `:changes`,
-`:touched`, `:panes` and `:worktrees` do.
+`gt` and `gT` go from one to the next, and `1gt` to `6gt` go to one, as `:tree`, `:changes`,
+`:touched`, `:panes`, `:worktrees` and `:review` do.
 
 - **tree**: the directories, unfolded as you ask.
 - **changes**: what git says changed below the window's root, in three groups: staged,
@@ -140,8 +140,25 @@ says neither, since the heaviest of a part is not the heaviest.
   into it, in the tree; `gf` opens an editor on it in a tab of its own; `s` opens a shell
   there, `cd` takes the focused shell there, `@` mentions it to an agent and `yy` copies its
   path. `/` finds one by its path or its branch. `dd` and git's index (`ga`, `gu`, `gX`) do
-  nothing to a worktree: `git worktree remove` takes one away. A runtime older than schema
+  nothing to a worktree: `git worktree remove` takes one away. `gr` reviews the selected
+  worktree against where it branched, in an editor tab of its own. A runtime older than schema
   `cqp00017` lists none.
+- **review**: the files of the [review](editor.md#review-changes) of the worktree the root is
+  in, in groups: flagged, code, tests, docs, and folded (binary and generated files, listed
+  but not diffed). Flagged files come first, the ones with more flags before, each flag a chip
+  on its row: a test removed or skipped, CI configuration, a dependency manifest, a mode bit
+  changed, a likely secret, or one of your own ([Review flags](configuration.md#review-flags)).
+  A flag only orders the lens; it blocks nothing. Each row says the lines it adds and removes,
+  its open [blockers](editor.md#review-changes) when it has any, and how many of its hunks you viewed;
+  the number beside the lens counts the files with a hunk you did not. Enter or `l` opens the
+  review in the editor of the tab on that file, at its first hunk not viewed. `gr` from the
+  lens of changes reviews them. Its first line says what last built or tested the worktree,
+  green when it passed and red when not: `✓ ctest -L review · exit 0 · 2 min ago · 3 files
+  changed since`, or `no build or test run in this worktree` (see
+  [Review changes](editor.md#review-changes) for what counts). A runtime older than schema
+  `cqp00018` reviews nothing.
+
+  ![The review lens: the evidence line, flagged files first with their chips, then the changed files by group, each with its lines, blockers and the hunks viewed](images/telar-explorer-review.png)
 
 ## Who touched a file
 

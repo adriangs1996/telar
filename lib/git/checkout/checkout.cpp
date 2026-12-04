@@ -240,7 +240,8 @@ namespace telar::runtime {
     }
 
     for (std::size_t index = 0; index < facts->driver_count; ++index) {
-      for (const auto* const suffix : {".clean=", ".smudge=", ".process="}) {
+      // An emptied driver that stays required fails every read of a file it filters.
+      for (const auto* const suffix : {".clean=", ".smudge=", ".process=", ".required=false"}) {
         overrides_.emplace(memory_, "filter.");
         overrides_.atMut(overrides_.size() - 1).append(facts->drivers[index]);
         overrides_.atMut(overrides_.size() - 1).append(suffix);

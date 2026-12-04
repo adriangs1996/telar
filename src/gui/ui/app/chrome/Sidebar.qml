@@ -21,6 +21,7 @@ NativeRoundedRectangle {
     signal transferCancelled(int id)
     signal agentSelected(string key)
     signal agentPeekRequested(string key)
+    signal agentReviewRequested(string key)
     signal sidebarResized(real requestedWidth)
     // A click on an element a mod drew in an agent card.
     signal elementActivated(string slot, string key, string revision, int element)
@@ -100,6 +101,7 @@ NativeRoundedRectangle {
         visible: root.expanded
         onSelected: key => root.agentSelected(key)
         onPeekRequested: key => root.agentPeekRequested(key)
+        onReviewRequested: key => root.agentReviewRequested(key)
         onElementActivated: (slot, key, revision, element) => root.elementActivated(slot, key, revision, element)
         onHovered: (key, card) => {
             if (activityList.semanticHover) {

@@ -51,7 +51,8 @@ export namespace telar::gui::qt {
 
     // Names the window among the ones the application had; a choice does not outlive its window.
     void setWindowGeneration(std::uint64_t generation) noexcept;
-    void select(const QString& identity, bool peek = false);
+    // `peek` shows the agent's pane over the window; `review` opens what changed in its worktree.
+    void select(const QString& identity, bool peek = false, bool review = false);
     // Carries the choice out if its machine's session is ready for it.
     void settle();
     void cancel() noexcept;
@@ -63,6 +64,7 @@ export namespace telar::gui::qt {
       application::machines::MachineActivityTarget target;
       std::uint64_t window;
       bool peek = false;
+      bool review = false;
       std::uint64_t pointer_revision = 0;
     };
 

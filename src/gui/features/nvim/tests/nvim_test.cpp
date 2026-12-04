@@ -14,6 +14,7 @@ import telar.gui.foundation.terminal;
 import telar.gui.features.nvim;
 import telar.wire.nvim;
 import telar.wire.pane_io;
+import telar.wire.review;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
@@ -523,6 +524,31 @@ namespace {
     check(findInLine("a line", "") == ds::none && findInLine("a line", "line", 7) == ds::none && findInLine("ab", "abc") == ds::none, "nothing is found for nothing, past the end or for more than the line");
   }
 
+  // A card's document comes in parts, as PaneDocument's do: the card shows once it is whole,
+  // and a part that does not follow the last is dropped. Size 0 withdraws it.
+  void reviewCardComesInParts() {
+    Fixture fixture;
+    const std::string_view source = "a comment";
+    const auto* bytes = reinterpret_cast<const Byte*>(source.data());
+    NvimCard part{.pane_id = pane_id, .kind = ReviewSlotKind::card, .id = 3, .comment = 3, .author = "you", .flags = NvimCard::plain, .size = static_cast<std::uint32_t>(source.size())};
+    const auto& editor = *find(fixture.state, pane_id);
+
+    part.bytes = std::span<const Byte>{bytes, 4};
+    check(receive(fixture.state, part) == Received::ignored && card(editor, ReviewSlotKind::card, 3, 3) == nullptr, "a first part shows nothing yet");
+    part.offset = 5;
+    part.bytes = std::span<const Byte>{bytes + 5, 4};
+    check(receive(fixture.state, part) == Received::ignored && card(editor, ReviewSlotKind::card, 3, 3) == nullptr, "a part past a gap is dropped");
+    part.offset = 4;
+    part.bytes = std::span<const Byte>{bytes + 4, 5};
+    check(receive(fixture.state, part) == Received::presented, "the last part shows it");
+
+    const auto* shown = card(editor, ReviewSlotKind::card, 3, 3);
+
+    check(shown != nullptr && shown->text.view() == source && editor.card_parts.empty(), "whole, with its source as text, and its parts let go");
+    check(receive(fixture.state, NvimCard{.pane_id = pane_id, .kind = ReviewSlotKind::hunk, .id = 1, .author = "t1"}) == Received::presented && card(editor, ReviewSlotKind::hunk, 1, 0) != nullptr, "a hunk's header has no document");
+    check(receive(fixture.state, NvimCard{.pane_id = pane_id, .kind = ReviewSlotKind::card, .id = 3, .comment = 3}) == Received::presented && card(editor, ReviewSlotKind::card, 3, 3) == nullptr, "size 0 withdraws the card");
+  }
+
   const telar::testing::Case case_status{"nvim.status_line_is_read_from_its_cells", statusLineIsReadFromItsCells};
   const telar::testing::Case case_status_row{"nvim.frame_says_where_the_status_line_is", frameSaysWhereTheStatusLineIs};
   const telar::testing::Case case_keys{"nvim.keys_are_written_as_neovim_names_them", keysAreWrittenAsNeovimNamesThem};
@@ -533,6 +559,7 @@ namespace {
   const telar::testing::Case case_grids{"nvim.grids_come_and_go", gridsComeAndGo};
   const telar::testing::Case case_surfaces{"nvim.surfaces_take_the_frame", surfacesTakeTheFrame};
   const telar::testing::Case case_prompt{"nvim.prompt_is_answered_once", promptIsAnsweredOnce};
+  const telar::testing::Case case_card_parts{"nvim.review_card_comes_in_parts", reviewCardComesInParts};
   const telar::testing::Case case_detached{"nvim.detached_editor_takes_the_screen_again", detachedEditorTakesTheScreenAgain};
   const telar::testing::Case case_dismissed{"nvim.dismissed_message_stays_gone", dismissedMessageStaysGone};
   const telar::testing::Case case_found{"nvim.query_is_found_as_the_search_matches_it", queryIsFoundAsTheSearchMatchesIt};

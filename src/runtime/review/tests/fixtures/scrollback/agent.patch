@@ -1,0 +1,94 @@
+diff --git a/assets/ref.png b/assets/ref.png
+index b54548c492e8acf96cc0a5271d0194a11e712641..909b32d1be8d109c340edf47616fa249678e39fd 100644
+GIT binary patch
+literal 25
+ecmeAS@N?(olHy`uVBq!ia0vp^Oo{2Kc_jckhy?Ed
+
+literal 24
+dcmeAS@N?(olHy`uVBq!ia0vp^j7f>bsQ@*Z1bP4f
+
+diff --git a/docs/configuration.md b/docs/configuration.md
+index d881c8e..4fa85c1 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -4,6 +4,6 @@
+ 
+ `scrollback.bytes` sets how much text a pane keeps.
+ Scrollback keeps the newest lines that fit in `scrollback.bytes`.
+-Lines are dropped one at a time when it is full.
++Lines are dropped in one step when it is full.
+ 
+ Set it to 0 to keep no scrollback.
+diff --git a/src/ring.hpp b/src/ring.hpp
+index e6dd0f7..907e30c 100644
+--- a/src/ring.hpp
++++ b/src/ring.hpp
+@@ -11,6 +11,12 @@ namespace telar::ds {
+ 
+     std::size_t size() const noexcept { return size_; }
+ 
++    // Drops the first count elements in one step.
++    void eraseFront(std::size_t count) noexcept {
++      head_ = (head_ + (count < size_ ? count : size_)) % capacity_;
++      size_ -= count < size_ ? count : size_;
++    }
++
+   private:
+     T* data_ = nullptr;
+     std::size_t head_ = 0;
+diff --git a/src/scrollback.cpp b/src/scrollback.cpp
+index 508bfc5..40f6c77 100644
+--- a/src/scrollback.cpp
++++ b/src/scrollback.cpp
+@@ -19,11 +19,14 @@ namespace telar::terminal {
+   // Each line counts its bytes against the budget.
+ 
+   // Drops the oldest lines until the scrollback fits its budget.
+-  void Scrollback::trim(std::size_t budget) noexcept {
+-    while (bytes_ > budget && !lines_.empty()) {
+-      bytes_ -= lines_.front().size();
+-      lines_.pop_front();
++  std::size_t Scrollback::trim(std::size_t budget) noexcept {
++    std::size_t dropped = 0;
++    while (bytes_ > budget && dropped < lines_.size()) {
++      bytes_ -= lines_[dropped].size();
++      ++dropped;
+     }
++    lines_.eraseFront(dropped);
++    return dropped;
+   }
+ 
+   void Scrollback::pinCursor(std::size_t index) noexcept {
+@@ -39,7 +42,7 @@ namespace telar::terminal {
+ 
+   // Takes the line; its bytes count against the budget.
+   void Scrollback::append(Line line) {
+-    bytes_ += line.size();
++    bytes_ += line.capacity();
+     lines_.push_back(std::move(line));
+   }
+ 
+diff --git a/tests/scrollback_test.cpp b/tests/scrollback_test.cpp
+index 5230085..62bf48e 100644
+--- a/tests/scrollback_test.cpp
++++ b/tests/scrollback_test.cpp
+@@ -12,14 +12,11 @@ namespace {
+     EXPECT_EQ(scrollback.size(), 4);
+   }
+ 
+-  // The line under the cursor survives a trim.
+-  TEST(Scrollback, trimKeepsCursorLine) {
+-    Scrollback pinned{budget(64)};
+-    fill(pinned, 12);
+-    pinned.pinCursor(11);
+-    pinned.trim(16);
+-    EXPECT_TRUE(pinned.holds(11));
+-    EXPECT_EQ(pinned.pinned(), 11);
++  TEST(Scrollback, trimReturnsDropped) {
++    Scrollback trimmed{budget(64)};
++    fill(trimmed, 12);
++    EXPECT_EQ(trimmed.trim(16), 8);
++    EXPECT_EQ(trimmed.size(), 4);
+   }
+ 
+   TEST(Scrollback, appendCountsBytes) {

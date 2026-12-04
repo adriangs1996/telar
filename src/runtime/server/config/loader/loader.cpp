@@ -60,6 +60,7 @@ namespace telar::runtime::config {
     resolveRelativePath(values_.session_path, directory);
     resolveRelativePath(values_.proxy.authority_directory, directory);
     values_.configuration_directory.assign(directory.empty() ? "/" : directory);
+    values_.configuration_file.assign(resolved);
   }
 
   template <Allocator Memory>

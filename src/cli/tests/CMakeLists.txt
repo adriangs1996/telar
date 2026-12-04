@@ -50,6 +50,11 @@ if(TARGET telar-runtime)
     --telar "$<TARGET_FILE:telar>" --prepare-probe "$<TARGET_FILE:repository-prepare-probe>"
     LABELS cli.e2e TIMEOUT 180)
 endif()
+if(TARGET telar-runtime)
+  telar_add_test(review-cli-tests COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/review_cli_test.py"
+    --telar "$<TARGET_FILE:telar>" --fixture "${PROJECT_SOURCE_DIR}/src/runtime/review/tools/review-fixture.sh"
+    LABELS cli.e2e TIMEOUT 120)
+endif()
 telar_add_test(integration-cli-tests COMMAND Python3::Interpreter -B "${CMAKE_CURRENT_SOURCE_DIR}/integration_cli_test.py"
   --telar "$<TARGET_FILE:telar>"
   LABELS cli.e2e TIMEOUT 60)

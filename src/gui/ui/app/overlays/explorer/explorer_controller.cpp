@@ -26,7 +26,7 @@ namespace telar::gui::qt {
     using explorer::Mode;
     using explorer::RowKind;
 
-    constexpr ds::Array<const char*, 9> kind_names{"entry", "added", "header", "note", "diff", "change", "pane", "worktree", "match"};
+    constexpr ds::Array<const char*, 10> kind_names{"entry", "added", "header", "note", "diff", "change", "pane", "worktree", "match", "review"};
     constexpr ds::Array<const char*, 4> diff_tones{"context", "added", "removed", "hunk"};
     constexpr ds::Array<const char*, 9> mode_names{"normal", "visual", "insert", "search", "command", "plan", "help", "menu", "question"};
     // How often the transfers are looked at again with nothing arriving.
@@ -675,7 +675,7 @@ namespace telar::gui::qt {
 
   QVariantMap ExplorerController::record(const explorer::State& cache, const explorer::Context& context, explorer::Pick pick) const {
     const auto look = explorer::look(view_, cache, context, pick);
-    const bool entry = look.kind == RowKind::entry || look.kind == RowKind::added || look.kind == RowKind::change || look.kind == RowKind::worktree || look.kind == RowKind::match;
+    const bool entry = look.kind == RowKind::entry || look.kind == RowKind::added || look.kind == RowKind::change || look.kind == RowKind::worktree || look.kind == RowKind::match || look.kind == RowKind::review;
     QVariantMap result{
         {u"kind"_s, QString::fromLatin1(kind_names[static_cast<std::size_t>(look.kind)])},
         {u"index"_s, static_cast<int>(pick.row)},
@@ -697,6 +697,10 @@ namespace telar::gui::qt {
         {u"below"_s, look.below},
         {u"linesAdded"_s, look.lines_added},
         {u"linesRemoved"_s, look.lines_removed},
+        {u"hunks"_s, look.hunks},
+        {u"viewed"_s, look.viewed},
+        {u"blockers"_s, look.blockers},
+        {u"flags"_s, fixedText(look.flags)},
         {u"size"_s, fixedText(look.size)},
         {u"share"_s, static_cast<double>(look.share) / whole_share},
         {u"measured"_s, look.measured},
@@ -1547,23 +1551,23 @@ namespace telar::gui::qt {
     }
   }
 
-  void ExplorerController::reveal(std::string_view path, std::string_view directory) {
+  void ExplorerController::reveal(const explorer::Revealed& revealed) {
     if (!explorer::available(store_.session())) {
       failed(u"This machine's runtime does not answer the explorer; update telar there"_s);
       return;
     }
 
     const bool opening = !view_.open;
-    bool revealed = false;
+    bool shown = false;
 
     observe();
     {
       const auto around = explorer::around(scene_);
 
-      revealed = explorer::reveal(view_, cacheOf(scene_.shown), explorer::contextOf(around, scene_.shown), {.path = path, .directory = directory});
+      shown = explorer::reveal(view_, cacheOf(scene_.shown), explorer::contextOf(around, scene_.shown), revealed);
     }
 
-    if (!revealed) {
+    if (!shown) {
       failed(u"The explorer waits for an answer: it stays where it is"_s);
       return;
     }

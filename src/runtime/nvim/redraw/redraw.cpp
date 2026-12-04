@@ -91,6 +91,10 @@ namespace telar::runtime {
         return take() && reader_.map(pairs);
       }
 
+      bool skip() noexcept {
+        return take() && reader_.skip();
+      }
+
       // A buffer, window or tab page: an extension holding its number, or the number itself.
       bool handle(std::uint64_t& value) noexcept {
         if (!take()) {
@@ -299,6 +303,42 @@ namespace telar::runtime {
       }
     }
 
+    // Names highlight `id` by the group of one part ext_hlstate says it is made of: a map whose
+    // `hi_name` names it.
+    bool highlightPart(NvimScreen& screen, msgpack::Reader& reader, std::uint32_t id) {
+      std::uint32_t fields = 0;
+
+      if (!reader.map(fields)) {
+        return false;
+      }
+
+      for (std::uint32_t field = 0; field < fields; ++field) {
+        const auto key = reader.string();
+
+        if (!key) {
+          return false;
+        }
+
+        if (*key != "hi_name") {
+          if (!reader.skip()) {
+            return false;
+          }
+
+          continue;
+        }
+
+        const auto name = reader.string();
+
+        if (!name) {
+          return false;
+        }
+
+        screen.highlightName(id, *name);
+      }
+
+      return true;
+    }
+
     bool highlightDefine(Context& context, Arguments& arguments) {
       std::uint32_t id = 0;
       std::uint32_t pairs = 0;
@@ -320,7 +360,25 @@ namespace telar::runtime {
         highlightField(context.screen, highlight, *key, *value);
       }
 
-      return context.screen.highlight(id, highlight);
+      if (!context.screen.highlight(id, highlight)) {
+        return false;
+      }
+
+      // With ext_hlstate, the cterm attributes, then what the highlight was made of: the review
+      // module's slots are known by their group's name.
+      std::uint32_t parts = 0;
+
+      if (!arguments.more() || !arguments.skip() || !arguments.more() || !arguments.array(parts)) {
+        return !arguments.failed();
+      }
+
+      for (std::uint32_t part = 0; part < parts; ++part) {
+        if (!highlightPart(context.screen, arguments.reader(), id)) {
+          return false;
+        }
+      }
+
+      return true;
     }
 
     bool defaultColors(Context& context, Arguments& arguments) {
@@ -465,7 +523,7 @@ namespace telar::runtime {
 
       auto* grid = context.screen.place(id, NvimPlacement::floating);
 
-      // Neovim 0.11 added the order it composes floats in and where it put this one.
+      // Neovim 0.12 added the order it composes floats in and where it put this one.
       if (grid == nullptr || !floatAnchor(arguments, *grid) || !arguments.count(grid->z_index) || !arguments.count(grid->composition_index) || !arguments.integer(screen_row) || !arguments.integer(screen_column)) {
         return false;
       }
