@@ -84,11 +84,10 @@ export namespace telar::gui::application::nvim {
   // A mouse event on a cell of one of the pane's grids.
   void point(Session& session, const NvimMouse& event);
 
-  // Opens the review `source` in the pane's editor, on `path` when it names one of its files.
-  // False when the pane is no editor this window reaches.
-  bool review(Session& session, std::uint64_t pane_id, std::string_view source, std::string_view path);
-  // Opens the review `source` in an editor of its own, in a new tab at `directory`.
-  bool reviewIn(Session& session, std::string_view directory, std::string_view source);
+  // Opens the review `source` in a new editor tab using the pane's working directory.
+  bool review(Session& session, std::uint64_t pane_id, std::string_view source);
+  // Opens the review in a new editor tab at `directory`, on `path` if it names a changed file.
+  bool reviewIn(Session& session, std::string_view directory, std::string_view source, std::string_view path = {});
   // The same in a tab of `workspace`, going there first when another shows, with the explorer
   // on `directory` in the review's lens once the review opens.
   bool reviewInWorkspace(Session& session, WorkspaceLocation workspace, std::string_view directory, std::string_view source);
@@ -149,7 +148,7 @@ export namespace telar::gui::application::nvim {
   // where the window could not open it: a tab then runs the command, which says why.
   bool editCommand(Session& session, std::span<const std::string_view> arguments);
 
-  // Reviews `source` in the editor of the focused pane's tab, as `review` does from that pane.
+  // Opens a review tab from the focused pane's working directory.
   bool reviewHere(Session& session, std::string_view source);
 
   // Runs `telar review SOURCE` itself when that is what `arguments` are, as

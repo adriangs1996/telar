@@ -475,13 +475,12 @@ export namespace telar::gui::features::nvim {
     lost,
   };
 
-  // A review to open in the editor a tab is about to get, once it shows its first frame: of tab
-  // `tab`, or of a tab still to come when it is zero.
+  // A review to open once its new editor shows its first frame. The tab reply names its pane.
   struct AwaitedReview {
     explicit AwaitedReview(Memory& memory);
 
     bool waiting = false;
-    std::uint64_t tab = 0;
+    std::uint64_t pane = 0;
     std::uint64_t workspace = 0;
     ds::String<Memory> source;
     ds::String<Memory> path;
@@ -507,10 +506,8 @@ export namespace telar::gui::features::nvim {
     AwaitedReview awaited_;
   };
 
-  // A review for awaitReview: of tab `tab` of workspace `workspace`, or of the next tab when `tab`
-  // is zero.
+  // A review for awaitReview, optionally after going to its workspace.
   struct ReviewToAwait {
-    std::uint64_t tab = 0;
     std::uint64_t workspace = 0;
     std::string_view source;
     std::string_view path;
@@ -524,6 +521,7 @@ export namespace telar::gui::features::nvim {
   void awaitReview(State& state, const ReviewToAwait& review);
   [[nodiscard]] const AwaitedReview& awaitedReview(const State& state) noexcept;
   void arrivedForReview(State& state) noexcept;
+  void openedReviewTab(State& state, std::uint64_t pane_id) noexcept;
   void forgetReview(State& state, std::uint64_t pane_id = 0);
 
   // The runtime said a pane is an editor, before the message that names it.

@@ -614,7 +614,7 @@ namespace telar::gui::features::nvim {
     auto& awaited = Access::awaited(state);
 
     awaited.waiting = true;
-    awaited.tab = review.tab;
+    awaited.pane = 0;
     awaited.workspace = review.workspace;
     awaited.source.assign(review.source);
     awaited.path.assign(review.path);
@@ -630,11 +630,19 @@ namespace telar::gui::features::nvim {
     Access::awaited(state).arriving = false;
   }
 
+  void openedReviewTab(State& state, std::uint64_t pane_id) noexcept {
+    auto& awaited = Access::awaited(state);
+
+    if (awaited.waiting && !awaited.arriving && awaited.pane == 0) {
+      awaited.pane = pane_id;
+    }
+  }
+
   void forgetReview(State& state, std::uint64_t pane_id) {
     auto& awaited = Access::awaited(state);
 
     awaited.waiting = false;
-    if (!awaited.directory.empty()) {
+    if (pane_id != 0 && !awaited.directory.empty()) {
       static_cast<void>(explore(state, pane_id, awaited.directory.view(), true));
     }
   }
@@ -658,6 +666,11 @@ namespace telar::gui::features::nvim {
   }
 
   void forget(State& state, std::uint64_t pane_id) noexcept {
+    auto& awaited = Access::awaited(state);
+    if (awaited.pane == pane_id) {
+      awaited.waiting = false;
+    }
+
     const auto gone = Access::editors(state).retain([pane_id](const auto& editor) {
       return editor->pane_id != pane_id;
     });
@@ -673,6 +686,7 @@ namespace telar::gui::features::nvim {
   }
 
   void detach(State& state) noexcept {
+    Access::awaited(state).waiting = false;
     for (auto& editor : Access::editors(state).viewMut()) {
       editor.getMut().frame = 0;
       editor.getMut().resyncing = false;

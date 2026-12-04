@@ -1078,7 +1078,8 @@ namespace telar::gui::application::explorer {
     case ActionKind::edit_directory:
       return action.machine != context.host || workbench::createEditorTabAt(session, view.text.view()) == TabCreationOutcome::requested || noEditor(session, view, context, "its runtime has none, or no tab is in view there");
     case ActionKind::review:
-      return action.machine != context.host || nvim::review(session, context.host == context.shown ? action.pane : 0, view.text.view(), view.paths.empty() ? std::string_view{} : view.paths[0].view()) || noEditor(session, view, context, "its runtime reviews nothing, or has no tab to put it in");
+      return action.machine != context.host || nvim::reviewIn(session, feature::window(view).root.view(), view.text.view(), view.paths.empty() ? std::string_view{} : view.paths[0].view()) ||
+             noEditor(session, view, context, "its runtime cannot open a review tab");
     case ActionKind::review_worktree:
       return action.machine != context.host || view.paths.empty() || nvim::reviewIn(session, view.paths[0].view(), view.text.view()) || noEditor(session, view, context, "its runtime reviews nothing, or no tab is in view there");
     case ActionKind::apply:

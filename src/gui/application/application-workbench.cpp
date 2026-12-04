@@ -449,22 +449,22 @@ namespace telar::gui::application::workbench {
     return requestSplit(session, focused, axis, {.editor = true, .files = files, .line = start.line, .column = start.column});
   }
 
-  TabCreationOutcome createEditorTab(Session& session, std::span<const std::string_view> files) {
+  TabCreationOutcome createEditorTab(Session& session, std::span<const std::string_view> files, std::string_view directory) {
     if (!session.speaks(ClientTag::create_nvim_pane) || files.size() > max_nvim_files) {
       return TabCreationOutcome::unavailable;
     }
 
-    return requestTab(session, {}, {.editor = true, .files = files});
+    return requestTab(session, {}, {.editor = true, .files = files, .directory = directory});
   }
 
   TabCreationOutcome createEditorTabAt(Session& session, std::string_view directory) {
     const ds::Array<std::string_view, 1> files{directory};
 
-    if (directory.empty() || !session.speaks(ClientTag::create_nvim_pane)) {
+    if (directory.empty()) {
       return TabCreationOutcome::unavailable;
     }
 
-    return requestTab(session, {}, {.editor = true, .files = files.view(), .directory = directory});
+    return createEditorTab(session, files.view(), directory);
   }
 
   bool closing(const Session& session, std::uint64_t pane_id) noexcept {

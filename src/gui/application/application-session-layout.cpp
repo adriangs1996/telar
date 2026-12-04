@@ -564,6 +564,7 @@ namespace telar::gui::application {
     panes.push(std::move(pane));
     ++view_version.tabs;
     ++view_version.panes;
+    features::nvim::openedReviewTab(nvim, message.root_pane_id);
     workbench::selectTab(*this, message.location);
     synchronizeAttachments();
     workbench::retainLayout(*this);

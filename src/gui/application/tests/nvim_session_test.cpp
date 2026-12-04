@@ -28,6 +28,7 @@ import telar.wire.layout;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.review;
+import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
 import telar.base.memory.allocators;
@@ -164,19 +165,46 @@ namespace {
     check(application::nvim::editCommand(client, named.view()) && transport.last<NvimOpen>().path == "/srv/app/docs/notes.md" && transport.last<NvimOpen>().line == 5, "a file named from the pane's directory, at its line");
     check(!application::nvim::editCommand(client, other.view()) && !application::nvim::editCommand(client, named.view().first(2)), "any other command is not the editor's");
 
-    // `telar.action.review(SOURCE)`: the review opens in the tab's editor, without a tab of its own.
-    const ds::Array<std::string_view, 3> reviewed{"telar", "review", "worktree:fix"};
-
-    check(application::nvim::reviewCommand(client, reviewed.view()) && transport.last<NvimReview>().source == "worktree:fix" && transport.last<NvimReview>().pane_id == editor_pane, "a review opens in the editor of the tab");
-    check(!application::nvim::reviewCommand(client, reviewed.view().first(2)) && !application::nvim::reviewCommand(client, other.view()), "without a source the palette lists them; any other command is not the review's");
-
     // The same from another program, through the runtime: `telar edit FILE:LINE`.
     application::workbench::focusPane(client, 1);
     deliver(client, ClientCommand{.request_id = 9, .route = {.id = 1, .generation = 1}, .action = ClientAction::editor_open, .target_id = 1, .value = 12, .text = "/srv/app/third.cpp"});
     check(transport.last<NvimOpen>().path == "/srv/app/third.cpp" && transport.last<NvimOpen>().line == 12 && transport.last<CompleteClientCommand>().status == ClientCommandStatus::admitted, "a routed command opens the file and is admitted");
+  }
+
+  void reviewsOpenInNewTabs() {
+    SystemAllocator memory;
+    Transport transport;
+    TestSession client{memory, transport};
+
+    openEditor(client, transport);
     application::workbench::focusPane(client, 1);
+    deliver(client, PaneCwd{.pane_id = 1, .cwd = "/srv/app"});
+    deliver(client, PaneCwd{.pane_id = editor_pane, .cwd = "/srv/other"});
+
+    const ds::Array<std::string_view, 3> reviewed{"telar", "review", "worktree:fix"};
+    const ds::Array<std::string_view, 3> other{"telar", "status", "now"};
+    const auto reviews = transport.count(ClientTag::nvim_review);
+
+    check(!application::nvim::reviewCommand(client, reviewed.view().first(2)) && !application::nvim::reviewCommand(client, other.view()), "without a source the palette lists them");
+    check(application::nvim::reviewCommand(client, reviewed.view()), "the binding asks for a review");
+    const auto first = transport.last<CreateNvimPane>();
+
+    check(first.new_tab && first.cwd == "/srv/app" && first.files.empty() && transport.count(ClientTag::nvim_review) == reviews, "a new tab uses the source pane's directory and waits for its editor");
+    deliver(client, RequestFailed{.request_id = first.request_id, .code = FailureCode::invalid_request, .message = "tab creation failed"});
+
+    application::workbench::focusPane(client, editor_pane);
     deliver(client, ClientCommand{.request_id = 10, .route = {.id = 1, .generation = 1}, .action = ClientAction::review_open, .target_id = 1, .text = "uncommitted"});
-    check(transport.last<NvimReview>().source == "uncommitted" && transport.last<NvimReview>().pane_id == editor_pane && transport.last<CompleteClientCommand>().status == ClientCommandStatus::admitted, "`telar review` from a pane opens the review in its tab's editor");
+    const auto routed = transport.last<CreateNvimPane>();
+    constexpr std::uint64_t review_pane = 3;
+    const TabLocation location{.workspace = routed.location.workspace, .tab_id = 77};
+
+    check(routed.request_id != first.request_id && routed.new_tab && routed.cwd == "/srv/app" && transport.last<CompleteClientCommand>().status == ClientCommandStatus::admitted, "the routed command uses the calling pane's directory even with a different editor focused");
+    deliver(client, PaneKindNotice{.pane_id = review_pane, .kind = PaneKind::nvim});
+    deliver(client, TabCreated{.request_id = routed.request_id, .location = location, .position = 1, .root_pane_id = review_pane, .pane_generation = 1});
+    deliver(client, NvimFrame{.pane_id = editor_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"});
+    check(transport.count(ClientTag::nvim_review) == reviews, "the old editor cannot take the review");
+    deliver(client, NvimFrame{.pane_id = review_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"});
+    check(transport.count(ClientTag::nvim_review) == reviews + 1 && transport.last<NvimReview>().source == "uncommitted" && transport.last<NvimReview>().pane_id == review_pane, "the review goes to the new tab's editor");
   }
 
   // The focus leaves an editor by its side when it has no window there, which the runtime says.
@@ -518,6 +546,7 @@ namespace {
   const telar::testing::Case case_picker{"nvim_session.picker_searches_through_the_runtime", pickerSearchesThroughTheRuntime};
   const telar::testing::Case case_action{"nvim_session.action_opens_the_tabs_picker", actionOpensTheTabsPicker};
   const telar::testing::Case case_files{"nvim_session.files_open_in_the_tabs_editor", filesOpenInTheTabsEditor};
+  const telar::testing::Case case_review{"nvim_session.reviews_open_in_new_tabs", reviewsOpenInNewTabs};
   const telar::testing::Case case_navigation{"nvim_session.navigation_asks_the_editor_first", navigationAsksTheEditorFirst};
   const telar::testing::Case case_explorer{"nvim_session.editor_tells_the_explorer", editorTellsTheExplorer};
   const telar::testing::Case case_lost{"nvim_session.lost_frame_asks_for_the_screen_once", lostFrameAsksForTheScreenOnce};

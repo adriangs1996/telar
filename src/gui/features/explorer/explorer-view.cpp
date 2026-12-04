@@ -2700,21 +2700,7 @@ namespace telar::gui::features::explorer {
       return true;
     }
 
-    // The pane a review opens from: the tab's editor when it has one, else the focused pane, whose
-    // tab gets one.
-    std::uint64_t editorPane(const Context& context) noexcept {
-      for (const auto& pane : context.panes) {
-        if (pane.kind == PaneKind::editor) {
-          return pane.id;
-        }
-      }
-
-      const auto* focused = focusedPane(context);
-
-      return focused == nullptr ? 0 : focused->id;
-    }
-
-    Action reviewFile(View& view, const State& state, const Context& context);
+    Action reviewFile(View& view, const State& state);
 
     Action enter(View& view, const State& state, const Context& context) {
       const auto& window = windowAt(view.windows, view.current);
@@ -2738,7 +2724,7 @@ namespace telar::gui::features::explorer {
       }
 
       if (row.kind == RowKind::review) {
-        return reviewFile(view, state, context);
+        return reviewFile(view, state);
       }
 
       if (single && row.directory) {
@@ -3140,20 +3126,21 @@ namespace telar::gui::features::explorer {
       view.text.assign("uncommitted");
       view.paths.clear();
       setLens(view, state, context, Lens::review);
-      return {.kind = ActionKind::review, .pane = editorPane(context), .machine = window.machine};
+      return {.kind = ActionKind::review, .machine = window.machine};
     }
 
-    // Enter on a file of the review: the tab's editor opens the review on it, at its first hunk
-    // not viewed.
-    Action reviewFile(View& view, const State& state, const Context& context) {
+    // Enter on a file opens a review tab on that path within the change set.
+    Action reviewFile(View& view, const State& state) {
       const auto& window = windowAt(view.windows, view.current);
       const auto& row = window.rows[window.cursor];
+      if (row.item >= state.review.files.size()) {
+        return {};
+      }
 
       view.text.assign(state.review.source.view());
       view.paths.clear();
-      view.paths.push(Text{view.memory});
-      pathOf(view.paths.atMut(0), window, state, context, row);
-      return {.kind = ActionKind::review, .pane = editorPane(context), .machine = window.machine};
+      view.paths.push(Text{view.memory, state.review.path(state.review.files[row.item])});
+      return {.kind = ActionKind::review, .machine = window.machine};
     }
 
     // `gf`: the files chosen open in the editor of the tab.
@@ -3188,7 +3175,7 @@ namespace telar::gui::features::explorer {
       const auto& row = window.rows[window.cursor];
       // A worktree is gone into, as a directory of the tree is; a file of the review opens in it.
       if (row.kind == RowKind::review) {
-        return reviewFile(view, state, context);
+        return reviewFile(view, state);
       }
 
       if (row.kind == RowKind::worktree) {

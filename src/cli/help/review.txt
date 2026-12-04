@@ -5,7 +5,7 @@ Usage: telar review [SOURCE] [--client ID] [--socket PATH]
        telar review comment TARGET TEXT [--source SOURCE] [--json] [--socket PATH]
 
 Commands:
-  (none)          Open the review in the editor pane of a window, as `telar edit` opens a file
+  (none)          Open the review in a new editor tab
   comment         Add a comment to the review, as a draft the person accepts or dismisses
 
 SOURCE is `uncommitted` (what changed in the worktree, the default), `worktree:NAME`
@@ -17,9 +17,9 @@ off disk until `:Telar trust`; `:Telar export` posts its review through `gh`). T
 runs in.
 
 Effects: without --json the runtime forwards the request to a window: the one
-`--client ID` names, or the one last typed in. The window opens the review in the
-editor pane of the tab of the pane the command runs in, or of its active tab; a tab
-without an editor pane gets one. With --json the runtime reads the change set:
+`--client ID` names, or the one last typed in. The window opens a new editor tab
+in the active workspace, using the calling pane's directory if that pane is in
+view, or the focused pane's directory. With --json the runtime reads the change set:
 `source`, `label`, `root`, `base`, `readonly`, `truncated`, `files` (path, old_path,
 status, group, added, removed, binary, folded, too_large, hunks, viewed, blockers:
 its open comments whose first alert is `[!CAUTION]`, and flags: the names of the

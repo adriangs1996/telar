@@ -116,7 +116,7 @@ namespace telar::gui::application {
       const auto* named = message.target_id == 0 ? nullptr : findPane(message.target_id);
       const auto* source = named != nullptr && active_tab && sameTab(named->location, *active_tab) ? named : application::focusedPane(panes, tabs, active_tab);
 
-      if (source == nullptr || !nvim::review(*this, source->id, message.text, {})) {
+      if (source == nullptr || !nvim::review(*this, source->id, message.text)) {
         throw EncodingError{"EditorUnavailable"};
       }
 

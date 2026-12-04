@@ -266,12 +266,12 @@ namespace {
     explorer.answer();
     check(explorer.row("✗ make · exit 2 · 2 h ago · 1 file changed since").tone == DiffTone::removed, "a failure");
 
-    // Enter on a file opens the review in the tab's editor, on that file.
+    // Enter on a file opens a review tab on the path within its change set.
     check(explorer.selected() == "/home/dev/telar/src/main.cpp", "a row is the file of the worktree it names");
 
     auto action = explorer.type("<CR>");
 
-    check(action.kind == ActionKind::review && action.pane == 12 && explorer.view.text.view() == "uncommitted" && explorer.view.paths.size() == 1 && explorer.view.paths[0].view() == "/home/dev/telar/src/main.cpp", "Enter opens the review in the editor of the tab, on the file");
+    check(action.kind == ActionKind::review && explorer.view.text.view() == "uncommitted" && explorer.view.paths.size() == 1 && explorer.view.paths[0].view() == "src/main.cpp", "Enter opens the review on the relative path Git uses");
 
     // A file that changed has the runtime asked again.
     invalidate(explorer.state, "");

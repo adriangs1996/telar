@@ -138,8 +138,8 @@ export namespace telar::gui::application::workbench {
 
   bool splitEditor(Session& session, ClientLayoutAxis axis, std::span<const std::string_view> files = {}, EditorStart start = {});
 
-  // A tab of its own for an editor on `files`.
-  TabCreationOutcome createEditorTab(Session& session, std::span<const std::string_view> files = {});
+  // A tab of its own for an editor on `files`, working in `directory` if supplied.
+  TabCreationOutcome createEditorTab(Session& session, std::span<const std::string_view> files = {}, std::string_view directory = {});
 
   // A tab of its own for an editor that works in `directory`, open on it: a project, as a
   // worktree is, beside the tab in view.

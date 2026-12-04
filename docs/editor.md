@@ -178,15 +178,14 @@ holds, and the global ones as the review's body. Drafts, replies and dismissed, 
 applied comments stay in telar. GitHub places the comments on the pull request's latest head, so
 export before it moves.
 
-A review opens the changed files as buffers in the current editor tab and selects the first
-unseen hunk. Use `]f` and `[f` to switch files in place. When the strip shows buffers, you
-can also click a file there. The editor loads a file's hunks and comments when you select it.
-Opening the same review again reuses its buffers. The same review opens with `:Telar review [SOURCE]` in the
-editor, `gr` in the [explorer](explorer.md#six-lenses), **Review changes…** in the palette,
-`telar.action.review()` from a key. **Review** on the card of an agent whose turn left changes
-opens it elsewhere: in a new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or
-the uncommitted changes of a workspace on no branch), with the explorer in its review lens; it
-also marks that turn as seen.
+`telar review`, **Review changes…** in the palette, `gr` in the [explorer](explorer.md#six-lenses),
+and `telar.action.review()` open a new Telar tab. The editor opens the changed files as buffers
+and selects the first unseen hunk. Use `]f` and `[f` to switch files in place, or click a file in
+the buffer strip. The editor loads a file's hunks and comments when you select it.
+
+`:Telar review [SOURCE]` refreshes the review in its editor and reuses its buffers. **Review**
+on an agent's card opens a new tab in the agent's workspace with the explorer in its review
+lens. It reviews that worktree and marks the turn as seen.
 
 ![The palette's review sources: the worktree's uncommitted changes, worktrees ahead of their base, a typed range or pull request](images/telar-review-palette.png)
 

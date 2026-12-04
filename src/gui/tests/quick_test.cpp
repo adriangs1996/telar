@@ -1977,11 +1977,17 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
         return found;
       };
 
-      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      client_->commands()->execute(window_actions::Action::explorer);
+      QTRY_VERIFY_WITH_TIMEOUT(explorer->showing(), runtime_wait_ms);
+      explorer->run(QStringLiteral("e ") + worktree);
+      explorer->run(QStringLiteral("changes"));
+      QTRY_VERIFY_WITH_TIMEOUT(explorer->rows(0)->rowCount() > 1, runtime_wait_ms);
+      explorer->type(QStringLiteral("gr"));
       QTRY_VERIFY2_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
       opened = true;
+      explorer->close();
       QTRY_VERIFY2_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), qPrintable(client_->status()->error() + errors_), runtime_wait_ms);
-      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR><Cmd>silent cd ") + worktree + QStringLiteral("<CR><Cmd>Telar review<CR>"));
+      editorView()->send(QStringLiteral("<Cmd>set noswapfile<CR>"));
 
       // A header above each hunk the file shows, and the agent's draft under its hunk.
       // Every row the editor shows, for a failure to say what it shows.

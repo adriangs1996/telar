@@ -29,6 +29,13 @@ namespace telar::gui::application::nvim {
       return available(session) && pane != nullptr && pane->attached && !pane->exited && feature::find(session.nvim, pane_id) != nullptr;
     }
 
+    [[nodiscard]] bool canOpenReview(const Session& session, std::string_view source) noexcept {
+      const auto& awaited = feature::awaitedReview(session.nvim);
+
+      return available(session) && session.speaks(ClientTag::nvim_review) && source.size() <= ReviewWireLimits::source_bytes &&
+             (!awaited.waiting || awaited.pane == 0);
+    }
+
     // What a message did, as the window hears it: a frame that ended is drawn, and one the
     // editor cannot follow asks the runtime for its screen whole, once.
     Change settle(Session& session, std::uint64_t pane_id, feature::Received received) {
@@ -80,56 +87,29 @@ namespace telar::gui::application::nvim {
     }
   }
 
-  bool review(Session& session, std::uint64_t pane_id, std::string_view source, std::string_view path) {
-    if (!available(session) || !session.speaks(ClientTag::nvim_review) || source.size() > ReviewWireLimits::source_bytes || path.size() > ReviewWireLimits::path_bytes) {
-      return false;
-    }
+  bool review(Session& session, std::uint64_t pane_id, std::string_view source) {
+    const auto* pane = findPane(session.panes, pane_id);
+    const ds::String<Memory> directory{session.memory, pane == nullptr ? std::string_view{} : std::string_view{pane->cwd}};
 
-    const auto shown = reaches(session, pane_id) ? pane_id : beside(session, pane_id);
-
-    if (shown != 0) {
-      session.link.send(NvimReview{.pane_id = shown, .source = source, .path = path});
-      workbench::focusPane(session, shown);
-      return true;
-    }
-
-    // A tab without an editor gets one beside its panes, which opens the review once it shows.
-    const auto* tab = activeTab(session.tabs, session.active_tab);
-    if (tab == nullptr) {
-      return false;
-    }
-
-    const auto location = tab->location;
-    const ds::Array<std::string_view, 1> files{path};
-
-    if (!workbench::splitEditor(session, ClientLayoutAxis::horizontal, std::span{files.view()}.first(path.empty() ? 0 : 1))) {
-      return false;
-    }
-
-    feature::awaitReview(session.nvim, {.tab = location.tab_id, .workspace = location.workspace.id, .source = source, .path = path});
-    return true;
+    return reviewIn(session, directory.view(), source);
   }
 
-  bool reviewIn(Session& session, std::string_view directory, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, then what to review in it, as the explorer's action names them
-    if (!available(session) || !session.speaks(ClientTag::nvim_review) || source.size() > ReviewWireLimits::source_bytes) {
+  bool reviewIn(Session& session, std::string_view directory, std::string_view source, std::string_view path) { // NOLINT(bugprone-easily-swappable-parameters): where to open, then the review source and file as the explorer names them
+    if (!canOpenReview(session, source) || path.size() > ReviewWireLimits::path_bytes || workbench::createEditorTab(session, {}, directory) != TabCreationOutcome::requested) {
       return false;
     }
 
-    if (workbench::createEditorTabAt(session, directory) != TabCreationOutcome::requested) {
-      return false;
-    }
-
-    feature::awaitReview(session.nvim, {.source = source});
+    feature::awaitReview(session.nvim, {.source = source, .path = path});
     return true;
   }
 
   bool reviewInWorkspace(Session& session, WorkspaceLocation workspace, std::string_view directory, std::string_view source) {
-    if (!available(session) || !session.speaks(ClientTag::nvim_review) || source.size() > ReviewWireLimits::source_bytes || directory.empty()) {
+    if (!canOpenReview(session, source) || directory.empty()) {
       return false;
     }
 
     const bool here = session.active_tab && sameWorkspace(session.active_tab->workspace, workspace);
-    const bool asked = here ? workbench::createEditorTabAt(session, directory) == TabCreationOutcome::requested : workbench::selectWorkspace(session, workspace);
+    const bool asked = here ? workbench::createEditorTab(session, {}, directory) == TabCreationOutcome::requested : workbench::selectWorkspace(session, workspace);
 
     if (!asked) {
       return false;
@@ -153,7 +133,7 @@ namespace telar::gui::application::nvim {
     // Copied: asking for the tab lends the session whole.
     const ds::String<Memory> directory{session.memory, awaited.directory.view()};
 
-    if (workbench::createEditorTabAt(session, directory.view()) == TabCreationOutcome::requested) {
+    if (workbench::createEditorTab(session, {}, directory.view()) == TabCreationOutcome::requested) {
       feature::arrivedForReview(session.nvim);
     } else {
       feature::forgetReview(session.nvim);
@@ -311,7 +291,7 @@ namespace telar::gui::application::nvim {
     const auto* focused = focusedPane(session.panes, session.tabs, session.active_tab);
     const auto pane_id = focused == nullptr ? 0 : focused->id;
 
-    return pane_id != 0 && review(session, pane_id, source, {});
+    return pane_id != 0 && review(session, pane_id, source);
   }
 
   bool reviewCommand(Session& session, std::span<const std::string_view> arguments) {
@@ -652,12 +632,8 @@ namespace telar::gui::application::nvim {
     const bool first = before != nullptr && before->frame == 0;
     const auto change = settle(session, message.pane_id, feature::receive(session.nvim, message));
     const auto& awaited = feature::awaitedReview(session.nvim);
-    // While its tab is still being made, an editor that shows is another one.
-    const auto* pane = first && awaited.waiting && !awaited.arriving && !workbench::tabOperationPending(session) ? findPane(session.panes, message.pane_id) : nullptr;
-    const bool here = pane != nullptr && (awaited.tab == 0 || (pane->location.tab_id == awaited.tab && pane->location.workspace.id == awaited.workspace));
-
     // The editor made for a review shows: it opens the review.
-    if (here && reaches(session, message.pane_id)) {
+    if (first && awaited.waiting && awaited.pane == message.pane_id && reaches(session, message.pane_id)) {
       session.link.send(NvimReview{.pane_id = message.pane_id, .source = awaited.source.view(), .path = awaited.path.view()});
       feature::forgetReview(session.nvim, message.pane_id);
     }

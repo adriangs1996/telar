@@ -942,6 +942,11 @@ namespace telar::gui::application {
       }
     } else if (request.kind == RequestKind::split) {
       workbench::recoverSplit(*this, request.location, request.pane_id);
+    } else if (request.kind == RequestKind::create_tab) {
+      const auto& awaited = features::nvim::awaitedReview(nvim);
+      if (awaited.waiting && !awaited.arriving && awaited.pane == 0) {
+        features::nvim::forgetReview(nvim);
+      }
     }
 
     return ds::none;
