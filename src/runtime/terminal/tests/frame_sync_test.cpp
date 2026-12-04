@@ -52,6 +52,30 @@ namespace {
     return ds::none;
   }
 
+  void screenCellBytesMatchWireCodec() {
+    constexpr auto bold = static_cast<std::uint16_t>(CellAttribute::bold);
+    constexpr ds::Array cells{
+        ScreenCell{},
+        ScreenCell{.text = {'x'}},
+        ScreenCell{.text = {'!'}, .style = {.flags = bold}},
+        ScreenCell{.text = {0xc3, 0xa9}, .length = 2, .style = {.flags = bold}},
+        ScreenCell{.text = {0xe7, 0x95, 0x8c}, .length = 3, .width = CellWidth::wide},
+        ScreenCell{.text = {}, .length = 0, .width = CellWidth::continuation},
+        ScreenCell{.text = {'y'}},
+    };
+    ds::Array<Cell, cells.size()> wire_cells;
+
+    std::ranges::transform(cells, wire_cells.viewMut().begin(), &ScreenCell::view);
+
+    ds::Array<Byte, cells.size() * maximum_cell_bytes> reference{};
+    ds::Array<Byte, cells.size() * maximum_cell_bytes> encoded{};
+    const auto expected = CellRunCodec::encode(wire_cells, reference.viewMut());
+    std::span<Byte> remaining = encoded.viewMut();
+
+    encodeScreenCells(cells, remaining);
+    check(std::ranges::equal(encoded.view().first(encoded.size() - remaining.size()), expected));
+  }
+
   void testFrameSync() {
     SystemAllocator system;
     BudgetAllocator budget{system, 16 * 1024 * 1024};
@@ -231,6 +255,7 @@ namespace {
     check(frame.text_metadata && linkAt(*frame.text_metadata, 0) == first_uri);
   }
 
+  const telar::testing::Case case_screen_cell_bytes_match_wire_codec{"frame_sync.screen_cell_bytes_match_wire_codec", screenCellBytesMatchWireCodec};
   const telar::testing::Case case_frame_sync{"frame_sync.frame_sync", testFrameSync};
   const telar::testing::Case case_hyperlink_metadata_bounded{"frame_sync.hyperlink_metadata_bounded", testHyperlinkMetadataBounded};
   const telar::testing::Case case_hyperlink_flood_keeps_pane{"frame_sync.hyperlink_flood_keeps_pane", testHyperlinkFloodKeepsPane};

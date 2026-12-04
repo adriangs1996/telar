@@ -436,22 +436,39 @@ namespace telar::runtime {
 
   void encodeScreenCells(std::span<const ScreenCell> cells, std::span<Byte>& output) {
     const CellStyle* previous = nullptr;
+    auto remaining = output;
 
     for (const auto& cell : cells) {
       constexpr Byte style_changed_bit = 0x80;
       constexpr unsigned width_shift = 5;
       const bool changed = previous == nullptr || !(cell.style == *previous);
+      const auto length = cell.length;
+      const auto header = static_cast<Byte>(static_cast<unsigned>(length) | (static_cast<unsigned>(cell.width) << width_shift));
 
-      u8::encode(static_cast<Byte>(static_cast<unsigned>(cell.length) | (static_cast<unsigned>(cell.width) << width_shift) | (changed ? unsigned{style_changed_bit} : 0U)), output);
+      if (!changed) {
+        const auto record = remaining.first(static_cast<std::size_t>(length) + 1);
 
-      if (changed) {
-        ValueCodec<CellStyle>::encode(cell.style, output);
+        record.front() = header;
+        if (length == 1) {
+          record[1] = cell.text[0];
+        } else {
+          std::copy_n(cell.text.data(), length, record.subspan<1>().data());
+        }
+
+        remaining = remaining.subspan(record.size());
+      } else {
+        u8::encode(static_cast<Byte>(header | style_changed_bit), remaining);
+        ValueCodec<CellStyle>::encode(cell.style, remaining);
+        const auto text = remaining.first(length);
+
+        std::copy_n(cell.text.data(), length, text.data());
+        remaining = remaining.subspan(length);
       }
 
-      std::copy_n(cell.text.data(), cell.length, output.data());
-      output = output.subspan(cell.length);
       previous = &cell.style;
     }
+
+    output = remaining;
   }
 
   FrameSync::FrameSync(tbc::mut_a<ConcurrentMemory> memory, std::uint64_t pane_id)
