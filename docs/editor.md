@@ -178,9 +178,11 @@ holds, and the global ones as the review's body. Drafts, replies and dismissed, 
 applied comments stay in telar. GitHub places the comments on the pull request's latest head, so
 export before it moves.
 
-A review opens in the editor pane of the tab, as `telar edit` does: the first file at its first
-hunk you have not viewed. That file shows as soon as it is diffed; the other files are read just
-after, and the status line's totals follow. The same opens with `:Telar review [SOURCE]` in the
+A review opens one editor tab per changed file and selects the first unseen hunk. Click a file's
+tab or use `]f` and `[f` to navigate. Scroll the tab strip sideways when the tabs overflow.
+The strip shows up to 128 tabs. Neovim's `:tabs` lists every open tab.
+The editor loads a file's hunks and comments when you select it. Opening the same review again
+reuses its tabs. The same review opens with `:Telar review [SOURCE]` in the
 editor, `gr` in the [explorer](explorer.md#six-lenses), **Review changes…** in the palette,
 `telar.action.review()` from a key. **Review** on the card of an agent whose turn left changes
 opens it elsewhere: in a new tab of the agent's workspace, on its worktree (`worktree:BRANCH`, or

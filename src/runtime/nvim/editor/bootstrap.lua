@@ -291,10 +291,17 @@ local function tell_files()
   end
 end
 
+local reporting_files = false
 vim.api.nvim_create_autocmd({ "BufModifiedSet", "BufEnter", "BufWritePost", "WinEnter", "TabEnter", "TabClosed", "DiagnosticChanged", "BufAdd", "BufDelete", "BufWipeout", "BufFilePost", "VimEnter" }, {
   group = group,
   callback = function()
+    if reporting_files then
+      return
+    end
+
+    reporting_files = true
     vim.schedule(function()
+      reporting_files = false
       tell_tabs()
       tell_files()
     end)

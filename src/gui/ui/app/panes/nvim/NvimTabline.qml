@@ -33,13 +33,52 @@ Item {
     visible: shown
     clip: true
 
+    function revealCurrent() {
+        const index = tabs.findIndex(tab => tab.handle === currentHandle)
+        const item = entries.itemAt(index)
+        if (item === null)
+            return
+
+        const left = strip.x + item.x
+        viewport.contentX = Math.max(0, Math.min(left, Math.max(viewport.contentX, left + item.width - viewport.width)))
+    }
+
+    onCurrentHandleChanged: Qt.callLater(revealCurrent)
+    onTabsChanged: Qt.callLater(revealCurrent)
+
+    Flickable {
+        id: viewport
+        width: Math.max(0, Math.min(contentWidth, root.width - addButton.width - 16 * root.ratio))
+        height: parent.height
+        contentWidth: strip.x + strip.width
+        contentHeight: height
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentWidth > width
+        clip: true
+        onWidthChanged: Qt.callLater(root.revealCurrent)
+
+        WheelHandler {
+            target: null
+            enabled: viewport.interactive
+            onWheel: event => {
+                const delta = event.pixelDelta.y || event.angleDelta.y
+                viewport.contentX = Math.max(0, Math.min(viewport.contentWidth - viewport.width, viewport.contentX - delta))
+                event.accepted = true
+            }
+        }
+    }
+
     Row {
         id: strip
+        parent: viewport.contentItem
         x: 6 * root.ratio
         height: parent.height
         spacing: 2 * root.ratio
+        onPositioningComplete: Qt.callLater(root.revealCurrent)
 
         Repeater {
+            id: entries
             model: root.tabs
 
             delegate: Item {
@@ -164,7 +203,8 @@ Item {
 
     // Another tab page, or another buffer.
     ChromeIcon {
-        x: strip.x + strip.width + 10 * root.ratio
+        id: addButton
+        x: viewport.width + 10 * root.ratio
         y: Math.round((parent.height - height) / 2)
         width: Math.round(root.typography.small * 1.1)
         height: width

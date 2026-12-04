@@ -27,10 +27,8 @@ local heights = {}
 local latest = nil
 -- By buffer: the line an `open` asked for, until its `file` places it.
 local waiting = {}
--- By buffer: the review whose `file` it asked for and was not placed yet.
-local asked = {}
--- The file the runtime sends right after the `open` being handled, which Lua does not ask for.
-local following = nil
+local opening = false
+local active_buf, active_key
 
 local function notify(message, level)
   vim.notify(message, level or info)
@@ -677,7 +675,6 @@ local function place(buf, data)
 
   local line = waiting[buf]
   waiting[buf] = nil
-  asked[buf] = nil
   if first and not line then
     line = first_unseen(state)
   end
@@ -705,8 +702,12 @@ local function place(buf, data)
   refresh(buf)
 end
 
+local function buffer_name(review, path)
+  return review.readonly and ("telar-review://commit/" .. vim.uri_encode(review.key) .. "/" .. path) or vim.fs.joinpath(review.root, path)
+end
+
 local function buffer_of(review, path)
-  local name = review.readonly and ("telar-review://commit/" .. vim.uri_encode(review.key) .. "/" .. path) or vim.fs.joinpath(review.root, path)
+  local name = buffer_name(review, path)
   local real = not review.readonly and vim.uv.fs_realpath(name) or name
   for _, buf in ipairs(api.nvim_list_bufs()) do
     local named = api.nvim_buf_get_name(buf)
@@ -714,8 +715,6 @@ local function buffer_of(review, path)
       return buf
     end
   end
-
-  return nil, name
 end
 
 local function load_snapshot(buf, review, path, head, status)
@@ -743,21 +742,83 @@ local function load_snapshot(buf, review, path, head, status)
 end
 
 local function open_file(review, path)
-  if not review.readonly then
-    vim.cmd.edit(vim.fn.fnameescape(vim.fs.joinpath(review.root, path)))
-    return api.nvim_get_current_buf()
+  local buf = vim.fn.bufadd(buffer_name(review, path))
+  local tab = review.tabs[path]
+  if tab and api.nvim_tabpage_is_valid(tab) then
+    local file = vim.t[tab].telar_review_file
+    if file and file.key == review.key and file.buf == buf and api.nvim_win_get_buf(api.nvim_tabpage_get_win(tab)) == buf then
+      api.nvim_set_current_tabpage(tab)
+      return buf
+    end
   end
 
-  local buf, name = buffer_of(review, path)
-  if not buf then
-    buf = api.nvim_create_buf(false, true)
-    api.nvim_buf_set_name(buf, name)
-    vim.bo[buf].modifiable = false
-    vim.b[buf].telar_review_path = vim.fs.joinpath(review.root, path)
+  if review.readonly then
+    if not vim.b[buf].telar_review_path then
+      vim.bo[buf].buftype = "nofile"
+      vim.bo[buf].bufhidden = "hide"
+      vim.bo[buf].swapfile = false
+      vim.bo[buf].modifiable = false
+      vim.b[buf].telar_review_path = vim.fs.joinpath(review.root, path)
+    end
+  else
+    vim.bo[buf].buflisted = true
   end
 
-  api.nvim_win_set_buf(0, buf)
+  local current = api.nvim_get_current_buf()
+  if current ~= buf then
+    local window = vim.iter(vim.fn.win_findbuf(buf)):find(function(win)
+      return api.nvim_win_get_config(win).relative == ""
+    end)
+    if window then
+      api.nvim_set_current_win(window)
+    elseif api.nvim_buf_get_name(current) == "" and not vim.bo[current].modified and #api.nvim_tabpage_list_wins(0) == 1 then
+      api.nvim_win_set_buf(0, buf)
+    else
+      vim.cmd("tab sbuffer " .. buf)
+    end
+  end
+
+  tab = api.nvim_get_current_tabpage()
+  review.tabs[path] = tab
+  vim.t[tab].telar_review_file = { key = review.key, path = path, buf = buf }
   return buf
+end
+
+-- Only the file on screen needs its hunks and cards. Entering a tab again also tells the
+-- runtime which file is on screen now.
+local function ask_file(buf)
+  if opening then
+    return
+  end
+
+  local tab_file = vim.t.telar_review_file
+  if tab_file and tab_file.buf ~= buf then
+    tab_file = nil
+  end
+
+  local review = reviews[tab_file and tab_file.key or latest]
+  local path
+  if review and review.readonly then
+    path = tab_file and tab_file.path
+  elseif review then
+    local root = vim.uv.fs_realpath(review.root) or review.root
+    local name = api.nvim_buf_get_name(buf)
+    local real = vim.uv.fs_realpath(name) or vim.fs.normalize(name)
+    if real:sub(1, #root + 1) == root .. "/" then
+      local relative = real:sub(#root + 2)
+      path = file_of(review, relative) and relative
+    end
+  end
+
+  if not review or not path then
+    return
+  end
+
+  if active_buf ~= buf or active_key ~= review.key then
+    active_buf, active_key = buf, review.key
+    latest = review.key
+    send({ op = "file", key = review.key, path = path })
+  end
 end
 
 -- Keys -------------------------------------------------------------------------------------
@@ -870,7 +931,7 @@ local function next_file(forward)
     jump(line)
   end
 
-  send({ op = "file", key = review.key, path = file.path })
+  ask_file(buf)
 end
 
 local function toggle_viewed(hunk)
@@ -1454,35 +1515,7 @@ end
 
 local levels = { info = info, warn = warn, error = vim.log.levels.ERROR }
 
--- A working-tree file of the latest review asks for its hunks once, however it was opened.
-local function ask_file(buf)
-  local review = latest and reviews[latest]
-  if not review or review.readonly or asked[buf] == review.key or (buffers[buf] and buffers[buf].key == review.key) then
-    return
-  end
-
-  local root = vim.uv.fs_realpath(review.root) or review.root
-  local named = api.nvim_buf_get_name(buf)
-  local real = vim.uv.fs_realpath(named)
-  local name = real or vim.fs.normalize(named)
-  if name:sub(1, #root + 1) ~= root .. "/" then
-    return
-  end
-
-  local path = name:sub(#root + 2)
-  for _, file in ipairs(review.files or {}) do
-    if file.path == path then
-      asked[buf] = review.key
-      if path ~= following then
-        send({ op = "file", key = review.key, path = path })
-      end
-
-      return
-    end
-  end
-end
-
-api.nvim_create_autocmd("BufEnter", {
+api.nvim_create_autocmd({ "BufEnter", "TabEnter" }, {
   group = group,
   callback = function(event)
     ask_file(event.buf)
@@ -1493,25 +1526,35 @@ local handlers = {
   open = function(data)
     local summary = data.summary or {}
     data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = summary.evidence, partial = summary.partial }
+    data.tabs = reviews[data.key] and reviews[data.key].tabs or {}
     reviews[data.key] = data
     latest = data.key
     if not data.path then
       return
     end
 
-    following = data.path
-    local buf = open_file(data, data.path)
+    opening = true
+    local opened, buf = pcall(function()
+      for _, file in ipairs(data.files or {}) do
+        open_file(data, file.path)
+      end
+
+      return open_file(data, data.path)
+    end)
+    opening = false
+    if not opened then
+      notify(buf, error)
+      return
+    end
+
+    active_buf, active_key = buf, data.key
     if buffers[buf] and buffers[buf].key == data.key and data.line then
       jump(data.line)
     else
       waiting[buf] = data.line
-      ask_file(buf)
     end
-
-    following = nil
   end,
   file = function(data)
-    following = nil
     local review = reviews[data.key]
     local buf = review and buffer_of(review, data.path)
     if not buf then

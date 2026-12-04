@@ -1951,7 +1951,8 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QByteArray commented;
 
       telar({QStringLiteral("review"), QStringLiteral("--json")}, listed);
-      const auto hunk = QJsonDocument::fromJson(listed).object().value(QStringLiteral("hunks")).toArray().first().toObject();
+      const auto change_set = QJsonDocument::fromJson(listed).object();
+      const auto hunk = change_set.value(QStringLiteral("hunks")).toArray().first().toObject();
       const auto start = hunk.value(QStringLiteral("new_start")).toInt();
       const auto place = hunk.value(QStringLiteral("path")).toString() + QStringLiteral(":%1-%2").arg(start + 2).arg(start + 3);
 
@@ -2000,6 +2001,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
 
       QTRY_VERIFY2_WITH_TIMEOUT(!kept(QStringLiteral("hunk")).isEmpty(), qPrintable(client_->status()->error() + errors_ + shown()), runtime_wait_ms);
       QTRY_VERIFY_WITH_TIMEOUT(!kept(QStringLiteral("card")).isEmpty(), runtime_wait_ms);
+      QTRY_COMPARE_WITH_TIMEOUT(editorView()->tabline().value(QStringLiteral("tabs")).toList().size(), change_set.value(QStringLiteral("files")).toArray().size(), runtime_wait_ms);
 
       const auto card = kept(QStringLiteral("card")).first().toMap().value(QStringLiteral("cards")).toList().first().toMap();
 
@@ -2129,11 +2131,22 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       const auto own_thread = own.value(QStringLiteral("id")).toULongLong();
       const auto reply = [&]() -> QQuickItem* {
         const auto found = test::visualItems(*window_->contentItem(), QStringLiteral("reviewSlot_card%1").arg(own_thread));
+        if (found.empty()) {
+          return nullptr;
+        }
 
-        return found.empty() ? nullptr : test::visualItems(*found.front(), QStringLiteral("reviewCardAction_reply")).value(0);
+        auto* const button = test::visualItems(*found.front(), QStringLiteral("reviewCardAction_reply")).value(0);
+        if (button == nullptr || !button->isVisible() || button->width() <= 0) {
+          return nullptr;
+        }
+
+        const auto center = button->mapRectToScene(button->boundingRect()).center();
+
+        return found.front()->contains(found.front()->mapFromScene(center)) ? button : nullptr;
       };
 
-      QTRY_VERIFY_WITH_TIMEOUT(reply() != nullptr && reply()->isVisible() && reply()->width() > 0, runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Cmd>normal! zt<CR>"));
+      QTRY_VERIFY2_WITH_TIMEOUT(reply() != nullptr, qPrintable(shown()), runtime_wait_ms);
       QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
       QTest::mouseClick(window_, Qt::LeftButton, Qt::NoModifier, reply()->mapRectToScene(reply()->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(floatTitle(), QStringLiteral("Comment on ") + line, runtime_wait_ms);
