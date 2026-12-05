@@ -2,7 +2,6 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include "assertions.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -23,6 +22,7 @@ static_assert(true);
 #include <string_view>
 #include <system_error>
 
+import telar.gui.tests.assertions;
 import telar.gui.foundation.core;
 import telar.gui.foundation.keys;
 import telar.gui.foundation.forms;

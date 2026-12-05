@@ -1,6 +1,3 @@
-module;
-#include "telar_wire/codecs/telar_annotations.hpp"
-
 export module telar.client;
 
 import std;
@@ -287,11 +284,11 @@ export {
     struct HandshakeReasonByte {
       static constexpr std::size_t width = u8::width;
 
-      static HandshakeRejectReason validate(HandshakeRejectReason reason) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static HandshakeRejectReason validate(HandshakeRejectReason reason);
 
-      static void encode(HandshakeRejectReason reason, std::span<Byte>& output) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static void encode(HandshakeRejectReason reason, std::span<Byte>& output);
 
-      static HandshakeRejectReason decode(std::span<const Byte>& input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static HandshakeRejectReason decode(std::span<const Byte>& input);
     };
 
     template <Direction Side, HandshakeTag Tag, typename... Fields>
@@ -333,12 +330,12 @@ export {
       static constexpr std::size_t max_message_size = HandshakeSchema<ServerReject>::payload_size;
 
       template <typename Message>
-      static ds::Array<Byte, HandshakeSchema<Message>::payload_size> encode(const Message& message) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static ds::Array<Byte, HandshakeSchema<Message>::payload_size> encode(const Message& message);
 
       template <typename Message>
-      static Message decode(std::span<const Byte> input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static Message decode(std::span<const Byte> input);
 
-      static HandshakeResponse decodeResponse(std::span<const Byte> input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static HandshakeResponse decodeResponse(std::span<const Byte> input);
 
 #ifdef TELAR_DEBUG
       template <typename Message>
@@ -348,10 +345,10 @@ export {
     private:
       static constexpr std::size_t header_size = handshake::magic.size() + u8::width;
 
-      static HandshakeTag decodeHeader(std::span<const Byte>& input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static HandshakeTag decodeHeader(std::span<const Byte>& input);
 
       template <typename Message>
-      static Message decodeBody(std::span<const Byte> input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static Message decodeBody(std::span<const Byte> input);
     };
 
   } // namespace telar
@@ -411,9 +408,9 @@ export {
       Client& operator=(Client&& other) noexcept;
       ~Client();
 
-      static Client init(const char* socket_path) TELAR_THROWS(SocketError);
+      [[clang::annotate("throws:SocketError")]] static Client init(const char* socket_path);
 
-      void handshake() TELAR_THROWS(std::exception);
+      [[clang::annotate("throws:std::exception")]] void handshake();
 
       void deinit();
 
@@ -440,7 +437,7 @@ export {
         writeAll(frame_buffer.first(frame_prefix_size + payload.size()));
       }
 
-      tbc::val_a<std::span<const Byte>> receiveFrame(tbc::val_a<std::span<Byte>> buffer) TELAR_THROWS(SocketError);
+      [[clang::annotate("throws:SocketError")]] tbc::val_a<std::span<const Byte>> receiveFrame(tbc::val_a<std::span<Byte>> buffer);
 
       [[nodiscard]] int descriptor() const noexcept;
 
@@ -453,7 +450,7 @@ export {
       };
 
       template <std::size_t N>
-      [[tbc::generic]] inline void sendFrame(const ds::Array<Byte, N>& payload) TELAR_THROWS(SocketError) {
+      [[clang::annotate("throws:SocketError")]] [[tbc::generic]] inline void sendFrame(const ds::Array<Byte, N>& payload) {
         static_assert(N > 0 && N <= max_payload_size, "Invalid runtime frame length");
         ds::Array<Byte, frame_prefix_size + N> frame{};
         std::span<Byte> output = frame.viewMut();
@@ -464,9 +461,9 @@ export {
         writeAll(frame.view());
       }
 
-      void writeAll(std::span<const std::uint8_t> bytes) const TELAR_THROWS(SocketError);
+      [[clang::annotate("throws:SocketError")]] void writeAll(std::span<const std::uint8_t> bytes) const;
 
-      void readAll(std::span<std::uint8_t> bytes) const TELAR_THROWS(SocketError);
+      [[clang::annotate("throws:SocketError")]] void readAll(std::span<std::uint8_t> bytes) const;
 
       sockaddr_un address_ = {};
       int fd_ = -1;

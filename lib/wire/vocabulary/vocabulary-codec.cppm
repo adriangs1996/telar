@@ -1,6 +1,3 @@
-module;
-#include "telar_wire/codecs/telar_annotations.hpp"
-
 export module telar.wire.vocabulary:codec;
 
 export import :serializer;
@@ -384,7 +381,7 @@ export {
 #endif
 
       template <typename Message>
-      [[tbc::generic]] static auto encode(const Message& message) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] [[tbc::generic]] static auto encode(const Message& message) {
         using Sch = MessageSchema<Message>;
         static_assert(Sch::fixed_size, "Variable messages require Codec::encode(message, buffer)");
         static_assert(Sch::payload_size <= max_payload_size);
@@ -397,7 +394,7 @@ export {
       }
 
       template <typename Message>
-      [[tbc::generic]] static Message decode(std::span<const Byte> input) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] [[tbc::generic]] static Message decode(std::span<const Byte> input) {
         DecodeStorage storage{};
 
         return decode<Message>(input, storage);

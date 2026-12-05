@@ -241,7 +241,7 @@ void dropDeclarationOrderOk() {
 
 // CASE: region.outlives_macro_ok
 // PAIR: region.outlives_macro
-// SOURCE: lib/tbc/linter/attributes.cpp :: tbc_outlives_attr_info
+// SOURCE: lib/tbc/linter/attributes/attributes.cpp :: tbc_outlives_attr_info
 // STATUS: implemented
 // CONTRACT: [[tbc_outlives("longer", "shorter")]] allows returning a borrow of region longer as shorter.
 // SCENARIO: b outlives a, so returning the b view as an a result is accepted.
@@ -255,7 +255,7 @@ regionOutlivesMacroOk(spec::text_a first, spec::text_b second) {
 
 // CASE: region.outlives_macro_reversed
 // PAIR: region.outlives_macro
-// SOURCE: lib/tbc/linter/attributes.cpp :: tbc_outlives_attr_info
+// SOURCE: lib/tbc/linter/attributes/attributes.cpp :: tbc_outlives_attr_info
 // STATUS: implemented
 // CONTRACT: Outlives bounds are directional: [[tbc_outlives("b", "a")]] does not imply a outlives b.
 // SCENARIO: Returning an a view as a b result violates the declared directional bound.

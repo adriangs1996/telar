@@ -1,6 +1,3 @@
-module;
-#include "telar_wire/codecs/telar_annotations.hpp"
-
 export module telar.wire.vocabulary:wire;
 
 import std;
@@ -193,7 +190,7 @@ export {
       static constexpr std::size_t width = sizeof(T);
       static constexpr std::size_t byte_bits = 8;
 
-      static void encode(T value, TELAR_CHANGES std::span<Byte>& output) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void encode(T value, std::span<Byte>& output) {
         if (output.size() < width) {
           throw EncodingError{"Output buffer too small\0"};
         }
@@ -205,7 +202,7 @@ export {
         output = output.subspan(width);
       }
 
-      static T decode(TELAR_CHANGES std::span<const Byte>& input) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static T decode(std::span<const Byte>& input) {
         if (input.size() < width) {
           throw EncodingError{"Input buffer is too small\0"};
         }
@@ -233,7 +230,7 @@ export {
       using value_type = ds::Array<Byte, N>;
       static constexpr std::size_t width = N;
 
-      static void encode(const ds::Array<Byte, N>& value, std::span<Byte>& output) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void encode(const ds::Array<Byte, N>& value, std::span<Byte>& output) {
         if (output.size() < width) {
           throw EncodingError{"Output buffer too small"};
         }
@@ -245,7 +242,7 @@ export {
         output = output.subspan(width);
       }
 
-      static ds::Array<Byte, N> decode(std::span<const Byte>& input) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static ds::Array<Byte, N> decode(std::span<const Byte>& input) {
         if (input.size() < width) {
           throw EncodingError{"Input buffer is too small"};
         }
@@ -265,8 +262,8 @@ export {
       using value_type = bool;
       static constexpr std::size_t width = u8::width;
 
-      static void encode(bool value, std::span<Byte>& output) TELAR_THROWS(EncodingError);
-      static bool decode(TELAR_CHANGES std::span<const Byte>& input) TELAR_THROWS(EncodingError);
+      [[clang::annotate("throws:EncodingError")]] static void encode(bool value, std::span<Byte>& output);
+      [[clang::annotate("throws:EncodingError")]] static bool decode(std::span<const Byte>& input);
     };
 
     template <typename WireCodec>

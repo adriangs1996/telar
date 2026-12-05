@@ -12,10 +12,10 @@ static_assert(true);
 #include <utility>
 #include <vector>
 
-#include "tests/parser_assertions.hpp"
-
 #include <gtest/gtest.h>
 
+import telar.ebnf.tests.parser_assertions;
+import telar.ebnf.lexer;
 import telar.ebnf.parser;
 
 namespace {

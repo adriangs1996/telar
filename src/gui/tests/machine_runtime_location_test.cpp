@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +15,7 @@ static_assert(true);
 #include <string_view>
 #include <utility>
 
+import telar.gui.tests.assertions;
 import telar.gui.features.machines;
 import telar.gui.foundation.system;
 import telar.base.ds;

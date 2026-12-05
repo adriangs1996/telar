@@ -1,7 +1,16 @@
-#include "explorer_fixture.hpp"
 #include <string>
 #include <string_view>
 
+import telar.gui.features.explorer.tests.explorer_fixture;
+import std;
+import telar.testing;
+import telar.base.memory.allocators;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.wire.editor;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.vocabulary;
 import telar.base.ds;
 
 namespace {
@@ -11,7 +20,7 @@ namespace {
   using namespace telar;
   using namespace telar::gui;
   using namespace telar::gui::features::explorer;
-  using telar::gui::test::Explorer;
+  using telar::gui::features::explorer::tests::explorer_fixture::Explorer;
 
   std::string typedAt(std::string_view path, std::string_view cwd, bool quote = true) {
     SystemAllocator upstream;

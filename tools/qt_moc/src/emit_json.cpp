@@ -1,7 +1,9 @@
-#include "meta_model.hpp"
-
+module;
 #include <sstream>
 #include <string>
+#include <vector>
+
+module telar.qt_moc.meta_model;
 
 namespace {
 

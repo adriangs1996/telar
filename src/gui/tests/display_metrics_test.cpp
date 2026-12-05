@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -12,6 +11,7 @@ static_assert(true);
 #include <stdexcept>
 #include <type_traits>
 
+import telar.gui.tests.assertions;
 import telar.gui.foundation.core;
 import telar.gui.features.window;
 import telar.gui.features.activity;

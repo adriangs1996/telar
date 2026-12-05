@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include <QBuffer>
 #include <QByteArray>
 #include <QCoreApplication>
@@ -18,6 +17,7 @@ static_assert(true);
 #include <iostream>
 #include <span>
 
+import telar.gui.tests.assertions;
 import telar.gui.features.terminal.attachments;
 import telar.base.ds;
 import telar.gui.foundation.core;

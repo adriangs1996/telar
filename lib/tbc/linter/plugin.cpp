@@ -1,26 +1,33 @@
-#include "attributes.hpp"
-#include "blank_lines.hpp"
-#include "checked_definitions.hpp"
-#include "frame_attributes.hpp"
-#include "interface_bodies.hpp"
-#include "pipeline.hpp"
-#include "standard_containers.hpp"
-
+module;
 #include <clang/AST/ASTConsumer.h>
+#include <clang/AST/ASTContext.h>
+#include <clang/AST/Decl.h>
+#include <clang/ASTMatchers/ASTMatchFinder.h>
+#include <clang/Basic/CodeGenOptions.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/LangOptions.h>
+#include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/CompilerInstance.h>
 #include <clang/Frontend/FrontendAction.h>
 #include <clang/Frontend/FrontendPluginRegistry.h>
 #include <clang/Frontend/MultiplexConsumer.h>
+#include <cstdint>
+#include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/ADT/StringMap.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/ADT/StringSet.h>
+#include <llvm/ADT/StringSwitch.h>
 #include <llvm/Support/Error.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Regex.h>
+#include <llvm/Support/raw_ostream.h>
+#include <mutex>
+#include <string_view>
 
 #include <array>
 #include <cstddef>
@@ -29,6 +36,11 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+module telar.tbc.linter;
+
+import telar.tbc.linter.attributes;
+import :frame_attributes;
 
 namespace {
   using plugin_checker = tbc_lint::checker_kind;

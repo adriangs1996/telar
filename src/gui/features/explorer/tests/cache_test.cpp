@@ -1,5 +1,13 @@
-#include "explorer_fixture.hpp"
-
+import std;
+import telar.testing;
+import telar.base.memory.allocators;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.wire.editor;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.runtime;
+import telar.wire.vocabulary;
 import telar.base.ds;
 
 namespace {

@@ -21,12 +21,12 @@ target_compile_options(gui-qt-private PUBLIC ${TELAR_PROCESS_OPTIONS})
 set_target_properties(gui-qt-private PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 
 # Module wrapper over the Objective-C++/native platform boundary headers used by src/gui/ui/.
-add_library(gui-qt-platform STATIC)
+add_library(gui-qt-platform STATIC platform/platform.cpp)
 add_library(telar::gui::qt::platform ALIAS gui-qt-platform)
 target_sources(gui-qt-platform PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/platform" FILES
   platform/platform.cppm)
 target_compile_features(gui-qt-platform PUBLIC cxx_std_23)
-# The Linux clipboard monitors' headers import telar.platform.primitives.
+# The Linux clipboard monitors use telar.platform.primitives.
 target_link_libraries(gui-qt-platform PUBLIC telar::build_flags telar::base telar::platform telar::tbc gui-foundation-core gui-platform gui-qt)
 target_compile_options(gui-qt-platform PUBLIC ${TELAR_PROCESS_OPTIONS})
 set_target_properties(gui-qt-platform PROPERTIES POSITION_INDEPENDENT_CODE ON AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)

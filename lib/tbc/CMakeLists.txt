@@ -11,7 +11,7 @@ if(CMAKE_HOST_APPLE AND (NOT CMAKE_SYSTEM_NAME OR CMAKE_SYSTEM_NAME STREQUAL "Da
 endif()
 
 # The official Linux LLVM development SDK exports a libstdc++ ABI. TBC has no
-# named application modules: its standalone AST tool must match that SDK rather
+# dependency on application modules: its standalone AST tool must match that SDK rather
 # than pass standard-library objects between libstdc++ and application libc++.
 # Annotation-only subdirectory consumers retain their parent's standard library.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -39,10 +39,10 @@ target_include_directories(tbc INTERFACE
   "$<INSTALL_INTERFACE:include>")
 
 # The telar projects that add this one import its declarations as telar.tbc. The standalone
-# build has no named modules, so it builds the linter with the LLVM SDK's standard library.
+# linter builds its private modules with the LLVM SDK's standard library.
 if(NOT PROJECT_IS_TOP_LEVEL)
   include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/TelarTargets.cmake")
-  telar_add_library(telar-tbc DEPS tbc)
+  telar_add_library(telar-tbc DEPS tbc EXCLUDE linter)
 endif()
 
 # Project warnings and instrumentation must not propagate to library consumers.
@@ -73,6 +73,7 @@ if(TBC_BUILD_EXAMPLE)
 endif()
 
 if(TBC_BUILD_LINTER)
+  cmake_minimum_required(VERSION 3.28)
   include(cmake/linter.cmake)
   include(cmake/formal.cmake)
 endif()

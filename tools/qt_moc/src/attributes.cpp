@@ -1,5 +1,4 @@
-#include "attributes.hpp"
-
+module;
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
 #include <clang/AST/Decl.h>
@@ -14,6 +13,8 @@
 #include <array>
 #include <cstddef>
 #include <string>
+
+module telar.qt_moc.attributes;
 
 namespace {
 

@@ -1,7 +1,17 @@
-#include "explorer_fixture.hpp"
 #include <initializer_list>
 #include <string_view>
 #include <tuple>
+
+import std;
+import telar.testing;
+import telar.base.ds;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.gui.foundation.keys;
+import telar.wire.editor;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.vocabulary;
 
 namespace {
 

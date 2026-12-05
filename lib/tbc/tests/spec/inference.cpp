@@ -572,7 +572,7 @@ void inferredInitializerListRetained() {
 
 // CASE: inference.environment_requery
 // PAIR: inference.environment
-// SOURCE: lib/ebnf/tests/parser_assertions.hpp :: colorsEnabled
+// SOURCE: lib/ebnf/tests/parser_assertions/parser_assertions.cpp :: colorsEnabled
 // STATUS: implemented
 // CONTRACT: Requerying the environment may overwrite a previously returned string.
 // SCENARIO: An inferred getenv borrow is used after another environment query.
@@ -589,7 +589,7 @@ void inferredEnvironmentRequery() {
 
 // CASE: inference.environment_immediate_read
 // PAIR: inference.environment
-// SOURCE: lib/ebnf/tests/parser_assertions.hpp :: colorsEnabled
+// SOURCE: lib/ebnf/tests/parser_assertions/parser_assertions.cpp :: colorsEnabled
 // STATUS: implemented
 // CONTRACT: The standard environment query yields borrowed process-managed bytes.
 // SCENARIO: A non-null environment value is read before another environment operation.
@@ -604,7 +604,7 @@ void inferredEnvironmentImmediateRead() {
 
 // CASE: inference.environment_project_call
 // PAIR: inference.environment
-// SOURCE: lib/ebnf/tests/parser_assertions.hpp :: colorsEnabled
+// SOURCE: lib/ebnf/tests/parser_assertions/parser_assertions.cpp :: colorsEnabled
 // STATUS: implemented
 // CONTRACT: A call to a project function known by its declaration may replace the environment, as `setenv` does, so a `getenv` borrow does not survive it.
 // SCENARIO: The environment value is used after a call into the project; reject at the call.

@@ -8,5 +8,5 @@ telar_add_domain(gui features/explorer
   DEPS foundation/keys)
 
 if(BUILD_TESTING)
-  telar_add_domain_tests(features/explorer)
+  telar_add_domain_tests(features/explorer SOURCES tests/explorer_fixture/explorer_fixture.cpp)
 endif()

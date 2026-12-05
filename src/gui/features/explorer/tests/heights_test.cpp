@@ -1,4 +1,11 @@
-#include "explorer_fixture.hpp"
+import telar.gui.features.explorer.tests.explorer_fixture;
+import std;
+import telar.testing;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.vocabulary;
 
 namespace {
 
@@ -7,7 +14,7 @@ namespace {
   using namespace telar;
   using namespace telar::gui;
   using namespace telar::gui::features::explorer;
-  using telar::gui::test::Explorer;
+  using telar::gui::features::explorer::tests::explorer_fixture::Explorer;
 
   // Where each row of the current window starts, as the list is laid.
   std::vector<std::uint32_t> offsets(const Explorer& explorer) {

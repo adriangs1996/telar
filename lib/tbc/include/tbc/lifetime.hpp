@@ -1,7 +1,6 @@
 #ifndef TBC_LIFETIME_HPP
 #define TBC_LIFETIME_HPP
 
-#include "tbc/detail/attributes.hpp"
 #include "tbc/view.hpp"
 
 #include <memory>
@@ -17,8 +16,13 @@ namespace tbc {
     using value_type = type;
     using lifetime_type = scope;
 
-    explicit constexpr borrow(type& value TBC_DETAIL_LIFETIME_BOUND) noexcept
-        : value_(std::addressof(value)) {}
+#if defined(__clang__)
+    explicit constexpr borrow(type& value [[clang::lifetimebound]]) noexcept
+#else
+    explicit constexpr borrow(type& value) noexcept
+#endif
+        : value_(std::addressof(value)) {
+    }
 
     borrow(type&&) = delete;
 

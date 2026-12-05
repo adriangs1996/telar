@@ -27,7 +27,6 @@ static_assert(true);
 #endif
 #ifdef __APPLE__
 #include "platform/private_clipboard.hpp"
-#include "platform/promised_file.hpp"
 #endif
 #ifdef __APPLE__
 #include <QBuffer>
@@ -103,6 +102,9 @@ static_assert(true);
 #ifdef __APPLE__
 #endif
 
+#ifdef __APPLE__
+import telar.gui.tests.promised_file;
+#endif
 import telar.gui.tests.activity_fixture;
 import telar.gui.tests.metrics_fixture;
 import telar.gui.application;

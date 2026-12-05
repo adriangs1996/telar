@@ -1,7 +1,9 @@
 #ifdef __clangd__
 static_assert(true);
 #endif
-#include "../spec_support.hpp"
+#include <gtest/gtest.h>
+
+import telar.ebnf.tests.spec_support;
 
 namespace {
 

@@ -15,10 +15,12 @@ repository root, run `tools/cpp bootstrap`, then add `.toolchain/bin` to `PATH`.
 This provides LLVM/clangd 23.1.5, CMake 4.4.5, Ninja 1.13.2 and Just 1.59.0.
 The presets select `.toolchain/toolchain.cmake`; do not mix compiler installations
 inside an existing build directory. Python 3.9+ and the native development SDK
-are prerequisites. The first test configure fetches verified GoogleTest sources.
+are prerequisites. Building the linter requires CMake 3.28 or newer and a generator
+that supports Clang module scanning, such as Ninja. Its private modules use the
+LLVM SDK's C++ ABI. The first test configure fetches verified GoogleTest sources.
 
-The TBC annotations remain textual because their macros and source locations are
-consumed by Clang AST analysis. The pinned LLVM distribution also supplies the
+The public TBC headers provide the lifetime vocabulary to standalone consumers
+and to source-level Clang AST analysis. The pinned LLVM distribution also supplies the
 linter development headers, libraries and resource directory. No separate
 Homebrew or distro LLVM SDK is needed.
 

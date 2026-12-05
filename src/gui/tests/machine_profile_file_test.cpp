@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -28,6 +27,7 @@ static_assert(true);
 #include <system_error>
 #include <thread>
 
+import telar.gui.tests.assertions;
 import telar.gui.features.machines;
 import telar.gui.foundation.system;
 import telar.platform.error;

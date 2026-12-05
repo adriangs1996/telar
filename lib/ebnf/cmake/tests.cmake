@@ -17,6 +17,9 @@ target_link_libraries(gtest PRIVATE telar::build_flags)
 target_link_libraries(gtest_main PRIVATE telar::build_flags)
 
 add_executable(ebnf_tests ${ebnf_test_sources} ${ebnf_sources})
+target_sources(ebnf_tests PRIVATE FILE_SET CXX_MODULES FILES
+  tests/parser_assertions/parser_assertions.cppm
+  tests/spec_support/spec_support.cppm)
 target_link_libraries(ebnf_tests PRIVATE ebnf_options GTest::gtest_main)
 target_compile_definitions(ebnf_tests PRIVATE "EBNF_SPECS_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/specs\"")
 

@@ -1,23 +1,56 @@
-#include "pipeline.hpp"
-
-#include "safety_checks.hpp"
-#include "shared_access.hpp"
-#include "soundness_checks.hpp"
-#include "view_type.hpp"
-
+module;
+#include <clang/AST/ASTConsumer.h>
 #include <clang/AST/ASTContext.h>
+#include <clang/AST/Attr.h>
+#include <clang/AST/Decl.h>
+#include <clang/AST/DeclCXX.h>
+#include <clang/AST/DeclTemplate.h>
+#include <clang/AST/ExprCXX.h>
 #include <clang/AST/GlobalDecl.h>
 #include <clang/AST/Mangle.h>
+#include <clang/AST/Stmt.h>
+#include <clang/AST/Type.h>
+#include <clang/ASTMatchers/ASTMatchFinder.h>
+#include <clang/Basic/CodeGenOptions.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/MultiplexConsumer.h>
+#include <cstdint>
+#include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SmallPtrSet.h>
+#include <llvm/ADT/StringMap.h>
+#include <llvm/ADT/StringRef.h>
+#include <llvm/ADT/StringSet.h>
+#include <llvm/ADT/StringSwitch.h>
+#include <llvm/Support/Error.h>
+#include <llvm/Support/Regex.h>
 #include <llvm/Support/raw_ostream.h>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include <vector>
 
+module telar.tbc.linter;
+
+import :view_type;
+
 namespace tbc_lint {
+  std::optional<checker_kind> checkerNamed(llvm::StringRef name) {
+    return llvm::StringSwitch<std::optional<checker_kind>>(name)
+        .Case("lifetime", checker_kind::lifetime)
+        .Case("bounds", checker_kind::bounds)
+        .Case("blank-lines", checker_kind::blank_lines)
+        .Case("interface-bodies", checker_kind::interface_bodies)
+        .Case("standard-containers", checker_kind::standard_containers)
+        .Case("safety", checker_kind::safety)
+        .Default(std::nullopt);
+  }
+
   class unit_pipeline::borrow_check final : public clang::ast_matchers::MatchFinder::MatchCallback {
   public:
     borrow_check(lifetime_options options, checked_definitions& checked)

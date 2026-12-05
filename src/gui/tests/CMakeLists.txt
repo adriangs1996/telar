@@ -6,6 +6,8 @@ set(CMAKE_AUTOUIC OFF)
 
 # Shared test fixtures are module interfaces. They link the domains they import, whose
 # -ffp-contract=off they inherit like every other GUI importer.
+telar_add_test(gui-test-assertions STATIC SOURCES assertions/assertions.cppm assertions/assertions.cpp LIBRARIES telar::base)
+
 set(gui_test_fixtures
   activity_fixture/activity_fixture.cppm
   agent_fixture/agent_fixture.cppm
@@ -17,7 +19,7 @@ set(gui_test_fixtures
   plugin_effect_cases/plugin_effect_cases.cppm)
 telar_add_test(gui-test-fixtures STATIC SOURCES ${gui_test_fixtures} LIBRARIES gui-foundation-actions gui-foundation-core gui-foundation-system gui-foundation-fonts gui-platform gui-application gui-features-plugins)
 
-telar_add_test(gui-display-metrics-test SOURCES display_metrics_test.cpp LIBRARIES gui-foundation-core gui-features-activity gui-features-workbench gui-features-window
+telar_add_test(gui-display-metrics-test SOURCES display_metrics_test.cpp LIBRARIES gui-test-assertions gui-foundation-core gui-features-activity gui-features-workbench gui-features-window
   TEST gui-display-metrics LABELS gui.features.window)
 target_compile_options(gui-display-metrics-test PRIVATE -ffp-contract=off)
 
@@ -25,13 +27,13 @@ telar_add_test(gui-glyph-ink-probe PROBE SOURCES ${TELAR_PROCESS_SOURCE_DIR}/too
 # What a key and a page drawn cost the explorer, without a window or a runtime.
 telar_add_test(gui-explorer-bench PROBE SOURCES ${TELAR_PROCESS_SOURCE_DIR}/tools/explorer_bench.cpp LIBRARIES gui-features-explorer)
 
-telar_add_test(gui-suggestion-state-test SOURCES suggestion_state_test.cpp LIBRARIES gui-foundation-keys gui-foundation-model gui-foundation-forms gui-foundation-core gui-foundation-terminal gui-features-palette deps::ghostty_vt
+telar_add_test(gui-suggestion-state-test SOURCES suggestion_state_test.cpp LIBRARIES gui-test-assertions gui-foundation-keys gui-foundation-model gui-foundation-forms gui-foundation-core gui-foundation-terminal gui-features-palette deps::ghostty_vt
   TEST gui-suggestion-state LABELS gui.features.palette)
 
-telar_add_test(gui-machine-runtime-location-test SOURCES machine_runtime_location_test.cpp LIBRARIES gui-platform gui-features-machines gui-foundation-system
+telar_add_test(gui-machine-runtime-location-test SOURCES machine_runtime_location_test.cpp LIBRARIES gui-test-assertions gui-platform gui-features-machines gui-foundation-system
   TEST gui-machine-runtime-location LABELS gui.features.machines)
 
-telar_add_test(gui-machine-profile-file-test SOURCES machine_profile_file_test.cpp LIBRARIES gui-posix Threads::Threads gui-platform gui-features-machines gui-foundation-system
+telar_add_test(gui-machine-profile-file-test SOURCES machine_profile_file_test.cpp LIBRARIES gui-test-assertions gui-posix Threads::Threads gui-platform gui-features-machines gui-foundation-system
   TEST gui-machine-profile-file LABELS gui.features.machines TIMEOUT 30)
 
 telar_add_test(gui-bindings-test SOURCES input_test.cpp LIBRARIES gui-foundation-actions gui-foundation-keys gui-features-history gui-features-bindings gui-features-machines
@@ -72,6 +74,9 @@ if(TELAR_GUI_NATIVE)
     shots_fixture/shots_fixture.cppm
     terminal_cursor_fixture/terminal_cursor_fixture.cppm
     wire_runtime/wire_runtime.cppm)
+  if(APPLE)
+    list(APPEND gui_qt_test_fixtures promised_file/promised_file.cppm promised_file/promised_file.cpp)
+  endif()
   telar_add_test(gui-qt-test-fixtures STATIC SOURCES ${gui_qt_test_fixtures}
     LIBRARIES gui-qt gui-qt-testing gui-quick-modules gui-test-window-activation telar::testing telar::client gui-foundation-terminal gui-foundation-system gui-foundation-model gui-features-window gui-application)
   target_include_directories(gui-qt-test-fixtures PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -81,7 +86,7 @@ if(TELAR_GUI_NATIVE)
     LIBRARIES gui-foundation-system)
 
   if(APPLE)
-    telar_add_test(gui-native-window-update-test SOURCES native_window_update_test.cpp LIBRARIES gui-foundation-core gui-foundation-system gui-platform-native gui-qt-test-fixtures Qt6::Quick Qt6::GuiPrivate gui-platform gui-application
+    telar_add_test(gui-native-window-update-test SOURCES native_window_update_test.cpp LIBRARIES gui-test-assertions gui-foundation-core gui-foundation-system gui-platform-native gui-qt-test-fixtures Qt6::Quick Qt6::GuiPrivate gui-platform gui-application
       TEST gui-native-window-update LABELS gui.platform ENVIRONMENT QT_QPA_PLATFORM=cocoa TIMEOUT 30)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     telar_add_test(gui-clipboard-wayland-provider QT NO_TEST SOURCES ${TELAR_PROCESS_SOURCE_DIR}/tools/clipboard_wayland_provider.cpp LIBRARIES Qt6::Quick)
@@ -89,7 +94,7 @@ if(TELAR_GUI_NATIVE)
     target_include_directories(gui-clipboard-wayland-probe PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
     set_target_properties(gui-clipboard-wayland-provider gui-clipboard-wayland-probe PROPERTIES QT_QML_MODULE_NO_IMPORT_SCAN TRUE)
   endif()
-  telar_add_test(gui-attachment-preview-test SOURCES attachment_preview_test.cpp LIBRARIES gui-clipboard-images gui-foundation-core gui-features-terminal-attachments gui-features-terminal-graphics gui-application telar::base Qt6::Gui
+  telar_add_test(gui-attachment-preview-test SOURCES attachment_preview_test.cpp LIBRARIES gui-test-assertions gui-clipboard-images gui-foundation-core gui-features-terminal-attachments gui-features-terminal-graphics gui-application telar::base Qt6::Gui
     TEST gui-attachment-preview LABELS gui.ui TIMEOUT 30)
   target_include_directories(gui-attachment-preview-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
   telar_add_test(gui-qt-dependency COMMAND Python3::Interpreter "${TELAR_PROCESS_SOURCE_DIR}/tools/test_qt_dependency.py"
@@ -109,7 +114,7 @@ if(TELAR_GUI_NATIVE)
   telar_add_tests(gui-platform-tests LABEL gui.platform DIRECTORY ../platform/tests QT MAIN gui-testing-main
     LINK telar::gui::platform gui-platform-native gui-posix gui-test-fixtures Qt6::Quick
     SOURCES ../platform/tests/clipboard_pipe_status/clipboard_pipe_status.c
-    MACOS_SOURCES objc_case.cpp ../platform/tests/macos/scroll_fixture.mm ../platform/tests/macos/pasteboard_fixture.mm ../platform/tests/macos/file_drag_verifier.mm
+    MACOS_SOURCES objc_case.cpp ../qt/platform/tests/macos/file_drag_test.cpp platform/macos/native_scroll_input_test.cpp ../platform/tests/macos/scroll_fixture.mm ../platform/tests/macos/pasteboard_fixture.mm ../platform/tests/macos/file_drag_verifier.mm
     ${gui_platform_native} TIMEOUT 30)
   target_include_directories(gui-platform-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   if(TELAR_GUI_HAS_OBJC_CLASS_STUB_CONTROL)
@@ -169,7 +174,7 @@ if(TELAR_GUI_NATIVE)
     TEST gui-remote-bridge LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-remote-bridge-test)
   target_include_directories(gui-remote-bridge-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
-  telar_add_test(gui-machine-profile-window-test QT SOURCES machine_profile_window_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
+  telar_add_test(gui-machine-profile-window-test QT SOURCES machine_profile_window_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin gui-qt-test-fixtures Qt6::Test
     TEST gui-machine-profile-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-profile-window-test)
   add_dependencies(gui-machine-profile-window-test gui-gateway-runtime-fixture)
@@ -177,7 +182,7 @@ if(TELAR_GUI_NATIVE)
     TEST gui-machine-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-window-test)
   if(APPLE)
-    target_sources(gui-machine-window-test PRIVATE platform/macos/private_clipboard.mm platform/macos/promised_file.mm platform/macos/promised_file.cpp)
+    target_sources(gui-machine-window-test PRIVATE platform/macos/private_clipboard.mm platform/macos/promised_file.mm)
     target_include_directories(gui-machine-window-test PRIVATE "${TELAR_PROCESS_SOURCE_DIR}")
     target_include_directories(gui-machine-window-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_options(gui-machine-window-test PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
@@ -193,7 +198,7 @@ if(TELAR_GUI_NATIVE)
     TEST gui-prompt-window LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-prompt-window-test)
   target_include_directories(gui-prompt-window-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-  telar_add_test(gui-machine-profiles-source-test QT SOURCES machine_profiles_source_test.cpp LIBRARIES gui-foundation-system gui-machine-profiles Qt6::Test gui-platform gui-features-machines
+  telar_add_test(gui-machine-profiles-source-test QT SOURCES machine_profiles_source_test.cpp LIBRARIES gui-test-assertions gui-foundation-system gui-machine-profiles Qt6::Test gui-platform gui-features-machines
     TEST gui-machine-profiles-source LABELS gui.ui TIMEOUT 30)
   telar_add_qt_test_moc(gui-machine-profiles-source-test)
   add_dependencies(gui-machine-profiles-source-test gui-gateway-runtime-fixture)
@@ -217,7 +222,7 @@ if(TELAR_GUI_NATIVE)
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/tab-activity"
     FILES fixtures/tab-activity/cases.json fixtures/tab-activity/atlas.png)
   target_compile_options(gui-tab-activity-scene-test PRIVATE -ffp-contract=off)
-  telar_add_test(gui-graphics-retention-scene-test QT SOURCES graphics_retention_scene_test.cpp LIBRARIES gui-quick gui-quickplugin Qt6::Test
+  telar_add_test(gui-graphics-retention-scene-test QT SOURCES graphics_retention_scene_test.cpp LIBRARIES gui-test-assertions gui-quick gui-quickplugin Qt6::Test
     TEST gui-graphics-retention-scene LABELS gui.ui ENVIRONMENT QT_QUICK_BACKEND=software QT_QPA_PLATFORM=offscreen TIMEOUT 30)
   telar_add_qt_test_moc(gui-graphics-retention-scene-test)
   telar_add_test(gui-graphics-recovery-scene-test QT SOURCES graphics_recovery_scene_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures gui-controlled-awake-clock Qt6::Test

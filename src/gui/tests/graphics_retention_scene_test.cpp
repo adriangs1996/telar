@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include "platform/window.hpp"
 #include <QColor>
 #include <QDir>
@@ -41,6 +40,7 @@ static_assert(true);
 #include <utility>
 #include <vector>
 
+import telar.gui.tests.assertions;
 import telar.gui.features.terminal.graphics;
 import telar.wire.graphics;
 import telar.gui.foundation.terminal;

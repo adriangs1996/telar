@@ -1,6 +1,16 @@
-#include "explorer_fixture.hpp"
 #include <string_view>
 #include <vector>
+
+import telar.gui.features.explorer.tests.explorer_fixture;
+import std;
+import telar.testing;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.gui.foundation.keys;
+import telar.wire.editor;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.vocabulary;
 
 namespace {
 
@@ -9,7 +19,7 @@ namespace {
   using namespace telar;
   using namespace telar::gui;
   using namespace telar::gui::features::explorer;
-  using telar::gui::test::Explorer;
+  using telar::gui::features::explorer::tests::explorer_fixture::Explorer;
 
   using Entries = std::vector<MenuEntry>;
 

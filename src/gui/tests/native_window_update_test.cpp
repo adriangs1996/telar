@@ -3,7 +3,6 @@
 static_assert(true);
 #endif
 
-#include "assertions.hpp"
 #include "platform/window.hpp"
 #include <QEvent>
 #include <QGuiApplication>
@@ -14,6 +13,7 @@ static_assert(true);
 #include <qpa/qplatformwindow.h>
 #include <utility>
 
+import telar.gui.tests.assertions;
 import telar.gui.features.window;
 import telar.gui.ui.kit.timing;
 import telar.gui.tests.gui_wait;

@@ -1,5 +1,4 @@
-#include "ast_extractor.hpp"
-
+module;
 #include <clang/AST/APValue.h>
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
@@ -12,6 +11,11 @@
 #include <llvm/ADT/StringRef.h>
 
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+module telar.qt_moc.ast_extractor;
 
 namespace {
 

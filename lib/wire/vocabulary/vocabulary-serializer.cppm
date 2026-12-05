@@ -1,6 +1,3 @@
-module;
-#include "telar_wire/codecs/telar_annotations.hpp"
-
 export module telar.wire.vocabulary:serializer;
 
 export import :wire;
@@ -33,12 +30,12 @@ export {
       }
 
       template <typename Message>
-      static void encode(const Message& message, std::span<Byte>& output) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void encode(const Message& message, std::span<Byte>& output) {
         WireCodec::encode(memberValue<Member>(message), output);
       }
 
       template <typename Message>
-      static void decode(std::span<const Byte>& input, Message& message) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void decode(std::span<const Byte>& input, Message& message) {
         memberValue<Member>(message) = WireCodec::decode(input);
       }
 
@@ -235,12 +232,12 @@ export {
       }
 
       template <typename Message>
-      static void encodeBody(const Message& message, TELAR_CHANGES std::span<Byte>& output) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void encodeBody(const Message& message, std::span<Byte>& output) {
         (Fields::encode(message, output), ...);
       }
 
       template <typename Message>
-      static void decodeBody(std::span<const Byte>& input, TELAR_CHANGES Message& message) TELAR_THROWS(EncodingError) {
+      [[clang::annotate("throws:EncodingError")]] static void decodeBody(std::span<const Byte>& input, Message& message) {
         (Fields::decode(input, message), ...);
       }
 

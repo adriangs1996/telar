@@ -1,19 +1,23 @@
-#include "lifetime_analysis.hpp"
-#include "access_validity.hpp"
-#include "exclusive_borrows.hpp"
-#include "view_type.hpp"
-
+module;
+#include <clang/AST/ASTContext.h>
+#include <clang/AST/Attr.h>
+#include <clang/AST/Decl.h>
+#include <clang/AST/DeclCXX.h>
+#include <clang/AST/DeclTemplate.h>
 #include <clang/AST/ExprCXX.h>
 #include <clang/AST/ExprConcepts.h>
 #include <clang/AST/ExprObjC.h>
 #include <clang/AST/GlobalDecl.h>
 #include <clang/AST/Mangle.h>
 #include <clang/AST/ParentMapContext.h>
+#include <clang/AST/Type.h>
 #include <clang/Analysis/CFG.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
+#include <cstdint>
 #include <llvm/ADT/BitVector.h>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/Hashing.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/ADT/SetVector.h>
@@ -26,6 +30,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+
+module telar.tbc.linter;
+
+import :view_type;
 
 namespace tbc_lint {
   namespace {

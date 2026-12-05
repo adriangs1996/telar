@@ -1,7 +1,5 @@
-#include "frame_attributes.hpp"
-
-#include "core_lowering.hpp"
-
+module;
+#include <clang/AST/ASTConsumer.h>
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Decl.h>
 #include <clang/ASTMatchers/ASTMatchFinder.h>
@@ -32,6 +30,7 @@
 #include <llvm/Passes/OptimizationLevel.h>
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/Compiler.h>
+#include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/ModRef.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
@@ -49,6 +48,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+
+module telar.tbc.linter;
+
+import :frame_attributes;
 
 // Why a stale list cannot attach the attribute to a changed function.
 //

@@ -1,7 +1,6 @@
-#include "heap_lowering.hpp"
-
-#include "core_lowering.hpp"
-
+module;
+#include <clang/AST/ASTContext.h>
+#include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/Expr.h>
 #include <clang/AST/ExprCXX.h>
@@ -9,14 +8,18 @@
 #include <clang/AST/RecordLayout.h>
 #include <clang/AST/Stmt.h>
 #include <clang/AST/StmtCXX.h>
+#include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <clang/Basic/Builtins.h>
+#include <clang/Basic/CodeGenOptions.h>
 #include <clang/Basic/SourceManager.h>
 #include <clang/Basic/TargetInfo.h>
 #include <llvm/ADT/APSInt.h>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/DenseSet.h>
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/SmallVector.h>
 #include <llvm/ADT/StringExtras.h>
+#include <llvm/ADT/StringMap.h>
 #include <llvm/Support/raw_ostream.h>
 
 #include <algorithm>
@@ -30,6 +33,8 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+
+module telar.tbc.linter;
 
 namespace tbc_lint {
   namespace {

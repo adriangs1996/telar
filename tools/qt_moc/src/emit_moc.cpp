@@ -1,5 +1,4 @@
-#include "meta_model.hpp"
-
+module;
 #include <array>
 #include <cctype>
 #include <iterator>
@@ -10,6 +9,8 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+
+module telar.qt_moc.meta_model;
 
 namespace {
 

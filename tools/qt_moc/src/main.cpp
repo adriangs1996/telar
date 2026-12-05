@@ -1,7 +1,3 @@
-#include "ast_extractor.hpp"
-#include "attributes.hpp"
-#include "meta_model.hpp"
-
 #include <clang/Basic/Stack.h>
 #include <clang/Frontend/FrontendAction.h>
 #include <clang/Tooling/ArgumentsAdjusters.h>
@@ -23,7 +19,13 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
+
+import telar.qt_moc.ast_extractor;
+import telar.qt_moc.attributes;
+import telar.qt_moc.meta_model;
 
 namespace {
 

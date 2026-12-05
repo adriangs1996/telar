@@ -1,15 +1,24 @@
-#include "standard_containers.hpp"
-
+module;
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/TypeLoc.h>
+#include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <clang/Basic/Diagnostic.h>
 #include <clang/Basic/SourceManager.h>
+#include <llvm/ADT/DenseSet.h>
 #include <llvm/ADT/SmallVector.h>
+#include <llvm/ADT/StringSet.h>
+#include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/raw_ostream.h>
+#include <mutex>
+#include <string>
+#include <vector>
 
 #include <algorithm>
 #include <array>
 #include <system_error>
+
+module telar.tbc.linter;
 
 namespace tbc_lint {
   namespace {

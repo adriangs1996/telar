@@ -1,7 +1,15 @@
-#include "explorer_fixture.hpp"
 #include <cstdint>
 #include <string_view>
 
+import telar.gui.features.explorer.tests.explorer_fixture;
+import std;
+import telar.testing;
+import telar.base.memory.allocators;
+import telar.config.client;
+import telar.gui.features.explorer;
+import telar.wire.files;
+import telar.wire.review;
+import telar.wire.vocabulary;
 import telar.base.ds;
 
 namespace {
@@ -11,7 +19,7 @@ namespace {
   using namespace telar;
   using namespace telar::gui;
   using namespace telar::gui::features::explorer;
-  using telar::gui::test::Explorer;
+  using telar::gui::features::explorer::tests::explorer_fixture::Explorer;
 
   // The runtime answers `next` what `places` gave it, as it does a window that opens its explorer.
   void recallIn(Explorer& next, const ds::Vec<KeptPlace, Memory>& places, std::uint16_t jump) {

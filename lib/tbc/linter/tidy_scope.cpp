@@ -15,8 +15,6 @@
 // headers this unit checks besides its own file, one real path per line. The unit then leaves the
 // other headers to the units that have them. Without the variable it checks every header it parses.
 
-#include "attributes.hpp"
-
 #include <clang-tidy/ClangTidyCheck.h>
 #include <clang-tidy/ClangTidyModule.h>
 #include <clang/AST/ASTContext.h>
@@ -29,6 +27,8 @@
 #include <cstdlib>
 #include <optional>
 #include <vector>
+
+import telar.tbc.linter.attributes;
 
 namespace {
   class parsed_scope_check final : public clang::tidy::ClangTidyCheck {

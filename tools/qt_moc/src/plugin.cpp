@@ -1,7 +1,3 @@
-#include "ast_extractor.hpp"
-#include "attributes.hpp"
-#include "meta_model.hpp"
-
 #include <clang/AST/ASTConsumer.h>
 #include <clang/AST/ASTContext.h>
 #include <clang/AST/Attr.h>
@@ -24,7 +20,12 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
+
+import telar.qt_moc.ast_extractor;
+import telar.qt_moc.attributes;
+import telar.qt_moc.meta_model;
 
 namespace {
 

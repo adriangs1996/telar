@@ -23,11 +23,8 @@ GNU_MACROS = {'linux', 'unix'}
 # Rule 5 checks every source in SCOPES except those under a tests/ or tools/ folder and those
 # under these directories. Only whole directories leave the rule.
 #
-# lib/tbc is TBC, a build tool and not telar code. tbc-lint is a Clang tool: its AST, matchers
-# and diagnostics reach it through the Clang/LLVM headers of the linter toolchain, which offer
-# no C++ named modules to import. The rest of lib/tbc (the example, the annotation headers)
-# keeps the includes of its own standalone build. Telar's sources stay in the rule when they
-# use TBC.
+# The standalone TBC tool builds its private modules with the selected Clang/LLVM SDK. Its
+# standard headers must match that SDK's ABI. Telar's sources stay in the rule when they use TBC.
 #
 # lib/testing is test code like the tests/ folders: its fixtures reach the sockets and allocators
 # under test through the system headers the tests include.
@@ -586,6 +583,7 @@ def check_module_paths(files):
 
 def owned_units(files):
     return sorted(name for name in files if name.endswith(('.cppm', '.cpp'))
+                  and not name.startswith('lib/tbc/linter/')
                   and not re.search(r'/(tests|tools)/', name) and global_fragment((ROOT / name).read_text()))
 
 

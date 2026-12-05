@@ -1,10 +1,12 @@
 // The meta-call dispatch telar-moc emits: what each kind of argument reaches the member as.
 
-#include "../src/meta_model.hpp"
-
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
+
+import telar.qt_moc.meta_model;
 
 namespace {
 
