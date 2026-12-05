@@ -114,14 +114,39 @@ namespace telar::gui::inline foundation::inline fonts {
     return in_flight_;
   }
 
-  bool FontRequests::finish(const FontQuery& query, bool changed) {
+  void FallbackUse::touch(std::size_t slot) {
+    used_.atMut(slot) = ++clock_;
+  }
+
+  ds::Option<std::size_t> FallbackUse::claim(std::size_t count) {
+    auto slot = count;
+
+    if (count >= maximum_fallback_faces) {
+      const std::span used{used_};
+
+      slot = static_cast<std::size_t>(std::ranges::min_element(used) - used.begin());
+      if (used_[slot] > last_claim_) {
+        last_claim_ = clock_;
+        return ds::none;
+      }
+    }
+
+    touch(slot);
+    last_claim_ = clock_;
+
+    return slot;
+  }
+
+  bool FontRequests::finish(const FontQuery& query, FontDiscovery discovery) {
+    const auto changed = discovery == FontDiscovery::adopted;
+
     if (in_flight_ && in_flight_->text() == query.text()) {
       in_flight_.reset();
     }
 
     if (changed) {
       retries_ = 0;
-    } else {
+    } else if (discovery == FontDiscovery::missing) {
       misses_.remember(query.text());
     }
 

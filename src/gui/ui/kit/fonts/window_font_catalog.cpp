@@ -79,15 +79,12 @@ namespace telar::gui::qt {
     collection_ = std::make_shared<const FontCollection>(FontCollection{.primary = primary});
     primary_collections_.clear();
     requests_ = {};
+    use_ = {};
     ++generation_;
     fontsChanged();
   }
 
   void WindowFontCatalog::request(std::string_view text, fonts::FontRole preferred, const std::shared_ptr<const FontCollection>& collection) {
-    if (collection_->count == fonts::maximum_fallback_faces) {
-      return;
-    }
-
     const auto fonts = ResidentFonts::shared(collection ? collection : collection_);
     if (fonts::FontCoverage::covers(fonts->face(preferred), text)) {
       return;
@@ -96,8 +93,11 @@ namespace telar::gui::qt {
     GraphemeCursor cursor{text};
 
     while (const auto cluster = cursor.next()) {
-      if (!fonts->source(*cluster, preferred)) {
+      const auto role = fonts->source(*cluster, preferred);
+      if (!role) {
         requests_.request(*cluster);
+      } else if (const auto slot = fonts::fallbackIndex(*role)) {
+        use_.touch(*slot);
       }
     }
 
@@ -140,28 +140,35 @@ namespace telar::gui::qt {
       running_ = true;
       task_.setFuture(future);
     } catch (const std::exception&) {
-      static_cast<void>(requests_.finish(*query, false));
+      static_cast<void>(requests_.finish(*query, fonts::FontDiscovery::missing));
     }
   }
 
-  bool WindowFontCatalog::adopt(const Discovery& result) {
-    if (!result.font || collection_->count == fonts::maximum_fallback_faces) {
-      return false;
+  fonts::FontDiscovery WindowFontCatalog::adopt(const Discovery& result) {
+    if (!result.font) {
+      return fonts::FontDiscovery::missing;
     }
 
     for (std::size_t index = 0; index < collection_->count; ++index) {
       if (fonts::sameFontMatch(result.font->match, collection_->fallback[index]->match())) {
-        return false;
+        return fonts::FontDiscovery::missing;
       }
     }
 
+    const auto slot = use_.claim(collection_->count);
+    if (!slot) {
+      return fonts::FontDiscovery::deferred;
+    }
+
+    // A replaced slot's role names another face: views rebuild their font set from the new collection.
     auto updated = std::make_shared<FontCollection>(*collection_);
 
-    updated->fallback.atMut(updated->count++) = std::make_shared<const FontAsset>(*result.font);
+    updated->fallback.atMut(*slot) = std::make_shared<const FontAsset>(*result.font);
+    updated->count = std::max(updated->count, *slot + 1);
     collection_ = std::move(updated);
     primary_collections_.clear();
 
-    return true;
+    return fonts::FontDiscovery::adopted;
   }
 
   void WindowFontCatalog::complete() {
@@ -170,15 +177,15 @@ namespace telar::gui::qt {
     running_ = false;
     const auto result = task_.result();
     if (result.generation == generation_) {
-      bool changed = false;
+      auto discovery = fonts::FontDiscovery::missing;
 
       try {
-        changed = adopt(result);
+        discovery = adopt(result);
       } catch (const std::exception&) {
-        changed = false;
+        discovery = fonts::FontDiscovery::missing;
       }
 
-      if (requests_.finish(result.query, changed)) {
+      if (requests_.finish(result.query, discovery)) {
         fontsChanged();
       }
     }

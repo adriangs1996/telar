@@ -101,13 +101,13 @@ namespace {
     check(first.hasValue(), "the first query must be admitted");
     check(first->text() == "0" && !requests.take(), "one oldest query may be in flight");
     requests.request("0");
-    check(!requests.finish(*first, false), "a queued suffix must finish before retry invalidation");
+    check(!requests.finish(*first, FontDiscovery::missing), "a queued suffix must finish before retry invalidation");
     for (std::size_t index = 1; index < FontRequests::pending_capacity; ++index) {
       const auto current = requests.take();
 
       check(current.hasValue(), "admitted queries must remain discoverable");
       check(current->text() == std::to_string(index), "queries must retain FIFO order after duplicate reports");
-      const auto invalidate = requests.finish(*current, false);
+      const auto invalidate = requests.finish(*current, FontDiscovery::missing);
 
       check(invalidate == (index + 1 == FontRequests::pending_capacity), "a drained overflow must invalidate once");
     }
@@ -118,7 +118,7 @@ namespace {
     const auto retried = requests.take();
 
     check(retried.hasValue(), "a refused suffix must be allowed after the queue drains");
-    check(requests.finish(*retried, true), "an adopted font must invalidate shaped labels");
+    check(requests.finish(*retried, FontDiscovery::adopted), "an adopted font must invalidate shaped labels");
   }
 
   void overflowRetriesRemainBounded() {
@@ -132,11 +132,46 @@ namespace {
       bool invalidated = false;
 
       while (const auto query = requests.take()) {
-        invalidated = requests.finish(*query, false) || invalidated;
+        invalidated = requests.finish(*query, FontDiscovery::missing) || invalidated;
       }
 
       check(invalidated == (round < FontRequests::maximum_retries), "repeated uncovered output must stop retiring the shaping cache after the original retry bound");
     }
+  }
+
+  void deferredQueriesAreAskedAgain() {
+    FontRequests requests;
+
+    requests.request("\u23bf");
+    const auto deferred = requests.take();
+
+    check(deferred.hasValue() && !requests.finish(*deferred, FontDiscovery::deferred), "a deferred face must not invalidate shaped text");
+    requests.request("\u23bf");
+    check(requests.take().hasValue(), "a deferred query must be asked again");
+  }
+
+  void fullWindowsReplaceTheStalestFace() {
+    FallbackUse use;
+
+    for (std::size_t slot = 0; slot < maximum_fallback_faces; ++slot) {
+      check(use.claim(slot) == slot, "a window with room must take the next free slot");
+    }
+
+    for (std::size_t slot = 0; slot < maximum_fallback_faces; ++slot) {
+      if (slot != 3) {
+        use.touch(slot);
+      }
+    }
+
+    check(use.claim(maximum_fallback_faces) == std::size_t{3}, "a full window must replace the face used longest ago");
+    for (std::size_t slot = 0; slot < maximum_fallback_faces; ++slot) {
+      use.touch(slot);
+    }
+
+    check(!use.claim(maximum_fallback_faces), "a full window must not replace faces used since its last claim");
+    use.touch(0);
+    use.touch(2);
+    check(use.claim(maximum_fallback_faces) == std::size_t{1}, "faces unused since a refused claim must become replaceable");
   }
 
   void naturalAndMixedRuns(FontFixture<telar::ConcurrentMemory>& fonts) {
@@ -284,6 +319,8 @@ namespace {
   const telar::testing::Case case_single_byte_coverage{"font_cascade.single_byte_coverage", withFonts<singleByteCoverage>};
   const telar::testing::Case case_requests_bound_and_retire_work{"font_cascade.requests_bound_and_retire_work", requestsBoundAndRetireWork};
   const telar::testing::Case case_overflow_retries_remain_bounded{"font_cascade.overflow_retries_remain_bounded", overflowRetriesRemainBounded};
+  const telar::testing::Case case_deferred_queries_are_asked_again{"font_cascade.deferred_queries_are_asked_again", deferredQueriesAreAskedAgain};
+  const telar::testing::Case case_full_windows_replace_the_stalest_face{"font_cascade.full_windows_replace_the_stalest_face", fullWindowsReplaceTheStalestFace};
   const telar::testing::Case case_natural_and_mixed_runs{"font_cascade.natural_and_mixed_runs", withFonts<naturalAndMixedRuns>};
   const telar::testing::Case case_layout_ownership_and_warm_reuse{"font_cascade.layout_ownership_and_warm_reuse", withFonts<layoutOwnershipAndWarmReuse>};
   const telar::testing::Case case_captions_retain_run_origins_and_warm_storage{"font_cascade.captions_retain_run_origins_and_warm_storage", withFonts<captionsRetainRunOriginsAndWarmStorage>};

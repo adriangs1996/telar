@@ -18,28 +18,23 @@ export {
       primary,
       text,
       symbols,
+      // The first of maximum_fallback_faces roles, one for each installed face a window finds.
       fallback_0,
-      fallback_1,
-      fallback_2,
-      fallback_3,
-      fallback_4,
-      fallback_5,
-      fallback_6,
-      fallback_7,
     };
 
-    inline constexpr std::size_t maximum_fallback_faces = 8;
+    inline constexpr std::size_t maximum_fallback_faces = 16;
 
     [[nodiscard]] constexpr FontRole fallbackRole(std::size_t index) noexcept {
       return static_cast<FontRole>(std::to_underlying(FontRole::fallback_0) + index);
     }
 
     [[nodiscard]] constexpr ds::Option<std::size_t> fallbackIndex(FontRole role) noexcept {
-      if (role < FontRole::fallback_0 || role > FontRole::fallback_7) {
+      const auto index = static_cast<std::size_t>(std::to_underlying(role)) - std::to_underlying(FontRole::fallback_0);
+      if (role < FontRole::fallback_0 || index >= maximum_fallback_faces) {
         return ds::none;
       }
 
-      return std::to_underlying(role) - std::to_underlying(FontRole::fallback_0);
+      return index;
     }
 
     template <typename Fonts>

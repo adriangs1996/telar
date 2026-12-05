@@ -45,13 +45,14 @@ export namespace telar::gui::qt {
     };
 
     [[nodiscard]] static Discovery discover(fonts::FontQuery query, std::uint64_t generation);
-    [[nodiscard]] bool adopt(const Discovery& result);
+    [[nodiscard]] fonts::FontDiscovery adopt(const Discovery& result);
     void start();
     void complete();
 
     std::shared_ptr<const FontCollection> collection_;
     QHash<const FontAsset*, std::weak_ptr<const FontCollection>> primary_collections_;
     fonts::FontRequests requests_;
+    fonts::FallbackUse use_;
     QFutureWatcher<Discovery> task_;
     std::uint64_t generation_ = 0;
     bool running_ = false;

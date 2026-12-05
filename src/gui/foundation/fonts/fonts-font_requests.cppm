@@ -83,6 +83,29 @@ export {
 export {
   namespace telar::gui::inline foundation::inline fonts {
 
+    enum class FontDiscovery : std::uint8_t {
+      // No installed face covers the query: it is not asked again.
+      missing,
+      adopted,
+      // A face was found but had no slot: the query may be asked again.
+      deferred,
+    };
+
+    // Which fallback slots a window used last, so a full window replaces the one used longest ago.
+    class FallbackUse {
+    public:
+      void touch(std::size_t slot);
+
+      // The slot a found face takes, given count taken: the next free one, else the one used longest ago.
+      // None when every slot was used since the last claim, which would only replace a face on screen.
+      [[nodiscard]] ds::Option<std::size_t> claim(std::size_t count);
+
+    private:
+      ds::Array<std::uint64_t, maximum_fallback_faces> used_{};
+      std::uint64_t clock_ = 0;
+      std::uint64_t last_claim_ = 0;
+    };
+
     class FontRequests {
     public:
       static constexpr std::size_t pending_capacity = 16;
@@ -92,7 +115,7 @@ export {
 
       [[nodiscard]] ds::Option<FontQuery> take();
 
-      [[nodiscard]] bool finish(const FontQuery& query, bool changed);
+      [[nodiscard]] bool finish(const FontQuery& query, FontDiscovery discovery);
 
     private:
       class Misses {

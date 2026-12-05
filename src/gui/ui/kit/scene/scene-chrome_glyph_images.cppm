@@ -65,7 +65,7 @@ export namespace telar::gui::qt {
 
     fonts::GlyphRasterization settings{.optical = true};
 #ifdef Q_OS_MACOS
-    static constexpr auto font_roles = static_cast<std::size_t>(fonts::FontRole::fallback_7) + 1;
+    static constexpr auto font_roles = std::size_t{std::to_underlying(fonts::FontRole::fallback_0)} + fonts::maximum_fallback_faces;
     SystemAllocator memory;
     ds::Vec<std::uint8_t, SystemAllocator> pixels{memory};
     ds::Array<std::unique_ptr<fonts::GlyphRasterizer>, font_roles> fonts{};

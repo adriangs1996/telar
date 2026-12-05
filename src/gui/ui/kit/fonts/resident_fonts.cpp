@@ -79,13 +79,6 @@ namespace telar::gui::qt {
     case fonts::FontRole::symbols:
       return symbols_;
     case fonts::FontRole::fallback_0:
-    case fonts::FontRole::fallback_1:
-    case fonts::FontRole::fallback_2:
-    case fonts::FontRole::fallback_3:
-    case fonts::FontRole::fallback_4:
-    case fonts::FontRole::fallback_5:
-    case fonts::FontRole::fallback_6:
-    case fonts::FontRole::fallback_7:
       break;
     }
 
@@ -115,13 +108,6 @@ namespace telar::gui::qt {
     case fonts::FontRole::regular:
     case fonts::FontRole::emphasized:
     case fonts::FontRole::fallback_0:
-    case fonts::FontRole::fallback_1:
-    case fonts::FontRole::fallback_2:
-    case fonts::FontRole::fallback_3:
-    case fonts::FontRole::fallback_4:
-    case fonts::FontRole::fallback_5:
-    case fonts::FontRole::fallback_6:
-    case fonts::FontRole::fallback_7:
       break;
     }
 
