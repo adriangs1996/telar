@@ -22,6 +22,7 @@ VARIANTS = (
     ('luna', 'transylvania', 'Luna'),
     ('vela', 'transylvania-vela', 'Vela'),
     ('sangre', 'transylvania-sangre', 'Sangre'),
+    ('frank', 'transylvania-frank', 'Frank'),
 )
 # The order of lib/config/gui/gui.cppm's theme_color_names and theme_syntax_names.
 COLOR_NAMES = ('accent', 'panel_bg', 'surface0', 'surface1', 'surface_dim', 'overlay0', 'overlay1', 'text',
@@ -330,10 +331,10 @@ def outputs():
         manifest = re.sub(r'\[\s*(\d+),\s*(\d+),\s*(\d+)\s*\]', r'[\1, \2, \3]', manifest)
         files[f'chrome/{key}/manifest.json'] = manifest + '\n'
     files['stylus/transylvania.user.css'] = userstyle(
-        'Transylvania', 'Transylvania Conde, Luna, Vela or Sangre for the selection, scrollbars and form controls of every site.',
+        'Transylvania', 'Transylvania Conde, Luna, Vela, Sangre or Frank for the selection, scrollbars and form controls of every site.',
         GLOBAL_VARS, GLOBAL_BODY, variants)
     files['stylus/transylvania-github.user.css'] = userstyle(
-        'Transylvania for GitHub', 'GitHub in Transylvania Conde, Luna, Vela or Sangre.', '', GITHUB_BODY, variants)
+        'Transylvania for GitHub', 'GitHub in Transylvania Conde, Luna, Vela, Sangre or Frank.', '', GITHUB_BODY, variants)
     return files
 
 

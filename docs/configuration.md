@@ -270,7 +270,7 @@ theme = "cybervenom"
 Each preset defines Telar's chrome roles and the native terminal's foreground,
 background, ANSI palette and cursor colors. Built-ins are `transylvania-conde`
 (the default), `transylvania`, `transylvania-vela`, `transylvania-sangre`,
-`zenburn`, `shade`,
+`transylvania-frank`, `zenburn`, `shade`,
 `cybervenom`, `vesper`, `catppuccin` (Mocha), `tokyo-night`, `kanagawa` (Wave),
 `kanagawa-dragon`, `gruvbox`, `gruvbox-hard`, `dracula`, `pierre-dark`,
 `pierre-dark-soft`, and `terminal`. The Pierre presets use the dark and dark-soft
@@ -311,7 +311,10 @@ candlelight: `#1a1715` with `#ddd4c6` text, `#e3a857` accents and orange keyword
 `transylvania-sangre` is blood: `#17151a` with `#d8d2cf` text and crimson `#d9596c`
 accents and keywords. `transylvania-conde` is the count: Dracula's `#21222c` night with `#dadae0` text,
 `#b5a4d7` accents and rose keywords; its strings, functions, types and
-parameters take the family's gold, sage, steel and peach. Their ANSI colors come from their syntax colors.
+parameters take the family's gold, sage, steel and peach. `transylvania-frank` is the
+stitched monster: Hack The Box's `#141d2b` navy with `#d6dce6` text and green `#b3dc6e`
+accents and keywords; its strings, functions, types and parameters take gold, steel,
+aquamarine and peach. Their ANSI colors come from their syntax colors.
 The window uses the preset's terminal
 colors; child truecolor and OSC overrides still apply. The `terminal` preset
 uses host-relative chrome roles and a neutral explicit palette, since the

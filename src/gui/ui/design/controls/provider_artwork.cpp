@@ -63,6 +63,7 @@ namespace telar::gui::qt {
           ThemedMark{.theme = ThemeName::transylvania_vela, .source = u":/telar/fonts/telar-mark-transylvania-vela.svg"},
           ThemedMark{.theme = ThemeName::transylvania_sangre, .source = u":/telar/fonts/telar-mark-transylvania-sangre.svg"},
           ThemedMark{.theme = ThemeName::transylvania_conde, .source = u":/telar/fonts/telar-mark-transylvania-conde.svg"},
+          ThemedMark{.theme = ThemeName::transylvania_frank, .source = u":/telar/fonts/telar-mark-transylvania-frank.svg"},
       };
 
       const auto* const found = std::ranges::find_if(marks, [theme](const ThemedMark& mark) {

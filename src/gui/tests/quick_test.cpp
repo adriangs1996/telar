@@ -1734,7 +1734,7 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QCOMPARE(client_->dialogs()->kind(), Store::Dialog::themes);
       QVERIFY(picker->isOpen());
       QCOMPARE(picker->focus(), 0);
-      QCOMPARE(picker->themes().size(), qsizetype{20});
+      QCOMPARE(picker->themes().size(), qsizetype{21});
       auto* overlay = test::visualItems(*window_->contentItem(), QStringLiteral("themePickerOverlay")).value(0);
       QVERIFY(overlay != nullptr);
       QTRY_VERIFY(overlay->isVisible() && overlay->hasActiveFocus());

@@ -1,8 +1,8 @@
 # Transylvania for the browser
 
-Telar's Transylvania themes, Conde, Luna, Vela and Sangre, for Chrome and for
+Telar's Transylvania themes, Conde, Luna, Vela, Sangre and Frank, for Chrome and for
 [Stylus](https://github.com/openstyles/stylus). `generate.py` writes every file here from the
-`transylvania-conde`, `transylvania`, `transylvania-vela` and `transylvania-sangre` presets in
+`transylvania-conde`, `transylvania`, `transylvania-vela`, `transylvania-sangre` and `transylvania-frank` presets in
 `src/gui/features/configuration/configuration-themes.cppm`, so do not edit them by hand. After
 changing a preset, run:
 
@@ -13,8 +13,8 @@ extras/transylvania/generate.py --check  # fail if a file is out of date
 
 ## Chrome
 
-`chrome/conde`, `chrome/luna`, `chrome/vela` and `chrome/sangre` are theme extensions. In `chrome://extensions`,
-turn on Developer mode, choose "Load unpacked" and select one of the four folders. Chrome keeps
+`chrome/conde`, `chrome/luna`, `chrome/vela`, `chrome/sangre` and `chrome/frank` are theme extensions. In `chrome://extensions`,
+turn on Developer mode, choose "Load unpacked" and select one of the five folders. Chrome keeps
 one theme at a time; loading another replaces it, and "Reset to default" in
 `chrome://settings/appearance` removes it.
 

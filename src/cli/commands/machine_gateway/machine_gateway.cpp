@@ -2222,7 +2222,7 @@ namespace telar::runtime::cli {
   }
 
   std::string_view WindowOptions::canonicalTheme(std::string_view name) {
-    static constexpr auto aliases = ds::Array<std::pair<std::string_view, std::string_view>, 12>{{{"catppuccin-mocha", "catppuccin"}, {"mocha", "catppuccin"}, {"tokyonight", "tokyo-night"}, {"tokyo_night", "tokyo-night"}, {"kanagawa-wave", "kanagawa"}, {"kanagawa_wave", "kanagawa"}, {"kanagawa_dragon", "kanagawa-dragon"}, {"gruvbox_hard", "gruvbox-hard"}, {"transylvania_vela", "transylvania-vela"}, {"transylvania_sangre", "transylvania-sangre"}, {"transylvania_conde", "transylvania-conde"}, {"default", "terminal"}}};
+    static constexpr auto aliases = ds::Array<std::pair<std::string_view, std::string_view>, 13>{{{"catppuccin-mocha", "catppuccin"}, {"mocha", "catppuccin"}, {"tokyonight", "tokyo-night"}, {"tokyo_night", "tokyo-night"}, {"kanagawa-wave", "kanagawa"}, {"kanagawa_wave", "kanagawa"}, {"kanagawa_dragon", "kanagawa-dragon"}, {"gruvbox_hard", "gruvbox-hard"}, {"transylvania_vela", "transylvania-vela"}, {"transylvania_sangre", "transylvania-sangre"}, {"transylvania_conde", "transylvania-conde"}, {"transylvania_frank", "transylvania-frank"}, {"default", "terminal"}}};
 
     for (const auto& [alias, canonical] : aliases) {
       if (asciiEqualIgnoreCase(name, alias)) {
@@ -2230,7 +2230,7 @@ namespace telar::runtime::cli {
       }
     }
 
-    static constexpr auto names = ds::Array<std::string_view, 18>{"shade", "vesper", "catppuccin", "tokyo-night", "pierre-dark", "pierre-dark-soft", "kanagawa", "kanagawa-dragon", "terminal", "cybervenom", "zenburn", "gruvbox", "gruvbox-hard", "dracula", "transylvania", "transylvania-vela", "transylvania-sangre", "transylvania-conde"};
+    static constexpr auto names = ds::Array<std::string_view, 19>{"shade", "vesper", "catppuccin", "tokyo-night", "pierre-dark", "pierre-dark-soft", "kanagawa", "kanagawa-dragon", "terminal", "cybervenom", "zenburn", "gruvbox", "gruvbox-hard", "dracula", "transylvania", "transylvania-vela", "transylvania-sangre", "transylvania-conde", "transylvania-frank"};
     const auto* const found = std::ranges::find_if(names, [&](auto candidate) {
       return asciiEqualIgnoreCase(name, candidate);
     });

@@ -145,8 +145,8 @@ its accent. Any theme without its own file uses `telar-mark.svg`, in Zenburn's
 colors. One per theme: `shade`, `cybervenom`, `vesper`, `catppuccin`,
 `tokyo-night`, `pierre-dark`, `pierre-dark-soft`, `kanagawa`,
 `kanagawa-dragon`, `gruvbox`, `gruvbox-hard`, `dracula`, `transylvania`,
-`transylvania-vela`, `transylvania-sangre`, `transylvania-conde`, `zenburn` and
-`terminal`.
+`transylvania-vela`, `transylvania-sangre`, `transylvania-conde`,
+`transylvania-frank`, `zenburn` and `terminal`.
 
 `telar-mark-64.png` is the mark's 64 x 64 RGBA rasterization, SHA-256
 `868bb574daa2dc12544877e8cbc7504d94e84607148f7ce374fa987361a48a88`, and

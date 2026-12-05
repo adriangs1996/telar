@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Transylvania Frank",
+  "version": "1.0.0",
+  "description": "Telar's Transylvania Frank theme for Chrome.",
+  "theme": {
+    "colors": {
+      "frame": [14, 21, 32],
+      "frame_inactive": [14, 21, 32],
+      "frame_incognito": [14, 21, 32],
+      "frame_incognito_inactive": [14, 21, 32],
+      "background_tab": [14, 21, 32],
+      "background_tab_inactive": [14, 21, 32],
+      "background_tab_incognito": [14, 21, 32],
+      "background_tab_incognito_inactive": [14, 21, 32],
+      "toolbar": [26, 35, 50],
+      "toolbar_text": [214, 220, 230],
+      "toolbar_button_icon": [179, 220, 110],
+      "tab_text": [214, 220, 230],
+      "tab_background_text": [154, 165, 186],
+      "tab_background_text_inactive": [125, 138, 163],
+      "tab_background_text_incognito": [154, 165, 186],
+      "tab_background_text_incognito_inactive": [125, 138, 163],
+      "bookmark_text": [154, 165, 186],
+      "omnibox_background": [20, 29, 43],
+      "omnibox_text": [214, 220, 230],
+      "ntp_background": [20, 29, 43],
+      "ntp_text": [214, 220, 230],
+      "ntp_link": [179, 220, 110],
+      "ntp_header": [26, 35, 50]
+    }
+  }
+}

@@ -44,6 +44,10 @@ namespace telar::gui::features::configuration {
       return "transylvania-conde";
     }
 
+    if (name == "transylvania_frank") {
+      return "transylvania-frank";
+    }
+
     if (name == "default") {
       return "terminal";
     }
