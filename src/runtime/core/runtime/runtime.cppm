@@ -773,7 +773,7 @@ export {
       void handle(std::uint64_t identity, const NvimPreview& message);
       void handle(std::uint64_t identity, const NvimList& message);
       void handle(std::uint64_t identity, const NvimConfiguration& message);
-      // The review: an editor's, a window's measures and clicks on it, and the CLI's.
+      // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
       void handle(std::uint64_t identity, const NvimReview& message);
       void handle(std::uint64_t identity, const NvimSlotMeasured& message);
       void handle(std::uint64_t identity, const NvimCardAction& message);

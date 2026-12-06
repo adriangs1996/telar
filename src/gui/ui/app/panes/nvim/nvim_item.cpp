@@ -155,21 +155,6 @@ namespace telar::gui::qt {
       return cards;
     }
 
-    // The cards a slot shows: a hunk's header, or a comment's thread.
-    QVariantList slotCards(const nvim::Editor& editor, nvim::ReviewSlotKind kind, std::uint64_t id) {
-      if (kind != nvim::ReviewSlotKind::hunk) {
-        return threadCards(editor, id);
-      }
-
-      QVariantList cards;
-
-      if (const auto* header = nvim::card(editor, kind, id, 0)) {
-        cards.append(cardRecord(*header));
-      }
-
-      return cards;
-    }
-
     // The bytes of a path the query matched that fall in its part from `start` to `end`, counted
     // from `start`. A match names at most max_match_positions of them, which the wire bounds.
     QVariantMap textRun(std::string_view text, bool matched) {
@@ -439,6 +424,7 @@ namespace telar::gui::qt {
     ready_ = false;
     layout_revision_ = 0;
     review_revision_ = std::numeric_limits<std::uint64_t>::max();
+    cards_revision_ = std::numeric_limits<std::uint64_t>::max();
     cmdline_revision_ = 0;
     menu_revision_ = 0;
     messages_revision_ = 0;
@@ -611,12 +597,6 @@ namespace telar::gui::qt {
     }
   }
 
-  void NvimItem::measureSlot(const QString& kind, qulonglong id, int rows) {
-    if (controller_ != nullptr && rows > 0) {
-      controller_->measureSlot(pane_id_, kind == u"hunk"_s ? nvim::ReviewSlotKind::hunk : nvim::ReviewSlotKind::card, id, static_cast<std::uint16_t>(std::min(rows, int{std::numeric_limits<std::uint16_t>::max()})));
-    }
-  }
-
   void NvimItem::cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action) {
     const auto* found = std::ranges::find_if(review_actions, [&](const char* name) {
       return action == QLatin1StringView{name};
@@ -631,14 +611,26 @@ namespace telar::gui::qt {
     controller_->act({.pane_id = pane_id_, .kind = kind == u"hunk"_s ? nvim::ReviewSlotKind::hunk : nvim::ReviewSlotKind::card, .id = id, .comment = comment, .action = value});
   }
 
-  void NvimItem::closeThread() {
-    if (controller_ != nullptr) {
-      controller_->closeThread(pane_id_);
-    }
-  }
-
-  // Where each slot of the review is, from the grids that keep it, with the cards it shows.
+  // The threads of the review, when its cards changed, and where each is on screen, when the
+  // grids that keep their slots moved.
   void NvimItem::projectReview(const nvim::Editor& editor) {
+    if (cards_revision_ != editor.cards_revision) {
+      cards_revision_ = editor.cards_revision;
+      threads_.clear();
+
+      for (const auto& card : editor.cards) {
+        if (card->kind == nvim::ReviewSlotKind::card && card->comment == card->id) {
+          threads_.append(QVariantMap{
+              {u"id"_s, static_cast<qulonglong>(card->id)},
+              {u"open"_s, (card->flags & nvim::NvimCard::open) != 0},
+              {u"cards"_s, threadCards(editor, card->id)},
+          });
+        }
+      }
+
+      threadsChanged();
+    }
+
     const auto slotted = [](const nvim::Grid& grid) {
       return !grid.slots.empty() && grid.placement != nvim::NvimPlacement::hidden && grid.placement != nvim::NvimPlacement::external;
     };
@@ -659,9 +651,9 @@ namespace telar::gui::qt {
 
     review_revision_ = editor.review_revision;
     review_bounds_.clear();
+    places_.clear();
 
     const auto cell = font_.cell;
-    QVariantList slots;
 
     for (const auto& grid : editor.grids) {
       if (!slotted(*grid)) {
@@ -672,29 +664,20 @@ namespace telar::gui::qt {
 
       review_bounds_.append(bounds);
 
+      // A thread's lines split by removed lines, or shown in two windows, are one anchor: from
+      // the top of the first to the bottom of the last.
       for (const auto& slot : grid->slots) {
-        const auto indent = slot.indent * cell.width();
+        const auto key = QString::number(slot.id);
+        const auto top = bounds.y() + (slot.row * cell.height());
+        const auto found = places_.value(key).toRectF();
+        const auto first = found.isNull() ? top : std::min(top, found.top());
+        const auto last = std::max(top + (slot.rows * cell.height()), found.isNull() ? top : found.bottom());
 
-        slots.append(QVariantMap{
-            {u"key"_s, slotName(slot.kind) + QString::number(slot.id)},
-            {u"kind"_s, slotName(slot.kind)},
-            {u"id"_s, static_cast<qulonglong>(slot.id)},
-            {u"x"_s, bounds.x() + indent},
-            {u"y"_s, bounds.y() + (slot.row * cell.height())},
-            {u"width"_s, std::max<qreal>(0, bounds.width() - indent)},
-            {u"height"_s, slot.rows * cell.height()},
-            {u"rows"_s, static_cast<int>(slot.rows)},
-            // What the grid's edges cut: rows kept above the top, and whether the bottom ends it.
-            {u"hiddenAbove"_s, static_cast<int>(slot.hidden_above)},
-            {u"cutBelow"_s, std::cmp_greater_equal(slot.row + slot.rows, grid->screen.rows())},
-            {u"cards"_s, slotCards(editor, slot.kind, slot.id)},
-        });
+        places_.insert(key, QRectF{bounds.x(), first, bounds.width(), last - first});
       }
     }
 
-    review_ = std::move(slots);
-    thread_ = editor.shown_thread == 0 ? QVariantList{} : threadCards(editor, editor.shown_thread);
-    reviewChanged();
+    placesChanged();
   }
 
   void NvimItem::projectPicker(const nvim::Editor& editor) {

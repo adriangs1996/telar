@@ -921,8 +921,8 @@ end
 
 -- `:Telar files`, `:Telar grep`, `:Telar buffers` and `:Telar messages` ask the window for its
 -- picker, and `:Telar explore` for its explorer, on the directory of the file being edited with
--- that file selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default;
--- `:Telar trust` trusts a pull request's worktree, `:Telar export` posts its review to GitHub.
+-- that file selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default,
+-- and `:Telar review pr` one of the open pull requests; `:Telar trust` trusts a pull request's worktree, `:Telar export` posts its review to GitHub.
 local sources = { "files", "grep", "buffers", "messages" }
 vim.api.nvim_create_user_command("Telar", function(command)
   local name, source = command.fargs[1], command.fargs[2]
@@ -944,6 +944,10 @@ vim.api.nvim_create_user_command("Telar", function(command)
 end, {
   nargs = "+",
   complete = function(_, line)
+    if line:match("^%S+%s+review%s+%S*$") then
+      return { "pr", "uncommitted" }
+    end
+
     return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "messages", "explore", "review", "trust", "export" } or {}
   end,
 })

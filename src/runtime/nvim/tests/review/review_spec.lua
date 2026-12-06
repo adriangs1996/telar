@@ -249,12 +249,11 @@ end
 
 check(vim.deep_equal(added, { 22, 23, 24, 25, 26, 28, 29, 45 }), "added lines are tinted: " .. vim.inspect(added))
 check(words == 1, "the changed word of the one-for-one run at 45 is marked")
-check(header and header[2] == 21 and header[4].virt_lines_above, "hunk 2's header slot stands above its first line")
+check(header and header[2] == 21 and header[4].virt_lines_above, "hunk 2's mark stands above its first line")
+check(header and header[4].sign_text == "○ " and header[4].sign_hl_group == "TelarReviewUnseen", "and says in the sign column it is not viewed")
 
 local lines = header and header[4].virt_lines or {}
-check(#lines == 5, "the header slot is one row, then the 4 removed lines: " .. #lines)
-local slot_row = lines[1] or {}
-check(slot_row[#slot_row] and slot_row[#slot_row][1] == " " and slot_row[#slot_row][2] == "TelarReviewHunk_2", "the header slot is one cell of TelarReviewHunk_2")
+check(#lines == 4, "no header row: the 4 removed lines alone: " .. #lines)
 local function text_of(row)
   local parts = {}
   for _, chunk in ipairs(row) do
@@ -264,9 +263,9 @@ local function text_of(row)
   return (table.concat(parts):gsub("^▎%s*", ""):gsub("%s+$", ""))
 end
 
-check(text_of(lines[2]) == "void Scrollback::trim(std::size_t budget) noexcept {", "the first removed line is the old trim: " .. text_of(lines[2] or {}))
+check(text_of(lines[1]) == "void Scrollback::trim(std::size_t budget) noexcept {", "the first removed line is the old trim: " .. text_of(lines[1] or {}))
 local captured, removed_word = false, false
-for _, row in ipairs({ unpack(lines, 2) }) do
+for _, row in ipairs(lines) do
   for _, chunk in ipairs(row) do
     local hl = type(chunk[2]) == "table" and chunk[2] or { chunk[2] }
     removed_chunks = removed_chunks + 1
@@ -277,12 +276,12 @@ end
 
 check(captured, "removed lines carry the old file's captures over TelarReviewRemoved")
 check(not removed_word, "a run that removes 4 lines and adds 5 has no word ranges")
-for _, chunk in ipairs(api.nvim_buf_get_extmark_by_id(buf, ns, 3, { details = true })[3].virt_lines[2]) do
+for _, chunk in ipairs(api.nvim_buf_get_extmark_by_id(buf, ns, 3, { details = true })[3].virt_lines[1]) do
   removed_word = removed_word or (type(chunk[2]) == "table" and vim.tbl_contains(chunk[2], "TelarReviewRemovedWord") and chunk[1] == "size")
 end
 
 check(removed_word, "the changed word of the removed line at 45 is marked")
-check(lines[2] and lines[2][1][1] == "▎" and lines[2][1][2] == "TelarReviewRemovedSign", "a removed line starts with the removed sign")
+check(lines[1] and lines[1][1][1] == "▎" and lines[1][1][2] == "TelarReviewRemovedSign", "a removed line starts with the removed sign")
 
 -- Stacked groups combine: a removed chunk's cells differ from the tint alone and the capture alone.
 vim.cmd("normal! 21Gzt")
@@ -306,7 +305,8 @@ local function closed()
 end
 
 check(vim.deep_equal(closed(), expected), "foldclosed() matches expected/folds.json: " .. vim.inspect(closed()))
-check(vim.fn.foldtextresult(1) == "⋯ 18 unchanged lines, 1–18", "fold text: " .. vim.fn.foldtextresult(1))
+check(vim.fn.foldtextresult(1) == "⋯ 18 unchanged lines · hunk 2 of 5", "a fold says what the hunk under it is: " .. vim.fn.foldtextresult(1))
+check(vim.wo.signcolumn == "yes:2" and vim.wo.smoothscroll, "the review's window keeps two signs and scrolls by screen rows")
 check(vim.wo.foldmethod == "manual" and vim.wo.foldminlines == 0 and vim.wo.foldtext == "v:lua.TelarReviewFoldText()", "the review window's fold options")
 
 -- Keys.
@@ -315,7 +315,7 @@ for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
   keys[map.lhs] = map
 end
 
-for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rs", " rx", " rc", " rf", " re", " rd", " ro", " rO", " ry", " rn", " rp", " rr", " ra" }) do
+for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rV", " rl", "<LeftMouse>", " rs", " rx", " rc", " rf", " re", " rd", " ry", " rn", " rp", " rr", " ra" }) do
   check(keys[key] and keys[key].desc and keys[key].desc ~= "", "buffer-local " .. key .. " with a desc")
 end
 
@@ -341,7 +341,13 @@ check(api.nvim_win_get_cursor(0)[1] == 22, "]c from line 1 reaches hunk 2 at 22"
 press("]c")
 check(api.nvim_win_get_cursor(0)[1] == 45, "]c reaches the next hunk at 45")
 press("]c")
-check(api.nvim_win_get_cursor(0)[1] == 45 and last_notice() == "Last hunk of this file. ]f goes to the next file.", "]c past the last says so")
+check(api.nvim_get_current_buf() == listed["tests/scrollback_test.cpp"] and last_sent("file").path == "tests/scrollback_test.cpp" and last_notice() == "tests/scrollback_test.cpp", "]c past the last hunk goes on to the next file's first")
+api.nvim_set_current_buf(buf)
+api.nvim_win_set_cursor(0, { 22, 0 })
+press("[c")
+check(api.nvim_get_current_buf() == listed["src/ring.hpp"] and last_notice() == "src/ring.hpp", "[c before the first goes back to the previous file's last")
+api.nvim_set_current_buf(buf)
+api.nvim_win_set_cursor(0, { 45, 0 })
 press("[c")
 check(api.nvim_win_get_cursor(0)[1] == 22, "[c goes back to 22")
 
@@ -379,7 +385,7 @@ vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
 check(vim.deep_equal(vim.b.telar_review, { hunk = 2, hunks = 5, viewed = 0, pending = 0, folds_closed = 3, folds = 3 }), "status: " .. vim.inspect(vim.b.telar_review))
 press("zR")
 check(vim.b.telar_review.folds_closed == 0 and last_notice() == "Whole file. zM folds back to the diff.", "zR opens every fold and says so")
-check(#marks() > 0 and header and #api.nvim_buf_get_extmark_by_id(buf, ns, 2, { details = true })[3].virt_lines == 5, "removed lines stay after zR")
+check(#marks() > 0 and header and #api.nvim_buf_get_extmark_by_id(buf, ns, 2, { details = true })[3].virt_lines == 4, "removed lines stay after zR")
 press("zM")
 check(vim.b.telar_review.folds_closed == 3, "zM closes them again")
 api.nvim_win_set_cursor(0, { 1, 0 })
@@ -427,7 +433,8 @@ local viewed = last_sent("viewed")
 check(viewed and viewed.key == "k1" and viewed.path == "src/scrollback.cpp" and viewed.id == scrollback_hunks[1].id and viewed.viewed == true, "<leader>rv sends viewed for the hunk")
 check(api.nvim_win_get_cursor(0)[1] == 45, "marking viewed moves to the next unseen hunk")
 press(" rv")
-check(last_notice() == "Viewed. ]f goes to the next file.", "marking the last says so")
+check(api.nvim_get_current_buf() == listed["tests/scrollback_test.cpp"] and last_notice() == "tests/scrollback_test.cpp", "marking the last goes on to the next file with a hunk not viewed")
+api.nvim_set_current_buf(buf)
 
 vim.bo[buf].modified = true
 sent = {}
@@ -457,25 +464,53 @@ api.nvim_win_set_cursor(0, { 30, 0 })
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
 check(api.nvim_win_get_cursor(0)[1] == 30 and #marks() == before, "a second file call places the same marks and keeps the cursor")
 
--- Slots: the thread under line 28, resized when the window measures it.
-local thread = api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details = true })
-check(thread[1] == 27 and not thread[3].virt_lines_above and #thread[3].virt_lines == 3, "the thread's slot is 3 rows under line 28")
-check(thread[3].virt_lines[1][1][2] == "TelarReviewSlot_7", "slot rows carry TelarReviewSlot_7")
-check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).bg ~= nil or api.nvim_get_hl(0, { name = "Normal" }).bg == nil, "the slot group has the editor's background")
--- The rows a slot keeps, as the runtime was last told them.
-local function kept_rows(name)
-  for index = #sent, 1, -1 do
-    if sent[index].method == "telar_slot" and sent[index].message[1] == name then
-      return sent[index].message[2]
-    end
-  end
+-- Threads: no row of the buffer's, a sign in a group of their own on each of their lines and,
+-- at the end of the last, who wrote it.
+local threads_ns = api.nvim_create_namespace("telar_review_threads")
+local function thread_marks()
+  return api.nvim_buf_get_extmarks(buf, threads_ns, 0, -1, { details = true })
 end
 
-_G.__telar_review(vim.json.encode({ kind = "measured", id = "7", slot = "card", rows = 5 }))
-check(#api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details = true })[3].virt_lines == 5, "measured resizes the slot")
-check(kept_rows("TelarReviewSlot_7") == 5, "and the runtime is told the rows it keeps")
+local signed, label = nil, nil
+for _, mark in ipairs(thread_marks()) do
+  signed = mark[4].sign_hl_group == "TelarReviewSlot_7" and mark or signed
+  label = mark[4].virt_text and mark or label
+end
+
+check(signed and signed[2] == 27 and signed[4].sign_text == "◆ " and signed[4].priority == 5000, "the thread's sign is on line 28, in TelarReviewSlot_7")
+check(label and label[2] == 27 and label[4].virt_text_pos == "eol" and label[4].virt_text[1][1] == " you ", "its last line ends with who wrote it")
+check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).fg ~= nil, "the sign is in the colour of its kind")
+for _, mark in ipairs(marks()) do
+  check(not mark[4].virt_lines or mark[2] ~= 27 or mark[4].virt_lines_above, "no row is kept under the thread's line")
+end
+
+_G.__telar_review(file_call("k1", scrollback_hunks, { { id = "8", from = 24, to = 26, author = "claude", state = "draft", severity = "blocker", source = "No.", rows = 3 }, { id = "9", parent = "8", from = 24, to = 26, author = "you", state = "pending", source = "Why?", rows = 0 } }))
+local range = {}
+for _, mark in ipairs(thread_marks()) do
+  range[#range + 1] = mark[4].sign_text and (mark[2] + 1 .. mark[4].sign_text) or mark[4].virt_text[1][1]
+end
+
+table.sort(range)
+check(vim.deep_equal(range, { " claude · blocker · 1 reply ", "24◆ ", "25│ ", "26│ " }), "a range is signed on each of its lines and a blocker says so: " .. vim.inspect(range))
+
+-- A click in the sign column: a hunk's first line toggles it viewed, a thread's line opens it,
+-- the text is clicked as ever.
+local getmousepos = vim.fn.getmousepos
+local function click(line, wincol)
+  vim.fn.getmousepos = function()
+    return { winid = api.nvim_get_current_win(), line = line, wincol = wincol }
+  end
+  local typed = keys["<LeftMouse>"].callback()
+  vim.fn.getmousepos = getmousepos
+  settle()
+  return typed
+end
+
+sent = {}
+check(click(22, 1) == "" and last_sent("viewed") and last_sent("viewed").id == scrollback_hunks[1].id and last_sent("viewed").viewed, "a click on hunk 2's sign marks it viewed")
+check(click(25, 1) == "" and last_sent("open_thread") and last_sent("open_thread").id == "8", "a click on a thread's sign opens it")
+check(click(25, 20) == "<LeftMouse>", "a click on the text is a click")
 _G.__telar_review(file_call("k1", scrollback_hunks, comments))
-check(#api.nvim_buf_get_extmark_by_id(buf, ns, 0x40000000 + 7, { details = true })[3].virt_lines == 5, "a measured slot keeps its rows when placed again")
 
 -- Comments.
 local function float_title()
@@ -532,8 +567,12 @@ settle()
 check(last_sent("comment").edit == "7" and last_sent("comment").source == "Keep both together.", "<leader>re sends the edit")
 press(" rd")
 check(last_sent("delete").id == "7", "<leader>rd deletes the pending comment")
-press(" ro")
-check(last_sent("expand").id == "7", "<leader>ro expands the open thread")
+local tinted = 0
+for _, mark in ipairs(thread_marks()) do
+  tinted = tinted + (mark[4].line_hl_group == "TelarReviewOpen" and 1 or 0)
+end
+
+check(tinted == 1, "the open thread's line is tinted")
 
 -- Suggestions: <leader>rp, or a click on Apply, puts the open thread's suggestion in place of the
 -- lines it is on, in the buffer only, and u takes it back; lines changed since are refused.
@@ -640,7 +679,7 @@ end
 
 local green, background = tonumber(theme.chrome.green:sub(2), 16), tonumber(theme.background:sub(2), 16)
 check(api.nvim_get_hl(0, { name = "TelarReviewAdded" }).bg == blend(green, background, 0.11), "added lines are green over the theme's background")
-check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).bg ~= nil, "slot groups are defined again after the theme")
+check(api.nvim_get_hl(0, { name = "TelarReviewSlot_7" }).fg ~= nil, "thread groups are painted again after the theme")
 
 -- Range reviews are read-only.
 run({ "git", "add", "-u" })
@@ -670,6 +709,32 @@ check(#sent == 0 and last_notice() == "This review is of a range: it is read-onl
 press(" rx")
 check(api.nvim_buf_get_lines(range_buf, 21, 22, false)[1] == "  std::size_t Scrollback::trim(std::size_t budget) noexcept {" and last_notice() == "This review is of a range: it is read-only.", "the range shows the committed line and refuses revert")
 
+-- A range's keys need no leader: J and K step through hunks into the next file, m marks one
+-- viewed and goes on, M the whole file.
+local range_keys = {}
+for _, map in ipairs(api.nvim_buf_get_keymap(range_buf, "n")) do
+  range_keys[map.lhs] = map
+end
+
+check(range_keys.m and range_keys.M and range_keys.J and range_keys.K and range_keys.t and range_keys.T and range_keys.c, "a range maps m M J K t T c")
+check(not keys.m and not keys.J and not keys.c, "a working-tree review leaves them to editing")
+api.nvim_win_set_cursor(0, { 1, 0 })
+range_keys.J.callback()
+check(api.nvim_win_get_cursor(0)[1] == 22, "J reaches the first hunk")
+api.nvim_win_set_cursor(0, { 45, 0 })
+range_keys.J.callback()
+check(api.nvim_get_current_buf() == range_ring, "J past the last goes on to the next file")
+api.nvim_set_current_buf(range_buf)
+sent = {}
+range_keys.M.callback()
+local marked = 0
+for _, entry in ipairs(sent) do
+  marked = marked + (entry.message.op == "viewed" and entry.message.viewed and 1 or 0)
+end
+
+check(marked == 2 and api.nvim_get_current_buf() == range_ring, "M marks the file's 2 hunks viewed and goes on to the next file with one not viewed")
+api.nvim_set_current_buf(range_buf)
+
 -- gs: the base beside the file, both in diff mode.
 local review_win = api.nvim_get_current_win()
 press("gs")
@@ -691,6 +756,76 @@ press("]f")
 check(api.nvim_get_current_tabpage() == original_tab and api.nvim_get_current_buf() == listed["tests/scrollback_test.cpp"] and last_sent("file").path == "tests/scrollback_test.cpp", "]f switches buffers in place and asks for the next file")
 api.nvim_set_current_buf(buf)
 
+-- The review's files beside the code, shown and hidden by <leader>rl: the file shown marked,
+-- each with its flags, blockers and hunks viewed.
+local function panel_win()
+  return vim.fn.bufwinid("telar-review://files")
+end
+
+local function panel_lines()
+  return api.nvim_buf_get_lines(vim.fn.bufnr("telar-review://files"), 0, -1, false)
+end
+
+local function panel_key(lhs)
+  for _, map in ipairs(api.nvim_buf_get_keymap(vim.fn.bufnr("telar-review://files"), "n")) do
+    if map.lhs == lhs then
+      return map.callback
+    end
+  end
+end
+
+local function panel_row(path)
+  for index, text in ipairs(panel_lines()) do
+    if text:find(path, 1, true) then
+      return index, text
+    end
+  end
+end
+
+check(panel_win() == -1, "the list is hidden until asked for")
+press(" rl")
+check(panel_win() ~= -1 and api.nvim_win_get_width(panel_win()) == 40 and api.nvim_get_current_buf() == buf, "<leader>rl shows it beside the code, 40 columns wide, and the cursor stays in the code")
+_G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 1, pending = 0, blockers = { ["src/scrollback.cpp"] = 2 }, files = {
+  { path = "src/scrollback.cpp", group = "code", flags = "ci", hunks = 2, viewed = 0 },
+  { path = "src/ring.hpp", group = "code", hunks = 1, viewed = 1 },
+  { path = "tests/scrollback_test.cpp", group = "tests", hunks = 1, viewed = 0 },
+  { path = "docs/configuration.md", group = "docs", hunks = 1, viewed = 0 },
+  { path = "assets/ref.png", group = "folded", folded = true, hunks = 0, viewed = 0 },
+} }))
+local rows = panel_lines()
+check(rows[1] == " REVIEW fix-scrollback" and rows[2] == " 1 of 5 hunks viewed", "the list says what is reviewed and how much is viewed: " .. vim.inspect(rows))
+local groups = vim.tbl_filter(function(text)
+  return vim.tbl_contains({ " flagged", " code", " tests", " docs", " folded" }, text)
+end, rows)
+check(vim.deep_equal(groups, { " flagged", " code", " tests", " docs", " folded" }), "files by group, flagged first: " .. vim.inspect(groups))
+local _, scrollback_row = panel_row("src/scrollback.cpp")
+check(scrollback_row == "▸○ src/scrollback.cpp" .. (" "):rep(9) .. "ci ◆2 0/2 ", "the file shown is marked, with its flags, blockers and hunks viewed: " .. tostring(scrollback_row))
+local ring_at, ring_row = panel_row("src/ring.hpp")
+check(ring_row and ring_row:sub(1, #" ✓ src/ring.hpp") == " ✓ src/ring.hpp" and vim.endswith(ring_row, " 1/1 "), "a file viewed whole is ticked: " .. tostring(ring_row))
+local _, png_row = panel_row("assets/ref.png")
+check(png_row and png_row:sub(1, #" · ") == " · " and vim.endswith(png_row, " folded "), "a folded file is listed, not counted: " .. tostring(png_row))
+
+local code_win = api.nvim_get_current_win()
+api.nvim_set_current_win(panel_win())
+api.nvim_win_set_cursor(0, { ring_at, 0 })
+panel_key("<CR>")()
+check(api.nvim_get_current_win() == code_win and api.nvim_get_current_buf() == listed["src/ring.hpp"] and last_sent("file").path == "src/ring.hpp", "Enter opens the file in the code's window and goes back to it")
+check(vim.startswith(select(2, panel_row("src/ring.hpp")), "▸"), "and the list marks it")
+api.nvim_set_current_buf(buf)
+check(vim.startswith(select(2, panel_row("src/scrollback.cpp")), "▸"), "the list follows the file the code's window shows")
+
+api.nvim_set_current_win(panel_win())
+panel_key("q")()
+check(panel_win() == -1 and api.nvim_get_current_win() == code_win, "q hides the list")
+_G.__telar_review(open_fixture)
+check(panel_win() == -1, "hidden, it stays hidden when a review opens")
+press(" rl")
+_G.__telar_review(open_fixture)
+check(panel_win() ~= -1 and api.nvim_get_current_win() == code_win, "shown, a review opens with it")
+press(" rl")
+check(panel_win() == -1, "<leader>rl hides it")
+api.nvim_set_current_buf(buf)
+
 -- An open answered from one file: the runtime sends that file with it, and the totals once it read the rest.
 local partial = { hunks = 1, viewed = 0, pending = 0, partial = true }
 local before = #sent
@@ -699,10 +834,10 @@ check(not asked_file(before), "open does not ask for the file the runtime sends 
 _G.__telar_review(vim.json.encode({ kind = "file", key = "k1", path = "src/ring.hpp", hunks = ring_hunks, comments = {}, summary = partial }))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "ring.hpp opens on new line 14, hunk 1")
 line = status_line()
-check(line:sub(1, #"\u{f06e} hunk 1 of …  0 of … viewed  0 pending") == "\u{f06e} hunk 1 of …  0 of … viewed  0 pending", "the totals to come: " .. line)
+check(line:sub(1, #"\u{f06e} hunk 1 of …  telar  0 of … viewed  0 pending") == "\u{f06e} hunk 1 of …  telar  0 of … viewed  0 pending", "the totals to come: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, files = { { path = "src/scrollback.cpp" }, { path = "src/ring.hpp" } } }))
 line = status_line()
-check(line:sub(1, #"\u{f06e} hunk 1 of 5  0 of 5 viewed  0 pending") == "\u{f06e} hunk 1 of 5  0 of 5 viewed  0 pending", "then the whole review's: " .. line)
+check(line:sub(1, #"\u{f06e} hunk 1 of 5  telar  0 of 5 viewed  0 pending") == "\u{f06e} hunk 1 of 5  telar  0 of 5 viewed  0 pending", "then the whole review's: " .. line)
 check(vim.b.telar_review.partial == nil, "no longer partial")
 _G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "placed again, it stays on new line 14, hunk 1")
@@ -751,6 +886,32 @@ check(table.concat(vim.fn.readfile(bin .. "/gh-args"), " ") == "api --method POS
 check(vim.deep_equal(vim.json.decode(table.concat(vim.fn.readfile(bin .. "/gh-input"), "\n")), payload), "the payload it posts")
 check(vim.tbl_contains(notices, "Exported 3 comments to pull request #7 as a pending review: submit it on GitHub."), "and says so")
 
+-- `:Telar review pr`: the open pull requests from gh, those waiting for a review first and drafts
+-- last, each with its checks; the one picked is reviewed.
+local pulls = {
+  { number = 3, title = "Draft", author = { login = "ana" }, isDraft = true, reviewDecision = "", statusCheckRollup = {} },
+  { number = 5, title = "Approved", author = { login = "bo" }, isDraft = false, reviewDecision = "APPROVED", statusCheckRollup = { { status = "COMPLETED", conclusion = "SUCCESS" } } },
+  { number = 8, title = "Waiting", author = { login = "cy" }, isDraft = false, reviewDecision = "REVIEW_REQUIRED", statusCheckRollup = { { status = "COMPLETED", conclusion = "SUCCESS" }, { status = "COMPLETED", conclusion = "FAILURE" } } },
+  { number = 9, title = "Running", author = { login = "di" }, isDraft = false, reviewDecision = "REVIEW_REQUIRED", statusCheckRollup = { { status = "IN_PROGRESS" } } },
+}
+local labels = vim.tbl_map(function(item)
+  return item.label
+end, review_module.pull_requests(pulls))
+check(vim.deep_equal(labels, { "#9 Running · di · … checks · review required", "#8 Waiting · cy · ✗ checks · review required", "#5 Approved · bo · ✓ checks · approved", "#3 Draft · ana · draft" }), "pull requests in the order to review: " .. vim.inspect(labels))
+vim.fn.writefile({ "#!/bin/sh", "printf '%s\\n' \"$@\" > " .. vim.fn.shellescape(bin .. "/gh-args"), "cat <<'EOF'", vim.json.encode(pulls), "EOF" }, bin .. "/gh")
+sent = {}
+vim.cmd("Telar review pr")
+local offered
+vim.wait(5000, function()
+  offered = sent[#sent] and sent[#sent].method == "telar_prompt" and sent[#sent].message or nil
+  return offered ~= nil
+end)
+check(offered and offered[3] == "Review a pull request" and vim.deep_equal(offered[5], labels), ":Telar review pr offers the open pull requests")
+check(table.concat(vim.fn.readfile(bin .. "/gh-args"), " "):match("^pr list %-%-state open") ~= nil, "listed with gh pr list")
+_G.__telar_prompt_answer(offered and offered[1] or 0, true, 2)
+settle()
+check(last_sent("open") and last_sent("open").source == "pr:8", "the one picked is opened as pr:N")
+
 -- Noise: a hunk that changes only spaces folds with the unchanged lines, the lines a move took
 -- elsewhere are dimmed, and C's parser names the function each hunk is in.
 local noise = { "int add(int a, int b) {", "  return a + b;", "}", "", "int sub(int a, int b) {", "  int d = a - b;", "  return d;", "}", "" }
@@ -774,7 +935,7 @@ sent = {}
 _G.__telar_review(vim.json.encode({ kind = "file", key = "k4", path = "src/noise.c", hunks = noise_hunks, comments = {}, summary = summary }))
 local noise_buf = api.nvim_get_current_buf()
 check(vim.fn.foldclosed(6) == 1 and vim.fn.foldclosed(27) == -1, "the whitespace-only hunk at 6 folds with the unchanged lines, the real one at 27 does not")
-check(vim.fn.foldtextresult(1) == "⋯ 23 unchanged lines, 1–23 · 1 hunk changes only whitespace", "the fold says it holds one: " .. vim.fn.foldtextresult(1))
+check(vim.fn.foldtextresult(1) == "⋯ 23 unchanged lines · 1 hunk changes only whitespace · mul · hunk 2 of 5", "the fold says it holds one, and names the function of the hunk under it: " .. vim.fn.foldtextresult(1))
 local moved_rows = 0
 for _, mark in ipairs(api.nvim_buf_get_extmarks(noise_buf, ns, 0, -1, { details = true })) do
   for _, row in ipairs(mark[4].virt_lines or {}) do
@@ -784,11 +945,9 @@ for _, mark in ipairs(api.nvim_buf_get_extmarks(noise_buf, ns, 0, -1, { details 
 end
 
 check(moved_rows == 3, "the 3 removed lines a move took to src/b.c are dimmed: " .. moved_rows)
-local symbols = last_sent("symbols")
-check(symbols and symbols.key == "k4" and symbols.path == "src/noise.c" and symbols.symbols["00000000000000a2"] == "sub" and symbols.symbols["00000000000000a3"] == "mul", "the symbol of each hunk goes to the runtime: " .. vim.inspect(symbols))
-sent = {}
-_G.__telar_review(vim.json.encode({ kind = "file", key = "k4", path = "src/noise.c", hunks = noise_hunks, comments = {}, summary = summary }))
-check(last_sent("symbols") == nil, "placing the file again with the same symbols sends none")
+api.nvim_win_set_cursor(0, { 27, 0 })
+vim.api.nvim_exec_autocmds("CursorMoved", { buffer = noise_buf })
+check(vim.b.telar_review.symbol == "mul" and last_sent("symbols") == nil, "the status names the hunk's function; the runtime is not told")
 vim.cmd("normal! zR")
 check(vim.fn.foldclosed(6) == -1, "zR shows the whole file")
 

@@ -399,8 +399,6 @@ namespace telar::runtime {
       wrote(reader);
     } else if (method == "telar_review") {
       reviewed(reader);
-    } else if (method == "telar_slot") {
-      slotted(reader);
     } else if (method == "telar_status") {
       placedStatus(reader);
     } else if (method == "telar_cmdline") {
@@ -645,16 +643,6 @@ namespace telar::runtime {
     }
 
     pulse_.written = written_.everything || !written_.paths.empty();
-  }
-
-  // `[name, rows]`: the review module keeps `rows` rows for the slot its group `name` marks.
-  void NvimEditor::slotted(msgpack::Reader& reader) {
-    const auto name = reader.tuple(2) ? reader.string() : ds::none;
-    std::uint64_t rows = 0;
-
-    if (name && reader.unsignedInteger(rows) && rows <= std::numeric_limits<std::uint16_t>::max()) {
-      screen_.slotRows(*name, static_cast<std::uint16_t>(rows));
-    }
   }
 
   // `[json]`: what the review module asks the runtime. Kept as it came, to the review's worker,

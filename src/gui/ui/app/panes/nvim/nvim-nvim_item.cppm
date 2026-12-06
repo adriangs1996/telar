@@ -145,21 +145,19 @@ export namespace telar::gui::qt {
     [[qt::invokable]] void forgetMessages(const QStringList& keys);
     // Puts `text` on the clipboard, as a notice chosen in the picker.
     [[qt::invokable]] void copyText(const QString& text);
-    // The review the editor shows. A slot is "card" or "hunk", by its id; it was drawn in `rows`
-    // rows. A button of a card was clicked: open, reply, edit, remove, accept, dismiss, apply,
-    // expand, show_all or toggle_viewed. And the thread shown over the pane was closed.
-    [[qt::invokable]] void measureSlot(const QString& kind, qulonglong id, int rows);
+    // A button of a card of the review the editor shows was clicked: open, reply, edit, remove,
+    // accept, dismiss or apply.
     [[qt::invokable]] void cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action);
-    [[qt::invokable]] void closeThread();
 
-    // The slots of the review, where the editor's grids keep them, each with its cards: what
-    // the window draws in their rows. And the cards of the thread shown over the pane.
-    [[tbc::hot_path]] [[nodiscard]] inline QVariantList review() const {
-      return review_;
+    // The threads of the file the review shows, each its id, whether it is open and its cards,
+    // which change only with them. And where each is on screen, by its id: the top of its first
+    // line and its rows' height, which change as the editor scrolls.
+    [[tbc::hot_path]] [[nodiscard]] inline QVariantList threads() const {
+      return threads_;
     }
 
-    [[tbc::hot_path]] [[nodiscard]] inline QVariantList shownThread() const {
-      return thread_;
+    [[tbc::hot_path]] [[nodiscard]] inline QVariantMap places() const {
+      return places_;
     }
 
     // What a grid's item reads to draw: the editor as last shown, and how its cells are drawn.
@@ -215,7 +213,8 @@ export namespace telar::gui::qt {
     [[qt::signal]] void tablineChanged();
     [[qt::signal]] void statusLineChanged();
     [[qt::signal]] void promptChanged();
-    [[qt::signal]] void reviewChanged();
+    [[qt::signal]] void threadsChanged();
+    [[qt::signal]] void placesChanged();
     // A frame was applied, or how cells are drawn changed: each grid's item draws again.
     [[qt::signal]] void frameShown();
     // A button was pressed on the editor: its pane takes the focus.
@@ -329,11 +328,12 @@ export namespace telar::gui::qt {
     std::uint64_t tabs_revision_ = 0;
     std::uint64_t prompt_revision_ = 0;
     std::uint64_t review_revision_ = 0;
+    std::uint64_t cards_revision_ = 0;
     // The bounds of the grids that keep slots, in order: a slot moves with them, not with the
     // cursor line that also counts as a layout change.
     QList<QRectF> review_bounds_;
-    QVariantList review_;
-    QVariantList thread_;
+    QVariantList threads_;
+    QVariantMap places_;
     application::nvim::EditorCursor blink_cursor_;
     // The button a drag holds, and the wheel's travel not yet a whole row.
     ds::Option<application::nvim::NvimMouseButton> held_;
@@ -359,8 +359,8 @@ export namespace telar::gui::qt {
         telar::qt::property("tabline", &NvimItem::tabline).withNotify(&NvimItem::tablineChanged),
         telar::qt::property("statusLine", &NvimItem::statusLine).withNotify(&NvimItem::statusLineChanged),
         telar::qt::property("prompt", &NvimItem::prompt).withNotify(&NvimItem::promptChanged),
-        telar::qt::property("review", &NvimItem::review).withNotify(&NvimItem::reviewChanged),
-        telar::qt::property("thread", &NvimItem::shownThread).withNotify(&NvimItem::reviewChanged),
+        telar::qt::property("threads", &NvimItem::threads).withNotify(&NvimItem::threadsChanged),
+        telar::qt::property("places", &NvimItem::places).withNotify(&NvimItem::placesChanged),
         telar::qt::property("picker", &NvimItem::picker).withNotify(&NvimItem::pickerChanged),
         telar::qt::property("prediction", &NvimItem::prediction).withNotify(&NvimItem::predictionChanged),
         telar::qt::property("predictionOrigin", &NvimItem::predictionOrigin).withNotify(&NvimItem::predictionChanged)

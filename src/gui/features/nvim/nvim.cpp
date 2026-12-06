@@ -419,6 +419,8 @@ namespace telar::gui::features::nvim {
         link(made_in),
         files(made_in),
         explore(made_in),
+        review_root(made_in),
+        review_source(made_in),
         cards(made_in),
         card_parts(made_in) {}
 
@@ -679,7 +681,8 @@ namespace telar::gui::features::nvim {
   }
 
   AwaitedReview::AwaitedReview(Memory& memory)
-      : source(memory),
+      : root(memory),
+        source(memory),
         path(memory),
         directory(memory) {}
 
@@ -694,6 +697,7 @@ namespace telar::gui::features::nvim {
     awaited.waiting = true;
     awaited.pane = 0;
     awaited.workspace = review.workspace;
+    awaited.root.assign(review.root);
     awaited.source.assign(review.source);
     awaited.path.assign(review.path);
     awaited.directory.assign(review.directory);
@@ -720,9 +724,24 @@ namespace telar::gui::features::nvim {
     auto& awaited = Access::awaited(state);
 
     awaited.waiting = false;
+    if (auto* editor = pane_id == 0 ? nullptr : Access::find(state, pane_id)) {
+      editor->review_root.assign(awaited.root.view());
+      editor->review_source.assign(awaited.source.view());
+    }
+
     if (pane_id != 0 && !awaited.directory.empty()) {
       static_cast<void>(explore(state, pane_id, awaited.directory.view(), true));
     }
+  }
+
+  ds::Option<std::uint64_t> reviewing(const State& state, std::string_view root, std::string_view source) noexcept {
+    for (const auto& editor : Access::editors(state).view()) {
+      if (!root.empty() && editor->review_root.view() == root && editor->review_source.view() == source) {
+        return editor->pane_id;
+      }
+    }
+
+    return ds::none;
   }
 
   Editor* Access::find(State& state, std::uint64_t pane_id) noexcept {
@@ -925,7 +944,7 @@ namespace telar::gui::features::nvim {
         return !same(card) && !(message.comment == message.id && card->kind == ReviewSlotKind::card && card->id == message.id);
       }));
 
-      ++editor->review_revision;
+      ++editor->cards_revision;
       return Received::presented;
     }
 
@@ -976,23 +995,8 @@ namespace telar::gui::features::nvim {
     editor->card_parts.shrinkToFit();
 
     card.document_key = ++editor->next_document;
-    if ((message.flags & NvimCard::show) != 0) {
-      editor->shown_thread = message.id;
-    }
-
-    ++editor->review_revision;
+    ++editor->cards_revision;
     return Received::presented;
-  }
-
-  bool closeThread(State& state, std::uint64_t pane_id) noexcept {
-    auto* editor = Access::find(state, pane_id);
-    if (editor == nullptr || editor->shown_thread == 0) {
-      return false;
-    }
-
-    editor->shown_thread = 0;
-    ++editor->review_revision;
-    return true;
   }
 
   const ReviewCard* card(const Editor& editor, ReviewSlotKind kind, std::uint64_t id, std::uint64_t comment) noexcept {

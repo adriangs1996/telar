@@ -209,8 +209,10 @@ namespace telar::gui::qt {
       moved_seen_ = moved;
       auto* const scene_window = window();
       const auto* const controller = editor_->controller();
-      // The setting a terminal's rows follow: without it they arrive at once.
-      if (moved != before && isVisible() && scene_window != nullptr && controller != nullptr && controller->configuration().scroll.smooth) {
+      // The setting a terminal's rows follow: without it they arrive at once. A grid that keeps
+      // a review's slots never slides: what the window draws on them is placed on the rows'
+      // last place, and would stand there while its lines were still on their way.
+      if (moved != before && isVisible() && scene_window != nullptr && controller != nullptr && controller->configuration().scroll.smooth && current->slots.empty()) {
         slide(static_cast<double>(moved - before) * editor_->cellHeight(), *current, *scene_window, controller->configuration().scroll);
       } else {
         // The rows drawn view the grid's cells, which this frame changed; at rest, the editor

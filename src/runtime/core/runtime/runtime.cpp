@@ -2909,17 +2909,6 @@ namespace telar::runtime {
       return "open";
     }
 
-    // `{"kind":…,"id":"<id>","slot":…` and what `fields` adds, then `}`.
-    template <typename Fields>
-    tbc::val_a<ds::String<ConcurrentMemory>> slotCall(tbc::mut_a<ConcurrentMemory> memory, std::string_view kind, ReviewSlotKind slot, std::uint64_t id, const Fields& fields) {
-      ds::String<ConcurrentMemory> json{memory};
-
-      ds::formatTo(json, R"({{"kind":"{}","id":"{}","slot":"{}")", kind, id, slotName(slot));
-      fields(json);
-      json.push('}');
-      return json;
-    }
-
   }
 
   template <EventLoop Poller, typename Background>
@@ -2948,14 +2937,9 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimSlotMeasured& message) {
-    const auto json = slotCall(memory_, "measured", message.kind, message.id, [&](ds::String<ConcurrentMemory>& out) {
-      ds::formatTo(out, R"(,"rows":{})", message.rows);
-    });
-
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.review(json.view());
-    });
+  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimSlotMeasured& /*message*/) {
+    // An older window measured a card the editor no longer keeps rows for.
+    static_cast<void>(requireClient(clients_, identity));
   }
 
   template <EventLoop Poller, typename Background>
@@ -2963,11 +2947,9 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimCardAction& message) {
     // A button on a reply acts on that reply; the thread's own on the thread.
     const auto id = message.comment != 0 ? message.comment : message.id;
-    const auto json = slotCall(memory_, "action", message.kind, id, [&](ds::String<ConcurrentMemory>& out) {
-      out.append(R"(,"action":")");
-      out.append(actionName(message.action));
-      out.push('"');
-    });
+    ds::String<ConcurrentMemory> json{memory_};
+
+    ds::formatTo(json, R"({{"kind":"action","id":"{}","slot":"{}","action":"{}"}})", id, slotName(message.kind), actionName(message.action));
 
     panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
       return editor.review(json.view());

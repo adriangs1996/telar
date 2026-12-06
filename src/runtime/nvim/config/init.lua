@@ -137,6 +137,11 @@ local function review_words(review)
     word(not review.partial and review.hunks > 0 and review.viewed >= review.hunks and "all viewed" or ("%d of %s viewed"):format(review.viewed, of), "TelarStatusDim", { drop = 3 }),
     word(("%d pending"):format(review.pending), "TelarStatusDim", { drop = 3 }),
   }
+  -- The function, class or method the hunk is in, which no header names any more.
+  if type(review.symbol) == "string" then
+    table.insert(words, 2, word(review.symbol, "TelarStatusDim", { drop = 3 }))
+  end
+
   -- The last build or test run in the worktree, and the files changed since it.
   local evidence = review.evidence
   if type(evidence) == "table" then
@@ -360,7 +365,16 @@ local function draw_guides(window, buffer, top, bottom)
   local repeated = vim.wo[window].wrap and vim.wo[window].breakindent
   local parent, current
 
-  for line = top, math.min(bottom, vim.api.nvim_buf_line_count(buffer)) do
+  local last = math.min(bottom, vim.api.nvim_buf_line_count(buffer))
+  local line = top
+  while line <= last do
+    -- A closed fold is one row of its text: a guide would cover it.
+    local folded = vim.fn.foldclosedend(line)
+    if folded ~= -1 then
+      line = folded + 1
+      goto next
+    end
+
     local indent = indents[line]
     if not indent then
       local following = vim.fn.nextnonblank(line)
@@ -388,6 +402,9 @@ local function draw_guides(window, buffer, top, bottom)
         vim.api.nvim_buf_set_extmark(buffer, guides, line - 1, 0, mark)
       end
     end
+
+    line = line + 1
+    ::next::
   end
 end
 

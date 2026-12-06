@@ -80,7 +80,9 @@ export {
       hunk,
     };
 
-    // What a click on a card or a hunk header asks; the key that does the same is named beside it.
+    // What a click on a card asks; the key that does the same is named beside it. `expand`,
+    // `show_all` and `toggle_viewed` are what windows of cqp00018 to cqp00020 sent, when cards
+    // stood between the lines: no window sends them now.
     enum class ReviewAction : Byte {
       open,
       reply,
@@ -284,9 +286,9 @@ export {
               Field<&NvimReview::source, DisplayText16<ReviewWireLimits::source_bytes>, "source">,
               Field<&NvimReview::path, Text16<ReviewWireLimits::path_bytes>, "path">> {};
 
-    // Rows of a grid that an editor keeps for a card or a hunk header: from `row`, `rows` of them,
-    // the cells from column `indent` on, which the client paints in place of their cells. A slot
-    // the grid's top cuts keeps `hidden_above` more rows above it, scrolled out of view.
+    // Rows of a grid that carry a thread's sign: from `row`, `rows` of them, the sign at column
+    // `indent`. The client puts the thread's card beside them. `hidden_above`, the rows a card
+    // kept above the grid's top when cards stood between the lines, is always 0 now.
     struct NvimSlot {
       ReviewSlotKind kind{};
       std::uint64_t id{};
@@ -350,7 +352,8 @@ export {
       static constexpr Byte staged = 8;
       // The document is the comment's source, as text: it could not be rendered.
       static constexpr Byte plain = 32;
-      // Show the whole thread in the document view over the pane, once.
+      // Show the whole thread over the pane, once: what runtimes of cqp00018 to cqp00020 sent;
+      // none sends it now.
       static constexpr Byte show = 64;
 
       std::uint64_t pane_id{};
@@ -409,7 +412,8 @@ export {
               Field<&NvimCard::offset, u32, "offset">,
               Field<&NvimCard::bytes, SizedBytes<u32, NvimCard::chunk_bytes, 0>, "bytes">> {};
 
-    // How many rows a card takes at the width the client drew it.
+    // How many rows a card takes at the width the client drew it: what windows of cqp00018 to
+    // cqp00020 sent, when cards stood between the lines. The runtime takes it and does nothing.
     struct NvimSlotMeasured {
       std::uint64_t pane_id{};
       ReviewSlotKind kind{};

@@ -752,28 +752,8 @@ namespace {
     return flags;
   }
 
-  // The authors of the hunk cards a result sends, in order.
-  std::vector<std::string> hunkAuthors(const ReviewResult& result) {
-    std::vector<std::string> authors;
-    std::vector<Byte> arena(256 * 1024);
-    std::size_t start = 0;
-
-    for (const auto end : result.card_ends.view()) {
-      DecodeStorage storage{arena};
-      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
-
-      if (card.kind == ReviewSlotKind::hunk) {
-        authors.emplace_back(card.author);
-      }
-
-      start = end;
-    }
-
-    return authors;
-  }
-
-  // E2E-9: an agent writes a hunk in each of two turns and a shell writes two more: each hunk's
-  // header names the turn that wrote it, or `unknown`.
+  // E2E-9: an agent writes a hunk in each of two turns and a shell writes two more: each hunk
+  // names the turn that wrote it, and one no turn wrote names none.
   void namesTheTurnOfEachHunk() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture), ""};
@@ -818,17 +798,16 @@ namespace {
     });
 
     check(turns == std::vector<std::string>{"3:1", "22:none", "43:2"}, std::format("each hunk's turn: {}", turns));
-    check(hunkAuthors(placed) == std::vector<std::string>{"t1", "unknown", "t2"}, std::format("its header names it: {}", hunkAuthors(placed)));
 
     const auto docs = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key));
 
-    check(hunkAuthors(docs) == std::vector<std::string>{"unknown"}, "a file only a shell wrote is unknown");
+    check(!Reviewer::payload(docs, "file").contains("\"turn\""), "a file only a shell wrote names no turn");
 
     // A worktree no agent wrote in names no turn.
     const auto other = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
     const auto other_key = field(Reviewer::payload(other, "open"), "key");
 
-    check(hunkAuthors(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", other_key))) == std::vector<std::string>{""}, "no turn is named where none is kept");
+    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", other_key)), "file").contains("\"turn\""), "no turn is named where none is kept");
 
     // The agent whose turns wrote it works elsewhere now: its provider still wrote the change, so
     // Review with Agent offers the other provider's reviewer first.
@@ -849,8 +828,9 @@ namespace {
     check(writtenPath("Edit a.cpp").empty(), "only a tool's line");
   }
 
-  // ]t opens a thread, <leader>ro collapses it to its header row, <leader>rO shows it whole.
-  void threadsOpenAndCollapse() {
+  // ]t opens a thread, and the one open before closes; the ops of the rows cards once kept are
+  // refused.
+  void threadsOpen() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture), ""};
     const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
@@ -867,21 +847,28 @@ namespace {
 
     id = id.substr(1, id.size() - 2);
 
-    check(Reviewer::payload(written, "file").contains("\"rows\":5"), "an open thread takes its lines and header");
+    check(!Reviewer::payload(written, "file").contains("\"rows\""), "a comment keeps no rows");
 
     const auto opened = cardFlags(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, id)));
 
     check(opened.size() == 1 && (opened[0].second & NvimCard::open) != 0, "the opened thread's card says so");
 
-    const auto collapsed = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"expand","key":"{}","id":"{}"}})", key, id));
+    const auto second = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"four"}})", key));
+    std::string other;
 
-    check(Reviewer::payload(collapsed, "file").contains("\"rows\":1"), "collapsed, it takes its header row");
-    check(!cardFlags(collapsed).empty() && (cardFlags(collapsed)[0].second & (NvimCard::collapsed | NvimCard::open)) == (NvimCard::collapsed | NvimCard::open));
+    JsonValue::parse(Reviewer::payload(second, "file")).field("comments")->eachElement([&](const JsonValue& comment) {
+      other = std::string{comment.field("id")->encoded()};
+    });
 
-    const auto shown = cardFlags(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"show_all","key":"{}","id":"{}"}})", key, id)));
+    other = other.substr(1, other.size() - 2);
 
-    check(shown.size() == 1 && (shown[0].second & NvimCard::show) != 0, "show all asks the window for the document view");
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"expand","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
+    const auto moved = cardFlags(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, other)));
+
+    check(moved.size() == 2 && (moved[0].second & NvimCard::open) == 0 && (moved[1].second & NvimCard::open) != 0, "opening another closes the first");
+    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
+    for (const auto* retired : {"expand", "show_all", "symbols"}) {
+      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", retired, key, id)), "notify").contains("does not know"), std::format("{} is refused", retired));
+    }
   }
 
   void reviewsTheCommittedRange() {
@@ -1092,10 +1079,12 @@ namespace {
     const auto cards = commentCards(written);
 
     check(file.contains(R"("suggestion":["    lines_.eraseFront(dropped); // freed"],"anchored":["    lines_.eraseFront(dropped);"])"), std::format("the editor gets the suggestion and the lines it replaces: {}", file));
+    check(file.contains(R"("severity":"note")") && file.contains(R"("severity":"should fix")") && file.contains(R"("severity":"blocker","suggestion")"), std::format("the editor gets each comment's severity for its mark: {}", file));
     check(cards.size() == 3 && cards[0].severity == ReviewSeverity::note && cards[1].severity == ReviewSeverity::should_fix && cards[2].severity == ReviewSeverity::blocker, "each card's severity is its first alert's");
     check(cards.size() == 3 && cards[2].removed == "    lines_.eraseFront(dropped);" && cards[2].apply && !cards[0].apply && cards[0].removed.empty(), "the suggestion's card shows the lines it replaces, and offers Apply");
     check(cards[2].language == "cpp", "the file's extension names the language of the suggestion's lines");
     check(blockers() == 1, "the lens counts the blocker");
+    check(file.contains(R"("blockers":{"src/scrollback.cpp":1})"), std::format("the editor's list of files counts the blocker: {}", file));
 
     const auto id = cards.empty() ? 0 : cards[2].comment;
     const auto applied = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, id));
@@ -1103,6 +1092,7 @@ namespace {
     check(Reviewer::payload(applied, "file").contains(R"("state":"applied")"), "applied");
     check(commentCards(applied).size() == 3 && !commentCards(applied)[2].apply, "an applied suggestion offers Apply no more");
     check(blockers() == 0, "an applied blocker is not counted");
+    check(Reviewer::payload(applied, "file").contains(R"("blockers":{})"), "nor in the editor's list of files");
     check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, cards.empty() ? 0 : cards[1].comment)), "notify").contains("No suggestion"), "a comment without a suggestion is refused");
 
     // The lines of another suggestion change: the editor is not told what they were.
@@ -1140,28 +1130,8 @@ namespace {
     check(bytes < 4096, std::format("its bytes are its own hunks: {}", bytes));
   }
 
-  // What a hunk header shows: its anchor and its detail.
-  std::vector<std::pair<std::string, std::string>> hunkHeaders(const ReviewResult& result) {
-    std::vector<std::pair<std::string, std::string>> shown;
-    std::vector<Byte> arena(64 * 1024);
-    std::size_t start = 0;
-
-    for (const auto end : result.card_ends.view()) {
-      DecodeStorage storage{arena};
-      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
-
-      if (card.kind == ReviewSlotKind::hunk) {
-        shown.emplace_back(std::string{card.anchor}, std::string{card.detail});
-      }
-
-      start = end;
-    }
-
-    return shown;
-  }
-
   // A hunk that changes only spaces says so and is folded by the editor; a function moved to
-  // another file reads as one move from both sides; the symbol the editor names heads its hunk.
+  // another file reads as one move from both sides.
   void foldsNoise() {
     const Noise noise;
     Reviewer reviewer{std::format("{}/review.db", noise.directory.path())};
@@ -1172,26 +1142,15 @@ namespace {
 
     const auto format = placed("src/format.c");
     const auto file = Reviewer::payload(format, "file");
-    const auto headers = hunkHeaders(format);
 
     check(file.contains(R"("new_start":6,"new_count":2,"viewed":false,"staged":false,"lines")") && file.contains(R"(["+","  return d;"]],"whitespace":true)"), std::format("the indented hunk is whitespace only: {}", file));
-    check(headers.size() == 2 && headers[0].second.ends_with(" · whitespace only") && !headers[1].second.contains("whitespace"), "its header says so, the other's does not");
+    check(file.find(R"("whitespace":true)") == file.rfind(R"("whitespace":true)"), "the other hunk does not say so");
 
     const auto from = placed("src/a.c");
     const auto to = placed("src/b.c");
 
     check(Reviewer::payload(from, "file").contains(R"("moves":[{"first":0,"count":6,"removed":true,"path":"src/b.c","line":6}])"), std::format("a.c's removed lines moved to b.c: {}", Reviewer::payload(from, "file")));
     check(Reviewer::payload(to, "file").contains(R"("moves":[{"first":0,"count":6,"removed":false,"path":"src/a.c","line":3}])"), "b.c's added lines came from a.c");
-    check(hunkHeaders(from).size() == 1 && hunkHeaders(from)[0].second.ends_with(" · moved to src/b.c:6"), "the header of the side it left says where it went");
-    check(hunkHeaders(to).size() == 1 && hunkHeaders(to)[0].second.ends_with(" · moved from src/a.c:3"), "and of the side it reached, where it came from");
-
-    // The editor's tree-sitter names the function each hunk is in: the headers come again with it.
-    const auto ids = hunkIds(file);
-    const auto named = reviewer.ask(ReviewRequestKind::editor, noise.root(), std::format(R"({{"op":"symbols","key":"{}","path":"src/format.c","symbols":{{"{}":"sub","{}":"mul\u0007"}}}})", key, ids.at(0), ids.at(1)));
-
-    check(Reviewer::editor(named).empty(), "the editor is not placed again");
-    check(hunkHeaders(named).size() == 2 && hunkHeaders(named)[0].first == "@@ -6,2 +6,2 @@ sub" && hunkHeaders(named)[1].first == "@@ -20,1 +20,1 @@", std::format("each header names its symbol, a control byte refused: {}", hunkHeaders(named).empty() ? std::string{} : hunkHeaders(named)[0].first));
-    check(hunkHeaders(placed("src/format.c"))[0].first.ends_with(" sub"), "and keeps it when the file is placed again");
   }
 
   // Each flag of telar's raises on its file, and flagged files come first in the lens; the
@@ -1402,7 +1361,6 @@ namespace {
     check(reviewer.service.diffed() == 1, std::format("only the file it opens is diffed: {}", reviewer.service.diffed()));
     check(field(first, "path") == "src/ring.hpp" && hunkIds(first).size() == 1, "its hunk comes with the open");
     check(first.contains("\"partial\":true") && field(Reviewer::payload(opened, "open"), "hunks") == "1", "the totals are provisional");
-    check(hunkHeaders(opened).size() == 1 && hunkHeaders(opened)[0].second == "hunk 1 of …", "so is its header's count");
 
     const auto completed = reviewer.next(opened, fixture.main());
     const auto summary = Reviewer::payload(completed, "summary");
@@ -1416,7 +1374,6 @@ namespace {
     check(reviewer.service.diffed() == 5, std::format("the other 4 next: {}", reviewer.service.diffed()));
     check(field(summary, "hunks") == "5" && field(summary, "viewed") == "0" && files == 5 && !summary.contains("partial"), std::format("the summary has the totals and the files: {}", summary));
     check(field(placed, "path") == "src/ring.hpp" && placed.contains("\"index\":1,") && !placed.contains("partial"), "the file is placed again with its index");
-    check(hunkHeaders(completed).size() == 1 && hunkHeaders(completed)[0].second == "hunk 1 of 5", "and its header the whole count");
     check(completed.next.empty(), "nothing is left to read");
 
     const auto key = field(Reviewer::payload(opened, "open"), "key");
@@ -1435,7 +1392,7 @@ namespace {
   const telar::testing::Case case_again{"e2e.reviewsAgainAfterAFix", reviewsAgainAfterAFix};
   const telar::testing::Case case_turns{"e2e.namesTheTurnOfEachHunk", namesTheTurnOfEachHunk};
   const telar::testing::Case case_written{"service.namesWrittenPaths", namesWrittenPaths};
-  const telar::testing::Case case_threads{"service.threadsOpenAndCollapse", threadsOpenAndCollapse};
+  const telar::testing::Case case_threads{"service.threadsOpen", threadsOpen};
   const telar::testing::Case case_sources{"service.parsesSources", parsesSources};
   const telar::testing::Case case_builds{"service.namesBuildsAndTests", namesBuildsAndTests};
   const telar::testing::Case case_evidence{"e2e.showsTheLastBuildOrTest", showsTheLastBuildOrTest};

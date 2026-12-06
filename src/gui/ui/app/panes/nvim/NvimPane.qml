@@ -23,6 +23,17 @@ FocusScope {
     property double lastCommandAt: 0
     // How far a float's surface reaches past its cells.
     readonly property real floatInset: 6 * ratio
+    // The review's threads stand in a panel beside the code. Where the pane leaves the code 80
+    // columns beside it the code makes room; otherwise the panel covers the code's right side,
+    // only while the cursor is on the open thread's lines.
+    readonly property bool reviewing: view.threads.length > 0
+    readonly property real panelWidth: Math.min(Math.max(300 * ratio, width * 0.34), 460 * ratio)
+    readonly property bool panelBeside: reviewing && view.cellWidth > 0 && (width - panelWidth) / view.cellWidth >= 80
+    readonly property var openPlace: {
+        const open = view.threads.find(thread => thread.open);
+
+        return open === undefined ? undefined : view.places[String(open.id)];
+    }
     readonly property alias editor: view
     // A button was pressed on the editor: its pane takes the focus.
     signal pressed()
@@ -45,16 +56,20 @@ FocusScope {
         id: view
         objectName: "paneEditor"
         y: tabs.height
-        width: parent.width
+        width: parent.width - (root.panelBeside ? root.panelWidth : 0)
         height: parent.height - tabs.height
         focus: true
         controller: root.controller
         paneId: root.paneId
         onPressed: root.pressed()
 
-        ReviewSlots {
-            anchors.fill: parent
+        ReviewPanel {
+            objectName: "reviewPanel"
+            x: root.panelBeside ? view.width : view.width - width
+            width: root.panelWidth
+            height: view.height
             z: 5
+            visible: root.reviewing && (root.panelBeside || (root.openPlace !== undefined && view.cursorRect.y + view.cursorRect.height / 2 >= root.openPlace.y && view.cursorRect.y < root.openPlace.y + root.openPlace.height))
             editor: view
             paneId: root.paneId
             documents: root.documents
@@ -76,26 +91,15 @@ FocusScope {
                 // The room the picker leaves its preview, which the preview never draws past:
                 // not while a new size is on its way to Neovim, nor while the picker moves.
                 readonly property rect room: preview ? pick.previewArea : Qt.rect(0, 0, 0, 0)
-                // A float comes in as a dialog does: a short fade and a rise of a few units. The
-                // preview comes with its picker instead.
-                property real reveal: floating && !preview ? 0 : 1
 
                 // The preview stands where the picker's column leaves it room, to the pixel; the
-                // rest on their cells.
+                // rest on their cells. A float shows at once: a fade would hold its first frames.
                 x: preview ? room.x : record.x
-                y: (preview ? room.y : record.y) + (1 - reveal) * 6 * root.ratio
+                y: preview ? room.y : record.y
                 // The picker's preview is a float of Neovim's, drawn over the picker's surface.
                 z: preview ? 995 : record.layer
                 width: record.width
                 height: record.height
-                opacity: reveal
-
-                NumberAnimation on reveal {
-                    running: cell.floating && !cell.preview
-                    to: 1
-                    duration: 140
-                    easing.type: Easing.OutCubic
-                }
 
                 // The sides of a float Neovim borders with characters: the window frames it
                 // itself, and writes its title and its footer where those rows were.

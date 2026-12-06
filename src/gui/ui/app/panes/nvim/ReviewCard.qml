@@ -3,8 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Telar.Gui
 
-// One comment of a review thread, drawn where the editor keeps rows for it: who wrote it and
-// where it stands, its Markdown as a native document, and the buttons its keys run.
+// One comment of a review thread, in the panel beside the code: who wrote it and where it
+// stands, its Markdown as a native document, and the buttons its keys run.
 Item {
     id: card
 
@@ -18,14 +18,14 @@ Item {
     property real ratio: 1
     // A reply under the thread's first comment: no frame of its own, a rule above it.
     property bool reply: false
+    // A thread not open: the first lines of its comment and no buttons.
+    property bool compact: false
 
     readonly property color accent: record.authorKind === "you" ? colors.mauve ?? colors.accent : colors.peach ?? colors.accent
     // Each button carries the key that runs the same thing in the editor (␣ is the leader).
     readonly property var labels: ({
         "open": "Open ]t", "reply": "Reply ␣rc", "edit": "Edit ␣re", "remove": "Delete ␣rd",
-        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply ␣rp",
-        "expand": (record.collapsed ? "Expand" : "Collapse") + " ␣ro", "show_all": "Show all ␣rO",
-        "toggle_viewed": "Viewed ␣rv"
+        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply ␣rp"
     })
 
     // The chip of a comment's first alert, in the colour the document draws that alert in.
@@ -104,6 +104,8 @@ Item {
 
         Column {
             width: parent.width
+            height: card.compact ? Math.min(implicitHeight, card.theme.bodySize * 4.5) : implicitHeight
+            clip: card.compact
             visible: !card.record.collapsed && !card.record.plain
 
             Repeater {
@@ -189,6 +191,8 @@ Item {
             text: card.record.text
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
+            maximumLineCount: card.compact ? 3 : 10000
+            elide: Text.ElideRight
             font.family: card.theme.bodyFamily
             font.pixelSize: card.theme.bodySize
             color: card.colors.text
@@ -197,10 +201,11 @@ Item {
         Flow {
             width: parent.width
             spacing: 6 * card.ratio
-            visible: !card.reply && card.record.actions.length > 0
+            visible: !card.compact && !card.reply && card.record.actions.length > 1
 
+            // Open is what a click on a thread in brief does.
             Repeater {
-                model: card.record.actions
+                model: card.record.actions.filter(action => action !== "open")
 
                 delegate: Rectangle {
                     id: button

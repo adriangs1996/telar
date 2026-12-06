@@ -149,13 +149,11 @@ export {
       std::uint64_t at = 0;
     };
 
-    // A highlight the review module defined for a slot: a cell drawn with it is a row the window
-    // draws a card or a hunk header in.
+    // A highlight the review module defined for a thread: a cell drawn with it, the sign on
+    // each of the thread's lines, is a row the window puts the thread's card beside.
     struct NvimSlotMark {
       ReviewSlotKind kind{};
       std::uint64_t id = 0;
-      // The rows the editor keeps for it, as the review module said; zero until it says.
-      std::uint16_t rows = 0;
     };
 
     // Every `*_at` is the flush that last changed what it names: a client that has flush N is
@@ -417,11 +415,9 @@ export {
       void hideCursor(bool hidden) noexcept;
       void defaultColors(std::uint32_t foreground, std::uint32_t background, std::uint32_t special) noexcept;
       bool highlight(std::uint32_t id, NvimHighlight value);
-      // Highlight `id` stands for the group `name`: a slot's when it is `TelarReviewSlot_<id>` or
-      // `TelarReviewHunk_<index>`, and nothing else.
+      // Highlight `id` stands for the group `name`: a thread's when it is `TelarReviewSlot_<id>`,
+      // and nothing else.
       void highlightName(std::uint32_t id, std::string_view name);
-      // The slot of group `name` keeps `rows` rows, some of which a grid may not show.
-      void slotRows(std::string_view name, std::uint16_t rows);
       // The index of a link's URL, one more than where it is kept; zero once the links are full.
       [[nodiscard]] std::uint16_t link(std::string_view url);
 

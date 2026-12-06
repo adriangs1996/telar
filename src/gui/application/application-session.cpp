@@ -1059,7 +1059,6 @@ namespace telar::gui::application {
   template void Session::Link::send<NvimList>(const NvimList& message);
   template void Session::Link::send<NvimPreview>(const NvimPreview& message);
   template void Session::Link::send<NvimReview>(const NvimReview& message);
-  template void Session::Link::send<NvimSlotMeasured>(const NvimSlotMeasured& message);
   template void Session::Link::send<NvimCardAction>(const NvimCardAction& message);
   template void Session::Link::send<FindText>(const FindText& message);
   template void Session::Link::send<NvimMenuSelect>(const NvimMenuSelect& message);

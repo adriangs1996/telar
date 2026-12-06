@@ -151,7 +151,8 @@ says neither, since the heaviest of a part is not the heaviest.
   A flag only orders the lens; it blocks nothing. Each row says the lines it adds and removes,
   its open [blockers](editor.md#review-changes) when it has any, and how many of its hunks you viewed;
   the number beside the lens counts the files with a hunk you did not. Enter or `l` opens the
-  review in a new editor tab on that file, at its first unseen hunk. `gr` from the lens of
+  file at its first unseen hunk, in the editor the window opened that review in, whose tab comes
+  into view; in a new editor tab when there is none. `gr` from the lens of
   changes opens a new tab for the whole change set. The lens's first line says what last built
   or tested the worktree, green when it passed and red when not: `✓ ctest -L review · exit 0 · 2 min ago · 3 files
   changed since`, or `no build or test run in this worktree` (see

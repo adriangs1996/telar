@@ -852,8 +852,9 @@ namespace {
     return found;
   }
 
-  // The review module's slots: rows whose cells use a highlight its groups made, found by the
-  // group's name that ext_hlstate gives, and sent with the grid's frame.
+  // The review module's threads: rows whose sign uses a highlight its groups made, found by the
+  // group's name that ext_hlstate gives, combined with others or not, and sent with the grid's
+  // frame.
   void reviewSlots() {
     testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
@@ -866,10 +867,11 @@ namespace {
     });
     check(slotsOf(frames, screen, 0).empty(), "an editor that never defined a slot sends none");
 
-    redraw(screen, memory, 6, [&](msgpack::Writer& writer) {
+    redraw(screen, memory, 7, [&](msgpack::Writer& writer) {
       defineSlot(writer, 9, {"TelarReviewSlot_12"});
-      defineSlot(writer, 10, {"Normal", "TelarReviewHunk_3"});
+      defineSlot(writer, 10, {"CursorLineSign", "TelarReviewSlot_3"});
       defineSlot(writer, 11, {"TelarReviewSlot_x"});
+      defineSlot(writer, 12, {"TelarReviewHunk_4"});
       slotLine(writer, 1, 10);
       slotLine(writer, 2, 9);
       slotLine(writer, 3, 9);
@@ -877,10 +879,10 @@ namespace {
 
     const auto found = slotsOf(frames, screen, 0);
 
-    check(found.size() == 2, "a hunk header and one thread");
-    check(found[0].kind == ReviewSlotKind::hunk && found[0].id == 3 && found[0].row == 1 && found[0].rows == 1 && found[0].indent == 4, "the header, at its column");
+    check(found.size() == 2, "two threads");
+    check(found[0].kind == ReviewSlotKind::card && found[0].id == 3 && found[0].row == 1 && found[0].rows == 1 && found[0].indent == 4, "the one on the cursor's line, its sign combined with the cursor line's");
     check(found[1].kind == ReviewSlotKind::card && found[1].id == 12 && found[1].row == 2 && found[1].rows == 2 && found[1].indent == 4, "the thread's rows, in one slot");
-    check(!screen.slotOf(11), "a name that is not a slot's marks nothing");
+    check(!screen.slotOf(11) && !screen.slotOf(12), "a name that is not a thread's marks nothing, nor the hunk headers' of old");
     check(slotsOf(frames, screen, screen.flushed()).empty(), "a grid that did not change sends no slots again");
 
     redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
@@ -890,12 +892,11 @@ namespace {
 
     const auto after = slotsOf(frames, screen, screen.flushed() - 1);
 
-    check(after.size() == 1 && after[0].kind == ReviewSlotKind::hunk, "a grid whose slot went says so");
+    check(after.size() == 1 && after[0].id == 3, "a grid whose slot went says so");
   }
 
-  // Issue #30's table, as Neovim 0.12.5 drew it (`nvim-embed-probe --slots`): a slot of 3 rows
-  // under line 50 of a 200-line buffer, in a window of 12 rows, scrolled by grid_line and
-  // grid_scroll. A slot the top cuts says how many of its rows are above it.
+  // A thread on lines 51 to 53 of a 200-line buffer, in a window of 12 rows, scrolled by
+  // grid_line and grid_scroll: its slot is the rows of those lines the window shows.
   void reviewSlotViews() {
     testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
@@ -928,23 +929,20 @@ namespace {
       });
       return slotsOf(frames, screen, 0);
     };
-    const auto is = [](const std::vector<NvimSlot>& found, std::uint16_t row, std::uint16_t count, std::uint16_t hidden) {
-      return found.size() == 1 && found[0].id == 7 && found[0].row == row && found[0].rows == count && found[0].hidden_above == hidden;
+    const auto is = [](const std::vector<NvimSlot>& found, std::uint16_t row, std::uint16_t count) {
+      return found.size() == 1 && found[0].id == 7 && found[0].row == row && found[0].rows == count && found[0].hidden_above == 0;
     };
 
     redraw(screen, memory, 2, [&](msgpack::Writer& writer) {
       event(writer, "grid_resize", {2, 10, rows});
       defineSlot(writer, slot_highlight, {"TelarReviewSlot_7"});
     });
-    check(is(view(51), 0, 2, 0), "rows the top cuts, before the editor says how many it keeps, hide none");
-    screen.slotRows("TelarReviewSlot_7", 3);
-
-    check(is(view(44), 6, 3, 0), "line 45 at the top: rows 6 to 8, right under line 50");
-    check(is(view(39), 11, 1, 0), "line 40 at the top: row 11 alone, the bottom cuts the rest");
-    check(is(view(49), 1, 3, 0), "line 50 at the top: rows 1 to 3");
-    check(is(scrolled(50), 0, 3, 0), "one Ctrl-E with smoothscroll: rows 0 to 2, the view starts in the slot");
-    check(is(scrolled(51), 0, 2, 1), "one more: rows 0 and 1, one hidden above");
-    check(is(scrolled(52), 0, 1, 2), "and one more: row 0, two hidden above");
+    check(is(view(44), 6, 3), "line 45 at the top: rows 6 to 8");
+    check(is(view(39), 11, 1), "line 40 at the top: row 11 alone, the bottom cuts the rest");
+    check(is(view(49), 1, 3), "line 50 at the top: rows 1 to 3");
+    check(is(scrolled(50), 0, 3), "one Ctrl-E: rows 0 to 2");
+    check(is(scrolled(51), 0, 2), "one more: rows 0 and 1");
+    check(is(scrolled(52), 0, 1), "and one more: row 0");
     check(view(99).empty(), "line 100 at the top: no slot");
   }
 

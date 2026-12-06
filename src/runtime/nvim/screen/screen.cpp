@@ -536,11 +536,9 @@ namespace telar::runtime {
   // zero for a name that is not a slot's, or no room for another.
   std::uint16_t NvimScreen::slotMark(std::string_view name) {
     constexpr std::string_view card = "TelarReviewSlot_";
-    constexpr std::string_view hunk = "TelarReviewHunk_";
     constexpr std::size_t most_marks = 8192;
-    const bool is_card = name.starts_with(card);
 
-    if (!is_card && !name.starts_with(hunk)) {
+    if (!name.starts_with(card)) {
       return 0;
     }
 
@@ -550,7 +548,7 @@ namespace telar::runtime {
       return 0;
     }
 
-    const auto kind = is_card ? ReviewSlotKind::card : ReviewSlotKind::hunk;
+    const auto kind = ReviewSlotKind::card;
     const auto marks = slot_marks_.view();
     const auto found = std::ranges::find_if(marks, [&](const NvimSlotMark& mark) {
       return mark.kind == kind && mark.id == *number;
@@ -584,12 +582,6 @@ namespace telar::runtime {
     }
 
     slot_of_.atMut(id) = mark;
-  }
-
-  void NvimScreen::slotRows(std::string_view name, std::uint16_t rows) {
-    if (const auto mark = slotMark(name); mark != 0) {
-      slot_marks_.atMut(mark - 1U).rows = rows;
-    }
   }
 
   ds::Option<NvimSlotMark> NvimScreen::slotOf(std::uint16_t id) const noexcept {

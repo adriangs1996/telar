@@ -164,7 +164,7 @@ its changes and its undo, and nothing is written for it.
 
 ## Review changes
 
-![A review in the editor: the hunk's header names its symbol, and an agent's blocker draft as a card under it, with coloured code, a suggestion drawn as a diff, and a button for each key](images/telar-review.png)
+![A review in the editor: the code with a sign on each line of a thread, and the threads in a panel beside it, an agent's blocker draft open with coloured code, a suggestion drawn as a diff and a button for each key](images/telar-review.png)
 
 ```sh
 telar review                    # what changed in the worktree you are in
@@ -209,6 +209,8 @@ export before it moves.
 and `telar.action.review()` open a new Telar tab. The editor opens the changed files as buffers
 and selects the first unseen hunk. Use `]f` and `[f` to switch files in place, or click a file in
 the buffer strip. The editor loads a file's hunks and comments when you select it.
+`:Telar review pr` lists the repository's open pull requests with `gh`, those waiting for a
+review first and drafts last, each with its author and checks, and reviews the one you pick.
 
 `:Telar review [SOURCE]` refreshes the review in its editor and reuses its buffers. **Review**
 on an agent's card opens a new tab in the agent's workspace with the explorer in its review
@@ -218,45 +220,69 @@ lens. It reviews that worktree and marks the turn as seen.
 
 Each changed file shows whole: added lines tinted, removed lines between them, the words that
 changed tinted stronger, and the unchanged lines folded (`zR` unfolds the file, `zM` folds it
-back). Above each hunk the window draws its header: `@@ -a,b +c,d @@`, the function, class or
-method it is in, where it is among the hunks, and `not viewed` or `✓ viewed`, which a click
-toggles. The review remembers what you viewed by the content of each hunk: a hunk that changes
-again is unseen again.
+back). No row is drawn between the lines but the removed ones, so scrolling moves every line
+by the rows you scroll. The fold above a hunk says how many lines it holds, the function, class
+or method the hunk is in, where it is among the hunks, and the agent's turn that wrote it; the
+status line names the function of the hunk the cursor is on. The sign column marks a hunk's
+first line `○` until you view it and `✓` after, and a click on the sign toggles it. The review
+remembers what you viewed by the content of each hunk: a hunk that changes again is unseen
+again.
 
 The symbol comes from the buffer's tree-sitter parser, once each time the file is placed; a
 language without a parser shows none. Some changes are noise, and the review says so instead of
 asking you to read them:
 
-- A hunk that changes only whitespace folds with the unchanged lines, its header says
-  `whitespace only`, and the fold's text counts it. `zR` shows it.
+- A hunk that changes only whitespace folds with the unchanged lines, and the fold's text
+  counts it. `zR` shows it.
 - A block of 3 or more lines removed in one place and added unchanged in another, in the same
-  file or another file of the review, is a move: the header of the side it left says
-  `moved to path:line`, its removed lines are dimmed, and the header of the side it reached says
+  file or another file of the review, is a move: the fold above the side it left says
+  `moved to path:line`, its removed lines are dimmed, and the fold above the side it reached says
   `moved from path:line`. Lines are compared without the spaces at their ends, so a block that
   moved into another indentation is still one move. Only whole runs of removed and added lines
   count: a block moved and edited around in one hunk is not detected.
 
 | Key | What it does |
 |---|---|
-| `]c` `[c` | Next and previous hunk |
+| `]c` `[c` | Next and previous hunk, on into the next or previous file |
 | `]f` `[f` | Next and previous file, past the folded ones |
 | `]T` `[T` | First hunk of the next and previous turn of the agent that wrote the file |
-| `<leader>rv` | Mark the hunk viewed, or not |
+| `<leader>rv` | Mark the hunk viewed and go to the next one not viewed, in this file or the next; or mark it not viewed |
+| `<leader>rV` | Mark the whole file viewed and go to the next file with a hunk not viewed |
+| `<leader>rl` | Show or hide the list of the review's files beside the code |
 | `<leader>rs` | Stage the hunk, or unstage it |
 | `<leader>rx` | Revert the hunk in the buffer |
 | `gs` | The base side by side, in diff mode; a file whose diff is too large (`diff too large, gs opens it side by side`) shows no hunks, and `gs` reads its base from git |
 | `<leader>rc` | Comment on the line, the selected lines, or reply to the open thread |
 | `<leader>re` `<leader>rd` | Edit or delete your pending comment |
 | `]t` `[t` | Open the next and previous thread |
-| `<leader>ro` `<leader>rO` | Expand or collapse the open thread; show it whole over the pane |
 | `<leader>ry` `<leader>rn` | Accept or dismiss the open draft |
 | `<leader>rp` | Put the open thread's suggestion in the buffer, in place of the lines it is on |
 | `<leader>rf` | Fix your pending comments with an agent |
 | `<leader>rr` | Review with an agent |
 | `<leader>ra` | Ask an agent about the line or the selected lines |
 
-A comment is Markdown, and the window draws each thread as a card under the lines it is about,
-with its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
+A review of a range or of a pull request cannot be edited, so its most used keys need no
+leader: `J` and `K` for the next and previous hunk, `m` to mark one viewed and go on, `M` for the
+whole file, `t` and `T` for the next and previous thread, and `c` to comment on the line or the
+selected lines.
+
+`<leader>rl` lists the review's files in a window at the left of the code, by group as the
+explorer's review lens orders them: flagged, code, tests, docs, folded. Each line says whether
+every hunk of the file was viewed (`✓`) or not (`○`), its flags, its open blockers (`◆2`) and
+the hunks viewed of its total (`1/3`); `▸` marks the file the code shows, and follows it. Enter
+or a click opens a file at its first hunk not viewed, `q` or `<leader>rl` hides the list. Shown,
+the next review opens with it; hidden, without.
+
+A thread marks its lines in the sign column, `◆` on the first and `│` on the rest, in the colour
+of its kind: a blocker red, yours in the accent, an agent's in its own colour, a closed one
+dimmed. The end of its last line says who wrote it, its severity and its replies, and the open
+thread's lines are tinted. The window draws the threads in a panel beside the code, each card at
+the height of its lines: the open thread whole, the others in their first lines, pushed apart
+so none covers another. The cursor on a thread's lines opens it, and so does a click on its card
+or on its sign. Where the pane leaves the code fewer than 80 columns beside the panel, the panel
+covers the code's right side, only while the cursor is on the open thread.
+
+A comment is Markdown, and each card shows its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
 `dismissed`, `outdated`, `applied`) and a button for each key that acts on it. A comment on
 lines that changed since is `outdated`. HTML in a comment shows as text, and only `http`,
 `https` and `mailto` links open, on a click. Fenced code is coloured in the theme's syntax
@@ -426,13 +452,9 @@ only the first and the last are tried. It needs
 Neovim 0.12 or later: an older one is refused and its pane closes. Neovim 0.11 does not say
 in which order it composes floats and messages, which the runtime reads.
 
-The rows a review keeps for its cards were checked on Neovim 0.12.5 with `nvim-embed-probe
---clean --slots` (built by `cmake --build out/dev --target nvim-embed-probe`): a slot of 3
-rows under line 50 of a 200-line buffer, in a window of 12 rows, is at rows 6–8 with line 45
-at the top, row 11 alone with line 40 at the top, rows 1–3 with line 50 at the top, rows 0–2
-one `Ctrl-E` later with `smoothscroll`, rows 0–1 with one row hidden above after another, and
-nowhere with line 100 at the top. Neovim 0.11.7, read with its shorter msg_set_pos let
-through, kept the same rows; its floats are what it fails on.
+The panel finds each thread where Neovim draws its sign: the sign's highlight group names the
+thread, and the runtime reads the rows that carry it in each frame. Neovim 0.11.7, read with its
+shorter msg_set_pos let through, draws the same signs; its floats are what it fails on.
 
 ```sh
 telar integration install editor

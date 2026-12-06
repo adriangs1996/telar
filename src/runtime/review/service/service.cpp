@@ -43,9 +43,6 @@ namespace telar::runtime {
     constexpr auto render_time = std::chrono::seconds{2};
     // Lines of context a prompt shows around a hunk, as git does.
     constexpr std::uint32_t prompt_context = 3;
-    // The width comments are rendered at, and the most rows a card is first given.
-    constexpr std::size_t card_columns = 80;
-    constexpr std::uint32_t card_rows_cap = 40;
     // git's empty tree: the base of a repository with no commit yet.
     constexpr std::string_view empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     // A file read for its lines, or as an untracked file's content, is cut here.
@@ -247,19 +244,6 @@ namespace telar::runtime {
       json.field("finished", evidence.finished).field("changed", evidence.changed).close();
     }
 
-    // `hunk i of n`, or `hunk i of …` while the review is read in part.
-    void appendPlace(Text& out, std::uint32_t index, std::size_t count, bool partial) { // NOLINT(bugprone-easily-swappable-parameters): the hunk's place, then how many there are, as the header reads them
-      out.append("hunk ");
-      appendNumber(out, index);
-      out.append(" of ");
-      if (partial) {
-        out.append("…");
-        return;
-      }
-
-      appendNumber(out, count);
-    }
-
     // Each file of `set` as the editor lists it, with the hunks of it in `viewed`.
     void appendFiles(JsonWriter& json, const ChangeSet& set, std::span<const std::uint64_t> viewed) {
       json.key("files").openArray();
@@ -276,6 +260,10 @@ namespace telar::runtime {
         }
 
         json.field("added", file.added).field("removed", file.removed).flag("binary", file.binary).flag("folded", file.folded).flag("too_large", file.too_large);
+        if (file.flags.size > 0) {
+          json.field("flags", set.text(file.flags));
+        }
+
         json.field("hunks", file.hunk_count).field("viewed", seen).close();
       }
 
@@ -284,18 +272,6 @@ namespace telar::runtime {
 
     // Who a hunk header says wrote it: the agent's turn, `t1`, or `unknown`; nothing when no
     // agent's write in the worktree is kept.
-    void authorOf(bool tracked, std::uint32_t turn, Text& out) {
-      out.clear();
-      if (!tracked) {
-        return;
-      }
-
-      out.assign(turn == 0 ? std::string_view{"unknown"} : std::string_view{"t"});
-      if (turn != 0) {
-        appendNumber(out, turn);
-      }
-    }
-
     // --- JSON read from the editor.
 
     // A member's text, unescaped into `out`; false when it is missing or not a string.
@@ -508,11 +484,19 @@ namespace telar::runtime {
 
     // The lines a comment suggests, and the lines they replace while `content` still holds them:
     // `<leader>rp` puts the one in place of the other.
+    // Its severity too, the editor's mark of the thread in the sign column.
     void appendSuggestion(ConcurrentMemory& memory, JsonWriter& json, const StoredComment& comment, std::string_view content) {
+      // By ReviewSeverity: none, note, should fix, blocker.
+      constexpr ds::Array<std::string_view, 4> severities{"", "note", "should fix", "blocker"};
       Text suggestion{memory};
       Text anchored{memory};
+      const auto facts = factsOf(memory, comment.document, suggestion);
 
-      if (!factsOf(memory, comment.document, suggestion).suggests || comment.from == 0) {
+      if (facts.severity != ReviewSeverity::none) {
+        json.field("severity", severities[std::to_underlying(facts.severity)]);
+      }
+
+      if (!facts.suggests || comment.from == 0) {
         return;
       }
 
@@ -522,6 +506,37 @@ namespace telar::runtime {
         json.key("anchored");
         appendLines(json, anchored.view(), false);
       }
+    }
+
+    // The path of each open comment that is a blocker, once for each.
+    void blockerPaths(ConcurrentMemory& memory, tbc::val_a<std::span<const StoredComment>> comments, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> paths) {
+      Text suggestion{memory};
+
+      for (const auto& comment : comments) {
+        const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
+
+        if (open && factsOf(memory, comment.document, suggestion).severity == ReviewSeverity::blocker) {
+          paths.push(comment.path);
+        }
+      }
+    }
+
+    // `blockers` as the editor's list of files reads it: each file with an open blocker, and how many.
+    void appendBlockers(ConcurrentMemory& memory, JsonWriter& json, std::span<const StoredComment> comments) {
+      ds::Vec<std::string_view, ConcurrentMemory> paths{memory};
+
+      blockerPaths(memory, comments, paths);
+      std::ranges::sort(paths.viewMut());
+      json.key("blockers").open();
+      for (std::size_t at = 0; at < paths.size();) {
+        const auto path = paths[at];
+        const auto count = static_cast<std::uint64_t>(std::ranges::count(paths.view().subspan(at), path));
+
+        json.field(path, count);
+        at += count;
+      }
+
+      json.close();
     }
 
     // A hunk's lines as the editor places them, with its moves and its changed words.
@@ -563,21 +578,6 @@ namespace telar::runtime {
       json.closeArray();
     }
 
-    // The rows a comment's source takes on its card, its lines wrapped at the card's width.
-    std::uint32_t sourceRows(std::string_view source) {
-      std::uint32_t rows = 1;
-
-      for (std::string_view rest = source; !rest.empty();) {
-        const auto end = rest.find('\n');
-        const auto line = rest.substr(0, end);
-
-        rows += static_cast<std::uint32_t>(std::max<std::size_t>(1, (line.size() + card_columns - 1) / card_columns));
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-      }
-
-      return rows;
-    }
-
     // How long ago a comment was written, as its card says it: now, or in minutes, hours or days.
     void appendAge(std::uint64_t seconds, Text& out) {
       constexpr std::uint64_t minute = 60;
@@ -605,9 +605,8 @@ namespace telar::runtime {
       out.push(mark);
     }
 
-    // The actions a comment's card offers: open always; reply and expand on a thread's first
-    // comment; edit and remove on a pending one of yours; accept and dismiss on a draft; apply when
-    // `applies`.
+    // The actions a comment's card offers: open always; reply on a thread's first comment; edit
+    // and remove on a pending one of yours; accept and dismiss on a draft; apply when `applies`.
     std::uint16_t actionsOf(const StoredComment& comment, ReviewCommentState state, bool applies) {
       auto actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
 
@@ -617,7 +616,6 @@ namespace telar::runtime {
 
       if (comment.parent == 0) {
         offer(ReviewAction::reply);
-        offer(ReviewAction::expand);
       }
 
       if (comment.author_kind == ReviewAuthor::you && state == ReviewCommentState::pending) {
@@ -653,15 +651,6 @@ namespace telar::runtime {
     // What the agent picked is asked for: a fix or a review.
     std::string_view purposeOf(std::string_view operation) noexcept {
       return operation == "fix" ? std::string_view{"fix"} : std::string_view{"review"};
-    }
-
-    // Whether `text` holds a control byte.
-    bool hasControl(std::string_view text) noexcept {
-      return std::ranges::any_of(text, [](char byte) {
-        const auto code = static_cast<unsigned char>(byte);
-
-        return code < space_byte || code == delete_byte;
-      });
     }
 
     std::string_view baseName(std::string_view path) noexcept {
@@ -1998,14 +1987,9 @@ namespace telar::runtime {
         root(memory),
         source(memory) {}
 
-  ReviewService::Symbol::Symbol(ConcurrentMemory& memory)
-      : name(memory) {}
-
   ReviewService::ShownReview::ShownReview(ConcurrentMemory& memory)
       : key(memory),
-        path(memory),
-        toggled(memory),
-        symbols(memory) {}
+        path(memory) {}
 
   ReviewService::SentReview::SentReview(ConcurrentMemory& memory)
       : key(memory),
@@ -2668,6 +2652,7 @@ namespace telar::runtime {
     }
 
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
+    appendBlockers(memory_, json, store_.comments(session.key.view()));
     if (session.partial) {
       json.flag("partial", true);
     }
@@ -2688,6 +2673,7 @@ namespace telar::runtime {
     json.open().field("kind", "summary").field("key", session.key.view());
     appendFiles(json, session.set, session.viewed.view());
     json.field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
+    appendBlockers(memory_, json, store_.comments(session.key.view()));
     appendEvidence(json, session.evidence);
     json.close();
     for (const auto& shown : panes_.view()) {
@@ -2720,7 +2706,6 @@ namespace telar::runtime {
 
     ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
     const bool tracked = turnsOf(session, *file, content.view(), turns);
-    Text author{memory_};
     Text id{memory_};
 
     json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
@@ -2745,8 +2730,6 @@ namespace telar::runtime {
 
       appendHunkLines(json, session.set, hunk, runs, words);
       json.close();
-      authorOf(tracked, turn, author);
-      hunkCard(session, pane, hunk, author.view(), result);
     }
 
     json.closeArray();
@@ -2759,8 +2742,6 @@ namespace telar::runtime {
       if (comment.path != path) {
         continue;
       }
-
-      const auto thread = threadFlagsOf(shown, comment);
 
       id.clear();
       appendNumber(id, comment.id);
@@ -2776,15 +2757,14 @@ namespace telar::runtime {
         json.field("to_label", comment.sent_to);
       }
 
-      const auto rows = (thread & NvimCard::collapsed) != 0 ? 1 : threadRows(shown.comments, comment);
-
-      json.field("source", comment.source).field("rows", comment.parent == 0 ? rows : 0);
+      json.field("source", comment.source);
       appendSuggestion(memory_, json, comment, content.view());
       json.close();
     }
 
     json.closeArray();
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending);
+    appendBlockers(memory_, json, shown.comments);
     if (session.partial) {
       json.flag("partial", true);
     }
@@ -2815,20 +2795,6 @@ namespace telar::runtime {
     return Byte{};
   }
 
-  // The rows a thread is first given: a header, its source's lines wrapped at the card's width
-  // and an action row, for its first comment and each reply.
-  std::uint32_t ReviewService::threadRows(std::span<const StoredComment> comments, const StoredComment& root) {
-    std::uint32_t rows = sourceRows(root.source) + 1;
-
-    for (const auto& reply : comments) {
-      if (reply.parent == root.id) {
-        rows += sourceRows(reply.source);
-      }
-    }
-
-    return std::min(rows, card_rows_cap);
-  }
-
   ReviewCommentState ReviewService::shownState(const StoredComment& comment, std::string_view content) noexcept {
     const bool changed = !content.empty() && comment.anchor_hash != 0 && linesHash(content, comment.from, comment.to) != comment.anchor_hash;
     const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
@@ -2856,78 +2822,6 @@ namespace telar::runtime {
       result.card_panes.push(pane);
       card.offset += static_cast<std::uint32_t>(card.bytes.size());
     }
-  }
-
-  void ReviewService::hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const {
-    const auto index = session.indexOf(hunk.id);
-    if (pane == 0 || index == 0) {
-      return;
-    }
-
-    Text anchor{memory_};
-    Text detail{memory_};
-    const bool viewed = session.isViewed(hunk.id);
-    const bool staged = session.isStaged(hunk.id);
-
-    anchor.append("@@ -");
-    appendNumber(anchor, hunk.old_start);
-    anchor.push(',');
-    appendNumber(anchor, hunk.old_count);
-    anchor.append(" +");
-    appendNumber(anchor, hunk.new_start);
-    anchor.push(',');
-    appendNumber(anchor, hunk.new_count);
-    anchor.append(" @@");
-    for (const auto& shown : panes_.view()) {
-      for (const auto& symbol : shown.pane == pane ? shown.symbols.view() : std::span<const Symbol>{}) {
-        if (symbol.hunk == hunk.id) {
-          anchor.push(' ');
-          anchor.append(symbol.name.view());
-        }
-      }
-    }
-
-    appendPlace(detail, index, session.order.size(), session.partial);
-    if (hunk.whitespace) {
-      detail.append(" · whitespace only");
-    }
-
-    // The first of its moves, by the file's name alone when its path does not fit.
-    if (const auto moves = session.set.moves(hunk); !moves.empty()) {
-      const auto path = session.set.text(moves[0].path);
-      Text moved{memory_};
-
-      for (const auto named : {path, baseName(path)}) {
-        moved.assign(moves[0].removed ? std::string_view{" · moved to "} : std::string_view{" · moved from "});
-        moved.append(named);
-        moved.push(':');
-        appendNumber(moved, moves[0].line);
-        if (detail.size() + moved.size() <= ReviewWireLimits::chip_bytes) {
-          detail.append(moved.view());
-          break;
-        }
-      }
-    }
-
-    const Byte flags = static_cast<Byte>((viewed ? NvimCard::viewed : 0U) | (staged ? NvimCard::staged : 0U));
-
-    pushCard(
-        pane,
-        NvimCard{
-            .pane_id = pane,
-            .kind = ReviewSlotKind::hunk,
-            .id = index,
-            .author_kind = ReviewAuthor::you,
-            .author = author,
-            .state = viewed ? std::string_view{"✓ viewed"} : std::string_view{"not viewed"},
-            .anchor = anchor.view(),
-            .detail = detail.view(),
-            .flags = flags,
-            .actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::toggle_viewed)),
-        },
-        {},
-        result
-    );
   }
 
   void ReviewService::commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const {
@@ -3057,12 +2951,11 @@ namespace telar::runtime {
   }
 
   Byte ReviewService::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
-    bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated;
+    const bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated;
     Byte flags = 0;
 
     for (const auto& shown : panes_.view()) {
       if (shown.pane == pane) {
-        collapsed = collapsed != std::ranges::contains(shown.toggled.view(), root.id);
         flags = shown.open == root.id ? NvimCard::open : Byte{};
       }
     }
@@ -3070,8 +2963,8 @@ namespace telar::runtime {
     return static_cast<Byte>(flags | (collapsed ? NvimCard::collapsed : 0U));
   }
 
-  // The cards of thread `root` of the file the request's pane shows, with `extra` flags.
-  void ReviewService::threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, Byte extra, ReviewResult& result) {
+  // The cards of thread `root` of the file the request's pane shows.
+  void ReviewService::threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, ReviewResult& result) {
     if (root == 0) {
       return;
     }
@@ -3088,7 +2981,7 @@ namespace telar::runtime {
     static_cast<void>(session.readContent(memory_, found->path, content));
 
     const ShownFile shown{.pane = request.pane, .comments = comments, .content = content.view(), .now = request.now};
-    const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())) | extra);
+    const auto flags = static_cast<Byte>(threadFlags(request.pane, *found, shownState(*found, content.view())));
 
     for (const auto& comment : comments) {
       if (comment.id == root || comment.parent == root) {
@@ -3227,10 +3120,8 @@ namespace telar::runtime {
       deliver(session, parsed, asked, request, result);
     } else if (asked == "delivered") {
       delivered(session, parsed, request, result);
-    } else if (asked == "symbols") {
-      nameSymbols(session, parsed, path.view(), request, result);
-    } else if (asked == "open_thread" || asked == "expand" || asked == "show_all") {
-      showThread(session, parsed, asked, request, result);
+    } else if (asked == "open_thread") {
+      openThread(session, parsed, request, result);
     } else {
       throw Refusal{"The review was asked something it does not know."};
     }
@@ -3330,60 +3221,8 @@ namespace telar::runtime {
     refreshPanes(session, request.now, result);
   }
 
-  // The editor's tree-sitter named the symbol each hunk of the file is in: the headers say it.
-  void ReviewService::nameSymbols(const Session& session, const JsonValue& parsed, std::string_view path, const ReviewRequest& request, ReviewResult& result) {
-    auto* shown = shownIn(request.pane);
-    const auto* file = session.set.find(path);
-    const auto symbols = parsed.field("symbols");
-
-    if (shown == nullptr || file == nullptr || !symbols) {
-      return;
-    }
-
-    const auto hunks = session.set.hunks(*file);
-    auto& kept = shown->symbols;
-
-    // The file's symbols replace the ones it had; the oldest of other files go past the cap.
-    for (std::size_t index = kept.size(); index-- > 0;) {
-      if (std::ranges::find(hunks, kept[index].hunk, &ReviewHunk::id) != hunks.end()) {
-        static_cast<void>(kept.remove(index));
-      }
-    }
-
-    symbols->eachMember([&](const JsonValue& key, const JsonValue& value) {
-      const auto quoted = key.encoded();
-      const auto hunk = quoted.size() > 2 ? parseExact<std::uint64_t>(quoted.substr(1, quoted.size() - 2), hex_base) : ds::none;
-      Symbol symbol{memory_};
-
-      if (!hunk || !value.encoded().starts_with('"')) {
-        return;
-      }
-
-      value.string(symbol.name);
-      if (!symbol.name.empty() && symbol.name.size() <= symbol_bytes && inspectUtf8(symbol.name.view()) == Utf8Validation::valid && !hasControl(symbol.name.view())) {
-        symbol.hunk = *hunk;
-        kept.push(std::move(symbol));
-      }
-    });
-
-    while (kept.size() > most_symbols) {
-      static_cast<void>(kept.remove(0));
-    }
-
-    Text content{memory_};
-    ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
-    Text author{memory_};
-
-    const bool tracked = session.head.empty() && session.readContent(memory_, path, content) && turnsOf(session, *file, content.view(), turns);
-
-    for (std::size_t place = 0; place < hunks.size(); ++place) {
-      authorOf(tracked, tracked ? turns[place] : 0, author);
-      hunkCard(session, request.pane, hunks[place], author.view(), result);
-    }
-  }
-
-  // Opens a thread, expands or collapses it, or shows it whole.
-  void ReviewService::showThread(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+  // Opens a thread: the window draws it whole in its panel, and the one open before in brief.
+  void ReviewService::openThread(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id");
     auto* shown = shownIn(request.pane);
 
@@ -3391,32 +3230,14 @@ namespace telar::runtime {
       throw Refusal{"No such comment in this review."};
     }
 
-    if (operation == "open_thread") {
-      const auto closed = shown->open;
+    const auto closed = shown->open;
 
-      shown->open = *id;
-      if (closed != *id) {
-        threadCards(session, closed, request, 0, result);
-      }
-
-      threadCards(session, *id, request, 0, result);
-    } else if (operation == "expand") {
-      auto& toggled = shown->toggled;
-      const auto found = static_cast<std::size_t>(std::ranges::find(toggled.view(), *id) - toggled.view().begin());
-      Text path{memory_};
-
-      if (found < toggled.size()) {
-        toggled.atMut(found) = toggled.back();
-        static_cast<void>(toggled.pop());
-      } else {
-        toggled.push(*id);
-      }
-
-      path.assign(shown->path.view());
-      sendFile(session, request.pane, path.view(), request.now, result);
-    } else {
-      threadCards(session, *id, request, NvimCard::show, result);
+    shown->open = *id;
+    if (closed != *id) {
+      threadCards(session, closed, request, result);
     }
+
+    threadCards(session, *id, request, result);
   }
 
   bool ReviewService::owns(const Session& session, std::uint64_t id) {
@@ -4257,16 +4078,8 @@ namespace telar::runtime {
     ds::Vec<ReviewCommentRow, ConcurrentMemory> comment_rows{memory_};
     const auto comments = store_.comments(session.key.view());
     ds::Vec<std::string_view, ConcurrentMemory> blockers{memory_};
-    Text suggestion{memory_};
 
-    // The paths of the open comments that are blockers, one for each.
-    for (const auto& comment : comments) {
-      const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
-
-      if (open && factsOf(memory_, comment.document, suggestion).severity == ReviewSeverity::blocker) {
-        blockers.push(comment.path);
-      }
-    }
+    blockerPaths(memory_, comments, blockers);
 
     for (std::uint32_t index = 0; index < files.size() && index < ReviewWireLimits::files; ++index) {
       const auto& file = files[index];

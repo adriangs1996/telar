@@ -95,11 +95,34 @@ namespace telar::gui::application::nvim {
   }
 
   bool reviewIn(Session& session, std::string_view directory, std::string_view source, std::string_view path) { // NOLINT(bugprone-easily-swappable-parameters): where to open, then the review source and file as the explorer names them
-    if (!canOpenReview(session, source) || path.size() > ReviewWireLimits::path_bytes || workbench::createEditorTab(session, {}, directory) != TabCreationOutcome::requested) {
+    if (!canOpenReview(session, source) || path.size() > ReviewWireLimits::path_bytes) {
       return false;
     }
 
-    feature::awaitReview(session.nvim, {.source = source, .path = path});
+    // The editor the review is open in shows the file, in place of a second tab of it: at once
+    // when the window shows it, else once its tab is in view and its first frame came.
+    if (const auto pane = feature::reviewing(session.nvim, directory, source)) {
+      const ds::String<Memory> root{session.memory, directory};
+
+      workbench::focusPane(session, *pane);
+      if (reaches(session, *pane)) {
+        session.link.send(NvimReview{.pane_id = *pane, .source = source, .path = path});
+      } else {
+        feature::awaitReview(session.nvim, {.root = root.view(), .source = source, .path = path});
+        feature::openedReviewTab(session.nvim, *pane);
+      }
+
+      return true;
+    }
+
+    // Copied: asking for the tab lends the session whole.
+    const ds::String<Memory> root{session.memory, directory};
+
+    if (workbench::createEditorTab(session, {}, root.view()) != TabCreationOutcome::requested) {
+      return false;
+    }
+
+    feature::awaitReview(session.nvim, {.root = root.view(), .source = source, .path = path});
     return true;
   }
 
@@ -115,7 +138,7 @@ namespace telar::gui::application::nvim {
       return false;
     }
 
-    feature::awaitReview(session.nvim, {.workspace = workspace.id, .source = source, .directory = directory, .arriving = !here});
+    feature::awaitReview(session.nvim, {.workspace = workspace.id, .root = directory, .source = source, .directory = directory, .arriving = !here});
     return true;
   }
 
@@ -138,16 +161,6 @@ namespace telar::gui::application::nvim {
     } else {
       feature::forgetReview(session.nvim);
     }
-  }
-
-  void measureSlot(Session& session, std::uint64_t pane_id, ReviewSlotKind kind, std::uint64_t id, std::uint16_t rows) {
-    if (id != 0 && rows != 0 && reaches(session, pane_id)) {
-      session.link.send(NvimSlotMeasured{.pane_id = pane_id, .kind = kind, .id = id, .rows = rows});
-    }
-  }
-
-  bool closeThread(Session& session, std::uint64_t pane_id) noexcept {
-    return feature::closeThread(session.nvim, pane_id);
   }
 
   void act(Session& session, const NvimCardAction& action) {

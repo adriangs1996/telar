@@ -208,14 +208,6 @@ export namespace telar::runtime {
       Text source;
     };
 
-    // The name of the function, class or method a hunk is in, as the editor's tree-sitter found it.
-    struct Symbol {
-      explicit Symbol(ConcurrentMemory& memory);
-
-      std::uint64_t hunk = 0;
-      Text name;
-    };
-
     // The review and file an editor pane shows.
     struct ShownReview {
       explicit ShownReview(ConcurrentMemory& memory);
@@ -223,17 +215,9 @@ export namespace telar::runtime {
       std::uint64_t pane = 0;
       Text key;
       Text path;
-      // The thread `]t` or a click opened, and the threads `<leader>ro` toggled from how their
-      // state shows them.
+      // The thread `]t`, the cursor or a click opened.
       std::uint64_t open = 0;
-      ds::Vec<std::uint64_t, ConcurrentMemory> toggled;
-      // The symbols of the hunks of the files it showed, by hunk id, the oldest first.
-      ds::Vec<Symbol, ConcurrentMemory> symbols;
     };
-
-    // The symbols a pane keeps, and the bytes of one.
-    static constexpr std::size_t most_symbols = 512;
-    static constexpr std::size_t symbol_bytes = 200;
 
     // A review sent to an agent: the hunks it had then, to count what the agent changed since.
     struct SentReview {
@@ -364,16 +348,13 @@ export namespace telar::runtime {
     [[nodiscard]] Byte threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept;
     // The flags of the thread `comment` is in, as the file's pane shows it.
     [[nodiscard]] Byte threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const;
-    void threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, Byte extra, ReviewResult& result);
+    void threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, ReviewResult& result);
     [[nodiscard]] ShownReview* shownIn(std::uint64_t pane) noexcept;
-    static std::uint32_t threadRows(std::span<const StoredComment> comments, const StoredComment& root);
     static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
     static std::string_view stateName(ReviewCommentState state) noexcept;
 
     // Each part of `card` with `document`, as NvimCard sends it: one message for a card without one.
     static void pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result);
-    // `author` is the turn that wrote the hunk, `t1`, or `unknown`; empty when no turn is kept.
-    void hunkCard(const Session& session, std::uint64_t pane, const ReviewHunk& hunk, std::string_view author, ReviewResult& result) const;
     // The shown file's content shows the lines a suggestion replaces.
     void commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const;
     static void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result);
@@ -383,8 +364,7 @@ export namespace telar::runtime {
     void markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
     void applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
-    void nameSymbols(const Session& session, const JsonValue& parsed, std::string_view path, const ReviewRequest& request, ReviewResult& result);
-    void showThread(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);
+    void openThread(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     void pickAgent(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result);

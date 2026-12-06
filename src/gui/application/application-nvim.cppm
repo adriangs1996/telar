@@ -92,12 +92,8 @@ export namespace telar::gui::application::nvim {
   // on `directory` in the review's lens once the review opens.
   bool reviewInWorkspace(Session& session, WorkspaceLocation workspace, std::string_view directory, std::string_view source);
 
-  // The window drew a review slot of the pane in `rows` rows; and a button of a card or a hunk
-  // header was clicked.
-  void measureSlot(Session& session, std::uint64_t pane_id, ReviewSlotKind kind, std::uint64_t id, std::uint16_t rows);
+  // A button of a review's card was clicked.
   void act(Session& session, const NvimCardAction& action);
-  // The thread shown over the pane went from sight. False when none showed.
-  bool closeThread(Session& session, std::uint64_t pane_id) noexcept;
 
   // Whether the pane has the keyboard's focus in this window.
   void focus(Session& session, std::uint64_t pane_id, bool focused);

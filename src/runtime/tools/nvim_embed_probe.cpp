@@ -7,8 +7,8 @@
 //
 // --clean starts Neovim without the user's configuration; --surfaces asks it for the command
 // line, the completion menu, messages and the tab line as events instead of cells. --slots
-// checks only what a review's slot looks like to the runtime: the rows a 3-row slot under line
-// 50 of a 200-line buffer takes in a window of 12 rows, scrolled as issue #30's table says.
+// checks only what a review's thread looks like to the runtime: the rows its sign marks, on
+// lines 50 to 52 of a 200-line buffer, in a window of 12 rows as it scrolls.
 
 #include <cerrno>
 #include <csignal>
@@ -255,7 +255,7 @@ namespace {
   }
 
   // The slots the runtime finds in the window's grid once Neovim settled after `command`,
-  // printed as `rows FIRST-LAST hidden_above N`, or `none`.
+  // printed as `rows FIRST-LAST`, or `none`.
   void printSlots(ConcurrentMemory& memory, Session& session, std::string_view view, std::string_view command) {
     NvimFrames frames{memory};
     std::vector<Byte> scratch(64 * 1024);
@@ -280,7 +280,7 @@ namespace {
       const auto message = Codec::decode<NvimSlots>(payload, storage);
 
       for (const auto& slot : message.slots) {
-        found += std::format(" grid {} rows {}-{} hidden_above {}", message.grid, slot.row, slot.row + slot.rows - 1, slot.hidden_above);
+        found += std::format(" grid {} rows {}-{}", message.grid, slot.row, slot.row + slot.rows - 1);
       }
     }
 
@@ -288,8 +288,8 @@ namespace {
     std::println("{:<44}{}", view, found.empty() ? std::string{" none"} : found);
   }
 
-  // Issue #30, section 5.9: the review module's slot, a run of virtual lines in a group of its
-  // own, seen through ext_hlstate in the grid of a window of 12 rows.
+  // The review module's thread: a sign in a group of its own on each of its lines, seen through
+  // ext_hlstate in the grid of a window of 12 rows.
   int slots(const Options& options) {
     testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
@@ -304,8 +304,8 @@ namespace {
 
     session.settle();
     session.editor().command("enew | call setline(1, map(range(1, 200), 'printf(\"line %d\", v:val)'))");
-    // As the review module's put_slot keeps rows for a card.
-    session.editor().command("lua vim.api.nvim_set_hl(0, 'TelarReviewSlot_7', { bg = 0x202020 }); vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace('probe'), 49, 0, { id = 7, virt_lines = { { { ' ', 'TelarReviewSlot_7' } }, { { ' ', 'TelarReviewSlot_7' } }, { { ' ', 'TelarReviewSlot_7' } } } }); vim.rpcnotify(vim.g.telar_channel, 'telar_slot', 'TelarReviewSlot_7', 3)");
+    // As the review module's mark_threads signs a thread's lines.
+    session.editor().command("lua vim.wo.signcolumn = 'yes:2'; vim.api.nvim_set_hl(0, 'TelarReviewSlot_7', { fg = 0xc6a0f6 }); for line = 49, 51 do vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace('probe'), line, 0, { sign_text = line == 49 and '◆' or '│', sign_hl_group = 'TelarReviewSlot_7', priority = 5000 }) end");
     session.settle();
 
     for (const auto& grid : session.editor().screen().grids()) {
@@ -315,12 +315,12 @@ namespace {
     }
 
     printSlots(memory, session, "line 45 at the top", "normal! 45zt");
-    printSlots(memory, session, "line 40 at the top, slot partly below", "normal! 40zt");
+    printSlots(memory, session, "line 40 at the top, thread partly below", "normal! 40zt");
     printSlots(memory, session, "line 50 at the top", "normal! 50zt");
-    printSlots(memory, session, "one Ctrl-E from there, smoothscroll", "set smoothscroll | execute \"normal! \\<C-e>\"");
+    printSlots(memory, session, "one Ctrl-E from there", "execute \"normal! \\<C-e>\"");
     printSlots(memory, session, "one Ctrl-E more", "execute \"normal! \\<C-e>\"");
     printSlots(memory, session, "and one more", "execute \"normal! \\<C-e>\"");
-    printSlots(memory, session, "line 100 at the top", "set nosmoothscroll | normal! 100zt");
+    printSlots(memory, session, "line 100 at the top", "normal! 100zt");
     session.stop();
     return 0;
   }

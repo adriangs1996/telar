@@ -15,4 +15,4 @@ telar_add_qml_sources(gui-quick
     NvimSurface.qml
     NvimTabline.qml
     ReviewCard.qml
-    ReviewSlots.qml)
+    ReviewPanel.qml)

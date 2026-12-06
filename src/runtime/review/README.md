@@ -78,9 +78,6 @@ what it asks:
 | `accept`, `dismiss` | `key`, `id` (a draft of the open thread) | `file`, `summary` |
 | `applied` | `key`, `id`: `<leader>rp` put that comment's suggestion in the buffer | `file`, `summary`; the comment is `applied` |
 | `open_thread` | `key`, `id` (the thread's root): `]t`, `[t` or a click opened it | nothing: the window's cards of the threads that closed and opened, `open` flag set on the new one |
-| `expand` | `key`, `id`: `<leader>ro` expands or collapses the open thread | `file` with its `rows`: a collapsed thread takes its header row |
-| `show_all` | `key`, `id`: `<leader>rO` shows the open thread in the document view over the pane | nothing: the window gets the thread's cards with the `show` flag |
-| `symbols` | `key`, `path`, `symbols` (`{ [hunk id] = name }`): the function, class or method tree-sitter found each hunk in, sent when the file is placed and they differ from the last sent | nothing: the window gets the file's hunk headers again, each name after its `@@` range. A name is valid UTF-8 of at most 200 bytes, without control bytes; a pane keeps 512 |
 
 Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are decimal.
 
@@ -107,20 +104,21 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     [{ first, count, removed, path, line }]`: lines `first` (from 0) to `first + count` of `lines`
     moved; `removed` is the side that took them away, whose rows Lua dims, and `path`/`line` the
     other side's file and first line (new line for the removed side, old line for the added side).
-  - `Comment = { id, parent?, from, to, author, state, to_label?, source, rows, suggestion?, anchored? }`:
+  - `Comment = { id, parent?, from, to, author, state, to_label?, source, severity?, suggestion?, anchored? }`:
     `author` is `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`,
-    `dismissed`, `outdated` or `applied`; `rows` is the estimate the runtime reserves for its card,
-    before the window measures it. A thread's slot takes the sum of its comments' `rows` (replies
-    may give 0). `suggestion` is the lines of the comment's first `suggestion` block, from its
+    `dismissed`, `outdated` or `applied`. `severity` is `note`, `should fix` or `blocker`, from
+    the comment's first alert: Lua colours the thread's sign by it. `suggestion` is the lines of the comment's first `suggestion` block, from its
     rendered document; `anchored` the lines `from` to `to` as the file holds them, only while
     they still hash as when the comment was written. `<leader>rp` puts `suggestion` in their place
     when the buffer holds `anchored`, else says `Those lines changed since the suggestion.`
-  - `File` (in `open`) = `{ path, old_path?, group, status, added, removed, binary, folded, too_large, hunks, viewed }`, flagged first:
+  - `File` (in `open`) = `{ path, old_path?, group, status, added, removed, binary, folded, too_large, flags?, hunks, viewed }`, flagged first:
     Lua reads `path`, `folded` to skip a file with `]f` `[f`, and `too_large`: such a file comes
     with no hunks, says `diff too large, gs opens it side by side`, and `gs` reads its base
-    (`base:old_path`, else `base:path`) from git.
-- `summary`: `Summary = { key, hunks, viewed, pending, partial?, files? }` for the whole review (`key` may be left
-  out inside `file` and `open`). `partial` is `true` while only some files were read: `hunks` and
+    (`base:old_path`, else `base:path`) from git. `flags` names the file's flags, by spaces, once
+    the whole review was read. The list of files `<leader>rl` shows reads them all.
+- `summary`: `Summary = { key, hunks, viewed, pending, blockers, partial?, files? }` for the whole review (`key` may be left
+  out inside `file` and `open`). `blockers` maps each file with an open blocker to how many it
+  has, as the lens counts them: the list of files marks them `◆N`. `partial` is `true` while only some files were read: `hunks` and
   `viewed` count those, and each hunk's `index` its place among them. `files`, sent by `complete`,
   replaces the `open`'s list.
 - `notify`: `{ message, level }` (`info`, `warn`, `error`): Lua calls `vim.notify`.
@@ -143,33 +141,21 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
   telar: the text is typed into its pane at once, a paste and Enter while its turn runs, so it
   lands mid-turn, and what the agent makes of it is the provider's own. `--interrupt` stops the
   turn first.
-- `measured`: `{ id, slot, rows }`: the window measured a slot (`slot` is `card` or `hunk`; `id` is
-  the number of its group name: the comment id or the hunk index); Lua sets that slot's rows to
-  `rows`. `kind` is taken by the call itself, hence `slot`.
-- `action`: `{ id, slot, action }`: a click on a card (`slot = "card"`, `id` a comment id) or a hunk
-  header (`slot = "hunk"`, `id` the hunk's index, as its slot is named); `action` is `open`, `reply`, `edit`, `delete`,
-  `expand`, `show_all`, `accept`, `dismiss`, `apply` or `toggle_viewed`. Lua runs what the matching key runs.
+- `action`: `{ id, slot, action }`: a click on a card (`slot = "card"`, `id` a comment id);
+  `action` is `open`, `reply`, `edit`, `delete`, `accept`, `dismiss` or `apply`. Lua runs what the
+  matching key runs.
 
-### Slots
+### Anchors
 
-Lua reserves rows for what the window draws, and never writes their text into the grid:
-
-- A hunk header: one virtual line above the hunk's first line (above the removed lines, at the
-  deletion point for a hunk that only removes), made of one cell `{ " ", "TelarReviewHunk_<index>" }`.
-- A comment thread: `rows` virtual lines under its last line, each one cell `{ " ", "TelarReviewSlot_<id>" }`
-  with the thread's root comment id.
-
-A hunk header and the removed lines of its first run share one extmark (id: the hunk's index;
-a thread's is `0x40000000` plus its id), because Neovim does not keep the order of virtual lines
-of different marks on one line. The header row then holds the window's `textoff` of blank cells
-before its slot cell, as removed lines draw their own gutter with `virt_lines_leftcol`.
-
-Each group is defined with the editor's background (`bg` of `Normal`) and nothing else. The runtime
-finds those cells in the grid and tells the window where each slot is; its column is the window's
-text offset. Whenever a slot's rows change, Lua tells the runtime how many it keeps with
-`vim.rpcnotify(vim.g.telar_channel, "telar_slot", group, rows)`: a slot the grid's top cuts then
-says how many of its rows are hidden above it (`hidden_above`), and the window draws the bottom
-of its card there. A card the bottom cuts shows its top.
+Lua keeps no row for what the window draws: the code's rows are the buffer's lines and the
+removed lines alone, so a scroll moves them all by the rows scrolled. Each line of a thread
+carries a sign whose highlight group is `TelarReviewSlot_<id>`, with the thread's root comment
+id, in the colour of its kind (namespace `telar_review_threads`, priority 5000, so no other sign
+hides it). The runtime finds the cells of those groups in the grid and tells the window the rows
+of each thread, a slot of the rows in a run; the window puts the thread's card in its panel at
+the height of the first. A hunk's first line carries its viewed sign (`○`, `✓`) on the extmark
+of its removed lines (id: the hunk's index), and the fold above it says what the header said:
+the hunk's symbol, its place among the hunks, its turn and its move.
 
 ## Turns
 
@@ -178,6 +164,6 @@ line of an agent whose tool writes files (`» Edit src/main.cpp`, not a shell's 
 the worker writes that file's blob with `git hash-object -w` into its repository's object
 database, where `git gc` prunes it: one snapshot for each turn and file, which the turn's last
 write replaces and its end (`finished`) takes again. A hunk is the turn's whose snapshot, the
-oldest first, first holds its new lines with the line on each side of them. The hunk header's
-author is `t1`, `t2`… or `unknown` (a shell, a person, or anything else wrote it); a worktree with
-no snapshot names none. The snapshots live in memory: a runtime restart forgets them.
+oldest first, first holds its new lines with the line on each side of them. The fold above the
+hunk names it `t1`, `t2`…, and names none when a shell, a person or anything else wrote it; a
+worktree with no snapshot names none. The snapshots live in memory: a runtime restart forgets them.

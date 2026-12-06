@@ -409,13 +409,14 @@ export namespace telar::gui::features::nvim {
     bool explores = false;
     bool explores_review = false;
     ds::String<Memory> explore;
+    // The review the window opened in it, by its worktree and source; empty when none.
+    ds::String<Memory> review_root;
+    ds::String<Memory> review_source;
     // The cards of the review it shows, in the order the runtime sent them.
     ds::Vec<ds::Box<ReviewCard, Memory>, Memory> cards;
     // The document of the card whose parts are coming, until it is whole.
     ds::Vec<Byte, Memory> card_parts;
     std::uint64_t next_document = 0;
-    // The thread `<leader>rO` shows whole over the pane, by its first comment; zero for none.
-    std::uint64_t shown_thread = 0;
     // Every frame applied.
     std::uint64_t revision = 0;
     // The grids there are, where each is placed and what of its buffer it shows.
@@ -426,8 +427,9 @@ export namespace telar::gui::features::nvim {
     std::uint64_t tabs_revision = 0;
     std::uint64_t prompt_revision = 0;
     std::uint64_t picker_revision = 0;
-    // The review's slots shown, or its cards.
+    // The review's slots shown; its cards.
     std::uint64_t review_revision = 0;
+    std::uint64_t cards_revision = 0;
   };
 
   // Cells of a grid: `rows` rows from `row`, of `columns` columns from `column`.
@@ -501,6 +503,8 @@ export namespace telar::gui::features::nvim {
     bool waiting = false;
     std::uint64_t pane = 0;
     std::uint64_t workspace = 0;
+    // The worktree reviewed, where its tab is made.
+    ds::String<Memory> root;
     ds::String<Memory> source;
     ds::String<Memory> path;
     // The worktree of a review an agent's card opened, whose tab is made at it: the explorer shows
@@ -528,6 +532,7 @@ export namespace telar::gui::features::nvim {
   // A review for awaitReview, optionally after going to its workspace.
   struct ReviewToAwait {
     std::uint64_t workspace = 0;
+    std::string_view root;
     std::string_view source;
     std::string_view path;
     std::string_view directory;
@@ -542,6 +547,11 @@ export namespace telar::gui::features::nvim {
   void arrivedForReview(State& state) noexcept;
   void openedReviewTab(State& state, std::uint64_t pane_id) noexcept;
   void forgetReview(State& state, std::uint64_t pane_id = 0);
+  // The editor the window opened review `source` of `root` in, while it lives: it shows another
+  // file of the review in place of a new tab.
+  // shortcut: a review opened by `:Telar review` in the editor is not known here, so it gets a
+  // tab of its own; ask the runtime once it says which review each editor shows.
+  [[nodiscard]] ds::Option<std::uint64_t> reviewing(const State& state, std::string_view root, std::string_view source) noexcept;
 
   // The runtime said a pane is an editor, before the message that names it.
   void announce(State& state, const PaneKindNotice& notice);
@@ -570,9 +580,6 @@ export namespace telar::gui::features::nvim {
   // The review's slots of a grid, shown with their frame, and its cards, shown at once.
   Received receive(State& state, const NvimSlots& message);
   Received receive(State& state, const NvimCard& message);
-
-  // The thread shown over the pane went from sight. False when none showed.
-  bool closeThread(State& state, std::uint64_t pane_id) noexcept;
 
   // The card of a review's slot that shows `comment`; zero names a hunk's header.
   [[nodiscard]] const ReviewCard* card(const Editor& editor, ReviewSlotKind kind, std::uint64_t id, std::uint64_t comment) noexcept;

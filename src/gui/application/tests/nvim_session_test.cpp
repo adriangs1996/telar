@@ -205,6 +205,24 @@ namespace {
     check(transport.count(ClientTag::nvim_review) == reviews, "the old editor cannot take the review");
     deliver(client, NvimFrame{.pane_id = review_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"});
     check(transport.count(ClientTag::nvim_review) == reviews + 1 && transport.last<NvimReview>().source == "uncommitted" && transport.last<NvimReview>().pane_id == review_pane, "the review goes to the new tab's editor");
+
+    // The explorer opens another file of it: the editor shows it, with no second tab, at once
+    // while the window shows it, else once its tab is in view again.
+    const auto tabs = transport.count(ClientTag::create_nvim_pane);
+    const auto shown = transport.count(ClientTag::nvim_review);
+
+    check(application::nvim::reviewIn(client, "/srv/app", "uncommitted", "src/ring.hpp"), "another file of the review opens");
+    check(transport.count(ClientTag::create_nvim_pane) == tabs && transport.count(ClientTag::nvim_review) == shown + 1 && transport.last<NvimReview>().pane_id == review_pane && transport.last<NvimReview>().path == "src/ring.hpp", "in the editor the review is open in, with no new tab");
+    check(client.focusedPane()->id == review_pane, "which takes the focus");
+
+    application::workbench::focusPane(client, 1);
+    check(!client.findPane(review_pane)->attached, "the review's tab out of view");
+    check(application::nvim::reviewIn(client, "/srv/app", "uncommitted", "docs/a.md") && client.focusedPane()->id == review_pane && transport.count(ClientTag::nvim_review) == shown + 1, "its editor takes the focus and waits for its tab");
+    const auto attach = transport.last<OpenPane>();
+    deliver(client, PaneOpened{.request_id = attach.request_id, .pane_id = review_pane, .location = location, .created = false});
+    deliver(client, NvimFrame{.pane_id = review_pane, .frame_id = 1, .cursor_grid = 1, .mode = "normal"});
+    check(transport.count(ClientTag::create_nvim_pane) == tabs && transport.count(ClientTag::nvim_review) == shown + 2 && transport.last<NvimReview>().path == "docs/a.md", "then shows the file");
+    check(application::nvim::reviewIn(client, "/srv/other", "uncommitted", "src/ring.hpp") && transport.count(ClientTag::create_nvim_pane) == tabs + 1, "the review of another worktree gets a tab of its own");
   }
 
   // The focus leaves an editor by its side when it has no window there, which the runtime says.

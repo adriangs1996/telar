@@ -1,11 +1,14 @@
 -- Review mode: the diff of a change set drawn on the real buffers. The runtime owns the change
 -- set and calls `receive` with one JSON object per call; this module places marks, virtual
--- lines and folds, keeps rows for what the window draws (slots), and sends what the keys ask
--- for. The contract is src/runtime/review/README.md, "The editor's side".
+-- lines and folds, marks each thread in the sign column, where the window finds it to draw the
+-- thread beside the code, and sends what the keys ask for. The contract is
+-- src/runtime/review/README.md, "The editor's side".
 local M = {}
 
 local api = vim.api
 local ns = api.nvim_create_namespace("telar_review")
+-- The threads' marks, placed again on their own when the open thread changes.
+local threads_ns = api.nvim_create_namespace("telar_review_threads")
 local group = api.nvim_create_augroup("TelarReview", { clear = true })
 local info, warn = vim.log.levels.INFO, vim.log.levels.WARN
 
@@ -13,19 +16,14 @@ local most_comment_bytes = 16384
 local most_message_bytes = 65536
 local context = 3
 local folded_run = 6
--- Thread slots take this plus the comment id as their mark; hunk headers take their index.
-local thread_mark = 0x40000000
 
 -- By key: the `open` call, with its summary.
 local reviews = {}
 -- By buffer: what was placed in it.
 local buffers = {}
--- By slot group name: where its rows are.
-local slots = {}
--- By thread root id: the rows the window measured, with the sources they were measured for.
-local heights = {}
 local latest = nil
--- By buffer: the line an `open` asked for, until its `file` places it.
+-- By buffer: where to put the cursor once its `file` places it: a line an `open` asked for, or
+-- `first`, `last` or `unseen` hunk when a key went to another file.
 local waiting = {}
 local opening = false
 local active_buf, active_key
@@ -63,9 +61,9 @@ local function blend(fg, bg, alpha)
   return channel(16) * 65536 + channel(8) * 256 + channel(0)
 end
 
--- Slot groups made so far, painted again when a theme clears every group, with the rows each keeps.
-local defined = {}
-local slot_bg = nil
+-- The thread groups made so far, by name, with the kind each is painted as: a theme clears them.
+local thread_kinds = {}
+local thread_colors = {}
 
 -- From the theme's palette roles when telar's theme is on, from the colorscheme's own groups
 -- otherwise.
@@ -79,6 +77,8 @@ local function paint()
   local green = hex(c and c.states.success) or color_of("Added", "fg") or 0x40a040
   local red = hex(c and c.states.danger) or color_of("Removed", "fg") or 0xc04040
   local subtext = hex(c and c.fg.fg2) or color_of("Comment", "fg")
+  local accent = hex(c and c.accent.primary) or color_of("Function", "fg") or 0x8080ff
+  local warning = hex(c and c.states.warn) or color_of("DiagnosticWarn", "fg") or 0xc0a040
 
   local set = api.nvim_set_hl
   set(0, "TelarReviewAdded", { bg = blend(green, bg, 0.11) })
@@ -92,10 +92,19 @@ local function paint()
   set(0, "TelarReviewMoved", { fg = subtext, bg = blend(subtext or red, bg, 0.06), italic = true })
   set(0, "TelarReviewMovedSign", { fg = subtext, bg = blend(subtext or red, bg, 0.06) })
 
-  -- The README asks for Normal's background; a transparent theme has none, and takes the palette's.
-  slot_bg = normal or bg
-  for name in pairs(defined) do
-    set(0, name, { bg = slot_bg })
+  -- A hunk's viewed mark in the sign column, and what the fold above it says of it.
+  set(0, "TelarReviewUnseen", { fg = accent })
+  set(0, "TelarReviewViewed", { fg = green })
+  set(0, "TelarReviewSymbol", { fg = accent, italic = true })
+  -- The open thread's lines, and the label at the end of a thread's last line.
+  set(0, "TelarReviewOpen", { bg = blend(accent, bg, 0.16) })
+  set(0, "TelarReviewChip", { fg = subtext, bg = blend(subtext or accent, bg, 0.12) })
+  set(0, "TelarReviewChipBlocker", { fg = red, bg = blend(red, bg, 0.14) })
+
+  -- A thread's sign: a blocker, should fix, the person's own, an agent's, or settled.
+  thread_colors = { blocker = red, warning = warning, you = accent, agent = warning, done = subtext }
+  for name, kind in pairs(thread_kinds) do
+    set(0, name, { fg = thread_colors[kind] })
   end
 end
 
@@ -288,57 +297,42 @@ local function removed_row(text, colors, words, prefix, moved)
   return row
 end
 
--- Slots ------------------------------------------------------------------------------------
-
-local function put_slot(name, slot, rows)
-  if not defined[name] then
-    api.nvim_set_hl(0, name, { bg = slot_bg })
-  end
-
-  -- The runtime sees the rows a grid shows; told those the slot keeps, it knows how many a
-  -- window's top hides.
-  if defined[name] ~= rows then
-    defined[name] = rows
-    vim.rpcnotify(vim.g.telar_channel, "telar_slot", name, rows)
-  end
-
-  local lines = {}
-  for index = 1, rows do
-    lines[index] = slot.indent and { { slot.indent }, { " ", name } } or { { " ", name } }
-  end
-
-  vim.list_extend(lines, slot.tail)
-  slot.rows = rows
-  slots[name] = slot
-  api.nvim_buf_set_extmark(slot.buf, ns, slot.row, 0, {
-    id = slot.mark,
-    virt_lines = lines,
-    virt_lines_above = slot.above,
-    virt_lines_leftcol = slot.indent ~= nil,
-  })
-end
-
-local function signature(thread)
-  local parts = { thread.source }
-  for _, reply in ipairs(thread.replies) do
-    parts[#parts + 1] = reply.source
-  end
-
-  return table.concat(parts, "\0")
-end
-
 -- Folds and status ---------------------------------------------------------------------------
 
+-- A fold says how many lines it holds and, of the hunk under it, what a header said: the symbol
+-- it is in, where it is among the review's hunks, the agent turn that wrote it and its move.
 function _G.TelarReviewFoldText()
   local from, to = vim.v.foldstart, vim.v.foldend
   local state = buffers[api.nvim_get_current_buf()]
   local spaced = state and state.whitespace and state.whitespace[from]
-  local text = ("⋯ %d unchanged lines, %d–%d"):format(to - from + 1, from, to)
+  local text = ("⋯ %d unchanged lines"):format(to - from + 1)
   if spaced then
     text = text .. (" · %d %s only whitespace"):format(spaced, spaced == 1 and "hunk changes" or "hunks change")
   end
 
-  return { { text, "TelarReviewFold" } }
+  local chunks = { { text, "TelarReviewFold" } }
+  local hunk = state and state.after and state.after[from]
+  if not hunk then
+    return chunks
+  end
+
+  local symbol = state.symbols and state.symbols[hunk.id]
+  if symbol then
+    chunks[#chunks + 1] = { " · ", "TelarReviewFold" }
+    chunks[#chunks + 1] = { symbol, "TelarReviewSymbol" }
+  end
+
+  local review = reviews[state.key]
+  local summary = review and review.summary or {}
+  local parts = { ("hunk %d of %s"):format(hunk.index, summary.partial and "…" or tostring(summary.hunks or "…")) }
+  parts[#parts + 1] = hunk.turn and ("t" .. hunk.turn) or nil
+  local move = hunk.moves and hunk.moves[1]
+  if move then
+    parts[#parts + 1] = (move.removed and "moved to %s:%d" or "moved from %s:%d"):format(move.path, move.line)
+  end
+
+  chunks[#chunks + 1] = { " · " .. table.concat(parts, " · "), "TelarReviewFold" }
+  return chunks
 end
 
 -- Every run of unchanged lines longer than folded_run, less `context` lines beside each hunk. A
@@ -380,10 +374,12 @@ local function folds_of(all, count, whitespace)
   return folds
 end
 
-local fold_options = { "foldmethod", "foldminlines", "foldtext", "foldenable", "foldlevel" }
-local review_options = { foldmethod = "manual", foldminlines = 0, foldtext = "v:lua.TelarReviewFoldText()", foldenable = true, foldlevel = 0 }
+-- Scrolled by screen rows, a removed line or a fold never jumps away whole; two signs fit a
+-- thread's beside a hunk's, in a column as wide whatever the lines on screen hold.
+local fold_options = { "foldmethod", "foldminlines", "foldtext", "foldenable", "foldlevel", "smoothscroll", "signcolumn" }
+local review_options = { foldmethod = "manual", foldminlines = 0, foldtext = "v:lua.TelarReviewFoldText()", foldenable = true, foldlevel = 0, smoothscroll = true, signcolumn = "yes:2" }
 
-local function apply_window(win, state)
+local function set_options(win)
   if vim.w[win].telar_review_folds == nil then
     local saved = {}
     for _, name in ipairs(fold_options) do
@@ -396,7 +392,10 @@ local function apply_window(win, state)
   for name, value in pairs(review_options) do
     api.nvim_set_option_value(name, value, { scope = "local", win = win })
   end
+end
 
+local function apply_window(win, state)
+  set_options(win)
   api.nvim_win_call(win, function()
     local view = vim.fn.winsaveview()
     vim.cmd("normal! zE")
@@ -420,7 +419,7 @@ local function restore_window(win)
   end
 end
 
--- Where a hunk is now: its header's mark follows the edits above it.
+-- Where a hunk is now: its mark follows the edits above it.
 local function span(buf, hunk)
   local mark = api.nvim_buf_get_extmark_by_id(buf, ns, hunk.index, {})
   local top = mark[1] and mark[1] + 1 or hunk.top
@@ -436,14 +435,16 @@ local function refresh(buf)
 
   local win = vim.fn.bufwinid(buf)
   local line = win ~= -1 and api.nvim_win_get_cursor(win)[1] or 1
-  local index = state.hunks[1] and state.hunks[1].index or 0
+  local under = state.hunks[1]
   for _, hunk in ipairs(state.hunks) do
     if span(buf, hunk) > line then
       break
     end
 
-    index = hunk.index
+    under = hunk
   end
+
+  local index = under and under.index or 0
 
   local closed = 0
   if win ~= -1 then
@@ -455,7 +456,8 @@ local function refresh(buf)
   end
 
   local summary = review.summary
-  local status = { hunk = index, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence, partial = summary.partial }
+  local symbol = under and state.symbols and state.symbols[under.id]
+  local status = { hunk = index, symbol = symbol, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence, partial = summary.partial }
   if not vim.deep_equal(status, state.status) then
     state.status = status
     vim.b[buf].telar_review = status
@@ -466,6 +468,7 @@ end
 -- Placing a file ---------------------------------------------------------------------------
 
 local map_keys
+local draw_panel
 
 -- What a tree-sitter node that defines something is called, and what a name inside it is.
 local function defines(kind)
@@ -511,17 +514,6 @@ local function symbols_of(buf, hunks)
   return symbols
 end
 
--- Tells the runtime the symbols of the file's hunks when they are not the ones it was told.
-local function send_symbols(buf, state)
-  local symbols = symbols_of(buf, state.hunks)
-  if vim.deep_equal(symbols, state.symbols or {}) then
-    return
-  end
-
-  state.symbols = symbols
-  send({ op = "symbols", key = state.key, path = state.path, symbols = next(symbols) and symbols or vim.empty_dict() })
-end
-
 local function first_unseen(state)
   for _, hunk in ipairs(state.hunks) do
     if not hunk.viewed then
@@ -541,6 +533,69 @@ local function file_of(review, path)
   end
 end
 
+-- How a thread's sign is painted: settled, a blocker, should fix, the person's own or an agent's.
+local settled = { accepted = true, dismissed = true, applied = true, outdated = true }
+
+local function kind_of(thread)
+  if settled[thread.state] then
+    return "done"
+  end
+
+  return thread.severity == "blocker" and "blocker" or thread.severity == "should fix" and "warning" or thread.author == "you" and "you" or "agent"
+end
+
+-- Each thread in the sign column of its lines, ◆ on the first and │ on the rest, in a group of
+-- its own: the runtime finds those cells in the grid and the window draws the thread beside
+-- them, in no row of the buffer's. The last line ends with who wrote it, and the open thread's
+-- lines are tinted.
+local function mark_threads(buf, state)
+  api.nvim_buf_clear_namespace(buf, threads_ns, 0, -1)
+  local count = api.nvim_buf_line_count(buf)
+  for _, thread in ipairs(state.threads or {}) do
+    local name = "TelarReviewSlot_" .. thread.id
+    local kind = kind_of(thread)
+    if thread_kinds[name] ~= kind then
+      thread_kinds[name] = kind
+      api.nvim_set_hl(0, name, { fg = thread_colors[kind] })
+    end
+
+    local from = math.min(math.max(thread.from, 1), count)
+    local to = math.min(math.max(thread.to, from), count)
+    local open = state.open == thread.id or nil
+    for line = from, to do
+      api.nvim_buf_set_extmark(buf, threads_ns, line - 1, 0, {
+        sign_text = line == from and "◆" or "│",
+        sign_hl_group = name,
+        line_hl_group = open and "TelarReviewOpen",
+        priority = 5000,
+      })
+    end
+
+    local label = { thread.author }
+    label[#label + 1] = thread.severity
+    label[#label + 1] = #thread.replies > 0 and tostring(#thread.replies) .. (#thread.replies == 1 and " reply" or " replies") or nil
+    api.nvim_buf_set_extmark(buf, threads_ns, to - 1, 0, {
+      virt_text = { { " " .. table.concat(label, " · ") .. " ", kind == "blocker" and "TelarReviewChipBlocker" or "TelarReviewChip" } },
+      virt_text_pos = "eol",
+    })
+  end
+end
+
+-- The line a key that went to another file puts the cursor on, once it is placed.
+local function target_of(buf, state, where)
+  local hunks = state.hunks
+  if where == "unseen" then
+    for _, hunk in ipairs(hunks) do
+      if not hunk.viewed then
+        return (span(buf, hunk))
+      end
+    end
+  end
+
+  local hunk = where == "last" and hunks[#hunks] or hunks[1]
+  return hunk and (span(buf, hunk))
+end
+
 local function place(buf, data)
   local review = reviews[data.key]
   local state = buffers[buf]
@@ -556,13 +611,12 @@ local function place(buf, data)
   end)
   state.hunks = hunks
 
-  for name, slot in pairs(slots) do
-    if slot.buf == buf then
-      slots[name] = nil
-    end
-  end
-
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+
+  -- The review's sign column first: the removed lines draw a gutter as wide as the window's.
+  for _, window in ipairs(vim.fn.win_findbuf(buf)) do
+    set_options(window)
+  end
 
   local count = api.nvim_buf_line_count(buf)
   local win = vim.fn.bufwinid(buf)
@@ -574,11 +628,10 @@ local function place(buf, data)
   local moved_prefix = textoff > 0 and { { "▎", "TelarReviewMovedSign" }, { (" "):rep(textoff - 1), "TelarReviewMoved" } } or {}
   local old = parse_base(base_of(buf, hunks), buf)
 
-  -- Slots take fixed mark ids, so they are placed before the marks Neovim numbers itself.
   local threads, by_id = {}, {}
   for _, comment in ipairs(data.comments or {}) do
     by_id[comment.id] = comment
-    comment.replies = comment.replies or {}
+    comment.replies = {}
   end
 
   for _, comment in ipairs(data.comments or {}) do
@@ -598,20 +651,7 @@ local function place(buf, data)
     state.open = nil
   end
 
-  for _, thread in ipairs(threads) do
-    local rows, sig = thread.rows or 1, signature(thread)
-    for _, reply in ipairs(thread.replies) do
-      rows = rows + (reply.rows or 0)
-    end
-
-    local measured = heights[thread.id]
-    if measured and measured.sig == sig then
-      rows = measured.rows
-    end
-
-    put_slot("TelarReviewSlot_" .. thread.id, { buf = buf, mark = thread_mark + tonumber(thread.id), row = math.min(thread.to, count) - 1, above = false, tail = {}, thread = thread.id, sig = sig }, rows)
-  end
-
+  -- A hunk's mark takes its index as its id, so it is placed before the marks Neovim numbers.
   local marks = {}
   for _, hunk in ipairs(hunks) do
     local runs, new_at, old_at = walk(hunk)
@@ -647,16 +687,23 @@ local function place(buf, data)
         line, above = count, false
       end
 
+      local placed = { virt_lines = #rows > 0 and rows or nil, virt_lines_above = above, virt_lines_leftcol = indent ~= nil }
       if number == 1 then
-        put_slot("TelarReviewHunk_" .. hunk.index, { buf = buf, mark = hunk.index, row = line - 1, above = above, indent = indent, tail = rows }, 1)
+        -- The hunk's first line says in the sign column whether it was viewed; a click on it
+        -- toggles it.
+        placed.id = hunk.index
+        placed.sign_text = hunk.viewed and "✓" or "○"
+        placed.sign_hl_group = hunk.viewed and "TelarReviewViewed" or "TelarReviewUnseen"
+        placed.priority = 20
+        api.nvim_buf_set_extmark(buf, ns, line - 1, 0, placed)
       elseif #rows > 0 then
-        marks[#marks + 1] = { line - 1, 0, { virt_lines = rows, virt_lines_above = above, virt_lines_leftcol = indent ~= nil } }
+        marks[#marks + 1] = { line - 1, 0, placed }
       end
 
       for index = run.first + run.removed, run.first + run.removed + run.added - 1 do
         local row = new_at[index] - 1
         if row < count then
-          marks[#marks + 1] = { row, 0, { line_hl_group = "TelarReviewAdded", sign_text = "▎", sign_hl_group = "TelarReviewAddedSign" } }
+          marks[#marks + 1] = { row, 0, { line_hl_group = "TelarReviewAdded", sign_text = "▎", sign_hl_group = "TelarReviewAddedSign", priority = 10 } }
           for _, word in ipairs(words[index] or {}) do
             marks[#marks + 1] = { row, word[1], { end_col = word[2], hl_group = "TelarReviewAddedWord", strict = false } }
           end
@@ -669,13 +716,28 @@ local function place(buf, data)
     api.nvim_buf_set_extmark(buf, ns, mark[1], mark[2], mark[3])
   end
 
+  mark_threads(buf, state)
+  state.symbols = symbols_of(buf, hunks)
   state.whitespace = {}
   state.folds = folds_of(hunks, count, state.whitespace)
+  -- The hunk under each fold, which the fold's text tells of.
+  state.after = {}
+  for _, fold in ipairs(state.folds) do
+    for _, hunk in ipairs(hunks) do
+      if not hunk.whitespace and hunk.top > fold[2] then
+        state.after[fold[1]] = hunk
+        break
+      end
+    end
+  end
+
   review.summary = data.summary or review.summary
 
   local line = waiting[buf]
   waiting[buf] = nil
-  if first and not line then
+  if type(line) == "string" then
+    line = target_of(buf, state, line)
+  elseif first and not line then
     line = first_unseen(state)
   end
 
@@ -698,8 +760,8 @@ local function place(buf, data)
     end
   end
 
-  send_symbols(buf, state)
   refresh(buf)
+  draw_panel()
 end
 
 local function buffer_name(review, path)
@@ -816,8 +878,56 @@ local function hunk_under(state, buf)
   notify("Not on a hunk. ]c goes to the next one.")
 end
 
+-- Shows file `path` of the review in the window, with the cursor on its `where` hunk (`first`,
+-- `last` or `unseen`): at once when it was placed, else once its `file` places it.
+local function go_file(review, path, where)
+  local buf = review_buffer(review, path)
+  latest = review.key
+  vim.cmd("hide buffer " .. buf)
+  local placed = buffers[buf]
+  local line = placed and target_of(buf, placed, where)
+  if line then
+    jump(line)
+  elseif not placed then
+    waiting[buf] = where
+  end
+
+  ask_file(buf)
+end
+
+-- The next or previous file of the review with hunks, past the folded ones, from the one shown;
+-- with `unseen`, the next one with a hunk not viewed, round to the first.
+local function file_after(review, path, forward, unseen)
+  local files, at = review.files or {}, nil
+  for index, file in ipairs(files) do
+    at = file.path == path and index or at
+  end
+
+  local start = at or (forward and 0 or #files + 1)
+  for step = 1, #files do
+    local index = start + (forward and step or -step)
+    if unseen then
+      index = (index - 1) % #files + 1
+    end
+
+    local file = files[index]
+    if file == nil then
+      return nil
+    end
+
+    -- A file a partial review has not read yet counts no hunk: it may have some.
+    local hunks = file.hunks or 1
+    local left = (file.viewed or 0) < hunks
+    if file.path ~= path and not file.folded and hunks > 0 and (left or not unseen) then
+      return file
+    end
+  end
+end
+
+-- Past this file's last hunk, `]c` goes on to the next file's first; before its first, `[c` to
+-- the previous file's last.
 local function next_hunk(forward)
-  local state, _, buf = current()
+  local state, review, buf = current()
   local line = api.nvim_win_get_cursor(0)[1]
   local from, to, step = 1, #state.hunks, 1
   if not forward then
@@ -832,7 +942,14 @@ local function next_hunk(forward)
     end
   end
 
-  notify(forward and "Last hunk of this file. ]f goes to the next file." or "First hunk of this file. [f goes to the previous file.")
+  local file = file_after(review, state.path, forward, false)
+  if not file then
+    notify(forward and "Last hunk of the review." or "First hunk of the review.")
+    return
+  end
+
+  go_file(review, file.path, forward and "first" or "last")
+  notify(file.path)
 end
 
 -- The first hunk of the next or previous turn of an agent that wrote this file's hunks.
@@ -877,32 +994,33 @@ end
 
 local function next_file(forward)
   local state, review = current()
-  local files, at = review.files or {}, nil
-  for index, file in ipairs(files) do
-    at = file.path == state.path and index or at
-  end
-
-  local index = at or (forward and 0 or #files + 1)
-  repeat
-    index = index + (forward and 1 or -1)
-  until files[index] == nil or not files[index].folded
-
-  local file = files[index]
+  local file = file_after(review, state.path, forward, false)
   if file == nil then
     notify(forward and "Last file of the review." or "First file of the review.")
     return
   end
 
-  local buf = review_buffer(review, file.path)
-  latest = review.key
-  vim.cmd("hide buffer " .. buf)
-  local placed = buffers[buf]
-  local line = placed and first_unseen(placed)
-  if line then
-    jump(line)
+  go_file(review, file.path, "unseen")
+end
+
+-- After a hunk or a file is viewed: the next hunk not viewed, in this file or the next that has one.
+local function next_unseen(state, review, buf, top)
+  for _, other in ipairs(state.hunks) do
+    local other_top = span(buf, other)
+    if other_top > top and not other.viewed then
+      jump(other_top)
+      return
+    end
   end
 
-  ask_file(buf)
+  local file = file_after(review, state.path, true, true)
+  if not file then
+    notify("Every hunk of the review is viewed.")
+    return
+  end
+
+  go_file(review, file.path, "unseen")
+  notify(file.path)
 end
 
 local function toggle_viewed(hunk)
@@ -914,20 +1032,215 @@ local function toggle_viewed(hunk)
 
   hunk.viewed = not hunk.viewed
   send({ op = "viewed", key = review.key, path = state.path, id = hunk.id, viewed = hunk.viewed })
-  if not hunk.viewed then
-    return
+  local file = file_of(review, state.path)
+  if file then
+    file.viewed = math.max(0, (file.viewed or 0) + (hunk.viewed and 1 or -1))
   end
 
-  local top = span(buf, hunk)
-  for _, other in ipairs(state.hunks) do
-    local other_top = span(buf, other)
-    if other_top > top and not other.viewed then
-      jump(other_top)
-      return
+  if hunk.viewed then
+    next_unseen(state, review, buf, (span(buf, hunk)))
+  end
+
+  draw_panel()
+end
+
+-- Every hunk of the file viewed, then on to the next file with one that is not.
+local function file_viewed()
+  local state, review, buf = current()
+  for _, hunk in ipairs(state.hunks) do
+    if not hunk.viewed then
+      hunk.viewed = true
+      send({ op = "viewed", key = review.key, path = state.path, id = hunk.id, viewed = true })
     end
   end
 
-  notify("Viewed. ]f goes to the next file.")
+  local file = file_of(review, state.path)
+  if file then
+    file.viewed = file.hunks
+  end
+
+  next_unseen(state, review, buf, math.huge)
+  draw_panel()
+end
+
+-- The review's files beside the code --------------------------------------------------------
+
+local panel_buf = nil
+-- Whether the person last showed the list: a review then opens with it.
+local panel_wanted = false
+local panel_width = 40
+local panel_ns = api.nvim_create_namespace("telar_review_files")
+-- The path on each line of the list, and the review it lists.
+local panel_rows, panel_key = {}, nil
+
+local function panel_window()
+  return panel_buf and api.nvim_buf_is_valid(panel_buf) and vim.fn.bufwinid(panel_buf) or -1
+end
+
+-- The window of the tab that shows the review's code, else any other but the list.
+local function code_window()
+  local other
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    local buf = api.nvim_win_get_buf(win)
+    if buf ~= panel_buf and api.nvim_win_get_config(win).relative == "" then
+      if vim.b[buf].telar_review_file then
+        return win
+      end
+
+      other = other or win
+    end
+  end
+
+  return other
+end
+
+-- The end of `path` that fits in `room` columns: a file's name says more than its directories.
+local function fit(path, room)
+  local width = vim.fn.strdisplaywidth(path)
+  if width <= room then
+    return path
+  end
+
+  return "…" .. vim.fn.strcharpart(path, vim.fn.strchars(path) - math.max(room - 1, 0))
+end
+
+function draw_panel()
+  local win = panel_window()
+  local code = code_window()
+  local shown = code and vim.b[api.nvim_win_get_buf(code)].telar_review_file
+  local review = reviews[shown and shown.key or latest]
+  if win == -1 or not review then
+    return
+  end
+
+  local summary = review.summary or {}
+  local blockers = summary.blockers or {}
+  local width = api.nvim_win_get_width(win)
+  local lines, marks, rows = {}, {}, {}
+  local function add(text, hl)
+    lines[#lines + 1] = text
+    if hl then
+      marks[#marks + 1] = { #lines - 1, 0, { end_col = #text, hl_group = hl } }
+    end
+  end
+
+  add(" REVIEW " .. (review.label or ""), "Title")
+  add((" %d of %d hunks viewed"):format(summary.viewed or 0, summary.hunks or 0), "TelarReviewFold")
+  local last
+  for _, file in ipairs(review.files or {}) do
+    local group = file.flags and "flagged" or file.group or "code"
+    if group ~= last then
+      last = group
+      add("")
+      add(" " .. group, "TelarReviewFold")
+    end
+
+    local hunks = file.hunks
+    local done = hunks and hunks > 0 and (file.viewed or 0) >= hunks
+    local current = shown and shown.key == review.key and shown.path == file.path
+    local mark = (file.folded or file.binary) and "·" or done and "✓" or "○"
+    local count = file.folded and "folded" or file.binary and "binary" or hunks and ("%d/%d"):format(file.viewed or 0, hunks) or "…"
+    local flags = file.flags and (file.flags .. " ") or ""
+    local blocker = (blockers[file.path] or 0) > 0 and ("◆" .. blockers[file.path] .. " ") or ""
+    local suffix = flags .. blocker .. count .. " "
+    local prefix = (current and "▸" or " ") .. mark .. " "
+    local name = fit(file.path, width - vim.fn.strdisplaywidth(prefix) - vim.fn.strdisplaywidth(suffix) - 1)
+    local gap = math.max(1, width - vim.fn.strdisplaywidth(prefix .. name .. suffix))
+    local text = prefix .. name .. (" "):rep(gap) .. suffix
+    add(text)
+    rows[#lines] = file.path
+
+    local row, at = #lines - 1, #prefix
+    if current then
+      marks[#marks + 1] = { row, 0, { line_hl_group = "TelarReviewOpen" } }
+    end
+
+    marks[#marks + 1] = { row, #(current and "▸" or " "), { end_col = at - 1, hl_group = done and "TelarReviewViewed" or "TelarReviewUnseen" } }
+    if done and not current then
+      marks[#marks + 1] = { row, at, { end_col = at + #name, hl_group = "TelarReviewFold" } }
+    end
+
+    local tail = #text - #suffix
+    if #flags > 0 then
+      marks[#marks + 1] = { row, tail, { end_col = tail + #flags - 1, hl_group = "TelarReviewChip" } }
+    end
+
+    if #blocker > 0 then
+      marks[#marks + 1] = { row, tail + #flags, { end_col = tail + #flags + #blocker - 1, hl_group = "TelarReviewChipBlocker" } }
+    end
+  end
+
+  panel_rows, panel_key = rows, review.key
+  vim.bo[panel_buf].modifiable = true
+  api.nvim_buf_set_lines(panel_buf, 0, -1, false, lines)
+  vim.bo[panel_buf].modifiable = false
+  api.nvim_buf_clear_namespace(panel_buf, panel_ns, 0, -1)
+  for _, mark in ipairs(marks) do
+    api.nvim_buf_set_extmark(panel_buf, panel_ns, mark[1], mark[2], mark[3])
+  end
+end
+
+-- The file on the list's line, in the review's window, at its first hunk not viewed.
+local function open_row()
+  local path = panel_rows[api.nvim_win_get_cursor(0)[1]]
+  local review = reviews[panel_key]
+  if not path or not review then
+    return
+  end
+
+  local code = code_window()
+  if not code then
+    vim.cmd("rightbelow vsplit")
+    vim.wo.winfixbuf = false
+    code = api.nvim_get_current_win()
+    api.nvim_win_set_width(panel_window(), panel_width)
+  end
+
+  api.nvim_set_current_win(code)
+  go_file(review, path, "unseen")
+  draw_panel()
+end
+
+local toggle_panel
+
+local function open_panel()
+  if panel_window() ~= -1 then
+    return
+  end
+
+  if not (panel_buf and api.nvim_buf_is_valid(panel_buf)) then
+    panel_buf = api.nvim_create_buf(false, true)
+    api.nvim_buf_set_name(panel_buf, "telar-review://files")
+    vim.bo[panel_buf].filetype = "telar-review-files"
+    vim.bo[panel_buf].bufhidden = "hide"
+    vim.bo[panel_buf].modifiable = false
+    local function map(lhs, fn, desc)
+      vim.keymap.set("n", lhs, fn, { buffer = panel_buf, desc = desc, silent = true })
+    end
+
+    map("<CR>", open_row, "Review: open the file")
+    map("<LeftRelease>", open_row, "Review: open the file")
+    map("q", function() toggle_panel() end, "Review: hide the list of files")
+    map("<leader>rl", function() toggle_panel() end, "Review: hide the list of files")
+  end
+
+  local win = api.nvim_open_win(panel_buf, false, { split = "left", win = -1, width = panel_width })
+  for name, value in pairs({ number = false, relativenumber = false, signcolumn = "no", foldcolumn = "0", wrap = false, cursorline = true, winfixwidth = true, winfixbuf = true, list = false, spell = false }) do
+    api.nvim_set_option_value(name, value, { scope = "local", win = win })
+  end
+
+  draw_panel()
+end
+
+-- `<leader>rl`: the list of the review's files beside the code, shown or hidden.
+function toggle_panel()
+  local win = panel_window()
+  panel_wanted = win == -1
+  if win == -1 then
+    open_panel()
+  elseif not pcall(api.nvim_win_close, win, false) then
+    notify("The list is the last window.")
+  end
 end
 
 local function writable(review)
@@ -1062,10 +1375,34 @@ local function thread_of(state, id)
   end
 end
 
-local function open_thread(state, review, thread)
-  state.open = thread.id
-  jump(thread.to)
-  send({ op = "open_thread", key = review.key, id = thread.id })
+-- The window draws the open thread whole beside the code, the others in brief.
+local function open_thread(state, review, thread, stay)
+  if not stay then
+    jump(thread.to)
+  end
+
+  if state.open ~= thread.id then
+    state.open = thread.id
+    mark_threads(api.nvim_get_current_buf(), state)
+    send({ op = "open_thread", key = review.key, id = thread.id })
+  end
+end
+
+-- The cursor on a thread's lines opens it.
+local function follow_thread(buf)
+  local state = buffers[buf]
+  local review = state and reviews[state.key]
+  if not review or api.nvim_get_current_buf() ~= buf then
+    return
+  end
+
+  local line = api.nvim_win_get_cursor(0)[1]
+  for _, thread in ipairs(state.threads or {}) do
+    if line >= thread.from and line <= thread.to then
+      open_thread(state, review, thread, true)
+      return
+    end
+  end
 end
 
 local function next_thread(forward)
@@ -1238,18 +1575,6 @@ local function delete()
   end
 end
 
-local function on_thread(op)
-  return function()
-    local state, review = current()
-    if not state.open then
-      notify("No open thread. ]t opens the next one.")
-      return
-    end
-
-    send({ op = op, key = review.key, id = state.open })
-  end
-end
-
 local function on_draft(op)
   return function()
     local state, review = current()
@@ -1319,6 +1644,43 @@ local function ask(visual)
   end)
 end
 
+-- A click in the sign column: on a hunk's first line it toggles the hunk viewed, on a thread's
+-- lines it opens the thread; anywhere else it is a click. An expr mapping cannot move the cursor,
+-- so what it does is scheduled.
+local function click()
+  local mouse = vim.fn.getmousepos()
+  local win = mouse.winid
+  local state = win ~= 0 and buffers[api.nvim_win_get_buf(win)]
+  local info = state and vim.fn.getwininfo(win)[1]
+  if not state or mouse.line == 0 or mouse.wincol > info.textoff then
+    return "<LeftMouse>"
+  end
+
+  local buf = api.nvim_win_get_buf(win)
+  for _, hunk in ipairs(state.hunks) do
+    if span(buf, hunk) == mouse.line then
+      vim.schedule(function()
+        api.nvim_set_current_win(win)
+        jump(mouse.line)
+        toggle_viewed(hunk)
+      end)
+      return ""
+    end
+  end
+
+  for _, thread in ipairs(state.threads or {}) do
+    if mouse.line >= thread.from and mouse.line <= thread.to then
+      vim.schedule(function()
+        api.nvim_set_current_win(win)
+        open_thread(state, reviews[state.key], thread)
+      end)
+      return ""
+    end
+  end
+
+  return "<LeftMouse>"
+end
+
 function map_keys(buf)
   local function map(modes, lhs, fn, desc)
     vim.keymap.set(modes, lhs, fn, { buffer = buf, desc = desc, silent = true })
@@ -1339,6 +1701,8 @@ function map_keys(buf)
   map("n", "zc", fold_key("zc"), "Review: close the fold")
   map("n", "za", fold_key("za"), "Review: toggle the fold")
   map("n", "<leader>rv", function() toggle_viewed() end, "Review: toggle viewed on the hunk")
+  map("n", "<leader>rV", file_viewed, "Review: mark the whole file viewed")
+  map("n", "<leader>rl", function() toggle_panel() end, "Review: show or hide the list of files")
   map("n", "<leader>rs", stage, "Review: stage or unstage the hunk")
   map("n", "<leader>rx", revert, "Review: revert the hunk in the buffer")
   map("n", "<leader>rc", function() comment(false) end, "Review: comment on the line, or reply to the open thread")
@@ -1346,20 +1710,34 @@ function map_keys(buf)
   map("n", "<leader>rf", ask_agents("fix"), "Review: fix pending comments with an agent")
   map("n", "<leader>re", edit, "Review: edit your pending comment")
   map("n", "<leader>rd", delete, "Review: delete your pending comment")
-  map("n", "<leader>ro", on_thread("expand"), "Review: expand or collapse the open thread")
-  map("n", "<leader>rO", on_thread("show_all"), "Review: show the open thread over the pane")
   map("n", "<leader>ry", on_draft("accept"), "Review: accept the open draft")
   map("n", "<leader>rn", on_draft("dismiss"), "Review: dismiss the open draft")
   map("n", "<leader>rp", function() apply() end, "Review: apply the open thread's suggestion to the buffer")
   map("n", "<leader>rr", ask_agents("review_agent"), "Review: review with an agent")
   map("n", "<leader>ra", function() ask(false) end, "Review: ask an agent about the line")
   map("x", "<leader>ra", function() ask(true) end, "Review: ask an agent about the selected lines")
+  -- A click in the sign column of a hunk's first line toggles it viewed; on a thread's, opens it.
+  vim.keymap.set("n", "<LeftMouse>", click, { buffer = buf, expr = true, desc = "Review: toggle viewed or open a thread from the sign column" })
+
+  -- A review of commits cannot be written: its keys need no leader.
+  local review = reviews[buffers[buf].key]
+  if review and review.readonly then
+    map("n", "m", function() toggle_viewed() end, "Review: viewed, then the next hunk not viewed")
+    map("n", "M", file_viewed, "Review: the whole file viewed, then the next file")
+    map("n", "J", function() next_hunk(true) end, "Review: next hunk, into the next file")
+    map("n", "K", function() next_hunk(false) end, "Review: previous hunk, into the previous file")
+    map("n", "t", function() next_thread(true) end, "Review: open the next thread")
+    map("n", "T", function() next_thread(false) end, "Review: open the previous thread")
+    map("n", "c", function() comment(false) end, "Review: comment on the line, or reply to the open thread")
+    map("x", "c", function() comment(true) end, "Review: comment on the selected lines")
+  end
 
   api.nvim_create_autocmd("CursorMoved", {
     group = group,
     buffer = buf,
     callback = function()
       refresh(buf)
+      follow_thread(buf)
     end,
   })
 end
@@ -1390,11 +1768,6 @@ api.nvim_create_autocmd("BufWipeout", {
   group = group,
   callback = function(event)
     buffers[event.buf] = nil
-    for name, slot in pairs(slots) do
-      if slot.buf == event.buf then
-        slots[name] = nil
-      end
-    end
   end,
 })
 
@@ -1452,19 +1825,8 @@ local function agents(data)
 end
 
 local function action(data)
-  local state, review, buf = current()
+  local state, review = current()
   if not state then
-    return
-  end
-
-  if data.slot == "hunk" then
-    for _, hunk in ipairs(state.hunks) do
-      if hunk.index == tonumber(data.id) and data.action == "toggle_viewed" then
-        jump(span(buf, hunk))
-        toggle_viewed(hunk)
-      end
-    end
-
     return
   end
 
@@ -1480,8 +1842,6 @@ local function action(data)
     end,
     edit = edit,
     delete = delete,
-    expand = on_thread("expand"),
-    show_all = on_thread("show_all"),
     accept = on_draft("accept"),
     dismiss = on_draft("dismiss"),
     apply = function()
@@ -1499,13 +1859,14 @@ api.nvim_create_autocmd({ "BufEnter", "TabEnter" }, {
   group = group,
   callback = function(event)
     ask_file(event.buf)
+    draw_panel()
   end,
 })
 
 local handlers = {
   open = function(data)
     local summary = data.summary or {}
-    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, evidence = summary.evidence, partial = summary.partial }
+    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, blockers = summary.blockers, evidence = summary.evidence, partial = summary.partial }
     reviews[data.key] = data
     latest = data.key
     if not data.path then
@@ -1514,6 +1875,11 @@ local handlers = {
 
     opening = true
     local opened, buf = pcall(function()
+      -- The list of files keeps its buffer: the review opens in the code's window.
+      if api.nvim_get_current_win() == panel_window() and code_window() then
+        api.nvim_set_current_win(code_window())
+      end
+
       local previous = api.nvim_get_current_buf()
       local empty = api.nvim_buf_get_name(previous) == "" and vim.bo[previous].buftype == "" and not vim.bo[previous].modified
         and vim.fn.undotree().seq_last == 0 and api.nvim_buf_line_count(previous) == 1
@@ -1538,11 +1904,20 @@ local handlers = {
     end
 
     active_buf, active_key = buf, data.key
-    if buffers[buf] and buffers[buf].key == data.key and data.line then
-      jump(data.line)
-    else
+    -- A file of the review open here, asked for again: its line, else its first hunk not viewed.
+    local state = buffers[buf]
+    local line = state and state.key == data.key and (data.line or target_of(buf, state, "unseen"))
+    if line then
+      jump(line)
+    elseif not state or state.key ~= data.key then
       waiting[buf] = data.line
     end
+
+    if panel_wanted then
+      open_panel()
+    end
+
+    draw_panel()
   end,
   file = function(data)
     local review = reviews[data.key]
@@ -1577,23 +1952,13 @@ local handlers = {
         refresh(buf)
       end
     end
+
+    draw_panel()
   end,
   notify = function(data)
     notify(data.message, levels[data.level] or info)
   end,
   agents = agents,
-  measured = function(data)
-    local name = (data.slot == "hunk" and "TelarReviewHunk_" or "TelarReviewSlot_") .. tostring(data.id)
-    local slot = slots[name]
-    if not slot or not api.nvim_buf_is_valid(slot.buf) then
-      return
-    end
-
-    put_slot(name, slot, data.rows)
-    if slot.thread then
-      heights[slot.thread] = { rows = data.rows, sig = slot.sig }
-    end
-  end,
   action = action,
 }
 
@@ -1674,8 +2039,85 @@ function M.export()
   end))
 end
 
--- `:Telar review [SOURCE]`.
+-- The open pull requests `gh pr list --json` gave, as the choices of a picker: those that wait
+-- for a review first, drafts last, each with its number, title, author, checks and review.
+local failed_checks = { FAILURE = true, ERROR = true, CANCELLED = true, TIMED_OUT = true, ACTION_REQUIRED = true, STARTUP_FAILURE = true }
+
+function M.pull_requests(list)
+  local function rank(pull)
+    return pull.isDraft and 2 or (pull.reviewDecision == "REVIEW_REQUIRED" or pull.reviewDecision == "") and 0 or 1
+  end
+
+  local function checks(pull)
+    local rollup = pull.statusCheckRollup or {}
+    if #rollup == 0 then
+      return nil
+    end
+
+    local pending = false
+    for _, check in ipairs(rollup) do
+      local result = check.conclusion or check.state
+      if failed_checks[result] then
+        return "✗ checks"
+      end
+
+      pending = pending or (check.status ~= nil and check.status ~= "COMPLETED") or result == "PENDING" or result == "EXPECTED"
+    end
+
+    return pending and "… checks" or "✓ checks"
+  end
+
+  local decisions = { REVIEW_REQUIRED = "review required", APPROVED = "approved", CHANGES_REQUESTED = "changes requested" }
+  local items = {}
+  for _, pull in ipairs(list) do
+    local parts = { ("#%d %s"):format(pull.number, pull.title or ""), pull.author and pull.author.login, checks(pull), pull.isDraft and "draft" or decisions[pull.reviewDecision or ""] }
+    items[#items + 1] = { number = pull.number, rank = rank(pull), label = table.concat(vim.tbl_filter(function(part)
+      return part ~= nil and part ~= ""
+    end, parts), " · ") }
+  end
+
+  table.sort(items, function(one, other)
+    return one.rank ~= other.rank and one.rank < other.rank or (one.rank == other.rank and one.number > other.number)
+  end)
+  return items
+end
+
+-- `:Telar review pr`: the repository's open pull requests, from gh, one of which is reviewed.
+local function pick_pull_request()
+  local fields = "number,title,author,isDraft,reviewDecision,statusCheckRollup"
+  local started, error = pcall(vim.system, { "gh", "pr", "list", "--state", "open", "--limit", "100", "--json", fields }, { cwd = vim.fn.getcwd(), text = true }, vim.schedule_wrap(function(listed)
+    local decoded, list = pcall(vim.json.decode, listed.stdout or "", { luanil = { object = true, array = true } })
+    if listed.code ~= 0 or not decoded or type(list) ~= "table" then
+      return notify("gh could not list the pull requests: " .. (vim.split(vim.trim(listed.stderr or ""), "\n")[1] or ""), vim.log.levels.ERROR)
+    end
+
+    local items = M.pull_requests(list)
+    if #items == 0 then
+      return notify("No open pull request in this repository.", info)
+    end
+
+    vim.ui.select(items, {
+      prompt = "Review a pull request",
+      format_item = function(item)
+        return item.label
+      end,
+    }, function(item)
+      if item then
+        send({ op = "open", source = "pr:" .. item.number, cwd = vim.fn.getcwd() })
+      end
+    end)
+  end))
+  if not started then
+    notify("gh could not start: " .. tostring(error), vim.log.levels.ERROR)
+  end
+end
+
+-- `:Telar review [SOURCE]`; `pr` alone picks one of the open pull requests.
 function M.open(source)
+  if source == "pr" then
+    return pick_pull_request()
+  end
+
   send({ op = "open", source = source or "", cwd = vim.fn.getcwd() })
 end
 
