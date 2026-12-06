@@ -312,7 +312,7 @@ candlelight: `#1a1715` with `#ddd4c6` text, `#e3a857` accents and orange keyword
 accents and keywords. `transylvania-conde` is the count: Dracula's `#21222c` night with `#dadae0` text,
 `#b5a4d7` accents and rose keywords; its strings, functions, types and
 parameters take the family's gold, sage, steel and peach. `transylvania-frank` is the
-stitched monster: Hack The Box's `#141d2b` navy with `#d6dce6` text and green `#b3dc6e`
+stitched monster: Hack The Box's `#141d2b` navy with `#d6dce6` text and green `#a7c37c`
 accents and keywords; its strings, functions, types and parameters take gold, steel,
 aquamarine and peach. Their ANSI colors come from their syntax colors.
 The window uses the preset's terminal

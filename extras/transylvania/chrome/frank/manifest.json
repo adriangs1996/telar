@@ -15,7 +15,7 @@
       "background_tab_incognito_inactive": [14, 21, 32],
       "toolbar": [26, 35, 50],
       "toolbar_text": [214, 220, 230],
-      "toolbar_button_icon": [179, 220, 110],
+      "toolbar_button_icon": [167, 195, 124],
       "tab_text": [214, 220, 230],
       "tab_background_text": [154, 165, 186],
       "tab_background_text_inactive": [125, 138, 163],
@@ -26,7 +26,7 @@
       "omnibox_text": [214, 220, 230],
       "ntp_background": [20, 29, 43],
       "ntp_text": [214, 220, 230],
-      "ntp_link": [179, 220, 110],
+      "ntp_link": [167, 195, 124],
       "ntp_header": [26, 35, 50]
     }
   }
