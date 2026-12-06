@@ -999,6 +999,26 @@ namespace telar::gui::features::nvim {
     return Received::presented;
   }
 
+  Received receive(State& state, const NvimThreadAgent& message) {
+    auto* editor = Access::find(state, message.pane_id);
+    if (editor == nullptr) {
+      return Received::ignored;
+    }
+
+    for (auto& card : editor->cards.viewMut()) {
+      if (card->kind == ReviewSlotKind::card && card->id == message.id && card->comment == message.id) {
+        card.getMut().agent = message.agent;
+        card.getMut().agent_generation = message.generation;
+        card.getMut().agent_flags = message.flags;
+        card.getMut().agent_changed = message.changed;
+        ++editor->cards_revision;
+        return Received::presented;
+      }
+    }
+
+    return Received::ignored;
+  }
+
   const ReviewCard* card(const Editor& editor, ReviewSlotKind kind, std::uint64_t id, std::uint64_t comment) noexcept {
     for (const auto& card : editor.cards) {
       if (card->kind == kind && card->id == id && (comment == 0 || card->comment == comment)) {

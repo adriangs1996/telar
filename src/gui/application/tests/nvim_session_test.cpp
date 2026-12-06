@@ -244,6 +244,11 @@ namespace {
     check(deliver(client, NvimNavigated{.pane_id = editor_pane, .direction = PaneDirection::right}) == application::Change::none, "an answer for a pane that lost the focus moves nothing");
     application::nvim::choose(client, editor_pane, 4, true);
     check(transport.last<NvimMenuSelect>().item == 4 && transport.last<NvimMenuSelect>().accept, "a click on the completion menu takes its item");
+
+    // <leader>rg goes to the pane of a thread's agent, only from the editor with the focus.
+    application::workbench::focusPane(client, editor_pane);
+    check(deliver(client, NvimGoTo{.pane_id = editor_pane, .target = 1}) == application::Change::model && client.focusedPane()->id == 1, "the editor goes to the agent's pane");
+    check(deliver(client, NvimGoTo{.pane_id = editor_pane, .target = editor_pane}) == application::Change::none && client.focusedPane()->id == 1, "an editor without the focus takes it from no one");
   }
 
   // The editor says which files its buffers show, which the explorer reads around its files,

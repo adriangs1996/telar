@@ -605,8 +605,17 @@ namespace telar::runtime {
       out.push(mark);
     }
 
+    // Whether the person can close a thread with this first comment: one still asked, sent or
+    // put in the buffer, never a draft, which is accepted or dismissed.
+    bool resolvable(const StoredComment& comment) noexcept {
+      const auto state = comment.state;
+
+      return comment.parent == 0 && (state == ReviewCommentState::pending || state == ReviewCommentState::sent || state == ReviewCommentState::accepted || state == ReviewCommentState::applied);
+    }
+
     // The actions a comment's card offers: open always; reply on a thread's first comment; edit
-    // and remove on a pending one of yours; accept and dismiss on a draft; apply when `applies`.
+    // and remove on a pending one of yours; accept and dismiss on a draft; resolve on a thread
+    // still asked, reopen on one resolved; apply when `applies`.
     std::uint16_t actionsOf(const StoredComment& comment, ReviewCommentState state, bool applies) {
       auto actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
 
@@ -626,6 +635,14 @@ namespace telar::runtime {
       if (state == ReviewCommentState::draft) {
         offer(ReviewAction::accept);
         offer(ReviewAction::dismiss);
+      }
+
+      if (resolvable(comment)) {
+        offer(ReviewAction::resolve);
+      }
+
+      if (comment.state == ReviewCommentState::resolved) {
+        offer(ReviewAction::reopen);
       }
 
       if (applies) {
@@ -1994,7 +2011,9 @@ namespace telar::runtime {
   ReviewService::SentReview::SentReview(ConcurrentMemory& memory)
       : key(memory),
         to(memory),
-        hunks(memory) {}
+        hunks(memory),
+        threads(memory),
+        purpose(memory) {}
 
   ReviewService::CachedHunks::CachedHunks(ConcurrentMemory& memory)
       : key(memory),
@@ -2653,6 +2672,7 @@ namespace telar::runtime {
 
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
     appendBlockers(memory_, json, store_.comments(session.key.view()));
+    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view())).view());
     if (session.partial) {
       json.flag("partial", true);
     }
@@ -2674,6 +2694,7 @@ namespace telar::runtime {
     appendFiles(json, session.set, session.viewed.view());
     json.field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
     appendBlockers(memory_, json, store_.comments(session.key.view()));
+    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view())).view());
     appendEvidence(json, session.evidence);
     json.close();
     for (const auto& shown : panes_.view()) {
@@ -2757,6 +2778,12 @@ namespace telar::runtime {
         json.field("to_label", comment.sent_to);
       }
 
+      if (const auto sent = requestOf(comment)) {
+        const auto& request = sent_[*sent];
+
+        json.key("agent").open().field("pane", request.pane).field("generation", request.generation).flag("asked", request.purpose.view() == "ask").flag("ended", request.ended).field("changed", request.changed).close();
+      }
+
       json.field("source", comment.source);
       appendSuggestion(memory_, json, comment, content.view());
       json.close();
@@ -2765,6 +2792,7 @@ namespace telar::runtime {
     json.closeArray();
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pending);
     appendBlockers(memory_, json, shown.comments);
+    json.key("requests").raw(requestsOf(session.key.view(), shown.comments).view());
     if (session.partial) {
       json.flag("partial", true);
     }
@@ -2803,7 +2831,7 @@ namespace telar::runtime {
   }
 
   std::string_view ReviewService::stateName(ReviewCommentState state) noexcept {
-    constexpr ds::Array<std::string_view, 7> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied"};
+    constexpr ds::Array<std::string_view, 8> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied", "resolved"};
 
     return names[std::to_underlying(state)];
   }
@@ -2909,6 +2937,63 @@ namespace telar::runtime {
         document.view(),
         result
     );
+
+    if (comment.parent != 0) {
+      return;
+    }
+
+    // The thread's agent follows its card, in its lane: none clears the one the card showed.
+    NvimThreadAgent agent{.pane_id = shown.pane, .id = comment.id};
+
+    if (const auto sent = requestOf(comment)) {
+      const auto& request = sent_[*sent];
+
+      agent.agent = request.pane;
+      agent.generation = request.generation;
+      agent.flags = static_cast<Byte>((request.ended ? NvimThreadAgent::ended : 0U) | (request.purpose.view() == "ask" ? NvimThreadAgent::asked : 0U));
+      agent.changed = static_cast<std::uint16_t>(std::min<std::uint32_t>(request.changed, std::numeric_limits<std::uint16_t>::max()));
+    }
+
+    const auto start = result.cards.size();
+
+    result.cards.resize(start + Codec::encodedSize(agent));
+    static_cast<void>(Codec::encode(agent, result.cards.viewMut().subspan(start)));
+    result.card_ends.push(static_cast<std::uint32_t>(result.cards.size()));
+    result.card_panes.push(shown.pane);
+  }
+
+  ds::Option<std::size_t> ReviewService::requestOf(const StoredComment& root) const noexcept {
+    if (root.parent != 0 || root.state == ReviewCommentState::resolved || root.state == ReviewCommentState::dismissed) {
+      return ds::none;
+    }
+
+    for (std::size_t index = sent_.size(); index-- > 0;) {
+      if (std::ranges::contains(sent_[index].threads.view(), root.id)) {
+        return index;
+      }
+    }
+
+    return ds::none;
+  }
+
+  ReviewService::Text ReviewService::requestsOf(std::string_view key, std::span<const StoredComment> comments) const {
+    JsonWriter json{memory_};
+
+    json.openArray();
+    for (std::size_t index = 0; index < sent_.size(); ++index) {
+      const auto& request = sent_[index];
+      const bool open = std::ranges::any_of(comments, [&](const StoredComment& comment) {
+        return requestOf(comment) == ds::Option<std::size_t>{index};
+      });
+
+      if (request.key.view() == key && (open || (request.threads.empty() && !request.ended))) {
+        json.open().field("pane", request.pane).field("generation", request.generation).field("to", request.to.view()).field("purpose", request.purpose.view());
+        json.flag("ended", request.ended).field("changed", request.changed).close();
+      }
+    }
+
+    json.closeArray();
+    return Text{memory_, json.view()};
   }
 
   void ReviewService::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) {
@@ -2951,7 +3036,7 @@ namespace telar::runtime {
   }
 
   Byte ReviewService::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
-    const bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated;
+    const bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated || state == ReviewCommentState::resolved;
     Byte flags = 0;
 
     for (const auto& shown : panes_.view()) {
@@ -3110,7 +3195,7 @@ namespace telar::runtime {
       stage(session, parsed, request, result);
     } else if (asked == "comment") {
       addComment(session, parsed, request, result);
-    } else if (asked == "delete" || asked == "accept" || asked == "dismiss") {
+    } else if (asked == "delete" || asked == "accept" || asked == "dismiss" || asked == "resolve" || asked == "reopen") {
       judgeComment(session, parsed, asked, request, result);
     } else if (asked == "applied") {
       applied(session, parsed, request, result);
@@ -3170,7 +3255,7 @@ namespace telar::runtime {
     refreshPanes(session, request.now, result);
   }
 
-  // Deletes, accepts or dismisses a comment.
+  // Deletes, accepts or dismisses a comment; resolves a thread, or opens it again as pending.
   void ReviewService::judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id");
     if (!id || !owns(session, *id)) {
@@ -3192,6 +3277,16 @@ namespace telar::runtime {
           withdrawCard(shown.pane, parent == 0 ? *id : parent, *id, result);
         }
       }
+    } else if (operation == "resolve" || operation == "reopen") {
+      const auto comments = store_.comments(session.key.view());
+      const auto comment = std::ranges::find(comments, *id, &StoredComment::id);
+      const bool can = comment != comments.end() && (operation == "resolve" ? resolvable(*comment) : comment->state == ReviewCommentState::resolved);
+
+      if (!can) {
+        throw Refusal{operation == "resolve" ? "Only an open thread can be resolved." : "Only a resolved thread can be reopened."};
+      }
+
+      store_.setState(*id, operation == "resolve" ? ReviewCommentState::resolved : ReviewCommentState::pending, {});
     } else {
       store_.setState(*id, operation == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
     }
@@ -3620,34 +3715,44 @@ namespace telar::runtime {
 
     message.append(recipient.view());
     message.push('.');
+
+    // The hunks the agent is handed, to count once its turn ends the ones it changed, and the
+    // threads, whose cards show it from now on.
+    if (const auto agent = readNumber(parsed, "agent").valueOr(0); agent != 0) {
+      SentReview sent{memory_};
+
+      sent.pane = agent;
+      sent.generation = readNumber(parsed, "generation").valueOr(0);
+      sent.key.assign(session.key.view());
+      sent.to.assign(recipient.view());
+      sent.purpose.assign(purpose.view());
+      for (const auto& hunk : session.set.allHunks()) {
+        sent.hunks.push(hunk.id);
+      }
+
+      if (ids) {
+        const auto comments = store_.comments(session.key.view());
+
+        ids->eachElement([&](const JsonValue& value) {
+          const auto id = parseExact<std::uint64_t>(value.encoded()).valueOr(0);
+          const auto found = std::ranges::find(comments, id, &StoredComment::id);
+          const auto root = found == comments.end() ? 0 : found->parent == 0 ? found->id : found->parent;
+
+          if (root != 0 && !std::ranges::contains(sent.threads.view(), root)) {
+            sent.threads.push(root);
+          }
+        });
+      }
+
+      if (sent_.size() == kept_sent) {
+        static_cast<void>(sent_.remove(0));
+      }
+
+      sent_.push(std::move(sent));
+    }
+
     refreshPanes(session, request.now, result);
     notify(result, request.pane, message.view(), "info");
-
-    // The hunks the agent is handed, to count once its turn ends the ones it changed.
-    const auto agent = readNumber(parsed, "agent").valueOr(0);
-
-    if (agent == 0) {
-      return;
-    }
-
-    for (std::size_t index = 0; index < sent_.size(); ++index) {
-      if (sent_[index].pane == agent) {
-        static_cast<void>(sent_.remove(index));
-        break;
-      }
-    }
-
-    SentReview sent{memory_};
-
-    sent.pane = agent;
-    sent.generation = readNumber(parsed, "generation").valueOr(0);
-    sent.key.assign(session.key.view());
-    sent.to.assign(recipient.view());
-    for (const auto& hunk : session.set.allHunks()) {
-      sent.hunks.push(hunk.id);
-    }
-
-    sent_.push(std::move(sent));
   }
 
   // An agent's turn ended: the hunks of the review sent to it that it changed since, on its card.
@@ -3672,37 +3777,38 @@ namespace telar::runtime {
       }
     }
 
-    std::size_t index = 0;
+    // Each request the turn answers ends with it: its threads' cards say what it changed.
+    for (std::size_t index = 0; index < sent_.size(); ++index) { // NOLINT(modernize-loop-convert): reopen() and refreshPanes() read sent_ while it is held
+      if (sent_[index].pane != pane || sent_[index].generation != generation || sent_[index].ended) {
+        continue;
+      }
 
-    while (index < sent_.size() && (sent_[index].pane != pane || sent_[index].generation != generation)) {
-      ++index;
+      Session session{memory_};
+      const Text key{memory_, sent_[index].key.view()};
+
+      reopen(request, key.view(), session);
+
+      std::uint32_t changed = 0;
+
+      for (const auto& hunk : session.set.allHunks()) {
+        changed += std::ranges::contains(sent_[index].hunks.view(), hunk.id) ? 0U : 1U;
+      }
+
+      sent_.atMut(index).ended = true;
+      sent_.atMut(index).changed = changed;
+      refreshPanes(session, request.now, result);
+      if (changed == 0) {
+        continue;
+      }
+
+      Text message{memory_};
+
+      message.assign("Review again: ");
+      appendNumber(message, changed);
+      message.append(changed == 1 ? " hunk changed since" : " hunks changed since");
+      result.notification.clear();
+      encode(result.notification, Notification{NotificationBody{.level = NotificationLevel::success, .target = {.kind = NotificationTarget::Kind::review, .id = pane}, .title = sent_[index].to.view(), .message = message.view()}});
     }
-
-    if (index == sent_.size()) {
-      return;
-    }
-
-    const auto sent = sent_.remove(index);
-    Session session{memory_};
-
-    reopen(request, sent.key.view(), session);
-
-    std::uint32_t changed = 0;
-
-    for (const auto& hunk : session.set.allHunks()) {
-      changed += std::ranges::find(sent.hunks.view(), hunk.id) == sent.hunks.view().end() ? 1U : 0U;
-    }
-
-    if (changed == 0) {
-      return;
-    }
-
-    Text message{memory_};
-
-    message.assign("Review again: ");
-    appendNumber(message, changed);
-    message.append(changed == 1 ? " hunk changed since" : " hunks changed since");
-    encode(result.notification, Notification{NotificationBody{.level = NotificationLevel::success, .target = {.kind = NotificationTarget::Kind::review, .id = pane}, .title = sent.to.view(), .message = message.view()}});
   }
 
   // --- Turns.
@@ -4010,6 +4116,9 @@ namespace telar::runtime {
     }
 
     static_cast<void>(session.readContent(memory_, path.view(), content));
+    Text document{memory_};
+
+    render(clean.view(), document);
 
     // The question is kept as a comment of its own, so the answer has a thread to land in.
     const auto id = store_.add(
@@ -4023,6 +4132,7 @@ namespace telar::runtime {
             .state = ReviewCommentState::sent,
             .created_at = request.now,
             .source = clean.view(),
+            .document = document.view(),
             .anchor_hash = linesHash(content.view(), first, last),
         }
     );

@@ -8,6 +8,7 @@ import telar.tbc;
 import :nvim_host;
 import telar.gui.ui.kit.store;
 import telar.gui.foundation.core;
+import telar.gui.foundation.model;
 import telar.gui.application;
 import telar.base.memory.allocators;
 
@@ -49,6 +50,11 @@ export namespace telar::gui::qt {
       return store_.session().findPane(pane_id);
     }
 
+    // What the window knows of the agents, which the card of a thread sent to one shows.
+    [[tbc::hot_path]] [[nodiscard]] inline std::span<const Agent<Memory>> agents() const noexcept {
+      return store_.session().agents().view();
+    }
+
     [[tbc::hot_path]] [[nodiscard]] inline const Configuration& configuration() const noexcept {
       return store_.session().configuration;
     }
@@ -77,10 +83,14 @@ export namespace telar::gui::qt {
     void forgetMessages(std::uint64_t pane_id, std::span<const std::uint64_t> keys);
     // A button of a card of the review the editor shows was clicked.
     void act(const application::nvim::NvimCardAction& action);
+    // Goes to pane `pane_id` in whatever tab it is: the agent a review's thread was sent to.
+    void goTo(std::uint64_t pane_id);
 
     // The pane's editor shows another frame, or asks something else.
     [[qt::signal]] void editorChanged(qulonglong pane_id);
     [[qt::signal]] void configurationChanged();
+    // An agent changed, which a card of a thread sent to it shows.
+    [[qt::signal]] void agentsChanged();
     [[qt::signal]] void failed(const QString& message);
 
   private:
@@ -89,6 +99,7 @@ export namespace telar::gui::qt {
 
     tbc::mut_a<Store> store_;
     tbc::mut_a<NvimHost> host_;
+    std::uint64_t agent_revision_ = 0;
   };
 
 }

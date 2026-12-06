@@ -577,6 +577,9 @@ namespace {
     const auto* shown = card(editor, ReviewSlotKind::card, 3, 3);
 
     check(shown != nullptr && shown->text.view() == source && editor.card_parts.empty(), "whole, with its source as text, and its parts let go");
+    check(receive(fixture.state, NvimThreadAgent{.pane_id = pane_id, .id = 3, .agent = 7, .generation = 2, .flags = NvimThreadAgent::ended, .changed = 2}) == Received::presented, "the agent of its thread follows the card");
+    check(shown->agent == 7 && shown->agent_generation == 2 && shown->agent_flags == NvimThreadAgent::ended && shown->agent_changed == 2, "and the card keeps it");
+    check(receive(fixture.state, NvimThreadAgent{.pane_id = pane_id, .id = 9, .agent = 7}) == Received::ignored, "a thread without a card has none to keep");
     check(receive(fixture.state, NvimCard{.pane_id = pane_id, .kind = ReviewSlotKind::hunk, .id = 1, .author = "t1"}) == Received::presented && card(editor, ReviewSlotKind::hunk, 1, 0) != nullptr, "a hunk's header has no document");
     check(receive(fixture.state, NvimCard{.pane_id = pane_id, .kind = ReviewSlotKind::card, .id = 3, .comment = 3}) == Received::presented && card(editor, ReviewSlotKind::card, 3, 3) == nullptr, "size 0 withdraws the card");
   }

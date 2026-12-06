@@ -4,6 +4,7 @@ import std;
 import telar.gui.qt;
 import :pane_attention_value;
 import :progress_value;
+import :agent_status_value;
 import telar.gui.application;
 import telar.gui.foundation.model;
 import telar.gui.foundation.core;
@@ -76,6 +77,20 @@ export namespace telar::gui::qt {
   }
 
   // `owns` tells which agent runs in this card's pane.
+  // What an agent's status chip reads, in a pane's header or on a review thread's card: its
+  // state, why it is blocked, its colour, and how long it has held the state, which the chip
+  // counts once a second while it works.
+  template <Allocator Memory>
+  [[tbc::generic]] QVariantMap agentChipRecord(const Agent<Memory>& agent) {
+    return {
+        {u"statusCode"_s, static_cast<int>(agent.status)},
+        {u"blockedReason"_s, static_cast<int>(agent.blocked_reason)},
+        {u"statusColor"_s, QString::fromLatin1(palette_names[static_cast<std::size_t>(application::workbench::PaneStatusChip::color(agent.status))])},
+        {u"statusClock"_s, agent.status_clock.observed() ? statusAgeValue(agent.status_clock.interval()) : QVariant{}},
+        {u"age"_s, agent.status_age_s},
+    };
+  }
+
   template <Allocator Memory, typename Owns>
   [[tbc::generic]] QVariantMap tabCard(std::uint64_t pane_id, std::string_view program, bool focused, std::span<const Agent<Memory>> agents, Owns owns) {
     auto card = applicationMarkRecord(program);

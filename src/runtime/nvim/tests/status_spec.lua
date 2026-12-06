@@ -36,13 +36,22 @@ check(vim.b.telar_branch == "feature/status", "a branch is read from HEAD, slash
 check(vim.b.telar_worktree == "repo", "the worktree is named by its directory: " .. tostring(vim.b.telar_worktree))
 
 -- The agents the runtime tells of, as each buffer's worktree has them: the one that needs the
--- person most first, and none that asks nothing of the person.
+-- person most first, and none that asks nothing of the person. Whatever follows them, as a
+-- review's threads do, hears of every one.
+local heard = nil
+vim.api.nvim_create_autocmd("User", {
+  pattern = "TelarAgents",
+  callback = function(event)
+    heard = event.data
+  end,
+})
 _G.__telar_agents(vim.json.encode({
   { pane = 1, provider = "claude", status = "working", directory = root .. "/repo/src" },
   { pane = 2, provider = "codex", status = "blocked", directory = root .. "/repo" },
   { pane = 3, provider = "pi", status = "ready", directory = root .. "/repo" },
   { pane = 4, provider = "claude", status = "done", directory = root .. "/detached" },
 }))
+check(heard and #heard == 4 and heard[3].provider == "pi", "User TelarAgents hands over every agent: " .. vim.inspect(heard))
 local here = vim.b.telar_agents or {}
 check(#here == 2 and here[1].pane == 2 and here[1].status == "blocked" and here[2].pane == 1, "the worktree's agents, the blocked one first: " .. vim.inspect(here))
 
@@ -109,6 +118,22 @@ text = line([[
 ]])[1]
 check(text:find(" NORMAL  100%.c", 1, true) ~= nil, "a % in a name is shown, and no branch without one: " .. text)
 check(text:find("\u{f057}", 1, true) == nil, "a buffer without diagnostics counts none: " .. text)
+
+-- The request of a review the person waits on most: the agent at work and for how long, one
+-- waiting for them, or one done with hunks to review.
+local function review_line(work)
+  return line(([[
+    vim.cmd("edit! src/main.c")
+    vim.b.telar_review = { hunk = 1, hunks = 5, viewed = 0, pending = 0, folds = 0, folds_closed = 0, work = %s }
+  ]]):format(work))[1]
+end
+
+text = review_line([[{ kind = "working", provider = "claude", purpose = "fix", since = vim.uv.now() - 72000, others = 1 }]])
+check(text:find("● claude · fix · 1:12 +1  \u{f06e} hunk 1 of 5", 1, true) ~= nil, "an agent at work, for what and for how long, before the hunk: " .. text)
+text = review_line([[{ kind = "waiting", provider = "codex", purpose = "ask", blocked = "permission", others = 0 }]])
+check(text:find("▲ codex waits for your permission  ", 1, true) ~= nil, "an agent waiting for the person: " .. text)
+text = review_line([[{ kind = "changed", provider = "claude", purpose = "fix", changed = 2, others = 0 }]])
+check(text:find("✓ claude finished · 2 hunks to review  ", 1, true) ~= nil, "a turn done, with its hunks to review: " .. text)
 
 vim.fn.jobstop(child)
 vim.fn.delete(root, "rf")

@@ -142,6 +142,28 @@ local function review_words(review)
     table.insert(words, 2, word(review.symbol, "TelarStatusDim", { drop = 3 }))
   end
 
+  -- The request the person waits on most: an agent waiting for them, one at work and for how
+  -- long, or one done with hunks to review; then how many more.
+  local work = review.work
+  if type(work) == "table" then
+    local more = work.others > 0 and (" +%d"):format(work.others) or ""
+    local waits = { permission = " waits for your permission", question = " has a question" }
+    local look = nil
+    if work.kind == "waiting" then
+      look = { "▲ " .. work.provider .. (waits[work.blocked] or " waits for you"), "DiagnosticWarn", "▲" }
+    elseif work.kind == "working" then
+      local seconds = math.max(0, math.floor((vim.uv.now() - (work.since or vim.uv.now())) / 1000))
+      look = { ("● %s · %s · %d:%02d"):format(work.provider, work.purpose, math.floor(seconds / 60), seconds % 60), "DiagnosticInfo", "●" }
+    elseif work.kind == "changed" then
+      look = { ("✓ %s finished · %d hunk%s to review"):format(work.provider, work.changed, work.changed == 1 and "" or "s"), "DiagnosticOk", "✓" }
+    end
+
+    if look then
+      -- What the person waits on is the last word cut short.
+      table.insert(words, 1, word(look[1] .. more, look[2], { short = narrowest, brief = look[3] .. more }))
+    end
+  end
+
   -- The last build or test run in the worktree, and the files changed since it.
   local evidence = review.evidence
   if type(evidence) == "table" then

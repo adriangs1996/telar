@@ -349,6 +349,16 @@ export {
     template <>
     struct MessageSchema<NvimExplore> : Schema<Direction::server, ServerTag::nvim_explore, Field<&NvimExplore::pane_id, NonzeroU64, "pane_id">, Field<&NvimExplore::path, Text16<max_nvim_path_bytes>, "path">> {};
 
+    // Something in the editor asked to go to pane `target`, as `<leader>rg` goes to the agent of
+    // the open thread: the window shows its tab and focuses it. Since cqp00021.
+    struct NvimGoTo {
+      std::uint64_t pane_id{};
+      std::uint64_t target{};
+    };
+
+    template <>
+    struct MessageSchema<NvimGoTo> : Schema<Direction::server, ServerTag::nvim_go_to, Field<&NvimGoTo::pane_id, NonzeroU64, "pane_id">, Field<&NvimGoTo::target, NonzeroU64, "target">> {};
+
     // How a grid is shown: not at all, as a window in the editor's layout, floating over it, in
     // a window of its own, or as the rows messages scroll in.
     enum class NvimPlacement : Byte {

@@ -148,6 +148,8 @@ export namespace telar::gui::qt {
     // A button of a card of the review the editor shows was clicked: open, reply, edit, remove,
     // accept, dismiss or apply.
     [[qt::invokable]] void cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action);
+    // The button of a thread's card that goes to the agent it was sent to, as <leader>rg does.
+    [[qt::invokable]] void goToAgent(qulonglong pane);
 
     // The threads of the file the review shows, each its id, whether it is open and its cards,
     // which change only with them. And where each is on screen, by its id: the top of its first

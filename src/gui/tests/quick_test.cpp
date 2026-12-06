@@ -2564,6 +2564,91 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
     [[qt::slot]] void editorAndExplorerKnowOfEachOther() {
       // The whole program runs close to the time its test is given: this case runs when it is
       // asked for by its name, as the test `gui-quick-explorer` asks.
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      // ␣ra asks the agent about the line: the card of the question says it is writing, counts
+      // its time and offers its pane, then says its turn ended.
+      const auto shots = qEnvironmentVariable("TELAR_REVIEW_SHOTS");
+      const auto original_size = window_->size();
+      const auto resized = qScopeGuard([&] {
+        window_->resize(original_size);
+      });
+      const auto shoot = [&](const QString& name) {
+        if (!shots.isEmpty()) {
+          QTest::qWait(400);
+          QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+          QVERIFY(window_->grabWindow().save(QDir{shots}.filePath(name + QStringLiteral(".png"))));
+        }
+      };
+      const auto report = [&](const QString& state) {
+        QProcess reported;
+
+        reported.start(runtime_.program(), {QStringLiteral("agent"), QStringLiteral("report-state"), QString::number(agent.pane_id), state, QStringLiteral("--event"), QStringLiteral("» Read src/ring.hpp"), QStringLiteral("--socket"), socket_});
+        QVERIFY(reported.waitForFinished(runtime_wait_ms));
+        QVERIFY2(reported.exitCode() == 0, reported.readAllStandardError().constData());
+      };
+      // The agent of the first thread's card, as the panel draws it.
+      const auto agentOfThread = [&] {
+        const auto* view = editorView();
+        const auto threads = view == nullptr ? QVariantList{} : view->property("threads").toList();
+
+        return threads.isEmpty() ? QVariantMap{} : threads.first().toMap().value(QStringLiteral("cards")).toList().value(0).toMap().value(QStringLiteral("agent")).toMap();
+      };
+      auto* view = editorView();
+
+      explorer->close();
+      window_->resize(1492, 917);
+      view->forceActiveFocus();
+      view->send(QStringLiteral(" ra"));
+      QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("input"), runtime_wait_ms);
+      view->answer(true, 0, QStringLiteral("Why does trim keep the cursor line?"));
+      QTRY_COMPARE_WITH_TIMEOUT(view->prompt().value(QStringLiteral("kind")).toString(), QStringLiteral("select"), runtime_wait_ms);
+      const auto choices = view->prompt().value(QStringLiteral("choices")).toStringList();
+      const auto chosen = choices.indexOf(QRegularExpression{QStringLiteral(".*\\bpane %1\\b.*").arg(agent.pane_id)});
+
+      QVERIFY2(chosen >= 0, qPrintable(QString::number(agent.pane_id) + QStringLiteral(": ") + choices.join(QStringLiteral(" / "))));
+      view->answer(true, static_cast<int>(chosen));
+      report(QStringLiteral("working"));
+      QTRY_VERIFY2_WITH_TIMEOUT(agentOfThread().value(QStringLiteral("known")).toBool() && !agentOfThread().value(QStringLiteral("ended")).toBool(), qPrintable(errors_), runtime_wait_ms);
+      QCOMPARE(agentOfThread().value(QStringLiteral("pane")).toULongLong(), agent.pane_id);
+      QVERIFY(agentOfThread().value(QStringLiteral("asked")).toBool());
+      QTRY_COMPARE_WITH_TIMEOUT(agentOfThread().value(QStringLiteral("event")).toString(), QStringLiteral("» Read src/ring.hpp"), runtime_wait_ms);
+      // The editor's status line says it too, and the open thread offers the agent's pane.
+      const auto statusLine = [&] {
+        QString text;
+
+        for (const auto& grid : editorView()->editorState()->grids) {
+          text += screenText(grid->screen);
+        }
+
+        return text;
+      };
+
+      QTRY_VERIFY2_WITH_TIMEOUT(statusLine().contains(QStringLiteral("● agent · ask · 0:0")), qPrintable(statusLine()), runtime_wait_ms);
+      const auto question = editorView()->property("threads").toList().first().toMap().value(QStringLiteral("cards")).toList().first().toMap();
+
+      editorView()->cardAction(question.value(QStringLiteral("kind")).toString(), question.value(QStringLiteral("id")).toULongLong(), question.value(QStringLiteral("comment")).toULongLong(), QStringLiteral("open"));
+      const auto visible = [&](const QString& name) {
+        const auto items = test::visualItems(*window_->contentItem(), name);
+
+        return std::ranges::any_of(items, [](const QQuickItem* item) {
+          return item->isVisible();
+        });
+      };
+
+      QTRY_VERIFY_WITH_TIMEOUT(visible(QStringLiteral("reviewCardGoToAgent")) && visible(QStringLiteral("reviewCardWriting")), runtime_wait_ms);
+      shoot(QStringLiteral("review-agent-working"));
+
+      report(QStringLiteral("ready"));
+      QTRY_VERIFY_WITH_TIMEOUT(agentOfThread().value(QStringLiteral("ended")).toBool(), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(visible(QStringLiteral("reviewCardAgentChanged")) && !visible(QStringLiteral("reviewCardWriting")), runtime_wait_ms);
+      shoot(QStringLiteral("review-agent-ended"));
+
+      // Go to agent: its pane takes the focus, in its own workspace.
+      editorView()->goToAgent(agent.pane_id);
+      QTRY_COMPARE_WITH_TIMEOUT(focusedPaneId(), agent.pane_id, runtime_wait_ms);
       if (!QCoreApplication::arguments().contains(QStringLiteral("editorAndExplorerKnowOfEachOther"))) {
         QSKIP("Runs when asked for by its name, as the test gui-quick-explorer does");
       }

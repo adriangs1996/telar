@@ -216,6 +216,8 @@ export {
         return DeliveryLane::scrollback;
       case ServerTag::pane_document:
       case ServerTag::nvim_card:
+      // After the card of its thread, in its lane.
+      case ServerTag::nvim_thread_agent:
         return DeliveryLane::document;
       case ServerTag::pane_git:
         return DeliveryLane::git;
@@ -287,6 +289,7 @@ export {
       case ServerTag::nvim_link:
       case ServerTag::nvim_explore:
       case ServerTag::nvim_files_written:
+      case ServerTag::nvim_go_to:
       case ServerTag::nvim_open_files:
       case ServerTag::explorer_kept:
       case ServerTag::completion_words:

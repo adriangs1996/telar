@@ -9,7 +9,14 @@ namespace telar::gui::qt {
   NvimController::NvimController(tbc::holds<const Parts&, tbc::lt::a> parts, QObject* parent)
       : QObject(parent),
         store_(parts.store),
-        host_(parts.host) {}
+        host_(parts.host) {
+    connect(&store_, &Store::changed, this, [this] {
+      if (const auto revision = store_.session().agentRevision(); revision != agent_revision_) {
+        agent_revision_ = revision;
+        agentsChanged();
+      }
+    });
+  }
 
   // What a view asks of the session reaches the runtime or is reported: a view never throws
   // into Qt's event loop.
@@ -117,6 +124,10 @@ namespace telar::gui::qt {
     attempt([&](GuiSession& session) {
       application::nvim::act(session, action);
     });
+  }
+
+  void NvimController::goTo(std::uint64_t pane_id) {
+    application::workbench::focusPane(store_.sessionMut(), pane_id);
   }
 
   void NvimController::dismissMessage(std::uint64_t pane_id, std::uint64_t key) {

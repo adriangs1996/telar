@@ -65,13 +65,7 @@ export namespace telar::gui::qt {
 
     for (const auto& agent : agents) {
       if (agent.pane_id == pane.id && agent.pane_generation == pane.generation && sameTab(agent.location, pane.location)) {
-        agent_record = {
-            {u"statusCode"_s, static_cast<int>(agent.status)},
-            {u"blockedReason"_s, static_cast<int>(agent.blocked_reason)},
-            {u"statusColor"_s, QString::fromLatin1(palette_names[static_cast<std::size_t>(application::workbench::PaneStatusChip::color(agent.status))])},
-            {u"statusClock"_s, agent.status_clock.observed() ? statusAgeValue(agent.status_clock.interval()) : QVariant{}},
-            {u"age"_s, agent.status_age_s},
-        };
+        agent_record = agentChipRecord(agent);
 
         needs_attention = application::activity::AgentOrder::attention(agent.status) == application::activity::AgentOrder::Attention::needs_input;
         if (agent.title_state != AgentTitleState::placeholder) {

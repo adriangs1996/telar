@@ -63,6 +63,8 @@ export {
       outdated,
       // Its suggestion was put in the buffer in place of the lines it is on.
       applied,
+      // The person closed their own thread: what it asked is done. Since cqp00021.
+      resolved,
     };
 
     // What the first alert of a comment makes it: `[!CAUTION]` a blocker, `[!WARNING]` should
@@ -94,6 +96,9 @@ export {
       expand,
       show_all,
       toggle_viewed,
+      // Close the person's own thread, and open it again. Since cqp00021.
+      resolve,
+      reopen,
     };
 
     // The review of the worktree `path` is in: its `source` (`uncommitted`, `worktree:NAME`, `A..B`),
@@ -201,7 +206,7 @@ export {
               Field<&ReviewCommentRow::from, u32, "from">,
               Field<&ReviewCommentRow::to, u32, "to">,
               Field<&ReviewCommentRow::author, DisplayText16<ReviewWireLimits::chip_bytes>, "author">,
-              Field<&ReviewCommentRow::state, EnumByte<ReviewCommentState, std::to_underlying(ReviewCommentState::applied)>, "state">,
+              Field<&ReviewCommentRow::state, EnumByte<ReviewCommentState, std::to_underlying(ReviewCommentState::resolved)>, "state">,
               Field<&ReviewCommentRow::sent_to, DisplayText16<ReviewWireLimits::chip_bytes>, "sent_to">,
               Field<&ReviewCommentRow::created_at, u64, "created_at">,
               Field<&ReviewCommentRow::source, MessageText16<ReviewWireLimits::comment_bytes>, "source">> {};
@@ -412,6 +417,38 @@ export {
               Field<&NvimCard::offset, u32, "offset">,
               Field<&NvimCard::bytes, SizedBytes<u32, NvimCard::chunk_bytes, 0>, "bytes">> {};
 
+    // The agent a thread was sent to, sent after the card of the thread's first comment: the card
+    // shows what the window knows of that agent while it works on the thread, and what its turn
+    // changed once it ends. `agent` is zero for a thread no agent holds. Since cqp00021.
+    struct NvimThreadAgent {
+      // Bits of `flags`.
+      // The agent's turn ended after the thread was sent.
+      static constexpr Byte ended = 1;
+      // The thread asks a question: the agent answers with a reply.
+      static constexpr Byte asked = 2;
+
+      std::uint64_t pane_id{};
+      // The thread's first comment.
+      std::uint64_t id{};
+      std::uint64_t agent{};
+      std::uint64_t generation{};
+      Byte flags{};
+      // The hunks the ended turn changed.
+      std::uint16_t changed{};
+    };
+
+    template <>
+    struct MessageSchema<NvimThreadAgent>
+        : Schema<
+              Direction::server,
+              ServerTag::nvim_thread_agent,
+              Field<&NvimThreadAgent::pane_id, NonzeroU64, "pane_id">,
+              Field<&NvimThreadAgent::id, NonzeroU64, "id">,
+              Field<&NvimThreadAgent::agent, u64, "agent">,
+              Field<&NvimThreadAgent::generation, u64, "generation">,
+              Field<&NvimThreadAgent::flags, u8, "flags">,
+              Field<&NvimThreadAgent::changed, u16, "changed">> {};
+
     // How many rows a card takes at the width the client drew it: what windows of cqp00018 to
     // cqp00020 sent, when cards stood between the lines. The runtime takes it and does nothing.
     struct NvimSlotMeasured {
@@ -450,7 +487,7 @@ export {
               Field<&NvimCardAction::kind, EnumByte<ReviewSlotKind, std::to_underlying(ReviewSlotKind::hunk)>, "kind">,
               Field<&NvimCardAction::id, NonzeroU64, "id">,
               Field<&NvimCardAction::comment, u64, "comment">,
-              Field<&NvimCardAction::action, EnumByte<ReviewAction, std::to_underlying(ReviewAction::toggle_viewed)>, "action">> {};
+              Field<&NvimCardAction::action, EnumByte<ReviewAction, std::to_underlying(ReviewAction::reopen)>, "action">> {};
 
     enum class ReviewCommentTarget : Byte {
       // Lines `from` to `to` of `file`.

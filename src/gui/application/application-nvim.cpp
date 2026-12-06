@@ -713,6 +713,20 @@ namespace telar::gui::application::nvim {
     return settle(session, message.pane_id, feature::receive(session.nvim, message));
   }
 
+  Change receive(Session& session, const NvimThreadAgent& message) {
+    return settle(session, message.pane_id, feature::receive(session.nvim, message));
+  }
+
+  Change receive(Session& session, const NvimGoTo& message) {
+    const auto* focused = focusedPane(session.panes, session.tabs, session.active_tab);
+    if (focused == nullptr || focused->id != message.pane_id) {
+      return Change::none;
+    }
+
+    workbench::focusPane(session, message.target);
+    return Change::model;
+  }
+
   Change receive(Session& session, const NvimPrompt& message) {
     const auto received = feature::receive(session.nvim, message);
     if (received == feature::Received::presented) {

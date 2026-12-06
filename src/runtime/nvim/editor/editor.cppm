@@ -64,6 +64,8 @@ export {
       bool opened = false;
       // `:Telar explore` asked for the explorer: see NvimEditor::explored().
       bool explore = false;
+      // Something asked to go to a pane: this one.
+      ds::Option<std::uint64_t> focus;
       // The editor wrote files: see NvimEditor::written().
       bool written = false;
       // The files its buffers show changed: see NvimScreen::files().
@@ -264,6 +266,7 @@ export {
       void filed(msgpack::Reader& reader);
       void colored(msgpack::Reader& reader);
       void explore(msgpack::Reader& reader);
+      void focused(msgpack::Reader& reader);
       void wrote(msgpack::Reader& reader);
       void listed(msgpack::Reader& reader);
       void reviewed(msgpack::Reader& reader);

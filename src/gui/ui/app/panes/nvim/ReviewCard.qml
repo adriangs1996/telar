@@ -25,7 +25,8 @@ Item {
     // Each button carries the key that runs the same thing in the editor (␣ is the leader).
     readonly property var labels: ({
         "open": "Open ]t", "reply": "Reply ␣rc", "edit": "Edit ␣re", "remove": "Delete ␣rd",
-        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply ␣rp"
+        "accept": "Accept ␣ry", "dismiss": "Dismiss ␣rn", "apply": "Apply ␣rp",
+        "resolve": "Resolve ␣ro", "reopen": "Reopen ␣ro"
     })
 
     // The chip of a comment's first alert, in the colour the document draws that alert in.
@@ -99,6 +100,98 @@ Item {
                 text: [card.record.state, card.record.anchor, card.record.detail].filter(part => (part ?? "").length > 0).join(" · ")
                 pixelSize: card.typography.small
                 color: card.colors.subtext0 ?? card.colors.text
+            }
+        }
+
+        // The agent the thread was sent to: its state and for how long, which counts once a
+        // second while it works, its last event and its pane; what its turn changed once it ends.
+        Flow {
+            id: agentRow
+            objectName: "reviewCardAgent"
+            readonly property var agent: card.record.agent
+            readonly property bool working: agent !== undefined && !agent.ended && agent.known
+            width: parent.width
+            spacing: 6 * card.ratio
+            visible: !card.reply && agent !== undefined
+
+            NativeAgentStatus {
+                id: agentStatus
+                objectName: "reviewCardAgentStatus"
+                visible: agentRow.working
+                record: agentRow.agent ?? ({})
+                displayMode: NativeAgentStatus.DisplayMode.pane_chip
+                running: visible
+                width: statusLabel.implicitWidth + 10 * card.ratio
+                height: statusLabel.implicitHeight + 4 * card.ratio
+                readonly property color tone: card.colors[(agentRow.agent ?? {}).statusColor ?? "overlay1"] ?? card.colors.text
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 3 * card.ratio
+                    color: Qt.alpha(agentStatus.tone, 0.14)
+                }
+
+                ChromeText {
+                    id: statusLabel
+                    anchors.centerIn: parent
+                    text: (agentRow.agent?.provider ?? "") + " " + agentStatus.statusText
+                    pixelSize: card.typography.small
+                    color: agentStatus.tone
+                }
+            }
+
+            ChromeText {
+                objectName: "reviewCardAgentChanged"
+                visible: agentRow.agent?.ended ?? false
+                text: {
+                    const agent = agentRow.agent ?? {};
+                    return agent.changed > 0 ? "✎ " + agent.provider + " changed " + agent.changed + (agent.changed === 1 ? " hunk  ]c" : " hunks  ]c") : "✓ " + agent.provider + " finished"
+                }
+                pixelSize: card.typography.small
+                color: card.theme.colorOf("green", "#a6da95")
+            }
+
+            ChromeText {
+                objectName: "reviewCardAgentEvent"
+                visible: agentRow.working && text.length > 0
+                width: Math.min(implicitWidth, agentRow.width)
+                text: agentRow.agent?.event ?? ""
+                elide: Text.ElideRight
+                pixelSize: card.typography.small
+                color: card.colors.subtext0 ?? card.colors.text
+            }
+
+            Rectangle {
+                id: goTo
+                objectName: "reviewCardGoToAgent"
+                visible: !card.compact && (agentRow.agent?.known ?? false)
+                width: goToLabel.implicitWidth + 16 * card.ratio
+                height: goToLabel.implicitHeight + 8 * card.ratio
+                radius: 4 * card.ratio
+                color: goToHover.hovered ? card.colors.surface1 ?? "#494d64" : "transparent"
+                border.width: 1
+                border.color: card.colors.surface1 ?? "#494d64"
+
+                ChromeText {
+                    id: goToLabel
+                    anchors.centerIn: parent
+                    text: "Go to agent ␣rg"
+                    pixelSize: card.typography.small
+                    color: card.colors.text
+                }
+
+                HoverHandler {
+                    id: goToHover
+                    cursorShape: Qt.PointingHandCursor
+                }
+
+                TapHandler {
+                    onTapped: card.editor.goToAgent(agentRow.agent.pane)
+                }
+
+                Accessible.role: Accessible.Button
+                Accessible.name: "Go to agent, leader rg"
+                Accessible.onPressAction: card.editor.goToAgent(agentRow.agent.pane)
             }
         }
 
@@ -196,6 +289,15 @@ Item {
             font.family: card.theme.bodyFamily
             font.pixelSize: card.theme.bodySize
             color: card.colors.text
+        }
+
+        // A question the agent is answering: its reply comes here.
+        ChromeText {
+            objectName: "reviewCardWriting"
+            visible: !card.compact && agentRow.working && (agentRow.agent?.asked ?? false)
+            text: (agentRow.agent?.provider ?? "") + " is writing…"
+            pixelSize: card.typography.small
+            color: card.colors.subtext0 ?? card.colors.text
         }
 
         Flow {

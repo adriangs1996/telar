@@ -219,7 +219,8 @@ export namespace telar::runtime {
       std::uint64_t open = 0;
     };
 
-    // A review sent to an agent: the hunks it had then, to count what the agent changed since.
+    // A review sent to an agent: the hunks it had then, to count what the agent changed since,
+    // and the threads it holds, whose cards show the agent until the person closes them.
     struct SentReview {
       explicit SentReview(ConcurrentMemory& memory);
 
@@ -229,6 +230,13 @@ export namespace telar::runtime {
       // Who it went to, as the person was told: `codex · pane 7`.
       Text to;
       ds::Vec<std::uint64_t, ConcurrentMemory> hunks;
+      // The first comment of each thread sent.
+      ds::Vec<std::uint64_t, ConcurrentMemory> threads;
+      // fix, ask or review: a question is answered with a reply.
+      Text purpose;
+      // The agent's turn ended, and changed this many hunks.
+      bool ended = false;
+      std::uint32_t changed = 0;
     };
 
     // The blob of a file as an agent's turn last wrote it, kept in its repository's object
@@ -274,6 +282,7 @@ export namespace telar::runtime {
     static constexpr std::size_t kept_flags = 8;
     static constexpr std::size_t kept_snapshots = 256;
     static constexpr std::size_t kept_turns = 64;
+    static constexpr std::size_t kept_sent = 32;
 
     void answer(const ReviewRequest& request, ReviewResult& result);
     void fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message);
@@ -357,6 +366,11 @@ export namespace telar::runtime {
     static void pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result);
     // The shown file's content shows the lines a suggestion replaces.
     void commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const;
+    // The last request that sent the thread of `root`, while the person keeps it open.
+    [[nodiscard]] ds::Option<std::size_t> requestOf(const StoredComment& root) const noexcept;
+    // The requests of review `key` the person still waits on: a thread of each is open, or, for
+    // a review, the agent's turn goes on. For the editor's status line.
+    [[nodiscard]] Text requestsOf(std::string_view key, std::span<const StoredComment> comments) const;
     static void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result);
     void render(std::string_view source, Text& document);
 

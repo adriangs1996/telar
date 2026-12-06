@@ -781,6 +781,7 @@ function _G.__telar_agents(json)
   end
 
   agents = told
+  vim.api.nvim_exec_autocmds("User", { pattern = "TelarAgents", modeline = false, data = told })
   if tell_agents(vim.api.nvim_get_current_buf()) then
     vim.cmd.redrawstatus()
   end
@@ -792,7 +793,7 @@ function _G.__telar_agent_click()
   local here = vim.b.telar_agents or {}
   local function focus(agent)
     if agent then
-      vim.system({ require("telar").bin(), "pane", "focus", tostring(agent.pane) })
+      vim.rpcnotify(channel, "telar_focus", agent.pane)
     end
   end
 

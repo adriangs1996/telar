@@ -753,6 +753,8 @@ export {
       Change apply(const NvimFilesWritten& message);
       Change apply(const NvimSlots& message);
       Change apply(const NvimCard& message);
+      Change apply(const NvimThreadAgent& message);
+      Change apply(const NvimGoTo& message);
       Change apply(const ReviewChanged& message);
       Change apply(const ReviewChangeSet& message);
       Change apply(const NvimLink& message);

@@ -146,6 +146,31 @@ namespace {
     return text.starts_with('"') ? text.substr(1, text.size() - 2) : text;
   }
 
+  // Whether a message the service sent the window is a card: the agent of a thread follows its card.
+  bool isCard(std::span<const Byte> payload) {
+    return !payload.empty() && payload[0] == static_cast<Byte>(ServerTag::nvim_card);
+  }
+
+  // The agents of the threads a result sends the window, by the thread's first comment.
+  std::vector<NvimThreadAgent> threadAgents(const ReviewResult& result) {
+    std::vector<NvimThreadAgent> agents;
+    std::vector<Byte> arena(1024);
+    std::size_t start = 0;
+
+    for (const auto end : result.card_ends.view()) {
+      const auto payload = result.cards.view().subspan(start, end - start);
+      DecodeStorage storage{arena};
+
+      if (!payload.empty() && payload[0] == static_cast<Byte>(ServerTag::nvim_thread_agent)) {
+        agents.push_back(Codec::decode<NvimThreadAgent>(payload, storage));
+      }
+
+      start = end;
+    }
+
+    return agents;
+  }
+
   // The ids of the hunks a `file` payload places, in order.
   std::vector<std::string> hunkIds(const std::string& file) {
     std::vector<std::string> ids;
@@ -337,6 +362,15 @@ namespace {
       check(reviewer.service.rendered() == 1, "telar render rendered it");
     }
 
+    // A question to an agent is a comment of its own, rendered as any other.
+    reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
+    const auto asked = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"ask","ask":{{"path":"src/ring.hpp","from":14,"to":14,"question":"Why `trim`?"}}}})", key));
+
+    check(asked.delivery.hasValue() && asked.delivery->text.view().contains("Why `trim`?"), "the question goes to the agent");
+    if (!program().empty()) {
+      check(reviewer.service.rendered() == 2, "and is rendered");
+    }
+
     const auto json = query(reviewer, fixture.main(), "worktree:fix-scrollback");
 
     check(json.contains("> [!WARNING]"), "the change set holds its source");
@@ -365,7 +399,14 @@ namespace {
 
       for (const auto end : large.card_ends.view()) {
         DecodeStorage storage{arena};
-        const auto card = Codec::decode<NvimCard>(large.cards.view().subspan(start, end - start), storage);
+        const auto payload = large.cards.view().subspan(start, end - start);
+
+        if (!isCard(payload)) {
+          start = end;
+          continue;
+        }
+
+        const auto card = Codec::decode<NvimCard>(payload, storage);
 
         if (card.kind == ReviewSlotKind::card && card.size > NvimCard::chunk_bytes) {
           ordered = ordered && card.offset == reached && (card.flags & NvimCard::plain) == 0 && (size == 0 || card.size == size);
@@ -692,10 +733,17 @@ namespace {
 
     reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Say it is one step."}})", key));
 
+    file("src/scrollback.cpp");
+
     const auto sent = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
     const auto receipt = std::string{sent.delivery->receipt.view()};
 
-    reviewer.ask(ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7","agent":7,"generation":2})");
+    const auto delivered = reviewer.ask(ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7","agent":7,"generation":2})");
+    const auto working = threadAgents(delivered);
+
+    check(working.size() == 1 && working[0].agent == 7 && working[0].generation == 2 && working[0].flags == 0, "the sent thread's card names the agent at work on it");
+    check(Reviewer::payload(delivered, "file").contains(R"("agent":{"pane":7,"generation":2,"asked":false,"ended":false,"changed":0})"), "and so does the editor's thread");
+    check(Reviewer::payload(delivered, "file").contains(R"("requests":[{"pane":7,"generation":2,"to":"codex · pane 7","purpose":"fix","ended":false,"changed":0}])"), "the review's summary lists the request");
     check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":1})").notification.empty(), "another generation's turn says nothing");
 
     // The fake agent changes the commented line and the ring's comment.
@@ -730,6 +778,23 @@ namespace {
 
     check(unseen == std::vector<std::string>{"src/ring.hpp:14", "src/scrollback.cpp:22"}, std::format("the ring's hunk and the trim's: {}", unseen));
     check(file("src/scrollback.cpp").contains("\"state\":\"outdated\""), "the comment on the changed line is outdated");
+
+    const auto ended = file("src/scrollback.cpp");
+
+    check(ended.contains(R"("agent":{"pane":7,"generation":2,"asked":false,"ended":true,"changed":2})"), std::format("the thread says the turn ended and what it changed: {}", ended));
+
+    std::string thread;
+
+    JsonValue::parse(ended).field("comments")->eachElement([&](const JsonValue& comment) {
+      thread = std::string{comment.field("id")->encoded()};
+    });
+
+    const auto resolved = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"resolve","key":"{}","id":{}}})", key, thread));
+    const auto released = threadAgents(resolved);
+
+    check(released.size() == 1 && released[0].agent == 0, "a resolved thread's card names no agent");
+    check(!Reviewer::payload(resolved, "file").contains("\"agent\""), "nor does the editor's");
+    check(Reviewer::payload(resolved, "file").contains(R"("requests":[])"), "and the request is waited on no more");
   }
 
   // The flags of the cards a result sends, in order.
@@ -740,9 +805,17 @@ namespace {
 
     for (const auto end : result.card_ends.view()) {
       DecodeStorage storage{arena};
-      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
+      const auto payload = result.cards.view().subspan(start, end - start);
+
+      if (!isCard(payload)) {
+        start = end;
+        continue;
+      }
+
+      const auto card = Codec::decode<NvimCard>(payload, storage);
 
       if (card.kind == ReviewSlotKind::card) {
+
         flags.emplace_back(card.comment, card.flags);
       }
 
@@ -869,6 +942,21 @@ namespace {
     for (const auto* retired : {"expand", "show_all", "symbols"}) {
       check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", retired, key, id)), "notify").contains("does not know"), std::format("{} is refused", retired));
     }
+
+    // The person resolves their thread: it folds, and opens again as pending.
+    const auto judge = [&](std::string_view op) {
+      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", op, key, id));
+    };
+
+    check(Reviewer::payload(judge("reopen"), "notify").contains("Only a resolved thread"), "an open thread is not reopened");
+
+    const auto resolved = judge("resolve");
+    const auto folded = cardFlags(resolved);
+
+    check(Reviewer::payload(resolved, "file").contains(R"("state":"resolved")"), "the thread is resolved");
+    check(!folded.empty() && (folded[0].second & NvimCard::collapsed) != 0, "and its card folds");
+    check(Reviewer::payload(judge("resolve"), "notify").contains("Only an open thread"), "a resolved thread is not resolved again");
+    check(!Reviewer::payload(judge("reopen"), "file").contains(R"("state":"resolved")"), "reopened, it is pending again");
   }
 
   void reviewsTheCommittedRange() {
@@ -1023,9 +1111,17 @@ namespace {
 
     for (const auto end : result.card_ends.view()) {
       DecodeStorage storage{arena};
-      const auto card = Codec::decode<NvimCard>(result.cards.view().subspan(start, end - start), storage);
+      const auto payload = result.cards.view().subspan(start, end - start);
+
+      if (!isCard(payload)) {
+        start = end;
+        continue;
+      }
+
+      const auto card = Codec::decode<NvimCard>(payload, storage);
 
       if (card.kind == ReviewSlotKind::card) {
+
         shown.push_back({card.comment, card.severity, std::string{card.removed}, std::string{card.language}, (card.actions & (1U << std::to_underlying(ReviewAction::apply))) != 0});
       }
 

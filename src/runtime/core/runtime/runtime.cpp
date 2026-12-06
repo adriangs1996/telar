@@ -2904,6 +2904,10 @@ namespace telar::runtime {
         return "show_all";
       case ReviewAction::toggle_viewed:
         return "toggle_viewed";
+      case ReviewAction::resolve:
+        return "resolve";
+      case ReviewAction::reopen:
+        return "reopen";
       }
 
       return "open";
@@ -3129,6 +3133,11 @@ namespace telar::runtime {
       appendJsonText(json, manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
       json.append(R"(,"status":)");
       appendJsonText(json, agentStatusName(agent->status));
+      json.append(R"(,"blocked":)");
+      appendJsonText(json, agentBlockedReasonName(agent->blocked_reason));
+      json.append(R"(,"event":)");
+      appendJsonText(json, agent->event.view());
+      ds::formatTo(json, R"(,"generation":{})", pane->generation);
       json.append(R"(,"directory":)");
       appendJsonText(json, pane->cwd.view());
       json.append("}");
@@ -3755,6 +3764,11 @@ namespace telar::runtime {
 
     if (pulse.explore) {
       driver->connection.send(NvimExplore{.pane_id = pane.core.id, .path = pane.body.editor.explored()});
+    }
+
+    // Only a pane the runtime has: the window finds it in any tab.
+    if (pulse.focus && model_.panes.find(*pulse.focus) != nullptr) {
+      driver->connection.send(NvimGoTo{.pane_id = pane.core.id, .target = *pulse.focus});
     }
   }
 

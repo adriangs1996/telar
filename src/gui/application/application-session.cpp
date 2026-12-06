@@ -432,6 +432,8 @@ namespace telar::gui::application {
         std::type_identity<NvimFilesWritten>{},
         std::type_identity<NvimSlots>{},
         std::type_identity<NvimCard>{},
+        std::type_identity<NvimThreadAgent>{},
+        std::type_identity<NvimGoTo>{},
         std::type_identity<ReviewChanged>{},
         std::type_identity<ReviewChangeSet>{},
         std::type_identity<NvimLink>{},
@@ -780,6 +782,14 @@ namespace telar::gui::application {
   }
 
   Change Session::apply(const NvimCard& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const NvimThreadAgent& message) {
+    return nvim::receive(*this, message);
+  }
+
+  Change Session::apply(const NvimGoTo& message) {
     return nvim::receive(*this, message);
   }
 

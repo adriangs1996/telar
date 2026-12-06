@@ -104,9 +104,12 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     [{ first, count, removed, path, line }]`: lines `first` (from 0) to `first + count` of `lines`
     moved; `removed` is the side that took them away, whose rows Lua dims, and `path`/`line` the
     other side's file and first line (new line for the removed side, old line for the added side).
-  - `Comment = { id, parent?, from, to, author, state, to_label?, source, severity?, suggestion?, anchored? }`:
+  - `Comment = { id, parent?, from, to, author, state, to_label?, source, severity?, suggestion?, anchored?, agent? }`:
     `author` is `you` for the person's own; `state` is `pending`, `sent`, `draft`, `accepted`,
-    `dismissed`, `outdated` or `applied`. `severity` is `note`, `should fix` or `blocker`, from
+    `dismissed`, `outdated`, `applied` or `resolved`. `agent = { pane, generation, asked, ended,
+    changed }`, on a thread's first comment, is the last request it went in, while the thread is
+    open: Lua shows what that agent does, as `__telar_agents` tells it, until `ended`, then the
+    `changed` hunks its turn left. `severity` is `note`, `should fix` or `blocker`, from
     the comment's first alert: Lua colours the thread's sign by it. `suggestion` is the lines of the comment's first `suggestion` block, from its
     rendered document; `anchored` the lines `from` to `to` as the file holds them, only while
     they still hash as when the comment was written. `<leader>rp` puts `suggestion` in their place
@@ -116,8 +119,10 @@ Every id is a string: hunk ids are 16 lowercase hex digits; comment ids are deci
     with no hunks, says `diff too large, gs opens it side by side`, and `gs` reads its base
     (`base:old_path`, else `base:path`) from git. `flags` names the file's flags, by spaces, once
     the whole review was read. The list of files `<leader>rl` shows reads them all.
-- `summary`: `Summary = { key, hunks, viewed, pending, blockers, partial?, files? }` for the whole review (`key` may be left
-  out inside `file` and `open`). `blockers` maps each file with an open blocker to how many it
+- `summary`: `Summary = { key, hunks, viewed, pending, blockers, requests, partial?, files? }` for the whole review (`key` may be left
+  out inside `file` and `open`). `requests = [{ pane, generation, to, purpose, ended, changed }]`
+  are the requests sent from the review that still hold an open thread, or none and have not
+  ended: the status line names the one the person waits on most. `blockers` maps each file with an open blocker to how many it
   has, as the lens counts them: the list of files marks them `◆N`. `partial` is `true` while only some files were read: `hunks` and
   `viewed` count those, and each hunk's `index` its place among them. `files`, sent by `complete`,
   replaces the `open`'s list.

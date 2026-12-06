@@ -5,6 +5,7 @@ import telar.gui.qt;
 import telar.gui.ui.kit.input;
 import telar.gui.ui.kit.models;
 import telar.gui.foundation.core;
+import telar.gui.foundation.model;
 import telar.gui.foundation.fonts;
 import telar.gui.foundation.keys;
 import telar.gui.foundation.terminal;
@@ -68,7 +69,7 @@ namespace telar::gui::qt {
     }
 
     // The buttons of a card, by the value of each ReviewAction, named as cardAction takes them.
-    constexpr ds::Array<const char*, 10> review_actions{"open", "reply", "edit", "remove", "accept", "dismiss", "apply", "expand", "show_all", "toggle_viewed"};
+    constexpr ds::Array<const char*, 12> review_actions{"open", "reply", "edit", "remove", "accept", "dismiss", "apply", "expand", "show_all", "toggle_viewed", "resolve", "reopen"};
 
     QString slotName(nvim::ReviewSlotKind kind) {
       return kind == nvim::ReviewSlotKind::hunk ? u"hunk"_s : u"card"_s;
@@ -101,6 +102,29 @@ namespace telar::gui::qt {
       }
 
       return {};
+    }
+
+    // What a thread's card shows of the agent it was sent to: the window's own view of that
+    // agent, its chip counting once a second while it works and its last event, or what its
+    // ended turn changed.
+    QVariantMap agentRecord(const nvim::ReviewCard& card, std::span<const Agent<Memory>> agents) {
+      const auto agent = std::ranges::find_if(agents, [&](const Agent<Memory>& entry) {
+        return entry.pane_id == card.agent && entry.pane_generation == card.agent_generation;
+      });
+
+      const bool known = agent != agents.end();
+      auto record = known ? agentChipRecord(*agent) : QVariantMap{};
+      const auto name = known && !agent->display_name.empty() ? std::string_view{agent->display_name} : known && !agent->provider_name.empty() ? std::string_view{agent->provider_name} : std::string_view{"agent"};
+
+      record.insert(u"pane"_s, static_cast<qulonglong>(card.agent));
+      record.insert(u"provider"_s, shown(name));
+      record.insert(u"event"_s, known && (card.agent_flags & nvim::NvimThreadAgent::ended) == 0 ? shown(agent->detail) : QString{});
+      record.insert(u"known"_s, known);
+      record.insert(u"ended"_s, (card.agent_flags & nvim::NvimThreadAgent::ended) != 0);
+      record.insert(u"asked"_s, (card.agent_flags & nvim::NvimThreadAgent::asked) != 0);
+      record.insert(u"changed"_s, static_cast<int>(card.agent_changed));
+
+      return record;
     }
 
     // What QML draws of a card: its chips, its buttons and its body, a document of the pane by
@@ -140,13 +164,17 @@ namespace telar::gui::qt {
     }
 
     // The cards of a thread, its first comment first and its replies in the order they came.
-    QVariantList threadCards(const nvim::Editor& editor, std::uint64_t thread) {
+    QVariantList threadCards(const nvim::Editor& editor, std::uint64_t thread, std::span<const Agent<Memory>> agents) {
       QVariantList cards;
 
       for (const auto& card : editor.cards) {
         if (card->kind == nvim::ReviewSlotKind::card && card->id == thread) {
           auto record = cardRecord(*card);
           const bool first = card->comment == thread;
+
+          if (first && card->agent != 0) {
+            record.insert(u"agent"_s, agentRecord(*card, agents));
+          }
 
           first ? cards.prepend(std::move(record)) : cards.append(std::move(record));
         }
@@ -407,6 +435,15 @@ namespace telar::gui::qt {
     if (controller_ != nullptr) {
       connect(controller_, &NvimController::editorChanged, this, &NvimItem::refresh);
       connect(controller_, &NvimController::configurationChanged, this, &NvimItem::measure);
+      connect(controller_, &NvimController::agentsChanged, this, [this] {
+        const auto* shown = editorState();
+
+        // Only the threads an agent holds show it: they are projected again.
+        if (shown != nullptr && std::ranges::any_of(shown->cards, [](const auto& card) { return card->agent != 0; })) {
+          cards_revision_ = std::numeric_limits<std::uint64_t>::max();
+          projectReview(*shown);
+        }
+      });
     }
 
     measure();
@@ -597,6 +634,12 @@ namespace telar::gui::qt {
     }
   }
 
+  void NvimItem::goToAgent(qulonglong pane) {
+    if (controller_ != nullptr && pane != 0) {
+      controller_->goTo(pane);
+    }
+  }
+
   void NvimItem::cardAction(const QString& kind, qulonglong id, qulonglong comment, const QString& action) {
     const auto* found = std::ranges::find_if(review_actions, [&](const char* name) {
       return action == QLatin1StringView{name};
@@ -623,7 +666,7 @@ namespace telar::gui::qt {
           threads_.append(QVariantMap{
               {u"id"_s, static_cast<qulonglong>(card->id)},
               {u"open"_s, (card->flags & nvim::NvimCard::open) != 0},
-              {u"cards"_s, threadCards(editor, card->id)},
+              {u"cards"_s, threadCards(editor, card->id, controller_ == nullptr ? std::span<const Agent<Memory>>{} : controller_->agents())},
           });
         }
       }

@@ -256,10 +256,12 @@ asking you to read them:
 | `<leader>re` `<leader>rd` | Edit or delete your pending comment |
 | `]t` `[t` | Open the next and previous thread |
 | `<leader>ry` `<leader>rn` | Accept or dismiss the open draft |
+| `<leader>ro` | Resolve the open thread, or reopen it once resolved |
 | `<leader>rp` | Put the open thread's suggestion in the buffer, in place of the lines it is on |
 | `<leader>rf` | Fix your pending comments with an agent |
 | `<leader>rr` | Review with an agent |
 | `<leader>ra` | Ask an agent about the line or the selected lines |
+| `<leader>rg` | Go to the agent the open thread was sent to, else the one the status line names |
 
 A review of a range or of a pull request cannot be edited, so its most used keys need no
 leader: `J` and `K` for the next and previous hunk, `m` to mark one viewed and go on, `M` for the
@@ -283,7 +285,9 @@ or on its sign. Where the pane leaves the code fewer than 80 columns beside the 
 covers the code's right side, only while the cursor is on the open thread.
 
 A comment is Markdown, and each card shows its author, its state (`pending`, `sent to claude · pane 14`, `draft`, `accepted`,
-`dismissed`, `outdated`, `applied`) and a button for each key that acts on it. A comment on
+`dismissed`, `outdated`, `applied`, `resolved`) and a button for each key that acts on it.
+`<leader>ro` (or **Resolve**) closes a thread of yours that is pending, sent, accepted or
+applied: it stays, dimmed and folded, and **Reopen** makes it pending again. A comment on
 lines that changed since is `outdated`. HTML in a comment shows as text, and only `http`,
 `https` and `mailto` links open, on a click. Fenced code is coloured in the theme's syntax
 colours when its fence names a language `telar render` knows (`telar render --help`).
@@ -311,6 +315,21 @@ asks one for findings, and **Ask** for an answer: an agent files them with `tela
 comment` (see `telar review comment --help`). An agent's findings arrive as drafts you accept or
 dismiss; its answers to your questions as replies. An agent can only add text: it cannot mark
 hunks viewed, accept drafts, stage, revert or send.
+
+While the agent works on what you sent, the review says what it does, with no animation:
+
+- the thread's sign is `◌` while the agent works, `▲` in orange while it waits for your
+  permission or answer, and `✎` once its turn changed lines; the end of the thread's line says
+  `claude working`, `claude waits for permission` or `claude changed 2 hunks`;
+- the thread's card shows the agent's state and for how long, counted once a second, its last
+  event and **Go to agent**; a question says `claude is writing…` until the answer comes; once
+  the turn ends, `✎ claude changed 2 hunks  ]c` or `✓ claude finished`;
+- the status line names the request you wait on most: `▲ claude waits for your permission`,
+  then `● claude · fix · 1:12`, then `✓ claude finished · 2 hunks to review`, and `+N` for the
+  others.
+
+`<leader>rg` (or **Go to agent**) focuses the agent's pane, in whatever workspace it is.
+Resolving the thread ends what it shows of its agent.
 
 **Review with Agent** lists new reviewers first, `New reviewer · Claude Code (read-only)` when
 `claude` is on the runtime's `PATH` and `New reviewer · Pi (read-only)` when `pi` is: a fresh

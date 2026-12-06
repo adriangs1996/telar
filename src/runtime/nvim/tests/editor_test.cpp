@@ -499,6 +499,16 @@ namespace {
       }));
       check(!editor.takePulse().explore);
 
+      // <leader>rg names the pane to go to; nothing else is a pane.
+      check(tell(editor, "telar_focus", 1, [](msgpack::Writer& writer) {
+        writer.unsignedInteger(7);
+      }));
+      check(editor.takePulse().focus == std::uint64_t{7}, "a pane to go to");
+      check(tell(editor, "telar_focus", 1, [](msgpack::Writer& writer) {
+        writer.string("7");
+      }));
+      check(!editor.takePulse().focus, "what is no pane goes nowhere");
+
       // The files written wait for the runtime, together; what is no file of the machine is
       // passed over, and no path, or more than a message holds, says every one.
       const auto written = [&](std::initializer_list<std::string_view> paths) {

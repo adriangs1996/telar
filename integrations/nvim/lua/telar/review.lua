@@ -101,8 +101,9 @@ local function paint()
   set(0, "TelarReviewChip", { fg = subtext, bg = blend(subtext or accent, bg, 0.12) })
   set(0, "TelarReviewChipBlocker", { fg = red, bg = blend(red, bg, 0.14) })
 
-  -- A thread's sign: a blocker, should fix, the person's own, an agent's, or settled.
-  thread_colors = { blocker = red, warning = warning, you = accent, agent = warning, done = subtext }
+  -- A thread's sign: a blocker, should fix, the person's own, an agent's, or settled; while an
+  -- agent holds it, at work, waiting for the person, or done with lines changed.
+  thread_colors = { blocker = red, warning = warning, you = accent, agent = warning, done = subtext, working = accent, waiting = warning, changed = green }
   for name, kind in pairs(thread_kinds) do
     set(0, name, { fg = thread_colors[kind] })
   end
@@ -426,6 +427,91 @@ local function span(buf, hunk)
   return top, top + hunk.bottom - hunk.top
 end
 
+-- What the runtime last said of each agent, by pane: its generation, provider, status, why it
+-- is blocked, its last event, and since when, by vim.uv.now(), it has held that status.
+local live = {}
+
+-- What the agent a request went to does with it: working, waiting for the person, or done
+-- with hunks changed; nil once it is done with none, or gone. `sent` is a thread's `agent` or
+-- one of the review's `requests`.
+local function work_of(sent)
+  if not sent then
+    return nil
+  elseif sent.ended then
+    return sent.changed > 0 and "changed" or nil
+  end
+
+  local agent = live[sent.pane]
+  if not agent or agent.generation ~= sent.generation then
+    return nil
+  end
+
+  return agent.status == "blocked" and "waiting" or "working"
+end
+
+-- What a thread's label says of its agent: `claude working`, `claude waits for permission`,
+-- `claude changed 2 hunks`.
+local waits = { permission = " waits for permission", question = " has a question" }
+
+local function work_words(sent, work)
+  local agent = live[sent.pane] or {}
+  local who = agent.provider or "agent"
+  if work == "changed" then
+    return ("%s changed %d hunk%s"):format(who, sent.changed, sent.changed == 1 and "" or "s")
+  elseif work == "waiting" then
+    return who .. (waits[agent.blocked] or " waits for you")
+  end
+
+  return who .. (sent.asked and " is writing…" or " working")
+end
+
+-- The request of the review the person waits on most, for the status line: one waiting for
+-- them, then one at work, then one done with hunks to review; with how many more there are.
+local work_rank = { waiting = 1, working = 2, changed = 3 }
+
+local function review_work(summary)
+  local best, kind, more = nil, nil, 0
+  for _, request in ipairs(summary.requests or {}) do
+    local work = work_of(request)
+    if work then
+      more = more + 1
+      if not best or work_rank[work] < work_rank[kind] then
+        best, kind = request, work
+      end
+    end
+  end
+
+  if not best then
+    return nil
+  end
+
+  local agent = live[best.pane] or {}
+  return { kind = kind, pane = best.pane, provider = agent.provider or "agent", purpose = best.purpose, since = agent.since, blocked = agent.blocked, changed = best.changed, others = more - 1 }
+end
+
+-- Once a second while an agent works on a request of a review shown, for the status line's clock.
+local clock = vim.uv.new_timer()
+local ticking = false
+
+local function tick()
+  local working = false
+  for _, state in pairs(buffers) do
+    local work = state.status and state.status.work
+    working = working or (work ~= nil and work.kind ~= "changed")
+  end
+
+  if working ~= ticking then
+    ticking = working
+    if working then
+      clock:start(1000, 1000, vim.schedule_wrap(function()
+        vim.cmd.redrawstatus()
+      end))
+    else
+      clock:stop()
+    end
+  end
+end
+
 local function refresh(buf)
   local state = buffers[buf]
   local review = state and reviews[state.key]
@@ -457,11 +543,12 @@ local function refresh(buf)
 
   local summary = review.summary
   local symbol = under and state.symbols and state.symbols[under.id]
-  local status = { hunk = index, symbol = symbol, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence, partial = summary.partial }
+  local status = { hunk = index, symbol = symbol, hunks = summary.hunks, viewed = summary.viewed, pending = summary.pending, folds_closed = closed, folds = #state.folds, evidence = summary.evidence, partial = summary.partial, work = review_work(summary) }
   if not vim.deep_equal(status, state.status) then
     state.status = status
     vim.b[buf].telar_review = status
     vim.cmd.redrawstatus()
+    tick()
   end
 end
 
@@ -534,15 +621,20 @@ local function file_of(review, path)
 end
 
 -- How a thread's sign is painted: settled, a blocker, should fix, the person's own or an agent's.
-local settled = { accepted = true, dismissed = true, applied = true, outdated = true }
+local settled = { accepted = true, dismissed = true, applied = true, outdated = true, resolved = true }
 
 local function kind_of(thread)
-  if settled[thread.state] then
+  local work = thread.state ~= "resolved" and work_of(thread.agent)
+  if work then
+    return work
+  elseif settled[thread.state] then
     return "done"
   end
 
   return thread.severity == "blocker" and "blocker" or thread.severity == "should fix" and "warning" or thread.author == "you" and "you" or "agent"
 end
+
+local work_signs = { working = "◌", waiting = "▲", changed = "✎" }
 
 -- Each thread in the sign column of its lines, ◆ on the first and │ on the rest, in a group of
 -- its own: the runtime finds those cells in the grid and the window draws the thread beside
@@ -564,7 +656,7 @@ local function mark_threads(buf, state)
     local open = state.open == thread.id or nil
     for line = from, to do
       api.nvim_buf_set_extmark(buf, threads_ns, line - 1, 0, {
-        sign_text = line == from and "◆" or "│",
+        sign_text = line == from and (work_signs[kind] or "◆") or "│",
         sign_hl_group = name,
         line_hl_group = open and "TelarReviewOpen",
         priority = 5000,
@@ -573,6 +665,8 @@ local function mark_threads(buf, state)
 
     local label = { thread.author }
     label[#label + 1] = thread.severity
+    label[#label + 1] = thread.state == "resolved" and "resolved" or nil
+    label[#label + 1] = work_signs[kind] and work_words(thread.agent, kind) or nil
     label[#label + 1] = #thread.replies > 0 and tostring(#thread.replies) .. (#thread.replies == 1 and " reply" or " replies") or nil
     api.nvim_buf_set_extmark(buf, threads_ns, to - 1, 0, {
       virt_text = { { " " .. table.concat(label, " · ") .. " ", kind == "blocker" and "TelarReviewChipBlocker" or "TelarReviewChip" } },
@@ -1590,6 +1684,18 @@ local function on_draft(op)
   end
 end
 
+-- Closes the open thread, whose request is done, or opens a resolved one again as pending; the
+-- runtime refuses a draft, which is accepted or dismissed.
+local function resolve(op)
+  local state, review = current()
+  local thread = state and state.open and thread_of(state, state.open)
+  if not thread then
+    return notify("No open thread. ]t opens the next one.")
+  end
+
+  send({ op = op or (thread.state == "resolved" and "reopen" or "resolve"), key = review.key, id = thread.id })
+end
+
 -- The suggestion of comment `id`, or the open thread's last one not applied, in place of the
 -- lines it is on. Nothing is written: `u` undoes it, `:w` keeps it.
 local function apply(id)
@@ -1681,6 +1787,19 @@ local function click()
   return "<LeftMouse>"
 end
 
+-- Goes to the pane of the open thread's agent, else of the request the status line shows.
+local function go_to_agent()
+  local state = current()
+  local thread = state and state.open and thread_of(state, state.open)
+  local work = state and state.status and state.status.work
+  local pane = thread and thread.agent and thread.agent.pane or work and work.pane
+  if not pane then
+    return notify("No agent holds the open thread or a request of this review.")
+  end
+
+  vim.rpcnotify(vim.g.telar_channel, "telar_focus", pane)
+end
+
 function map_keys(buf)
   local function map(modes, lhs, fn, desc)
     vim.keymap.set(modes, lhs, fn, { buffer = buf, desc = desc, silent = true })
@@ -1712,6 +1831,8 @@ function map_keys(buf)
   map("n", "<leader>rd", delete, "Review: delete your pending comment")
   map("n", "<leader>ry", on_draft("accept"), "Review: accept the open draft")
   map("n", "<leader>rn", on_draft("dismiss"), "Review: dismiss the open draft")
+  map("n", "<leader>ro", function() resolve() end, "Review: resolve the open thread, or reopen it")
+  map("n", "<leader>rg", go_to_agent, "Review: go to the agent of the open thread")
   map("n", "<leader>rp", function() apply() end, "Review: apply the open thread's suggestion to the buffer")
   map("n", "<leader>rr", ask_agents("review_agent"), "Review: review with an agent")
   map("n", "<leader>ra", function() ask(false) end, "Review: ask an agent about the line")
@@ -1844,6 +1965,12 @@ local function action(data)
     delete = delete,
     accept = on_draft("accept"),
     dismiss = on_draft("dismiss"),
+    resolve = function()
+      resolve("resolve")
+    end,
+    reopen = function()
+      resolve("reopen")
+    end,
     apply = function()
       apply(data.id)
     end,
@@ -1863,10 +1990,35 @@ api.nvim_create_autocmd({ "BufEnter", "TabEnter" }, {
   end,
 })
 
+-- The runtime tells every editor of every agent when one changes: a thread sent to one shows
+-- what it does, and the status line the request the person waits on most.
+api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "TelarAgents",
+  callback = function(event)
+    local now, told = vim.uv.now(), {}
+    for _, agent in ipairs(type(event.data) == "table" and event.data or {}) do
+      local before = live[agent.pane]
+      local same = before and before.generation == agent.generation and before.status == agent.status
+      -- An agent of no known provider has no name: it is called `agent`.
+      told[agent.pane] = { generation = agent.generation, provider = agent.provider ~= "" and agent.provider or nil, status = agent.status, blocked = agent.blocked, event = agent.event, since = same and before.since or now }
+    end
+
+    live = told
+    for buf, state in pairs(buffers) do
+      local review = reviews[state.key]
+      if api.nvim_buf_is_valid(buf) and review and review.summary and #(review.summary.requests or {}) > 0 then
+        mark_threads(buf, state)
+        refresh(buf)
+      end
+    end
+  end,
+})
+
 local handlers = {
   open = function(data)
     local summary = data.summary or {}
-    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, blockers = summary.blockers, evidence = summary.evidence, partial = summary.partial }
+    data.summary = { hunks = data.hunks or 0, viewed = data.viewed or 0, pending = data.pending or 0, blockers = summary.blockers, requests = summary.requests, evidence = summary.evidence, partial = summary.partial }
     reviews[data.key] = data
     latest = data.key
     if not data.path then

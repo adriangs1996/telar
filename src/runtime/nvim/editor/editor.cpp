@@ -395,6 +395,8 @@ namespace telar::runtime {
       filed(reader);
     } else if (method == "telar_explore") {
       explore(reader);
+    } else if (method == "telar_focus") {
+      focused(reader);
     } else if (method == "telar_written") {
       wrote(reader);
     } else if (method == "telar_review") {
@@ -605,6 +607,15 @@ namespace telar::runtime {
 
     explored_.assign(path->starts_with('/') ? *path : std::string_view{});
     pulse_.explore = true;
+  }
+
+  // `[pane]`: the pane to go to, as the agent of a review's thread.
+  void NvimEditor::focused(msgpack::Reader& reader) {
+    std::uint64_t pane = 0;
+
+    if (reader.tuple(1) && reader.unsignedInteger(pane) && pane != 0) {
+      pulse_.focus = pane;
+    }
   }
 
   // `[paths]`: the files the editor wrote, kept until the runtime takes them. No path says it

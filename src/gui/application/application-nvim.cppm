@@ -41,6 +41,7 @@ export namespace telar::gui::application::nvim {
 
   using telar::NvimCard;
   using telar::NvimCardAction;
+  using telar::NvimThreadAgent;
   using telar::NvimMessageKind;
   using telar::NvimMouse;
   using telar::NvimMouseAction;
@@ -249,6 +250,10 @@ namespace telar::gui::application::nvim {
   Change receive(Session& session, const NvimExplore& message);
   Change receive(Session& session, const NvimSlots& message);
   Change receive(Session& session, const NvimCard& message);
+  Change receive(Session& session, const NvimThreadAgent& message);
+  // The editor asked to go to a pane, as the agent of a review's thread: only while it has the
+  // focus, so an editor out of sight takes nothing from the person.
+  Change receive(Session& session, const NvimGoTo& message);
   Change receive(Session& session, const NvimLink& message);
   Change receive(Session& session, const ClipboardDesktopRequest& message);
   Change receive(Session& session, const ClipboardDesktopExecute& message);

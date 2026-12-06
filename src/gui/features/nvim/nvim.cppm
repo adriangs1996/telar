@@ -135,6 +135,11 @@ export namespace telar::gui::features::nvim {
     ds::String<Memory> text;
     // Names this version of the document: another card, or this one changed, has another.
     std::uint64_t document_key = 0;
+    // The agent the thread was sent to, on its first comment's card: see NvimThreadAgent.
+    std::uint64_t agent = 0;
+    std::uint64_t agent_generation = 0;
+    Byte agent_flags = 0;
+    std::uint16_t agent_changed = 0;
   };
 
   struct Cmdline {
@@ -580,6 +585,7 @@ export namespace telar::gui::features::nvim {
   // The review's slots of a grid, shown with their frame, and its cards, shown at once.
   Received receive(State& state, const NvimSlots& message);
   Received receive(State& state, const NvimCard& message);
+  Received receive(State& state, const NvimThreadAgent& message);
 
   // The card of a review's slot that shows `comment`; zero names a hunk's header.
   [[nodiscard]] const ReviewCard* card(const Editor& editor, ReviewSlotKind kind, std::uint64_t id, std::uint64_t comment) noexcept;

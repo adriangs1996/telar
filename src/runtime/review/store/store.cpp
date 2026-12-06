@@ -214,7 +214,7 @@ namespace telar::runtime {
           .to = static_cast<std::uint32_t>(statement.integer(comment_column::line_to)),
           .author_kind = kind >= 0 && std::cmp_less_equal(kind, std::to_underlying(ReviewAuthor::reviewer)) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
           .author_pane = loaded(statement.integer(comment_column::author_pane)),
-          .state = state >= 0 && std::cmp_less_equal(state, std::to_underlying(ReviewCommentState::applied)) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
+          .state = state >= 0 && std::cmp_less_equal(state, std::to_underlying(ReviewCommentState::resolved)) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
           .created_at = loaded(statement.integer(comment_column::created_at)),
           .anchor_hash = loaded(statement.integer(comment_column::anchor_hash)),
       });

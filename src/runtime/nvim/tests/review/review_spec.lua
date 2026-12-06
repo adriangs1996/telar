@@ -315,7 +315,7 @@ for _, map in ipairs(api.nvim_buf_get_keymap(buf, "n")) do
   keys[map.lhs] = map
 end
 
-for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rV", " rl", "<LeftMouse>", " rs", " rx", " rc", " rf", " re", " rd", " ry", " rn", " rp", " rr", " ra" }) do
+for _, key in ipairs({ "]c", "[c", "]T", "[T", "]f", "[f", "]t", "[t", "gs", " rv", " rV", " rl", "<LeftMouse>", " rs", " rx", " rc", " rf", " re", " rd", " ry", " rn", " ro", " rg", " rp", " rr", " ra" }) do
   check(keys[key] and keys[key].desc and keys[key].desc ~= "", "buffer-local " .. key .. " with a desc")
 end
 
@@ -567,6 +567,72 @@ settle()
 check(last_sent("comment").edit == "7" and last_sent("comment").source == "Keep both together.", "<leader>re sends the edit")
 press(" rd")
 check(last_sent("delete").id == "7", "<leader>rd deletes the pending comment")
+press(" ro")
+check(last_sent("resolve") and last_sent("resolve").id == "7", "<leader>ro resolves the open thread")
+_G.__telar_review(file_call("k1", scrollback_hunks, { { id = "7", from = 28, to = 28, author = "you", state = "resolved", source = "Keep both in one commit.", rows = 3 } }))
+local resolved_label = nil
+for _, mark in ipairs(thread_marks()) do
+  resolved_label = mark[4].virt_text and mark[4].virt_text[1][1] or resolved_label
+end
+
+check(resolved_label == " you · resolved ", "a resolved thread says so at the end of its line: " .. tostring(resolved_label))
+press(" ro")
+check(last_sent("reopen") and last_sent("reopen").id == "7", "<leader>ro on a resolved thread reopens it")
+sent = {}
+_G.__telar_review(vim.json.encode({ kind = "action", id = "7", slot = "card", action = "reopen" }))
+check(last_sent("reopen") and last_sent("reopen").id == "7", "a click on Reopen does the same")
+
+-- A thread sent to an agent shows what the agent does: ◌ at work, ▲ waiting for the person, ✎
+-- once its turn changed hunks. The status line says the request the person waits on most, and
+-- <leader>rg goes to the agent's pane.
+local function agent_said(status, blocked)
+  vim.api.nvim_exec_autocmds("User", { pattern = "TelarAgents", modeline = false, data = { { pane = 4, generation = 2, provider = "codex", status = status, blocked = blocked or "none", event = "» Edit src/scrollback.cpp" } } })
+end
+
+local function sent_thread(agent, request)
+  summary.requests = { request }
+  _G.__telar_review(file_call("k1", scrollback_hunks, { { id = "7", from = 28, to = 28, author = "you", state = "sent", source = "Keep both in one commit.", rows = 3, agent = agent } }))
+  summary.requests = nil
+end
+
+local function thread_look()
+  local sign, words = nil, nil
+  for _, mark in ipairs(thread_marks()) do
+    sign = mark[4].sign_text and mark[2] == 27 and mark[4].sign_text or sign
+    words = mark[4].virt_text and mark[4].virt_text[1][1] or words
+  end
+
+  return sign, words, vim.b[buf].telar_review.work
+end
+
+local holding = { pane = 4, generation = 2, asked = false, ended = false, changed = 0 }
+agent_said("working")
+sent_thread(holding, { pane = 4, generation = 2, to = "codex · pane 4", purpose = "fix", ended = false, changed = 0 })
+local sign, words, work = thread_look()
+check(sign == "◌ " and words == " you · codex working ", "a thread an agent works on says so: " .. vim.inspect({ sign, words }))
+check(work and work.kind == "working" and work.provider == "codex" and work.purpose == "fix" and work.pane == 4 and type(work.since) == "number", "and the status line says which agent, for what, since when: " .. vim.inspect(work))
+
+agent_said("blocked", "permission")
+sign, words, work = thread_look()
+check(sign == "▲ " and words == " you · codex waits for permission ", "an agent waiting for the person: " .. vim.inspect({ sign, words }))
+check(work and work.kind == "waiting" and work.blocked == "permission", "and the status line asks for the person first")
+
+sent = {}
+press(" rg")
+check(sent[#sent] and sent[#sent].method == "telar_focus" and sent[#sent].message[1] == 4, "<leader>rg goes to the agent's pane")
+
+agent_said("ready")
+sent_thread({ pane = 4, generation = 2, asked = false, ended = true, changed = 2 }, { pane = 4, generation = 2, to = "codex · pane 4", purpose = "fix", ended = true, changed = 2 })
+sign, words, work = thread_look()
+check(sign == "✎ " and words == " you · codex changed 2 hunks ", "a turn that changed hunks says how many: " .. vim.inspect({ sign, words }))
+check(work and work.kind == "changed" and work.changed == 2, "and the status line points at them")
+
+agent_said("working", "none")
+_G.__telar_review(file_call("k1", scrollback_hunks, { { id = "7", from = 28, to = 28, author = "you", state = "resolved", source = "Keep both in one commit.", rows = 3 } }))
+sign, words, work = thread_look()
+check(sign == "◆ " and words == " you · resolved " and work == nil, "a resolved thread names no agent: " .. vim.inspect({ sign, words, work }))
+
+_G.__telar_review(file_call("k1", scrollback_hunks, comments))
 local tinted = 0
 for _, mark in ipairs(thread_marks()) do
   tinted = tinted + (mark[4].line_hl_group == "TelarReviewOpen" and 1 or 0)

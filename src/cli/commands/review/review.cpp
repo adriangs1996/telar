@@ -20,7 +20,7 @@ namespace telar::runtime::cli::review {
     constexpr unsigned reply_timeout_seconds = 30;
     constexpr ds::Array<std::string_view, 4> group_names{"code", "tests", "docs", "folded"};
     constexpr ds::Array<std::string_view, 5> status_names{"added", "modified", "deleted", "renamed", "type_changed"};
-    constexpr ds::Array<std::string_view, 7> state_names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied"};
+    constexpr ds::Array<std::string_view, 8> state_names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied", "resolved"};
 
     template <typename Enum, std::size_t Size>
     std::string_view nameOf(Enum value, const ds::Array<std::string_view, Size>& names) noexcept {
