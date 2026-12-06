@@ -57,7 +57,11 @@ Neovim leaves these to its UI, and the window draws each as one of its own surfa
   ![lualine's status line, drawn natively](images/telar-editor-status.png)
 
 - Messages, as notices that go away by themselves. An error stays longer, and none waits for
-  a key.
+  a key. Only what is said to you is a notice: errors, warnings, a task's progress,
+  `:echomsg`, `print()` and `vim.notify`. What Neovim says of what you just did, a file
+  written, a change undone or an `:echo`, is a line on the status line for a few seconds, as
+  its message row would show it, and a search's count stays there too. `:Telar messages`
+  lists every notice the editor gave.
 - Tab pages, as a strip over the editor once there is more than one. With a single tab page
   the strip lists the buffers instead, once there is more than one: a click shows a buffer in
   the window in use, and its mark closes it. Either way an entry says the type of its file,
@@ -104,6 +108,12 @@ arrives, which a terminal cannot always tell Neovim.
 the list and the keys are the window's; the runtime searches under the editor's directory and
 answers with what it found, so the whole list never crosses the connection. Text is searched
 with ripgrep when the machine has it, and with git in a repository when it does not.
+
+`:Telar messages` opens it on the notices the editor gave, newest first, which the window
+keeps while it runs: up to 200 for each editor. A notice's **History →** opens it too. The
+query finds the notices that hold it. The notice under the selection is shown whole beside
+the list, to read and select. `Enter` copies it, `Control+D` forgets it and
+`Control+Shift+D` forgets every notice listed.
 
 ![The picker with a file previewed](images/telar-editor-picker.png)
 
@@ -424,7 +434,7 @@ checked the same.
 Neovim always starts on telar's own configuration, never on the one of your own Neovim:
 neither `~/.config/nvim` nor the one `NVIM_APPNAME` names is read. telar's is small and
 installs nothing: no plugins and no language servers, and it fetches nothing. `<leader>f`,
-`<leader>/` and `<leader>b` open the picker.
+`<leader>/` and `<leader>b` open the picker, and `<leader>n` its notices.
 
 Text is highlighted with tree-sitter. Neovim ships parsers for C, Lua, Markdown, Vim script
 and its help; telar brings the ones for Bash, C++, CSS, a diff, a Dockerfile, Go, HTML, Java,

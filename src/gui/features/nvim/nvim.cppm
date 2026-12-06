@@ -202,6 +202,20 @@ export namespace telar::gui::features::nvim {
     ds::Vec<std::uint64_t, Memory> dismissed;
   };
 
+  // A notice the editor gave, kept after it went from sight for the picker of notices. Echoes,
+  // search counts and the output of commands that list are not notices.
+  struct Notice {
+    explicit Notice(Memory& memory);
+
+    NvimMessageKind kind = NvimMessageKind::plain;
+    // The key of the message it was last: a message that says more under its id updates it.
+    std::uint64_t key = 0;
+    ds::String<Memory> text;
+  };
+
+  // The notices an editor keeps, the oldest leaving first.
+  inline constexpr std::size_t max_notices = 200;
+
   struct Tab {
     std::uint64_t handle = 0;
     Slice name;
@@ -298,6 +312,9 @@ export namespace telar::gui::features::nvim {
     std::uint16_t position_count = 0;
     // What git says of the file; none for a line of text or a buffer.
     PathChange change = PathChange::none;
+    // A notice, in `text`: its kind and the key it is kept by.
+    NvimMessageKind kind = NvimMessageKind::plain;
+    std::uint64_t notice = 0;
     // A file the editor has open, listed before the others while nothing is typed, and whether
     // it is the one being edited.
     bool open = false;
@@ -371,6 +388,8 @@ export namespace telar::gui::features::nvim {
     Cmdline cmdline;
     PopupMenu menu;
     Messages messages;
+    // The notices given, oldest first.
+    ds::Vec<Notice, Memory> notices;
     TabLine tabs;
     // The row of the default grid the status line of the whole editor is on; none while there
     // is no such line, and the window draws what Neovim drew.
@@ -618,6 +637,10 @@ export namespace telar::gui::features::nvim {
   // The message of an editor with `key` went from sight. False when it shows none such, or
   // that one already went.
   bool dismissMessage(State& state, std::uint64_t pane_id, std::uint64_t key);
+
+  // The notices with `keys` leave the editor's: from its picker, and from sight. False when it
+  // kept none of them.
+  bool forget(State& state, std::uint64_t pane_id, std::span<const std::uint64_t> keys);
 
   // What the runtime found for a picker: the pane whose picker waited for it, or zero.
   [[nodiscard]] std::uint64_t receive(State& state, const PathResults& message);

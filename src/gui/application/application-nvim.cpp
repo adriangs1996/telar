@@ -318,7 +318,9 @@ namespace telar::gui::application::nvim {
 
   void pick(Session& session, std::uint64_t pane_id, NvimPickSource source) {
     const auto* pane = findPane(session.panes, pane_id);
-    if (pane == nullptr || !reaches(session, pane_id) || !session.speaks(ClientTag::find_text) || !std::string_view{pane->cwd}.starts_with('/')) {
+    // The notices are the window's: only a search needs the runtime and the editor's directory.
+    const bool searches = source != NvimPickSource::messages;
+    if (pane == nullptr || !reaches(session, pane_id) || (searches && (!session.speaks(ClientTag::find_text) || !std::string_view{pane->cwd}.starts_with('/')))) {
       return;
     }
 
@@ -338,7 +340,9 @@ namespace telar::gui::application::nvim {
     const bool searches_text = source == NvimPickSource::text;
 
     Access::changedPane(session) = pane_id;
-    if (query.size() > (searches_text ? FindText::maximum_query_bytes : FindPaths::maximum_query_bytes) || (searches_text && query.size() < shortest_text_query)) {
+    // The notices are listed from what the window holds; a query too long or too short for a
+    // search asks for none.
+    if (source == NvimPickSource::messages || query.size() > (searches_text ? FindText::maximum_query_bytes : FindPaths::maximum_query_bytes) || (searches_text && query.size() < shortest_text_query)) {
       static_cast<void>(feature::ask(session.nvim, pane_id, query.substr(0, FindText::maximum_query_bytes), 0));
       return;
     }
@@ -361,12 +365,14 @@ namespace telar::gui::application::nvim {
     case NvimPickSource::buffers:
       session.link.send(NvimBuffers{.request_id = request, .pane_id = pane_id, .query = picker.query.view(), .limit = path_limit});
       break;
+    case NvimPickSource::messages:
+      break;
     }
   }
 
   void accept(Session& session, std::uint64_t pane_id, Choice choice) {
     const auto* editor = feature::find(session.nvim, pane_id);
-    if (editor == nullptr || !editor->picker.open || choice.index >= editor->picker.matches.size()) {
+    if (editor == nullptr || !editor->picker.open || editor->picker.source == NvimPickSource::messages || choice.index >= editor->picker.matches.size()) {
       return;
     }
 
@@ -384,7 +390,8 @@ namespace telar::gui::application::nvim {
       return;
     }
 
-    if (!index || !editor->picker.open || *index >= editor->picker.matches.size() || area.columns == 0 || area.rows == 0) {
+    // A notice is shown by the window, beside the list: no file is.
+    if (!index || !editor->picker.open || editor->picker.source == NvimPickSource::messages || *index >= editor->picker.matches.size() || area.columns == 0 || area.rows == 0) {
       session.link.send(NvimPreview{.pane_id = pane_id});
       return;
     }
@@ -406,7 +413,7 @@ namespace telar::gui::application::nvim {
 
   void list(Session& session, std::uint64_t pane_id, std::span<const std::uint32_t> indices) {
     const auto* editor = feature::find(session.nvim, pane_id);
-    if (editor == nullptr || !editor->picker.open || indices.empty() || indices.size() > NvimList::maximum_places || !reaches(session, pane_id)) {
+    if (editor == nullptr || !editor->picker.open || editor->picker.source == NvimPickSource::messages || indices.empty() || indices.size() > NvimList::maximum_places || !reaches(session, pane_id)) {
       return;
     }
 
@@ -453,6 +460,12 @@ namespace telar::gui::application::nvim {
 
   void dismissMessage(Session& session, std::uint64_t pane_id, std::uint64_t key) {
     if (feature::dismissMessage(session.nvim, pane_id, key)) {
+      Access::changedPane(session) = pane_id;
+    }
+  }
+
+  void forgetMessages(Session& session, std::uint64_t pane_id, std::span<const std::uint64_t> keys) {
+    if (feature::forget(session.nvim, pane_id, keys)) {
       Access::changedPane(session) = pane_id;
     }
   }

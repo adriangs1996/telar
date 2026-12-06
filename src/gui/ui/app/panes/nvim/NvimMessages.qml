@@ -5,9 +5,10 @@ import Telar.Gui
 
 // What Neovim says, as notices of telar's own stacked in a corner of the pane: each fades by
 // itself, an error stays longer, and none asks for a key to go away. Only what is said to the
-// person is a notice: a search's count goes on the status line, and the output of a command
-// that lists in the pane's output panel. An error names its code apart from what it says, and
-// a task's progress is a bar that fills in place.
+// person is a notice: a search's count and Neovim's word on what was just done go on the status
+// line, and the output of a command that lists in the pane's output panel. An error names its
+// code apart from what it says, and a task's progress is a bar that fills in place. The picker
+// of notices keeps them all.
 Item {
     id: root
 
@@ -24,7 +25,26 @@ Item {
     signal dismissed(string key)
 
     // The notices shown: a message Neovim keeps is shown until its time is up.
-    readonly property var shown: items.filter(item => item.text.length > 0 && item.kind !== "search" && item.kind !== "list").slice(-4)
+    readonly property var shown: items.filter(item => item.text.length > 0 && item.kind !== "search" && item.kind !== "list" && item.kind !== "echo").slice(-4)
+    // When each notice in sight was first shown, by its key: the list is made again whenever the
+    // messages change, and a notice's time runs from when it came, not from the last change.
+    property var since: ({})
+
+    function shownAt(key) {
+        if (since[key] === undefined)
+            since[key] = Date.now();
+        return since[key];
+    }
+
+    onItemsChanged: {
+        const kept = {};
+
+        for (const item of items) {
+            if (since[item.key] !== undefined)
+                kept[item.key] = since[item.key];
+        }
+        since = kept;
+    }
 
     width: Math.min(parent.width - 24 * ratio, 340 * ratio)
     height: stack.height
@@ -59,7 +79,11 @@ Item {
                 readonly property string detail: task ? task[3] : lines.slice(1).join("\n").trim()
                 // How far a task has come, when it says so as a percentage.
                 readonly property var percent: task && task[2] ? [task[0], task[2]] : progress ? /(\d{1,3})\s*%/.exec(modelData.text) : null
-                property real reveal: 0
+                // An error is read, not glimpsed; a task in progress stays until it says more.
+                readonly property int life: failure ? 9000 : progress ? 12000 : 4500
+                readonly property double came: root.shownAt(modelData.key)
+                // Only a notice that just came slides in: one made again for a change stays put.
+                property real reveal: Date.now() - came > 100 ? 1 : 0
 
                 function dismiss() {
                     root.dismissed(notice.modelData.key);
@@ -76,9 +100,8 @@ Item {
                     NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
                 }
 
-                // An error is read, not glimpsed; a task in progress stays until it says more.
                 Timer {
-                    interval: notice.failure ? 9000 : notice.progress ? 12000 : 4500
+                    interval: Math.max(1, notice.came + notice.life - Date.now())
                     running: true
                     onTriggered: notice.dismiss()
                 }

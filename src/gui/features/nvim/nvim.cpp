@@ -39,6 +39,80 @@ namespace telar::gui::features::nvim {
       return runtime::fnv1a64(std::string_view{item.text}, runtime::fnv1a64(std::string_view{&kind, 1}, runtime::fnv1a64(std::string_view{id.data(), id.size()})));
     }
 
+    // What the status line says, and what a panel lists, is no notice.
+    constexpr bool notice(NvimMessageKind kind) noexcept {
+      return kind != NvimMessageKind::echo && kind != NvimMessageKind::search_count && kind != NvimMessageKind::list;
+    }
+
+    // A picker of notices lists the editor's that hold its query, the newest first.
+    void listNotices(Editor& editor) {
+      auto& picker = editor.picker;
+      if (!picker.open || picker.source != NvimPickSource::messages) {
+        return;
+      }
+
+      const auto query = picker.query.view();
+
+      picker.text.clear();
+      picker.positions.clear();
+      picker.matches.clear();
+      picker.truncated = false;
+      for (auto index = editor.notices.size(); index-- > 0;) {
+        const auto& kept = editor.notices[index];
+        const auto text = kept.text.view();
+
+        if (query.empty() || findInLine(text, query)) {
+          picker.matches.push({.text = append(picker.text, text), .kind = kept.kind, .notice = kept.key});
+        }
+      }
+
+      ++editor.picker_revision;
+    }
+
+    // Keeps the notices among the messages Neovim shows now: one that replaced a message it
+    // showed before, as a task that says how far it came, updates what that one left.
+    void keepNotices(Editor& editor, std::span<const Message> before) {
+      const auto& messages = editor.messages;
+      const std::string_view text{messages.text.data(), messages.text.size()};
+      bool kept = false;
+
+      for (const auto& item : messages.items) {
+        if (!notice(item.kind) || item.text.size == 0) {
+          continue;
+        }
+
+        // Where the notice with `key` is among those kept; their count when none is.
+        const auto known = [&](std::uint64_t key) {
+          const auto notices = editor.notices.view();
+
+          return static_cast<std::size_t>(std::ranges::find(notices, key, &Notice::key) - notices.begin());
+        };
+
+        // Seen before: kept, or forgotten while Neovim still shows it.
+        if (std::ranges::find(before, item.key, &Message::key) != before.end() || known(item.key) < editor.notices.size()) {
+          continue;
+        }
+
+        const auto replaced = item.id == 0 ? before.end() : std::ranges::find(before, item.id, &Message::id);
+        const auto index = replaced == before.end() ? editor.notices.size() : known(replaced->key);
+
+        if (index == editor.notices.size() && index == max_notices) {
+          [[maybe_unused]] const auto oldest = editor.notices.remove(0);
+        }
+
+        auto& kept_notice = index < editor.notices.size() ? editor.notices.atMut(index) : editor.notices.push(Notice{editor.memory});
+
+        kept_notice.kind = item.kind;
+        kept_notice.key = item.key;
+        kept_notice.text.assign(item.text.of(text));
+        kept = true;
+      }
+
+      if (kept) {
+        listNotices(editor);
+      }
+    }
+
     Grid* gridOf(Editor& editor, std::uint32_t id) noexcept {
       for (auto& grid : editor.grids.viewMut()) {
         if (grid->id == id) {
@@ -314,6 +388,9 @@ namespace telar::gui::features::nvim {
         items(memory),
         dismissed(memory) {}
 
+  Notice::Notice(Memory& memory)
+      : text(memory) {}
+
   TabLine::TabLine(Memory& memory)
       : text(memory),
         tabs(memory),
@@ -334,6 +411,7 @@ namespace telar::gui::features::nvim {
         cmdline(made_in),
         menu(made_in),
         messages(made_in),
+        notices(made_in),
         tabs(made_in),
         prompt(made_in),
         consent(made_in),
@@ -1001,7 +1079,11 @@ namespace telar::gui::features::nvim {
     }
 
     auto& messages = editor->messages;
+    // What it showed before, by id and key: a notice that replaced one updates it.
+    ds::Array<Message, max_nvim_messages> before{};
+    const auto shown = std::min(messages.items.size(), before.size());
 
+    std::ranges::copy(messages.items.view().first(shown), before.viewMut().begin());
     messages.mode.assign(message.mode);
     messages.command.assign(message.command);
     messages.ruler.assign(message.ruler);
@@ -1013,6 +1095,8 @@ namespace telar::gui::features::nvim {
 
       messages.items.push({.id = item.id, .kind = item.kind, .text = text, .key = messageKey(item)});
     }
+
+    keepNotices(*editor, before.view().first(shown));
 
     // A message Neovim no longer shows is new again when it comes back.
     static_cast<void>(messages.dismissed.retain([&](std::uint64_t key) {
@@ -1277,6 +1361,8 @@ namespace telar::gui::features::nvim {
     }
 
     ++editor->picker_revision;
+    // The notices are the window's own: they are listed here, not asked for.
+    listNotices(*editor);
     return true;
   }
 
@@ -1361,6 +1447,42 @@ namespace telar::gui::features::nvim {
 
     messages.dismissed.push(key);
     ++editor->messages_revision;
+    return true;
+  }
+
+  bool forget(State& state, std::uint64_t pane_id, std::span<const std::uint64_t> keys) {
+    auto* editor = Access::find(state, pane_id);
+    if (editor == nullptr) {
+      return false;
+    }
+
+    const auto named = [&](std::uint64_t key) {
+      return std::ranges::find(keys, key) != keys.end();
+    };
+
+    const auto before = editor->notices.size();
+
+    static_cast<void>(editor->notices.retain([&](const Notice& kept) {
+      return !named(kept.key);
+    }));
+
+    if (editor->notices.size() == before) {
+      return false;
+    }
+
+    // What is still in sight of them goes too.
+    auto& messages = editor->messages;
+
+    for (std::size_t index = 0; index < messages.items.size(); ++index) {
+      const auto key = messages.items[index].key;
+
+      if (named(key) && std::ranges::find(messages.dismissed, key) == messages.dismissed.end()) {
+        messages.dismissed.push(key);
+      }
+    }
+
+    ++editor->messages_revision;
+    listNotices(*editor);
     return true;
   }
 

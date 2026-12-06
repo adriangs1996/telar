@@ -72,8 +72,9 @@ export namespace telar::gui::qt {
     void preview(std::uint64_t pane_id, ds::Option<std::size_t> index, application::nvim::PreviewArea area);
     void list(std::uint64_t pane_id, std::span<const std::uint32_t> indices);
     void dismiss(std::uint64_t pane_id);
-    // A message of the editor, by its key, went from sight.
+    // A message of the editor, by its key, went from sight; notices, by theirs, were forgotten.
     void dismissMessage(std::uint64_t pane_id, std::uint64_t key);
+    void forgetMessages(std::uint64_t pane_id, std::span<const std::uint64_t> keys);
     // The review the editor shows: a slot drawn in `rows` rows, a button clicked, and the thread
     // shown over the pane closed.
     void measureSlot(std::uint64_t pane_id, application::nvim::ReviewSlotKind kind, std::uint64_t id, std::uint16_t rows);

@@ -373,9 +373,25 @@ namespace {
               .event("flush")
               .apply(screen, memory)
               .accepted);
-      check(messages.visible.size() == 1 && messages.visible[0].content.view() == "written" && messages.visible[0].kind == NvimMessageKind::plain, "the message is replaced");
+      check(messages.visible.size() == 1 && messages.visible[0].content.view() == "written" && messages.visible[0].kind == NvimMessageKind::echo, "the message is replaced, an echo");
       check(completion.selected == 1 && completion.items_at == 1 && completion.changed_at == 2, "a selection changes no item");
       check(!line.visible && line.changed_at == 2, "the command line hid");
+
+      // Neovim 0.12 says a file written as progress under the id "bufwrite": an echo, not a task.
+      check(Batch{}.event("msg_show", 7, [&](msgpack::Writer& writer) {
+                     writer.string("progress");
+                     writer.array(1);
+                     chunk(writer, 0, "\"f.txt\" 4L, 16B written");
+                     writer.boolean(false);
+                     writer.boolean(true);
+                     writer.boolean(false);
+                     writer.string("bufwrite");
+                     writer.string("typed_cmd");
+                   })
+              .event("flush")
+              .apply(screen, memory)
+              .accepted);
+      check(messages.visible.size() == 2 && messages.visible[1].kind == NvimMessageKind::echo, "a file written is an echo");
     }
 
     void unknownEventsAreSkipped() {

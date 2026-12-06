@@ -160,7 +160,8 @@ export namespace telar::gui::application::nvim {
   bool find(Session& session, NvimPickSource source);
 
   // Opens the pane's picker on a source: files by name, lines of files by their text, or the
-  // editor's buffers, under the directory the editor works in. It lists what an empty query finds.
+  // editor's buffers, under the directory the editor works in; or the notices the editor gave,
+  // which the window keeps. It lists what an empty query finds.
   void pick(Session& session, std::uint64_t pane_id, NvimPickSource source);
 
   // The query typed in the pane's picker: the runtime searches, and the list follows.
@@ -172,7 +173,8 @@ export namespace telar::gui::application::nvim {
     NvimOpenIn where = NvimOpenIn::place;
   };
 
-  // Opens what the picker lists at the choice's place, and closes the picker.
+  // Opens what the picker lists at the choice's place, and closes the picker. A notice opens
+  // nowhere: the window copies its text.
   void accept(Session& session, std::uint64_t pane_id, Choice choice);
 
   // The cells of the editor a picker leaves for its preview, from its top left one.
@@ -212,6 +214,9 @@ export namespace telar::gui::application::nvim {
 
   // A message of the pane's editor, by its key, went from sight: its next view shows it no more.
   void dismissMessage(Session& session, std::uint64_t pane_id, std::uint64_t key);
+
+  // The notices of the pane's editor with `keys` leave its picker, and sight.
+  void forgetMessages(Session& session, std::uint64_t pane_id, std::span<const std::uint64_t> keys);
 
   // Moves to the editor's window on a side of its current one. When it has none there, the
   // runtime says so and the pane on that side takes the focus.

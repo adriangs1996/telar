@@ -140,6 +140,15 @@ namespace telar::gui::qt {
     editorChanged(pane_id);
   }
 
+  void NvimController::forgetMessages(std::uint64_t pane_id, std::span<const std::uint64_t> keys) {
+    attempt([&](GuiSession& session) {
+      application::nvim::forgetMessages(session, pane_id, keys);
+    });
+
+    // The notices changed here, not by a message of the runtime: its views are told.
+    editorChanged(pane_id);
+  }
+
   void NvimController::answer(std::uint64_t pane_id, bool accepted, std::uint32_t index, const QString& text) {
     const auto bytes = text.toUtf8();
 

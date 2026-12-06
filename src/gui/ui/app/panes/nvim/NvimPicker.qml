@@ -3,7 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Telar.Gui
 
-// The editor's picker: files by name, lines of files by their text, or the editor's buffers.
+// The editor's picker: files by name, lines of files by their text, the editor's buffers, or
+// the notices it gave, which the window keeps: one is read whole beside the list, copied, or
+// forgotten.
 // It is the window's one picker panel, the one the terminal's path search is too, spacious over
 // the editor pane: this gives it the editor's rows and says what its keys do here. The runtime
 // searches where the files are and sends only what it found. A row reads as its file's name,
@@ -15,7 +17,8 @@ FocusScope {
     objectName: "editorPicker"
 
     // The editor's picker: open, source, query, root, loading, truncated and rows of
-    // {runs, name, directory, line, text, textRuns, icon, badge, badgeTone, section}.
+    // {runs, name, directory, line, text, textRuns, icon, badge, badgeTone, section}; a notice's
+    // of {key, kind, name, nameRuns, text, textRuns, whole}.
     required property var picker
     required property var colors
     required property var typography
@@ -27,12 +30,15 @@ FocusScope {
     readonly property var rows: picker.rows ?? []
     readonly property string query: picker.query ?? ""
     readonly property string source: picker.source ?? "files"
-    readonly property var sources: [{name: "files", label: "Files", icon: "\uea7b", unit: "file", placeholder: "Search files by name"}, {name: "text", label: "Text", icon: "\uea6d", unit: "match", placeholder: "Search the text of the files"}, {name: "buffers", label: "Buffers", icon: "\ueaf0", unit: "buffer", placeholder: "Search open buffers"}]
+    readonly property var sources: [{name: "files", label: "Files", icon: "\uea7b", unit: "file", placeholder: "Search files by name"}, {name: "text", label: "Text", icon: "\uea6d", unit: "match", placeholder: "Search the text of the files"}, {name: "buffers", label: "Buffers", icon: "\ueaf0", unit: "buffer", placeholder: "Search open buffers"}, {name: "messages", label: "Notices", icon: "\ueaa2", unit: "notice", placeholder: "Search the notices the editor gave"}]
     readonly property var currentSource: sources.find(entry => entry.name === source) ?? sources[0]
     // The room left for the preview, in the parent's own coordinates.
     readonly property rect previewArea: Qt.rect(x + panel.previewArea.x, y + panel.previewArea.y, panel.previewArea.width, panel.previewArea.height)
     readonly property var currentRow: rows[current] ?? null
     readonly property var changes: ({M: "Modified", A: "Added", D: "Deleted", R: "Renamed", U: "Untracked", "!": "Conflicted"})
+    readonly property bool notices: source === "messages"
+    // A notice's kind: its glyph, as the notice had it, and its word and tone.
+    readonly property var kinds: ({error: {icon: "\uea87", word: "Error", tone: "red"}, warning: {icon: "\uea6c", word: "Warning", tone: "yellow"}, progress: {icon: "\ueb19", word: "Progress", tone: "accent"}})
     property int current: 0
     // The entries marked for the quickfix list, by their place in the list.
     property var marked: []
@@ -45,6 +51,9 @@ FocusScope {
     // Another entry is the current one, or none is: its preview follows.
     signal previewed(int index, rect area)
     signal closed()
+    // A notice's text is to be copied; notices, by their keys, are to be forgotten.
+    signal copied(string text)
+    signal forgotten(var keys)
 
     // The panel stands apart from the editor, with the editor showing around it: as wide as a
     // list and a page of code need and no wider, in the upper part of the pane. The list keeps
@@ -140,6 +149,19 @@ FocusScope {
         return {name: name, folder: folder.filter(run => run.text.length > 0)};
     }
 
+    // A notice opens nowhere: what is chosen is copied.
+    function choose(index, where) {
+        if (root.notices) {
+            const row = root.rows[index];
+
+            if (row) {
+                root.copied(row.whole);
+            }
+        } else {
+            root.accepted(index, where);
+        }
+    }
+
     NvimSurface {
         anchors.fill: parent
         colors: root.colors
@@ -161,6 +183,22 @@ FocusScope {
         scopes: root.sources
         scope: root.source
         rows: root.rows.map((row, index) => {
+            if (root.notices) {
+                const kind = root.kinds[row.kind] ?? {icon: "\uea74", word: "", tone: ""};
+                const rest = (row.text ?? "").replace(/\s*\n\s*/g, " ");
+
+                return {
+                    runs: (row.nameRuns ?? []).length > 0 ? row.nameRuns.map(run => ({text: run.text, bold: run.bold, colorRole: "text"})) : [{text: row.name ?? "", colorRole: "text"}],
+                    icon: kind.icon,
+                    badge: kind.word,
+                    badgeTone: kind.tone,
+                    detail: rest,
+                    detailRuns: (row.textRuns ?? []).map(run => ({text: run.text.replace(/\s*\n\s*/g, " "), bold: run.bold})),
+                    detailCode: false,
+                    marked: false
+                };
+            }
+
             const lined = (row.line ?? 0) > 0;
             const path = root.pathRow(row);
 
@@ -191,18 +229,18 @@ FocusScope {
 
             return (root.rows.length > 0 ? (root.current + 1) + " / " : "") + total + " " + unit;
         }
-        emptyText: (root.picker.loading ?? false) ? "" : root.source === "text" && queryField.text.length < 2 ? "Type to search the text of the files" : "Nothing found"
-        hints: [{keys: ["↑", "↓", "⌃J", "⌃K"], word: "Navigate"}, {keys: ["⇥"], word: "Mark"}, {keys: ["⌃↵"], word: "Split"}, {keys: ["⇧⇥"], word: "Source"}]
+        emptyText: (root.picker.loading ?? false) ? "" : root.source === "text" && queryField.text.length < 2 ? "Type to search the text of the files" : root.notices && queryField.text.length === 0 ? "No notices yet" : "Nothing found"
+        hints: root.notices ? [{keys: ["↑", "↓", "⌃J", "⌃K"], word: "Navigate"}, {keys: ["⌃D"], word: "Forget"}, {keys: ["⌃⇧D"], word: "Forget all"}, {keys: ["⇧⇥"], word: "Source"}] : [{keys: ["↑", "↓", "⌃J", "⌃K"], word: "Navigate"}, {keys: ["⇥"], word: "Mark"}, {keys: ["⌃↵"], word: "Split"}, {keys: ["⇧⇥"], word: "Source"}]
         // What Enter does, where the eye ends.
-        trailing: [{keys: ["esc"], word: "Close"}, {keys: ["↵"], word: root.marked.length > 0 ? "Quickfix" : "Open", primary: true}]
+        trailing: [{keys: ["esc"], word: "Close"}, {keys: ["↵"], word: root.notices ? "Copy" : root.marked.length > 0 ? "Quickfix" : "Open", primary: true}]
         previewShare: root.previewing ? 1 - root.listWidth / root.width : 0
-        previewTitle: root.currentRow?.name ?? ""
-        previewDetail: root.currentRow?.directory ?? ""
-        previewMeta: root.currentRow === null ? "" : (root.currentRow.line ?? 0) > 0 ? "Line " + root.currentRow.line : root.changes[root.currentRow.badge ?? ""] ?? ""
+        previewTitle: root.notices ? (root.kinds[root.currentRow?.kind ?? ""]?.word ?? (root.currentRow === null ? "" : "Notice")) : root.currentRow?.name ?? ""
+        previewDetail: root.notices ? "" : root.currentRow?.directory ?? ""
+        previewMeta: root.currentRow === null || root.notices ? "" : (root.currentRow.line ?? 0) > 0 ? "Line " + root.currentRow.line : root.changes[root.currentRow.badge ?? ""] ?? ""
         onSearched: text => root.searched(text)
         onScopeChosen: name => root.sourceChosen(name)
         onRowPointed: index => root.current = index
-        onRowActivated: index => root.accepted(index, "")
+        onRowActivated: index => root.choose(index, "")
         onKeyPressed: event => {
             if (!root.shown) {
                 return;
@@ -217,13 +255,19 @@ FocusScope {
                 if (root.marked.length > 0) {
                     root.listed(root.marked);
                 } else if (root.rows.length > 0) {
-                    root.accepted(root.current, control ? "split" : (event.modifiers & Qt.AltModifier) ? "tab" : "");
+                    root.choose(root.current, control ? "split" : (event.modifiers & Qt.AltModifier) ? "tab" : "");
+                }
+            } else if (root.notices && control && event.key === Qt.Key_D) {
+                const keys = (event.modifiers & Qt.ShiftModifier) ? root.rows.map(row => row.key) : root.currentRow === null ? [] : [root.currentRow.key];
+
+                if (keys.length > 0) {
+                    root.forgotten(keys);
                 }
             } else if (event.key === Qt.Key_Down || (control && (event.key === Qt.Key_N || event.key === Qt.Key_J))) {
                 root.current = (root.current + 1) % Math.max(1, root.rows.length);
             } else if (event.key === Qt.Key_Up || (control && (event.key === Qt.Key_P || event.key === Qt.Key_K))) {
                 root.current = (root.current + root.rows.length - 1) % Math.max(1, root.rows.length);
-            } else if (event.key === Qt.Key_Tab && root.rows.length > 0) {
+            } else if (event.key === Qt.Key_Tab && root.rows.length > 0 && !root.notices) {
                 const kept = root.marked.filter(index => index !== root.current);
 
                 root.marked = kept.length === root.marked.length ? root.marked.concat([root.current]) : kept;
@@ -237,6 +281,34 @@ FocusScope {
             }
 
             event.accepted = true;
+        }
+    }
+
+    // The notice chosen, whole, where a file's preview would be: read, scrolled and selected.
+    Flickable {
+        objectName: "editorNoticePreview"
+        visible: root.notices && root.previewing && root.currentRow !== null
+        x: panel.previewArea.x
+        y: panel.previewArea.y
+        width: panel.previewArea.width
+        height: panel.previewArea.height
+        contentHeight: whole.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        TextEdit {
+            id: whole
+            width: parent.width
+            text: root.currentRow?.whole ?? ""
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.PlainText
+            color: root.colors.text
+            selectionColor: Qt.alpha(root.colors.accent, 0.35)
+            selectedTextColor: root.colors.text
+            font.family: root.typography.primaryFamily || "Telar Forma"
+            font.pixelSize: root.typography.body
         }
     }
 }

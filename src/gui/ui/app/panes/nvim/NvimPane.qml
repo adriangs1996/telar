@@ -386,10 +386,11 @@ FocusScope {
             }
         }
 
-        // What Neovim shows of its mode, of a command half typed and of the ruler. Neovim keeps
-        // no row for them under the windows: they go on the status line of the whole editor,
-        // in the room it leaves before its last side, and without that line at the end of the
-        // last row, over the cells there, on a ground of their own.
+        // What Neovim shows of its mode, of a command half typed and of the ruler, and what it
+        // says of what was just done, as a file written. Neovim keeps no row for them under the
+        // windows: they go on the status line of the whole editor, in the room it leaves before
+        // its last side, and without that line at the end of the last row, over the cells there,
+        // on a ground of their own.
         Item {
             id: status
 
@@ -397,12 +398,34 @@ FocusScope {
             readonly property var shown: view.messages
             readonly property bool docked: bar.visible
             // The count of the last search, as Neovim says it after one: `/obs [3/4]`, until
-            // Neovim clears it. Its pattern and where the match is among them.
+            // Neovim clears it. Its pattern and where the match is among them; a `W` before the
+            // count says the search wrapped.
             readonly property var searched: {
                 const said = (shown.items ?? []).filter(item => item.kind === "search");
-                const found = said.length > 0 ? /^\s*([/?])?(.*?)\s*\[([^\]]+)\]\s*$/.exec(said[said.length - 1].text) : null;
+                const found = said.length > 0 ? /^\s*([/?])?(.*?)(?:\s{2,}W)?\s*\[([^\]]+)\]\s*$/.exec(said[said.length - 1].text) : null;
 
                 return found ? {pattern: found[2].trim(), count: found[3].replace("/", " of ")} : null;
+            }
+            // The last echo, while it is new: a line, as Neovim's message row is, gone after a
+            // while. It shows again only as another message.
+            // shortcut: the same echo said twice in a row (a file written twice, unchanged) shows once; the runtime would have to number what it says to show it again.
+            readonly property var echo: {
+                const said = (shown.items ?? []).filter(item => item.kind === "echo" && item.text.length > 0);
+
+                return said.length > 0 ? said[said.length - 1] : null;
+            }
+            readonly property string echoKey: echo?.key ?? ""
+            property string echoed: ""
+
+            onEchoKeyChanged: {
+                echoed = echo?.text.replace(/\s*\n\s*/g, " ") ?? "";
+                echoLife.restart();
+            }
+
+            Timer {
+                id: echoLife
+                interval: 4000
+                onTriggered: status.echoed = ""
             }
 
             z: 5
@@ -427,6 +450,16 @@ FocusScope {
 
                 height: parent.height
                 spacing: 14 * root.ratio
+
+                ChromeText {
+                    objectName: "editorEcho"
+                    visible: text.length > 0
+                    width: Math.min(implicitWidth, view.width * 0.4)
+                    height: parent.height
+                    text: status.echoed
+                    pixelSize: root.typography.small
+                    color: Qt.alpha(root.colors.text, 0.75)
+                }
 
                 // The search being walked: its pattern and which of its matches the cursor is on.
                 Item {
@@ -518,7 +551,7 @@ FocusScope {
             visible: !(view.picker.open ?? false)
             objectName: "editorMessages"
             messages: view.messages
-            onHistory: view.send("<Cmd>messages<CR>")
+            onHistory: view.pick("messages")
             onDismissed: key => view.dismissMessage(key)
             colors: root.colors
             typography: root.typography
@@ -603,6 +636,12 @@ FocusScope {
                 view.forceActiveFocus();
             }
             onPreviewed: (index, area) => view.previewPicker(index, area)
+            onCopied: text => {
+                view.copyText(text);
+                view.closePicker();
+                view.forceActiveFocus();
+            }
+            onForgotten: keys => view.forgetMessages(keys)
             onClosed: {
                 view.closePicker();
                 view.forceActiveFocus();

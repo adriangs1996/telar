@@ -451,6 +451,8 @@ end
       pulse_.pick = NvimPickSource::text;
     } else if (source && *source == "buffers") {
       pulse_.pick = NvimPickSource::buffers;
+    } else if (source && *source == "messages") {
+      pulse_.pick = NvimPickSource::messages;
     }
   }
 

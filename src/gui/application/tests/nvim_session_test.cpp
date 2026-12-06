@@ -376,6 +376,20 @@ namespace {
     check(transport.last<NvimBuffers>().pane_id == editor_pane, "the buffers are the editor's to list");
     application::nvim::dismiss(client, editor_pane);
     check(!editor->picker.open);
+
+    // The notices are the window's: listed without asking the runtime, and opened nowhere.
+    const ds::Array said{NvimMessageItem{.id = 7, .kind = NvimMessageKind::warning, .text = "W10: Warning"}};
+
+    static_cast<void>(deliver(client, NvimMessageList{.pane_id = editor_pane, .frame_id = 50, .messages = said.view()}));
+
+    const auto sent = transport.sent.size();
+
+    application::nvim::pick(client, editor_pane, NvimPickSource::messages);
+    check(editor->picker.open && editor->picker.awaited == 0 && editor->picker.matches.size() == 1 && editor->picker.matches[0].kind == NvimMessageKind::warning, "the notices are listed at once");
+    application::nvim::accept(client, editor_pane, {.index = 0});
+    application::nvim::preview(client, editor_pane, std::size_t{0}, {.row = 2, .column = 40, .columns = 60, .rows = 20});
+    check(editor->picker.open && transport.last<NvimPreview>().columns == 0, "a notice opens no file, and shows none");
+    check(transport.sent.size() == sent + 1, "nothing but the closed preview is sent");
   }
 
   void lostFrameAsksForTheScreenOnce() {

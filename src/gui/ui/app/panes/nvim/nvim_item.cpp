@@ -214,6 +214,8 @@ namespace telar::gui::qt {
         return u"search"_s;
       case nvim::NvimMessageKind::list:
         return u"list"_s;
+      case nvim::NvimMessageKind::echo:
+        return u"echo"_s;
       case nvim::NvimMessageKind::plain:
         return u"plain"_s;
       }
@@ -479,6 +481,8 @@ namespace telar::gui::qt {
         return "text";
       case nvim::NvimPickSource::buffers:
         return "buffers";
+      case nvim::NvimPickSource::messages:
+        return "messages";
       }
 
       return "files";
@@ -491,6 +495,10 @@ namespace telar::gui::qt {
     nvim::NvimPickSource sourceNamed(const QString& name) {
       if (name == QLatin1StringView{"text"}) {
         return nvim::NvimPickSource::text;
+      }
+
+      if (name == QLatin1StringView{"messages"}) {
+        return nvim::NvimPickSource::messages;
       }
 
       return name == QLatin1StringView{"buffers"} ? nvim::NvimPickSource::buffers : nvim::NvimPickSource::files;
@@ -579,6 +587,27 @@ namespace telar::gui::qt {
   void NvimItem::dismissMessage(const QString& key) {
     if (controller_ != nullptr) {
       controller_->dismissMessage(pane_id_, key.toULongLong());
+    }
+  }
+
+  void NvimItem::forgetMessages(const QStringList& keys) {
+    if (controller_ == nullptr) {
+      return;
+    }
+
+    QList<std::uint64_t> forgotten;
+
+    forgotten.reserve(keys.size());
+    for (const auto& key : keys) {
+      forgotten.append(key.toULongLong());
+    }
+
+    controller_->forgetMessages(pane_id_, std::span<const std::uint64_t>{std::as_const(forgotten)});
+  }
+
+  void NvimItem::copyText(const QString& text) {
+    if (auto* clipboard = QGuiApplication::clipboard()) {
+      clipboard->setText(text);
     }
   }
 
@@ -686,6 +715,26 @@ namespace telar::gui::qt {
     picker_revision_ = editor.picker_revision;
     rows.reserve(static_cast<qsizetype>(picker.matches.size()));
     for (const auto& match : picker.matches) {
+      // A notice: its first line, what follows it, and what the query matched in each.
+      if (picker.source == nvim::NvimPickSource::messages) {
+        const auto said = match.text.of(text);
+        const auto end = said.find('\n');
+        const auto first = said.substr(0, end);
+        const auto rest = end == std::string_view::npos ? std::string_view{} : said.substr(end + 1);
+
+        rows.append(QVariantMap{
+            {u"key"_s, QString::number(match.notice)},
+            {u"kind"_s, messageKind(match.kind)},
+            {u"name"_s, shown(first)},
+            {u"nameRuns"_s, textRuns(first, query)},
+            {u"text"_s, shown(rest)},
+            {u"textRuns"_s, textRuns(rest, query)},
+            {u"whole"_s, shown(said)},
+        });
+
+        continue;
+      }
+
       const auto path = match.path.of(text);
       const auto slash = path.rfind('/');
       const auto name_start = slash == std::string_view::npos ? 0 : slash + 1;

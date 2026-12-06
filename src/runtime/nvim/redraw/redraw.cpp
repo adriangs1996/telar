@@ -1080,7 +1080,9 @@ namespace telar::runtime {
       NvimMessageKind kind = NvimMessageKind::plain;
     };
 
-    constexpr ds::Array<KindName, 14> message_kinds{
+    // Neovim's own word on what was just done is an echo, a line as its message row is; what a
+    // person or a plugin says (:echomsg, print(), vim.notify) stays a notice.
+    constexpr ds::Array<KindName, 21> message_kinds{
         KindName{.name = "emsg", .kind = NvimMessageKind::error},
         KindName{.name = "echoerr", .kind = NvimMessageKind::error},
         KindName{.name = "lua_error", .kind = NvimMessageKind::error},
@@ -1090,11 +1092,20 @@ namespace telar::runtime {
         KindName{.name = "confirm", .kind = NvimMessageKind::confirm},
         KindName{.name = "progress", .kind = NvimMessageKind::progress},
         KindName{.name = "search_count", .kind = NvimMessageKind::search_count},
+        // The search typed, which the count after it says again.
+        KindName{.name = "search_cmd", .kind = NvimMessageKind::search_count},
         KindName{.name = "list_cmd", .kind = NvimMessageKind::list},
         KindName{.name = "shell_out", .kind = NvimMessageKind::list},
         KindName{.name = "shell_cmd", .kind = NvimMessageKind::list},
         KindName{.name = "shell_ret", .kind = NvimMessageKind::list},
         KindName{.name = "wildlist", .kind = NvimMessageKind::list},
+        KindName{.name = "echo", .kind = NvimMessageKind::echo},
+        KindName{.name = "undo", .kind = NvimMessageKind::echo},
+        KindName{.name = "completion", .kind = NvimMessageKind::echo},
+        KindName{.name = "quickfix", .kind = NvimMessageKind::echo},
+        KindName{.name = "verbose", .kind = NvimMessageKind::echo},
+        // A file written, before Neovim 0.12 said it as progress.
+        KindName{.name = "bufwrite", .kind = NvimMessageKind::echo},
     };
 
     constexpr NvimMessageKind messageKind(std::string_view kind) noexcept {
@@ -1120,6 +1131,8 @@ namespace telar::runtime {
 
       return value | named;
     }
+
+    constexpr std::uint64_t written_id = textId("bufwrite");
 
     // What a msg_show says of its message besides its text.
     struct MessageHead {
@@ -1205,7 +1218,8 @@ namespace telar::runtime {
       }
 
       target.id = head.id;
-      target.kind = messageKind(*name);
+      // Neovim 0.12 says a file written as progress, under this id: it is done as it is said.
+      target.kind = head.id == written_id ? NvimMessageKind::echo : messageKind(*name);
       target.history = head.history;
       return true;
     }

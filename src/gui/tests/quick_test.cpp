@@ -1164,6 +1164,26 @@ return {api_version = 2, client = {
       shoot(QStringLiteral("editor-message-progress"));
       forget();
 
+      // The notices given stay in the picker of notices, the newest first, to read and forget.
+      view->pick(QStringLiteral("messages"));
+      QTRY_VERIFY_WITH_TIMEOUT(view->picker().value(QStringLiteral("open")).toBool() && view->picker().value(QStringLiteral("rows")).toList().size() >= 3, runtime_wait_ms);
+
+      const auto noticed = view->picker().value(QStringLiteral("rows")).toList();
+
+      QCOMPARE(noticed.first().toMap().value(QStringLiteral("kind")).toString(), QStringLiteral("progress"));
+      QTRY_VERIFY_WITH_TIMEOUT(visibleItem(QStringLiteral("editorNoticePreview")) != nullptr, runtime_wait_ms);
+      shoot(QStringLiteral("editor-notices"));
+      view->forgetMessages({noticed.first().toMap().value(QStringLiteral("key")).toString()});
+      QTRY_COMPARE_WITH_TIMEOUT(view->picker().value(QStringLiteral("rows")).toList().size(), noticed.size() - 1, runtime_wait_ms);
+      view->closePicker();
+      QTRY_VERIFY_WITH_TIMEOUT(!view->picker().value(QStringLiteral("open")).toBool(), runtime_wait_ms);
+
+      // What Neovim says of what was just done is a line on the status line, never a notice.
+      view->send(QStringLiteral(":echo 'said in passing'<CR>"));
+      QTRY_VERIFY_WITH_TIMEOUT(visibleItem(QStringLiteral("editorEcho")) != nullptr && visibleItem(QStringLiteral("editorEcho"))->property("text").toString() == QStringLiteral("said in passing"), runtime_wait_ms);
+      QVERIFY(visibleItem(QStringLiteral("editorMessages"))->property("shown").toList().isEmpty());
+      forget();
+
       // The count of a search is on the status line, never a notice.
       view->send(QStringLiteral("<Cmd>call setline(1, ['obs one', 'obs two', 'obs three'])<CR>/obs<CR>n"));
       QTRY_VERIFY2_WITH_TIMEOUT(visibleItem(QStringLiteral("editorSearchCount")) != nullptr && visibleItem(QStringLiteral("editorSearchCount"))->property("label").toString().contains(QStringLiteral(" of ")), qPrintable(said() ? QStringLiteral("said") : QStringLiteral("nothing")), runtime_wait_ms);

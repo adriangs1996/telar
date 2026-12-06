@@ -274,11 +274,13 @@ export {
     struct MessageSchema<NvimList>
         : Schema<Direction::client, ClientTag::nvim_list, Field<&NvimList::pane_id, NonzeroU64, "pane_id">, Field<&NvimList::places, CountedSpan<u16, ValueCodec<TextMatch>, NvimList::maximum_places>, "places">> {};
 
-    // What a picker lists: files by name, lines of files by their text, or the editor's buffers.
+    // What a picker lists: files by name, lines of files by their text, the editor's buffers,
+    // or the notices the editor gave.
     enum class NvimPickSource : Byte {
       files,
       text,
       buffers,
+      messages,
     };
 
     // Something in the editor asked for a picker, as `:Telar files` does.
@@ -289,7 +291,7 @@ export {
 
     template <>
     struct MessageSchema<NvimPick>
-        : Schema<Direction::server, ServerTag::nvim_pick, Field<&NvimPick::pane_id, NonzeroU64, "pane_id">, Field<&NvimPick::source, EnumByte<NvimPickSource, std::to_underlying(NvimPickSource::buffers)>, "source">> {};
+        : Schema<Direction::server, ServerTag::nvim_pick, Field<&NvimPick::pane_id, NonzeroU64, "pane_id">, Field<&NvimPick::source, EnumByte<NvimPickSource, std::to_underlying(NvimPickSource::messages)>, "source">> {};
 
     // Something in the editor opened a link, as `gx` does: it opens where the person is, not
     // on the machine Neovim runs on.
@@ -606,6 +608,9 @@ export {
       search_count,
       // The output of a command that lists: :ls, :set, a shell command.
       list,
+      // What Neovim says of what was just done, as a file written or a change undone: a line,
+      // not a notice.
+      echo,
     };
 
     struct NvimMessageItem {
@@ -617,7 +622,7 @@ export {
 
     template <>
     struct BodySchema<NvimMessageItem>
-        : Serializer<Field<&NvimMessageItem::id, u64, "id">, Field<&NvimMessageItem::kind, EnumByte<NvimMessageKind, std::to_underlying(NvimMessageKind::list)>, "kind">, Field<&NvimMessageItem::text, NvimText<max_nvim_line_bytes>, "text">> {};
+        : Serializer<Field<&NvimMessageItem::id, u64, "id">, Field<&NvimMessageItem::kind, EnumByte<NvimMessageKind, std::to_underlying(NvimMessageKind::echo)>, "kind">, Field<&NvimMessageItem::text, NvimText<max_nvim_line_bytes>, "text">> {};
 
     // The messages Neovim shows now, oldest first, and the three it keeps apart: the mode
     // ("-- INSERT --"), the keys of a command being typed, and the ruler.

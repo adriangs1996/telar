@@ -110,10 +110,12 @@ vim.api.nvim_create_autocmd("ModeChanged", {
 -- The window draws the completion menu: "match 1 of 3" would only come as one more notice.
 vim.opt.shortmess:append("c")
 
--- The window's picker, which the runtime searches for: files, text and buffers.
+-- The window's picker, which the runtime searches for: files, text and buffers; and the notices
+-- the editor gave, which the window keeps.
 vim.keymap.set("n", "<leader>f", "<Cmd>Telar files<CR>", { desc = "Find files" })
 vim.keymap.set("n", "<leader>/", "<Cmd>Telar grep<CR>", { desc = "Search text" })
 vim.keymap.set("n", "<leader>b", "<Cmd>Telar buffers<CR>", { desc = "Buffers" })
+vim.keymap.set("n", "<leader>n", "<Cmd>Telar messages<CR>", { desc = "Notices" })
 vim.keymap.set("n", "<Esc>", "<Cmd>nohlsearch<CR>")
 
 -- The parsers and queries telar brings for the languages Neovim ships none of, after everything

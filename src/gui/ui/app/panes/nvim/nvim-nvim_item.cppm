@@ -130,7 +130,7 @@ export namespace telar::gui::qt {
     [[qt::invokable]] void send(const QString& keys);
     // Takes an item of the completion menu, counted among all it has, as a click on it does.
     [[qt::invokable]] void chooseMenu(int item);
-    // The editor's picker. A source is "files", "text" or "buffers"; where an entry opens is
+    // The editor's picker. A source is "files", "text", "buffers" or "messages"; where an entry opens is
     // "", "split", "vertical" or "tab". The preview's area is in this item's pixels, and an
     // index below zero closes it.
     [[qt::invokable]] void pick(const QString& source);
@@ -141,6 +141,10 @@ export namespace telar::gui::qt {
     [[qt::invokable]] void closePicker();
     // A message, by the key its item carries, went from sight: no view of the pane shows it again.
     [[qt::invokable]] void dismissMessage(const QString& key);
+    // Notices, by the keys the picker's rows carry, leave the picker and sight.
+    [[qt::invokable]] void forgetMessages(const QStringList& keys);
+    // Puts `text` on the clipboard, as a notice chosen in the picker.
+    [[qt::invokable]] void copyText(const QString& text);
     // The review the editor shows. A slot is "card" or "hunk", by its id; it was drawn in `rows`
     // rows. A button of a card was clicked: open, reply, edit, remove, accept, dismiss, apply,
     // expand, show_all or toggle_viewed. And the thread shown over the pane was closed.

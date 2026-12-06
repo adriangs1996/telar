@@ -660,11 +660,11 @@ local function trust()
   vim.notify("Telar: this worktree is trusted")
 end
 
--- `:Telar files`, `:Telar grep` and `:Telar buffers` ask the window for its picker, and
--- `:Telar explore` for its explorer, on the directory of the file being edited with that file
--- selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default;
+-- `:Telar files`, `:Telar grep`, `:Telar buffers` and `:Telar messages` ask the window for its
+-- picker, and `:Telar explore` for its explorer, on the directory of the file being edited with
+-- that file selected. `:Telar review [SOURCE]` reviews a change set, the uncommitted one by default;
 -- `:Telar trust` trusts a pull request's worktree, `:Telar export` posts its review to GitHub.
-local sources = { "files", "grep", "buffers" }
+local sources = { "files", "grep", "buffers", "messages" }
 vim.api.nvim_create_user_command("Telar", function(command)
   local name, source = command.fargs[1], command.fargs[2]
   if name == "review" and #command.fargs <= 2 then
@@ -680,12 +680,12 @@ vim.api.nvim_create_user_command("Telar", function(command)
   elseif name == "explore" then
     vim.rpcnotify(channel, "telar_explore", vim.b.telar_review_path or (vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) or ""))
   else
-    vim.notify("Telar: files, grep, buffers, explore, review, trust or export", vim.log.levels.ERROR)
+    vim.notify("Telar: files, grep, buffers, messages, explore, review, trust or export", vim.log.levels.ERROR)
   end
 end, {
   nargs = "+",
   complete = function(_, line)
-    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "explore", "review", "trust", "export" } or {}
+    return line:match("^%S+%s+%S*$") and { "files", "grep", "buffers", "messages", "explore", "review", "trust", "export" } or {}
   end,
 })
 

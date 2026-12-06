@@ -274,6 +274,38 @@ namespace {
     check(messages.dismissed.empty(), "and is new when it comes back");
   }
 
+  // The notices given are kept for the picker of notices, the newest first; echoes are not,
+  // and a task that says more under its id updates the one it left.
+  void noticesAreKeptForThePicker() {
+    Fixture fixture;
+    auto& state = fixture.state;
+    const ds::Array first{NvimMessageItem{.id = 1, .kind = NvimMessageKind::echo, .text = "\"a.txt\" 3L written"}, NvimMessageItem{.id = 2, .kind = NvimMessageKind::error, .text = "E492: Not an editor command"}, NvimMessageItem{.id = 3, .kind = NvimMessageKind::progress, .text = "lsp: 10%"}};
+    const ds::Array more{NvimMessageItem{.id = 2, .kind = NvimMessageKind::error, .text = "E492: Not an editor command"}, NvimMessageItem{.id = 3, .kind = NvimMessageKind::progress, .text = "lsp: 90%"}, NvimMessageItem{.id = 4, .text = "Plugin ready"}};
+
+    showFirstFrame(state);
+    check(receive(state, NvimMessageList{.pane_id = pane_id, .frame_id = 2, .messages = first}) == Received::staged);
+    check(receive(state, NvimMessageList{.pane_id = pane_id, .frame_id = 3, .messages = more}) == Received::staged);
+
+    const auto& editor = *find(state, pane_id);
+
+    check(editor.notices.size() == 3 && editor.notices[0].kind == NvimMessageKind::error, "an echo is no notice, and one sent again is kept once");
+    check(editor.notices[1].text.view() == "lsp: 90%", "a task that says more updates its notice");
+    check(pick(state, pane_id, NvimPickSource::messages, "/repo") && ask(state, pane_id, {}, 0));
+
+    const auto& picker = editor.picker;
+    const std::string_view text{picker.text.data(), picker.text.size()};
+
+    check(picker.matches.size() == 3 && picker.matches[0].text.of(text) == "Plugin ready" && picker.matches[2].kind == NvimMessageKind::error, "the newest first");
+    check(ask(state, pane_id, "e492", 0) && picker.matches.size() == 1 && picker.matches[0].notice == editor.notices[0].key, "a query without capitals finds either case");
+
+    const ds::Array forgotten{editor.notices[0].key};
+
+    check(forget(state, pane_id, forgotten) && editor.notices.size() == 2 && picker.matches.empty(), "a forgotten notice leaves the picker");
+    check(editor.messages.dismissed.size() == 1 && editor.messages.dismissed[0] == forgotten[0], "and sight");
+    check(!forget(state, pane_id, forgotten), "it goes once");
+    check(receive(state, NvimMessageList{.pane_id = pane_id, .frame_id = 4, .messages = more}) == Received::staged && editor.notices.size() == 2, "shown again, it is not kept again");
+  }
+
   void promptIsAnsweredOnce() {
     Fixture fixture;
     auto& state = fixture.state;
@@ -562,6 +594,7 @@ namespace {
   const telar::testing::Case case_card_parts{"nvim.review_card_comes_in_parts", reviewCardComesInParts};
   const telar::testing::Case case_detached{"nvim.detached_editor_takes_the_screen_again", detachedEditorTakesTheScreenAgain};
   const telar::testing::Case case_dismissed{"nvim.dismissed_message_stays_gone", dismissedMessageStaysGone};
+  const telar::testing::Case case_notices{"nvim.notices_are_kept_for_the_picker", noticesAreKeptForThePicker};
   const telar::testing::Case case_found{"nvim.query_is_found_as_the_search_matches_it", queryIsFoundAsTheSearchMatchesIt};
   const telar::testing::Case case_covered{"nvim.default_grid_is_covered_where_the_window_draws_itself", defaultGridIsCoveredWhereTheWindowDrawsItself};
   const telar::testing::Case case_separators{"nvim.window_separators_are_where_neovim_draws_them", windowSeparatorsAreWhereNeovimDrawsThem};
