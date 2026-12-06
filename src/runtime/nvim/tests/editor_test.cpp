@@ -296,6 +296,28 @@ namespace {
       check(editor.theme(theme) && drain(editor).size() == 1, "another one is sent at once");
     }
 
+    // The agents reach a Neovim that attaches after they were given, and one already attached at
+    // once; the same list again sends nothing.
+    void agentsReachTheStatusLine() {
+      testing::TestMemory adapter;
+      ConcurrentMemory& memory = adapter;
+      NvimEditor editor{memory, {.columns = 80, .rows = 24}, {}};
+      constexpr std::string_view working = R"([{"pane":7,"provider":"claude","status":"working","directory":"/repo"}])";
+      const auto told = [](const Call& call) {
+        return call.method == "nvim_exec_lua" && std::string_view{reinterpret_cast<const char*>(call.parameters.data()), call.parameters.size()}.contains("__telar_agents(...)");
+      };
+
+      check(!editor.agents(working), "before Neovim attached nothing is sent");
+      attach(editor);
+
+      const auto calls = drain(editor);
+      const auto sent = std::ranges::find_if(calls, told);
+
+      check(sent != calls.end() && std::string_view{reinterpret_cast<const char*>(sent->parameters.data()), sent->parameters.size()}.contains(R"("status":"working")"), "the agents given before it attached");
+      check(!editor.agents(working) && drain(editor).empty(), "the same agents again send nothing");
+      check(editor.agents("[]") && std::ranges::count_if(drain(editor), told) == 1, "a change is sent at once");
+    }
+
     // What runs in Neovim tells the runtime of the clipboard, the directory, the way out of the
     // last window, the picker and the buffers. Anything can send these: what is not what it
     // names is passed over.
@@ -640,6 +662,7 @@ namespace {
   const telar::testing::Case case_newer{"nvim_editor.newer_prompt_dismisses_the_older", newerPromptDismissesTheOlder};
   const telar::testing::Case case_open{"nvim_editor.opens_a_file_where_asked", opensAFileWhereAsked};
   const telar::testing::Case case_theme{"nvim_editor.theme_is_the_colorscheme", themeIsTheColorscheme};
+  const telar::testing::Case case_agents{"nvim_editor.agents_reach_the_status_line", agentsReachTheStatusLine};
   const telar::testing::Case case_told{"nvim_editor.neovim_tells_the_runtime", neovimTellsTheRuntime};
   const telar::testing::Case case_files{"nvim_editor.files_shown_are_kept", filesShownAreKept};
   const telar::testing::Case case_status{"nvim_editor.status_line_row_is_kept", statusLineRowIsKept};

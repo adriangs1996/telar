@@ -38,8 +38,7 @@ for name, value in pairs(options) do
 end
 
 -- The status line opens with the mode, where an editor's users look for it: the window writes
--- it in the theme's color for the mode. The rest is the line Neovim has by default, and a line
--- the user's layer sets takes the place of both.
+-- it in the theme's color for the mode. A line the user's layer sets takes the place of it all.
 local modes = {
   n = "NORMAL",
   i = "INSERT",
@@ -63,47 +62,209 @@ function _G.TelarMode()
   return modes[mode:sub(1, 1)] or ""
 end
 
--- A buffer under review says where the review is, from vim.b.telar_review, which a user's line
--- can read too.
+-- After the mode, where the file is: its worktree and branch, which the editor's bootstrap reads
+-- into vim.b.telar_worktree and vim.b.telar_branch (gitsigns' branch when it runs), and its
+-- name, which the window marks with its type's icon, in the color of a warning while it has
+-- changes. Then where a review of it is. On the other side, the agent of the worktree that
+-- needs the person most, from vim.b.telar_agents; the file's errors and warnings; and where the
+-- cursor is. Neovim combines each group named here with StatusLine, so only the dimmed one is
+-- telar's, set again with each theme.
+local status_group = vim.api.nvim_create_augroup("TelarStatus", { clear = true })
+
+-- The first muted color of the theme that differs from the line's own.
+local function dim()
+  local function fg(name)
+    return vim.api.nvim_get_hl(0, { name = name, link = false }).fg
+  end
+
+  local line = fg("StatusLine")
+  local muted = vim.iter({ "LineNr", "Comment", "NonText" }):map(fg):find(function(color)
+    return color ~= line
+  end)
+  vim.api.nvim_set_hl(0, "TelarStatusDim", { fg = muted })
+end
+
+dim()
+vim.api.nvim_create_autocmd("ColorScheme", { group = status_group, callback = dim })
+vim.api.nvim_create_autocmd("User", { group = status_group, pattern = "TelarTheme", callback = dim })
+
+-- Counted when they change, not each time the line is drawn: the cursor draws it on every move.
+local counts = {}
+vim.api.nvim_create_autocmd("DiagnosticChanged", {
+  group = status_group,
+  callback = function(event)
+    local count = vim.diagnostic.count(event.buf)
+    counts[event.buf] = { count[vim.diagnostic.severity.ERROR] or 0, count[vim.diagnostic.severity.WARN] or 0 }
+    vim.cmd.redrawstatus()
+  end,
+})
+vim.api.nvim_create_autocmd("BufWipeout", {
+  group = status_group,
+  callback = function(event)
+    counts[event.buf] = nil
+  end,
+})
+
+-- `%` starts an item: a name or a branch shows it doubled.
+local function literal(text)
+  return (text:gsub("%%", "%%%%"))
+end
+
+-- How an agent that asks something of the person shows: its icon, its group and what it says.
+local agent_looks = {
+  blocked = { "\u{f27a}", "DiagnosticWarn", "needs input" },
+  failed = { "\u{f06a}", "DiagnosticError", "failed" },
+  done = { "\u{f00c}", "DiagnosticOk", "done" },
+  working = { "\u{f1ce}", "DiagnosticInfo", "working" },
+}
+
+-- A narrow editor shows less, step by step: first a review's evidence and folds go, then the
+-- branch, then the worktree and the agent keep only their icons and a review only its hunk,
+-- and last the mode keeps only its letter. Each word says the step it goes at, `drop`, and the
+-- one it shortens at, `short`, to `brief`.
+local narrowest = 4
+
+local function word(text, group, options)
+  options = options or {}
+  return { text = text, group = group, drop = options.drop, short = options.short, brief = options.brief }
+end
+
+local function review_words(review)
+  -- Until the runtime has read every file, the totals are not known.
+  local of = review.partial and "…" or review.hunks
+  local words = {
+    word(("\u{f06e} hunk %d of %s"):format(review.hunk, of), "Directory"),
+    word(not review.partial and review.hunks > 0 and review.viewed >= review.hunks and "all viewed" or ("%d of %s viewed"):format(review.viewed, of), "TelarStatusDim", { drop = 3 }),
+    word(("%d pending"):format(review.pending), "TelarStatusDim", { drop = 3 }),
+  }
+  -- The last build or test run in the worktree, and the files changed since it.
+  local evidence = review.evidence
+  if type(evidence) == "table" then
+    words[#words + 1] = word(
+      (evidence.exit_code == 0 and "✓ " or "✗ ")
+        .. vim.fn.strcharpart(evidence.command, 0, 24)
+        .. (evidence.exit_code == 0 and "" or (" exit %d"):format(evidence.exit_code))
+        .. (evidence.changed > 0 and ("  %d changed since"):format(evidence.changed) or ""),
+      evidence.exit_code == 0 and "DiagnosticOk" or "DiagnosticError",
+      { drop = 1 }
+    )
+  else
+    words[#words + 1] = word("no build or test run", "TelarStatusDim", { drop = 1 })
+  end
+  if review.folds > 0 then
+    words[#words + 1] = word(review.folds_closed == 0 and "whole file  zM folds back" or ("%d of %d folds closed  zR whole file"):format(review.folds_closed, review.folds), "TelarStatusDim", { drop = 1 })
+  end
+
+  return words
+end
+
+-- Where the review of the buffer is, for a user's line: the words telar's line shows of it.
 function _G.TelarReview()
   local review = vim.b.telar_review
   if type(review) ~= "table" then
     return ""
   end
 
-  -- Until the runtime has read every file, the totals are not known.
-  local of = review.partial and "…" or review.hunks
-  local parts = {
-    "review",
-    ("hunk %d of %s"):format(review.hunk, of),
-    not review.partial and review.hunks > 0 and review.viewed >= review.hunks and "all hunks viewed" or ("viewed %d of %s"):format(review.viewed, of),
-    ("%d pending"):format(review.pending),
-  }
-  -- The last build or test run in the worktree, and the files changed since it.
-  local evidence = review.evidence
-  if type(evidence) == "table" then
-    parts[#parts + 1] = (evidence.exit_code == 0 and "✓ " or "✗ ")
-      .. vim.fn.strcharpart(evidence.command, 0, 24)
-      .. (evidence.exit_code == 0 and "" or (" exit %d"):format(evidence.exit_code))
-      .. (evidence.changed > 0 and (" · %d changed since"):format(evidence.changed) or "")
-  else
-    parts[#parts + 1] = "no build or test run"
-  end
-  if review.folds > 0 then
-    parts[#parts + 1] = review.folds_closed == 0 and "whole file · zM folds back" or ("%d of %d folds closed · zR whole file"):format(review.folds_closed, review.folds)
-  end
-
-  return table.concat(parts, " · ") .. "  "
+  return table.concat(vim.tbl_map(function(item)
+    return item.text
+  end, review_words(review)), "  ")
 end
 
--- Before 0.12 the default line is Neovim's own code, not an option's text.
-local line = vim.o.statusline ~= "" and vim.o.statusline or "%<%f %h%w%m%r %=%-14.(%l,%c%V%) %P"
-vim.o.statusline = " %{v:lua.TelarMode()}  %{v:lua.TelarReview()}" .. line
+-- The line's two sides at a step: groups of words, a space between words and two between
+-- groups; and its width in cells.
+local function draw(sides, step)
+  local width, drawn = 0, {}
+  for side, groups in ipairs(sides) do
+    local texts = {}
+    for _, group in ipairs(groups) do
+      local words = {}
+      for _, item in ipairs(group) do
+        if not (item.drop and step >= item.drop) then
+          local text = item.short and step >= item.short and item.brief or item.text
+          width = width + vim.fn.strdisplaywidth(text) + 1
+          words[#words + 1] = item.group and ("%#" .. item.group .. "#" .. literal(text) .. "%*") or literal(text)
+        end
+      end
+      if #words > 0 then
+        width = width + 1
+        texts[#texts + 1] = (group.before or "") .. table.concat(words, " ") .. (group.after or "")
+      end
+    end
+    drawn[side] = table.concat(texts, "  ")
+  end
+
+  return " " .. drawn[1] .. "%<%=" .. drawn[2] .. " ", width
+end
+
+function _G.TelarStatus()
+  local buffer = vim.api.nvim_get_current_buf()
+  local bo = vim.bo[buffer]
+  local b = vim.b[buffer]
+  local name = vim.api.nvim_buf_get_name(buffer)
+  local mode = TelarMode()
+  local left, right = {}, {}
+
+  left[#left + 1] = { word(mode, nil, { short = narrowest, brief = mode:sub(1, 1) }) }
+  if type(b.telar_worktree) == "string" then
+    left[#left + 1] = { word("\u{f0645} " .. b.telar_worktree, nil, { short = 3, brief = "\u{f0645}" }) }
+  end
+  local branch = b.gitsigns_head or b.telar_branch
+  if type(branch) == "string" and branch ~= "" then
+    left[#left + 1] = { word("\u{e0a0} " .. branch, "TelarStatusDim", { drop = 2 }) }
+  end
+  local file = { word(name == "" and "[No Name]" or vim.fn.fnamemodify(name, ":t"), bo.modified and "DiagnosticWarn" or nil) }
+  if bo.readonly or not bo.modifiable then
+    file[#file + 1] = word("\u{f023}", "TelarStatusDim")
+  end
+  left[#left + 1] = file
+  if type(b.telar_review) == "table" then
+    for _, item in ipairs(review_words(b.telar_review)) do
+      left[#left + 1] = { item }
+    end
+  end
+
+  local agents = b.telar_agents
+  local look = type(agents) == "table" and agents[1] and agent_looks[agents[1].status]
+  if look then
+    local others = #agents > 1 and word("+" .. (#agents - 1), "TelarStatusDim") or nil
+    right[#right + 1] = {
+      before = "%@v:lua.__telar_agent_click@",
+      after = "%X",
+      -- A provider telar does not know has no name: it is an agent.
+      word(look[1] .. " " .. (agents[1].provider ~= "" and agents[1].provider or "agent") .. " " .. look[3], look[2], { short = 3, brief = look[1] }),
+      others,
+    }
+  end
+  local count = counts[buffer]
+  local problems = {}
+  if count and count[1] > 0 then
+    problems[#problems + 1] = word("\u{f057} " .. count[1], "DiagnosticError")
+  end
+  if count and count[2] > 0 then
+    problems[#problems + 1] = word("\u{f071} " .. count[2], "DiagnosticWarn")
+  end
+  right[#right + 1] = problems
+  right[#right + 1] = { word(("%d:%d"):format(vim.fn.line("."), vim.fn.virtcol("."))) }
+
+  -- The fullest line that fits the editor's columns: Neovim cuts a longer one before the window
+  -- draws it.
+  local sides, line, width = { left, right }, nil, nil
+  for step = 0, narrowest do
+    line, width = draw(sides, step)
+    if width <= vim.o.columns - 2 then
+      break
+    end
+  end
+
+  return line
+end
+
+vim.o.statusline = "%!v:lua.TelarStatus()"
 
 -- Neovim draws the line again for some changes of mode and not for others, as an operator
 -- that waits for its motion.
 vim.api.nvim_create_autocmd("ModeChanged", {
-  group = vim.api.nvim_create_augroup("TelarMode", { clear = true }),
+  group = status_group,
   command = "redrawstatus",
 })
 

@@ -1316,13 +1316,15 @@ namespace telar::gui::qt {
     const bool present = grid != nullptr && row && *row < grid->screen.rows();
     const auto revision = present && grid != nullptr ? grid->screen.rowRevision(*row) : 0;
 
-    // Read again only when Neovim drew the row again, it moved, or the grids are others.
-    if (present == status_shown_ && (!present || (*row == status_row_ && revision == status_revision_ && editor.layout_revision == status_layout_))) {
+    // Read again only when Neovim drew the row again, it moved, the grids are others, or the
+    // buffer being edited is another.
+    if (present == status_shown_ && (!present || (*row == status_row_ && revision == status_revision_ && editor.layout_revision == status_layout_ && editor.tabs_revision == status_tabs_))) {
       return;
     }
 
     status_shown_ = present;
     status_layout_ = editor.layout_revision;
+    status_tabs_ = editor.tabs_revision;
     status_row_ = row.valueOr(0);
     status_revision_ = revision;
     if (!present || grid == nullptr) {
@@ -1380,6 +1382,25 @@ namespace telar::gui::qt {
         {u"left"_s, left},
         {u"right"_s, right},
     };
+
+    // The window marks the first word that names the file being edited, as the tab line names
+    // its buffer, with its type's icon, unless the line drew an icon before it.
+    const auto& tabs = editor.tabs;
+    const auto buffers = tabs.buffers.view();
+    const auto edited = std::ranges::find(buffers, tabs.current_buffer, &nvim::Tab::handle);
+    const auto path = edited == buffers.end() ? std::string_view{} : edited->name.of({tabs.text.data(), tabs.text.size()});
+    const auto name = path.substr(path.find_last_of('/') + 1);
+    const auto words = line.tokens.view();
+
+    for (std::size_t at = 0; !name.empty() && at < words.size(); ++at) {
+      if (!words[at].icon && words[at].text.of(text) == name && (at == 0 || !words[at - 1].icon)) {
+        QVariantMap file{{u"token"_s, static_cast<int>(at)}};
+
+        putIcon(file, fileIcon(path));
+        status_line_.insert(u"file"_s, file);
+        break;
+      }
+    }
 
     statusLineChanged();
   }

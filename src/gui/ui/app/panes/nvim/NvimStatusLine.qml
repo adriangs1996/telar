@@ -14,7 +14,8 @@ Item {
     id: root
 
     // {visible, row, tokens [{text, color, bold, italic, icon, gap}], left and right
-    // [{first, count}]}.
+    // [{first, count}], file {token, icon, iconTone}}: `file` is the word that names the file
+    // being edited, which the line marks with its type's icon.
     required property var status
     // Neovim's name for its mode: "normal", "insert", "visual", "cmdline_normal"...
     property string mode
@@ -26,16 +27,20 @@ Item {
     // Between the line's edges and its words, and between two of its sections.
     readonly property real margin: 10 * ratio
     readonly property real sectionGap: 14 * ratio
+    readonly property real iconSize: Math.round(typography.small * 1.15)
+    readonly property int fileToken: status.file?.token ?? -1
     // Room the pane keeps on the line, before its last side, for what it writes there itself;
     // `reservedX` is where that room starts. The first side is cut before it.
     property real reserved: 0
     readonly property real reservedX: trailing.x - (trailing.width > 0 ? sectionGap : 0) - reserved
+    // A theme whose mauve is its accent would draw visual mode as normal: its magenta parts them.
+    readonly property color visual: Qt.colorEqual(colors.mauve, colors.accent) && colors.terminalMagenta ? colors.terminalMagenta : colors.mauve
     // The first letter of the names statuslines give each mode, and the theme's color for it.
     readonly property var family: ({
             "normal": ["N", colors.accent],
             "insert": ["I", colors.green],
-            "visual": ["V", colors.mauve],
-            "visual_select": ["S", colors.mauve],
+            "visual": ["V", visual],
+            "visual_select": ["S", visual],
             "replace": ["R", colors.red],
             "cmdline_normal": ["C", colors.yellow],
             "cmdline_insert": ["C", colors.yellow],
@@ -44,15 +49,15 @@ Item {
             "terminal": ["T", colors.teal]
         })
     readonly property var modeFamily: family[mode] ?? null
-    // The token that names the mode: the line's first, in capitals, of the mode's letter; -1 for
-    // none.
+    // The token that names the mode: the line's first, in capitals, of the mode's letter, or the
+    // letter alone, as a narrow line has it; -1 for none.
     readonly property int modeToken: {
         const first = (status.left ?? [])[0];
         const token = tokens[0];
 
         if (!modeFamily || !first || first.first !== 0 || !token || token.icon)
             return -1;
-        return /^[A-Z][A-Z-]{1,11}$/.test(token.text) && token.text[0] === modeFamily[0] ? 0 : -1;
+        return /^[A-Z][A-Z-]{0,11}$/.test(token.text) && token.text[0] === modeFamily[0] ? 0 : -1;
     }
 
     visible: status.visible ?? false
@@ -90,16 +95,44 @@ Item {
                 readonly property bool afterIcon: index > 0 && (root.tokens[at - 1]?.icon ?? false)
                 readonly property int blanks: index > 0 ? token.gap ?? 0 : 0
                 readonly property real lead: (blanks === 0 ? 0 : afterIcon ? 5 : blanks === 1 ? 5 : 12) * root.ratio
+                // The file's icon, apart from the directory before it and the name after it.
+                readonly property bool filed: at === root.fileToken
+                readonly property real fileRoom: filed ? root.iconSize + 10 * root.ratio : 0
+                // The mode on a block of its own color, faint, with room on each side.
+                readonly property real pad: moded ? 9 * root.ratio : 0
 
-                width: lead + (icon ? glyph.width : label.implicitWidth)
+                width: lead + fileRoom + 2 * pad + (icon ? glyph.width : label.implicitWidth)
                 height: root.height
+
+                Rectangle {
+                    objectName: "editorStatusMode"
+                    visible: word.moded
+                    x: word.lead
+                    y: Math.round((root.height - height) / 2)
+                    width: label.implicitWidth + 2 * word.pad
+                    height: Math.round(root.height * 0.74)
+                    radius: 5 * root.ratio
+                    color: Qt.alpha(word.tint, 0.18)
+                }
+
+                ChromeIcon {
+                    objectName: "editorStatusFileIcon"
+                    visible: word.filed
+                    x: word.lead + 5 * root.ratio
+                    y: Math.round((root.height - height) / 2)
+                    width: root.iconSize
+                    height: width
+                    glyph: word.filed ? root.status.file.icon : ""
+                    pixelSize: width
+                    color: word.filed ? root.colors[root.status.file.iconTone] ?? root.colors.subtext0 : root.colors.subtext0
+                }
 
                 ChromeIcon {
                     id: glyph
                     visible: word.icon
                     x: word.lead
                     y: Math.round((root.height - height) / 2)
-                    width: visible ? Math.round(root.typography.small * 1.15) : 0
+                    width: visible ? root.iconSize : 0
                     height: width
                     glyph: word.icon ? word.token.text : ""
                     pixelSize: width
@@ -109,7 +142,7 @@ Item {
                 Text {
                     id: label
                     visible: !word.icon
-                    x: word.lead
+                    x: word.lead + word.fileRoom + word.pad
                     height: root.height
                     verticalAlignment: Text.AlignVCenter
                     text: word.icon ? "" : word.token.text ?? ""

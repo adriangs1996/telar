@@ -4556,6 +4556,155 @@ for i in 0 1 2 3 4 5 6 7; do printf '\033[10%sm    ' "$i"; done; printf '\033[0m
       QTRY_COMPARE_WITH_TIMEOUT(mode(), QStringLiteral("O-PENDING"), runtime_wait_ms);
       editorView()->send(QStringLiteral("<Esc>"));
       QTRY_COMPARE_WITH_TIMEOUT(mode(), QStringLiteral("NORMAL"), runtime_wait_ms);
+
+      // The word that names the file being edited is marked with its type's icon.
+      const QTemporaryDir directory;
+      const auto marked = [&] {
+        const auto status = editorView()->statusLine();
+        const auto file = status.value(QStringLiteral("file")).toMap();
+        const auto word = status.value(QStringLiteral("tokens")).toList().value(file.value(QStringLiteral("token"), -1).toInt()).toMap();
+
+        return file.value(QStringLiteral("icon")).toString().isEmpty() ? QString{} : word.value(QStringLiteral("text")).toString();
+      };
+
+      QVERIFY(directory.isValid());
+      editorView()->send(QStringLiteral("<Cmd>silent cd %1 | edit main.cpp<CR>").arg(directory.path()));
+      QTRY_COMPARE_WITH_TIMEOUT(marked(), QStringLiteral("main.cpp"), runtime_wait_ms);
+      QTRY_VERIFY_WITH_TIMEOUT(std::ranges::any_of(test::visualItems(*window_->contentItem(), QStringLiteral("editorStatusFileIcon")), &QQuickItem::isVisible), runtime_wait_ms);
+    }
+
+    // The status line telar's configuration gives the editor says the agent working in the
+    // worktree of its file, as the agent's state changes: working, needing input, then done with
+    // its turn; and less of everything when the window is narrow. With TELAR_EDITOR_SHOTS set,
+    // the window is saved at each, in the theme TELAR_EDITOR_PRESET names.
+    [[qt::slot]] void editorStatusLineSaysTheWorktreesAgent() {
+      if (QStandardPaths::findExecutable(QStringLiteral("nvim")).isEmpty() || QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+        QSKIP("Neovim or git is not installed on this host");
+      }
+
+      QTRY_VERIFY_WITH_TIMEOUT(terminalReady(), runtime_wait_ms);
+      const QTemporaryDir root;
+      const QTemporaryDir preset_directory;
+      const auto repo = QDir{root.path()}.filePath(QStringLiteral("telar-nvim-editor"));
+      const auto shots = qEnvironmentVariable("TELAR_EDITOR_SHOTS");
+      const auto source = qEnvironmentVariable("TELAR_EDITOR_SHOT_FILE");
+      const auto git = [&](const QStringList& arguments) {
+        QProcess process;
+        auto environment = QProcessEnvironment::systemEnvironment();
+
+        environment.insert(QStringLiteral("GIT_CONFIG_GLOBAL"), QStringLiteral("/dev/null"));
+        environment.insert(QStringLiteral("GIT_CONFIG_NOSYSTEM"), QStringLiteral("1"));
+        process.setProcessEnvironment(environment);
+        process.setWorkingDirectory(repo);
+        process.start(QStringLiteral("git"), QStringList{QStringLiteral("-c"), QStringLiteral("user.name=telar"), QStringLiteral("-c"), QStringLiteral("user.email=telar@example.invalid"), QStringLiteral("-c"), QStringLiteral("commit.gpgsign=false")} + arguments);
+        return process.waitForFinished(runtime_wait_ms) && process.exitCode() == 0;
+      };
+
+      QVERIFY(root.isValid() && QDir{}.mkpath(repo + QStringLiteral("/src")));
+      if (source.isEmpty()) {
+        writeTestFile(repo + QStringLiteral("/src/frames.cpp"), "module telar.runtime.nvim.frames;\n\nimport std;\n");
+      } else {
+        QVERIFY(QFile::copy(source, repo + QStringLiteral("/src/frames.cpp")));
+      }
+
+      QVERIFY(git({QStringLiteral("init"), QStringLiteral("-q"), QStringLiteral("-b"), QStringLiteral("nvim-editor")}) && git({QStringLiteral("add"), QStringLiteral("-A")}) && git({QStringLiteral("commit"), QStringLiteral("-qm"), QStringLiteral("first")}));
+      loadEditorPreset(preset_directory);
+      const auto preset_restored = qScopeGuard([&] {
+        if (qEnvironmentVariableIsSet("TELAR_EDITOR_PRESET")) {
+          client_->loadConfiguration({}, {}, {});
+        }
+      });
+
+      // A fake agent in a workspace on the repository. The runtime knows an agent's provider by
+      // the program in the pane, so it runs as `claude`.
+      const auto original_workspace = client_->workspaces()->context().value(QStringLiteral("name")).toString();
+      const auto claude = QDir{root.path()}.filePath(QStringLiteral("claude"));
+      ReviewAgent agent;
+      const auto agent_ends = qScopeGuard([&] {
+        endReviewAgent(repo, agent);
+      });
+
+      QVERIFY(QFile::link(QCoreApplication::applicationFilePath(), claude));
+      startReviewAgent(repo, original_workspace, agent, claude);
+      if (QTest::currentTestFailed()) {
+        return;
+      }
+
+      const auto original_id = firstPane()->id;
+      const auto tab_count = client_->tabs()->rows()->rowCount();
+      const auto size = window_->size();
+      bool opened = false;
+      const auto restore = qScopeGuard([&] {
+        window_->resize(size);
+        if (opened) {
+          closeTemporaryTab({.count = tab_count, .pane_id = original_id});
+        }
+      });
+      const auto editorView = [&] {
+        const auto views = test::visualItems(*window_->contentItem(), QStringLiteral("paneEditor"));
+
+        return views.empty() ? nullptr : qobject_cast<NvimItem*>(views.front());
+      };
+      // The words of the status line, one space between each.
+      const auto said = [&] {
+        QStringList words;
+
+        for (const auto& token : editorView()->statusLine().value(QStringLiteral("tokens")).toList()) {
+          words.append(token.toMap().value(QStringLiteral("text")).toString());
+        }
+
+        return words.join(QLatin1Char(' '));
+      };
+      const auto report = [&](const QStringList& state) {
+        QByteArray reported;
+
+        runTelar(repo, QStringList{QStringLiteral("agent"), QStringLiteral("report-state"), QString::number(agent.pane_id)} + state, reported);
+      };
+      const auto shoot = [&](const QString& name) {
+        if (shots.isEmpty()) {
+          return;
+        }
+
+        QTest::qWait(320);
+        QVERIFY(test::waitForSynchronizedFrame(*window_, runtime_wait_ms));
+        QVERIFY(window_->grabWindow().save(QDir{shots}.filePath(name + QStringLiteral(".png"))));
+      };
+
+      // Wide enough for all of it: a review says the most.
+      constexpr int wide = 1600;
+
+      window_->resize(wide, size.height());
+      client_->commands()->execute(window_actions::Action::new_editor_tab);
+      QTRY_VERIFY_WITH_TIMEOUT(client_->tabs()->rows()->rowCount() == tab_count + 1, runtime_wait_ms);
+      opened = true;
+      QTRY_VERIFY_WITH_TIMEOUT(editorView() != nullptr && editorView()->ready(), runtime_wait_ms);
+      editorView()->send(QStringLiteral("<Cmd>silent cd %1 | edit src/frames.cpp<CR>").arg(repo));
+      QTRY_VERIFY2_WITH_TIMEOUT(said().contains(QStringLiteral("telar-nvim-editor")) && said().contains(QStringLiteral("nvim-editor frames.cpp")), qPrintable(said()), runtime_wait_ms);
+
+      // Working, with a file changed and its diagnostics.
+      report({QStringLiteral("working"), QStringLiteral("--event"), QStringLiteral("» Edit src/frames.cpp")});
+      editorView()->send(QStringLiteral("<Cmd>setlocal modified | lua vim.diagnostic.set(vim.api.nvim_create_namespace('status'), 0, {{lnum = 0, col = 0, message = 'e', severity = 1}, {lnum = 0, col = 1, message = 'w', severity = 2}, {lnum = 0, col = 2, message = 'w', severity = 2}}, {virtual_text = false, signs = false, underline = false})<CR>"));
+      QTRY_VERIFY2_WITH_TIMEOUT(said().contains(QStringLiteral("claude working")), qPrintable(said()), runtime_wait_ms);
+      shoot(QStringLiteral("status-normal-working"));
+
+      // Needing input, while the person types.
+      report({QStringLiteral("blocked"), QStringLiteral("--blocked-reason"), QStringLiteral("question")});
+      editorView()->send(QStringLiteral("i"));
+      QTRY_VERIFY2_WITH_TIMEOUT(said().contains(QStringLiteral("INSERT")) && said().contains(QStringLiteral("claude needs input")), qPrintable(said()), runtime_wait_ms);
+      shoot(QStringLiteral("status-insert-blocked"));
+
+      // Done with its turn, while the person reads a review of the change in visual mode.
+      report({QStringLiteral("working")});
+      report({QStringLiteral("ready")});
+      editorView()->send(QStringLiteral("<Esc><Cmd>lua vim.b.telar_review = {hunk = 3, hunks = 12, viewed = 5, pending = 2, folds = 0, folds_closed = 0, partial = false, evidence = {command = 'ctest -L review', exit_code = 0, finished = 1, changed = 0}}<CR>V"));
+      QTRY_VERIFY2_WITH_TIMEOUT(said().contains(QStringLiteral("V-LINE")) && said().contains(QStringLiteral("hunk 3 of 12")) && said().contains(QStringLiteral("claude done")), qPrintable(said()), runtime_wait_ms);
+      shoot(QStringLiteral("status-visual-review"));
+
+      // Narrow: the branch goes, the worktree and the agent keep their icons.
+      editorView()->send(QStringLiteral("<Esc><Cmd>unlet b:telar_review<CR>"));
+      window_->resize(760, size.height());
+      QTRY_VERIFY2_WITH_TIMEOUT(!said().contains(QStringLiteral("nvim-editor")) && !said().contains(QStringLiteral("claude")) && said().contains(QStringLiteral("frames.cpp")), qPrintable(said()), runtime_wait_ms);
+      shoot(QStringLiteral("status-narrow"));
     }
 
     [[qt::slot]] void tabSwitchKeepsTerminalViewport() {
@@ -13419,17 +13568,19 @@ return {api_version=2, client={keybindings={
 
     // Opens a workspace on `worktree` whose first pane runs a fake agent, and goes back to the
     // workspace `back`: a turn it watched end would be seen.
-    void startReviewAgent(const QString& worktree, const QString& back, ReviewAgent& agent) {
+    void startReviewAgent(const QString& worktree, const QString& back, ReviewAgent& agent, const QString& program = QCoreApplication::applicationFilePath()) {
       QByteArray created;
 
       agent.workspaces = client_->workspaces()->rows()->rowCount();
       runTelar(worktree, {QStringLiteral("workspace"), QStringLiteral("create"), QStringLiteral("--directory"), worktree, QStringLiteral("--json")}, created);
       agent.workspace_id = QString::number(QJsonDocument::fromJson(created).object().value(QStringLiteral("workspace_id")).toInteger());
       QTRY_COMPARE_WITH_TIMEOUT(client_->workspaces()->rows()->rowCount(), agent.workspaces + 1, runtime_wait_ms);
-      showWorkspace(QStringLiteral("fix-scrollback"));
-      QTRY_VERIFY_WITH_TIMEOUT(firstPane() != nullptr && toQString(firstPane()->cwd).endsWith(QStringLiteral("/fix-scrollback")) && terminalReady(), runtime_wait_ms);
+      const auto name = QFileInfo{worktree}.fileName();
+
+      showWorkspace(name);
+      QTRY_VERIFY_WITH_TIMEOUT(firstPane() != nullptr && toQString(firstPane()->cwd).endsWith(QLatin1Char('/') + name) && terminalReady(), runtime_wait_ms);
       agent.pane_id = firstPane()->id;
-      const auto command = QStringLiteral("printf '\\033[H\\033[2J'; stty -echo; %1 --report-blocked %2 %3 %4\r").arg(shellLiteral(QCoreApplication::applicationFilePath()), shellLiteral(socket_)).arg(agent.pane_id).arg(firstPane()->generation);
+      const auto command = QStringLiteral("printf '\\033[H\\033[2J'; stty -echo; %1 --report-blocked %2 %3 %4\r").arg(shellLiteral(program), shellLiteral(socket_)).arg(agent.pane_id).arg(firstPane()->generation);
 
       client_->terminals()->input(agent.pane_id, command.toUtf8());
       QTRY_VERIFY2_WITH_TIMEOUT(screenText(client_->pane(agent.pane_id)->screen, ScreenTextLayout::logical).contains(QStringLiteral("GUI_ATTENTION_READY")), qPrintable(screenText(client_->pane(agent.pane_id)->screen)), runtime_wait_ms);

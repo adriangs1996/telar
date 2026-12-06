@@ -565,8 +565,13 @@ vim.api.nvim_create_autocmd("UIEnter", {
 })
 
 -- The git directory of the worktree `path` is in, or nil.
+-- The `.git` of the worktree `path` is in, or nil.
+local function dot_git(path)
+  return vim.fs.find(".git", { upward = true, path = vim.fs.dirname(path) })[1]
+end
+
 local function git_directory(path)
-  local dot = vim.fs.find(".git", { upward = true, path = vim.fs.dirname(path) })[1]
+  local dot = dot_git(path)
   local stat = dot and vim.uv.fs_stat(dot)
   if not stat or stat.type == "directory" then
     return dot
@@ -585,6 +590,127 @@ local function git_directory(path)
 
   return directory and vim.fs.normalize(directory)
 end
+
+-- Where a buffer's file is, for a status line: vim.b.telar_worktree, the name of its worktree's
+-- directory; vim.b.telar_branch, the branch it is on or the commit a detached one is at; and
+-- vim.b.telar_agents, the agents working in that worktree, the one that needs the person most
+-- first. The branch is read from the worktree's HEAD, without a git process, and again when the
+-- editor gets the focus back, as a terminal beside it may have switched it. A buffer without a
+-- name is in the editor's directory.
+local function branch_of(directory)
+  local file = directory and io.open(directory .. "/HEAD", "r")
+  local head = file and file:read("*l")
+  if file then
+    file:close()
+  end
+
+  local ref = head and head:match("^ref: refs/heads/(.+)$")
+  -- shortcut: a reftable repository's HEAD names no branch, so it shows none; read its tables when they are common.
+  if ref == ".invalid" or not head then
+    return nil
+  end
+
+  return ref or (head:match("^%x+$") and head:sub(1, 7))
+end
+
+-- As the runtime told them, each with the `.git` of its directory; the `.git` of each buffer.
+local agents, dots = {}, {}
+-- Ready and unknown agents ask nothing of the person: they are not shown.
+local urgency = { blocked = 1, failed = 2, done = 3, working = 4 }
+
+local function real_dot(path)
+  local dot = dot_git(path)
+  return dot and (vim.uv.fs_realpath(dot) or dot)
+end
+
+local function tell_agents(buffer)
+  local dot, here = dots[buffer], {}
+  for _, agent in ipairs(dot and agents or {}) do
+    if agent.dot == dot and urgency[agent.status] then
+      here[#here + 1] = { pane = agent.pane, provider = agent.provider, status = agent.status }
+    end
+  end
+
+  table.sort(here, function(a, b)
+    return urgency[a.status] < urgency[b.status]
+  end)
+  local now = #here > 0 and here or nil
+  if not vim.deep_equal(vim.b[buffer].telar_agents, now) then
+    vim.b[buffer].telar_agents = now
+    return true
+  end
+
+  return false
+end
+
+function _G.__telar_agents(json)
+  local ok, told = pcall(vim.json.decode, json)
+  if not ok or type(told) ~= "table" then
+    return
+  end
+
+  for _, agent in ipairs(told) do
+    agent.dot = type(agent.directory) == "string" and real_dot(agent.directory .. "/") or nil
+  end
+
+  agents = told
+  if tell_agents(vim.api.nvim_get_current_buf()) then
+    vim.cmd.redrawstatus()
+  end
+end
+
+-- A click on the agent the status line shows goes to its pane; with more than one, the person
+-- picks which.
+function _G.__telar_agent_click()
+  local here = vim.b.telar_agents or {}
+  local function focus(agent)
+    if agent then
+      vim.system({ require("telar").bin(), "pane", "focus", tostring(agent.pane) })
+    end
+  end
+
+  if #here == 1 then
+    return focus(here[1])
+  end
+
+  vim.ui.select(here, {
+    prompt = "Agents in this worktree",
+    format_item = function(agent)
+      return agent.provider .. " " .. agent.status
+    end,
+  }, focus)
+end
+
+vim.api.nvim_create_autocmd({ "BufEnter", "BufFilePost", "DirChanged", "FocusGained" }, {
+  group = group,
+  callback = function(event)
+    local buffer = vim.api.nvim_buf_is_valid(event.buf) and event.buf or vim.api.nvim_get_current_buf()
+    if vim.bo[buffer].buftype ~= "" then
+      return
+    end
+
+    local name = vim.api.nvim_buf_get_name(buffer)
+    local path = name ~= "" and name or vim.fn.getcwd() .. "/"
+    local dot = real_dot(path)
+    local branch = branch_of(git_directory(path))
+    local worktree = dot and vim.fs.basename(vim.fs.dirname(dot)) or nil
+    local changed = vim.b[buffer].telar_branch ~= branch or vim.b[buffer].telar_worktree ~= worktree
+
+    dots[buffer] = dot
+    vim.b[buffer].telar_branch = branch
+    vim.b[buffer].telar_worktree = worktree
+    if tell_agents(buffer) or changed then
+      vim.cmd.redrawstatus()
+    end
+  end,
+})
+
+vim.api.nvim_create_autocmd("BufWipeout", {
+  group = group,
+  callback = function(event)
+    dots[event.buf] = nil
+  end,
+})
 
 -- A pull request's worktree is untrusted until `:Telar trust`: no language server starts for a
 -- file in it and none of its project files is read, whatever the user's configuration asks. Set

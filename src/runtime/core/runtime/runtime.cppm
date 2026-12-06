@@ -954,6 +954,8 @@ export {
       void reviewWrite(std::uint64_t pane_id, std::string_view event);
       // Hands the review module of an editor pane a JSON object.
       void tellReview(std::uint64_t pane_id, std::string_view json);
+      // Tells every editor pane the agents, when they or the panes changed since it was told.
+      void tellEditorsAgents();
       // Shows the person at an editor pane a warning of the review's.
       void noticeReview(std::uint64_t pane_id, std::string_view message);
 
@@ -1037,6 +1039,9 @@ export {
       // editor pane being made.
       ds::String<ConcurrentMemory> data_home_;
       NvimProvision editor_provision_;
+      // The agents and panes the editors were last told of.
+      std::uint64_t editors_agents_revision_ = 0;
+      std::uint64_t editors_workspace_revision_ = 0;
       ds::String<ConcurrentMemory> editor_configuration_;
       WordService words_;
       ShellCompletionService shell_words_;

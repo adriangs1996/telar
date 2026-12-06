@@ -375,6 +375,11 @@ export namespace telar::gui::qt {
     constexpr std::size_t terminal_yellow = 3;
 
     colors.insert(u"terminalYellow"_s, toQColor(theme.palette[terminal_yellow]));
+    // The magenta the terminal draws with: the editor's visual mode takes it in a theme whose
+    // mauve is its accent, so the two modes stay apart.
+    constexpr std::size_t terminal_magenta = 5;
+
+    colors.insert(u"terminalMagenta"_s, toQColor(theme.palette[terminal_magenta]));
 
     return colors;
   }

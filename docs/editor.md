@@ -49,8 +49,24 @@ Neovim leaves these to its UI, and the window draws each as one of its own surfa
   and flat, on the editor's own background. Its sections on a background of their own keep
   their color and are parted by space, their icons are drawn with the bundled symbols, and a
   line that opens with the name of the mode writes it in the theme's color for that mode.
-  telar's configuration opens the line with the mode, before what Neovim's own line says;
-  a `statusline` your layer sets takes its place. What Neovim says of a macro being
+  telar's configuration opens the line with the mode, which the window writes on a faint
+  block of the mode's color; a theme whose mauve is its accent draws visual mode in its
+  magenta. Then where the file is: its worktree, its branch and its name, which the window
+  marks with its type's icon, in the color of a warning while it has changes. A review of the
+  file follows, with its hunk, what was viewed, what is pending and what last built or tested
+  the worktree. The last side says the agent of the file's worktree that needs you most:
+  `needs input`, `failed`, `done` or `working`, in that order, with how many others work
+  there; a click goes to its pane, or lists them. Then the file's errors and warnings, and
+  where the cursor is. A narrow editor shows less, step by step: the review's evidence goes
+  first, then the branch, then the worktree and the agent keep their icons, and last the mode
+  its letter.
+
+  The bootstrap keeps what the line says for any line to read: `vim.b.telar_worktree`, the
+  name of the worktree's directory; `vim.b.telar_branch`, read from its `HEAD` and again when
+  the editor gets the focus back; and `vim.b.telar_agents`, the agents working in it, each
+  with its `pane`, `provider` and `status`, the one that needs you most first. A `statusline`
+  your layer sets takes the place of it all, and the window marks the name of the file there
+  as well, unless an icon of the line is before it. What Neovim says of a macro being
   recorded, of a command half typed and of the ruler is written on the line too, before its
   last side.
 
@@ -341,7 +357,7 @@ The review says what last built or tested its worktree, so you know whether the 
 was run: the last build or test command a shell in a pane ran in the worktree (or a directory
 below it, but not in a worktree telar made inside it), its exit code, and how many files of the
 change set were written after it finished. The status line shows it as `✓ ctest -L review`,
-`✗ make exit 2 · 3 changed since`, or `no build or test run`; the explorer's review lens shows
+`✗ make exit 2  3 changed since`, or `no build or test run`; the explorer's review lens shows
 it on its first line. A command counts when one of the commands of its line, between `&&`,
 `||`, `;` and `|`, and past `NAME=value`, `time` and `env`, starts with one of: `make`, `gmake`,
 `ninja`, `ctest`, `cmake --build`, `pytest`, `python -m pytest`, `rspec`, `bundle exec rspec`,
@@ -358,7 +374,7 @@ scrollback: `clear` takes it away. The evidence is read again each time the revi
 `pending`, `folds_closed`, `folds`, `partial`, and `evidence`, absent when nothing built or
 tested, with its `command`, `exit_code`, `finished` (milliseconds since the epoch) and `changed`.
 `partial` is `true` while the review has read only the file it opened: `hunks` and `viewed` then
-count only the files read so far, and telar's status line says `hunk 1 of … · viewed 0 of …`
+count only the files read so far, and telar's status line says `hunk 1 of …  0 of … viewed`
 until the rest is read.
 `telar review --json` prints the change set, its hunks, its comments and its `evidence`.
 

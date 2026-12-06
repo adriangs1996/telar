@@ -319,6 +319,7 @@ export namespace telar::gui::qt {
     std::uint64_t status_layout_ = 0;
     std::uint16_t status_row_ = 0;
     std::uint64_t status_revision_ = 0;
+    std::uint64_t status_tabs_ = 0;
     QVariantMap prompt_;
     // The revisions of the editor each projection was last made at.
     std::uint64_t layout_revision_ = 0;

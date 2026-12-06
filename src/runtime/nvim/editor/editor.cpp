@@ -300,6 +300,7 @@ end
         size_(size),
         surfaces_(surfaces),
         prompt_(memory),
+        agents_(memory),
         clipboard_(memory),
         link_(memory),
         explored_(memory),
@@ -988,6 +989,26 @@ end
     });
   }
 
+  bool NvimEditor::agents(std::string_view json) {
+    if (state_ == NvimState::failed || agents_.view() == json) {
+      return false;
+    }
+
+    agents_.assign(json);
+    return state_ == NvimState::attached && sendAgents();
+  }
+
+  bool NvimEditor::sendAgents() {
+    constexpr std::string_view script = "__telar_agents(...)";
+    constexpr std::size_t room = 64;
+
+    return request(output_, {.id = next_request_++, .method = "nvim_exec_lua", .parameters = 2, .room = room + agents_.size()}, [&](msgpack::Writer& writer) {
+      writer.string(script);
+      writer.array(1);
+      writer.string(agents_.view());
+    });
+  }
+
   bool NvimEditor::follow(std::string_view from, std::string_view target) {
     constexpr std::string_view script = "__telar_moved(...)";
     constexpr std::size_t room = 64;
@@ -1169,6 +1190,10 @@ end
     // The colorscheme is the window's before the configuration loads, and after whatever it sets.
     if (theme_) {
       sendTheme();
+    }
+
+    if (!agents_.empty()) {
+      sendAgents();
     }
 
     request(output_, {.id = next_request_++, .method = "nvim_ui_attach", .parameters = 3, .room = attach_room}, [&](msgpack::Writer& writer) {

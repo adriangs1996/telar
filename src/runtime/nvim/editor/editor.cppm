@@ -174,6 +174,10 @@ export {
       bool answer(const NvimAnswer& answer);
       // Hands the review module a JSON object of the runtime's.
       bool review(std::string_view json);
+      // The agents the runtime knows, a JSON array of their panes, providers, statuses and
+      // directories, which the status line reads for the worktree of the file it shows. Kept,
+      // and sent again to a Neovim that attaches after it.
+      bool agents(std::string_view json);
 
       [[nodiscard]] NvimState state() const noexcept;
       [[nodiscard]] const NvimScreen& screen() const noexcept;
@@ -241,6 +245,7 @@ export {
       // Asks for the frame of every float placed since it was last asked.
       void frameFloats();
       bool sendTheme();
+      bool sendAgents();
       void dismissPrompt();
       void attach();
       void refuse(std::uint64_t id);
@@ -257,6 +262,7 @@ export {
       std::uint64_t prompt_serial_ = 0;
       // The theme last given, sent again to a Neovim that attaches after it.
       ds::Option<TerminalTheme> theme_;
+      ds::String<ConcurrentMemory> agents_;
       ds::String<ConcurrentMemory> clipboard_;
       ds::String<ConcurrentMemory> link_;
       ds::String<ConcurrentMemory> explored_;

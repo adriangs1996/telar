@@ -2170,6 +2170,10 @@ namespace telar::runtime {
     limits_.deliver(model_, clients_);
     agents_.deliverSounds(clients_);
     workspaces_.deliverNotices(clients_);
+    try {
+      tellEditorsAgents();
+    } catch (const std::exception&) { // NOLINT(bugprone-empty-catch): an editor not told shows the agents it last heard of, and is told with the next change
+    }
   }
 
   template <EventLoop Poller, typename Background>
@@ -3099,6 +3103,65 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::noticeReview(std::uint64_t pane_id, std::string_view message) {
     tellReview(pane_id, reviewNotice(memory_, message).view());
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::tellEditorsAgents() {
+    // A pane added or moved changes the workspaces: an editor made since is told too.
+    if (agents_.revision() == editors_agents_revision_ && model_.workspace_revision == editors_workspace_revision_) {
+      return;
+    }
+
+    editors_agents_revision_ = agents_.revision();
+    editors_workspace_revision_ = model_.workspace_revision;
+
+    ds::String<ConcurrentMemory> json{memory_, "["};
+    bool first = true;
+
+    for (const auto& agent : agents_.registry().records()) {
+      const auto* pane = model_.panes.find(agent->pane);
+
+      if (pane == nullptr || pane->generation != agent->generation) {
+        continue;
+      }
+
+      const auto* manifest = model_.manifests.find(agent->provider);
+
+      constexpr std::size_t id_digits = 20;
+      ds::Array<char, id_digits> id{};
+      const auto written = std::to_chars(id.dataMut(), std::to_address(id.viewMut().end()), pane->id);
+
+      json.append(first ? R"({"pane":)" : R"(,{"pane":)");
+      json.append(std::string_view{id.data(), written.ptr});
+      json.append(R"(,"provider":)");
+      appendJsonText(json, manifest != nullptr ? manifest->name.view() : describeProvider(agent->provider).name);
+      json.append(R"(,"status":)");
+      appendJsonText(json, agentStatusName(agent->status));
+      json.append(R"(,"directory":)");
+      appendJsonText(json, pane->cwd.view());
+      json.append("}");
+      first = false;
+    }
+
+    json.append("]");
+    for (auto* stored : model_.panes.items()) {
+      const auto found = asNvim(stored);
+
+      if (!found || found->core.close_requested || found->core.output_closed) {
+        continue;
+      }
+
+      auto pane = *found;
+
+      try {
+        if (pane.body.editor.agents(json.view())) {
+          panes_.flushEditor(pane);
+        }
+      } catch (const std::exception&) {
+        panes_.failEditor(pane);
+      }
+    }
   }
 
   template <EventLoop Poller, typename Background>

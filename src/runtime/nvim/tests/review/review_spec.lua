@@ -401,7 +401,7 @@ local function status_line()
 end
 
 local line = status_line()
-check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · no build or test run · 3 of 3 folds closed · zR whole file  ", "the status line: " .. line)
+check(line == "\u{f06e} hunk 2 of 5  0 of 5 viewed  0 pending  no build or test run  3 of 3 folds closed  zR whole file", "the status line: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 5, pending = 0 }))
 check(vim.b.telar_review.viewed == 5, "a summary updates the status")
 
@@ -410,10 +410,10 @@ local failed = { command = "ctest -L review --output-on-failure", exit_code = 2,
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, evidence = failed }))
 check(vim.deep_equal(vim.b.telar_review.evidence, failed), "the summary's evidence joins the status: " .. vim.inspect(vim.b.telar_review))
 line = status_line()
-check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · ✗ ctest -L review --output exit 2 · 3 changed since · 3 of 3 folds closed · zR whole file  ", "a failure in the status line: " .. line)
+check(line == "\u{f06e} hunk 2 of 5  0 of 5 viewed  0 pending  ✗ ctest -L review --output exit 2  3 changed since  3 of 3 folds closed  zR whole file", "a failure in the status line: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, evidence = { command = "make", exit_code = 0, finished = 1, changed = 0 } }))
 line = status_line()
-check(line == "review · hunk 2 of 5 · viewed 0 of 5 · 0 pending · ✓ make · 3 of 3 folds closed · zR whole file  ", "a success: " .. line)
+check(line == "\u{f06e} hunk 2 of 5  0 of 5 viewed  0 pending  ✓ make  3 of 3 folds closed  zR whole file", "a success: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0 }))
 
 -- Hunk actions.
@@ -699,10 +699,10 @@ check(not asked_file(before), "open does not ask for the file the runtime sends 
 _G.__telar_review(vim.json.encode({ kind = "file", key = "k1", path = "src/ring.hpp", hunks = ring_hunks, comments = {}, summary = partial }))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "ring.hpp opens on new line 14, hunk 1")
 line = status_line()
-check(line:sub(1, #"review · hunk 1 of … · viewed 0 of … · 0 pending") == "review · hunk 1 of … · viewed 0 of … · 0 pending", "the totals to come: " .. line)
+check(line:sub(1, #"\u{f06e} hunk 1 of …  0 of … viewed  0 pending") == "\u{f06e} hunk 1 of …  0 of … viewed  0 pending", "the totals to come: " .. line)
 _G.__telar_review(vim.json.encode({ kind = "summary", key = "k1", hunks = 5, viewed = 0, pending = 0, files = { { path = "src/scrollback.cpp" }, { path = "src/ring.hpp" } } }))
 line = status_line()
-check(line:sub(1, #"review · hunk 1 of 5 · viewed 0 of 5 · 0 pending") == "review · hunk 1 of 5 · viewed 0 of 5 · 0 pending", "then the whole review's: " .. line)
+check(line:sub(1, #"\u{f06e} hunk 1 of 5  0 of 5 viewed  0 pending") == "\u{f06e} hunk 1 of 5  0 of 5 viewed  0 pending", "then the whole review's: " .. line)
 check(vim.b.telar_review.partial == nil, "no longer partial")
 _G.__telar_review(file_call("k1", ring_hunks, {}, "src/ring.hpp"))
 check(api.nvim_win_get_cursor(0)[1] == 14 and vim.b.telar_review.hunk == 1, "placed again, it stays on new line 14, hunk 1")
