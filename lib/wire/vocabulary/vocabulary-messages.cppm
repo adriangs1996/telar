@@ -239,6 +239,7 @@ export {
       nvim_slots = 0xeb,
       nvim_card = 0xec,
       review_commented = 0xed,
+      nvim_files_written = 0xee,
     };
 
     struct RequestRuntimeState {
@@ -832,6 +833,8 @@ export {
         return "nvim_card";
       case ServerTag::review_commented:
         return "review_commented";
+      case ServerTag::nvim_files_written:
+        return "nvim_files_written";
       case ServerTag::pane_theme:
         return "pane_theme";
       }

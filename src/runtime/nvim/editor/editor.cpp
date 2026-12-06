@@ -86,40 +86,6 @@ namespace telar::runtime {
 
     constexpr std::string_view answer_script = "__telar_prompt_answer(...)";
 
-    // Shows a file where it is asked to, then moves the cursor. In place, a window of the tab
-    // page that already shows the file takes the focus. A float is not such a window: the
-    // picker's preview shows the file too, and is gone as soon as the file is chosen, which
-    // `:drop` would move to.
-    constexpr std::string_view open_script = R"lua(
-local path, line, column, where = ...
-local name = vim.fn.fnameescape(path)
-if where == 1 then
-  vim.cmd.split(name)
-elseif where == 2 then
-  vim.cmd.vsplit(name)
-elseif where == 3 then
-  vim.cmd.tabedit(name)
-else
-  local buffer = vim.fn.bufadd(path)
-  local showing = nil
-  for _, window in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if vim.api.nvim_win_get_buf(window) == buffer and vim.api.nvim_win_get_config(window).relative == "" then
-      showing = window
-      break
-    end
-  end
-
-  if showing then
-    vim.api.nvim_set_current_win(showing)
-  else
-    vim.cmd.edit(name)
-  end
-end
-if line > 0 then
-  pcall(vim.api.nvim_win_set_cursor, 0, { line, math.max(column - 1, 0) })
-end
-)lua";
-
     constexpr std::string_view sideName(PaneDirection direction) noexcept {
       switch (direction) {
       case PaneDirection::left:
@@ -285,6 +251,10 @@ end
       : text(memory),
         names(memory) {}
 
+  NvimWritten::NvimWritten(ConcurrentMemory& memory)
+      : text(memory),
+        paths(memory) {}
+
   NvimPromptRequest::NvimPromptRequest(ConcurrentMemory& memory)
       : title(memory),
         initial(memory),
@@ -307,7 +277,9 @@ end
         reviews_(memory),
         review_ends_(memory),
         typed_(memory, input_limit),
-        buffers_(memory) {
+        buffers_(memory),
+        written_(memory),
+        will_moves_(memory) {
     request(output_, {.id = identify_request_, .method = "nvim_get_api_info"}, [](msgpack::Writer&) {});
   }
 
@@ -423,6 +395,8 @@ end
       filed(reader);
     } else if (method == "telar_explore") {
       explore(reader);
+    } else if (method == "telar_written") {
+      wrote(reader);
     } else if (method == "telar_review") {
       reviewed(reader);
     } else if (method == "telar_slot") {
@@ -575,6 +549,7 @@ end
     const bool settled = screen_.settled();
 
     if (screen_.showFiles(files.view().first(kept))) {
+      pulse_.files = true;
       publish(settled);
     }
   }
@@ -632,6 +607,44 @@ end
 
     explored_.assign(path->starts_with('/') ? *path : std::string_view{});
     pulse_.explore = true;
+  }
+
+  // `[paths]`: the files the editor wrote, kept until the runtime takes them. No path says it
+  // wrote more than Neovim's side tells, as do more than a message holds.
+  void NvimEditor::wrote(msgpack::Reader& reader) {
+    std::uint32_t count = 0;
+
+    if (!reader.tuple(1) || !reader.array(count)) {
+      return;
+    }
+
+    written_.everything = written_.everything || count == 0 || count > max_nvim_open_files;
+    for (std::uint32_t index = 0; index < count && !written_.everything; ++index) {
+      const auto path = reader.string();
+      if (!path) {
+        return;
+      }
+
+      // Only what can be a file of this machine and a client can show: an absolute path.
+      if (!path->starts_with('/') || path->size() > max_nvim_path_bytes || !displayable(*path)) {
+        continue;
+      }
+
+      if (written_.paths.size() == max_nvim_open_files || written_.text.size() + path->size() > NvimWritten::maximum_bytes) {
+        written_.everything = true;
+        break;
+      }
+
+      written_.paths.push({.offset = static_cast<std::uint32_t>(written_.text.size()), .size = static_cast<std::uint32_t>(path->size())});
+      written_.text.extend(std::span<const char>{*path});
+    }
+
+    if (written_.everything) {
+      written_.text.clear();
+      written_.paths.clear();
+    }
+
+    pulse_.written = written_.everything || !written_.paths.empty();
   }
 
   // `[name, rows]`: the review module keeps `rows` rows for the slot its group `name` marks.
@@ -749,6 +762,16 @@ end
 
     if (id == click_request_ && id != 0) {
       click_request_ = 0;
+      return true;
+    }
+
+    // A move it was told of, answered whether its language servers had anything to say or not.
+    if (std::ranges::contains(will_moves_.view(), id)) {
+      will_moves_.retain([id](std::uint64_t asked) {
+        return asked != id;
+      });
+
+      ++pulse_.heard;
       return true;
     }
 
@@ -1025,6 +1048,44 @@ end
     });
   }
 
+  bool NvimEditor::willMove(std::span<const FileOperation> operations) {
+    constexpr std::string_view script = "return __telar_will_move(...)";
+    constexpr std::size_t room = 64;
+    std::uint32_t count = 0;
+    std::size_t bytes = 0;
+
+    for (const auto& operation : operations) {
+      if (operation.kind == FileOperationKind::move && !operation.source.empty()) {
+        ++count;
+        bytes += operation.source.size() + operation.target.size() + room;
+      }
+    }
+
+    if (state_ != NvimState::attached || count == 0) {
+      return false;
+    }
+
+    const auto id = next_request_++;
+    const bool asked = request(output_, {.id = id, .method = "nvim_exec_lua", .parameters = 2, .room = room + bytes}, [&](msgpack::Writer& writer) {
+      writer.string(script);
+      writer.array(1);
+      writer.array(count);
+      for (const auto& operation : operations) {
+        if (operation.kind == FileOperationKind::move && !operation.source.empty()) {
+          writer.array(2);
+          writer.string(operation.source);
+          writer.string(operation.target);
+        }
+      }
+    });
+
+    if (asked) {
+      will_moves_.push(id);
+    }
+
+    return asked;
+  }
+
   bool NvimEditor::selectMenu(std::uint32_t item, bool accept) {
     constexpr std::uint32_t parameter_count = 4;
     constexpr std::size_t room = 32;
@@ -1128,6 +1189,16 @@ end
 
   const NvimBufferList& NvimEditor::buffers() const noexcept {
     return buffers_;
+  }
+
+  const NvimWritten& NvimEditor::written() const noexcept {
+    return written_;
+  }
+
+  void NvimEditor::forgetWritten() noexcept {
+    written_.text.clear();
+    written_.paths.clear();
+    written_.everything = false;
   }
 
   const NvimPromptRequest& NvimEditor::prompt() const noexcept {

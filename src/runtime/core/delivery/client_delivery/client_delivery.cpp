@@ -423,10 +423,6 @@ namespace telar::runtime {
       output.connection.sendPayload(tabs);
     }
 
-    if (const auto files = frames.openFiles(screen); !files.empty()) {
-      output.connection.sendPayload(files);
-    }
-
     for (auto slots = frames.slots(screen); !slots.empty(); slots = frames.slots(screen)) {
       output.connection.sendPayload(slots);
     }

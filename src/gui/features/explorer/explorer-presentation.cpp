@@ -1784,6 +1784,7 @@ namespace telar::gui::features::explorer {
             {.group = "Toward the panes", .keys = {{key(Command::enter)}}, .label = "as the focused pane takes it"},
             {.group = "Toward the panes", .keys = {{key(Command::visual), selecting(Command::enter)}}, .label = "insert several, directories too"},
             {.group = "Toward the panes", .keys = {{key(Command::open)}}, .label = "open in the tab's editor"},
+            {.group = "Toward the panes", .keys = {{key(Command::open_split), key(Command::open_vertical), key(Command::open_tab)}}, .label = "open in a split, beside, a tab page"},
             {.group = "Toward the panes", .keys = {{key(Command::change_directory), key(Command::split_shell)}}, .label = "cd the shell here, a new shell here"},
             {.group = "Toward the panes", .keys = {{key(Command::mention)}}, .label = "mention to the agent"},
             {.group = "Toward the panes", .keys = {{key(Command::yank_relative), key(Command::yank_name)}}, .label = "copy the relative path, the name"},

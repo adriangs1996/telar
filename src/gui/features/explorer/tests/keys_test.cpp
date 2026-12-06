@@ -69,6 +69,8 @@ namespace {
     check(notation(character('c', static_cast<unsigned>(KeyChord::Modifier::super))).view() == "<D-c>");
     check(notation(character('<')).view() == "<lt>", "the character that opens a key's name is spelled out");
     check(notation({.key = KeyChord::Key::enter}).view() == "<CR>" && notation({.key = KeyChord::Key::escape}).view() == "<Esc>");
+    check(notation({.key = KeyChord::Key::enter, .modifiers = static_cast<unsigned>(KeyChord::Modifier::control)}).view() == "<C-CR>" && notation({.key = KeyChord::Key::enter, .modifiers = static_cast<unsigned>(KeyChord::Modifier::super)}).view() == "<D-CR>");
+    check(notation({.key = KeyChord::Key::enter, .modifiers = static_cast<unsigned>(KeyChord::Modifier::alt)}).view() == "<M-CR>" && notation({.key = KeyChord::Key::enter, .modifiers = static_cast<unsigned>(KeyChord::Modifier::shift)}).view() == "<S-CR>", "Enter says its modifier, which opens a file elsewhere");
     check(notation({.key = KeyChord::Key::down}).view() == "j" && notation({.key = KeyChord::Key::page_down}).view() == "<C-d>", "an arrow moves as its letter does, a page key as the half page");
     check(notation({.key = KeyChord::Key::backspace}).view() == "<BS>" && notation({.key = KeyChord::Key::backspace, .modifiers = static_cast<unsigned>(KeyChord::Modifier::super)}).view() == "<Del>", "Command with the key that erases is Del");
   }

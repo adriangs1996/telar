@@ -227,6 +227,28 @@ namespace telar::gui::application::nvim {
     return workbench::splitEditor(session, ClientLayoutAxis::horizontal, files.view(), {.line = place.line, .column = place.column});
   }
 
+  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn in) {
+    const auto fits = [](std::string_view path) {
+      return !path.empty() && path.size() <= max_nvim_path_bytes;
+    };
+
+    if (paths.empty() || paths.size() > max_nvim_files || !available(session) || !std::ranges::all_of(paths, fits)) {
+      return false;
+    }
+
+    if (const auto shown = beside(session, pane_id); shown != 0) {
+      for (const auto path : paths) {
+        show(session, shown, {.path = path, .in = in});
+      }
+
+      workbench::focusPane(session, shown);
+      return true;
+    }
+
+    // One editor on them all: a second split would wait behind the first, and be refused.
+    return workbench::splitEditor(session, ClientLayoutAxis::horizontal, paths);
+  }
+
   namespace {
 
     // The queries shorter than this ask for no text: every line of every file would match.

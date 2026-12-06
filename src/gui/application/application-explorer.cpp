@@ -9,6 +9,7 @@ import telar.config.client;
 import telar.gui.features.explorer;
 import telar.gui.features.nvim;
 import telar.wire.files;
+import telar.wire.nvim;
 
 namespace telar::gui::application::explorer {
 
@@ -309,22 +310,25 @@ namespace telar::gui::application::explorer {
       feature::say(view, "beside the panes · <C-w>T puts it over them again");
     }
 
-    // Opens the paths the view gathered in the editor of the tab, from `pane` or, with none
-    // named, from the focused one. False when none of them opened.
-    bool edit(Session& session, const View& view, std::uint64_t pane) {
+    // Opens the paths the view gathered in the editor of the tab, where `in` says, from `pane`
+    // or, with none named, from the focused one. False when they did not open.
+    bool edit(Session& session, const View& view, std::uint64_t pane, NvimOpenIn in) {
       if (pane == 0) {
         const auto* tab = activeTab(session.tabs, session.active_tab);
 
         pane = tab == nullptr ? 0 : tab->focused_pane;
       }
 
-      bool opened = false;
+      // shortcut: of more files than an editor starts on, the first ones open; send the rest
+      // after them if selections that large are asked for.
+      ds::Array<std::string_view, max_nvim_files> paths{};
+      const auto count = std::min(view.paths.size(), paths.size());
 
-      for (const auto& path : view.paths) {
-        opened = nvim::edit(session, pane, {.path = path.view()}) || opened;
+      for (std::size_t index = 0; index < count; ++index) {
+        paths.atMut(index) = view.paths[index].view();
       }
 
-      return opened;
+      return nvim::edit(session, pane, paths.view().first(count), in);
     }
 
     // Sends the runtime of `machine` its part of the plan.
@@ -1074,7 +1078,7 @@ namespace telar::gui::application::explorer {
       return true;
     case ActionKind::open:
       // From the pane the keys named when it is of this session, else from its focused one.
-      return action.machine != context.host || edit(session, view, context.host == context.shown ? action.pane : 0) || noEditor(session, view, context, "its runtime has none, or no tab to put it in");
+      return action.machine != context.host || edit(session, view, context.host == context.shown ? action.pane : 0, action.in) || noEditor(session, view, context, "its runtime has none, or no tab to put it in");
     case ActionKind::edit_directory:
       return action.machine != context.host || workbench::createEditorTabAt(session, view.text.view()) == TabCreationOutcome::requested || noEditor(session, view, context, "its runtime has none, or no tab is in view there");
     case ActionKind::review:

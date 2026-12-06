@@ -4,6 +4,7 @@ import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.wire.vocabulary;
+import telar.wire.nvim;
 import telar.runtime.nvim.screen;
 
 // Interface: nvim/frames.cppm
@@ -16,6 +17,20 @@ export {
       std::uint64_t pane_id = 0;
       std::uint64_t seen = 0;
     };
+
+    // Calls `tell` with the files `shown` holds, as the NvimOpenFiles of the editor `pane_id`.
+    template <typename Tell>
+    [[tbc::generic]] void tellOpenFiles(std::uint64_t pane_id, const NvimShownFiles& shown, Tell tell) {
+      const std::string_view text{shown.text.data(), shown.text.size()};
+      ds::Array<NvimOpenFile, max_nvim_open_files> files{};
+      const auto count = std::min(shown.files.size(), max_nvim_open_files);
+
+      for (std::size_t index = 0; index < count; ++index) {
+        files.atMut(index) = {.path = shown.files[index].path.of(text), .modified = shown.files[index].modified, .current = shown.files[index].current};
+      }
+
+      tell(NvimOpenFiles{.pane_id = pane_id, .files = files.view().first(count)});
+    }
 
     // Writes what a client lacks of an editor's screen as the messages of one frame, each
     // already encoded: an NvimGrid for each grid that changed after the frame the client has,
@@ -53,8 +68,6 @@ export {
       [[nodiscard]] std::span<const Byte> popupMenu(const NvimScreen& screen);
       [[nodiscard]] std::span<const Byte> messageList(const NvimScreen& screen);
       [[nodiscard]] std::span<const Byte> tabLine(const NvimScreen& screen);
-      // The files the editor's buffers show, which is no surface: the same rule tells it.
-      [[nodiscard]] std::span<const Byte> openFiles(const NvimScreen& screen);
 
       // The next NvimSlots of the frame: where the review's slots are on a grid that changed, for
       // an editor that ever defined one; empty once every such grid was written.

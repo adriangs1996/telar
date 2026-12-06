@@ -2376,7 +2376,7 @@ namespace telar::runtime::config {
 
     // The bytes of the key `keys` starts with, as Neovim spells one; 0 for none a person types.
     std::size_t explorerKeyBytes(std::string_view keys) noexcept {
-      constexpr ds::Array<std::string_view, 7> named{"<CR>", "<Esc>", "<Tab>", "<S-Tab>", "<BS>", "<Del>", "<lt>"};
+      constexpr ds::Array<std::string_view, 11> named{"<CR>", "<C-CR>", "<D-CR>", "<M-CR>", "<S-CR>", "<Esc>", "<Tab>", "<S-Tab>", "<BS>", "<Del>", "<lt>"};
       constexpr std::size_t modified_prefix = 3;
 
       if (keys.front() != '<') {

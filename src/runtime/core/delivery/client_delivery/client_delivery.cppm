@@ -228,6 +228,13 @@ export {
             if (const auto kept = explorerKept(*pane, scratch)) {
               send(*kept);
             }
+
+            // And an editor, the files it holds, for the explorer to mark whatever tab shows.
+            if (const auto editor = asNvim(pane); editor && !editor->body.editor.screen().files().files.empty()) {
+              tellOpenFiles(pane->id, editor->body.editor.screen().files(), [&](const NvimOpenFiles& message) {
+                send(message);
+              });
+            }
           }
         }
 

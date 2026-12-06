@@ -2274,6 +2274,10 @@ export {
       pin,
       // Toward the panes.
       open,
+      // The files chosen open in the tab's editor in a split, a split side by side, a tab page.
+      open_split,
+      open_vertical,
+      open_tab,
       change_directory,
       split_shell,
       mention,
@@ -2306,7 +2310,7 @@ export {
 
     // The name the configuration gives each command, in the order of the commands. `none` names
     // no command a key can take.
-    inline constexpr ds::Array<std::string_view, 82> explorer_command_names{
+    inline constexpr ds::Array<std::string_view, 85> explorer_command_names{
         "none",
         "down",
         "up",
@@ -2365,6 +2369,9 @@ export {
         "split_here",
         "pin",
         "open",
+        "open_split",
+        "open_vertical",
+        "open_tab",
         "change_directory",
         "split_shell",
         "mention",
@@ -2397,9 +2404,9 @@ export {
     inline constexpr std::size_t explorer_keys_bytes = 24;
 
     // Whether `keys` is a sequence a person can type in the explorer: keys spelled as Neovim
-    // spells them, `<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<lt>`, and a character
-    // with Control, Command or Alt as `<C-x>`, `<D-x>`, `<M-x>`; none that starts with a digit,
-    // which a count takes.
+    // spells them, `<CR>`, `<C-CR>`, `<D-CR>`, `<M-CR>`, `<S-CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`,
+    // `<BS>`, `<Del>`, `<lt>`, and a character with Control, Command or Alt as `<C-x>`, `<D-x>`,
+    // `<M-x>`; none that starts with a digit, which a count takes.
     [[nodiscard]] bool typeableExplorerKeys(std::string_view keys) noexcept;
 
     // One change to the explorer's keys: the sequence, the mode it is typed in, and the command

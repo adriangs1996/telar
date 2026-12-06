@@ -211,7 +211,7 @@ namespace {
     check(!handshake::speaks(Dialect::cqp00017, ClientTag::query_review), "an older runtime is not asked");
     check(handshake::speaks(Dialect::cqp00018, ClientTag::query_review) && handshake::speaks(Dialect::cqp00018, ClientTag::nvim_review));
     check(handshake::review_lens == Dialect::cqp00018);
-    check(handshake::dialectOf(handshake::schema_id) == Dialect::cqp00019 && handshake::current_dialect == Dialect::cqp00019);
+    check(handshake::dialectOf(handshake::schema_id) == Dialect::cqp00020 && handshake::current_dialect == Dialect::cqp00020);
   }
 
   const telar::testing::Case case_command_stats{"client.command_stats_need_cqp00015", testCommandStatsNeedCqp00015};

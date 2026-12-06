@@ -152,9 +152,10 @@ then sends the marked ones to the quickfix list. `Shift+Tab` changes what is lis
 
 ## The explorer
 
-`:Telar explore` opens the [explorer](explorer.md#with-the-editor) on the directory of the file
-you are editing, with that file selected. In a buffer without a file it opens on the editor's
-directory.
+`:Telar explore`, `<leader>fe`, opens the [explorer](explorer.md#with-the-editor) with the
+file you are editing selected, in the tree it is part of: below where the explorer is, it keeps
+its root and unfolds the directories down to the file. A file elsewhere takes it to the file's
+directory. In a buffer without a file it opens on the editor's directory.
 
 The explorer knows which files the editor has open: it marks their rows, apart while a buffer
 has changes that were not written, and its plan warns before it moves or deletes such a file.
@@ -450,7 +451,9 @@ checked the same.
 Neovim always starts on telar's own configuration, never on the one of your own Neovim:
 neither `~/.config/nvim` nor the one `NVIM_APPNAME` names is read. telar's is small and
 installs nothing: no plugins and no language servers, and it fetches nothing. `<leader>f`,
-`<leader>/` and `<leader>b` open the picker, and `<leader>n` its notices.
+`<leader>/` and `<leader>b` open the picker, `<leader>n` its notices, and `<leader>fe` the
+explorer at the file being edited. `<leader>f` waits `timeoutlen` for the `e` of
+`<leader>fe` before it opens the picker.
 
 Text is highlighted with tree-sitter. Neovim ships parsers for C, Lua, Markdown, Vim script
 and its help; telar brings the ones for Bash, C++, CSS, a diff, a Dockerfile, Go, HTML, Java,

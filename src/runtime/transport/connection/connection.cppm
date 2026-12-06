@@ -189,7 +189,6 @@ export {
       case ServerTag::nvim_popup_menu:
       case ServerTag::nvim_message_list:
       case ServerTag::nvim_tab_line:
-      case ServerTag::nvim_open_files:
       case ServerTag::nvim_prompt:
       case ServerTag::nvim_slots:
         return DeliveryLane::cells;
@@ -287,6 +286,8 @@ export {
       case ServerTag::nvim_pick:
       case ServerTag::nvim_link:
       case ServerTag::nvim_explore:
+      case ServerTag::nvim_files_written:
+      case ServerTag::nvim_open_files:
       case ServerTag::explorer_kept:
       case ServerTag::completion_words:
       case ServerTag::command_spec:

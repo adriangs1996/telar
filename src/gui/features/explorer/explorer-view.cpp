@@ -1991,6 +1991,19 @@ namespace telar::gui::features::explorer {
       return pane->kind == PaneKind::editor && pane->buffer.starts_with('/') ? pane->buffer : pane->cwd;
     }
 
+    // Every directory from the window's root down to `target`, which is below it, is unfolded,
+    // and `target` is chosen once the directory that holds it is listed, which may be later.
+    void unfoldTo(Window& window, std::string_view target) {
+      const auto root = window.root.view();
+
+      for (auto slash = target.find('/', root == "/" ? 1 : root.size() + 1); slash != std::string_view::npos; slash = target.find('/', slash + 1)) {
+        add(window.expanded, target.substr(0, slash));
+      }
+
+      window.selected.assign(target);
+      window.wanted.assign(target);
+    }
+
     // A window that follows the focused pane goes where its scope says, with the pane's
     // directory unfolded and chosen; with an editor, the file it is on chosen in its directory.
     void followPane(Window& window, const Context& context) {
@@ -2020,19 +2033,13 @@ namespace telar::gui::features::explorer {
         return;
       }
 
-      // Every directory from the root down to it is unfolded, and the pane's own with them:
-      // what the pane is in shows below its row. An editor's file has nothing to unfold.
-      for (auto slash = target.find('/', root == "/" ? 1 : root.size() + 1); slash != std::string_view::npos; slash = target.find('/', slash + 1)) {
-        add(window.expanded, target.substr(0, slash));
-      }
-
+      // The pane's own directory is unfolded too: what the pane is in shows below its row. An
+      // editor's file has nothing to unfold.
       if (pane != nullptr && pane->kind != PaneKind::editor) {
         add(window.expanded, cwd);
       }
 
-      // It is chosen once the directory that holds it is listed, which may be later.
-      window.selected.assign(target);
-      window.wanted.assign(target);
+      unfoldTo(window, target);
     }
 
     // The rows a command acts on in the current window, as what `p` or a drop puts elsewhere.
@@ -3143,8 +3150,8 @@ namespace telar::gui::features::explorer {
       return {.kind = ActionKind::review, .machine = window.machine};
     }
 
-    // `gf`: the files chosen open in the editor of the tab.
-    Action openFiles(View& view, const State& state, const Context& context) {
+    // `gf`: the files chosen open in the editor of the tab, where `in` says.
+    Action openFiles(View& view, const State& state, const Context& context, NvimOpenIn in = NvimOpenIn::place) {
       const auto& window = windowAt(view.windows, view.current);
 
       // A worktree opens as a project does: an editor of its own, in a tab beside this one.
@@ -3162,7 +3169,7 @@ namespace telar::gui::features::explorer {
       }
 
       // On the machine the files are on: an editor runs beside what it edits.
-      return {.kind = ActionKind::open, .machine = windowAt(view.windows, view.current).machine};
+      return {.kind = ActionKind::open, .machine = windowAt(view.windows, view.current).machine, .in = in};
     }
 
     // `l`: unfolds a directory, then moves into it; on a file it opens it, as in a tree of Neovim.
@@ -3657,6 +3664,12 @@ namespace telar::gui::features::explorer {
         return togglePin(view);
       case Command::open:
         return openFiles(view, state, context);
+      case Command::open_split:
+        return openFiles(view, state, context, NvimOpenIn::split);
+      case Command::open_vertical:
+        return openFiles(view, state, context, NvimOpenIn::vertical_split);
+      case Command::open_tab:
+        return openFiles(view, state, context, NvimOpenIn::tab);
       case Command::change_directory:
         return toDirectory(view, state, context, false);
       case Command::split_shell:
@@ -3720,10 +3733,13 @@ namespace telar::gui::features::explorer {
 
     // The commands `.` repeats: the ones that change something or hand something over.
     constexpr bool repeats(Command command) noexcept {
-      constexpr ds::Array<Command, 14> repeated{
+      constexpr ds::Array<Command, 17> repeated{
           Command::cut,
           Command::paste,
           Command::open,
+          Command::open_split,
+          Command::open_vertical,
+          Command::open_tab,
           Command::mention,
           Command::stage,
           Command::unstage,
@@ -4446,8 +4462,26 @@ namespace telar::gui::features::explorer {
       return false;
     }
 
+    auto& window = windowAt(view.windows, view.current);
+
+    // A file below where the window is stays in the tree it is part of: the window keeps its
+    // root, and goes on following the pane when it did. One elsewhere fixes it at its directory.
+    if (named && revealed.lens == Lens::tree && window.machine == context.host) {
+      if (window.follow) {
+        followPane(window, context);
+      }
+
+      if (window.root.view().starts_with('/') && within(revealed.path, window.root.view())) {
+        window.lens = Lens::tree;
+        window.filter.clear();
+        unfoldTo(window, revealed.path);
+        rebuildCurrent(view, state, context);
+        return true;
+      }
+    }
+
     go(view, {.root = root, .selected = revealed.path});
-    windowAt(view.windows, view.current).lens = revealed.lens;
+    window.lens = revealed.lens;
     place(view, state, context, context.host);
     return true;
   }

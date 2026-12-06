@@ -39,6 +39,8 @@ export namespace telar::gui::application::nvim {
   using features::nvim::TabLine;
   using features::nvim::WindowSeparators;
 
+  using telar::NvimCard;
+  using telar::NvimCardAction;
   using telar::NvimMessageKind;
   using telar::NvimMouse;
   using telar::NvimMouseAction;
@@ -47,8 +49,6 @@ export namespace telar::gui::application::nvim {
   using telar::NvimPickSource;
   using telar::NvimPlacement;
   using telar::NvimPromptKind;
-  using telar::NvimCard;
-  using telar::NvimCardAction;
   using telar::ReviewAction;
   using telar::ReviewAuthor;
   using telar::ReviewSeverity;
@@ -127,6 +127,11 @@ export namespace telar::gui::application::nvim {
   // Shows a file in the editor of the tab `pane_id` is in, which takes the focus, or in one made
   // beside the focused pane when the tab has none. False when neither could be done.
   bool edit(Session& session, std::uint64_t pane_id, const Place& place);
+
+  // Shows the files `paths` in the editor of the tab `pane_id` is in, where `in` says, which
+  // takes the focus; or opens one editor on all of them beside the focused pane when the tab has
+  // none. False when neither could be done.
+  bool edit(Session& session, std::uint64_t pane_id, std::span<const std::string_view> paths, NvimOpenIn in);
 
   // Whether the window is to read its clipboard for the pane, which giveClipboard answers: the
   // runtime executes a read the person allowed, or one its policy allows.

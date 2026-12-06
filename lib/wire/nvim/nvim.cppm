@@ -327,6 +327,18 @@ export {
     struct MessageSchema<NvimOpenFiles>
         : Schema<Direction::server, ServerTag::nvim_open_files, Field<&NvimOpenFiles::pane_id, NonzeroU64, "pane_id">, Field<&NvimOpenFiles::files, CountedSpan<u8, ValueCodec<NvimOpenFile>, max_nvim_open_files>, "files">> {};
 
+    // The editor wrote files, by their absolute paths on its machine, as `:w` and `:wa` do: what
+    // lists files beside the editor reads their directories again. No path says it wrote more
+    // than a message holds, and everything is read again.
+    struct NvimFilesWritten {
+      std::uint64_t pane_id{};
+      std::span<const std::string_view> paths;
+    };
+
+    template <>
+    struct MessageSchema<NvimFilesWritten>
+        : Schema<Direction::server, ServerTag::nvim_files_written, Field<&NvimFilesWritten::pane_id, NonzeroU64, "pane_id">, Field<&NvimFilesWritten::paths, CountedSpan<u8, Text16<max_nvim_path_bytes, false>, max_nvim_open_files>, "paths">> {};
+
     // Something in the editor asked for the explorer, as `:Telar explore` does: on the directory
     // of `path`, with it selected. Without a path, on the editor's directory.
     struct NvimExplore {

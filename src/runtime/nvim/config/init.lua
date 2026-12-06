@@ -274,6 +274,7 @@ vim.opt.shortmess:append("c")
 -- The window's picker, which the runtime searches for: files, text and buffers; and the notices
 -- the editor gave, which the window keeps.
 vim.keymap.set("n", "<leader>f", "<Cmd>Telar files<CR>", { desc = "Find files" })
+vim.keymap.set("n", "<leader>fe", "<Cmd>Telar explore<CR>", { desc = "Explore files" })
 vim.keymap.set("n", "<leader>/", "<Cmd>Telar grep<CR>", { desc = "Search text" })
 vim.keymap.set("n", "<leader>b", "<Cmd>Telar buffers<CR>", { desc = "Buffers" })
 vim.keymap.set("n", "<leader>n", "<Cmd>Telar messages<CR>", { desc = "Notices" })

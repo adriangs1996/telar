@@ -10,6 +10,7 @@ import telar.base.ds;
 import telar.tbc;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.nvim;
 import telar.wire.review;
 import telar.wire.runtime;
 
@@ -198,6 +199,10 @@ export namespace telar::gui::features::explorer {
 
   // The runtime refused a request; false when it is none of the explorer's.
   bool fail(State& state, const RequestFailed& failure);
+
+  // An editor of the machine wrote files: their directories are read again, and the repository
+  // asked again; every directory when the editor names none.
+  bool receive(State& state, const NvimFilesWritten& written);
 
   // What `path` holds changed on disk: the directory is read again, and the repository asked
   // again. An empty path says all of it did.

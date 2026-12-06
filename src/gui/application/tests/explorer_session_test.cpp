@@ -576,6 +576,29 @@ namespace {
     check(fixture.view.message.view() == "No editor opens on box: its runtime has none, or no tab to put it in");
   }
 
+  // Rows chosen together open in one editor beside the focused pane, when the tab has none: a
+  // second split would wait behind the first.
+  void filesChosenTogetherOpenInOneEditor() {
+    Fixture fixture;
+    auto& transport = fixture.transport;
+    const auto listing = transport.last<ListDirectory>();
+    const ds::Array<DirectoryEntry, 2> entries{{
+        {.name = "a.md", .kind = FileKind::file, .size = 1, .identity = {.inode = 4, .modified_seconds = 1}},
+        {.name = "b.md", .kind = FileKind::file, .size = 1, .identity = {.inode = 5, .modified_seconds = 1}},
+    }};
+
+    check(deliver(fixture.client, DirectoryContents{.request_id = listing.request_id, .path = root, .total = 2, .entries = entries.view()}) == application::Change::explorer);
+    static_cast<void>(fixture.refresh());
+    static_cast<void>(fixture.press('V'));
+    static_cast<void>(fixture.press('j'));
+    static_cast<void>(fixture.press('g'));
+    static_cast<void>(fixture.press('f'));
+
+    const auto editor = transport.last<CreateNvimPane>();
+
+    check(transport.count(ClientTag::create_nvim_pane) == 1 && editor.files.size() == 2 && editor.files[0] == "/work/project/a.md" && editor.files[1] == "/work/project/b.md", "one editor, on both files");
+  }
+
   void aWindowOnAnotherMachineOpensAShellInTheTabThatMachineHasInView() {
     Fixture fixture;
     auto& transport = fixture.transport;
@@ -1111,6 +1134,7 @@ namespace {
   const telar::testing::Case case_far{"explorer_session.a_window_on_another_machine_asks_that_machine_alone", aWindowOnAnotherMachineAsksThatMachineAlone};
   const telar::testing::Case case_plans{"explorer_session.one_plan_is_sent_to_each_machine_it_touches", onePlanIsSentToEachMachineItTouches};
   const telar::testing::Case case_hand{"explorer_session.a_file_of_another_machine_is_handed_only_there", aFileOfAnotherMachineIsHandedOnlyThere};
+  const telar::testing::Case case_together{"explorer_session.files_chosen_together_open_in_one_editor", filesChosenTogetherOpenInOneEditor};
   const telar::testing::Case case_shell_there{"explorer_session.a_window_on_another_machine_opens_a_shell_in_the_tab_that_machine_has_in_view", aWindowOnAnotherMachineOpensAShellInTheTabThatMachineHasInView};
   const telar::testing::Case case_roster{"explorer_session.the_lens_of_panes_lists_every_tab_of_a_machine_and_focuses_them", theLensOfPanesListsEveryTabOfAMachineAndFocusesThem};
   const telar::testing::Case case_beside{"explorer_session.as_a_pane_it_stays_and_a_pane_takes_what_is_dropped_on_it", asAPaneItStaysAndAPaneTakesWhatIsDroppedOnIt};

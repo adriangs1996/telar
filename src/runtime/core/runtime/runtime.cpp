@@ -6,6 +6,7 @@ module telar.runtime.core.runtime;
 
 import telar.runtime.files.touches;
 import telar.runtime.nvim.editor;
+import telar.runtime.nvim.frames;
 import telar.runtime.nvim.provision;
 import telar.runtime.paths.query_task;
 import telar.ghostty.vt;
@@ -1720,6 +1721,13 @@ namespace telar::runtime {
       client.connection.send(PaneKindNotice{.pane_id = pane.id, .kind = pane.kind()});
     }
 
+    // An editor says which files it holds, which the client is told again only when they change.
+    if (const auto editor = asNvim(&pane); editor && !editor->body.editor.screen().files().files.empty()) {
+      tellOpenFiles(pane.id, editor->body.editor.screen().files(), [&](const NvimOpenFiles& message) {
+        client.connection.send(message);
+      });
+    }
+
     ExplorerScratch scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): the decoder writes the windows it hands back, so zeroing them first would be waste
 
     // An explorer says where its windows are, to a client that did not give them.
@@ -1995,6 +2003,7 @@ namespace telar::runtime {
         remote_entries_(memory, ShellCompletionOptions{.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
         agent_files_(memory),
         file_moves_(memory),
+        held_changes_(memory),
         descriptions_(memory, background_, options.descriptions),
         reviews_(memory, {.database = ds::String<ConcurrentMemory>{memory, options.review.empty() ? std::string_view{":memory:"} : options.review}.data(), .program = options.cli_executable, .configuration = options.review_configuration, .profile = options.review_profile, .data_home = options.data_home}),
         telemetry_(options.socket, proxy.status()) {
@@ -2875,26 +2884,26 @@ namespace telar::runtime {
 
     std::string_view actionName(ReviewAction action) noexcept {
       switch (action) {
-        case ReviewAction::open:
-          return "open";
-        case ReviewAction::reply:
-          return "reply";
-        case ReviewAction::edit:
-          return "edit";
-        case ReviewAction::remove:
-          return "delete";
-        case ReviewAction::accept:
-          return "accept";
-        case ReviewAction::dismiss:
-          return "dismiss";
-        case ReviewAction::apply:
-          return "apply";
-        case ReviewAction::expand:
-          return "expand";
-        case ReviewAction::show_all:
-          return "show_all";
-        case ReviewAction::toggle_viewed:
-          return "toggle_viewed";
+      case ReviewAction::open:
+        return "open";
+      case ReviewAction::reply:
+        return "reply";
+      case ReviewAction::edit:
+        return "edit";
+      case ReviewAction::remove:
+        return "delete";
+      case ReviewAction::accept:
+        return "accept";
+      case ReviewAction::dismiss:
+        return "dismiss";
+      case ReviewAction::apply:
+        return "apply";
+      case ReviewAction::expand:
+        return "expand";
+      case ReviewAction::show_all:
+        return "show_all";
+      case ReviewAction::toggle_viewed:
+        return "toggle_viewed";
       }
 
       return "open";
@@ -3536,6 +3545,34 @@ namespace telar::runtime {
       file_moves_.asked(client.id, message);
     }
 
+    // The editors are told what is about to move, and the change waits for their answers: their
+    // language servers update what names those files while they are where they knew them.
+    ds::Vec<std::uint64_t, ConcurrentMemory> told{memory_};
+
+    for (auto* stored : model_.panes.items()) {
+      const auto found = asNvim(stored);
+
+      if (!found || found->core.close_requested || found->core.output_closed) {
+        continue;
+      }
+
+      auto pane = *found;
+
+      try {
+        if (pane.body.editor.willMove(message.operations)) {
+          told.push(pane.core.id);
+          panes_.flushEditor(pane);
+        }
+      } catch (const std::exception&) {
+        panes_.failEditor(pane);
+      }
+    }
+
+    if (!told.empty()) {
+      held_changes_.hold(client.id, message, told.view(), Clock::now());
+      return;
+    }
+
     submitBackground(background_, client, message);
   }
 
@@ -3686,6 +3723,30 @@ namespace telar::runtime {
       });
     }
 
+    // Every window lists the files of the machine, whether it shows the editor or not.
+    if (pulse.written) {
+      tellWritten(pane);
+    }
+
+    // Every client marks the files of every editor, whatever tab it shows.
+    if (pulse.files) {
+      tellOpenFiles(pane.core.id, pane.body.editor.screen().files(), [&](const NvimOpenFiles& message) {
+        for (auto* client : clients_.items()) {
+          if (client != nullptr && client->role == ClientRole::interactive) {
+            client->connection.send(message);
+          }
+        }
+      });
+    }
+
+    for (std::uint32_t heard = 0; heard < pulse.heard; ++heard) {
+      held_changes_.heard(pane.core.id);
+    }
+
+    if (pulse.heard != 0) {
+      releaseChanges(Clock::now());
+    }
+
     auto* driver = clients_.find(pane.body.driver);
     if (driver == nullptr || driver->attachment(pane.core.id) == nullptr) {
       return;
@@ -3713,6 +3774,29 @@ namespace telar::runtime {
     if (pulse.explore) {
       driver->connection.send(NvimExplore{.pane_id = pane.core.id, .path = pane.body.editor.explored()});
     }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::tellWritten(PaneRef<NvimBody> pane) {
+    const auto& written = pane.body.editor.written();
+    const std::string_view text{written.text.data(), written.text.size()};
+    ds::Array<std::string_view, max_nvim_open_files> paths{};
+    std::size_t count = 0;
+
+    for (const auto& slice : written.paths) {
+      paths.atMut(count++) = slice.of(text);
+    }
+
+    const NvimFilesWritten message{.pane_id = pane.core.id, .paths = paths.view().first(count)};
+
+    for (auto* client : clients_.items()) {
+      if (client != nullptr && client->role == ClientRole::interactive) {
+        client->connection.send(message);
+      }
+    }
+
+    pane.body.editor.forgetWritten();
   }
 
   template <EventLoop Poller, typename Background>
@@ -4431,6 +4515,39 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::releaseChanges(Clock::time_point now) {
+    if (held_changes_.empty()) {
+      return;
+    }
+
+    ds::Vec<std::uint64_t, ConcurrentMemory> editors{memory_};
+
+    for (auto* stored : model_.panes.items()) {
+      if (const auto editor = asNvim(stored); editor && !editor->core.close_requested && !editor->core.output_closed) {
+        editors.push(editor->core.id);
+      }
+    }
+
+    while (const auto released = held_changes_.next(now, editors.view())) {
+      ds::Array<FileOperation, FileLimits::maximum_operations> operations{};
+      auto request = released->request;
+
+      for (std::size_t index = 0; index < released->operations; ++index) {
+        operations.atMut(index) = held_changes_.operation(index);
+      }
+
+      request.operations = operations.view().first(released->operations);
+      // A client that left asks for nothing any more.
+      if (const auto* client = clients_.find(released->client)) {
+        submitBackground(background_, *client, request);
+      }
+
+      held_changes_.pop();
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {
     // Before the client is looked for: the files moved whether or not it is still here.
     if ((request_tag == ClientTag::change_files || request_tag == ClientTag::undo_file_changes) && file_moves_.waiting()) {
@@ -4675,6 +4792,7 @@ namespace telar::runtime {
     admissions_.expire(now);
     runtime_clipboard_.expire(clients_, now);
     attachments_.expire(clients_, now);
+    releaseChanges(now);
     media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};

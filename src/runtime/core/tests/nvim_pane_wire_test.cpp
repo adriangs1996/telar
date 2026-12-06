@@ -176,6 +176,15 @@ namespace {
           return;
         }
 
+        // `:w` wrote the file.
+        if (keys == "<F12>") {
+          tell("telar_written", 1, [](msgpack::Writer& writer) {
+            writer.array(1);
+            writer.string("/work/main.cpp");
+          });
+          return;
+        }
+
         typed_ += keys;
         draw("typed", false);
       } else if (method == "nvim_exec_lua") {
@@ -261,6 +270,17 @@ namespace {
         const std::filesystem::path target{reader.string().valueOr("")};
 
         draw("moved " + from.filename().string() + ">" + target.filename().string() + (std::filesystem::weakly_canonical(from.parent_path()) == std::filesystem::weakly_canonical(target.parent_path()) ? "" : " elsewhere"), false);
+      } else if (source.starts_with("return __telar_will_move")) {
+        // Told before the move is made, while the file is still where it was.
+        std::uint32_t moves = 0;
+        std::uint32_t pair = 0;
+
+        static_cast<void>(reader.array(moves) && reader.array(pair));
+
+        const std::filesystem::path from{reader.string().valueOr("")};
+        const std::filesystem::path target{reader.string().valueOr("")};
+
+        draw("will " + from.filename().string() + ">" + target.filename().string() + (std::filesystem::exists(from) ? " there" : " gone"), false);
       } else if (source.starts_with("__telar_clipboard")) {
         // The base64 of the OSC 52 reply, between its selection and its terminator.
         const auto reply = std::string{reader.string().valueOr("")};
@@ -507,6 +527,8 @@ namespace {
     // The files its buffers show, as the frames said them: each path, with `+` after one whose
     // buffer has changes not written.
     std::string files;
+    // What the runtime answered of the last change of files, which may come between two frames.
+    std::optional<FileOutcome> changed;
 
     std::string row(std::size_t index) const {
       std::string text;
@@ -542,7 +564,12 @@ namespace {
     void next(ProtocolPeer& peer) {
       peer.deadline(std::chrono::seconds{10});
       for (;;) {
-        const auto message = peer.receiveAny<NvimGrid, NvimOpenFiles, NvimFrame>();
+        const auto message = peer.receiveAny<NvimGrid, NvimOpenFiles, NvimFrame, FilesChanged>();
+        if (const auto* answer = std::get_if<FilesChanged>(&message)) {
+          changed = answer->results.size() == 1 ? std::optional{answer->results[0].outcome} : std::nullopt;
+          continue;
+        }
+
         if (const auto* grid = std::get_if<NvimGrid>(&message)) {
           if (grid->pane_id == pane) {
             apply(*grid);
@@ -808,23 +835,43 @@ namespace {
     peer.deadline(std::chrono::seconds{10});
     peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F10>")});
 
-    // They reach the client with a frame, which it applies as any other.
+    // They reach every client, the one that draws the editor among frames.
     while (editor.files.empty()) {
       editor.next(peer);
     }
 
     check(editor.files == "/work/main.cpp+ /work/README.md ", "the files of its buffers, and which has changes not written");
+
+    // A client that comes later is told them with the snapshot of the editor's tab, whatever
+    // tab it shows.
+    ProtocolPeer late{editor_host.host->socket()};
+
+    late.send(RequestTabSnapshot{.request_id = 7, .location = terminal.location});
+    late.deadline(std::chrono::seconds{10});
+    check(late.receive<PaneKindNotice>().pane_id == editor.pane);
+
+    const auto held = late.receive<NvimOpenFiles>();
+
+    check(held.pane_id == editor.pane && held.files.size() == 2 && held.files[0].path == "/work/main.cpp" && held.files[0].modified, "a late client knows what the editor holds");
+    check(late.receive<TabSnapshot>().request_id == 7);
     peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F11>")});
 
     const auto explore = peer.receive<NvimExplore>();
 
     check(explore.pane_id == editor.pane && explore.path == "/work/main.cpp", "`:Telar explore` reaches who is typing in the editor");
+    peer.send(NvimInput{.pane_id = editor.pane, .keys = bytes("<F12>")});
+
+    const auto written = peer.receive<NvimFilesWritten>();
+
+    check(written.pane_id == editor.pane && written.paths.size() == 1 && written.paths[0] == "/work/main.cpp", "what the editor wrote reaches the window, which lists it again");
 
     const ds::Array<FileOperation, 1> operations{FileOperation{.kind = FileOperationKind::move, .source = from, .target = target}};
-    const auto changed = peer.exchange<FilesChanged>(ChangeFiles{.request_id = 40, .operations = operations.view()});
 
-    check(changed.results.size() == 1 && changed.results[0].outcome == FileOutcome::done && std::filesystem::exists(target));
+    // The editor is told of the move before it is made, and the change waits for its answer.
+    peer.send(ChangeFiles{.request_id = 40, .operations = operations.view()});
+    editor.until(peer, "will draft.md>final.md there");
     editor.until(peer, "moved draft.md>final.md");
+    check(editor.changed == FileOutcome::done && std::filesystem::exists(target));
 
     const auto undone = peer.exchange<FilesChanged>(UndoFileChanges{.request_id = 41});
 

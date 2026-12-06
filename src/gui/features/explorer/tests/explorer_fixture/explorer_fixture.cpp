@@ -311,6 +311,11 @@ namespace telar::gui::features::explorer::tests::explorer_fixture {
 
         if (name == "<CR>") {
           chord.key = KeyChord::Key::enter;
+        } else if (name.ends_with("-CR>")) {
+          chord.key = KeyChord::Key::enter;
+          chord.modifiers = static_cast<unsigned>(name[1] == 'C' ? KeyChord::Modifier::control : name[1] == 'M' ? KeyChord::Modifier::alt
+                                                                                             : name[1] == 'S'   ? KeyChord::Modifier::shift
+                                                                                                                : KeyChord::Modifier::super);
         } else if (name == "<Esc>") {
           chord.key = KeyChord::Key::escape;
         } else if (name == "<BS>") {

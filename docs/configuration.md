@@ -1462,7 +1462,8 @@ client = {
 Here `x` cuts in both modes, `dd` no longer does, and `Ctrl+j` moves half a page
 down. The keys you do not name keep what they do. A sequence is written as the
 explorer's help writes it: a character is itself, and the other keys are
-`<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<lt>` for `<`, and
+`<CR>`, `<Esc>`, `<Tab>`, `<S-Tab>`, `<BS>`, `<Del>`, `<lt>` for `<`,
+`<C-CR>`, `<D-CR>`, `<M-CR>` and `<S-CR>` for Enter with a modifier, and
 `<C-x>`, `<D-x>` and `<M-x>` for a character with Control, Command and Alt. It
 is at most 24 bytes, and it does not start with a digit, which a count takes.
 
@@ -1487,7 +1488,7 @@ The commands, by what they do:
 | `next_lens` `previous_lens` | The lens. |
 | `rename` `rename_whole` `rename_start` `rename_end` `create` `create_directory` `cut` `yank` `yank_relative` `yank_name` `paste` `undo` `write` | Change files as text. The four that rename differ in where the caret starts: on the name up to its extension, on all of it, before it, after it. |
 | `split_vertical` `split_horizontal` `split_here` `next_window` `previous_window` `window_left` `window_right` `window_up` `window_down` `close_window` `only_window` `pin` | Windows. |
-| `open` `change_directory` `split_shell` `mention` `repeat` | Hand a file to a pane. |
+| `open` `open_split` `open_vertical` `open_tab` `change_directory` `split_shell` `mention` `repeat` | Hand a file to a pane. |
 | `toggle_diff` `stage` `unstage` `discard` `commit` | Git. |
 | `cycle_sort` `toggle_hidden` `toggle_ignored` `refresh` | What is listed. |
 | `visual` `select_all` `search` `next_match` `previous_match` `command_line` `help` `quit` `escape` | Modes, and every row picked at once. |

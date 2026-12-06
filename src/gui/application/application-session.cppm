@@ -750,6 +750,7 @@ export {
       Change apply(const NvimPick& message);
       Change apply(const NvimOpenFiles& message);
       Change apply(const NvimExplore& message);
+      Change apply(const NvimFilesWritten& message);
       Change apply(const NvimSlots& message);
       Change apply(const NvimCard& message);
       Change apply(const ReviewChanged& message);

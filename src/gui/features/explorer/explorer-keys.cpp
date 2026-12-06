@@ -95,6 +95,10 @@ namespace telar::gui::features::explorer {
         bind("<C-w>o", Command::only_window),
         bind("<C-w>T", Command::pin),
         bind("gf", Command::open),
+        bind("<C-CR>", Command::open_split),
+        bind("<D-CR>", Command::open_split),
+        bind("<S-CR>", Command::open_vertical),
+        bind("<M-CR>", Command::open_tab),
         bind("cd", Command::change_directory),
         bind("s", Command::split_shell),
         bind("@", Command::mention),
@@ -150,6 +154,10 @@ namespace telar::gui::features::explorer {
         bind("<CR>", Command::enter),
         bind("@", Command::mention),
         bind("gf", Command::open),
+        bind("<C-CR>", Command::open_split),
+        bind("<D-CR>", Command::open_split),
+        bind("<S-CR>", Command::open_vertical),
+        bind("<M-CR>", Command::open_tab),
         bind("ga", Command::stage),
         bind("gu", Command::unstage),
         bind("gX", Command::discard),
@@ -232,6 +240,29 @@ namespace telar::gui::features::explorer {
 
   }
 
+  namespace {
+
+    // Enter, alone or with the one modifier that names it: Control before Command, Alt, Shift.
+    constexpr std::string_view enterWith(KeyChord chord) noexcept {
+      using Modifier = KeyChord::Modifier;
+
+      if (chord.has(Modifier::control)) {
+        return "<C-CR>";
+      }
+
+      if (chord.has(Modifier::super)) {
+        return "<D-CR>";
+      }
+
+      if (chord.has(Modifier::alt)) {
+        return "<M-CR>";
+      }
+
+      return chord.has(Modifier::shift) ? "<S-CR>" : "<CR>";
+    }
+
+  }
+
   Notation notation(KeyChord chord) {
     Notation result;
 
@@ -239,7 +270,9 @@ namespace telar::gui::features::explorer {
       // Command with the key that erases is the Del of a keyboard that has none.
       const bool erases = chord.key == KeyChord::Key::backspace && chord.has(KeyChord::Modifier::super);
 
-      result.assign(erases ? named(KeyChord::Key::erase) : named(chord.key));
+      // Enter with a modifier opens a file elsewhere in the editor, as it does in its picker.
+      result.assign(erases ? named(KeyChord::Key::erase) : chord.key == KeyChord::Key::enter ? enterWith(chord)
+                                                                                             : named(chord.key));
       return result;
     }
 

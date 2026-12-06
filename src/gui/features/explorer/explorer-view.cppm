@@ -11,6 +11,7 @@ import telar.base.memory.containers;
 import telar.base.ds;
 import telar.tbc;
 import telar.wire.files;
+import telar.wire.nvim;
 import telar.wire.vocabulary;
 
 export namespace telar::gui::features::explorer {
@@ -679,6 +680,8 @@ export namespace telar::gui::features::explorer {
     // commit is of, and whose tab takes a mention or a split from a window that is not on the
     // machine that shows.
     std::uint64_t machine = 0;
+    // Where in the editor the paths open.
+    NvimOpenIn in = NvimOpenIn::place;
   };
 
   // What the runtimes did with the plan last sent, counted over every machine it went to.

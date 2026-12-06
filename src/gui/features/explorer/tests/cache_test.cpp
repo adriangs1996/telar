@@ -5,6 +5,7 @@ import telar.config.client;
 import telar.gui.features.explorer;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.nvim;
 import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
@@ -68,6 +69,22 @@ namespace {
     names.clear();
     check(receive(state, DirectoryContents{.request_id = 3, .path = "/srv", .total = 2, .entries = page(names, 0, 2)}));
     check(directory->entries.size() == 2 && directory->whole());
+
+    // A file an editor wrote: its directory is read again, and the others are not.
+    const Need other{.kind = NeedKind::listing, .path = "/etc"};
+
+    asked(state, other, 5);
+    check(receive(state, DirectoryContents{.request_id = 5, .path = "/etc", .total = 0}));
+
+    const ds::Array<std::string_view, 1> wrote{"/srv/file0"};
+
+    check(receive(state, NvimFilesWritten{.pane_id = 3, .paths = wrote.view()}));
+    check(lacks(state, listed) && !lacks(state, other), "the directory of what was written is read again");
+    asked(state, listed, 6);
+    check(receive(state, DirectoryContents{.request_id = 6, .path = "/srv", .total = 2, .entries = page(names, 0, 2)}));
+    check(receive(state, NvimFilesWritten{.pane_id = 3}) && lacks(state, listed) && lacks(state, other), "no path reads every one again");
+    asked(state, listed, 7);
+    check(receive(state, DirectoryContents{.request_id = 7, .path = "/srv", .total = 2, .entries = page(names, 0, 2)}));
 
     // A directory the runtime refuses is not asked for over and over.
     const Need gone{.kind = NeedKind::listing, .path = "/gone"};

@@ -6,6 +6,7 @@ import telar.base.memory.allocators;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.screen;
 import telar.wire.editor;
+import telar.wire.files;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
@@ -498,6 +499,43 @@ namespace {
       }));
       check(!editor.takePulse().explore);
 
+      // The files written wait for the runtime, together; what is no file of the machine is
+      // passed over, and no path, or more than a message holds, says every one.
+      const auto written = [&](std::initializer_list<std::string_view> paths) {
+        return tell(editor, "telar_written", 1, [&](msgpack::Writer& writer) {
+          writer.array(static_cast<std::uint32_t>(paths.size()));
+          for (const auto path : paths) {
+            writer.string(path);
+          }
+        });
+      };
+      const auto paths = [&] {
+        const std::string_view text{editor.written().text.data(), editor.written().text.size()};
+        std::vector<std::string_view> named;
+
+        for (const auto& slice : editor.written().paths) {
+          named.push_back(slice.of(text));
+        }
+
+        return named;
+      };
+
+      check(written({"/work/a.cpp", "term://zsh"}) && written({"/work/b.cpp"}));
+      check(editor.takePulse().written && paths() == std::vector<std::string_view>{"/work/a.cpp", "/work/b.cpp"} && !editor.written().everything);
+      editor.forgetWritten();
+      check(written({"term://zsh"}) && !editor.takePulse().written && paths().empty(), "nothing of the machine was written");
+      check(written({}) && editor.takePulse().written && editor.written().everything);
+      check(written({"/work/a.cpp"}) && editor.written().everything && paths().empty(), "every one stays every one");
+      editor.forgetWritten();
+      check(tell(editor, "telar_written", 1, [](msgpack::Writer& writer) {
+        writer.array(max_nvim_open_files + 1);
+        for (std::size_t index = 0; index <= max_nvim_open_files; ++index) {
+          writer.string("/work/many.cpp");
+        }
+      }));
+      check(editor.takePulse().written && editor.written().everything && paths().empty());
+      editor.forgetWritten();
+
       // The review module's requests wait, in order, for the runtime to take them; an empty one
       // is passed over.
       for (const std::string_view json : {R"({"op":"file"})", "", R"({"op":"viewed"})"}) {
@@ -522,6 +560,25 @@ namespace {
       // A file that moved is followed by asking Neovim's side, which knows the buffers.
       check(editor.follow("/work/main.cpp", "/work/app.cpp") && drain(editor).size() == 1, "one request for a move");
       check(!editor.follow(std::string(max_nvim_path_bytes + 1, 'a'), "/work/app.cpp"), "a path longer than a path is not asked");
+
+      // The moves about to be made are asked of Neovim's side at once, and its answer is heard
+      // once, also when it is an error.
+      const ds::Array<FileOperation, 3> operations{
+          FileOperation{.kind = FileOperationKind::move, .source = "/work/a.cpp", .target = "/work/b.cpp"},
+          FileOperation{.kind = FileOperationKind::trash, .source = "/work/c.cpp"},
+          FileOperation{.kind = FileOperationKind::move, .source = "/work/d", .target = "/work/e"},
+      };
+
+      static_cast<void>(editor.takePulse());
+      check(!editor.willMove(operations.view().subspan(1, 1)) && drain(editor).empty(), "nothing is asked without a move");
+      check(editor.willMove(operations.view()), "the moves are asked");
+
+      const auto asked = drain(editor);
+      const auto told = asked.empty() ? std::string{} : std::string{asked[0].parameters.begin(), asked[0].parameters.end()};
+
+      check(asked.size() == 1 && told.contains("__telar_will_move") && told.contains("/work/b.cpp") && told.contains("/work/e") && !told.contains("/work/c.cpp"), "in one request, the moves only");
+      check(answer(editor, asked[0].id, 0) && editor.takePulse().heard == 1, "its answer is heard");
+      check(answer(editor, asked[0].id, 0) && editor.takePulse().heard == 0, "once");
     }
 
     // Neovim's side says on which row the status line of the whole editor is, and that there is

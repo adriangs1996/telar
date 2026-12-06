@@ -803,6 +803,8 @@ export {
       void readClipboard(PaneRef<NvimBody> pane, bool asked);
       // Answers a client's question about an editor's buffers with the ones its query matches.
       void answerBuffers(PaneRef<NvimBody> pane);
+      // Tells every window the files an editor wrote, which it lists again.
+      void tellWritten(PaneRef<NvimBody> pane);
 
       void handle(std::uint64_t identity, const ClosePane& message);
 
@@ -974,6 +976,8 @@ export {
       // Tells the editors where the files an answered change moved went: a buffer that shows one
       // follows it.
       void followMoves(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) noexcept;
+      // Runs the changes that wait no more for the editors to answer of what they move.
+      void releaseChanges(Clock::time_point now);
 
       // An opened editor reported to the client that asked, as failed unless it opened beside the
       // pane it was asked from.
@@ -1054,6 +1058,8 @@ export {
       AgentFileService<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.
       FileMoves file_moves_;
+      // The changes that move files, until the editors were told what they move.
+      HeldChanges held_changes_;
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
       ReviewWorker reviews_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;

@@ -8,6 +8,7 @@ import telar.base.ds;
 import telar.tbc;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.nvim;
 import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
@@ -1182,6 +1183,19 @@ namespace telar::gui::features::explorer {
     state.committing = state.committing == request ? 0 : state.committing;
     state.error.assign(runtime::utf8Prefix(failure.message, ExplorerLimits::error_bytes));
     ++state.settled;
+    ++state.revision;
+    return true;
+  }
+
+  bool receive(State& state, const NvimFilesWritten& written) {
+    if (written.paths.empty()) {
+      invalidate(state, {});
+    }
+
+    for (const auto path : written.paths) {
+      invalidate(state, path.substr(0, std::max<std::size_t>(path.find_last_of('/'), 1)));
+    }
+
     ++state.revision;
     return true;
   }

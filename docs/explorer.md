@@ -203,7 +203,8 @@ or a click on that part of the status line follows the pane again, and the same 
 | `Enter` on a file | Gives it to the focused pane as that pane takes it: a shell gets the path typed, quoted where a shell would split it; an agent gets a mention, `@path`; an editor pane opens it. |
 | `V`, then `Enter` | The same with every row selected. |
 | `@` | Mentions the file to the agent of the tab. |
-| `gf` | Opens it in the tab's [editor pane](editor.md). |
+| `gf` | Opens it in the tab's [editor pane](editor.md), or in one made beside the focused pane when the tab has none. Rows chosen together open in that one editor. |
+| `Ctrl+Enter` `Shift+Enter` `Alt+Enter` | Open it in the editor in a split, in a split beside, or in a tab page, as its picker does. Command with Enter is Control with it. |
 | `cd` | Changes the directory of the focused shell to the row's. `:cd PATH` does it with a path, as the window reads one, and `:cd` alone with the window's root. |
 | `s` | Opens a new shell in the row's directory, in a split. |
 | `yy` `yr` `yn` | Copy the path, the path from the root, or the name to the clipboard. `yy` also takes the rows for `p`; `yr` and `yn` copy text and leave what `yy` took. |
@@ -505,6 +506,9 @@ The explorer and the [editor panes](editor.md) of a machine know of each other.
   of them have changes that were not written. A row of such a file is marked, `○` or `●`,
   and its preview says which pane holds it: `pane 2 · changes not written`, or `another tab`
   for an editor of a tab that does not show.
+- **What an editor writes.** A file an editor writes, with `:w`, `:wa` or `:w NAME`, has its
+  directory read again and git asked again, so its row, its state and its preview show what
+  was written, and a file made that way shows. An editor of any tab tells it.
 - **Before a file is taken from under a buffer.** A line of the plan that moves, deletes or
   restores a file an editor holds with changes not written, or with `:w!` replaces it, says
   so in yellow. It is a warning: the runtime does what the plan says when you answer `y`.
@@ -514,10 +518,19 @@ The explorer and the [editor panes](editor.md) of a machine know of each other.
   nothing is written for it. A buffer without changes reads the file again where it is. One
   with changes asks for `:w!` the first time it is written there, as Neovim does after
   `:file`. `u` with nothing typed, which takes the plan back, takes the buffer back too. A
-  file that was deleted leaves its buffer as Neovim leaves one whose file is gone.
-- **From the editor.** `:Telar explore` opens the explorer on the directory of the file being
-  edited, fixed there and with that file selected; in a buffer without a file, on the
-  editor's directory. As a pane, its pane takes the focus.
+  file the plan deleted takes its buffer along when the buffer has no changes; one with
+  changes stays, and `:w` writes the file again.
+- **Language servers hear of a move.** Before a plan moves a file or a directory, each editor
+  of the machine asks its language servers what the move changes, `workspace/willRenameFiles`,
+  as a rename of theirs would: the imports that name the file are rewritten, and a file they
+  change is written unless it had changes not written or is one that moves. Once the move is
+  made, they are told, `workspace/didRenameFiles`. Only a server that asked to hear of such
+  files is asked, and the plan waits for the editors no more than three seconds.
+- **From the editor.** `:Telar explore` opens the explorer with the file being edited
+  selected. A file below the root of its window is chosen there, with the directories down to
+  it unfolded, and a window that follows the pane goes on following it. A file elsewhere fixes
+  the window at the file's directory, and a buffer without a file at the editor's. As a pane,
+  its pane takes the focus.
 
 Neovim names a file by the real path of its directory. A row reached through a symbolic link
 has another name, and is not marked; its buffer still follows a move.
@@ -541,10 +554,8 @@ by its name, or to nothing. The help, the hints and the menus then show the keys
   windows are when the pane comes into view, and the runtime keeps what it was last given.
 - An explorer pane takes the half of the pane it splits, as any pane does, whatever the width
   its windows need.
-- The files an editor holds are the ones the window last saw it hold, and it sees an editor
-  while its tab shows: what an editor of another tab opened or wrote since is not marked,
-  nor warned of in the plan, until its tab shows again. Its buffers follow a move all the
-  same, which the runtime sees to. No more than 64 files of an editor are told.
+- No more than 64 files of an editor are told: past them a file is neither marked nor warned
+  of in the plan. Its buffer follows a move all the same, which the runtime sees to.
 - A file moved from one machine to another is a copy there and a deletion here: its buffer
   does not follow it.
 - The tab another machine has in view is the one its session in this window shows: a window

@@ -109,8 +109,9 @@ namespace {
     check(planNote(explorer.view, explorer.state, explorer.view.plan[0], {.edited = explorer.context().edited}).warning.view() == "replaces what is there, which goes to the trash · an editor holds changes to it that were not written");
   }
 
-  // What an editor asks for the file it shows: the explorer on that file's directory, fixed
-  // there, with the file selected.
+  // What an editor asks for the file it shows: the explorer, with the file selected in the tree
+  // it is part of. Below where the window is, the window keeps its root and goes on following;
+  // elsewhere it is fixed at the file's directory.
   void testAnEditorsFileIsRevealed() {
     Explorer explorer;
 
@@ -119,14 +120,25 @@ namespace {
 
     const auto& opened = window(explorer.view);
 
-    check(explorer.view.open && opened.root.view() == "/home/dev/telar/src" && !opened.follow && explorer.selected() == "/home/dev/telar/src/main.cpp");
-    check(explorer.names() == std::vector<std::string>{"main.cpp"});
+    check(explorer.view.open && opened.root.view() == "/home/dev/telar" && opened.follow && explorer.selected() == "/home/dev/telar/src/main.cpp", "in the workspace it follows, unfolded down to it");
 
-    // Open already, its window goes there; a buffer without a file names the editor's directory.
+    // A buffer without a file names the editor's directory, where the window is fixed.
     check(reveal(explorer.view, explorer.state, explorer.context(), {.directory = "/home/dev/telar/docs"}));
     explorer.answer();
     check(window(explorer.view).root.view() == "/home/dev/telar/docs" && !window(explorer.view).follow && window(explorer.view).lens == Lens::tree);
+
+    // A file below the fixed root is chosen there; one outside it fixes the window at its own.
+    check(reveal(explorer.view, explorer.state, explorer.context(), {.path = "/home/dev/telar/docs/usage.md"}));
+    explorer.answer();
+    check(window(explorer.view).root.view() == "/home/dev/telar/docs" && !window(explorer.view).follow && explorer.selected() == "/home/dev/telar/docs/usage.md");
+    check(reveal(explorer.view, explorer.state, explorer.context(), {.path = "/home/dev/telar/src/main.cpp"}));
+    explorer.answer();
+    check(window(explorer.view).root.view() == "/home/dev/telar/src" && !window(explorer.view).follow && explorer.selected() == "/home/dev/telar/src/main.cpp");
+    check(explorer.names() == std::vector<std::string>{"main.cpp"});
     check(!reveal(explorer.view, explorer.state, explorer.context(), {}) && !reveal(explorer.view, explorer.state, explorer.context(), {.path = "relative.txt"}), "nothing to show is not shown");
+
+    check(reveal(explorer.view, explorer.state, explorer.context(), {.directory = "/home/dev/telar/docs"}));
+    explorer.answer();
 
     // While a plan waits for its answer the explorer stays where it is.
     explorer.type("dd");

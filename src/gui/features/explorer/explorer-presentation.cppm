@@ -236,7 +236,7 @@ export namespace telar::gui::features::explorer {
   // A line of the help: the group it is listed under, the keys that do it as the map has them,
   // none for a command no key names, and what they do.
   inline constexpr std::size_t help_keys_bytes = 64;
-  inline constexpr std::size_t help_lines = 66;
+  inline constexpr std::size_t help_lines = 67;
 
   struct HelpLine {
     Word group;

@@ -74,9 +74,10 @@ export {
       // ReviewChanged, ReviewComment and ReviewCommented, the explorer's review lens, and the
       // editor's NvimReview, NvimSlots, NvimCard, NvimSlotMeasured and NvimCardAction; cqp00019
       // adds NvimMessageKind::echo, what Neovim says of what was just done, and
-      // NvimPickSource::messages, the picker of the editor's notices. Peers without them reject
-      // the messages.
-      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '1', '9'};
+      // NvimPickSource::messages, the picker of the editor's notices; cqp00020 adds
+      // NvimFilesWritten, the files an editor wrote, which the explorer reads again. Peers without
+      // them reject the messages.
+      inline constexpr SchemaId schema_id{'c', 'q', 'p', '0', '0', '0', '2', '0'};
 
       // The schemas a client of this build can speak with a runtime, oldest first. Each added
       // messages to the one before it and left the layouts of the others alone, so a client that
@@ -102,9 +103,10 @@ export {
         cqp00017,
         cqp00018,
         cqp00019,
+        cqp00020,
       };
 
-      inline constexpr Dialect current_dialect = Dialect::cqp00019;
+      inline constexpr Dialect current_dialect = Dialect::cqp00020;
 
       // The first dialect whose runtime completes from one directory, CompleteWords' path,
       // directory and executable providers; an older one is asked with FindPaths.
@@ -130,7 +132,7 @@ export {
       // an older one is given the tree instead.
       inline constexpr Dialect review_lens = Dialect::cqp00018;
 
-      inline constexpr ds::Array<SchemaId, 19> dialect_schemas{
+      inline constexpr ds::Array<SchemaId, 20> dialect_schemas{
           SchemaId{'8', '7', '6', 'b', '4', '8', '0', 'd'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '2'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '0', '3'},
@@ -149,6 +151,7 @@ export {
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '6'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '7'},
           SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '8'},
+          SchemaId{'c', 'q', 'p', '0', '0', '0', '1', '9'},
           schema_id,
       };
 

@@ -7,6 +7,7 @@ import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.wire.editor;
+import telar.wire.files;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
@@ -63,6 +64,12 @@ export {
       bool opened = false;
       // `:Telar explore` asked for the explorer: see NvimEditor::explored().
       bool explore = false;
+      // The editor wrote files: see NvimEditor::written().
+      bool written = false;
+      // The files its buffers show changed: see NvimScreen::files().
+      bool files = false;
+      // How many of the moves it was told of it answered: see NvimEditor::willMove().
+      std::uint32_t heard = 0;
       // The review module asked the runtime something: see NvimEditor::takeReviews().
       bool review = false;
     };
@@ -75,6 +82,18 @@ export {
       std::uint64_t token = 0;
       ds::Vec<char, ConcurrentMemory> text;
       ds::Vec<NvimSlice, ConcurrentMemory> names;
+    };
+
+    // The files the editor wrote since the runtime last took them, by their absolute paths, as
+    // views of `text`. `everything` when it wrote more than a message holds: no path is kept.
+    struct NvimWritten {
+      static constexpr std::size_t maximum_bytes = 32768;
+
+      explicit NvimWritten(ConcurrentMemory& memory);
+
+      ds::Vec<char, ConcurrentMemory> text;
+      ds::Vec<NvimSlice, ConcurrentMemory> paths;
+      bool everything = false;
     };
 
     // What something in Neovim asks the user through vim.ui.select or vim.ui.input, until it is
@@ -158,8 +177,13 @@ export {
       // clipboard was not read. True once it is queued, or when no Neovim waits for it.
       bool answerClipboard(std::span<const std::uint8_t> reply);
       // A file was moved from `from` to `target`: the buffer that shows it, if one does, shows it
-      // under its new name, with its changes and its undo. Nothing is written for it.
+      // under its new name, with its changes and its undo. Nothing is written for it. An empty
+      // `target` says it was deleted: its buffer goes, unless it has changes.
       bool follow(std::string_view from, std::string_view target);
+      // The moves of `operations` are about to be made: its language servers are asked to update
+      // what names those files while they are still where they knew them. Each call is answered
+      // once, as the pulse's `heard` counts. False when no move was told.
+      bool willMove(std::span<const FileOperation> operations);
       // Selects an item of the completion menu, and takes it when `accept`.
       bool selectMenu(std::uint32_t item, bool accept);
       // Asks for the listed buffers, which arrive as `buffers()` with this token. A list asked
@@ -197,6 +221,10 @@ export {
       // The file the explorer was last asked for, or nothing for the editor's directory.
       [[nodiscard]] std::string_view explored() const noexcept;
       [[nodiscard]] const NvimBufferList& buffers() const noexcept;
+      // The files written since they were last forgotten.
+      [[nodiscard]] const NvimWritten& written() const noexcept;
+      void forgetWritten() noexcept;
+
       // Hands `take` each JSON object the review module sent since, in order, then forgets them.
       template <typename Take>
       [[tbc::generic]] void takeReviews(Take&& take) {
@@ -236,6 +264,7 @@ export {
       void filed(msgpack::Reader& reader);
       void colored(msgpack::Reader& reader);
       void explore(msgpack::Reader& reader);
+      void wrote(msgpack::Reader& reader);
       void listed(msgpack::Reader& reader);
       void reviewed(msgpack::Reader& reader);
       void slotted(msgpack::Reader& reader);
@@ -285,6 +314,9 @@ export {
       // Neovim took none of the last keys: they go again once it drew, having read its input.
       bool input_stalled_ = false;
       NvimBufferList buffers_;
+      NvimWritten written_;
+      // The requests of willMove that Neovim has not answered, the oldest first.
+      ds::Vec<std::uint64_t, ConcurrentMemory> will_moves_;
       // The token of the last list asked for.
       std::uint64_t buffers_asked_ = 0;
       std::uint64_t channel_ = 0;

@@ -308,12 +308,41 @@ vim.api.nvim_create_autocmd({ "BufModifiedSet", "BufEnter", "BufWritePost", "Win
   end,
 })
 
+-- The files written, for what lists files beside the editor to read their directories again:
+-- told once the writes of a command are done, `:wa`'s together. No path says more were written
+-- than a message holds.
+local written, written_bytes = {}, 0
+vim.api.nvim_create_autocmd("BufWritePost", {
+  group = group,
+  callback = function(event)
+    -- The file written, which `:w NAME` makes another than the buffer's.
+    local name = vim.fn.fnamemodify(event.match, ":p")
+    if name:sub(1, 1) ~= "/" or written[name] then
+      return
+    end
+
+    if next(written) == nil then
+      vim.schedule(function()
+        local paths = vim.tbl_keys(written)
+        local fits = #paths <= most_files and written_bytes <= most_file_bytes
+        written, written_bytes = {}, 0
+        vim.rpcnotify(channel, "telar_written", fits and paths or {})
+      end)
+    end
+
+    written[name] = true
+    written_bytes = written_bytes + #name
+  end,
+})
+
 -- A file the explorer moved, or a directory with what is below it: the buffer that shows it
 -- shows it under its new name, with its changes and its undo, and nothing is written for it.
 -- One without changes reads the file again where it is now, so Neovim knows it as written; one
 -- with changes keeps them, and its first `:w` there asks for `!`, as after `:file`.
 local function rename(buffer, name, moved)
-  if not pcall(vim.api.nvim_buf_set_name, buffer, moved) then
+  local renamed, problem = pcall(vim.api.nvim_buf_set_name, buffer, moved)
+  if not renamed then
+    vim.notify(("Telar: %s moved to %s, but its buffer keeps the old name: %s"):format(name, moved, problem), vim.log.levels.WARN)
     return
   end
 
@@ -346,12 +375,110 @@ local function named(path)
   return (real == "/" and "" or real) .. "/" .. tail
 end
 
+local function within(name, path)
+  return name == path or name:sub(1, #path + 1) == path .. "/"
+end
+
+-- Whether `client` asked to hear of `kind` ("willRename" or "didRename") for `path`, by the
+-- filters of its fileOperations.
+local function hears(client, kind, path)
+  local operation = vim.tbl_get(client.server_capabilities or {}, "workspace", "fileOperations", kind)
+  local stat = operation and vim.uv.fs_stat(path)
+  local folder = stat and stat.type == "directory"
+  for _, filter in ipairs(operation and operation.filters or {}) do
+    local pattern = filter.pattern or {}
+    local ignore = pattern.options and pattern.options.ignoreCase
+    local kind_matches = pattern.matches == nil or (pattern.matches == "folder") == folder
+    local ok, glob = pcall(vim.glob.to_lpeg, ignore and pattern.glob:lower() or pattern.glob)
+    if (filter.scheme == nil or filter.scheme == "file") and kind_matches and ok and glob:match(ignore and path:lower() or path) then
+      return true
+    end
+  end
+
+  return false
+end
+
+-- How long the language servers are waited for, all together: the runtime makes the moves
+-- without them past three seconds.
+local will_move_patience = 2000
+
+-- The explorer is about to move `moves`, each `{ from, to }`: the language servers that asked
+-- to hear of it update what names those files, as their own rename would. A file the edit
+-- changed is written when nothing was left unwritten in it, unless it is one that moves: the
+-- explorer moves only the file it saw, and its buffer follows it with the changes.
+function _G.__telar_will_move(moves)
+  local deadline = vim.uv.now() + will_move_patience
+  local before = {}
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    before[buffer] = { loaded = vim.api.nvim_buf_is_loaded(buffer), modified = vim.bo[buffer].modified }
+  end
+
+  for _, client in ipairs(vim.lsp.get_clients()) do
+    local files = {}
+    for _, move in ipairs(moves) do
+      local from = named(move[1])
+      if hears(client, "willRename", from) then
+        table.insert(files, { oldUri = vim.uri_from_fname(from), newUri = vim.uri_from_fname(named(move[2])) })
+      end
+    end
+
+    local left = deadline - vim.uv.now()
+    if #files > 0 and left > 0 then
+      local ok, answer = pcall(client.request_sync, client, "workspace/willRenameFiles", { files = files }, left)
+      if ok and answer and answer.result then
+        pcall(vim.lsp.util.apply_workspace_edit, answer.result, client.offset_encoding)
+      end
+    end
+  end
+
+  for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+    local was = before[buffer]
+    local name = vim.api.nvim_buf_get_name(buffer)
+    local moving = vim.iter(moves):any(function(move)
+      return within(name, named(move[1]))
+    end)
+
+    if vim.bo[buffer].modified and vim.bo[buffer].buftype == "" and not moving and not (was and was.modified) then
+      vim.api.nvim_buf_call(buffer, function()
+        pcall(vim.cmd, "silent update")
+      end)
+
+      -- A file the edit opened goes back to how it was: not loaded, or not there at all.
+      if not vim.bo[buffer].modified and not (was and was.loaded) then
+        pcall(vim.api.nvim_buf_delete, buffer, { unload = was ~= nil })
+      end
+    end
+  end
+end
+
 function _G.__telar_moved(from, to)
   from = named(from)
+  -- A file deleted: the buffer without changes goes with it, and one with changes stays, for
+  -- `:w` to write the file again.
+  if to == "" then
+    for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.bo[buffer].buftype == "" and not vim.bo[buffer].modified and within(vim.api.nvim_buf_get_name(buffer), from) then
+        pcall(vim.api.nvim_buf_delete, buffer, {})
+      end
+    end
+
+    vim.schedule(function()
+      tell_tabs()
+      tell_files()
+    end)
+    return
+  end
+
   for _, buffer in ipairs(vim.api.nvim_list_bufs()) do
     local name = vim.api.nvim_buf_is_valid(buffer) and vim.api.nvim_buf_get_name(buffer) or ""
-    if vim.bo[buffer].buftype == "" and (name == from or name:sub(1, #from + 1) == from .. "/") then
+    if vim.bo[buffer].buftype == "" and within(name, from) then
       rename(buffer, name, to .. name:sub(#from + 1))
+    end
+  end
+
+  for _, client in ipairs(vim.lsp.get_clients()) do
+    if hears(client, "didRename", to) then
+      client:notify("workspace/didRenameFiles", { files = { { oldUri = vim.uri_from_fname(from), newUri = vim.uri_from_fname(to) } } })
     end
   end
 
@@ -741,6 +868,12 @@ for _, name in ipairs({ "start", "start_client" }) do
     local buffer = type(options) == "table" and options.bufnr or nil
     if blocks_lsp(buffer) then
       return nil
+    end
+
+    -- The explorer's moves are told to the language servers, as a rename of theirs would be.
+    if type(config) == "table" then
+      local operations = { workspace = { fileOperations = { willRename = true, didRename = true } } }
+      config = vim.tbl_extend("force", config, { capabilities = vim.tbl_deep_extend("force", config.capabilities or {}, operations) })
     end
 
     return start(config, options)

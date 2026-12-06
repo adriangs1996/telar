@@ -6,6 +6,7 @@ import telar.config.client;
 import telar.gui.features.explorer;
 import telar.wire.editor;
 import telar.wire.files;
+import telar.wire.nvim;
 import telar.wire.review;
 import telar.wire.vocabulary;
 
@@ -259,7 +260,13 @@ namespace {
     action = explorer.type("@");
     check(action.kind == ActionKind::mention && action.pane == 11 && explorer.view.text.view() == "@docs/usage.md ");
     action = explorer.type("gf");
-    check(action.kind == ActionKind::open);
+    check(action.kind == ActionKind::open && action.in == NvimOpenIn::place);
+    action = explorer.type("<C-CR>");
+    check(action.kind == ActionKind::open && action.in == NvimOpenIn::split, "Control and Enter open it in a split");
+    action = explorer.type("<S-CR>");
+    check(action.kind == ActionKind::open && action.in == NvimOpenIn::vertical_split, "Shift and Enter, in a split beside");
+    action = explorer.type("<M-CR>");
+    check(action.kind == ActionKind::open && action.in == NvimOpenIn::tab, "Alt and Enter, in a tab page");
     action = explorer.type("cd");
     check(action.kind == ActionKind::change_directory && action.pane == 13 && explorer.view.text.view() == "/home/dev/telar/docs", "cd goes to the directory a file is in");
     action = explorer.type("s");

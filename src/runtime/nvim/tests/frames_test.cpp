@@ -630,16 +630,17 @@ namespace {
 
       check(tabs.current_tab == 1 && tabs.tabs.size() == 1 && tabs.tabs[0].name == "main.cpp", "the tabs by name");
       check(frames.messageList(screen).empty(), "a surface that never changed is not sent");
-      check(frames.openFiles(screen).empty(), "nor are the files of an editor that told none");
 
-      // The files its buffers show go to a client that has not seen them, and once.
+      // The files its buffers show are told whole, and change once.
       const std::array shown{NvimOpenFile{.path = "/work/main.cpp", .modified = true}, NvimOpenFile{.path = "/work/README.md"}};
+      std::size_t told = 0;
 
       check(screen.showFiles(shown) && !screen.showFiles(shown));
-
-      const auto files = decoded<NvimOpenFiles>(frames.openFiles(screen), scratch);
-
-      check(files.pane_id == pane_id && files.files.size() == 2 && files.files[0].path == "/work/main.cpp" && files.files[0].modified && files.files[1].path == "/work/README.md" && !files.files[1].modified);
+      tellOpenFiles(pane_id, screen.files(), [&](const NvimOpenFiles& files) {
+        ++told;
+        check(files.pane_id == pane_id && files.files.size() == 2 && files.files[0].path == "/work/main.cpp" && files.files[0].modified && files.files[1].path == "/work/README.md" && !files.files[1].modified);
+      });
+      check(told == 1);
 
       // The selection moves: the client keeps the items it has.
       redraw(screen, memory, 1, [](msgpack::Writer& writer) {
@@ -786,6 +787,7 @@ namespace {
   const telar::testing::Case case_scroll{"nvim_frames.scroll_is_replayed", scrollIsReplayed};
   const telar::testing::Case case_frame{"nvim_frames.float_frame_is_sent_when_it_changes", floatFrameIsSentWhenItChanges};
   const telar::testing::Case case_text{"nvim_frames.screen_text_is_composed", screenTextIsComposed};
+
   // hl_attr_define of highlight `id`, made of the groups `names` as ext_hlstate says.
   void defineSlot(msgpack::Writer& writer, std::uint32_t id, std::initializer_list<std::string_view> names) {
     writer.array(2);
