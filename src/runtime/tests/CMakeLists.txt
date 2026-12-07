@@ -2,7 +2,7 @@
 # The tests of one domain live in its own tests/ folder (tools/check-cpp-modules.py, rule 9).
 telar_add_tests(runtime-tests LABEL runtime.integration DIRECTORY .
   LINK runtime-agents runtime-resources-history runtime-history runtime-sqlite runtime-workspaces-editors runtime-terminal-graphics runtime-resources-search runtime-host runtime-resources-completion-suggestions runtime-transport runtime-workers runtime-traffic
-    runtime-traffic-exchange_capture runtime-traffic-tap runtime-workspaces runtime-workspaces-worktrees
+    runtime-traffic-exchange_capture runtime-traffic-tap runtime-workspaces runtime-resources-worktrees
     runtime-terminal-command_capture runtime-resources-completion-shell_words runtime-terminal-shell_integration runtime-resources-completion-shell_words-tests-support
     telar::base telar::config telar::platform telar::vocabulary telar::wire)
 

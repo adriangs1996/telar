@@ -23,13 +23,13 @@ import telar.git.checkout;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.worktrees.detection;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
 import telar.platform.process;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
-import telar.runtime.workspaces.worktrees.git_probe;
+import telar.runtime.resources.worktrees.git_probe;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 

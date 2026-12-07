@@ -11,7 +11,7 @@ import telar.tbc;
 
 import telar.runtime.history.event;
 import telar.runtime.workers.request_worker;
-import telar.runtime.workspaces.worktrees.git_probe;
+import telar.runtime.resources.worktrees.git_probe;
 
 import telar.runtime.resources.history;
 import telar.runtime.workers.background_executor;

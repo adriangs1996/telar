@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.workspaces.worktrees.git_probe;
+module telar.runtime.resources.worktrees.git_probe;
 
 import std;
 import telar.sys.posix;

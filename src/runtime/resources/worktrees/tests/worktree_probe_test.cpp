@@ -20,7 +20,7 @@ import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.workspaces.git_probe;
-import telar.runtime.workspaces.worktrees.git_probe;
+import telar.runtime.resources.worktrees.git_probe;
 import telar.vocabulary;
 import telar.platform.process;
 import telar.base.ds;

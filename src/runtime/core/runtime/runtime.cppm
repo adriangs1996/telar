@@ -29,7 +29,8 @@ import telar.runtime.state.memory.limits;
 import telar.runtime.state.memory.shutdown;
 
 import telar.runtime.host.local_listener;
-import telar.runtime.workspaces.worktrees.git_probe;
+import telar.runtime.resources.worktrees.git_probe;
+import telar.runtime.resources.worktrees.detection;
 
 import telar.runtime.core.runtime_telemetry;
 import telar.runtime.traffic.tap.exchange;

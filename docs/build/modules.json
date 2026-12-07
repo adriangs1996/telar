@@ -148,7 +148,6 @@
       "resources/completion/words",
       "resources/completion/shell_words",
       "workspaces",
-      "workspaces/worktrees",
       "nvim",
       "metrics",
       "terminal",
@@ -1068,7 +1067,9 @@
     "src/runtime/resources/workspaces/rename/rename.cppm": "telar.runtime.resources.workspaces.rename",
     "src/runtime/resources/workspaces/stream_snapshots/stream_snapshots.cppm": "telar.runtime.resources.workspaces.stream_snapshots",
     "src/runtime/resources/worktrees/add/add.cppm": "telar.runtime.resources.worktrees.add",
+    "src/runtime/resources/worktrees/detection/detection.cppm": "telar.runtime.resources.worktrees.detection",
     "src/runtime/resources/worktrees/forget/forget.cppm": "telar.runtime.resources.worktrees.forget",
+    "src/runtime/resources/worktrees/git_probe/git_probe.cppm": "telar.runtime.resources.worktrees.git_probe",
     "src/runtime/resources/worktrees/launch/launch.cppm": "telar.runtime.resources.worktrees.launch",
     "src/runtime/resources/worktrees/list/list.cppm": "telar.runtime.resources.worktrees.list",
     "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
@@ -1161,8 +1162,7 @@
     "src/runtime/workers/request_worker/request_worker.cppm": "telar.runtime.workers.request_worker",
     "src/runtime/workspaces/editors/remote_editor/remote_editor.cppm": "telar.runtime.workspaces.editors.remote_editor",
     "src/runtime/workspaces/git_probe/git_probe.cppm": "telar.runtime.workspaces.git_probe",
-    "src/runtime/workspaces/git_status/git_status.cppm": "telar.runtime.workspaces.git_status",
-    "src/runtime/workspaces/worktrees/git_probe/git_probe.cppm": "telar.runtime.workspaces.worktrees.git_probe"
+    "src/runtime/workspaces/git_status/git_status.cppm": "telar.runtime.workspaces.git_status"
   },
   "textual_boundaries": {
     "lib/base/include/telar_base/diagnostics/config.hpp": "Project macro header: TELAR_DIAGNOSTIC, TELAR_DIAGNOSTICS and TELAR_ASSERT; includes nothing",
@@ -1711,7 +1711,9 @@
       "telar.runtime.resources.monitor",
       "telar.runtime.resources.search.path_index",
       "telar.runtime.resources.search.paths",
-      "telar.runtime.resources.search.text_search"
+      "telar.runtime.resources.search.text_search",
+      "telar.runtime.resources.worktrees.detection",
+      "telar.runtime.resources.worktrees.git_probe"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",
@@ -1779,8 +1781,7 @@
     "src/runtime/workspaces": [
       "telar.runtime.workspaces.editors.remote_editor",
       "telar.runtime.workspaces.git_probe",
-      "telar.runtime.workspaces.git_status",
-      "telar.runtime.workspaces.worktrees.git_probe"
+      "telar.runtime.workspaces.git_status"
     ]
   },
   "typed_folders": [

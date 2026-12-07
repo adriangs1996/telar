@@ -293,7 +293,7 @@ configuration and compilation errors fail the command. No fixes are applied.
 | `history/` | SQLite ownership, migrations, command persistence, imports and queries. |
 | `review/` | The review of a change set: git's diff read into hunks with stable ids, the viewed hunks and comments in `review.db`, and the worker that answers the editor and the clients. |
 | `workspaces/` | Git status and typed background requests for root Git branch and dirty state. |
-| `workspaces/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
+| `resources/worktrees/` | Linked-worktree discovery and Git status/base-distance observation. |
 | `workspaces/editors/` | Existing Neovim, Vim and Emacs endpoint discovery and process validation. |
 | `paths/` | Bounded path indexes, filesystem/Git discovery, fuzzy ranking and highlights. |
 | `suggestions/` | A reusable Pi RPC process, bounded messages, deadlines and idle shutdown. |

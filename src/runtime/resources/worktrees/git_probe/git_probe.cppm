@@ -1,4 +1,4 @@
-export module telar.runtime.workspaces.worktrees.git_probe;
+export module telar.runtime.resources.worktrees.git_probe;
 
 import std;
 import telar.tbc;
