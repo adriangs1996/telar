@@ -9,9 +9,9 @@ import telar.wire.editor;
 
 export namespace telar::runtime::resources::completion {
 
-  // Suggests the rest of a pane's command, from the prompt the loop built of its screen.
+  // Suggests the rest of a pane's command, from the prompt BuildPrompt built of its screen.
   struct SuggestCommand {
-    using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::SuggestCommand>>;
+    using Triggers = dispatch::Triggers<dispatch::OnPassed<telar::SuggestCommand>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<suggestions::Generator>>;
 

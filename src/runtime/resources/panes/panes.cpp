@@ -25,5 +25,7 @@ namespace telar::runtime::resources::panes {
     return "Unexpected";
   }
 
+  Screens::Screens(tbc::mut_a<PaneStore> panes) noexcept
+      : panes_(panes) {}
 
 }

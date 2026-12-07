@@ -750,6 +750,11 @@ export {
       std::uint64_t pane = 0;
     };
 
+    // A client could not be sent even the failure of its request: it is let go.
+    struct ClientUnreachable {
+      std::uint64_t client = 0;
+    };
+
   }
 
   namespace telar::runtime {

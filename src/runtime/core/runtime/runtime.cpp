@@ -10,6 +10,7 @@ import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
 import telar.runtime.resources.editor.provision;
 import telar.runtime.resources.editor.read_nvim_output;
+import telar.runtime.resources.completion.deliver_words;
 import telar.runtime.resources.search.path_index;
 import telar.ghostty.vt;
 import telar.sys.process;
@@ -21,7 +22,6 @@ import telar.runtime.terminal.text_reader;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
-import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.diagnostics.line;
 import telar.runtime.agents.observation.processor;
 import telar.base.ds;
@@ -2386,49 +2386,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteWords& message) {
-    // A shell's request let go to make room is answered with no words, maybe to another client.
-    if (const auto dropped = completion_.completeWords(model_.panes, requireClient(clients_, identity), message)) {
-      deliverShellWords(*dropped, {}, false);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const SuggestCommand& message) {
-    auto& client = requireClient(clients_, identity);
-
-    if (!background_.suggestionsAvailable()) {
-      client.connection.send(CommandSuggestion{.request_id = message.request_id, .status = SuggestionStatus::unavailable});
-      return;
-    }
-
-    // A suggestion reads what a terminal shows.
-    auto pane = asTerminal(model_.panes.find(message.pane_id));
-    if (!pane) {
-      client.connection.send(CommandSuggestion{.request_id = message.request_id, .status = SuggestionStatus::failed});
-      return;
-    }
-
-    try {
-      // The screen a suggestion reads: its last rows, as much of them as a prompt keeps.
-      constexpr std::size_t suggestion_screen_bytes = 4096;
-      constexpr std::uint16_t suggestion_screen_rows = 24;
-      TextReader reader{memory_, pane.getMut().body.terminal, suggestion_screen_bytes};
-
-      reader.read(PaneTextSource::screen, suggestion_screen_rows);
-      const auto prompt = resources::completion::suggestions::suggestionPrompt(memory_, {.cwd = pane->core.cwd, .screen = reader.text(), .request = message.text});
-
-      submitBackground(background_, client, message, RequestContext{.prompt = prompt});
-    } catch (const RequestError&) {
-      client.connection.send(CommandSuggestion{.request_id = message.request_id, .status = SuggestionStatus::failed});
-    } catch (const std::bad_alloc&) {
-      client.connection.send(CommandSuggestion{.request_id = message.request_id, .status = SuggestionStatus::failed});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::InputSent& event) {
     agents_.observeInput(event.pane, event.bytes);
   }
@@ -2437,6 +2394,12 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::PtyServiced& event) {
     observations_.observe(model_, agents_, event.pane);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::on(resources::clients::DropUnreachable /*listener*/, const state::memory::events::ClientUnreachable& event) {
+    dropClient(event.client);
   }
 
   template <EventLoop Poller, typename Background>
@@ -3441,10 +3404,14 @@ namespace telar::runtime {
       }
     });
 
-    completion_.collect([&](const resources::completion::WordResult& result) {
-      deliverWords(result);
-    }, [&](const resources::completion::ShellCompletionResult& result) {
-      deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
+    completion_.collect([&](const auto& result) {
+      Lender lender{*this, 0};
+
+      dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
+    }, [&](const auto& result) {
+      Lender lender{*this, 0};
+
+      dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
     });
 
     worktrees_.collectDetected(model_.worktrees, model_.panes);
@@ -3484,65 +3451,6 @@ namespace telar::runtime {
 
     if constexpr (requires { background_.collectHistoryChanges(deliver); }) {
       background_.collectHistoryChanges(deliver);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverWords(const resources::completion::WordResult& result) {
-    auto* client = clients_.find(result.client);
-    if (client == nullptr) {
-      return;
-    }
-
-    // A reply the wire refuses fails its request alone; a client that cannot take even that is dropped.
-    try {
-      if (result.spec) {
-        client->connection.send(CommandSpec{.request_id = result.request, .command = result.command, .state = result.spec_state, .digest = result.digest, .source = result.source, .expansion = result.expansion});
-        return;
-      }
-
-      ds::Vec<CompletionWord, ConcurrentMemory> words{memory_};
-
-      words.reserve(result.words.size());
-      for (const auto& word : result.words) {
-        words.push({.text = word.text.view(), .description = word.description.view()});
-      }
-
-      client->connection.send(CompletionWords{.request_id = result.request, .truncated = result.truncated, .words = words.view()});
-    } catch (const EncodingError& error) {
-      if (!client->connection.trySend(RequestFailed{.request_id = result.request, .code = FailureCode::internal, .message = error.what()})) {
-        dropClient(result.client);
-      }
-    } catch (...) {
-      if (!client->connection.trySend(RequestFailed{.request_id = result.request, .code = FailureCode::resource_limit, .message = "Runtime memory or capacity limit reached"})) {
-        dropClient(result.client);
-      }
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverShellWords(resources::completion::ShellCompletionAsked asked, std::span<const resources::completion::ShellWord> found, bool truncated) {
-    const auto [client_id, request_id] = asked;
-    auto* client = clients_.find(client_id);
-    if (client == nullptr) {
-      return;
-    }
-
-    try {
-      ds::Vec<CompletionWord, ConcurrentMemory> words{memory_};
-
-      words.reserve(found.size());
-      for (const auto& word : found) {
-        words.push({.text = word.text.view(), .description = word.description.view()});
-      }
-
-      client->connection.send(CompletionWords{.request_id = request_id, .truncated = truncated, .words = words.view()});
-    } catch (...) {
-      if (!client->connection.trySend(RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = "Runtime memory or capacity limit reached"})) {
-        dropClient(client_id);
-      }
     }
   }
 

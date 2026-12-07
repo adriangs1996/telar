@@ -14,6 +14,7 @@ import telar.runtime.transport.connection;
 import telar.platform.process;
 import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration;
+import telar.runtime.terminal.text_reader;
 import telar.base.text;
 import telar.base.text.utf8;
 import telar.wire.files;
@@ -971,6 +972,38 @@ export {
       }
 
       tbc::mut_a<Resource> resource_;
+      tbc::mut_a<PaneStore> panes_;
+    };
+
+    // Hands `use` the directory of terminal `pane_id` and the text of its last `rows` rows, at most
+    // `bytes` of it; false when it is no terminal.
+    template <typename Use>
+    [[tbc::generic]] inline bool readScreen(PaneStore& panes, std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
+      auto found = asTerminal(panes.find(pane_id));
+      if (!found) {
+        return false;
+      }
+
+      auto pane = found.getMut();
+      TextReader reader{memory, pane.body.terminal, bytes};
+
+      reader.read(PaneTextSource::screen, rows);
+      use(std::string_view{pane.core.cwd}, reader.text());
+      return true;
+    }
+
+    // The screens of the terminal panes as another resource reads them: reading a terminal's text
+    // lays out its rows, which writes the terminal.
+    class [[tbc::generic]] Screens {
+    public:
+      explicit Screens(tbc::mut_a<PaneStore> panes) noexcept;
+
+      template <typename Use>
+      [[tbc::generic]] inline bool read(std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
+        return readScreen(panes_, pane_id, memory, bytes, rows, use);
+      }
+
+    private:
       tbc::mut_a<PaneStore> panes_;
     };
 

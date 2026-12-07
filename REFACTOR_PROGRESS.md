@@ -25,8 +25,8 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] editor open (CreateNvimPane, NvimOpen): CreateNvimPane pasa por el worker del editor (`editor/prepare`); colocar el pane sigue en `WorkspaceService::createEditor` hasta workspaces
 - [x] editor open_from_pane: el paso del loop es `editor/find_editors`, que pasa la request (`OnPassed`) a `open_from_pane`
 - [x] editor read_nvim_output (OnReadable): la lectura de las tuberías de Neovim. Lo que el editor dijo y se reparte en cada vuelta (`relay`: buffers, portapapeles, review, ficheros escritos, movimientos oídos) va con `refreshPane`, que sigue en el Runtime como el del terminal, y sale en la fase 6
-- [ ] completion CompleteWords y el reparto de lo encontrado (OnFinished<WordResult>)
-- [ ] completion suggest_command: el paso del loop (leer la pantalla y montar el prompt)
+- [x] completion CompleteWords y el reparto de lo encontrado: `completion/deliver_words` (`OnFinished<WordResult>`, `OnFinished<ShellCompletionResult>`); un cliente que no acepta ni el fallo se anuncia con `ClientUnreachable`, que suelta `clients/drop_unreachable`
+- [x] completion suggest_command: el paso del loop es `completion/build_prompt`, que lee la pantalla por `resources::panes::Screens` y pasa la request (`OnPassed`) a `suggest_command`
 - [ ] history watch (WatchHistory) y la publicación de cambios (`deliverHistoryChanges`)
 - [ ] history record_command (OnEvent<CommandFinished>)
 - [ ] history: separar `history::Reader` para que las consultas declaren `Reads<Database>`
@@ -205,6 +205,12 @@ Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
 `Moves`/`HeldChanges` son de files. Avisan a los editores por `resources::panes::Editors`
 (`panes.cppm`), una vista que el loop presta con el recurso y la tabla, como `resources::Clients`.
 
+- `completion/build_prompt` lee la pantalla de un terminal por `resources::panes::Screens`
+  (`panes.cppm`): leer texto del terminal escribe el terminal (dispone sus filas), que es de panes.
+  La lógica (montar el prompt, decidir si se pide) es de completion.
+- `state::memory::events::ClientUnreachable`: un recurso que no puede mandar a un cliente ni el
+  fallo de su request lo anuncia; `clients/drop_unreachable` lo escucha. Soltar un cliente sigue en
+  el Runtime (`dropClient` desconecta sus ejecuciones y panes) hasta la fase 6.
 - Para que files llame a panes, `resources/panes` baja en el orden de capas, justo encima de
   `resources/clients`. Deja de importar `editor.provision`: quien abre un editor
   (`launchEditor`) le pasa el entorno de `resources::editor::nvimEnvironment`, que antes ponía

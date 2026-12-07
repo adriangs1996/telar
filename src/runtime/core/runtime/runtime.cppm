@@ -60,7 +60,6 @@ import telar.base.text.json;
 import telar.runtime.traffic.exchange_capture.pipeline;
 import telar.runtime.host.stream_read_buffer;
 import telar.runtime.core.delivery.client_delivery;
-import telar.runtime.resources.completion.words;
 import telar.runtime.resources.completion.shell_words;
 import telar.config.core;
 import telar.base.diagnostics;
@@ -71,6 +70,7 @@ import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
+import telar.runtime.resources.clients.drop_unreachable;
 import telar.runtime.resources.editor.opening;
 import telar.runtime.resources.editor.prepare;
 import telar.runtime.diagnostics.runtime_counters;
@@ -721,6 +721,7 @@ export {
       void on(resources::agents::ObservePanes listener, const state::memory::events::InputSent& event);
       void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
       void on(resources::workspaces::CloseExitedPanes listener, const state::memory::events::PaneExited& event);
+      void on(resources::clients::DropUnreachable listener, const state::memory::events::ClientUnreachable& event);
 
       // The state an entry of the loop borrows for the request of one client
       // (dispatch::Access asks for each grant).
@@ -838,6 +839,31 @@ export {
             return background.editorBusy();
           }
         };
+
+        // The suggestions' worker, which a command is suggested on when the person turned it on.
+        struct [[tbc::generic]] SuggestionLane {
+          Background& background;
+
+          [[tbc::generic]] inline void operator()(const ClientSession& client, const SuggestCommand& request, const RequestContext& context) const {
+            submitBackground(background, client, request, context);
+          }
+
+          [[nodiscard]] [[tbc::generic]] inline bool available() const noexcept {
+            return background.suggestionsAvailable();
+          }
+        };
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<SuggestCommand>>
+        [[tbc::generic]] inline auto lend() {
+          return SuggestionLane{runtime.background_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::panes::Screens>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::panes::Screens{runtime.model_.panes};
+        }
 
         template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<CreateNvimPane>>
@@ -962,7 +988,6 @@ export {
 
       // Values for a completion: found where the pane's shell runs, from its own PATH and
       // directory when its integration reported them.
-      void handle(std::uint64_t identity, const CompleteWords& message);
 
       // A command's completion spec, for a command the pane's shell runs. A remote shell's
       // commands are its host's, which this runtime cannot tell.
@@ -970,8 +995,6 @@ export {
       // What a completion asks for, from the PATH and shell of the pane's shell where its
       // integration reported them, this runtime's PATH otherwise.
       // The request shares the names the pane's shell reported, region `a`.
-
-      void handle(std::uint64_t identity, const SuggestCommand& message);
 
       void handle(std::uint64_t identity, const OpenPane& message);
 
@@ -1091,12 +1114,6 @@ export {
       void tellEditorsAgents();
       // Shows the person at an editor pane a warning of the review's.
       void noticeReview(std::uint64_t pane_id, std::string_view message);
-
-      // A completion's words, or a command's spec, for the client that asked.
-      void deliverWords(const resources::completion::WordResult& result);
-      // Fails the waiting completion request the word service let go to make room, if it did.
-      // What the pane's shell completed, or no words for a line it was not asked for.
-      void deliverShellWords(resources::completion::ShellCompletionAsked asked, std::span<const resources::completion::ShellWord> found, bool truncated);
       // A pane `ssh` reached: its files, its shell's words and what its providers offer come from its host.
 
       // A background worker's reply to `client_id`'s request: history failures become limits, the
