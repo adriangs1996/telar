@@ -60,6 +60,7 @@ import telar.runtime.core.execution_service;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.core.runtime_telemetry;
+import telar.runtime.resources.limits;
 
 namespace telar::runtime {
   using namespace state::memory;

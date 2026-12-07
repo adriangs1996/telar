@@ -46,6 +46,7 @@ import telar.config.core;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.runtime.history.event;
 import telar.base.ds;
+import telar.runtime.state.memory.limits;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -577,19 +578,6 @@ export {
     };
 
     ProgramTitle programTitle(const Pane& pane) noexcept;
-
-  }
-}
-
-// Interface: model/runtime_limits.cppm
-export {
-  namespace telar::runtime {
-
-    struct RuntimeLimits {
-      LimitLedger runtime;
-      LimitLedger clients;
-      std::uint64_t refused_reports = 0;
-    };
 
   }
 }

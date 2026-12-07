@@ -64,6 +64,7 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
 import telar.runtime.terminal.ghostty;
 import telar.base.ds;
+import telar.runtime.resources.limits;
 
 namespace telar::runtime {
   using namespace state::memory;

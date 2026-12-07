@@ -68,6 +68,7 @@ import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.runtime.core.execution_service;
 import telar.base.ds;
+import telar.runtime.resources.limits;
 
 namespace telar::runtime {
   using namespace state::memory;

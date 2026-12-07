@@ -1025,6 +1025,7 @@
     "src/runtime/resources/history/read_output/read_output.cppm": "telar.runtime.resources.history.read_output",
     "src/runtime/resources/history/rewrite/rewrite.cppm": "telar.runtime.resources.history.rewrite",
     "src/runtime/resources/history/watch/watch.cppm": "telar.runtime.resources.history.watch",
+    "src/runtime/resources/limits/limits.cppm": "telar.runtime.resources.limits",
     "src/runtime/resources/limits/query/query.cppm": "telar.runtime.resources.limits.query",
     "src/runtime/resources/limits/report/report.cppm": "telar.runtime.resources.limits.report",
     "src/runtime/resources/monitor/control_process/control_process.cppm": "telar.runtime.resources.monitor.control_process",
@@ -1073,6 +1074,7 @@
     "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
     "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
     "src/runtime/state/memory/clients/clients.cppm": "telar.runtime.state.memory.clients",
+    "src/runtime/state/memory/limits/limits.cppm": "telar.runtime.state.memory.limits",
     "src/runtime/state/memory/shutdown/shutdown.cppm": "telar.runtime.state.memory.shutdown",
     "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
     "src/runtime/suggestions/engine/engine.cppm": "telar.runtime.suggestions.engine",
@@ -1699,8 +1701,9 @@
       "telar.runtime.plugins.worker"
     ],
     "src/runtime/resources": [
+      "telar.runtime.resources.clients",
       "telar.runtime.resources.history",
-      "telar.runtime.resources.clients"
+      "telar.runtime.resources.limits"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",
@@ -1715,6 +1718,7 @@
     "src/runtime/state": [
       "telar.runtime.state.memory.client_layouts",
       "telar.runtime.state.memory.clients",
+      "telar.runtime.state.memory.limits",
       "telar.runtime.state.memory.shutdown",
       "telar.runtime.state.memory.slot_store"
     ],

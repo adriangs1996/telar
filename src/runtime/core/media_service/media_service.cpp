@@ -9,6 +9,7 @@ import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.stream_read_buffer;
 import telar.wire.agents;
 import telar.base.ds;
+import telar.runtime.resources.limits;
 
 namespace telar::runtime {
   using namespace state::memory;

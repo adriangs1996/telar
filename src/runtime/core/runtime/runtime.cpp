@@ -26,6 +26,7 @@ import telar.runtime.suggestions.engine;
 import telar.runtime.diagnostics.line;
 import telar.runtime.agents.observation.processor;
 import telar.base.ds;
+import telar.runtime.resources.limits;
 
 namespace telar::runtime {
   using namespace state::memory;
