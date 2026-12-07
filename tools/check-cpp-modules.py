@@ -435,11 +435,14 @@ def check_common_ancestor(interfaces, sources, rule, generated):
     alone, so what several share lives in state/ or a folder of its own. A unit of a resource
     imports of another resource only its public interface, resources/<r>/<r>.cppm; a module nobody
     imports is dead. A generated module lives where its generator puts it and does not place what
-    it imports: the entry table reaches every entry's declaration, which lives in its entry.
+    it imports: the entry table reaches every entry's declaration, which lives in its entry. Nor
+    does the composition, `ancestor_rule.composition`: it builds every domain from its top module,
+    which stays with its domain: what the composition alone imports is placed by nothing.
     `ancestor_rule.mode` is warn while the runtime is moving into resources, error after."""
     folders = tuple(rule.get('folders', ()))
     if not folders:
         return 'no ancestor rule'
+    composition = tuple(folder + '/' for folder in rule.get('composition', ()))
     by_module = {name.split(':')[0]: PurePosixPath(path).parent for path, name in interfaces.items() if ':' not in name}
     importers = collections.defaultdict(set)
     for path, text in sources.items():
@@ -463,6 +466,8 @@ def check_common_ancestor(interfaces, sources, rule, generated):
             continue
         if not found:
             problems.append(f'{name} has no importer outside tests and tools; delete it or use it')
+            continue
+        if composition and all((str(place) + '/').startswith(composition) for place in found):
             continue
         common = PurePosixPath(os.path.commonpath([str(place) for place in found]))
         if str(common) + '/' in resources:

@@ -8,7 +8,7 @@ import std;
 import telar.ghostty.vt;
 import telar.sys.posix;
 
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 
 import telar.runtime.terminal.osc_scanner;
 import telar.runtime.terminal.graphics.prepared_images;

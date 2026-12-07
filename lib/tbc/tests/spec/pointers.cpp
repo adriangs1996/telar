@@ -427,7 +427,7 @@ namespace pointers {
 
 // CASE: pointer.reference_field_read
 // PAIR: pointer.reference_field
-// SOURCE: src/runtime/traffic/tls/interception/interception.cppm :: TlsStream::peekView
+// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: TlsStream::peekView
 // STATUS: implemented
 // CONTRACT: Reading a reference field yields what its referent holds, not the referent itself; a result that names the referent's region rather than the reference's, as `&'s &'b str` does, needs one region per level.
 // SCENARIO: The local view refers to the caller's string, so the view read back may be returned; accept.
@@ -441,7 +441,7 @@ std::string_view pointerReferenceFieldRead(const std::string& text) {
 
 // CASE: pointer.reference_field_dead
 // PAIR: pointer.reference_field
-// SOURCE: src/runtime/traffic/tls/interception/interception.cppm :: TlsStream::peekView
+// SOURCE: src/runtime/traffic/proxy/interception/interception.cppm :: TlsStream::peekView
 // STATUS: implemented
 // CONTRACT: Reading a reference field yields what its referent holds, not the referent itself.
 // SCENARIO: The view read back refers to a local string that dies on return.
@@ -485,7 +485,7 @@ void pointerNestedReferenceDead(pointers::relay& out) {
 
 // CASE: pointer.aggregate_reference_member
 // PAIR: pointer.aggregate_reference
-// SOURCE: src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm :: Http1InterceptedRelay::Sink
+// SOURCE: src/runtime/traffic/proxy/runtime/intercepted_relay/intercepted_relay.cppm :: Http1InterceptedRelay::Sink
 // STATUS: implemented
 // CONTRACT: An aggregate's reference member is bound to its initializer, so operations through it reach the referent.
 // SCENARIO: Clearing the string through the member invalidates an earlier view of it.
@@ -500,7 +500,7 @@ void pointerAggregateReferenceMember(std::string& text) {
 
 // CASE: pointer.aggregate_reference_read
 // PAIR: pointer.aggregate_reference
-// SOURCE: src/runtime/traffic/proxy/intercepted_relay/intercepted_relay.cppm :: Http1InterceptedRelay::Sink
+// SOURCE: src/runtime/traffic/proxy/runtime/intercepted_relay/intercepted_relay.cppm :: Http1InterceptedRelay::Sink
 // STATUS: implemented
 // CONTRACT: An aggregate's reference member is bound to its initializer, so operations through it reach the referent.
 // SCENARIO: The view is read before the string is cleared through the member; accept.

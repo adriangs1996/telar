@@ -122,7 +122,7 @@ import telar.base.memory.sensitive;
 import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.traffic.http2.tests.http2_fixture;
+import telar.runtime.traffic.proxy.http2.tests.http2_fixture;
 import telar.tls.tests.tls_fixture;
 import telar.runtime.traffic.redirect.socket_owners;
 import telar.runtime.traffic.redirect.ingress;
@@ -135,7 +135,7 @@ import telar.runtime.traffic.proxy.authenticate;
 import telar.runtime.traffic.redirect.direction;
 import telar.runtime.traffic.redirect.pf_rules;
 import telar.runtime.traffic.redirect.record;
-import telar.runtime.traffic.tls.interception;
+import telar.runtime.traffic.proxy.interception;
 import telar.runtime.traffic.tap.frames;
 import telar.runtime.traffic.tap.protocol;
 import telar.tls;
@@ -145,8 +145,8 @@ import telar.runtime.host.signals;
 import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.runtime.traffic.control_protocol;
 import telar.runtime.traffic.http.message;
-import telar.runtime.traffic.http2.direction_observer;
-import telar.runtime.traffic.http2.frame_reader;
+import telar.runtime.traffic.proxy.direction_observer;
+import telar.runtime.traffic.proxy.http2.frame_reader;
 import telar.base.ds;
 
 namespace {

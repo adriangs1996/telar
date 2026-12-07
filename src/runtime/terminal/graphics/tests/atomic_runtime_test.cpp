@@ -30,7 +30,7 @@ import telar.runtime.terminal.text_reader;
 import telar.vocabulary;
 import telar.base.text;
 import telar.platform.graphics;
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 import telar.base.ds;
 
 namespace {

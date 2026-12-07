@@ -21,7 +21,7 @@ import telar.wire.content;
 import telar.wire.pane_io;
 import telar.config.runtime;
 import telar.runtime.terminal.control;
-import telar.runtime.terminal.control.engine;
+import telar.runtime.terminal.text_reader.engine;
 import telar.runtime.terminal.control.clipboard;
 import telar.runtime.terminal.ghostty;
 import telar.runtime.terminal.kitty;

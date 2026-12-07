@@ -150,7 +150,7 @@ foreach(domain IN ITEMS diagnostics transport dispatch server/config host traffi
     state/memory resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review
     resources/agents resources/panes resources/workspaces dispatch/entry_table
-    traffic/http1 traffic/http traffic/exchange_capture traffic/http2 traffic/tls traffic/redirect
+    traffic/http1 traffic/http traffic/exchange_capture traffic/proxy/http2 traffic/proxy/runtime/tls traffic/redirect
     traffic traffic/proxy plugins state/disk server)
   add_subdirectory(${domain})
 endforeach()

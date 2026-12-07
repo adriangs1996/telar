@@ -17,7 +17,7 @@ import telar.base.text;
 import telar.platform.primitives;
 import telar.testing;
 import telar.runtime.terminal.graphics.pane_media;
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 import telar.base.ds;
 
 namespace {

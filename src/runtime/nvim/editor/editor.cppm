@@ -11,7 +11,7 @@ import telar.wire.files;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
-import telar.runtime.nvim.rpc;
+import telar.runtime.nvim.editor.rpc;
 import telar.runtime.nvim.screen;
 
 // Interface: nvim/editor.cppm

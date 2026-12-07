@@ -59,7 +59,7 @@ import telar.runtime.resources.panes.media;
 import telar.platform.graphics;
 import telar.runtime.terminal.text_reader;
 import telar.wire.vocabulary;
-import telar.runtime.terminal.graphics.file_input;
+import telar.runtime.terminal.graphics.pane_media.file_input;
 import telar.runtime.terminal.graphics.pane_media;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;

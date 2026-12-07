@@ -13,7 +13,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.testing.test_byte_stream;
 import telar.runtime.traffic.http1.head;
-import telar.runtime.traffic.proxy.intercepted_relay;
+import telar.runtime.traffic.proxy.runtime.intercepted_relay;
 import telar.runtime.traffic.proxy.runtime;
 import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.base.ds;

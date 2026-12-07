@@ -1,11 +1,11 @@
 telar_add_domain(runtime terminal
   EXCLUDE graphics command_capture shell_integration shell_completion
   SOURCES
-    control/checksum/checksum.cpp
+    text_reader/engine/checksum/checksum.cpp
     control/clipboard/clipboard.cpp
     control/control.cpp
-    control/engine/engine.cpp
-    control/glyph/glyph.cpp
+    text_reader/engine/engine.cpp
+    text_reader/engine/glyph/glyph.cpp
     control/graphics_payload.cpp
     control/pty_response_queue.cpp
     control/vt_state.cpp

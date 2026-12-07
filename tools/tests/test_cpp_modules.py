@@ -683,6 +683,16 @@ class CommonAncestor(unittest.TestCase):
         self.assertEqual(self.check(sources, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.agents.list', 'telar.runtime.resources.panes.open'}}),
                          '0 modules against the common ancestor')
 
+    def test_the_composition_does_not_place_what_it_imports(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\n',
+                   'src/runtime/server/server/server.cpp': 'import telar.runtime.host.probe;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.resources.agents.list;\n'}
+        rule = dict(self.RULE, composition=['src/runtime/server'])
+
+        self.assertEqual(checker.check_common_ancestor(self.INTERFACES, sources, rule, {}), '0 modules against the common ancestor')
+        with self.assertRaisesRegex(RuntimeError, 'telar.runtime.host.probe lives in src/runtime/host/probe, above src/runtime/server/server'):
+            self.check(sources)
+
     def test_a_generated_module_lives_where_its_generator_puts_it(self):
         interfaces = dict(self.INTERFACES, **{'src/runtime/dispatch/entry_table/entry_table.cppm': 'telar.runtime.dispatch.entry_table'})
         sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',

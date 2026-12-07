@@ -8,7 +8,7 @@ import telar.tbc;
 
 import telar.runtime.host.name_resolutions;
 
-import telar.runtime.host.private_tunnel;
+import telar.runtime.traffic.redirect.ingress.private_tunnel;
 
 import telar.platform.net;
 import telar.runtime.host.local_listener;
