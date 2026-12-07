@@ -18,7 +18,7 @@ import telar.runtime.diagnostics.line;
 import telar.runtime.traffic.tap.exchange;
 import telar.runtime.traffic.proxy.http2_capture_streams;
 
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.base.memory.allocators;
 import telar.base.ds;
 

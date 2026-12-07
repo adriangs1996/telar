@@ -1,4 +1,4 @@
-export module telar.runtime.core.model.client_layouts:launch_record;
+export module telar.runtime.state.memory.client_layouts:launch_record;
 
 import std;
 

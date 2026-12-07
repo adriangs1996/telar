@@ -10,7 +10,7 @@ import telar.tbc;
 
 import telar.runtime.agents.screen_inference;
 import telar.runtime.agents.snapshot;
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;
@@ -68,7 +68,7 @@ import telar.base.memory.containers;
 import telar.platform.events;
 import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.host.host_metrics;

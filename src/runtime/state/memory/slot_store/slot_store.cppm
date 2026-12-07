@@ -1,4 +1,4 @@
-export module telar.runtime.core.model.slot_store;
+export module telar.runtime.state.memory.slot_store;
 
 import std;
 

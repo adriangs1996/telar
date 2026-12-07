@@ -27,9 +27,9 @@ import telar.runtime.core.client_control;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
 import telar.platform.process;
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.runtime.workspaces.worktrees.git_probe;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
 namespace {

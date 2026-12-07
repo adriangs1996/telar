@@ -175,7 +175,7 @@ void runtimeBoxResetEndsValue(spec_box::box<spec_box::record>& owner) {
 
 // CASE: runtime.box_into_raw_hands_over
 // PAIR: runtime.box_owner
-// SOURCE: src/runtime/core/model/slot_store/slot_store.cppm :: SlotStore::insertProvisional
+// SOURCE: src/runtime/state/memory/slot_store/slot_store.cppm :: SlotStore::insertProvisional
 // STATUS: implemented
 // CONTRACT: A class marked TBC_OWNER owns its value through an allocation of its own, as the standard library's unique owner does: `intoRaw`, as Rust's `Box::into_raw`, hands the value to an owner the analysis does not see, so the pointer it returns borrows nothing of the owner.
 // SCENARIO: A store keeps the raw pointer a boxed parameter hands over; accept.

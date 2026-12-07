@@ -27,9 +27,9 @@ import telar.platform.primitives;
 import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.terminal.control;
 import telar.testing;
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.wire.vocabulary;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
 using telar::testing::check;

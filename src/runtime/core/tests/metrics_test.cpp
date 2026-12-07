@@ -30,8 +30,8 @@ import telar.runtime.core.client_control;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.runtime.metrics.host_sampler;
-import telar.runtime.core.model.client_layouts;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.host_metrics;
 import telar.base.ds;
 

@@ -7,7 +7,7 @@ import std;
 import telar.ghostty.vt;
 import telar.tbc;
 
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.base.diagnostics;
 
 import telar.runtime.host.event_loop;
@@ -40,7 +40,7 @@ import telar.sys.posix;
 import telar.config.runtime;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.history.event;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.nvim.editor;
 import telar.runtime.files.moves;
 import telar.runtime.nvim.provision;

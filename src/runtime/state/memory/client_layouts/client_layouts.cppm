@@ -1,7 +1,7 @@
 module;
 #include "telar_base/diagnostics/config.hpp"
 
-export module telar.runtime.core.model.client_layouts;
+export module telar.runtime.state.memory.client_layouts;
 
 import std;
 import telar.sys.posix;
@@ -14,7 +14,7 @@ import telar.runtime.terminal.osc_scanner;
 import telar.runtime.terminal.text_reader;
 import telar.runtime.terminal.control.clipboard;
 import telar.runtime.transport.connection;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
 

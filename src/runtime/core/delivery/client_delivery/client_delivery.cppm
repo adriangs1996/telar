@@ -6,7 +6,7 @@ export module telar.runtime.core.delivery.client_delivery;
 import std;
 import telar.tbc;
 
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 
 import telar.runtime.workspaces.editors.remote_editor;
 import telar.runtime.paths.text_search;

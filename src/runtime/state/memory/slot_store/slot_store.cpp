@@ -1,4 +1,4 @@
-module telar.runtime.core.model.slot_store;
+module telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
 namespace telar::runtime {

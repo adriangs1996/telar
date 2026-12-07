@@ -1,7 +1,7 @@
 module;
 #include "telar_base/diagnostics/config.hpp"
 
-module telar.runtime.core.model.client_layouts;
+module telar.runtime.state.memory.client_layouts;
 
 import telar.sys.process;
 import telar.sys.posix;

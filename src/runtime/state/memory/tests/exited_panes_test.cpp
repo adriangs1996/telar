@@ -1,6 +1,6 @@
 import std;
 import telar.testing;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.wire.content;
 
 namespace {

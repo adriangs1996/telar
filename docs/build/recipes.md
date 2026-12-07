@@ -26,7 +26,7 @@ them through the tree with `git grep -n HistoryWorkspaces`.
    schema without a published contract and `lib.client.wire_schema` for one without a row.
    Never edit the file or the row of a published schema.
 5. **The runtime's table.** Add `ClientRequest<Request, Role, Lane>` to `ClientRequests` in
-   `src/runtime/core/model/slot_store/slot_store.cppm`. `Role` is the role a client takes when
+   `src/runtime/state/memory/slot_store/slot_store.cppm`. `Role` is the role a client takes when
    this is its first request, not who may send it. *compiler*: a tag the wire names
    without an entry here does not compile.
 6. **The handler.** Declare and define `Runtime::handle(std::uint64_t, const Request&)` in

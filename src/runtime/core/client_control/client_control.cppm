@@ -9,7 +9,7 @@ import telar.tbc;
 import telar.runtime.agents.snapshot;
 import telar.runtime.workers.request_worker;
 
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 
 import telar.runtime.host.process_probe;
 
@@ -40,7 +40,7 @@ import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.events;
 import telar.runtime.agents.description_generator;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.history.event;
 import telar.runtime.host.host_metrics;
 import telar.platform.process;

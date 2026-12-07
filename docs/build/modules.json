@@ -160,6 +160,7 @@
       "agents",
       "traffic/tap",
       "agents/observation",
+      "state/memory",
       "resources/history",
       "resources/monitor",
       "resources/limits",
@@ -176,7 +177,6 @@
       "resources/panes",
       "resources/workspaces",
       "dispatch/entry_table",
-      "core/model",
       "traffic/http1",
       "traffic/http",
       "traffic/exchange_capture",
@@ -929,9 +929,9 @@
     "src/runtime/core/execution_service/execution_service-execution.cppm": "telar.runtime.core.execution_service:execution",
     "src/runtime/core/execution_service/execution_service.cppm": "telar.runtime.core.execution_service",
     "src/runtime/core/media_service/media_service.cppm": "telar.runtime.core.media_service",
-    "src/runtime/core/model/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.core.model.client_layouts:launch_record",
-    "src/runtime/core/model/client_layouts/client_layouts.cppm": "telar.runtime.core.model.client_layouts",
-    "src/runtime/core/model/slot_store/slot_store.cppm": "telar.runtime.core.model.slot_store",
+    "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
+    "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
+    "src/runtime/state/memory/slot_store/slot_store.cppm": "telar.runtime.state.memory.slot_store",
     "src/runtime/core/persistence/session_store/session_store.cppm": "telar.runtime.core.persistence.session_store",
     "src/runtime/core/runtime/runtime.cppm": "telar.runtime.core.runtime",
     "src/runtime/core/runtime_telemetry/runtime_telemetry.cppm": "telar.runtime.core.runtime_telemetry",
@@ -1707,6 +1707,10 @@
     ],
     "src/runtime/sqlite": [
       "telar.runtime.sqlite"
+    ],
+    "src/runtime/state": [
+      "telar.runtime.state.memory.client_layouts",
+      "telar.runtime.state.memory.slot_store"
     ],
     "src/runtime/suggestions": [
       "telar.runtime.suggestions.engine"

@@ -25,8 +25,8 @@ import telar.wire.vocabulary;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.platform.process;
-import telar.runtime.core.model.client_layouts;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.process_probe;
 import telar.base.ds;
 

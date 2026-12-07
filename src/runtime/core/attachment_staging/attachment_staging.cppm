@@ -3,7 +3,7 @@ export module telar.runtime.core.attachment_staging;
 import std;
 import telar.base.ds;
 import telar.platform.primitives;
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 import telar.wire.clipboard;
 import telar.wire.vocabulary;
 

@@ -1,4 +1,4 @@
-module telar.runtime.core.model.client_layouts;
+module telar.runtime.state.memory.client_layouts;
 import telar.base.ds;
 
 namespace telar::runtime {

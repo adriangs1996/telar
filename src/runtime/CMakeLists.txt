@@ -147,9 +147,9 @@ endif()
 foreach(domain IN ITEMS diagnostics transport dispatch server/config suggestions host sqlite workers
     terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files nvim metrics terminal history review
     terminal/command_capture terminal/graphics agents traffic/tap agents/observation
-    resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
+    state/memory resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review
-    resources/agents resources/panes resources/workspaces dispatch/entry_table core/model
+    resources/agents resources/panes resources/workspaces dispatch/entry_table
     traffic/http1 traffic/http traffic/exchange_capture traffic/http2 traffic/tls traffic/redirect
     traffic traffic/proxy plugins workspaces/editors core/persistence core server)
   add_subdirectory(${domain})

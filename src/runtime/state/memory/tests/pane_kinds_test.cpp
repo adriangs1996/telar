@@ -7,8 +7,8 @@ import telar.testing.test_memory;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.platform.process;
-import telar.runtime.core.model.client_layouts;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.client_layouts;
+import telar.runtime.state.memory.slot_store;
 import telar.wire.files;
 import telar.wire.vocabulary;
 

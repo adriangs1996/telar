@@ -8,7 +8,7 @@ import telar.tbc;
 
 import telar.platform.process;
 
-import telar.runtime.core.model.client_layouts;
+import telar.runtime.state.memory.client_layouts;
 
 import telar.runtime.workers.request_worker;
 import telar.wire.vocabulary;
@@ -21,7 +21,7 @@ import telar.runtime.agents.snapshot;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.runtime.agents.screen_inference;
-import telar.runtime.core.model.slot_store;
+import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 import telar.config.runtime;
 import telar.runtime.terminal.command_capture.tracker;
