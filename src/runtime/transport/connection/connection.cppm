@@ -758,6 +758,8 @@ export {
       }
 
       static constexpr Byte handed_back = 0;
+      // serverTagName names every tag of lib/wire, one case each: a tag 0 would read as a hand-back.
+      static_assert(serverTagName(static_cast<ServerTag>(handed_back)).empty(), "a server message took the tag a worker hands back with");
 
     private:
       static constexpr std::size_t failure_capacity = 256;
