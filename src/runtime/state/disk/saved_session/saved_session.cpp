@@ -1,4 +1,4 @@
-module telar.runtime.core.persistence.session_store;
+module telar.runtime.state.disk.saved_session;
 
 import telar.wire.agents;
 import telar.platform.error;

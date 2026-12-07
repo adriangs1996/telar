@@ -16,7 +16,7 @@ import telar.runtime.resources.panes;
 import telar.runtime.resources.agents;
 
 import telar.runtime.agents.description_generator;
-import telar.runtime.core.persistence.session_store;
+import telar.runtime.state.disk.saved_session;
 import telar.config.runtime;
 
 import telar.runtime.plugins.service;

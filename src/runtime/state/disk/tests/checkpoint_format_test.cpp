@@ -1,6 +1,6 @@
 import std;
 import telar.testing;
-import telar.runtime.core.persistence.session_store;
+import telar.runtime.state.disk.saved_session;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
 import telar.base.ds;

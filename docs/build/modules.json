@@ -185,7 +185,7 @@
       "traffic",
       "traffic/proxy",
       "plugins",
-      "core/persistence",
+      "state/disk",
       "core",
       "server",
       "tests",
@@ -926,7 +926,6 @@
     "src/runtime/core/execution_service/execution_service-execution.cppm": "telar.runtime.core.execution_service:execution",
     "src/runtime/core/execution_service/execution_service.cppm": "telar.runtime.core.execution_service",
     "src/runtime/core/media_service/media_service.cppm": "telar.runtime.core.media_service",
-    "src/runtime/core/persistence/session_store/session_store.cppm": "telar.runtime.core.persistence.session_store",
     "src/runtime/core/runtime/runtime.cppm": "telar.runtime.core.runtime",
     "src/runtime/core/runtime_telemetry/runtime_telemetry.cppm": "telar.runtime.core.runtime_telemetry",
     "src/runtime/core/tests/client_peer/client_peer.cppm": "telar.runtime.core.tests.client_peer",
@@ -1111,6 +1110,7 @@
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
     "src/runtime/sqlite/sqlite.cppm": "telar.runtime.sqlite",
+    "src/runtime/state/disk/saved_session/saved_session.cppm": "telar.runtime.state.disk.saved_session",
     "src/runtime/state/memory/client_layouts/client_layouts-launch_record.cppm": "telar.runtime.state.memory.client_layouts:launch_record",
     "src/runtime/state/memory/client_layouts/client_layouts.cppm": "telar.runtime.state.memory.client_layouts",
     "src/runtime/state/memory/clients/clients.cppm": "telar.runtime.state.memory.clients",
@@ -1770,6 +1770,7 @@
       "telar.runtime.sqlite"
     ],
     "src/runtime/state": [
+      "telar.runtime.state.disk.saved_session",
       "telar.runtime.state.memory.client_layouts",
       "telar.runtime.state.memory.clients",
       "telar.runtime.state.memory.geometry_lease",

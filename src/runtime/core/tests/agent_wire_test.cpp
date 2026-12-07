@@ -5,7 +5,7 @@
 
 import std;
 import telar.testing;
-import telar.runtime.core.persistence.session_store;
+import telar.runtime.state.disk.saved_session;
 import telar.runtime.core.tests.protocol_peer;
 import telar.runtime.core.tests.runtime_host;
 import telar.runtime.core.tests.wire_session;

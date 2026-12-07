@@ -56,7 +56,7 @@ import telar.base.text.utf8;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.core.persistence.session_store;
+import telar.runtime.state.disk.saved_session;
 import telar.runtime.workers.request_worker;
 import telar.runtime.resources.panes;
 import telar.wire.agents;

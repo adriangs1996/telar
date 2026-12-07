@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.core.persistence.session_store;
+export module telar.runtime.state.disk.saved_session;
 
 import std;
 import telar.runtime.resources.editor.provision;

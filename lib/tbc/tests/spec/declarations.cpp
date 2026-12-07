@@ -1784,7 +1784,7 @@ void declarationAbstractSharedReleaseNextRound(declarations::group_store& groups
 
 // CASE: declaration.abstract_shared_release_iteration
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/persistence/session_store/session_store.cppm :: Restore::dropEmptyTabs (erases workspaces while iterating the store's slots)
+// SOURCE: src/runtime/state/disk/saved_session/saved_session.cppm :: Restore::dropEmptyTabs (erases workspaces while iterating the store's slots)
 // STATUS: implemented
 // CONTRACT: A method whose body releases a block through an abstract TBC_SHARED type's virtual deallocate borrows its whole receiver, as a Rust `&mut self` method does.
 // SCENARIO: The store's slot array is iterated while the store erases one slot's group; the erase borrows the whole store, so the loop's view of its slots ends there, as Rust rejects calling a `&mut self` method while iterating a field; reject at the erase.
@@ -1804,7 +1804,7 @@ void declarationAbstractSharedReleaseIteration(declarations::group_store& groups
 
 // CASE: declaration.abstract_shared_release_collected
 // PAIR: declaration.abstract_shared_release
-// SOURCE: src/runtime/core/persistence/session_store/session_store.cppm :: Restore::dropEmptyTabs (erases workspaces while iterating the store's slots)
+// SOURCE: src/runtime/state/disk/saved_session/saved_session.cppm :: Restore::dropEmptyTabs (erases workspaces while iterating the store's slots)
 // STATUS: implemented
 // CONTRACT: A method whose body releases a block through an abstract TBC_SHARED type's virtual deallocate borrows its whole receiver, as a Rust `&mut self` method does.
 // SCENARIO: The identities are collected while iterating, and erased after the loop; accept.
@@ -1827,7 +1827,7 @@ void declarationAbstractSharedReleaseCollected(declarations::group_store& groups
 
 // CASE: declaration.shared_borrow_held_launch
 // PAIR: declaration.shared_borrow_held
-// SOURCE: src/runtime/core/persistence/session_store/session_store.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
+// SOURCE: src/runtime/state/disk/saved_session/saved_session.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
 // STATUS: implemented
 // CONTRACT: A shared object keeps valid the storage it hands out. A place found through a borrow of it that an object holds, past a field the shared type does not have, is such storage; growth there still ends the borrows of the object that owns it.
 // SCENARIO: A launch stores in the model a pane made with the shared memory, which a workspace's tab list also keeps through its allocator; growing a tab's list and then finding the pane again is accepted.
@@ -1990,7 +1990,7 @@ int declarationSharedBorrowHeldLaunch(tbc::view<declarations::model_memory&, tbc
 
 // CASE: declaration.shared_borrow_held_field
 // PAIR: declaration.shared_borrow_held
-// SOURCE: src/runtime/core/persistence/session_store/session_store.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
+// SOURCE: src/runtime/state/disk/saved_session/saved_session.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
 // STATUS: implemented
 // CONTRACT: A shared object keeps valid the storage it hands out. A place found through a borrow of it that an object holds, past a field the shared type does not have, is such storage; growth there still ends the borrows of the object that owns it.
 // SCENARIO: An element of a tab's pane list, a field the shared memory does not have, is read after the list grows; reject at the growth.
@@ -2016,7 +2016,7 @@ std::size_t declarationSharedBorrowHeldField(tbc::view<declarations::model_memor
 
 // CASE: declaration.shared_borrow_held_element
 // PAIR: declaration.shared_borrow_held
-// SOURCE: src/runtime/core/persistence/session_store/session_store.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
+// SOURCE: src/runtime/state/disk/saved_session/saved_session.cppm :: Restore::restore(const PaneRecord&) (launches a pane, then lists it in its tab)
 // STATUS: implemented
 // CONTRACT: A shared object keeps valid the storage it hands out. A place found through a borrow of it that an object holds, past a field the shared type does not have, is such storage; growth there still ends the borrows of the object that owns it.
 // SCENARIO: A tab found by scanning the workspace's list, an element no field names, is read after the list grows; reject at the growth.
