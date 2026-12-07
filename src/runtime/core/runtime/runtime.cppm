@@ -84,6 +84,7 @@ import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
+import telar.runtime.resources.search.paths;
 
 namespace telar::runtime {
   using namespace state::memory;

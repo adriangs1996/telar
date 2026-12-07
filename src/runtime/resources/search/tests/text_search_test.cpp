@@ -5,7 +5,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.paths.text_search;
+import telar.runtime.resources.search.text_search;
 import telar.runtime.transport.connection;
 import telar.wire.editor;
 import telar.wire.vocabulary;

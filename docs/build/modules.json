@@ -148,7 +148,6 @@
       "terminal/shell_completion",
       "workspaces",
       "workspaces/worktrees",
-      "paths",
       "nvim",
       "metrics",
       "terminal",
@@ -965,8 +964,6 @@
     "src/runtime/nvim/redraw/redraw.cppm": "telar.runtime.nvim.redraw",
     "src/runtime/nvim/rpc/rpc.cppm": "telar.runtime.nvim.rpc",
     "src/runtime/nvim/screen/screen.cppm": "telar.runtime.nvim.screen",
-    "src/runtime/paths/query_task/query_task.cppm": "telar.runtime.paths.query_task",
-    "src/runtime/paths/text_search/text_search.cppm": "telar.runtime.paths.text_search",
     "src/runtime/plugins/run_worker/run_worker.cppm": "telar.runtime.plugins.run_worker",
     "src/runtime/plugins/service/service.cppm": "telar.runtime.plugins.service",
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
@@ -1049,6 +1046,9 @@
     "src/runtime/resources/review/query/query.cppm": "telar.runtime.resources.review.query",
     "src/runtime/resources/search/find_paths/find_paths.cppm": "telar.runtime.resources.search.find_paths",
     "src/runtime/resources/search/find_text/find_text.cppm": "telar.runtime.resources.search.find_text",
+    "src/runtime/resources/search/path_index/path_index.cppm": "telar.runtime.resources.search.path_index",
+    "src/runtime/resources/search/paths/paths.cppm": "telar.runtime.resources.search.paths",
+    "src/runtime/resources/search/text_search/text_search.cppm": "telar.runtime.resources.search.text_search",
     "src/runtime/resources/shutdown/stop/stop.cppm": "telar.runtime.resources.shutdown.stop",
     "src/runtime/resources/workspaces/change_tabs/change_tabs.cppm": "telar.runtime.resources.workspaces.change_tabs",
     "src/runtime/resources/workspaces/close_pane/close_pane.cppm": "telar.runtime.resources.workspaces.close_pane",
@@ -1686,10 +1686,6 @@
       "telar.runtime.nvim.frames",
       "telar.runtime.nvim.provision"
     ],
-    "src/runtime/paths": [
-      "telar.runtime.paths.query_task",
-      "telar.runtime.paths.text_search"
-    ],
     "src/runtime/plugins": [
       "telar.runtime.plugins.run_worker",
       "telar.runtime.plugins.service",
@@ -1705,7 +1701,10 @@
       "telar.runtime.resources.files.touches",
       "telar.runtime.resources.history",
       "telar.runtime.resources.limits",
-      "telar.runtime.resources.monitor"
+      "telar.runtime.resources.monitor",
+      "telar.runtime.resources.search.path_index",
+      "telar.runtime.resources.search.paths",
+      "telar.runtime.resources.search.text_search"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",

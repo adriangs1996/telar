@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.paths.query_task;
+module telar.runtime.resources.search.path_index;
 
 import telar.platform.error;
 import telar.runtime.workspaces.git_status;

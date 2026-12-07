@@ -8,7 +8,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.paths.query_task;
+import telar.runtime.resources.search.path_index;
 import telar.runtime.transport.connection;
 import telar.wire.editor;
 import telar.wire.runtime;

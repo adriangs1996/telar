@@ -10,7 +10,7 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 
 import telar.runtime.workspaces.editors.remote_editor;
-import telar.runtime.paths.text_search;
+import telar.runtime.resources.search.text_search;
 import telar.wire.vocabulary;
 import telar.wire.content;
 import telar.wire.editor;

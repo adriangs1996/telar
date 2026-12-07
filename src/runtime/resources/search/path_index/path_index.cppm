@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.paths.query_task;
+export module telar.runtime.resources.search.path_index;
 
 import std;
 import telar.tbc;

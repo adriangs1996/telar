@@ -27,6 +27,7 @@ import telar.runtime.suggestions.engine;
 import telar.runtime.terminal.shell_integration;
 import telar.testing;
 import telar.base.ds;
+import telar.runtime.resources.search.paths;
 
 using telar::testing::check;
 

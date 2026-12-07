@@ -145,7 +145,7 @@ endif()
 
 # The domains of docs/build/modules.json (process_layers), lowest first.
 foreach(domain IN ITEMS diagnostics transport dispatch server/config suggestions host sqlite workers
-    terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths nvim metrics terminal history review
+    terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees nvim metrics terminal history review
     terminal/command_capture terminal/graphics agents traffic/tap agents/observation
     state/memory resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review

@@ -1,4 +1,4 @@
-export module telar.runtime.paths.text_search;
+export module telar.runtime.resources.search.text_search;
 
 import std;
 

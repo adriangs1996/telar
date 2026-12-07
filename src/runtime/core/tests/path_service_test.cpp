@@ -18,12 +18,12 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.platform.primitives;
 import telar.testing;
-import telar.runtime.core.media_service;
 import telar.wire.editor;
 import telar.wire.vocabulary;
-import telar.runtime.paths.query_task;
+import telar.runtime.resources.search.path_index;
 import telar.runtime.transport.connection;
 import telar.base.ds;
+import telar.runtime.resources.search.paths;
 
 namespace {
 

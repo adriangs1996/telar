@@ -1,4 +1,4 @@
-module telar.runtime.paths.text_search;
+module telar.runtime.resources.search.text_search;
 
 import std;
 import telar.sys.posix;

@@ -39,6 +39,7 @@ import telar.runtime.traffic.redirect.direction;
 import telar.runtime.traffic.redirect.ingress;
 import telar.runtime.traffic.redirect.record;
 import telar.runtime.traffic.redirect.pf_rules;
+import telar.runtime.resources.search.paths;
 #endif
 
 namespace telar::runtime::cli {
