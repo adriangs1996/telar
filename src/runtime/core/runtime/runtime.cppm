@@ -43,7 +43,6 @@ import telar.wire.clipboard;
 import telar.wire.editor;
 import telar.wire.execution;
 import telar.wire.files;
-import telar.wire.history;
 import telar.wire.layout;
 import telar.wire.monitor;
 import telar.wire.nvim;
@@ -1063,17 +1062,6 @@ export {
 
 
       void handle(std::uint64_t identity, const UpdateClientLayout& message);
-
-
-
-
-
-
-
-
-
-
-      void handle(std::uint64_t identity, const WatchHistory& message);
 
       void deliverHistoryChanges();
 

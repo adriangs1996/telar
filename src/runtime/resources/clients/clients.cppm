@@ -7,6 +7,7 @@ import telar.runtime.state.memory.clients;
 import telar.wire.monitor;
 import telar.wire.vocabulary;
 import telar.wire.clients;
+import telar.wire.history;
 import telar.wire.layout;
 import telar.runtime.state.memory.slot_store;
 
@@ -26,6 +27,12 @@ export namespace telar::runtime::resources {
     void noteInput(std::uint64_t sender, std::uint64_t pane) noexcept;
 
     [[nodiscard]] ClientSession* find(std::uint64_t identity) noexcept;
+
+    // Sends a change of the history to the clients that watch it; one that cannot take it
+    // refreshes on the next.
+    void tellHistoryWatchers(const HistoryChanged& change) noexcept;
+
+    static void tellHistoryWatchers(state::memory::Clients& clients, const HistoryChanged& change) noexcept;
 
     [[nodiscard]] const state::memory::Clients& table() const noexcept;
 

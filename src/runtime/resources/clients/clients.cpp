@@ -33,6 +33,18 @@ namespace telar::runtime::resources {
     return clients_.find(identity);
   }
 
+  void Clients::tellHistoryWatchers(const HistoryChanged& change) noexcept {
+    tellHistoryWatchers(clients_, change);
+  }
+
+  void Clients::tellHistoryWatchers(state::memory::Clients& clients, const HistoryChanged& change) noexcept {
+    broadcast(clients, [](const ClientSession& client) {
+      return client.watches_history;
+    },
+        change);
+  }
+
+
   const state::memory::Clients& Clients::table() const noexcept {
     return clients_;
   }

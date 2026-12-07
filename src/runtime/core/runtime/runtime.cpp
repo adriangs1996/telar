@@ -11,6 +11,7 @@ import telar.runtime.nvim.frames;
 import telar.runtime.resources.editor.provision;
 import telar.runtime.resources.editor.read_nvim_output;
 import telar.runtime.resources.completion.deliver_words;
+import telar.runtime.resources.history.watch;
 import telar.runtime.resources.search.path_index;
 import telar.ghostty.vt;
 import telar.sys.process;
@@ -3345,15 +3346,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const WatchHistory& message) {
-    auto& client = requireClient(clients_, identity);
-
-    client.watches_history = message.watch;
-    client.connection.send(RequestCompleted{.request_id = message.request_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   template <typename Message>
   void Runtime<Poller, Background>::submitBackground(Background& background, const ClientSession& client, const Message& message, RequestContext context) {
     if constexpr (std::same_as<Message, OpenEditor>) {
@@ -3439,20 +3431,15 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::deliverHistoryChanges() {
-    // Each change the history committed goes to the clients that watch it; one that cannot take
-    // it refreshes on the next.
-    const auto deliver = [&](const HistoryChanged& change) {
-      for (auto* client : clients_.items()) {
-        if (client != nullptr && client->watches_history) {
-          client->connection.trySend(change);
-        }
-      }
-    };
+    if constexpr (requires { background_.collectHistoryChanges([](const auto&) {}); }) {
+      Lender lender{*this, 0};
 
-    if constexpr (requires { background_.collectHistoryChanges(deliver); }) {
-      background_.collectHistoryChanges(deliver);
+      background_.collectHistoryChanges([&](const auto& change) {
+        dispatch::Entry<"history", resources::history::PublishChanges>::run(lender, change);
+      });
     }
   }
+
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
