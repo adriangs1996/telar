@@ -63,6 +63,25 @@ namespace {
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
   };
 
+  // The workers' part of a request the loop takes first.
+  struct Tail {
+    using Triggers = dispatch::Triggers<dispatch::OnPassed<QueryHistoryWorkspaces>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::workers;
+  };
+
+  // Only the loop passes a request on.
+  struct Hand {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Passes<QueryHistoryWorkspaces>>;
+  };
+
+  struct HandAway {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::workers;
+    using Access = dispatch::Access<dispatch::Passes<QueryHistoryWorkspaces>>;
+  };
+
   using SearchEntry = dispatch::Entry<"history", Search>;
   using ReadEntry = dispatch::Entry<"panes", Read>;
   using PipesEntry = dispatch::Entry<"panes", Pipes>;
@@ -88,6 +107,8 @@ namespace {
     static_assert(dispatch::detail::Checked<ReadEntry>::placed && dispatch::detail::Checked<PipesEntry>::owned);
     static_assert(!dispatch::detail::Checked<dispatch::Entry<"panes", Stray>>::placed);
     static_assert(!dispatch::detail::Checked<dispatch::Entry<"panes", Stray>>::owned);
+    static_assert(dispatch::detail::Checked<dispatch::Entry<"history", Hand>>::owned);
+    static_assert(!dispatch::detail::Checked<dispatch::Entry<"history", HandAway>>::owned);
   }
 
   void testRequests() {
@@ -103,6 +124,13 @@ namespace {
     check(List::request(ClientTag::query_history, consume) && entry == "history" && message == clientTagName(ClientTag::query_history));
     check(List::request(MessageSchema<RuntimeStop>::tag, consume) && entry == "panes");
     check(!List::request(MessageSchema<QueryHistoryWorkspaces>::tag, consume));
+
+    // A passed request is not a client's: only the workers find it.
+    using Passing = dispatch::EntryList<SearchEntry, dispatch::Entry<"history", Tail>>;
+    entry = {};
+    check(!Passing::request(MessageSchema<QueryHistoryWorkspaces>::tag, consume) && entry.empty());
+    check(Passing::passed(MessageSchema<QueryHistoryWorkspaces>::tag, consume) && entry == "history");
+    check(!Passing::passed(ClientTag::query_history, consume));
   }
 
   void testSources() {

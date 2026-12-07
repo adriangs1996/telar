@@ -16,6 +16,7 @@ import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration;
 import telar.base.text;
 import telar.base.text.utf8;
+import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.wire.clipboard;
 import telar.wire.nvim;
@@ -32,8 +33,6 @@ import telar.config.runtime;
 import telar.runtime.history.event;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.nvim.editor;
-import telar.runtime.resources.files.moves;
-import telar.runtime.resources.editor.provision;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.clipboard;
@@ -140,18 +139,11 @@ export {
       }
 
       // A new editor pane in a tab: `launch` starts a Neovim with --embed, which the pane is the
-      // only UI of. Its output, its errors and its input are three descriptors of one pane.
+      // only UI of, in the environment the editor gives it (resources::editor::nvimEnvironment).
+      // Its output, its errors and its input are three descriptors of one pane.
       inline tbc::val_a<PaneRef<NvimBody>> launchEditor(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, const Launch& launch, std::uint64_t restored_identity = 0) {
         const auto identity = allocateIdentity(model, restored_identity);
-        // Its plugins and its state are kept apart from the user's own Neovim, and from telar's
-        // files, whether it starts now or comes back with a session.
-        Launch started = launch;
-
-        if (started.environment.empty()) {
-          started.environment = resources::editor::nvimEnvironment(launch.arguments);
-        }
-
-        Command command{memory_, started, CommandPurpose::configured_helper};
+        Command command{memory_, launch, CommandPurpose::configured_helper};
 
         identify(command, model, placement, identity);
         proxy_.apply(command);
@@ -243,30 +235,6 @@ export {
           }
 
           flushEditor(pane);
-        } catch (const std::exception&) {
-          failEditor(pane);
-        }
-      }
-
-      // Asks an editor to follow the files the last answered change moved, the `count` that
-      // `moves` tells: a buffer that shows one shows it under its new name.
-      inline void followMoves(PaneRef<NvimBody> pane, const resources::files::Moves& moves, std::size_t count) noexcept {
-        if (pane.core.close_requested || pane.core.output_closed) {
-          return;
-        }
-
-        try {
-          bool asked = false;
-
-          for (std::size_t index = 0; index < count; ++index) {
-            const auto move = moves.told(index);
-
-            asked = pane.body.editor.follow(move.from, move.to) || asked;
-          }
-
-          if (asked) {
-            flushEditor(pane);
-          }
         } catch (const std::exception&) {
           failEditor(pane);
         }
@@ -884,6 +852,84 @@ export {
       tbc::val_a<ShellIntegration<ConcurrentMemory>> shell_integration_;
       bool agent_plans_;
     };
+
+    // The editor panes as another resource calls them: the panes, which write to an editor, lent
+    // with the table the editors live in, as resources::Clients lends the sessions. `Resource` is
+    // the Panes the composition built.
+    namespace panes {
+
+    template <typename Resource>
+    class [[tbc::generic]] Editors {
+    public:
+      inline Editors(tbc::mut_a<Resource> resource, tbc::mut_a<PaneStore> panes) noexcept
+          : resource_(resource),
+            panes_(panes) {}
+
+      [[nodiscard]] inline bool any() const noexcept {
+        return std::ranges::any_of(panes_.items(), [](const Pane* stored) {
+          return static_cast<bool>(asNvim(stored));
+        });
+      }
+
+      // Tells each live editor what `operations` are about to move; one that waits to hear them
+      // done joins `told`.
+      inline void willMove(std::span<const FileOperation> operations, ds::Vec<std::uint64_t, ConcurrentMemory>& told) {
+        eachLive([&](PaneRef<NvimBody> pane) {
+          if (!pane.body.editor.willMove(operations)) {
+            return false;
+          }
+
+          told.push(pane.core.id);
+          return true;
+        });
+      }
+
+      // Asks each live editor to follow the `count` moves `moves` tells (`moves.told(index)`, a
+      // `from` and a `to`): a buffer that shows a moved file shows it under its new name.
+      template <typename Moves>
+      inline void follow(const Moves& moves, std::size_t count) noexcept {
+        eachLive([&](PaneRef<NvimBody> pane) {
+          bool asked = false;
+
+          for (std::size_t index = 0; index < count; ++index) {
+            const auto move = moves.told(index);
+
+            asked = pane.body.editor.follow(move.from, move.to) || asked;
+          }
+
+          return asked;
+        });
+      }
+
+    private:
+      // Runs `ask` on each editor still open; one it asked something is flushed, and one that
+      // failed is failed. By index: flushing may close what the table lends.
+      template <typename Ask>
+      inline void eachLive(Ask ask) noexcept {
+        for (std::size_t index = 0; index < panes_.items().size(); ++index) {
+          const auto found = asNvim(panes_.items()[index]);
+
+          if (!found || found->core.close_requested || found->core.output_closed) {
+            continue;
+          }
+
+          auto pane = *found;
+
+          try {
+            if (ask(pane)) {
+              resource_.flushEditor(pane);
+            }
+          } catch (const std::exception&) {
+            resource_.failEditor(pane);
+          }
+        }
+      }
+
+      tbc::mut_a<Resource> resource_;
+      tbc::mut_a<PaneStore> panes_;
+    };
+
+    }
 
   }
 }

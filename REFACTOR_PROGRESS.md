@@ -12,9 +12,9 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] clipboard paste (PastePaneClipboard): entrada `panes/paste` (escribe la entrada del pane)
 - [x] clipboard CompleteClipboardDesktop: `panes/paste`; el Runtime añade el interés de lectura (media)
 - [x] clipboard expire_pending: `OnInterval<100>`; el Runtime corre las entradas de intervalo en cada publish
-- [ ] files ChangeFiles: el paso del loop (avisar a los editores de los movimientos, `held_changes_`)
-- [ ] files open_explorer (CreateExplorerPane, KeepExplorer)
-- [ ] files release_held_changes (OnInterval)
+- [x] files ChangeFiles: `files/hold_changes` (loop) avisa a los editores por `resources::panes::Editors` y pasa la petición a `files/change_files` (workers, `OnPassed`)
+- [x] files KeepExplorer: `panes/keep_explorer`. CreateExplorerPane sigue en `files/open_explorer` vía Runtime: coloca un pane en un workspace, sale con workspaces
+- [x] files release_held_changes: `OnInterval<100>`, y también cuando un editor responde
 - [ ] worktrees launch (LaunchWorktree)
 - [ ] worktrees forget (ForgetWorktree)
 - [ ] worktrees: sondeo, refresco y detección por intervalo (hoy los llama `Runtime::publish`)
@@ -178,6 +178,32 @@ workspaces.
   no construye).
 
 ## Decisiones que se desvían del brief
+
+### Mensajes que cambian de recurso respecto al brief
+
+Criterio (coordinador): una entrada va al recurso cuyo estado escribe y cuyo dominio es su lógica.
+Si la lógica es de otro dominio y al final solo toca un pane, se queda allí y llama a panes por su
+interfaz pública.
+
+| Mensaje | Brief | Ahora | Por qué |
+|---|---|---|---|
+| CopySelection | clipboard/copy | panes/copy | Lee la selección del terminal del pane; lo que escribe del cliente va por la sesión que pide |
+| PastePaneClipboard | clipboard/paste | panes/paste | Escribe la entrada del pane (admisión, modo bracketed); la política del portapapeles la llama |
+| CompleteClipboardDesktop | clipboard/paste | panes/paste | Completa la lectura pendiente del control de portapapeles del terminal del pane |
+| KeepExplorer | files/open_explorer | panes/keep_explorer | Guarda las ventanas y el directorio del explorador, que viven en el pane |
+
+Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
+`files/release_held_changes`. Su lógica es de ficheros (seguir movimientos, retener cambios) y
+`Moves`/`HeldChanges` son de files. Avisan a los editores por `resources::panes::Editors`
+(`panes.cppm`), una vista que el loop presta con el recurso y la tabla, como `resources::Clients`.
+
+- Para que files llame a panes, `resources/panes` baja en el orden de capas, justo encima de
+  `resources/clients`. Deja de importar `editor.provision`: quien abre un editor
+  (`launchEditor`) le pasa el entorno de `resources::editor::nvimEnvironment`, que antes ponía
+  panes si venía vacío.
+- dispatch gana `OnPassed<M...>` y `Passes<M>`. Una entrada del loop que toma una request la pasa,
+  ahora o más tarde, a la entrada de los workers que la declara con `OnPassed`. El worker la
+  encuentra con `Entries::passed`. No cuenta como entrada de la request, que sigue teniendo una.
 
 - Copiar y pegar del portapapeles son entradas de panes (`panes/copy`, `panes/paste`), no de
   clipboard: leen el terminal y escriben la entrada del pane, que solo panes escribe, y panes ya

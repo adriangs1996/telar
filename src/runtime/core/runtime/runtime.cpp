@@ -31,6 +31,7 @@ import telar.runtime.resources.clipboard;
 import telar.runtime.state.memory.geometry_lease;
 import telar.runtime.state.memory.workspace_notifications;
 import telar.runtime.resources.panes.paste;
+import telar.runtime.resources.files.release_held_changes;
 import telar.runtime.resources.panes.reap_exited;
 import telar.runtime.resources.panes.read_pty_output;
 import telar.runtime.resources.panes.search_text;
@@ -1649,6 +1650,11 @@ namespace telar::runtime {
       launch.cwd = ownDirectory(fallback, require(model.workspaces, location.workspace).path);
     }
 
+    // An editor's plugins and state are kept apart from the user's own Neovim, and from telar's files.
+    if (kind == PaneKind::nvim && launch.environment.empty()) {
+      launch.environment = resources::editor::nvimEnvironment(launch.arguments);
+    }
+
     const resources::panes::Placement placement{.owner_colors = &client.colors, .bare_prompt = client.bare_prompt, .location = location, .size = size};
     const auto pane = kind == PaneKind::nvim ? panes.launchEditor(model, placement, launch).core.id : panes.launch(model, placement, launch).core.id;
 
@@ -3213,50 +3219,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ChangeFiles& message) {
-    const auto& client = requireClient(clients_, identity);
-    const bool edits = std::ranges::any_of(model_.panes.items(), [](auto* stored) {
-      return static_cast<bool>(asNvim(stored));
-    });
-
-    // Only an editor is told where a file went: without one nothing is kept.
-    if (edits) {
-      file_moves_.asked(client.id, message);
-    }
-
-    // The editors are told what is about to move, and the change waits for their answers: their
-    // language servers update what names those files while they are where they knew them.
-    ds::Vec<std::uint64_t, ConcurrentMemory> told{memory_};
-
-    for (auto* stored : model_.panes.items()) {
-      const auto found = asNvim(stored);
-
-      if (!found || found->core.close_requested || found->core.output_closed) {
-        continue;
-      }
-
-      auto pane = *found;
-
-      try {
-        if (pane.body.editor.willMove(message.operations)) {
-          told.push(pane.core.id);
-          panes_.flushEditor(pane);
-        }
-      } catch (const std::exception&) {
-        panes_.failEditor(pane);
-      }
-    }
-
-    if (!told.empty()) {
-      held_changes_.hold(client.id, message, told.view(), Clock::now());
-      return;
-    }
-
-    submitBackground(background_, client, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const KeepPlaces& message) {
     static_cast<void>(requireClient(clients_, identity));
     client_layouts_.keepPlaces(message);
@@ -3266,22 +3228,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateExplorerPane& message) {
     workspaces_.createExplorer(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const KeepExplorer& message) {
-    static_cast<void>(requireClient(clients_, identity));
-    auto explorer = requireExplorer(model_.panes, message.pane_id);
-
-    explorer.body.keep(message.layout);
-    // The pane is where its current window is, when that is on this machine. The count grows
-    // either way: the windows are part of the session written to disk, which it tells of.
-    if (const auto& current = message.layout.windows[message.layout.current]; current.machine.empty() && !current.root.empty()) {
-      explorer.core.cwd.assign(current.root);
-    }
-
-    ++explorer.core.cwd_revision;
   }
 
   template <EventLoop Poller, typename Background>
@@ -3383,7 +3329,9 @@ namespace telar::runtime {
     }
 
     if (pulse.heard != 0) {
-      releaseChanges(Clock::now());
+      Lender lender{*this, 0};
+
+      dispatch::Entry<"files", resources::files::ReleaseHeldChanges>::run(lender, Clock::now());
     }
 
     auto* driver = clients_.find(pane.body.driver);
@@ -3816,44 +3764,7 @@ namespace telar::runtime {
       return;
     }
 
-    for (auto* stored : model_.panes.items()) {
-      if (const auto editor = asNvim(stored)) {
-        panes_.followMoves(*editor, file_moves_, count);
-      }
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::releaseChanges(Clock::time_point now) {
-    if (held_changes_.empty()) {
-      return;
-    }
-
-    ds::Vec<std::uint64_t, ConcurrentMemory> editors{memory_};
-
-    for (auto* stored : model_.panes.items()) {
-      if (const auto editor = asNvim(stored); editor && !editor->core.close_requested && !editor->core.output_closed) {
-        editors.push(editor->core.id);
-      }
-    }
-
-    while (const auto released = held_changes_.next(now, editors.view())) {
-      ds::Array<FileOperation, FileLimits::maximum_operations> operations{};
-      auto request = released->request;
-
-      for (std::size_t index = 0; index < released->operations; ++index) {
-        operations.atMut(index) = held_changes_.operation(index);
-      }
-
-      request.operations = operations.view().first(released->operations);
-      // A client that left asks for nothing any more.
-      if (const auto* client = clients_.find(released->client)) {
-        submitBackground(background_, *client, request);
-      }
-
-      held_changes_.pop();
-    }
+    resources::panes::Editors{panes_, model_.panes}.follow(file_moves_, count);
   }
 
   template <EventLoop Poller, typename Background>
@@ -4107,7 +4018,6 @@ namespace telar::runtime {
       Entry::run(lender, now);
     });
 
-    releaseChanges(now);
     media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};

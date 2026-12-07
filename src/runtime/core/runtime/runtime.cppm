@@ -803,6 +803,32 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::panes::Editors>>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::panes::Editors{runtime.panes_, runtime.model_.panes};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::files::Moves>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.file_moves_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::files::HeldChanges>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.held_changes_;
+        }
+
+        template <typename Grant>
+          requires requires { Grant::passes; }
+        [[tbc::generic]] inline auto lend() {
+          return [&background = runtime.background_]<typename Request>(const ClientSession& client, const Request& request) {
+            submitBackground(background, client, request);
+          };
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Counts<diagnostics::RuntimeCounters>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.model_.metrics;
@@ -905,8 +931,6 @@ export {
       void handle(std::uint64_t identity, const CreateNvimPane& message);
 
       void handle(std::uint64_t identity, const CreateExplorerPane& message);
-
-      void handle(std::uint64_t identity, const KeepExplorer& message);
       void handle(std::uint64_t identity, const NvimInput& message);
       void handle(std::uint64_t identity, const NvimPaste& message);
       void handle(std::uint64_t identity, const NvimMouse& message);
@@ -926,7 +950,6 @@ export {
       void handle(std::uint64_t identity, const QueryReview& message);
       void handle(std::uint64_t identity, const ReviewComment& message);
       // The explorer's requests on files, each answered on the files worker.
-      void handle(std::uint64_t identity, const ChangeFiles& message);
 
       void handle(std::uint64_t identity, const KeepPlaces& message);
 
@@ -1048,7 +1071,6 @@ export {
       // follows it.
       void followMoves(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) noexcept;
       // Runs the changes that wait no more for the editors to answer of what they move.
-      void releaseChanges(Clock::time_point now);
 
       // An opened editor reported to the client that asked, as failed unless it opened beside the
       // pane it was asked from.

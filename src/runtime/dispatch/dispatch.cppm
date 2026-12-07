@@ -41,6 +41,11 @@ export namespace telar::runtime::dispatch {
   template <typename... Messages>
   struct OnRequest {};
 
+  // An entry of the loop that took one of these requests passed it on, now or later, to the
+  // workers: their part runs there, after the loop's.
+  template <typename... Requests>
+  struct OnPassed {};
+
   // A descriptor of this source has data, or room to write.
   template <typename Source>
   struct OnReadable {};
@@ -81,6 +86,13 @@ export namespace telar::runtime::dispatch {
   template <typename State>
   struct Reads {};
 
+  // Passes a request the loop took on to the entry of the workers that runs it (OnPassed): lent
+  // as a callable of the client's session and the request.
+  template <typename Request>
+  struct Passes {
+    static constexpr bool passes = true;
+  };
+
   // Another resource's public interface, `resources/<r>/<r>.cppm`, called for an answer.
   template <typename Resource>
   struct Calls {
@@ -106,7 +118,7 @@ export namespace telar::runtime::dispatch {
   struct RequestingClient {};
 
   // The grants an entry borrows for one run, in the order its run takes them: Writes<T> as T&,
-  // Reads<T> as const T&, Calls<R> as R&, Counts<C> as C&, RequestingClient<S> as S&. The world that owns every
+  // Reads<T> as const T&, Calls<R> as R&, Counts<C> as C&, Passes<M> as a callable, RequestingClient<S> as S&. The world that owns every
   // state lends each (`world.template lend<Grant>()`) as an argument of its own, so the borrows
   // are distinct inputs, as a Rust struct of borrows is destructured.
   template <typename... Grants>
@@ -119,6 +131,7 @@ export namespace telar::runtime::dispatch {
     template <typename List>
     struct Lists {
       using Messages = std::tuple<>;
+      using Passed = std::tuple<>;
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
       static constexpr std::int64_t interval = 0;
@@ -139,6 +152,7 @@ export namespace telar::runtime::dispatch {
     template <typename Trigger>
     struct Of {
       using Messages = std::tuple<>;
+      using Passed = std::tuple<>;
       using Sources = std::tuple<>;
       using Events = std::tuple<>;
       static constexpr std::int64_t interval = 0;
@@ -147,6 +161,11 @@ export namespace telar::runtime::dispatch {
     template <typename... Requests>
     struct Of<OnRequest<Requests...>> : Of<void> {
       using Messages = std::tuple<Requested<Requests>...>;
+    };
+
+    template <typename... Requests>
+    struct Of<OnPassed<Requests...>> : Of<void> {
+      using Passed = std::tuple<Requested<Requests>...>;
     };
 
     template <typename Source>
@@ -170,6 +189,7 @@ export namespace telar::runtime::dispatch {
     template <typename... List>
     struct Lists<Triggers<List...>> {
       using Messages = Joined<typename Of<List>::Messages...>;
+      using Passed = Joined<typename Of<List>::Passed...>;
       using Sources = Joined<typename Of<List>::Sources...>;
       using Events = Joined<typename Of<List>::Events...>;
       static constexpr std::int64_t interval = std::max({std::int64_t{0}, Of<List>::interval...});
@@ -226,6 +246,7 @@ export namespace telar::runtime::dispatch {
     static constexpr std::string_view resource{Resource.value.data(), Resource.value.size() - 1};
     static constexpr Thread thread = Declaration::thread;
     using Messages = typename detail::Lists<typename Declaration::Triggers>::Messages;
+    using Passed = typename detail::Lists<typename Declaration::Triggers>::Passed;
     using Sources = typename detail::Lists<typename Declaration::Triggers>::Sources;
     using Events = typename detail::Lists<typename Declaration::Triggers>::Events;
     using Grants = typename detail::GrantsOf<Declaration>::List;
@@ -282,7 +303,7 @@ export namespace telar::runtime::dispatch {
         return Grant::State::owner == Entry::resource;
       } else if constexpr (requires { Grant::calls; }) {
         return requires { Grant::Callee::place; } || Entry::thread == Thread::loop;
-      } else if constexpr (requires { Grant::counts; }) {
+      } else if constexpr (requires { Grant::counts; } || requires { Grant::passes; }) {
         return Entry::thread == Thread::loop;
       } else {
         return true;
@@ -322,7 +343,13 @@ export namespace telar::runtime::dispatch {
     // jump table the switch it replaces was.
     template <typename Consumer>
     [[gnu::always_inline]] inline static bool request(ClientTag tag, Consumer&& consume) {
-      return (requestOf<Entries>(tag, consume) || ...);
+      return (requestOf<Entries, typename Entries::Messages>(tag, consume) || ...);
+    }
+
+    // As request, for the entry a request `tag` names was passed on to.
+    template <typename Consumer>
+    [[gnu::always_inline]] inline static bool passed(ClientTag tag, Consumer&& consume) {
+      return (requestOf<Entries, typename Entries::Passed>(tag, consume) || ...);
     }
 
     // Whether a client whose first request is `tag` becomes a control client.
@@ -411,11 +438,12 @@ export namespace telar::runtime::dispatch {
     }
 
   private:
-    template <typename Entry, typename Consumer>
+    // The request of `List` (an entry's Messages or Passed) that `tag` names.
+    template <typename Entry, typename List, typename Consumer>
     [[gnu::always_inline]] inline static bool requestOf(ClientTag tag, Consumer& consume) {
       return [&]<typename... Requested>(std::tuple<Requested...>*) {
         return ((tag == MessageSchema<typename Requested::Type>::tag && (consume.template operator()<Entry, typename Requested::Type>(), true)) || ...);
-      }(static_cast<typename Entry::Messages*>(nullptr));
+      }(static_cast<List*>(nullptr));
     }
 
     template <typename Entry, typename Predicate>

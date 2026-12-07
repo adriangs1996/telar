@@ -4,6 +4,7 @@ module;
 export module telar.runtime.core.persistence.session_store;
 
 import std;
+import telar.runtime.resources.editor.provision;
 import telar.tbc;
 
 import telar.platform.process;
@@ -503,7 +504,8 @@ export {
         // An editor comes back as a Neovim on the files it was started with, in the directory
         // it worked in: what was not written is in Neovim's swap files.
         if (record.kind == PaneKind::nvim) {
-          const auto restored = panes_.launchEditor(model_, {.location = TabLocation{.workspace = {.id = record.workspace}, .tab_id = record.tab}, .size = size}, Launch{.cwd = record.cwd, .arguments = std::span<const std::string_view>{original}.first(record.argument_count)}, record.id).core.id;
+          const auto started = std::span<const std::string_view>{original}.first(record.argument_count);
+          const auto restored = panes_.launchEditor(model_, {.location = TabLocation{.workspace = {.id = record.workspace}, .tab_id = record.tab}, .size = size}, Launch{.cwd = record.cwd, .arguments = started, .environment = resources::editor::nvimEnvironment(started)}, record.id).core.id;
 
           if (auto* target_workspace = model_.workspaces.find(record.workspace)) {
             if (auto* target_tab = target_workspace->tabMut(record.tab)) {

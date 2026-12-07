@@ -21,6 +21,8 @@ export namespace telar::runtime::resources::files {
   // editors, where they went. The runtime's thread owns it: the worker answers as it did, and never sees it.
   class Moves {
   public:
+    static constexpr std::string_view owner = "files";
+
     // The moves kept, waiting for their answer or for the undo that takes them back. One that
     // finds no room takes the place of the oldest.
     static constexpr std::size_t kept_moves = 256;
@@ -95,6 +97,7 @@ export namespace telar::runtime::resources::files {
   class HeldChanges {
   public:
     using Clock = std::chrono::steady_clock;
+    static constexpr std::string_view owner = "files";
 
     static constexpr auto patience = std::chrono::seconds{3};
 

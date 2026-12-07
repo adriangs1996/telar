@@ -35,8 +35,13 @@ export {
       }
 
       bool ran = false;
+      const auto tag = static_cast<ClientTag>(payload.front());
+      // A request the loop passed on is the workers' part of an entry of the loop.
+      const auto find = [tag](const auto& run) {
+        return dispatch::Entries::passed(tag, run) || dispatch::Entries::request(tag, run);
+      };
 
-      dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+      find([&]<typename Entry, typename Message> {
         if constexpr (Entry::thread == dispatch::Thread::workers && Entry::template runs_with<Resource, const Message&, EncodedReply<ConcurrentMemory>&, const RequestContext&>) {
           DecodeStorage storage{decode};
 

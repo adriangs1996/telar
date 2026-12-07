@@ -11,9 +11,10 @@ import telar.wire.files;
 
 export namespace telar::runtime::resources::files {
 
-  // Lists, changes, undoes and commits changes of a repository.
+  // Lists, changes, undoes and commits changes of a repository. A change comes from hold_changes,
+  // once the editors it tells are ready for it.
   struct ChangeFiles {
-    using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::QueryChanges, telar::ChangeFiles, telar::UndoFileChanges, telar::CommitChanges>>;
+    using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::QueryChanges, telar::UndoFileChanges, telar::CommitChanges>, dispatch::OnPassed<telar::ChangeFiles>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Directory>, dispatch::Writes<Repository>, dispatch::Writes<Changer>>;
 
