@@ -11,6 +11,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+RESOURCE_MODULE = re.compile(r'src/runtime/resources/([a-z0-9_]+)/([a-z0-9_]+)/\2\.cppm')
 SCOPES = ('lib/', 'src/runtime/', 'src/cli/',
           'src/gui/', 'src/gateway/')
 # The first segment after `telar.` that names a process tree in src/; any other module is a library.
@@ -37,6 +38,11 @@ def main():
     inventory = json.loads((ROOT / 'docs/build/modules.json').read_text())
     files = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
                                     cwd=ROOT, text=True).splitlines()
+    # A module of a resource is named by its path (rule 12), so adding an entry or a domain to a
+    # resource touches only its folder: the inventory leaves it out and the name comes from here.
+    for name in files:
+        if (resource := RESOURCE_MODULE.fullmatch(name)) and (ROOT / name).is_file():
+            inventory['interfaces'].setdefault(name, f'telar.runtime.resources.{resource[1]}.{resource[2]}')
     owned = {name for name in files if name.startswith(SCOPES) and (ROOT / name).is_file()}
     units = {name: (ROOT / name).read_bytes() for name in owned if name.endswith(IMPORTING_SUFFIXES)}
     interfaces = {name for name in owned if name.endswith('.cppm')}

@@ -105,7 +105,18 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   `search::Searching`, `review::sessions::Storage`, `state::disk::Storage`) y las entradas son
   plantillas sobre él; el carril de workers y `History::execute` responden el fallo.
 - `history::Reader`: cerrado (no se separa; ver la lista de deuda).
-- Siguiente: prueba de añadir/quitar request.
+- Prueba (d), hecha y quitada: `ProbeRuntime` (cliente 0x2e) y su respuesta nueva
+  `RuntimeProbed` (servidor 0xf1). Tocó `lib/wire/vocabulary/vocabulary-messages.cppm`,
+  `lib/wire/runtime/runtime.cppm` y `src/runtime/resources/limits/` (`probe/probe.cppm`,
+  `probe/probe.cpp`, una línea `telar_add_entry` en su CMakeLists). Compiló, el checker pasó y un
+  caso temporal sobre un runtime real (`RuntimeHost` + `ProtocolPeer`) recibió `RuntimeProbed`.
+  Para llegar ahí hicieron falta dos cambios que se quedan:
+  - `deliveryLane`: una respuesta sin carril propio sale por `management` (68 `case` menos);
+    solo los mensajes que adelantan a otros nombran su carril. Antes un tag sin carril no
+    compilaba: ahora va a `management`, y una etiqueta que lib/wire no nombra sigue lanzando.
+  - El checker deduce el nombre de los módulos `resources/<r>/<x>/<x>.cppm` por su ruta (regla
+    12) en vez de pedirlos en `docs/build/modules.json` (166 líneas menos).
+  Fuera del runtime, el lado cliente (schema, `handshake::since`, contrato) sigue la receta.
 
 ### Hallazgo ajeno al refactor
 

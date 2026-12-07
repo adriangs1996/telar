@@ -162,15 +162,12 @@ export {
       count,
     };
 
-    // The switch lists every message, and here a missing one is an error: a message added to
-    // ServerTag without a lane does not compile, where it used to throw when it was first sent.
-#pragma clang diagnostic push
-#pragma clang diagnostic error "-Wswitch"
-
     // An editor's grids, its surfaces and the frame that ends them leave by the lane of a
     // terminal's cells, in the order they were made; what a pane is leaves ahead of the reply
     // that first names it, by the lane of that reply.
-    constexpr DeliveryLane deliveryLane(ServerTag tag) { // NOLINT(readability-function-size): one case for each message the wire names, in one switch so that a message without a lane does not compile
+    // A reply to a request leaves by management, in order with the others, so a request whose
+    // reply is new needs no case here; a message that must overtake them names its lane.
+    constexpr DeliveryLane deliveryLane(ServerTag tag) {
       switch (tag) {
       case ServerTag::runtime_stopping:
         return DeliveryLane::stopping;
@@ -235,81 +232,17 @@ export {
       case ServerTag::graphics_delete_placement:
       case ServerTag::graphics_shared_image:
         return DeliveryLane::graphics;
-      case ServerTag::pane_opened:
-      case ServerTag::pane_kind_notice:
-      case ServerTag::request_failed:
-      case ServerTag::tab_snapshot:
-      case ServerTag::workspace_snapshot:
-      case ServerTag::tab_created:
-      case ServerTag::tab_renamed:
-      case ServerTag::tab_closed:
-      case ServerTag::tab_moved:
-      case ServerTag::notification:
-      case ServerTag::notification_shown:
-      case ServerTag::agent_sound:
-      case ServerTag::pane_text:
-      case ServerTag::pane_theme:
-      case ServerTag::request_completed:
-      case ServerTag::pane_matches:
-      case ServerTag::pane_rows:
-      case ServerTag::history_pruned:
-      case ServerTag::history_rewritten:
-      case ServerTag::history_output:
-      case ServerTag::history_stats_result:
-      case ServerTag::history_command_stats:
-      case ServerTag::history_workspaces:
-      case ServerTag::history_changed:
-      case ServerTag::pane_focus_command:
-      case ServerTag::pane_focus_result:
-      case ServerTag::command_suggestion:
-      case ServerTag::client_list:
-      case ServerTag::client_command:
-      case ServerTag::client_command_result:
-      case ServerTag::editor_opened:
-      case ServerTag::path_results:
-      case ServerTag::text_results:
-      case ServerTag::directory_contents:
-      case ServerTag::directory_sizes:
-      case ServerTag::repository_changes:
-      case ServerTag::repository_worktrees:
-      case ServerTag::review_change_set:
-      case ServerTag::review_changed:
-      case ServerTag::review_commented:
-      case ServerTag::file_inspection:
-      case ServerTag::files_changed:
-      case ServerTag::changes_committed:
-      case ServerTag::home_located:
-      case ServerTag::file_chunk:
-      case ServerTag::file_written:
-      case ServerTag::file_write_ended:
-      case ServerTag::file_touches:
-      case ServerTag::places_kept:
-      case ServerTag::nvim_navigated:
-      case ServerTag::nvim_pick:
-      case ServerTag::nvim_link:
-      case ServerTag::nvim_explore:
-      case ServerTag::nvim_files_written:
-      case ServerTag::nvim_go_to:
-      case ServerTag::nvim_open_files:
-      case ServerTag::explorer_kept:
-      case ServerTag::completion_words:
-      case ServerTag::command_spec:
-      case ServerTag::worktree_registered:
-      case ServerTag::limit_list:
-      case ServerTag::execution_reply:
-      case ServerTag::clipboard_desktop_request:
-      case ServerTag::clipboard_desktop_execute:
-      case ServerTag::clipboard_desktop_cancel:
-      case ServerTag::runtime_clipboard_chunk:
-      case ServerTag::attachment_staged:
-      case ServerTag::monitor_snapshot:
-        return DeliveryLane::management;
+      default:
+        break;
       }
 
-      throw EncodingError{"Unknown outgoing message tag"};
+      if (serverTagName(tag).empty()) {
+        throw EncodingError{"Unknown outgoing message tag"};
+      }
+
+      return DeliveryLane::management;
     }
 
-#pragma clang diagnostic pop
 
     constexpr bool responseLane(DeliveryLane lane) noexcept {
       return lane == DeliveryLane::management || lane == DeliveryLane::observation;
