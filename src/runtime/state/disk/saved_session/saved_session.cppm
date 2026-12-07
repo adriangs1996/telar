@@ -4,6 +4,7 @@ module;
 export module telar.runtime.state.disk.saved_session;
 
 import std;
+import telar.runtime.dispatch;
 import telar.runtime.resources.editor;
 import telar.tbc;
 
@@ -185,7 +186,8 @@ export {
 
       explicit FileStore(Memory& memory, std::string_view path);
 
-      bool load(ds::Vec<Byte, Memory>& bytes);
+      // Whether the file held a session, read into `bytes`; a failure of the disk in the result.
+      [[nodiscard]] dispatch::DiskResult<bool> load(ds::Vec<Byte, Memory>& bytes);
 
       [[nodiscard]] FileDescriptor lock() const;
 
@@ -207,6 +209,19 @@ export {
 
     extern template class FileStore<SystemAllocator>;
     extern template class FileStore<ConcurrentMemory>;
+
+    // Where the session is kept between runs, each failure of the disk in the signature: the
+    // load in DiskResult, the write in the error its worker reports. FileStore, or what a test
+    // stands in for it.
+    template <typename Store>
+    concept Storage = requires(Store& store, ds::Vec<Byte, ConcurrentMemory>& bytes, std::span<const Byte> written) {
+      { store.load(bytes) } -> std::same_as<dispatch::DiskResult<bool>>;
+      { store.observe(written) } -> std::same_as<int>;
+      store.quarantine();
+      store.stop();
+    };
+
+    static_assert(Storage<FileStore<ConcurrentMemory>>);
 
   }
 }
@@ -871,7 +886,7 @@ export {
   namespace telar::runtime::state::disk {
 
     // Kept whole: generic over the agents, resources::Agents, which imports this module.
-    template <AgentSource Agents>
+    template <AgentSource Agents, Storage Store = FileStore<ConcurrentMemory>>
     class [[tbc::generic]] SavedSession {
       using Clock = std::chrono::steady_clock;
 
@@ -897,10 +912,14 @@ export {
           return;
         }
 
-        FileStore<ConcurrentMemory> file{memory_, options.path};
+        Store file{memory_, options.path};
+
+        const auto loaded = file.load(buffer_);
 
         try {
-          if (file.load(buffer_)) {
+          if (!loaded) {
+            file.quarantine();
+          } else if (*loaded) {
             Reader validation{buffer_};
 
             validation.read([](const auto&) {});
@@ -1014,7 +1033,7 @@ export {
       Snapshot<Agents> snapshot_;
       ds::Vec<Byte, ConcurrentMemory> buffer_;
       // The worker stores the encoded buffer above until its result is collected, so the store stays put.
-      tbc::val_self<ds::Option<ObservationWorker<FileStore<ConcurrentMemory>>>> worker_;
+      tbc::val_self<ds::Option<ObservationWorker<Store>>> worker_;
       Clock::time_point due_;
       bool dirty_ = false;
       bool pending_ = false;

@@ -65,7 +65,6 @@ import telar.wire.agents;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
 import telar.wire.files;
-import telar.platform.error;
 import telar.runtime.agents.snapshot;
 import telar.runtime.state.memory.slot_store;
 import telar.platform.process;
@@ -276,7 +275,7 @@ namespace {
     state::disk::FileStore file{memory, path};
     ds::Vec<Byte, ConcurrentMemory> loaded{memory};
 
-    check(!file.load(loaded));
+    check(!file.load(loaded).value());
     ds::Array<Byte, 4096> buffer;
     const auto fixture = checkpointFixture(buffer.viewMut());
 
@@ -289,13 +288,13 @@ namespace {
       });
     }
 
-    check(file.load(loaded));
+    check(file.load(loaded).value());
     check(std::ranges::equal(loaded, fixture));
     struct stat state{};
 
     check(::stat(path.c_str(), &state) == 0 && (state.st_mode & 0777) == 0600);
     file.quarantine();
-    check(!file.load(loaded));
+    check(!file.load(loaded).value());
     check(::stat((path + ".corrupt").c_str(), &state) == 0);
 
     check(::mkdir(path.c_str(), 0700) == 0);
@@ -303,15 +302,9 @@ namespace {
     check(::stat(path.c_str(), &state) == 0 && S_ISDIR(state.st_mode));
     check(::rmdir(path.c_str()) == 0);
     check(::symlink((path + ".corrupt").c_str(), path.c_str()) == 0);
-    bool rejected = false;
+    const auto linked = file.load(loaded);
 
-    try {
-      file.load(loaded);
-    } catch (const SystemError&) {
-      rejected = true;
-    }
-
-    check(rejected);
+    check(!linked && linked.error().code() == FailureCode::internal, "a session reached through a link is refused");
     check(::unlink(path.c_str()) == 0);
     check(::unlink((path + ".corrupt").c_str()) == 0);
     check(::rmdir(directory.data()) == 0);

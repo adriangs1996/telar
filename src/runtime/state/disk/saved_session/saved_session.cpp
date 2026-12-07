@@ -72,8 +72,10 @@ namespace telar::runtime::state::disk {
         name_(memory, path.substr(path.rfind('/') + 1)) {}
 
   template <Allocator Memory>
-  bool FileStore<Memory>::load(ds::Vec<Byte, Memory>& bytes) {
-    return readPrivateFile(parent_.get(), name_, bytes, maximum_bytes);
+  dispatch::DiskResult<bool> FileStore<Memory>::load(ds::Vec<Byte, Memory>& bytes) {
+    return dispatch::onDisk([&] {
+      return readPrivateFile(parent_.get(), name_, bytes, maximum_bytes);
+    });
   }
 
   template <Allocator Memory>

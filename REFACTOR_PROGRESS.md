@@ -97,7 +97,15 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   `Admission`: anuncia `ClientAnswered` y `clients/follow_answered` vigila al cliente; dominio
   `metrics` disuelto en `resources/monitor` (`MonitorSampler` → `monitor::Sampler`); módulos
   movidos llevan el namespace de su carpeta (review::sessions, search::paths…).
-- Siguiente: regla 6 (disco tras concept con `Result<>`), prueba de añadir/quitar request.
+- Regla 6 (`03011fe29` history, `cfdc953fc` files, `4fcb3224c` editor y search, `b3045eb3d`
+  review.db, commit siguiente saved_session): `dispatch::DiskResult<T>` = `std::expected<T,
+  DiskError>`; `DiskError` copia código y texto (no toma prestado nada); `dispatch::onDisk`
+  convierte lo que lance el trabajo de disco; un concept por estado (`history::Storage`,
+  `files::Listing|Versioned|Changing|Reading`, `WorktreeListing`, `editor::Provisioning|Reusing`,
+  `search::Searching`, `review::sessions::Storage`, `state::disk::Storage`) y las entradas son
+  plantillas sobre él; el carril de workers y `History::execute` responden el fallo.
+- `history::Reader`: cerrado (no se separa; ver la lista de deuda).
+- Siguiente: prueba de añadir/quitar request.
 
 ### Hallazgo ajeno al refactor
 
@@ -273,6 +281,15 @@ workspaces.
 - `Composition::stop` despide a los clientes, guarda la sesión y manda SIGTERM a los panes: es el
   final del bucle, no una entrada.
 
+- Regla 6, lo que queda fuera de `DiskResult`: los constructores que abren el disco
+  (`history::Database`, `review::sessions::Database`, `FileStore`, `FileStore::setAside`) siguen
+  lanzando: son el arranque, que falla entero o deja el historial sin base, como antes.
+  `Provision::resolve` no falla (sin configuración propia, Neovim arranca sin ninguna);
+  `FileStore::observe` ya devolvía el errno. `review::Sessions`, el único dueño de review.db, no
+  es plantilla sobre el concept: lee cada resultado con `value()` y `observe` responde el código.
+  Cambian dos respuestas: sin memoria en una petición de historial se responde `resource_limit`
+  (antes "historial no disponible"), y un fallo de sistema en un worker `internal` con su
+  operación (antes `invalid_request` "Background request failed").
 - Refinamientos de la regla 11 (con test en `tools/tests/test_cpp_modules.py`): lo que comparten
   varios recursos vive encima de `resources/`; un módulo generado (la tabla) se queda donde lo pone
   su generador; la composición (`ancestor_rule.composition`, `src/runtime/server`) no coloca lo que
