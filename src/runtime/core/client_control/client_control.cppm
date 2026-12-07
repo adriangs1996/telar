@@ -681,11 +681,11 @@ export {
         if (entry.process_result && entry.process_result->inspected) {
           TELAR_DIAGNOSTIC(diagnostics::accumulate(model.metrics.agent_process_inspections));
           TELAR_DIAGNOSTIC(diagnostics::accumulate(model.metrics.agent_process_misses, entry.process_result->provider == AgentProvider::unknown));
-          model.pane_revision += current && applyProcess(agents, pane.getMut().core, *entry.process_result);
+          model.panes.revision += current && applyProcess(agents, pane.getMut().core, *entry.process_result);
         }
 
         if (entry.process_result && entry.process_result->ports_inspected) {
-          model.pane_revision += current && applyPorts(pane.getMut().core, *entry.process_result);
+          model.panes.revision += current && applyPorts(pane.getMut().core, *entry.process_result);
         }
 
         if (entry.screen.signal) {

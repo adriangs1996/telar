@@ -51,7 +51,7 @@ import telar.runtime.terminal.control;
 import telar.testing;
 import telar.runtime.workers.request_worker;
 import telar.runtime.core.media_service;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.platform.error;
 import telar.platform.fs;
 import telar.platform.process;
@@ -140,7 +140,7 @@ namespace {
       FailingPoller poller{memory, model};
       RequestWorker worker{memory, service};
       QueuedHistory history{worker};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/launch-failure.sock"}, history};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/launch-failure.sock"}, history};
       constexpr TabLocation location{.workspace = {.id = 7}, .tab_id = 11};
       constexpr TerminalSize size{80, 24, 0, 0};
       constexpr ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -165,7 +165,7 @@ namespace {
         check(history.submissions == poller.removals);
       }
 
-      check(history.submissions == 2 && model.next_pane_generation == 3);
+      check(history.submissions == 2 && model.panes.next_generation == 3);
       history.accepting = true;
       poller.fail = false;
       const auto pane = panes.launch(model, {.location = location, .size = size}, launch);
@@ -182,7 +182,7 @@ namespace {
       }
 
       check(registration_failed && history.submissions == 3 && model.panes.size() == 1);
-      check(panes.requireTerminal(model.panes, pane.core.id).body.process->processId() == retained_process && ::kill(retained_process, 0) == 0);
+      check(telar::runtime::requireTerminal(model.panes, pane.core.id).body.process->processId() == retained_process && ::kill(retained_process, 0) == 0);
       panes.remove(model, clients, pane.core.id);
 
       constexpr ds::Array<std::string_view, 1> missing{"/nonexistent/telar-launch-test"};

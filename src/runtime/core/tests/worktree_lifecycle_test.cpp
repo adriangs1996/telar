@@ -57,7 +57,8 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
+import telar.runtime.resources.panes.reap_exited;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 
@@ -98,7 +99,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/closure-fixture.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/closure-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
@@ -107,7 +108,7 @@ namespace {
 
     workspaces.open(model, panes, clients, owner.session().id, OpenPane{.request_id = 1, .size = size, .launch = Launch{.cwd = "/", .arguments = arguments}});
     const auto opened = owner.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
 
     panes.attach(model, observer.session(), pane.core.id, size);
     constexpr std::string_view final_output = "retained final output";
@@ -134,11 +135,15 @@ namespace {
 
     pane.core.output_closed = true;
     pane.core.exit_status = SIGKILL;
-    workspaces.collectExited(model, panes, clients);
+    resources::panes::ReapExited::run(model.panes, [&](const state::memory::events::PaneExited& exited) {
+      workspaces.closeExited(model, panes, clients, exited.pane);
+    });
     check(model.panes.find(opened.pane_id) != nullptr);
     panes.release(model, clients, {.client = owner.session().id, .pane = opened.pane_id});
     panes.release(model, clients, {.client = observer.session().id, .pane = opened.pane_id});
-    workspaces.collectExited(model, panes, clients);
+    resources::panes::ReapExited::run(model.panes, [&](const state::memory::events::PaneExited& exited) {
+      workspaces.closeExited(model, panes, clients, exited.pane);
+    });
     check(model.panes.find(opened.pane_id) == nullptr);
     check(!owner.session().workspace && !observer.session().workspace);
     const auto* retained = model.exited_panes.find(opened.pane_id, opened.pane_generation);

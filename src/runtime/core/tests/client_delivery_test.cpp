@@ -67,7 +67,7 @@ import telar.testing.test_memory;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.runtime.traffic.proxy.client_configuration;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.runtime.terminal.ghostty;
 import telar.runtime.transport.connection;
 import telar.base.ds;
@@ -155,7 +155,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientLayouts layouts{memory};
       Agents agents;
@@ -198,12 +198,12 @@ namespace {
       delivery.write(client, source, now);
       const auto listed = peer.receive<PaneList>();
 
-      check(listed.revision == model.pane_revision + model.workspace_revision && listed.entries.empty());
-      check(client.pane_revision == model.pane_revision && client.pane_workspace_revision == model.workspace_revision);
+      check(listed.revision == model.panes.revision + model.workspace_revision && listed.entries.empty());
+      check(client.pane_revision == model.panes.revision && client.pane_workspace_revision == model.workspace_revision);
       check(delivery.write(client, source, now).timeout == std::chrono::nanoseconds::max());
-      ++model.pane_revision;
+      ++model.panes.revision;
       delivery.write(client, source, now);
-      check(peer.receive<PaneList>().revision == model.pane_revision + model.workspace_revision);
+      check(peer.receive<PaneList>().revision == model.panes.revision + model.workspace_revision);
 
       client.subscribed = false;
       client.agent_snapshot_requested = true;
@@ -252,14 +252,14 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
 
@@ -285,7 +285,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -302,7 +302,7 @@ namespace {
       };
 
       workspaces.open(model, panes, clients, client.id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
 
       // Without an attachment only what lists the panes is left to send.
       panes.detachAll(model, clients, client.id);
@@ -403,14 +403,14 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.id, OpenPane{.request_id = 1, .size = {40, 5, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
 
@@ -458,14 +458,14 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.id, OpenPane{.request_id = 1, .size = {40, 5, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, peer.receive<PaneOpened>().pane_id);
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
       const auto deliver = [&] {
@@ -595,7 +595,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -644,7 +644,7 @@ namespace {
       check(peer.receive<PaneCwd>().pane_id == ids[1] && client.next_attachment == 2);
 
       for (auto& attachment : client.attachments.viewMut()) {
-        const auto pane = panes.requireTerminal(model.panes, attachment->pane_id);
+        const auto pane = telar::runtime::requireTerminal(model.panes, attachment->pane_id);
 
         attachment.getMut().foreground_revision = pane.core.foreground_revision;
         attachment.getMut().scrollback_generation = pane.body.terminal.scrollbackGeneration();
@@ -664,7 +664,7 @@ namespace {
 
       ClientDelivery delivery{memory, model};
       NoState state;
-      const auto pane = panes.requireTerminal(model.panes, ids[0]);
+      const auto pane = telar::runtime::requireTerminal(model.panes, ids[0]);
       const auto blocked_bytes = fillSocket(client.connection.descriptor());
 
       client.connection.send(RequestCompleted{55});
@@ -715,7 +715,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
@@ -723,7 +723,7 @@ namespace {
 
       workspaces.open(model, panes, clients, client.id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
       const auto opened = peer.receive<PaneOpened>();
-      const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
       auto timeout = std::chrono::nanoseconds::max();
       const auto start = std::chrono::steady_clock::now() + std::chrono::minutes{1};
       const auto frame = [&](std::chrono::steady_clock::time_point now) {
@@ -754,7 +754,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer owner{memory, model, clients, ClientRole::interactive};
       ClientPeer observer{memory, model, clients, ClientRole::interactive};

@@ -850,13 +850,31 @@ namespace telar::runtime {
     return *explorer;
   }
 
-  tbc::val_a<PaneRef<TerminalBody>> requireTerminal(tbc::mut_a<PaneStore> panes, std::uint64_t identity) {
+  tbc::mut_a<Pane> requirePane(tbc::mut_a<PaneStore> panes, std::uint64_t identity) {
     auto* pane = panes.find(identity);
     if (pane == nullptr) {
       throw RequestError{FailureCode::pane_not_found, "Pane does not exist"};
     }
 
-    return requireTerminal(*pane);
+    return *pane;
+  }
+
+  tbc::mut_a<Pane> requirePaneGeneration(tbc::mut_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation) {
+    auto& pane = requirePane(panes, identity);
+
+    if (generation != 0 && findPane(panes, {.id = identity, .generation = generation}) == nullptr) {
+      throw RequestError{FailureCode::pane_not_found, "Pane generation no longer exists"};
+    }
+
+    return pane;
+  }
+
+  tbc::val_a<PaneRef<TerminalBody>> requireTerminal(tbc::mut_a<PaneStore> panes, std::uint64_t identity) {
+    return requireTerminal(requirePane(panes, identity));
+  }
+
+  tbc::val_a<PaneRef<TerminalBody>> requireTerminalGeneration(tbc::mut_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation) {
+    return requireTerminal(requirePaneGeneration(panes, identity, generation));
   }
 
   tbc::mut_a<Pane> requireReporterPane(tbc::mut_a<PaneStore> panes, const ClientSession& client, PaneKey key) {

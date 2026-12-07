@@ -326,7 +326,7 @@ declarations::converted_slot<std::variant<declarations::query>> declarationConst
 
 // CASE: declaration.class_parameter_callback
 // PAIR: declaration.class_parameter
-// SOURCE: src/runtime/resources/panes/processes/processes.cppm :: Processes::sendText
+// SOURCE: src/runtime/resources/panes/panes.cppm :: Panes::sendText
 // STATUS: implemented
 // CONTRACT: An object keeps only arguments its class template's own parameters spell, as a Rust struct keeps a `T` only in a field of type `T`.
 // SCENARIO: A callback capturing a local is only called, so the box is read after the local dies; accept.
@@ -345,7 +345,7 @@ std::size_t declarationClassParameterCallback(declarations::box<int>& values) {
 
 // CASE: declaration.class_parameter_kept
 // PAIR: declaration.class_parameter
-// SOURCE: src/runtime/resources/panes/processes/processes.cppm :: Processes::sendText
+// SOURCE: src/runtime/resources/panes/panes.cppm :: Panes::sendText
 // STATUS: implemented
 // CONTRACT: An object keeps only arguments its class template's own parameters spell, as a Rust struct keeps a `T` only in a field of type `T`.
 // SCENARIO: The box keeps a view of a local string of its own `T`, and is used after it dies.

@@ -57,7 +57,8 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
+import telar.runtime.resources.panes.read_text;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 
@@ -79,7 +80,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/deferred-responses.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/deferred-responses.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer reader{memory, model, clients, ClientRole::control};
@@ -87,12 +88,12 @@ namespace {
 
     workspaces.open(model, panes, clients, owner.session().id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
     const auto opened = owner.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
     const auto location = pane.core.location;
     auto& workspace = workspaces.require(model.workspaces, location.workspace);
     const ReadPane read{.request_id = 2, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .rows = 24, .source = PaneTextSource::screen};
 
-    panes.readText(reader.session(), read);
+    resources::panes::ReadText::run(model.panes, reader.session(), read);
     constexpr std::string_view changed = "Current text";
 
     pane.body.terminal.feed({reinterpret_cast<const Byte*>(changed.data()), changed.size()}, *pane.body.media);
@@ -101,7 +102,7 @@ namespace {
     auto stale = read;
 
     stale.pane_generation = pane.core.generation + 1;
-    panes.readText(reader.session(), stale);
+    resources::panes::ReadText::run(model.panes, reader.session(), stale);
     const auto missing = reader.receive<RequestFailed>();
 
     check(missing.code == FailureCode::pane_not_found && missing.message == "pane closed before its text was read");
@@ -132,7 +133,7 @@ namespace {
     workspaces.tabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{5, location});
     pane.core.exit_status = 7 << 8;
     check(reader.receive<TabSnapshot>().panes.empty());
-    panes.readText(reader.session(), read);
+    resources::panes::ReadText::run(model.panes, reader.session(), read);
     check(reader.receive<PaneText>().exit_code == 7);
     pane.core.exit_status.reset();
     limits.query(reader.session(), QueryLimits{6});
@@ -144,7 +145,7 @@ namespace {
 
     workspaces.workspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{7, location.workspace});
     workspaces.tabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{8, location});
-    panes.readText(reader.session(), read);
+    resources::panes::ReadText::run(model.panes, reader.session(), read);
     model.exited_panes.record({.id = pane.core.id, .generation = pane.core.generation}, PaneText{.text = "Exited text", .exit_code = 17});
     panes.remove(model, clients, pane.core.id);
     model.workspaces.erase(location.workspace.id);
@@ -156,7 +157,7 @@ namespace {
 
     check(exited.text == "Exited text" && exited.exit_code == 17);
 
-    panes.readText(reader.session(), read);
+    resources::panes::ReadText::run(model.panes, reader.session(), read);
     for (unsigned index = 0; index < ExitedPanes::capacity; ++index) {
       model.exited_panes.record({.id = read.pane_id + index + 1, .generation = 1}, PaneText{});
     }

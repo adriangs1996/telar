@@ -1,6 +1,7 @@
 export module telar.runtime.resources.clients;
 
 import std;
+import telar.tbc;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.monitor;
@@ -19,6 +20,15 @@ export namespace telar::runtime::resources {
   // looks up the clients it reaches, as two elements of one Rust map are borrowed one after the other.
   class Clients {
   public:
+    explicit Clients(tbc::mut_a<state::memory::Clients> clients) noexcept;
+
+    // Notes that the client `sender` typed at `pane`, after every input before it.
+    void noteInput(std::uint64_t sender, std::uint64_t pane) noexcept;
+
+    [[nodiscard]] ClientSession* find(std::uint64_t identity) noexcept;
+
+    [[nodiscard]] const state::memory::Clients& table() const noexcept;
+
     static void list(state::memory::Clients& clients, std::uint64_t requester_id, const QueryClients& request);
 
     static void detach(state::memory::Clients& clients, std::uint64_t requester_id, const DetachClient& request);
@@ -52,6 +62,8 @@ export namespace telar::runtime::resources {
     static ClientSession* focusOrigin(state::memory::Clients& clients, std::uint64_t pane_id) noexcept;
 
     static void failAbandoned(ClientSession& client, std::uint64_t request_id) noexcept;
+
+    tbc::mut_a<state::memory::Clients> clients_;
   };
 
 }

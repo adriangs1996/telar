@@ -60,7 +60,9 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
+import telar.runtime.resources.clients;
+import telar.runtime.resources.panes.configure_terminal;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 
@@ -163,13 +165,13 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notifications.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notifications.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
       termios settings{};
 
       check(::tcgetattr(pane.body.process->descriptor(), &settings) == 0);
@@ -177,13 +179,13 @@ namespace {
       check(::tcsetattr(pane.body.process->descriptor(), TCSANOW, &settings) == 0);
       ConfigurePaneDesktop desktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .light = true};
 
-      panes.configureDesktop(model, clients, client.session().id, desktop);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
       query(pane.body.terminal, "\x1b[?2031h", *pane.body.media);
       ptyReports(pane, panes, "");
 
       desktop.palette = ds::Array<Byte, 48>{};
       (desktop.palette.getMut()).atMut(0) = 17;
-      panes.configureDesktop(model, clients, client.session().id, desktop);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
       ptyReports(pane, panes, "\x1b[?997;2n");
       check(query(pane.body.terminal, "\x1b]4;0;#112233\x1b\\\x1b]10;#223344\x1b\\\x1b]21;foreground=#334455\x1b\\", *pane.body.media).empty());
       ptyReports(pane, panes, "");
@@ -195,14 +197,14 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, first.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, first.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, first.receive<PaneOpened>().pane_id);
 
       check(!pane.body.terminal.hasPendingControl());
       termios settings{};
@@ -212,7 +214,7 @@ namespace {
       check(::tcsetattr(pane.body.process->descriptor(), TCSANOW, &settings) == 0);
       ConfigurePaneDesktop one{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .light = true};
 
-      panes.configureDesktop(model, clients, first.session().id, one);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), one);
       constexpr std::string_view subscriptions = "\x1b[?2031;2033;1004;2048h";
 
       pane.body.terminal.feed({reinterpret_cast<const Byte*>(subscriptions.data()), subscriptions.size()}, *pane.body.media);
@@ -224,7 +226,7 @@ namespace {
 
       two.light = false;
       two.focused = true;
-      panes.configureDesktop(model, clients, second.session().id, two);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, second.session(), two);
       ptyReports(pane, panes, "\x1b[I");
       panes.resize(model, second.session(), PaneResize{.pane_id = pane.core.id, .size = {100, 30, 8, 16}});
       ptyReports(pane, panes, "");
@@ -232,16 +234,16 @@ namespace {
       ptyReports(pane, panes, "\x1b[48;30;100;480;800t");
 
       one.visible = false;
-      panes.configureDesktop(model, clients, first.session().id, one);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), one);
       ptyReports(pane, panes, "\x1b[?997;1n");
       one.visible = true;
-      panes.configureDesktop(model, clients, first.session().id, one);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), one);
       ptyReports(pane, panes, "\x1b[?997;2n");
       two.visible = false;
-      panes.configureDesktop(model, clients, second.session().id, two);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, second.session(), two);
       ptyReports(pane, panes, "\x1b[O");
       two.visible = true;
-      panes.configureDesktop(model, clients, second.session().id, two);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, second.session(), two);
       ptyReports(pane, panes, "\x1b[I");
       panes.detach(model, clients, {.client = first.session().id, .pane = pane.core.id});
       ptyReports(pane, panes, "\x1b[?997;1n");
@@ -262,20 +264,20 @@ namespace {
       auto three = two;
 
       three.focused = false;
-      panes.configureDesktop(model, clients, reconnected.session().id, three);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, reconnected.session(), three);
       ptyReports(pane, panes, "\x1b[?997;1n\x1b[?999;1n");
 
       check(query(pane.body.terminal, "\x1b[?2031;2033;1004;2048l", *pane.body.media).empty());
       three.visible = false;
-      panes.configureDesktop(model, clients, reconnected.session().id, three);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, reconnected.session(), three);
       panes.resize(model, reconnected.session(), PaneResize{.pane_id = pane.core.id, .size = {120, 60, 8, 16}});
       ptyReports(pane, panes, "");
       check(query(pane.body.terminal, "\x1b[?2031h", *pane.body.media).empty());
       ConfigureTerminalColors colors{{.foreground = ds::Array<Byte, 3>{22, 33, 44}}};
 
-      panes.configureColors(model, reconnected.session(), colors);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, reconnected.session(), colors);
       ptyReports(pane, panes, "\x1b[?997;1n");
-      panes.configureColors(model, reconnected.session(), colors);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, reconnected.session(), colors);
       ptyReports(pane, panes, "");
 
       // Only the editor colors changed: the pane's programs see no new colors, and the theme they
@@ -283,7 +285,7 @@ namespace {
       colors.syntax = ds::Array<Byte, TerminalTheme::syntax_roles * 3>{};
       colors.syntax.getMut().atMut(0) = 7;
       colors.syntax_italic = 0b10;
-      panes.configureColors(model, reconnected.session(), colors);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, reconnected.session(), colors);
       ptyReports(pane, panes, "");
       reconnected.session().connection.send(panes.readTheme(model.panes, &reconnected.session().colors, ReadPaneTheme{.request_id = 9, .pane_id = pane.core.id, .pane_generation = pane.core.generation}));
 
@@ -301,13 +303,13 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
       termios settings{};
 
       check(::tcgetattr(pane.body.process->descriptor(), &settings) == 0);
@@ -416,7 +418,7 @@ namespace {
       Clients clients{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-desktop.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-desktop.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
@@ -426,7 +428,7 @@ namespace {
 
       workspaces.open(model, panes, clients, first.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = launch});
       const auto opened = first.receive<PaneOpened>();
-      const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
 
       panes.attach(model, second.session(), pane.core.id, {80, 24, 9, 18});
       auto* workspace = model.workspaces.find(pane.core.location.workspace.id);
@@ -442,13 +444,13 @@ namespace {
       const auto decoded = Codec::decode<ConfigurePaneDesktop>(Codec::encode(one, encoded.viewMut()), storage);
 
       check(decoded == one);
-      panes.configureDesktop(model, clients, first.session().id, decoded);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), decoded);
       auto two = one;
 
       two.light = false;
       two.focused = true;
       two.cursor = ds::Array<Byte, 3>{4, 5, 6};
-      panes.configureDesktop(model, clients, second.session().id, two);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, second.session(), two);
       check(query(pane.body.terminal, "\x1b[?996n\x1b[?998n\x1b]12;?\x1b\\", *pane.body.media) == "\x1b[?997;2n\x1b[?999;1n\x1b]12;rgb:0101/0202/0303\x1b\\");
 
       bool stale = false;
@@ -456,7 +458,7 @@ namespace {
 
       ++old.pane_generation;
       try {
-        panes.configureDesktop(model, clients, first.session().id, old);
+        resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), old);
       } catch (const RequestError&) {
         stale = true;
       }
@@ -465,7 +467,7 @@ namespace {
       bool unattached = false;
 
       try {
-        panes.configureDesktop(model, clients, outsider.session().id, one);
+        resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, outsider.session(), one);
       } catch (const RequestError&) {
         unattached = true;
       }

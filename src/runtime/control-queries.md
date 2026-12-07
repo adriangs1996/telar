@@ -401,7 +401,7 @@ bound, and no overall task completion is claimed.
 
 [Failure-containment evidence](measurements/control-queries/semantic-oom-review.md)
 now covers injected title-allocation failure in a direct native feed and
-resumption behind a full response queue through real resources::panes::Processes and private
+resumption behind a full response queue through real resources::Panes and private
 PTYs. The runtime owner cancels the failed generation before flushing its new
 responses; allocator ownership balances and a healthy pane remains usable.
 The final sticky error check is not a per-operation rollback mechanism.

@@ -327,7 +327,7 @@ export {
       panes.flushInput(pane);
     };
 
-    // Kept whole: generic over the pane launcher, resources::panes::Processes in telar.runtime.core, which imports this module.
+    // Kept whole: generic over the pane launcher, resources::Panes in telar.runtime.core, which imports this module.
     template <PaneLauncher Panes>
     class [[tbc::generic]] Restore {
     public:
@@ -342,7 +342,7 @@ export {
       inline void apply(std::span<const Byte> bytes) {
         Reader reader{bytes};
 
-        model_.next_pane_generation = std::max(model_.next_pane_generation, reader.counters.generation);
+        model_.panes.next_generation = std::max(model_.panes.next_generation, reader.counters.generation);
         ds::Array<PaneRecord, maximum_panes> records;
         std::size_t count = 0;
 
@@ -717,7 +717,7 @@ export {
       // The bytes view the buffer.
       // NOLINTNEXTLINE(readability-function-size): what the session holds, where it goes, and the filters its commands pass
       inline static tbc::val_a<std::span<const Byte>> encode(const RuntimeModel& model, const ClientLayouts& layouts, const Agents& agents, tbc::val_a<std::span<Byte>> buffer, std::size_t& dropped, const HistoryFilters& filters = defaultHistoryFilters()) {
-        Writer writer{buffer, Counters{.workspace = model.workspaces.nextCounter(), .tab = model.next_tab_id, .pane = model.panes.nextCounter(), .generation = model.next_pane_generation}};
+        Writer writer{buffer, Counters{.workspace = model.workspaces.nextCounter(), .tab = model.next_tab_id, .pane = model.panes.nextCounter(), .generation = model.panes.next_generation}};
 
         for (const auto* workspace : model.workspaces.items()) {
           if (workspace == nullptr || workspace->tabs.empty()) {

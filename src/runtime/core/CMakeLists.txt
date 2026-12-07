@@ -8,7 +8,7 @@ telar_add_domain(runtime core
     media_service/media_service.cpp
     runtime/runtime.cpp
     runtime_telemetry/runtime_telemetry.cpp
-  DEPS diagnostics transport dispatch host traffic/proxy/client_configuration workers resources/completion/suggestions terminal/shell_integration resources/completion/words resources/completion/shell_words workspaces resources/history resources/monitor resources/limits resources/clipboard resources/clients resources/files resources/worktrees resources/completion resources/search resources/editor resources/review resources/panes dispatch/entry_table
+  DEPS diagnostics transport dispatch host traffic/proxy/client_configuration workers resources/completion/suggestions terminal/shell_integration resources/completion/words resources/completion/shell_words workspaces resources/history resources/monitor resources/limits resources/clipboard resources/clients resources/files resources/worktrees resources/completion resources/search resources/editor resources/review resources/agents resources/panes resources/workspaces dispatch/entry_table
        metrics terminal terminal/command_capture history terminal/graphics agents traffic/tap agents/observation state/memory traffic/exchange_capture
        traffic/proxy plugins core/persistence nvim)
 

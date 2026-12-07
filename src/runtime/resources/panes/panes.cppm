@@ -1,7 +1,7 @@
 module;
 #include "telar_base/diagnostics/config.hpp"
 
-export module telar.runtime.resources.panes.processes;
+export module telar.runtime.resources.panes;
 
 import std;
 import telar.ghostty.vt;
@@ -18,7 +18,6 @@ import telar.base.text;
 import telar.base.text.utf8;
 import telar.wire.vocabulary;
 import telar.wire.clipboard;
-import telar.wire.content;
 import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.runtime;
@@ -39,6 +38,7 @@ import telar.runtime.resources.editor.provision;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.clipboard;
+import telar.runtime.resources.clients;
 import telar.base.memory.allocators;
 import telar.runtime.state.memory.geometry_lease;
 
@@ -77,7 +77,7 @@ export {
   }
 }
 
-// Interface: runtime/pane_service.cppm
+// Interface: runtime/panes.cppm
 export {
   namespace telar::runtime::resources::panes {
 
@@ -85,16 +85,6 @@ export {
     struct IgnoreInput {
       template <typename PaneType>
       [[tbc::generic]] inline void operator()(const PaneType& /*pane*/, std::span<const Byte> /*bytes*/) const noexcept {}
-    };
-
-    // What became of a command a client ran at a pane's prompt: typed, or not, as the client does
-    // not show the pane, its program exited, or its input queue holds its limit because the
-    // program is not reading.
-    enum class CommandAdmission : std::uint8_t {
-      typed,
-      not_shown,
-      exited,
-      queue_full,
     };
 
     // Where a pane launches, and how its terminal and shell start. `bare_prompt`: the client it is
@@ -112,13 +102,17 @@ export {
       std::uint64_t pane = 0;
     };
 
+  }
+
+  namespace telar::runtime::resources {
+
     // Kept whole: tests instantiate it with their own fake Poller and History (launch_failure_test's
     // FailingPoller and QueuedHistory).
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
-    class [[tbc::generic]] Processes {
+    class [[tbc::generic]] Panes {
     public:
       // The panes it launches keep the allocator, and the service keeps what it is given, all in region `a`.
-      inline explicit Processes(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, tbc::val_a<LaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
+      inline explicit Panes(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, tbc::val_a<panes::LaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
           : memory_(memory),
             poller_(poller),
             limits_(limits),
@@ -129,38 +123,8 @@ export {
             shell_integration_(memory, options.shell_integration, options.ssh_integration, options.ssh_control),
             agent_plans_(options.agent_plans) {}
 
-      inline static Pane& require(PaneStore& panes, std::uint64_t identity) {
-        auto* pane = panes.find(identity);
-        if (pane == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "Pane does not exist"};
-        }
-
-        return *pane;
-      }
-
-      // Generation 0 names whatever generation the pane has, as requests from clients that predate
-      // generations do.
-      inline static Pane& requireGeneration(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
-        auto& pane = require(panes, identity);
-
-        if (generation != 0 && findPane(panes, {.id = identity, .generation = generation}) == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "Pane generation no longer exists"};
-        }
-
-        return pane;
-      }
-
-      // The terminal a request names: a request only a terminal answers is refused for another kind.
-      inline static PaneRef<TerminalBody> requireTerminal(PaneStore& panes, std::uint64_t identity) {
-        return telar::runtime::requireTerminal(require(panes, identity));
-      }
-
-      inline static PaneRef<TerminalBody> requireTerminalGeneration(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
-        return telar::runtime::requireTerminal(requireGeneration(panes, identity, generation));
-      }
-
       // A new pane in a tab, in the colors of the workspace's geometry owner when there is one.
-      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const Placement& placement, const Launch& launch) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, const Launch& launch) {
         const auto identity = allocateIdentity(model);
 
         if (launch.environment_mode != EnvironmentMode::inherit_runtime || !launch.environment.empty()) {
@@ -172,13 +136,13 @@ export {
         return launchPrepared(model, placement, command, identity);
       }
 
-      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const Placement& placement, Command<ConcurrentMemory>& command, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launch(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, Command<ConcurrentMemory>& command, std::uint64_t restored_identity = 0) {
         return launchPrepared(model, placement, command, allocateIdentity(model, restored_identity));
       }
 
       // A new editor pane in a tab: `launch` starts a Neovim with --embed, which the pane is the
       // only UI of. Its output, its errors and its input are three descriptors of one pane.
-      inline tbc::val_a<PaneRef<NvimBody>> launchEditor(tbc::mut_a<RuntimeModel> model, const Placement& placement, const Launch& launch, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<NvimBody>> launchEditor(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, const Launch& launch, std::uint64_t restored_identity = 0) {
         const auto identity = allocateIdentity(model, restored_identity);
         // Its plugins and its state are kept apart from the user's own Neovim, and from telar's
         // files, whether it starts now or comes back with a session.
@@ -197,7 +161,7 @@ export {
         pane.getMut().generation = identity.generation;
         const auto handle = model.panes.insert(identity.id, std::move(pane));
 
-        ++model.pane_revision;
+        ++model.panes.revision;
         try {
           auto inserted = requireNvim(model.panes, identity.id);
 
@@ -222,7 +186,7 @@ export {
           }
 
           model.panes.erase(identity.id);
-          ++model.pane_revision;
+          ++model.panes.revision;
           throw;
         }
 
@@ -231,14 +195,14 @@ export {
 
       // A new explorer pane in a tab, with the windows `layout` gives it. It starts no program
       // and watches no descriptor.
-      inline tbc::val_a<PaneRef<ExplorerBody>> launchExplorer(tbc::mut_a<RuntimeModel> model, const Placement& placement, std::string_view directory, std::uint64_t restored_identity = 0) {
+      inline tbc::val_a<PaneRef<ExplorerBody>> launchExplorer(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, std::string_view directory, std::uint64_t restored_identity = 0) {
         const auto identity = allocateIdentity(model, restored_identity);
         auto pane = ds::makeBox<Pane>(memory_, memory_, identity.id, placement.location, Pane::Explorer{.directory = directory, .size = placement.size});
 
         pane.getMut().generation = identity.generation;
         const auto handle = model.panes.insert(identity.id, std::move(pane));
 
-        ++model.pane_revision;
+        ++model.panes.revision;
         auto inserted = requireExplorer(model.panes, identity.id);
 
         inserted.core.event_identity = handle;
@@ -341,7 +305,7 @@ export {
       }
 
       inline tbc::mut_a<Attachment> attach(RuntimeModel& model, tbc::mut_a<ClientSession> client, std::uint64_t pane_id, TerminalSize size) {
-        auto* workspace = model.workspaces.find(require(model.panes, pane_id).location.workspace.id);
+        auto* workspace = model.workspaces.find(telar::runtime::requirePane(model.panes, pane_id).location.workspace.id);
         if (workspace == nullptr) {
           throw RequestError{FailureCode::workspace_not_found, "Workspace does not exist"};
         }
@@ -351,7 +315,7 @@ export {
         }
 
         const bool controls_geometry = acquireGeometry(model.panes, model.metrics, client, *workspace);
-        auto& pane = require(model.panes, pane_id);
+        auto& pane = telar::runtime::requirePane(model.panes, pane_id);
 
         if (controls_geometry) {
           resizeTo(pane, size);
@@ -396,7 +360,7 @@ export {
         }
       }
 
-      inline void detach(RuntimeModel& model, Clients& clients, AttachmentKey key) noexcept {
+      inline void detach(RuntimeModel& model, state::memory::Clients& clients, panes::AttachmentKey key) noexcept {
         if (!release(model, clients, key)) {
           return;
         }
@@ -407,7 +371,7 @@ export {
       }
 
       // Drops a client's attachment to a pane; whether it had one.
-      inline bool release(RuntimeModel& model, Clients& clients, AttachmentKey key) noexcept {
+      inline bool release(RuntimeModel& model, state::memory::Clients& clients, panes::AttachmentKey key) noexcept {
         const auto identity = key.pane;
         auto* client = clients.find(key.client);
         if (client == nullptr) {
@@ -427,7 +391,7 @@ export {
         return removed != 0;
       }
 
-      inline void detachAll(RuntimeModel& model, Clients& clients, std::uint64_t client_id) noexcept {
+      inline void detachAll(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t client_id) noexcept {
         auto* client = clients.find(client_id);
         if (client == nullptr) {
           return;
@@ -460,7 +424,7 @@ export {
         }
       }
 
-      inline void remove(RuntimeModel& model, Clients& clients, std::uint64_t identity) noexcept {
+      inline void remove(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity) noexcept {
         auto* pane = model.panes.find(identity);
         if (pane == nullptr) {
           return;
@@ -506,7 +470,7 @@ export {
         }
 
         model.panes.erase(identity);
-        ++model.pane_revision;
+        ++model.panes.revision;
       }
 
       // Lets go of what a terminal holds outside its pane before the pane is erased: its
@@ -534,27 +498,7 @@ export {
       // An explorer holds nothing outside its pane.
       inline void release(PaneRef<ExplorerBody> /*removed*/) noexcept {}
 
-      template <typename Observer = IgnoreInput>
-      inline void input(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PaneInput& request, const Observer& observe = {}) {
-        if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
-          return;
-        }
-
-        auto pane = requireTerminal(model.panes, request.pane_id);
-        if (pane.core.output_closed) {
-          return;
-        }
-
-        if (admitInput(pane, request.bytes.size())) {
-          enqueueInput(pane, request.bytes);
-          observe(pane.core, request.bytes);
-          pane.core.last_input = std::chrono::steady_clock::now();
-          flushInput(pane);
-        }
-
-        recordInputOrigin(model, clients, {.client = client_id, .pane = request.pane_id});
-        resources::Clipboard::configure(clients, requireTerminal(model.panes, request.pane_id));
-      }
+      static constexpr std::size_t encoded_key_bytes = 128;
 
       inline static bool controlByte(Byte byte) noexcept {
         constexpr Byte first_printable = 0x20;
@@ -656,12 +600,12 @@ export {
           return;
         }
 
-        auto* workspace = model.workspaces.find(require(model.panes, request.pane_id).location.workspace.id);
+        auto* workspace = model.workspaces.find(telar::runtime::requirePane(model.panes, request.pane_id).location.workspace.id);
         if (workspace == nullptr || !acquireGeometry(model.panes, model.metrics, client, *workspace)) {
           return;
         }
 
-        resizeTo(require(model.panes, request.pane_id), request.size);
+        resizeTo(telar::runtime::requirePane(model.panes, request.pane_id), request.size);
       }
 
       inline void flushInput(PaneRef<TerminalBody> pane) {
@@ -687,6 +631,11 @@ export {
         }
       }
 
+      // The pane's program closed its output: nothing is left to read.
+      inline void stopReading(PaneRef<TerminalBody> pane) noexcept {
+        poller_.remove(pane.body.process->descriptor());
+      }
+
       inline void failOutput(PaneRef<TerminalBody> pane) noexcept {
         pane.body.terminal.abortControl();
         pane.body.media->cancel();
@@ -695,59 +644,9 @@ export {
         poller_.remove(pane.body.process->descriptor());
       }
 
-      inline void configureDesktop(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const ConfigurePaneDesktop& request) {
-        const auto pane = requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation).core.id;
-        auto* client = clients.find(client_id);
-        auto* attachment = client == nullptr ? nullptr : client->attachmentMut(pane);
-        if (client == nullptr || attachment == nullptr || client->connection.flags().closing) {
-          throw RequestError{FailureCode::invalid_request, "Desktop state requires a live pane attachment"};
-        }
-
-        if (attachment->desktop == request) {
-          return;
-        }
-
-        attachment->desktop = request;
-        refreshDesktop(model, clients, pane);
-        flushInput(requireTerminal(model.panes, pane));
-      }
-
-      // A change of only the editor colors leaves the terminals alone: applying colors repaints a
-      // pane whole.
       // What the runtime lets a pane's program do with the clipboard, among other things.
       [[nodiscard]] inline const control::Policy& controlPolicy() const noexcept {
         return control_policy_;
-      }
-
-      inline void configureColors(RuntimeModel& model, ClientSession& client, const ConfigureTerminalColors& request) {
-        const bool repaint = !client.colors.sameTerminalColors(request);
-
-        client.colors = request;
-        // An editor shows the syntax and chrome colors too, which a terminal does not.
-        for (auto* stored : model.panes.items()) {
-          auto editor = asNvim(stored);
-          const auto* workspace = !editor ? nullptr : model.workspaces.find(editor->core.location.workspace.id);
-          if (workspace != nullptr && workspace->geometry_client == client.id && !editor.getMut().core.close_requested && editor.getMut().body.editor.theme(request)) {
-            flushEditor(*editor);
-          }
-        }
-
-        if (!repaint) {
-          return;
-        }
-
-        for (auto* stored : model.panes.items()) {
-          auto pane = asTerminal(stored);
-          const auto* workspace = !pane ? nullptr : model.workspaces.find(pane->core.location.workspace.id);
-          if (workspace != nullptr && workspace->geometry_client == client.id && !pane->core.desktop_theme) {
-            pane.getMut().body.terminal.configureColors(request);
-            flushInput(*pane);
-          }
-        }
-      }
-
-      inline static void readText(ClientSession& client, const ReadPane& request) {
-        client.connection.defer(request);
       }
 
       inline void copySelection(PaneStore& panes, ClientSession& client, const CopySelection& request) {
@@ -755,7 +654,7 @@ export {
           return;
         }
 
-        auto pane = requireTerminal(panes, request.pane_id);
+        auto pane = telar::runtime::requireTerminal(panes, request.pane_id);
         constexpr std::size_t clipboard_limit = std::size_t{1024} * 1024;
         TextReader reader{memory_, pane.body.terminal, clipboard_limit};
 
@@ -778,70 +677,9 @@ export {
         client.connection.send(RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = {message.data(), length}});
       }
 
-      // A command a client runs at the prompt of a pane it shows, a PaneCommand or a
-      // RunPaneCommand. Its text is recorded for the command's history, then typed as a prompt
-      // sent with sendText is. What became of it, for a RunPaneCommand's answer.
-      template <typename Command, typename Observer = IgnoreInput>
-      inline CommandAdmission command(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const Command& request, const Observer& observe = {}) {
-        if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
-          return CommandAdmission::not_shown;
-        }
-
-        auto pane = requireTerminal(model.panes, request.pane_id);
-        if (pane.core.output_closed) {
-          return CommandAdmission::exited;
-        }
-
-        const bool paste = pane.body.terminal.mode(GHOSTTY_MODE_BRACKETED_PASTE);
-        ds::Array<Byte, encoded_key_bytes> encoded_enter{};
-        const auto enter = pane.body.terminal.encodeKey(GHOSTTY_KEY_ENTER, 0, encoded_enter.viewMut());
-        // Keys that reached the shell's line editor while the client's was not up would run before
-        // the command: its integration reports them and clears the line first. Not while a command
-        // runs, which would read the key.
-        const auto& zones = pane.body.shell_zones;
-        const auto clear = zones && !zones->running() ? byteView(typeahead_flush_key) : std::span<const Byte>{};
-        // Without bracketed paste (bash 3.2, readline or zsh with it off) a newline in the text
-        // is Enter: the shell would run each line as a command of its own, with a block each,
-        // while the history records the text as one. Quoted, the line editor holds the whole text
-        // as one line, as a paste gives it. fish always pastes, and binds ^V to its clipboard.
-        const auto shell = pane.body.shell_state.shell;
-        const auto controls = static_cast<std::size_t>(std::ranges::count_if(request.text, controlByte));
-        const bool quote = !paste && controls != 0 && (shell == IntegratedShell::zsh || shell == IntegratedShell::bash);
-        const bool admitted = admitInput(pane, clear.size() + typedSize(paste, request.text, enter) + (quote ? controls : 0));
-
-        if (admitted) {
-          pane.body.submitCommand(request.text);
-          type(pane, {.clear = clear, .paste = paste, .quote = quote, .text = request.text, .enter = enter}, observe);
-          pane.core.last_input = std::chrono::steady_clock::now();
-          flushInput(pane);
-        }
-
-        recordInputOrigin(model, clients, {.client = client_id, .pane = request.pane_id});
-        resources::Clipboard::configure(clients, requireTerminal(model.panes, request.pane_id));
-        return admitted ? CommandAdmission::typed : CommandAdmission::queue_full;
-      }
-
-      // A command the client answers for: RequestCompleted once typed, RequestFailed when it was
-      // not, so the editor keeps a command the pane refused instead of losing it.
-      template <typename Observer = IgnoreInput>
-      inline void runCommand(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RunPaneCommand& request, const Observer& observe = {}) {
-        switch (command(model, clients, client_id, request, observe)) {
-        case CommandAdmission::typed:
-          requireClient(clients, client_id).connection.send(RequestCompleted{.request_id = request.request_id});
-          return;
-        case CommandAdmission::not_shown:
-          throw RequestError{FailureCode::invalid_request, "The pane is not attached to this client"};
-        case CommandAdmission::exited:
-          throw RequestError{FailureCode::pane_exited, "Pane process has exited"};
-        case CommandAdmission::queue_full:
-          refuseFullQueue(requireClient(clients, client_id), request.request_id);
-          return;
-        }
-      }
-
-      template <typename Observer = IgnoreInput>
+      template <typename Observer = panes::IgnoreInput>
       inline void sendText(PaneStore& panes, ClientSession& client, const SendPaneText& request, std::string_view prefix = {}, const Observer& observe = {}) {
-        auto pane = requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
+        auto pane = telar::runtime::requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
         if (pane.core.output_closed) {
           throw RequestError{FailureCode::pane_exited, "Pane process has exited"};
         }
@@ -866,8 +704,8 @@ export {
         client.connection.send(RequestCompleted{.request_id = request.request_id});
       }
 
-      inline void pasteClipboard(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
-        auto pane = requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
+      inline void pasteClipboard(PaneStore& panes, resources::Clients& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
+        auto pane = telar::runtime::requireTerminalGeneration(panes, request.pane_id, request.pane_generation);
         const auto* client = clients.find(client_id);
         if (client == nullptr || !resources::Clipboard::eligible(*client, pane) || pane.core.output_closed) {
           throw RequestError{FailureCode::invalid_request, "Clipboard paste requires a live visible attachment"};
@@ -891,27 +729,11 @@ export {
           paste(pane, request.text, bracketed);
         }
 
-        recordInputOrigin(model, clients, {.client = client_id, .pane = request.pane_id});
-        flushInput(requireTerminal(model.panes, request.pane_id));
+        clients.noteInput(client_id, request.pane_id);
+        flushInput(telar::runtime::requireTerminal(panes, request.pane_id));
         if (auto* current = clients.find(client_id)) {
           current->connection.send(RequestCompleted{.request_id = request.request_id});
         }
-      }
-
-      // A search of the whole scrollback, or of some rows of it.
-      template <typename Request>
-        requires std::same_as<Request, SearchPane> || std::same_as<Request, SearchPaneRows>
-      inline static void search(PaneStore& panes, ClientSession& client, const Request& request) {
-        const auto pane = requireTerminal(panes, request.pane_id);
-        if (client.role == ClientRole::interactive && client.attachment(pane.core.id) == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "Pane is not attached"};
-        }
-
-        if (client.search) {
-          client.connection.send(RequestFailed{.request_id = client.search->requestId(), .code = FailureCode::resource_limit, .message = "Pane search superseded"});
-        }
-
-        client.search.emplace(request, pane.body.terminal.contentRevision());
       }
 
       // The theme a pane's programs read their colors from: that of the client owning its
@@ -942,66 +764,10 @@ export {
         return reply;
       }
 
-      // Rows of an attached pane's scrollback, which its client draws while it scrolls.
-      inline static void readRows(PaneStore& panes, ClientSession& client, const ReadPaneRows& request) {
-        auto pane = requireTerminal(panes, request.pane_id);
-        if (client.attachment(pane.core.id) == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "Pane is not attached"};
-        }
-
-        client.connection.send(pane.body.scrollback_rows.read(pane.body.terminal, request));
-      }
-
-      inline static bool advanceSearch(PaneStore& panes, ClientSession& client) {
-        if (!client.search) {
-          return false;
-        }
-
-        try {
-          const auto pane = requireTerminal(panes, client.search->paneId());
-          if (client.search.getMut().advance(pane.body.terminal.handle(), pane.body.terminal.contentRevision())) {
-            client.connection.send(client.search.getMut().result());
-            client.search.reset();
-          }
-        } catch (const std::exception&) {
-          client.connection.send(RequestFailed{.request_id = client.search->requestId(), .code = FailureCode::resource_limit, .message = "Pane search stopped; retry"});
-          client.search.reset();
-        }
-
-        return client.search.hasValue();
-      }
-
-    private:
-      // The client whose input reached a pane.
-      struct InputOrigin {
-        std::uint64_t client;
-        std::uint64_t pane;
-      };
-
-      static constexpr std::size_t encoded_key_bytes = 128;
-
-      inline static void recordInputOrigin(RuntimeModel& model, Clients& clients, InputOrigin origin) noexcept {
-        ++model.input_sequence;
-        if (model.input_sequence == 0) {
-          for (auto* session : clients.items()) {
-            if (session != nullptr) {
-              session->last_input_sequence = 0;
-            }
-          }
-
-          model.input_sequence = 1;
-        }
-
-        if (auto* client = clients.find(origin.client)) {
-          client->last_input_pane = origin.pane;
-          client->last_input_sequence = model.input_sequence;
-        }
-      }
-
       // Visibility is the union of explicit live reports. The oldest visible
       // reporter supplies theme facts; focus and the geometry lease cannot steal it.
-      inline static void refreshDesktop(RuntimeModel& model, const Clients& clients, std::uint64_t identity) {
-        auto pane = requireTerminal(model.panes, identity);
+      inline static void refreshDesktop(PaneStore& panes, const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t identity) {
+        auto pane = telar::runtime::requireTerminal(panes, identity);
         control::ClientFacts facts;
         const ConfigurePaneDesktop* theme = nullptr;
         std::uint64_t theme_client = std::numeric_limits<std::uint64_t>::max();
@@ -1036,7 +802,7 @@ export {
           pane.core.desktop_theme = *theme;
         } else if (pane.core.desktop_theme) {
           pane.core.desktop_theme.reset();
-          const auto* workspace = model.workspaces.find(pane.core.location.workspace.id);
+          const auto* workspace = workspaces.find(pane.core.location.workspace.id);
           const auto* owner = workspace != nullptr && workspace->geometry_client ? clients.find(*workspace->geometry_client) : nullptr;
 
           pane.body.terminal.configureColors(owner != nullptr && !owner->connection.flags().closing ? owner->colors : ConfigureTerminalColors{});
@@ -1046,23 +812,25 @@ export {
         resources::Clipboard::configure(clients, pane);
       }
 
+    private:
+
       inline static PaneKey allocateIdentity(RuntimeModel& model, std::uint64_t restored_identity = 0) {
         if (model.panes.size() + std::max(model.retired_observer_count, model.retired_media_count) >= pane_capacity) {
           throw RequestError{FailureCode::resource_limit, "Pane capacity is occupied by active processes or pending observations"};
         }
 
-        if (model.next_pane_generation == 0 || model.next_pane_generation == std::numeric_limits<std::uint64_t>::max() || (restored_identity == 0 && model.panes.nextCounter() == 0)) {
+        if (model.panes.next_generation == 0 || model.panes.next_generation == std::numeric_limits<std::uint64_t>::max() || (restored_identity == 0 && model.panes.nextCounter() == 0)) {
           throw RequestError{FailureCode::spawn_failed, "could not start the command"};
         }
 
         const auto identity = restored_identity == 0 ? model.panes.nextId() : restored_identity;
 
         model.panes.advanceCounter(identity + 1);
-        return {.id = identity, .generation = model.next_pane_generation++};
+        return {.id = identity, .generation = model.panes.next_generation++};
       }
 
       // Tells a pane's program which pane it runs in and how to reach this runtime.
-      inline void identify(Command<ConcurrentMemory>& command, const RuntimeModel& model, const Placement& placement, PaneKey identity) const {
+      inline void identify(Command<ConcurrentMemory>& command, const RuntimeModel& model, const panes::Placement& placement, PaneKey identity) const {
         constexpr std::size_t identity_text_bytes = 32;
         const auto set_identity = [&](std::string_view name, std::uint64_t value) {
           ds::Array<char, identity_text_bytes> text{};
@@ -1081,7 +849,7 @@ export {
         }
       }
 
-      inline tbc::val_a<PaneRef<TerminalBody>> launchPrepared(tbc::mut_a<RuntimeModel> model, const Placement& placement, Command<ConcurrentMemory>& command, PaneKey identity) {
+      inline tbc::val_a<PaneRef<TerminalBody>> launchPrepared(tbc::mut_a<RuntimeModel> model, const panes::Placement& placement, Command<ConcurrentMemory>& command, PaneKey identity) {
         identify(command, model, placement, identity);
         // Claude Code keeps its task list tools off for its newest models, and its card's plan comes
         // only from them. A value the user set stays.
@@ -1112,9 +880,9 @@ export {
           const auto handle = model.panes.insert(identity.id, std::move(pane));
 
           registered = true;
-          ++model.pane_revision;
+          ++model.panes.revision;
           // The pane now lives in the table, where it is found again.
-          auto inserted = requireTerminal(model.panes, identity.id);
+          auto inserted = telar::runtime::requireTerminal(model.panes, identity.id);
 
           inserted.core.event_identity = handle;
           if (handle > maximum_event_identity) {
@@ -1124,31 +892,31 @@ export {
           phase = LaunchPhase::output_actor;
           poller_.watch(inserted.body.process->descriptor(), eventToken(EventSource::pane, handle));
         } catch (const std::exception& error) {
-          history_.recordHistory(HistoryEventView{.kind = HistoryEventKind::launch_failed, .session = session, .finished_at_ms = ObservationTime::now().milliseconds, .failure = {.generation = identity.generation, .phase = phase, .cause = launchFailureCause(error)}});
+          history_.recordHistory(HistoryEventView{.kind = HistoryEventKind::launch_failed, .session = session, .finished_at_ms = ObservationTime::now().milliseconds, .failure = {.generation = identity.generation, .phase = phase, .cause = panes::launchFailureCause(error)}});
           if (registered) {
             if (const auto failed = asTerminal(model.panes.find(identity.id))) {
               poller_.remove(failed->body.process->descriptor());
             }
 
             model.panes.erase(identity.id);
-            ++model.pane_revision;
+            ++model.panes.revision;
           }
 
           throw;
         }
 
-        return requireTerminal(model.panes, identity.id);
+        return telar::runtime::requireTerminal(model.panes, identity.id);
       }
 
-      inline void refreshAfterDetach(RuntimeModel& model, const Clients& clients, std::uint64_t identity) noexcept {
+      inline void refreshAfterDetach(RuntimeModel& model, const state::memory::Clients& clients, std::uint64_t identity) noexcept {
         // What a client's leaving changes is a terminal's: who it reports focus and colors for.
         if (!asTerminal(model.panes.find(identity))) {
           return;
         }
 
         try {
-          refreshDesktop(model, clients, identity);
-          flushInput(requireTerminal(model.panes, identity));
+          refreshDesktop(model.panes, model.workspaces, clients, identity);
+          flushInput(telar::runtime::requireTerminal(model.panes, identity));
         } catch (...) {
           if (auto* pane = model.panes.find(identity)) {
             requestClose(*pane);

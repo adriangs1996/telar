@@ -56,11 +56,13 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.core.runtime_telemetry;
 import telar.runtime.resources.limits;
+import telar.runtime.resources.clients;
+import telar.runtime.resources.panes.send_input;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -79,9 +81,10 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
+    resources::Clients inputs{clients};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer control{memory, model, clients, ClientRole::control};
@@ -89,7 +92,7 @@ namespace {
 
     workspaces.open(model, panes, clients, owner.session().id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
     const auto opened = owner.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
     const std::vector<Byte> retained(TerminalBody::input_limit, 'a');
 
     pane.body.input.append(retained);
@@ -98,10 +101,13 @@ namespace {
     const auto observe = [&](const auto&, std::span<const Byte>) {
       ++observations;
     };
+    const auto sent = [&](const state::memory::events::InputSent&) {
+      ++observations;
+    };
 
     const ds::Array<Byte, 3> rejected{'b', 'a', 'd'};
 
-    panes.input(model, clients, owner.session().id, PaneInput{pane.core.id, rejected}, observe);
+    resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), PaneInput{pane.core.id, rejected}, sent);
     limits.deliver(model, clients);
     owner.receive<Notification>();
     check(pane.body.input.readable().size() == retained.size() && std::equal(retained.begin(), retained.end(), pane.body.input.readable().begin()));
@@ -135,8 +141,8 @@ namespace {
 #endif
 
     control.session().last_input_sequence = 7;
-    model.input_sequence = std::numeric_limits<std::uint64_t>::max();
-    panes.input(model, clients, owner.session().id, PaneInput{pane.core.id, rejected}, observe);
+    clients.input_sequence = std::numeric_limits<std::uint64_t>::max();
+    resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), PaneInput{pane.core.id, rejected}, sent);
     check(owner.session().last_input_sequence == 1);
     check(control.session().last_input_sequence == 0 && observations == 0);
 #if TELAR_DIAGNOSTICS
@@ -144,7 +150,7 @@ namespace {
 #endif
 
     pane.body.input.truncate(retained.size() - rejected.size());
-    panes.input(model, clients, owner.session().id, PaneInput{pane.core.id, rejected}, observe);
+    resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), PaneInput{pane.core.id, rejected}, sent);
     check(observations == 1 && pane.core.last_input);
     check(owner.session().last_input_sequence == 2);
 
@@ -169,9 +175,10 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
+    resources::Clients inputs{clients};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
@@ -179,25 +186,25 @@ namespace {
 
     workspaces.open(model, panes, clients, owner.session().id, OpenPane{.request_id = 1, .size = {80, 24, 0, 0}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
     const auto opened = owner.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
     const std::vector<Byte> retained(TerminalBody::input_limit, 'a');
     const ds::Array<Byte, 4> command{'m', 'a', 'k', 'e'};
 
     pane.body.input.append(retained);
-    panes.runCommand(model, clients, owner.session().id, RunPaneCommand{.request_id = 2, .pane_id = pane.core.id, .text = command});
+    resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), RunPaneCommand{.request_id = 2, .pane_id = pane.core.id, .text = command}, [](const state::memory::events::InputSent&) {});
     const auto refused = owner.receive<RequestFailed>();
 
     check(refused.request_id == 2 && refused.code == FailureCode::resource_limit && refused.message.contains("input queue"), "a full queue refuses the command with why");
     check(pane.body.input.size() == retained.size(), "and types none of it");
 
     pane.body.input.truncate(0);
-    panes.runCommand(model, clients, owner.session().id, RunPaneCommand{.request_id = 3, .pane_id = pane.core.id, .text = command});
+    resources::panes::SendInput::run(panes, model.panes, inputs, owner.session(), RunPaneCommand{.request_id = 3, .pane_id = pane.core.id, .text = command}, [](const state::memory::events::InputSent&) {});
     check(owner.receive<RequestCompleted>().request_id == 3, "a command typed is completed");
 
     bool rejected = false;
 
     try {
-      panes.runCommand(model, clients, outsider.session().id, RunPaneCommand{.request_id = 4, .pane_id = pane.core.id, .text = command});
+      resources::panes::SendInput::run(panes, model.panes, inputs, outsider.session(), RunPaneCommand{.request_id = 4, .pane_id = pane.core.id, .text = command}, [](const state::memory::events::InputSent&) {});
     } catch (const RequestError& error) {
       rejected = error.code() == FailureCode::invalid_request;
     }

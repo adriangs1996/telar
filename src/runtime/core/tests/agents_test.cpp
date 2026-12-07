@@ -66,7 +66,7 @@ import telar.runtime.agents.description_generator;
 import telar.runtime.agents.snapshot;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.worktrees.add;
@@ -160,7 +160,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
@@ -171,7 +171,7 @@ namespace {
 
     workspaces.open(model, panes, clients, reporter.session().id, OpenPane{.request_id = 1, .size = {80, 24, 8, 16}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
     const auto opened = reporter.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
 
     reporter.session().peer_identity = inspector.current;
     inspector.descendant = false;
@@ -294,7 +294,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
@@ -310,8 +310,8 @@ namespace {
       identity = reporter.receive<PaneOpened>().pane_id;
     }
 
-    const auto pane = panes.requireTerminal(model.panes, identities[0]);
-    const auto other_pane = panes.requireTerminal(model.panes, identities[1]);
+    const auto pane = telar::runtime::requireTerminal(model.panes, identities[0]);
+    const auto other_pane = telar::runtime::requireTerminal(model.panes, identities[1]);
     ReportAgent report{.request_id = 2, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude, .state = AgentReportState::working};
     const auto rejected = [&](auto&& action, FailureCode expected) {
       try {
@@ -464,7 +464,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     AgentService<decltype(poller)> agents{memory};
@@ -478,7 +478,7 @@ namespace {
     for (auto& identity : identities.viewMut()) {
       workspaces.createWorkspace(model, panes, clients, reporter.session().id, CreateWorkspace{.request_id = 1, .size = {80, 24, 8, 16}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
       identity = reporter.receive<PaneOpened>().pane_id;
-      const auto pane = panes.requireTerminal(model.panes, identity);
+      const auto pane = telar::runtime::requireTerminal(model.panes, identity);
 
       agents.report(model, reporter.session(), ReportAgent{.request_id = 1, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .state = AgentReportState::ready});
       reporter.receive<RequestCompleted>();
@@ -488,8 +488,8 @@ namespace {
       reporter.receive<RequestCompleted>();
     }
 
-    check(agents.find(identities.front(), panes.requireTerminal(model.panes, identities.front()).core.generation)->title_state == AgentTitleState::pending);
-    check(agents.find(identities.back(), panes.requireTerminal(model.panes, identities.back()).core.generation)->description_phase == DescriptionPhase::waiting_work);
+    check(agents.find(identities.front(), telar::runtime::requireTerminal(model.panes, identities.front()).core.generation)->title_state == AgentTitleState::pending);
+    check(agents.find(identities.back(), telar::runtime::requireTerminal(model.panes, identities.back()).core.generation)->description_phase == DescriptionPhase::waiting_work);
     auto request = agents.nextDescription();
 
     check(request && request->query.view() == "Fix parser");
@@ -514,7 +514,7 @@ namespace {
 
     request = agents.nextDescription();
     check(request.hasValue());
-    check(agents.find(identities.back(), panes.requireTerminal(model.panes, identities.back()).core.generation)->title_state == AgentTitleState::pending);
+    check(agents.find(identities.back(), telar::runtime::requireTerminal(model.panes, identities.back()).core.generation)->title_state == AgentTitleState::pending);
     agents.reportTitle(model, reporter.session(), ReportAgentTitle{.request_id = 1, .pane_id = request->identity.pane, .pane_generation = request->identity.generation, .title = "Agent title"});
     reporter.receive<RequestCompleted>();
     result.identity = request->identity;
@@ -563,7 +563,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     TestProcessInspector inspector;
     AgentService<decltype(poller)> agents{memory};
@@ -573,7 +573,7 @@ namespace {
 
     workspaces.open(model, panes, clients, reporter.session().id, OpenPane{.request_id = 1, .size = {80, 24, 8, 16}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
     const auto opened = reporter.receive<PaneOpened>();
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
     const ReportAgent report{.request_id = 4, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude, .state = AgentReportState::working};
 
     reporter.session().peer_identity = inspector.current;

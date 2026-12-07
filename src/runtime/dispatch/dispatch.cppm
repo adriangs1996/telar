@@ -88,12 +88,25 @@ export namespace telar::runtime::dispatch {
     using Callee = Resource;
   };
 
+  // Counters for diagnostics alone, which any entry of the loop adds to: no resource owns them,
+  // and nothing decides on what they hold.
+  template <typename Counters>
+  struct Counts {
+    static constexpr bool counts = true;
+  };
+
+  // A resource the composition builds over types it picks, such as the event loop a test fakes:
+  // `Calls<Of<R>>` names the template, and the world lends the one instance it built. The entry
+  // that borrows it runs as a template over it.
+  template <template <typename...> typename Resource>
+  struct Of {};
+
   // The session of the client that sent the request, which its entry may write (a subscription).
   template <typename Session>
   struct RequestingClient {};
 
   // The grants an entry borrows for one run, in the order its run takes them: Writes<T> as T&,
-  // Reads<T> as const T&, Calls<R> as R&, RequestingClient<S> as S&. The world that owns every
+  // Reads<T> as const T&, Calls<R> as R&, Counts<C> as C&, RequestingClient<S> as S&. The world that owns every
   // state lends each (`world.template lend<Grant>()`) as an argument of its own, so the borrows
   // are distinct inputs, as a Rust struct of borrows is destructured.
   template <typename... Grants>
@@ -186,7 +199,8 @@ export namespace telar::runtime::dispatch {
   namespace detail {
 
     // Each grant as an argument of its own, in the order the access declares them: distinct
-    // inputs, as a Rust struct of borrows is destructured.
+    // inputs, as a Rust struct of borrows is destructured. A grant lent by value (a view of a
+    // table) is held here and passed as an lvalue, as a borrow is.
     template <typename Declaration, typename World, typename... Grants, typename... Arguments>
     [[tbc::hot_path]] [[gnu::always_inline]] constexpr decltype(auto) runLent(World& world, std::tuple<Grants...> /*grants*/, Arguments&&... arguments) {
       std::tuple<decltype(world.template lend<Grants>())...> borrows{world.template lend<Grants>()...};
@@ -200,7 +214,7 @@ export namespace telar::runtime::dispatch {
     struct Lendable : std::false_type {};
 
     template <typename Declaration, typename World, typename... Grants, typename... Arguments>
-      requires requires(World& world, Arguments&&... arguments) { Declaration::run(world.template lend<Grants>()..., std::forward<Arguments>(arguments)...); }
+      requires requires(Arguments&&... arguments) { Declaration::run(std::declval<std::add_lvalue_reference_t<decltype(std::declval<World&>().template lend<Grants>())>>()..., std::forward<Arguments>(arguments)...); }
     struct Lendable<Declaration, World, std::tuple<Grants...>, Arguments...> : std::true_type {};
 
   }
@@ -268,6 +282,8 @@ export namespace telar::runtime::dispatch {
         return Grant::State::owner == Entry::resource;
       } else if constexpr (requires { Grant::calls; }) {
         return requires { Grant::Callee::place; } || Entry::thread == Thread::loop;
+      } else if constexpr (requires { Grant::counts; }) {
+        return Entry::thread == Thread::loop;
       } else {
         return true;
       }

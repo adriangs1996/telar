@@ -713,9 +713,51 @@ export {
 export {
   namespace telar::runtime {
 
+  }
+
+  namespace telar::runtime::state::memory {
+
+    // The panes, which only the panes resource launches, changes and removes.
+    class [[tbc::generic]] Panes : public SlotStore<Pane, pane_capacity, ConcurrentMemory> {
+    public:
+      static constexpr std::string_view owner = "panes";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
+      using SlotStore::SlotStore;
+
+      // Advances when a pane joins or leaves the list or its foreground process changes.
+      std::uint64_t revision = 1;
+      std::uint64_t next_generation = 1;
+    };
+
+  }
+
+  // The facts that describe a change of the tables, which the resource that made it announces.
+  namespace telar::runtime::state::memory::events {
+
+    // Bytes went to a pane's program: those of the message that sent them, lent while it is delivered.
+    struct InputSent {
+      const Pane& pane;
+      std::span<const Byte> bytes;
+    };
+
+    // A pane's pseudo-terminal had an event served, output or room for input: observers of its agent advance on either.
+    struct PtyServiced {
+      std::uint64_t pane = 0;
+    };
+
+    // A pane's program exited, everything it wrote was read, and nothing observes it any longer.
+    struct PaneExited {
+      std::uint64_t pane = 0;
+    };
+
+  }
+
+  namespace telar::runtime {
+
     // The runtime's tables. Functions take the ones they read or change, so the borrows they keep of one
     // table are not disturbed by another, as Rust's disjoint field borrows are.
-    using PaneStore = SlotStore<Pane, pane_capacity, ConcurrentMemory>;
+    using PaneStore = state::memory::Panes;
 
     // Whether the runtime verified `client` runs inside `pane`, the generation it has now.
     [[nodiscard]] bool verifiedFor(const ClientSession& client, const Pane& pane) noexcept;
@@ -767,9 +809,18 @@ export {
 
     tbc::val_a<const Pane*> livePane(tbc::ref_a<PaneStore> panes, PaneKey key) noexcept;
 
+    // The pane a request names.
+    tbc::mut_a<Pane> requirePane(tbc::mut_a<PaneStore> panes, std::uint64_t identity);
+
+    // Generation 0 names whatever generation the pane has, as requests from clients that predate
+    // generations do.
+    tbc::mut_a<Pane> requirePaneGeneration(tbc::mut_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation);
+
     // The terminal a request names by id: a request that only a terminal answers is refused for
     // a pane of another kind, and for an id that names none.
     tbc::val_a<PaneRef<TerminalBody>> requireTerminal(tbc::mut_a<PaneStore> panes, std::uint64_t identity);
+
+    tbc::val_a<PaneRef<TerminalBody>> requireTerminalGeneration(tbc::mut_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation);
 
     // The terminal `pane` is, as a request that only a terminal answers needs it.
     tbc::val_a<PaneRef<TerminalBody>> requireTerminal(tbc::mut_a<Pane> pane);
@@ -809,10 +860,6 @@ export {
       std::size_t retired_media_count = 0;
       std::uint64_t next_tab_id = 1;
       std::uint64_t workspace_revision = 1;
-      // Advances when a pane joins or leaves the pane list or its foreground process changes.
-      std::uint64_t pane_revision = 1;
-      std::uint64_t next_pane_generation = 1;
-      std::uint64_t input_sequence = 0;
 
       // What clients show of the workspaces changed: their own, or their worktrees'.
       [[tbc::hot_path]] [[nodiscard]] inline std::uint64_t workspaceRevision() const noexcept {

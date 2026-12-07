@@ -30,7 +30,7 @@ import telar.runtime.agents.snapshot;
 import telar.runtime.agents.description_generator;
 
 import telar.runtime.terminal.graphics.synchronizer;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 
 
 import telar.runtime.resources.files;
@@ -385,7 +385,7 @@ export {
     template <EventLoop Poller, typename Limits, HistoryEventSink History = DiscardedHistory>
     class MediaService {
       using Processor = MediaProcessor;
-      using Panes = resources::panes::Processes<Poller, History>;
+      using Panes = resources::Panes<Poller, History>;
 
     public:
       explicit MediaService(Poller& poller, Limits& limits);

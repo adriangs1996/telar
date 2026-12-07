@@ -7,6 +7,36 @@ import telar.wire.runtime;
 
 namespace telar::runtime::resources {
 
+  Clients::Clients(tbc::mut_a<state::memory::Clients> clients) noexcept
+      : clients_(clients) {}
+
+  void Clients::noteInput(std::uint64_t sender, std::uint64_t pane) noexcept {
+    ++clients_.input_sequence;
+    // The count wrapped: every client typed before the next input, which starts it again.
+    if (clients_.input_sequence == 0) {
+      for (auto* session : clients_.items()) {
+        if (session != nullptr) {
+          session->last_input_sequence = 0;
+        }
+      }
+
+      clients_.input_sequence = 1;
+    }
+
+    if (auto* client = clients_.find(sender)) {
+      client->last_input_pane = pane;
+      client->last_input_sequence = clients_.input_sequence;
+    }
+  }
+
+  ClientSession* Clients::find(std::uint64_t identity) noexcept {
+    return clients_.find(identity);
+  }
+
+  const state::memory::Clients& Clients::table() const noexcept {
+    return clients_;
+  }
+
   void Clients::list(state::memory::Clients& clients, std::uint64_t requester_id, const QueryClients& request) {
     ds::Array<ClientDescriptor, client_capacity> entries;
     std::size_t count = 0;

@@ -142,15 +142,25 @@ namespace {
     check(beats == 110);
   }
 
+  // A resource the composition instantiates over a type it picks.
+  template <typename Loop>
+  struct Launcher {
+    Loop loop{};
+    int launched = 0;
+  };
+
   // The composition lends each grant; the entry reaches only what it declared.
   struct World {
     Table table{};
     Store store{};
+    Launcher<long> launcher{};
 
     template <typename Grant>
     auto& lend() noexcept {
       if constexpr (std::same_as<Grant, dispatch::Writes<Table>> || std::same_as<Grant, dispatch::Reads<Table>>) {
         return table;
+      } else if constexpr (std::same_as<Grant, dispatch::Calls<dispatch::Of<Launcher>>>) {
+        return launcher;
       } else {
         return store;
       }
@@ -171,6 +181,45 @@ namespace {
 
   using CopyEntry = dispatch::Entry<"panes", Copy>;
 
+  // An entry that borrows the instance the world built runs as a template over it.
+  struct Launch {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<Launcher>>, dispatch::Writes<Table>>;
+
+    template <typename Built>
+    static int run(Built& launcher, Table& table) {
+      table.rows = ++launcher.launched;
+      return table.rows;
+    }
+  };
+
+  using LaunchEntry = dispatch::Entry<"panes", Launch>;
+
+  // Called on another thread it would not compile: an instance of the composition has no place.
+  // Counters any entry of the loop adds to, and only those of the loop.
+  struct Tally {
+    int frames = 0;
+  };
+
+  struct Count {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Counts<Tally>>;
+  };
+
+  struct CountAway {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::history;
+    using Access = dispatch::Access<dispatch::Counts<Tally>>;
+  };
+
+  struct LaunchAway {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::workers;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<Launcher>>>;
+  };
+
   // An entry runs with the access it declared, lent by the world that owns the state.
   void testRun() {
     World world;
@@ -178,6 +227,9 @@ namespace {
     check(SearchEntry::run(world, 2) == 2 && SearchEntry::run(world, 3) == 5 && world.store.entries == 5);
     static_assert(SearchEntry::runs_with<World, int> && !SearchEntry::runs_with<World, const char*>);
     check(CopyEntry::run(world) == 5 && world.table.rows == 5);
+    check(LaunchEntry::run(world) == 1 && LaunchEntry::run(world) == 2 && world.launcher.launched == 2);
+    static_assert(dispatch::detail::Checked<LaunchEntry>::owned && !dispatch::detail::Checked<dispatch::Entry<"panes", LaunchAway>>::owned);
+    static_assert(dispatch::detail::Checked<dispatch::Entry<"agents", Count>>::owned && !dispatch::detail::Checked<dispatch::Entry<"history", CountAway>>::owned);
   }
 
   const telar::testing::Case case_declarations{"dispatch.declarations", testDeclarationsRead};

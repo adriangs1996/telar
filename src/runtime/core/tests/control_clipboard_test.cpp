@@ -61,11 +61,13 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
+import telar.runtime.resources.panes.configure_terminal;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.clipboard;
+import telar.runtime.resources.clients;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -536,7 +538,9 @@ namespace {
       pane.body.terminal.feed(bytes("\x1b[?5522h"), *pane.body.media);
       const ds::Array<std::string_view, 1> available{"text/plain"};
 
-      panes.pasteClipboard(model, clients, client.session().id, PastePaneClipboard{.request_id = 4242, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = {}, .available = available});
+      resources::Clients inputs{clients};
+
+      panes.pasteClipboard(model.panes, inputs, client.session().id, PastePaneClipboard{.request_id = 4242, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = {}, .available = available});
       check(client.template receive<RequestCompleted>().request_id == 4242);
       const auto listing = ptyUntil(pane.body.process->descriptor(), "\x1b\\", "status=DONE:pw=");
       constexpr std::string_view prefix = "\x1b]5522;type=read:status=OK:pw=";
@@ -551,9 +555,10 @@ namespace {
     void actualRouting(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
+      resources::Clients inputs{clients};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
@@ -561,14 +566,14 @@ namespace {
 
       workspaces.open(model, panes, clients, first.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
       const auto opened = first.receive<PaneOpened>();
-      const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
 
       panes.attach(model, second.session(), pane.core.id, {80, 24, 9, 18});
       ConfigurePaneDesktop desktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true};
 
-      panes.configureDesktop(model, clients, first.session().id, desktop);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, first.session(), desktop);
       desktop.focused = true;
-      panes.configureDesktop(model, clients, second.session().id, desktop);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, second.session(), desktop);
       pane.body.terminal.feed(bytes("\x1b]5522;type=read:id=route;dGV4dC9wbGFpbg==\x1b\\"), *pane.body.media);
       resources::Clipboard service;
 
@@ -598,7 +603,7 @@ namespace {
       PastePaneClipboard paste{.request_id = 41, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .listing_only = true, .text = bytes("must-not-be-pasted"), .available = available};
 
       pane.body.terminal.feed(bytes("\x1b[?5522h"), *pane.body.media);
-      panes.pasteClipboard(model, clients, second.session().id, paste);
+      panes.pasteClipboard(model.panes, inputs, second.session().id, paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       const auto event = ptyUntil(descriptor, "\x1b\\", "status=DONE:pw=");
 
@@ -648,24 +653,24 @@ namespace {
 
       pane.body.terminal.feed(bytes("\x1b[?5522l"), *pane.body.media);
       ++paste.request_id;
-      panes.pasteClipboard(model, clients, second.session().id, paste);
+      panes.pasteClipboard(model.panes, inputs, second.session().id, paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(pane.body.input.empty() && pane.body.terminal.responses().empty());
       pane.body.terminal.feed(bytes("\x1b[?5522h\x1b[?2004h"), *pane.body.media);
       ++paste.request_id;
       paste.listing_only = false;
       paste.text = {};
-      panes.pasteClipboard(model, clients, second.session().id, paste);
+      panes.pasteClipboard(model.panes, inputs, second.session().id, paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       ++paste.request_id;
       paste.text = bytes("ordinary text");
-      panes.pasteClipboard(model, clients, second.session().id, paste);
+      panes.pasteClipboard(model.panes, inputs, second.session().id, paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(ptyUntil(descriptor, "\x1b[201~") == "\x1b[200~ordinary text\x1b[201~");
       // A terminator in the clipboard cannot close the frame and run its tail.
       ++paste.request_id;
       paste.text = bytes("safe\x1b[201~touch pwned\r");
-      panes.pasteClipboard(model, clients, second.session().id, paste);
+      panes.pasteClipboard(model.panes, inputs, second.session().id, paste);
       check(second.receive<RequestCompleted>().request_id == paste.request_id);
       check(ptyUntil(descriptor, "\x1b[201~") == "\x1b[200~safe [201~touch pwned\r\x1b[201~");
       panes.remove(model, clients, pane.core.id);
@@ -674,18 +679,19 @@ namespace {
     void closeBeforeExecution(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
+      resources::Clients inputs{clients};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
       workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-      const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
+      const auto pane = telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
       ConfigurePaneDesktop desktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true};
 
-      panes.configureDesktop(model, clients, client.session().id, desktop);
+      resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
       pane.body.terminal.feed(bytes("\x1b]5522;type=write:id=close\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane.body.media);
       resources::Clipboard service;
 
@@ -730,17 +736,18 @@ namespace {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
           Clients clients{memory};
+          resources::Clients inputs{clients};
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
-          resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
+          resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
           workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-          const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
+          const auto pane = telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
 
-          panes.configureDesktop(model, clients, client.session().id, ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
+          resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
           resources::Clipboard service;
           const auto password = pasteGrant(model, clients, panes, client, pane);
 
@@ -851,17 +858,18 @@ namespace {
       for (const auto cancellation : {Cancellation::expired, Cancellation::closing, Cancellation::unannounced}) {
         RuntimeModel model{memory};
         Clients clients{memory};
+        resources::Clients inputs{clients};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
+        resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
         WorkspaceService<decltype(poller)> workspaces{memory};
         ClientPeer client{memory, model, clients, ClientRole::interactive};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
         workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = {80, 24, 9, 18}, .launch = Launch{.cwd = "/tmp", .arguments = arguments}});
-        const auto pane = panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
+        const auto pane = telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id);
 
-        panes.configureDesktop(model, clients, client.session().id, ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
+        resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), ConfigurePaneDesktop{.pane_id = pane.core.id, .pane_generation = pane.core.generation, .visible = true, .clipboard = true});
         pane.body.terminal.feed(bytes("\x1b]5522;type=write:id=pressure\x1b\\\x1b]5522;type=wdata\x1b\\"), *pane.body.media);
         resources::Clipboard service;
         auto& clipboard = pane.body.terminal.clipboardControl();
@@ -961,9 +969,10 @@ namespace {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
           Clients clients{memory};
+          resources::Clients inputs{clients};
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
-          resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
+          resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -971,7 +980,7 @@ namespace {
           constexpr TerminalSize size{80, 24, 9, 18};
 
           workspaces.open(model, panes, clients, client.session().id, OpenPane{.request_id = 1, .size = size, .launch = launch});
-          ds::Option<PaneRef<TerminalBody>> pane{panes.requireTerminal(model.panes, client.receive<PaneOpened>().pane_id)};
+          ds::Option<PaneRef<TerminalBody>> pane{telar::runtime::requireTerminal(model.panes, client.receive<PaneOpened>().pane_id)};
           termios settings{};
 
           check(::tcgetattr(pane->body.process->descriptor(), &settings) == 0);
@@ -979,7 +988,7 @@ namespace {
           check(::tcsetattr(pane->body.process->descriptor(), TCSANOW, &settings) == 0);
           ConfigurePaneDesktop desktop{.pane_id = pane->core.id, .pane_generation = pane->core.generation, .visible = true, .clipboard = true};
 
-          panes.configureDesktop(model, clients, client.session().id, desktop);
+          resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
           resources::Clipboard service;
           const auto password = pasteGrant(model, clients, panes, client, *pane);
 
@@ -1014,7 +1023,7 @@ namespace {
             bool rejected = false;
 
             try {
-              panes.configureDesktop(model, clients, client.session().id, desktop);
+              resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
             } catch (const RequestError&) {
               rejected = true;
             }
@@ -1025,7 +1034,7 @@ namespace {
           } else {
             desktop.visible = change != Change::hidden;
             desktop.clipboard = change != Change::clipboard_disabled;
-            panes.configureDesktop(model, clients, client.session().id, desktop);
+            resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
           }
 
           check(completedPane(service.complete(model.panes, client.session(), prepared)) == nullptr);
@@ -1045,7 +1054,7 @@ namespace {
           desktop.pane_generation = pane->core.generation;
           desktop.visible = true;
           desktop.clipboard = true;
-          panes.configureDesktop(model, clients, client.session().id, desktop);
+          resources::panes::ConfigureTerminal::run(panes, model.panes, model.workspaces, resources::Clients{clients}, client.session(), desktop);
           service.configure(clients, *pane);
           pane->body.terminal.feed(bytes("\x1b]5522;type=read:id=otp:name=QXBw:pw=" + password + ";dGV4dC9wbGFpbg==\x1b\\"), *pane->body.media);
           service.advance(clients, *pane, std::chrono::steady_clock::now());
@@ -1082,9 +1091,10 @@ namespace {
       {
         RuntimeModel model{memory};
         Clients clients{memory};
+        resources::Clients inputs{clients};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-failure.sock"}};
+        resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
         const TabLocation location{.workspace = {.id = 7}, .tab_id = 1};

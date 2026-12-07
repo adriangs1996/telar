@@ -1,5 +1,5 @@
 telar_add_domain(runtime resources/workspaces
-  DEPS dispatch)
+  DEPS dispatch state/memory)
 telar_add_entry(workspaces create)
 telar_add_entry(workspaces rename)
 telar_add_entry(workspaces change_tabs)
@@ -8,3 +8,4 @@ telar_add_entry(workspaces focus_pane)
 telar_add_entry(workspaces stream_snapshots)
 telar_add_entry(workspaces keep_client_layout)
 telar_add_entry(workspaces keep_places)
+telar_add_entry(workspaces close_exited_panes)

@@ -30,6 +30,10 @@ import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
 import telar.runtime.state.memory.geometry_lease;
 import telar.runtime.state.memory.workspace_notifications;
+import telar.runtime.resources.panes.reap_exited;
+import telar.runtime.resources.panes.read_pty_output;
+import telar.runtime.resources.panes.search_text;
+import telar.wire.content;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -364,7 +368,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, HistoryEventSink History>
   void AgentService<Poller, History>::sendText(RuntimeModel& model, Panes& panes, ClientSession& client, const SendPaneText& request, bool focused) {
-    auto& pane = Panes::requireGeneration(model.panes, request.pane_id, request.pane_generation);
+    auto& pane = telar::runtime::requirePaneGeneration(model.panes, request.pane_id, request.pane_generation);
     if (pane.exit_status || pane.output_closed) {
       throw RequestError{FailureCode::pane_exited, "Pane already exited"};
     }
@@ -423,7 +427,7 @@ namespace telar::runtime {
   template <EventLoop Poller, HistoryEventSink History>
   void AgentService<Poller, History>::interrupt(RuntimeModel& model, Panes& panes, ClientSession& client, const InterruptAgent& request, bool focused) {
     // An interrupt is a key typed into a terminal.
-    auto pane = Panes::requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
+    auto pane = telar::runtime::requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
     if (pane.core.exit_status) {
       throw RequestError{FailureCode::pane_exited, "Pane already exited"};
     }
@@ -752,7 +756,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, HistoryEventSink History>
   Pane& AgentService<Poller, History>::require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
-    auto& pane = Panes::requireGeneration(panes, identity, generation);
+    auto& pane = telar::runtime::requirePaneGeneration(panes, identity, generation);
     if (generation == 0 || pane.exit_status) {
       throw RequestError{FailureCode::pane_not_found, "Pane not found"};
     }
@@ -937,7 +941,7 @@ namespace telar::runtime {
     bool created = false;
 
     if (request.target.kind == PaneTarget::Kind::pane) {
-      const auto& target = Panes::require(model.panes, request.target.id);
+      const auto& target = telar::runtime::requirePane(model.panes, request.target.id);
       if (target.close_requested || target.exit_status) {
         throw RequestError{FailureCode::pane_not_found, "pane not found"};
       }
@@ -980,7 +984,7 @@ namespace telar::runtime {
     auto& client = requireClient(clients, client_id);
 
     panes.attach(model, client, *pane, request.size);
-    sendOpened(client, request.request_id, Panes::require(model.panes, *pane), created);
+    sendOpened(client, request.request_id, telar::runtime::requirePane(model.panes, *pane), created);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -994,7 +998,7 @@ namespace telar::runtime {
 
     const auto pane = createRoot(model, panes, clients, {.client_id = client_id, .launch = launch, .size = request.size, .name = request.name, .replace_view = true});
 
-    sendOpened(requireClient(clients, client_id), request.request_id, Panes::require(model.panes, pane), true, GenerationField::omitted);
+    sendOpened(requireClient(clients, client_id), request.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1025,7 +1029,7 @@ namespace telar::runtime {
       const auto pane = createAt(model, panes, clients, {.client_id = client_id, .location = TabLocation{.workspace = request.workspace, .tab_id = tab_id}, .launch = launch, .size = request.size, .kind = kind});
 
       ++model.next_tab_id;
-      const auto& opened = Panes::require(model.panes, pane);
+      const auto& opened = telar::runtime::requirePane(model.panes, pane);
       const auto& tabs = require(model.workspaces, request.workspace).tabs;
 
       announceKind(requireClient(clients, client_id), opened);
@@ -1087,7 +1091,7 @@ namespace telar::runtime {
   template <EventLoop Poller, HistoryEventSink History>
   void WorkspaceService<Poller, History>::launchTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const LaunchTab& request) {
     const auto pane = launchBackground(model, panes, clients, request, client_id);
-    const auto& launched = Panes::require(model.panes, pane);
+    const auto& launched = telar::runtime::requirePane(model.panes, pane);
 
     sendOpened(requireClient(clients, client_id), request.request_id, launched, false);
   }
@@ -1109,7 +1113,7 @@ namespace telar::runtime {
 
     const auto pane = createAt(model, panes, clients, {.client_id = client_id, .location = request.location, .launch = request.launch, .size = request.size, .kind = kind});
 
-    sendOpened(requireClient(clients, client_id), request.request_id, Panes::require(model.panes, pane), true, GenerationField::omitted);
+    sendOpened(requireClient(clients, client_id), request.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1194,7 +1198,7 @@ namespace telar::runtime {
 
     ++model.workspace_revision;
     notify(location.workspace.id, client_id);
-    sendOpened(requireClient(clients, client_id), request.request_id, Panes::require(model.panes, pane), true, GenerationField::omitted);
+    sendOpened(requireClient(clients, client_id), request.request_id, telar::runtime::requirePane(model.panes, pane), true, GenerationField::omitted);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1270,40 +1274,37 @@ namespace telar::runtime {
       throw RequestError{FailureCode::pane_not_found, "pane not attached"};
     }
 
-    requestClose(Panes::require(model.panes, request.pane_id));
+    requestClose(telar::runtime::requirePane(model.panes, request.pane_id));
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::collectExited(RuntimeModel& model, Panes& panes, Clients& clients) {
-    for (std::size_t slot = 0; slot < model.panes.items().size(); ++slot) {
-      auto* pane = model.panes.items()[slot];
-      if (pane == nullptr || !pane->output_closed || !pane->exit_status || pane->observers != 0) {
-        continue;
-      }
-
-      // What a terminal last showed is kept for a client that reads it after the pane is gone.
-      if (const auto terminal = asTerminal(pane)) {
-        retainFinalText(model.exited_panes, *terminal);
-      }
-
-      const auto location = pane->location;
-      const auto identity = pane->id;
-
-      panes.remove(model, clients, identity);
-      auto* workspace = model.workspaces.find(location.workspace.id);
-      auto* tab = workspace == nullptr ? nullptr : workspace->tabMut(location.tab_id);
-      if (tab == nullptr) {
-        leaveEmptyViews(model, panes, clients, location.workspace.id);
-        continue;
-      }
-
-      tab->panes.retain([&](const auto& value) {
-        return value != identity;
-      });
-
-      releaseEmptyTab(model, panes, clients, location);
-      leaveEmptyViews(model, panes, clients, location.workspace.id);
+  void WorkspaceService<Poller, History>::closeExited(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t identity) {
+    auto* pane = model.panes.find(identity);
+    if (pane == nullptr) {
+      return;
     }
+
+    // What a terminal last showed is kept for a client that reads it after the pane is gone.
+    if (const auto terminal = asTerminal(pane)) {
+      retainFinalText(model.exited_panes, *terminal);
+    }
+
+    const auto location = pane->location;
+
+    panes.remove(model, clients, identity);
+    auto* workspace = model.workspaces.find(location.workspace.id);
+    auto* tab = workspace == nullptr ? nullptr : workspace->tabMut(location.tab_id);
+    if (tab == nullptr) {
+      leaveEmptyViews(model, panes, clients, location.workspace.id);
+      return;
+    }
+
+    tab->panes.retain([&](const auto& value) {
+      return value != identity;
+    });
+
+    releaseEmptyTab(model, panes, clients, location);
+    leaveEmptyViews(model, panes, clients, location.workspace.id);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1793,7 +1794,7 @@ namespace telar::runtime {
 
     current.command_label.assign(utf8Prefix(program.substr(program.rfind('/') + 1), command_label_bytes));
     ++model.workspace_revision;
-    const auto& launched = Panes::require(model.panes, pane);
+    const auto& launched = telar::runtime::requirePane(model.panes, pane);
 
     if (auto* client = clients.find(client_id)) {
       client->connection.send(PaneOpened{request.request_id, launched.id, launched.location, created, launched.generation});
@@ -2104,23 +2105,15 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::paneEvent(PaneRef<TerminalBody> pane, const Event& event) {
-    if (pane.body.process->descriptor() != event.descriptor) {
-      TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_pane_events));
+    const auto identity = pane.core.id;
+    Lender lender{*this, 0};
+
+    if (!dispatch::Entry<"panes", resources::panes::ReadPtyOutput>::run(lender, pane, event, announcer())) {
       return;
     }
 
-    const auto identity = pane.core.id;
-
+    // How much more it reads follows what its clients took of its frames.
     try {
-      if (event.kind == EventKind::readable) {
-        const auto mode = model_.panes.size() == 1 ? TerminalBody::ReadMode::burst : TerminalBody::ReadMode::once;
-        if (!telar::runtime::read(pane, mode)) {
-          poller_.remove(pane.body.process->descriptor());
-        }
-      }
-
-      panes_.flushInput(pane);
-      observations_.observe(model_, agents_, identity);
       if (const auto observed = asTerminal(model_.panes.find(identity))) {
         media_.updateReadInterest(*observed);
       }
@@ -2240,6 +2233,10 @@ namespace telar::runtime {
         Lender lender{*this, identity};
 
         Entry::run(lender, message);
+      } else if constexpr (Entry::thread == dispatch::Thread::loop && Entry::template runs_with<Lender, const Message&, decltype(announcer())>) {
+        Lender lender{*this, identity};
+
+        Entry::run(lender, message, announcer());
       } else if constexpr (Entry::thread != dispatch::Thread::loop && !requires { handle(identity, message); }) {
         submitBackground(background_, client, message, RequestContext{.persistent_client = client.role == ClientRole::interactive});
       } else {
@@ -2480,6 +2477,24 @@ namespace telar::runtime {
     } catch (const std::bad_alloc&) {
       client.connection.send(CommandSuggestion{.request_id = message.request_id, .status = SuggestionStatus::failed});
     }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::InputSent& event) {
+    agents_.observeInput(event.pane, event.bytes);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::PtyServiced& event) {
+    observations_.observe(model_, agents_, event.pane);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::on(resources::workspaces::CloseExitedPanes /*listener*/, const state::memory::events::PaneExited& event) {
+    workspaces_.closeExited(model_, panes_, clients_, event.pane);
   }
 
   template <EventLoop Poller, typename Background>
@@ -3072,7 +3087,7 @@ namespace telar::runtime {
       return ds::none;
     }
 
-    auto workspace = Panes::require(model_.panes, editor).location.workspace.id;
+    auto workspace = telar::runtime::requirePane(model_.panes, editor).location.workspace.id;
 
     for (const auto* worktree : model_.worktrees.items()) {
       if (worktree != nullptr && worktree->path.view() == delivery.directory.view() && worktree->workspace) {
@@ -3562,36 +3577,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const PaneInput& message) {
-    panes_.input(model_, clients_, identity, message, [&agents = agents_](const Pane& pane, std::span<const Byte> bytes) {
-      agents.observeInput(pane, bytes);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const PaneCommand& message) {
-    static_cast<void>(panes_.command(model_, clients_, identity, message, [&agents = agents_](const Pane& pane, std::span<const Byte> bytes) {
-      agents.observeInput(pane, bytes);
-    }));
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RunPaneCommand& message) {
-    panes_.runCommand(model_, clients_, identity, message, [&agents = agents_](const Pane& pane, std::span<const Byte> bytes) {
-      agents.observeInput(pane, bytes);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ConfigureShellPrompt& message) {
-    requireClient(clients_, identity).bare_prompt = message.bare;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const PaneResize& message) {
     panes_.resize(model_, requireClient(clients_, identity), message);
   }
@@ -3612,19 +3597,9 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const PastePaneClipboard& message) {
-    panes_.pasteClipboard(model_, clients_, identity, message);
-  }
+    resources::Clients clients{clients_};
 
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ConfigurePaneDesktop& message) {
-    panes_.configureDesktop(model_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ConfigureTerminalColors& message) {
-    panes_.configureColors(model_, requireClient(clients_, identity), message);
+    panes_.pasteClipboard(model_.panes, clients, identity, message);
   }
 
   template <EventLoop Poller, typename Background>
@@ -3640,32 +3615,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const SearchPane& message) {
-    Panes::search(model_.panes, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const SearchPaneRows& message) {
-    Panes::search(model_.panes, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadPaneRows& message) {
-    Panes::readRows(model_.panes, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CopySelection& message) {
     panes_.copySelection(model_.panes, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadPane& message) {
-    Panes::readText(requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>
@@ -3680,62 +3631,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const DetachPane& message) {
     panes_.detach(model_, clients_, {.client = identity, .pane = message.pane_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const FrameAck& message) {
-    if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
-      if (attachment->kind == PaneKind::nvim) {
-        // An editor's client applied the frame it was last sent; an older one names nothing new.
-        if (message.frame_id == attachment->editor_sent) {
-          attachment->editor_seen = message.frame_id;
-        }
-
-        return;
-      }
-
-      attachment->frames.acknowledge(message.frame_id);
-      TELAR_DIAGNOSTIC(model_.metrics.frames.merge(attachment->frames.takeCounters()));
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestSnapshot& message) {
-    if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
-      // An editor's client that starts over has no frame: the next one stands alone.
-      attachment->editor_seen = 0;
-      attachment->editor_sent = 0;
-      attachment->frames.resynchronize();
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const SetPaneViewport& message) {
-    if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
-      // At or past the bottom the view follows the output, as before any scroll; a row
-      // above it stays put while output grows.
-      std::uint32_t bottom = 0;
-
-      if (const auto pane = asTerminal(model_.panes.find(message.pane_id))) {
-        // The terminal's own count: the screen is captured when a frame goes out, and output read
-        // since may have grown the scrollback past the row asked for.
-        const auto total = static_cast<std::uint32_t>(std::min<std::size_t>(pane->body.terminal.totalRows(), std::numeric_limits<std::uint32_t>::max()));
-
-        bottom = total - std::min<std::uint32_t>(total, pane->body.terminal.screen().rows);
-      }
-
-      attachment->viewport = message.offset >= bottom ? ds::none : ds::Option{message.offset};
-      attachment->frames.requestSnapshot();
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ConfigureFrameInterval& message) {
-    requireClient(clients_, identity).frame_interval = std::chrono::nanoseconds{message.interval_ns};
   }
 
   template <EventLoop Poller, typename Background>
@@ -3763,33 +3658,6 @@ namespace telar::runtime {
 
     client.watches_history = message.watch;
     client.connection.send(RequestCompleted{.request_id = message.request_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ConfigureGraphics& message) {
-    auto& client = requireClient(clients_, identity);
-
-    client.shared_graphics = message.shared;
-    for (auto& attachment : client.attachments.viewMut()) {
-      attachment.getMut().graphics.configure(message.shared);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const GraphicsCredit& message) {
-    if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
-      attachment->graphics.returnCredit(message.bytes);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestGraphicsSnapshot& message) {
-    if (auto* attachment = requireClient(clients_, identity).attachmentMut(message.pane_id)) {
-      attachment->graphics.requestSnapshot();
-    }
   }
 
   template <EventLoop Poller, typename Background>
@@ -4229,7 +4097,7 @@ namespace telar::runtime {
         timeout = std::chrono::nanoseconds::zero();
       }
 
-      if (Panes::advanceSearch(model_.panes, requireClient(clients_, identity))) {
+      if (resources::panes::SearchText::advance(model_.panes, requireClient(clients_, identity))) {
         timeout = std::chrono::nanoseconds::zero();
       }
 
@@ -4281,7 +4149,7 @@ namespace telar::runtime {
       // child whose signal went to no one, such as one reaped while a test drives the loop.
       if (!stored->exit_status && (reap || stored->output_closed)) {
         stored->exit_status = reapProcess(*stored);
-        model_.pane_revision += static_cast<std::uint64_t>(stored->exit_status.hasValue());
+        model_.panes.revision += static_cast<std::uint64_t>(stored->exit_status.hasValue());
       }
 
       visitPaneAs(*stored, [&](auto kind) {
@@ -4297,7 +4165,12 @@ namespace telar::runtime {
 
     resources::Worktrees::refresh(model_.worktrees, model_.panes, model_.workspaces);
     worktrees_.observe(model_.worktrees, background_);
-    workspaces_.collectExited(model_, panes_, clients_);
+    {
+      Lender lender{*this, 0};
+
+      dispatch::Entry<"panes", resources::panes::ReapExited>::run(lender, announcer());
+    }
+
     timeout = std::min(timeout, session_.tick(model_, client_layouts_, agents_, now));
     timeout = std::min(timeout, metrics_.tick(now));
     timeout = std::min(timeout, monitor_.tick(now, [this](resources::MonitorWork& work) {

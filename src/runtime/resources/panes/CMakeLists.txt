@@ -1,7 +1,7 @@
 telar_add_domain(runtime resources/panes
   SOURCES
-    processes/processes.cpp
-  DEPS diagnostics transport dispatch host traffic/proxy/client_configuration terminal/shell_integration nvim terminal history state/memory resources/limits resources/clipboard resources/files resources/editor)
+    panes.cpp
+  DEPS diagnostics transport dispatch host traffic/proxy/client_configuration terminal/shell_integration nvim terminal history state/memory resources/limits resources/clipboard resources/clients resources/files resources/editor)
 telar_add_entry(panes open)
 telar_add_entry(panes send_input)
 telar_add_entry(panes resize)
@@ -14,3 +14,5 @@ telar_add_entry(panes detach)
 telar_add_entry(panes verify_descent)
 telar_add_entry(panes execute_command)
 telar_add_entry(panes stream_graphics)
+telar_add_entry(panes read_pty_output)
+telar_add_entry(panes reap_exited)

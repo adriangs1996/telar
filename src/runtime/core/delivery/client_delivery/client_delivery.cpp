@@ -682,7 +682,7 @@ namespace telar::runtime {
   }
 
   bool ClientDelivery::paneList(ClientSession& client, Clock::time_point now) {
-    if (!client.subscribed || (client.pane_revision == model_.pane_revision && client.pane_workspace_revision == model_.workspaceRevision())) {
+    if (!client.subscribed || (client.pane_revision == model_.panes.revision && client.pane_workspace_revision == model_.workspaceRevision())) {
       return false;
     }
 
@@ -712,8 +712,8 @@ namespace telar::runtime {
       };
     }
 
-    client.connection.send(PaneList{.revision = model_.pane_revision + model_.workspaceRevision(), .entries = std::span{entries}.first(count)});
-    client.pane_revision = model_.pane_revision;
+    client.connection.send(PaneList{.revision = model_.panes.revision + model_.workspaceRevision(), .entries = std::span{entries}.first(count)});
+    client.pane_revision = model_.panes.revision;
     client.pane_workspace_revision = model_.workspaceRevision();
     return true;
   }

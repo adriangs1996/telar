@@ -37,15 +37,114 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [ ] review: la orquestación (`askReview`, `reviewed`, `askReviewNext`, `deliverReview`, avisos al
       editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces
 - [ ] agents ReportAgentCommand (hoy `History::recordAgentCommand` desde el adaptador)
-- [ ] **Bloqueada (decide el usuario)**: editor configure (NvimConfiguration) escribe disco en el
-      loop; la regla 3 lo prohíbe y pasarlo a un worker puede arrancar Neovim antes de que la
-      configuración esté escrita. Sin decidir aquí.
+- [ ] editor configure (NvimConfiguration). Decidido por el usuario, opción A: la entrada guarda
+      la configuración en memoria (loop) y la escritura a disco va al worker del editor (FIFO).
+      Antes: comprobar que el arranque de Neovim (CreateNvimPane/NvimOpen y la provisión) pasa por
+      ese worker después de la escritura, y si no, hacer que pase. Test: configuración seguida de
+      apertura inmediata arranca Neovim con la configuración nueva. Se salda con la deuda del editor.
 
 ## Fase actual
 
-Fase 4 cerrada (files, worktrees, completion, search, editor, review). Sigue la fase 5: primero
-panes (`resources::Panes`, eventos InputSent/OutputArrived/PaneExited), luego la deuda de arriba,
-luego agents y workspaces.
+Fase 5, panes: hechos Move (`a91219afe`), Rename (`ff25fd6d0`) y Refactor (el commit siguiente,
+"Run the panes' requests through their entries"). Sigue la deuda de la lista, un commit por recurso,
+y después agents y workspaces.
+
+### Diseño del Refactor de panes (decidido)
+
+- `panes::Processes` pasa a `resources::Panes` en `resources/panes/panes.cppm` (se borra
+  `processes/`). Al leer la clase entera, no guarda procesos: lanza, escribe la entrada,
+  redimensiona, adjunta clientes, hace la E/S del editor y pega del portapapeles, así que es el
+  recurso. El brief pide confirmar ese nombre al migrar. Su vocabulario (`LaunchOptions`,
+  `Placement`, `IgnoreInput`…) queda en `resources::panes::`.
+- `Panes<Poller, History>` sigue siendo plantilla: la composición elige el bucle (el test de
+  arranque fallido inyecta un `FailingPoller`) y el sumidero del historial. Grant nuevo en
+  dispatch, `Of<R>`: `Calls<dispatch::Of<resources::Panes>>` nombra la plantilla y el mundo
+  presta la única instancia que construyó. La entrada que lo toma tiene un `run` plantilla
+  (cuerpo en la interfaz, `[[tbc::generic]]`). Clang acepta una plantilla con conceptos como
+  argumento plantilla-de-plantilla (comprobado).
+- La tabla `state::memory::Panes` (dueño panes, lugar memory) envuelve el `SlotStore` de panes y
+  absorbe de `RuntimeModel` `pane_revision`, `next_pane_generation` e `input_sequence`.
+  `PaneStore` pasa a nombrar esa clase.
+- Los eventos viven en `state/memory`, junto a la tabla de panes (el brief: state/memory guarda
+  las tablas "y los eventos que describen sus cambios"): `InputSent{pane, bytes}` (los bytes
+  del mensaje, sin copia), `PtyServiced{pane}` y `PaneExited{pane}`.
+- Las entradas que anuncian reciben un `announce` del mundo; el Runtime entrega con
+  `Entries::announce<Event>`. Un oyente sin `run` (agents, workspaces, aún en core) lo atiende el
+  Runtime, igual que una request sin `run`.
+- Entradas nuevas del brief: `read_pty_output` (OnReadable, anuncia PtyServiced),
+  `reap_exited` (anuncia PaneExited) y `refresh_context` (OnInterval). Oyentes:
+  `agents/observe_panes` (InputSent, PtyServiced) y `workspaces/close_exited_panes`
+  (PaneExited).
+- Lo que un método de panes escribe de otro dueño (sesiones de clientes, la política del
+  portapapeles del pane) va por la interfaz pública de ese recurso, no por `Writes`.
+
+### Punto de vigilancia: rendimiento tras panes
+
+Medido con `bench_runtime_probe.py --count --control`, 15 pares, todos los árboles en Release con la
+misma configuración (`-O3`, ThinLTO, `TELAR_DIAGNOSTICS=OFF`, `TELAR_BUILD_GUI=OFF`, mismo Ghostty;
+un árbol con la GUI añade el plugin de Qt a cada unidad y no vale para comparar).
+
+- Regresión encontrada y arreglada: con `ReapExited` en lugar de `collectExited`, ThinLTO inlineaba
+  `refreshPane` (terminal y nvim, unos 8,5 KB) en `Runtime::publish`: full +1,19 % de instrucciones
+  (1/15, p 0.000). `[[gnu::noinline]]` en sus declaraciones la deja en +0,28 %. El atributo va en la
+  declaración: en la definición fuera de clase, tras `requires`, clang lo descarta sin avisar.
+- Residuo aceptado por el usuario: HEAD contra la base `ff7c07b20`, full instrucciones 1.0038 (2/15,
+  p 0.004, unas 3,5 k por frame), ciclos 1.0044 (p 0.25); sparse 1.0015 a 1.0075 según el intento;
+  bulk, scroll y delayed-ack no separan del control. El código de `f738311fb` con el arreglo solo
+  difiere de `61cb70c50` en `publish` +128 B, `Panes::type` +80 B, `requestOf` +64 B,
+  `BracketedPaste::body` +48 B, `paneEvent` +48 B y `observe` −28 B (asignación de registros, un salto);
+  causa no establecida (colocación o instrucciones del kernel).
+- En la medida final de la fase 7 se compara todo contra la base. Si el residuo crece en agents o
+  workspaces, se investiga entonces con un build `TELAR_DIAGNOSTICS=ON` (eventos de lectura y pasadas
+  de `publish` por frame).
+
+Del coordinador, para cerrar el Refactor de panes (hecho):
+1. Aplastar los commits WIP en un único commit de refactor con mensaje real
+   (`--fixup` + `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash`). Ese commit compila y pasa
+   `runtime.resources.panes`.
+2. Regla del ancestro común en los métodos de `Panes`: lo que usa una sola entrada va al `.cpp`
+   de esa entrada (send_input, resize, read_text, search_text, stream_graphics…), y
+   `resources::Panes` expone solo lo que llaman otros recursos o varias entradas. Abajo va la lista
+   de métodos públicos de Panes con quién llama a cada uno. Leer `panes/send_input` debe
+   explicar send_input.
+3. Medir `read_pty_output` y el anuncio de PtyServiced con runtime-probe contra la base
+   (`bench_runtime_probe.py --baseline … --candidate …`) al cerrar panes. Si hay regresión, se
+   para y se le dan los números.
+
+### Métodos públicos de `resources::Panes` y quién los llama
+
+Lo que usaba una sola entrada salió de `Panes`: `read_text`, `search_text`, `stream_frames`,
+`stream_graphics`, `configure_shell_prompt`, `configure_terminal` (colores y escritorio),
+`resize` (SetPaneViewport), `send_input` (PaneInput, PaneCommand, RunPaneCommand) y
+`read_pty_output` llevan su lógica en su módulo. Las búsquedas en la tabla (`requirePane`,
+`requireTerminal`, sus variantes con generación) viven en `state/memory`, junto a la tabla.
+
+| Método | Llamadores |
+| --- | --- |
+| `launch`, `launchEditor`, `launchExplorer` | workspaces (abrir, crear pestaña/raíz/explorador), sesión guardada (restaurar) |
+| `attach` | workspaces (abrir, crear) |
+| `release` | clientes (al escribir a un cliente que se va), `detach` |
+| `detachAll` | workspaces (vistas vacías, pestaña vacía), clientes (`dropClient`), `detach` |
+| `remove` | workspaces (crear, `closeExited`) |
+| `admitInput`, `flushInput` | `send_input`, `read_pty_output`, `configure_terminal`, agents (interrumpir), clipboard (CompleteClipboardDesktop), `refresh_context`, sesión guardada |
+| `type`, `typedSize`, `controlByte`, `refuseFullQueue`, `encoded_key_bytes` | `send_input`, `sendText` |
+| `sendText` | agents (SendPaneText) |
+| `failOutput` | `read_pty_output`, `refresh_context` |
+| `stopReading` | `read_pty_output` (deja el poller de `Panes` encapsulado) |
+| `refreshDesktop` | `configure_terminal`, `release` |
+| `flushEditor`, `failEditor`, `editorRequest`, `closeEditorOutput`, `closeEditorErrors`, `followMoves` | editor (Nvim*), files (ChangeFiles), review |
+| `readTheme` (estático) | workspaces (ReadPaneTheme, que necesita `ownerColors`) |
+| `controlPolicy` | clipboard |
+
+Queda en `Panes` con un solo llamador, como deuda de su dueño:
+- `detach` (DetachPane): necesita `RuntimeModel` entero (`release`/`detachAll` escriben paneles,
+  workspaces y clientes). Sale con workspaces.
+- `resize` (PaneResize): escribe la concesión de geometría del workspace. Sale con workspaces.
+- `copySelection`, `pasteClipboard`: son de clipboard (casillas de la deuda).
+- open, verify_descent, execute_command: los implementa `WorkspaceService`; salen con workspaces.
+
+Después del Refactor: la deuda de arriba (editor configure con la opción A), y luego agents y
+workspaces.
 
 ## Hecho
 
@@ -327,9 +426,8 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Fase 5: panes con `resources::Panes` y los eventos InputSent/OutputArrived/PaneExited.
-2. La deuda de la lista del principio, un commit por recurso.
-3. agents y workspaces (CommandFinished).
+1. La deuda de la lista del principio, un commit por recurso.
+2. agents y workspaces (CommandFinished).
 
 ## Verificación de la fase 1
 

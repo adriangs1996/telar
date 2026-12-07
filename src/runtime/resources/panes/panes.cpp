@@ -2,7 +2,7 @@ module;
 #include "telar_base/diagnostics/config.hpp"
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.resources.panes.processes;
+module telar.runtime.resources.panes;
 
 import std;
 import telar.platform.error;
@@ -24,5 +24,6 @@ namespace telar::runtime::resources::panes {
 
     return "Unexpected";
   }
+
 
 }

@@ -62,7 +62,7 @@ import telar.platform.process;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.runtime.plugins.service;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
 import telar.base.ds;
@@ -159,7 +159,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/response-capacity.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/response-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

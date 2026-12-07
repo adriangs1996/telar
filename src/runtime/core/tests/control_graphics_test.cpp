@@ -52,7 +52,7 @@ import telar.testing.test_memory;
 import telar.testing.one_shot_allocator;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.workers.request_worker;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.runtime.core.media_service;
 import telar.platform.graphics;
 import telar.runtime.terminal.text_reader;
@@ -751,7 +751,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
+        resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
         MediaService<decltype(poller), decltype(limits)> service{poller, limits};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
@@ -798,7 +798,7 @@ namespace {
         Clients clients{memory};
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
-        resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
+        resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
         const TabLocation location{.workspace = {.id = 7}, .tab_id = 1};

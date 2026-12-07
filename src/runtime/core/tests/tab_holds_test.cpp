@@ -55,7 +55,8 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
+import telar.runtime.resources.panes.reap_exited;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 
@@ -102,7 +103,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer holder{memory, model, clients, ClientRole::control};
@@ -119,12 +120,14 @@ namespace {
       check(peer->receive<RequestCompleted>().request_id == 2);
     }
 
-    const auto pane = panes.requireTerminal(model.panes, opened.pane_id);
+    const auto pane = telar::runtime::requireTerminal(model.panes, opened.pane_id);
 
     pane.core.output_closed = true;
     pane.core.exit_status = 0;
     panes.release(model, clients, {.client = owner.session().id, .pane = pane.core.id});
-    workspaces.collectExited(model, panes, clients);
+    resources::panes::ReapExited::run(model.panes, [&](const state::memory::events::PaneExited& exited) {
+      workspaces.closeExited(model, panes, clients, exited.pane);
+    });
     check(model.panes.find(opened.pane_id) == nullptr);
     check(workspaces.requireTab(model.workspaces, location).panes.empty());
     workspaces.tabSnapshot(model, clients, owner.session().id, RequestTabSnapshot{3, location});
@@ -160,7 +163,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ClientPeer holder{memory, model, clients, ClientRole::control};

@@ -58,7 +58,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.core.persistence.session_store;
 import telar.runtime.workers.request_worker;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.wire.agents;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;
@@ -245,7 +245,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
 
@@ -332,7 +332,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     SnapshotAgents agents;
     checkpoint::Snapshot<SnapshotAgents> snapshot;
@@ -413,7 +413,7 @@ namespace {
     Clients clients{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
 
@@ -445,7 +445,7 @@ namespace {
     RuntimeModel model{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
 
@@ -480,7 +480,7 @@ namespace {
     RuntimeModel model{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     SnapshotAgents agents;
 
@@ -527,7 +527,7 @@ namespace {
       RuntimeModel model{memory};
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
-      resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+      resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
       ClientLayouts layouts{memory};
       SnapshotAgents agents;
 
@@ -569,7 +569,7 @@ namespace {
     RuntimeModel model;
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller;
-    resources::panes::Processes<NativeEventLoop<ConcurrentMemory>> panes;
+    resources::Panes<NativeEventLoop<ConcurrentMemory>> panes;
     ClientLayouts layouts;
   };
 
@@ -854,7 +854,7 @@ namespace {
     RuntimeModel restored_model{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
-    resources::panes::Processes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
+    resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts restored{memory};
     checkpoint::Restore restore{memory, restored_model, panes, restored, false};
 

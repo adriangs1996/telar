@@ -241,6 +241,9 @@ export {
       static constexpr dispatch::Place place = dispatch::Place::memory;
 
       using SlotStore::SlotStore;
+
+      // Orders the input clients send to panes, for which of them typed last.
+      std::uint64_t input_sequence = 0;
     };
 
     // The stored client with an identity, which a request names.

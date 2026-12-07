@@ -15,7 +15,7 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;
-import telar.runtime.resources.panes.processes;
+import telar.runtime.resources.panes;
 import telar.runtime.resources.editor.provision;
 
 import telar.runtime.agents.description_generator;
@@ -41,11 +41,9 @@ import telar.runtime.resources.files.moves;
 import telar.wire.vocabulary;
 import telar.wire.agents;
 import telar.wire.clipboard;
-import telar.wire.content;
 import telar.wire.editor;
 import telar.wire.execution;
 import telar.wire.files;
-import telar.wire.graphics;
 import telar.wire.history;
 import telar.wire.layout;
 import telar.wire.monitor;
@@ -74,7 +72,10 @@ import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
+import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
+import telar.runtime.resources.agents.observe_panes;
+import telar.runtime.resources.workspaces.close_exited_panes;
 import telar.runtime.host.host_metrics;
 import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration.git_context;
@@ -133,7 +134,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class AgentService {
     public:
-      using Panes = resources::panes::Processes<Poller, History>;
+      using Panes = resources::Panes<Poller, History>;
 
       explicit AgentService(ConcurrentMemory& memory);
 
@@ -360,7 +361,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class WorkspaceService {
     public:
-      using Panes = resources::panes::Processes<Poller, History>;
+      using Panes = resources::Panes<Poller, History>;
 
       explicit WorkspaceService(ConcurrentMemory& memory);
 
@@ -418,7 +419,8 @@ export {
 
       static void closePane(RuntimeModel& model, const ClientSession& client, const ClosePane& request);
 
-      void collectExited(RuntimeModel& model, Panes& panes, Clients& clients);
+      // Takes a pane whose program exited out of its tab, and the tab out of its workspace once empty.
+      void closeExited(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t identity);
 
       void holdTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const HoldTab& request);
 
@@ -528,7 +530,7 @@ export {
     class WorktreeService {
     public:
       using Workspaces = WorkspaceService<Poller, History>;
-      using Panes = resources::panes::Processes<Poller, History>;
+      using Panes = resources::Panes<Poller, History>;
 
       explicit WorktreeService(ConcurrentMemory& memory);
 
@@ -597,7 +599,7 @@ export {
       requires BackgroundExecutor<Background, ConcurrentMemory>
     class Runtime {
       using Agents = AgentService<Poller, Background>;
-      using Panes = resources::panes::Processes<Poller, Background>;
+      using Panes = resources::Panes<Poller, Background>;
       using Workspaces = WorkspaceService<Poller, Background>;
       using Worktrees = WorktreeService<Poller, Background>;
       using Control = resources::Clients;
@@ -696,6 +698,32 @@ export {
       template <typename Entry, typename Message>
       void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
 
+      // Delivers a fact in place to each entry that listens: by its run, or by the runtime's own
+      // `on` while the entry's resource still lives here.
+      template <typename Event>
+      [[tbc::generic]] inline void announce(const Event& event) {
+        dispatch::Entries::announce<Event>([&]<typename Entry>() {
+          if constexpr (Entry::template runs_with<Lender, const Event&>) {
+            Lender lender{*this, 0};
+
+            Entry::run(lender, event);
+          } else {
+            on(typename Entry::Type{}, event);
+          }
+        });
+      }
+
+      // What an entry that announces is given to announce with.
+      [[tbc::generic]] inline auto announcer() noexcept {
+        return [this](const auto& event) {
+          announce(event);
+        };
+      }
+
+      void on(resources::agents::ObservePanes listener, const state::memory::events::InputSent& event);
+      void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
+      void on(resources::workspaces::CloseExitedPanes listener, const state::memory::events::PaneExited& event);
+
       // The state an entry of the loop borrows for the request of one client
       // (dispatch::Access asks for each grant).
       struct Lender {
@@ -754,6 +782,30 @@ export {
           requires std::same_as<Grant, dispatch::Writes<resources::Completion>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.completion_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::Panes>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.panes_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::Clients>>
+        [[tbc::generic]] inline resources::Clients lend() {
+          return resources::Clients{runtime.clients_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Counts<diagnostics::RuntimeCounters>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.model_.metrics;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<state::memory::Panes>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.model_.panes;
         }
 
         template <typename Grant>
@@ -901,13 +953,6 @@ export {
 
       void handle(std::uint64_t identity, const RequestWorkspaceSnapshot& message);
 
-      void handle(std::uint64_t identity, const PaneInput& message);
-
-      void handle(std::uint64_t identity, const PaneCommand& message);
-      void handle(std::uint64_t identity, const RunPaneCommand& message);
-
-      void handle(std::uint64_t identity, const ConfigureShellPrompt& message);
-
       void handle(std::uint64_t identity, const PaneResize& message);
 
 
@@ -916,33 +961,13 @@ export {
 
       void handle(std::uint64_t identity, const PastePaneClipboard& message);
 
-      void handle(std::uint64_t identity, const ConfigurePaneDesktop& message);
-
-      void handle(std::uint64_t identity, const ConfigureTerminalColors& message);
-
       void handle(std::uint64_t identity, const ReadPaneTheme& message);
 
-      void handle(std::uint64_t identity, const SearchPane& message);
-
-      void handle(std::uint64_t identity, const SearchPaneRows& message);
-
-      void handle(std::uint64_t identity, const ReadPaneRows& message);
-
       void handle(std::uint64_t identity, const CopySelection& message);
-
-      void handle(std::uint64_t identity, const ReadPane& message);
 
       void handle(std::uint64_t identity, const SendPaneText& message);
 
       void handle(std::uint64_t identity, const DetachPane& message);
-
-      void handle(std::uint64_t identity, const FrameAck& message);
-
-      void handle(std::uint64_t identity, const RequestSnapshot& message);
-
-      void handle(std::uint64_t identity, const SetPaneViewport& message);
-
-      void handle(std::uint64_t identity, const ConfigureFrameInterval& message);
 
 
 
@@ -968,12 +993,6 @@ export {
       void handle(std::uint64_t identity, const WatchHistory& message);
 
       void deliverHistoryChanges();
-
-      void handle(std::uint64_t identity, const ConfigureGraphics& message);
-
-      void handle(std::uint64_t identity, const GraphicsCredit& message);
-
-      void handle(std::uint64_t identity, const RequestGraphicsSnapshot& message);
 
 
       template <typename Message>
@@ -1035,8 +1054,11 @@ export {
 
       // The repository of the directory a pane's shell is at.
       static void followRepository(PaneRef<TerminalBody> pane, ShellGitService& shell_git);
-      void refreshPane(PaneRef<TerminalBody> pane, Clock::time_point now, bool poll_panes);
-      void refreshPane(PaneRef<NvimBody> pane, Clock::time_point now, bool poll_panes);
+
+      // Not inlined: inside publish, its body costs every frame about 1% more instructions
+      // (runtime-probe, full screens), which the call does not.
+      [[gnu::noinline]] void refreshPane(PaneRef<TerminalBody> pane, Clock::time_point now, bool poll_panes);
+      [[gnu::noinline]] void refreshPane(PaneRef<NvimBody> pane, Clock::time_point now, bool poll_panes);
       // An explorer has nothing to follow between events.
       void refreshPane(PaneRef<ExplorerBody> pane, Clock::time_point now, bool poll_panes) noexcept;
 
