@@ -22,14 +22,17 @@ export namespace telar::runtime::resources::panes {
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Counts<diagnostics::RuntimeCounters>>;
 
-    // Reads, then writes what input waits; false for an event of a descriptor the pane no longer
-    // has. A pane that fails to read is closed.
+    // Reads, then writes what input waits; an event of a pane or a descriptor that is gone is
+    // stale. A pane that fails to read is closed.
     template <typename Resource, typename Announce>
-    [[tbc::generic]] inline static bool run(Resource& resource, state::memory::Panes& panes, [[maybe_unused]] diagnostics::RuntimeCounters& counters, PaneRef<TerminalBody> pane, const Event& event, const Announce& announce) {
-      if (pane.body.process->descriptor() != event.descriptor) {
+    [[tbc::generic]] inline static void run(Resource& resource, state::memory::Panes& panes, [[maybe_unused]] diagnostics::RuntimeCounters& counters, Pty /*source*/, std::uint64_t handle, const Event& event, const Announce& announce) {
+      const auto watched = asTerminal(panes.findHandle(handle));
+      if (!watched || watched->body.process->descriptor() != event.descriptor) {
         TELAR_DIAGNOSTIC(diagnostics::accumulate(counters.stale_pane_events));
-        return false;
+        return;
       }
+
+      auto pane = *watched;
 
       const auto identity = pane.core.id;
 
@@ -49,8 +52,6 @@ export namespace telar::runtime::resources::panes {
           resource.failOutput(*failed);
         }
       }
-
-      return true;
     }
   };
 

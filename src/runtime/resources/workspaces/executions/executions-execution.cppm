@@ -1,4 +1,4 @@
-export module telar.runtime.resources.panes.executions:execution;
+export module telar.runtime.resources.workspaces.executions:execution;
 
 import std;
 

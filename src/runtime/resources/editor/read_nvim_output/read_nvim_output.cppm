@@ -23,25 +23,9 @@ export namespace telar::runtime::resources::editor {
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::panes::Editors>>, dispatch::Counts<diagnostics::RuntimeCounters>>;
 
     template <typename Editors>
-    [[tbc::generic]] inline static void run(Editors& editors, [[maybe_unused]] diagnostics::RuntimeCounters& counters, PaneRef<NvimBody> pane, const Event& event) {
-      try {
-        if (event.descriptor == pane.body.process->output()) {
-          if (!telar::runtime::read(pane)) {
-            editors.closeOutput(pane);
-          }
-        } else if (event.descriptor == pane.body.process->error()) {
-          if (!pane.body.readErrors()) {
-            editors.closeErrors(pane);
-          }
-        } else if (event.descriptor != pane.body.process->input()) {
-          TELAR_DIAGNOSTIC(diagnostics::accumulate(counters.stale_pane_events));
-          return;
-        }
-
-        // What Neovim said may have queued an answer, and its input may take what was left.
-        editors.flush(pane);
-      } catch (const std::exception&) {
-        editors.fail(pane);
+    [[tbc::generic]] inline static void run(Editors& editors, [[maybe_unused]] diagnostics::RuntimeCounters& counters, panes::Nvim /*source*/, std::uint64_t handle, const Event& event) {
+      if (!editors.read(handle, event)) {
+        TELAR_DIAGNOSTIC(diagnostics::accumulate(counters.stale_pane_events));
       }
     }
   };

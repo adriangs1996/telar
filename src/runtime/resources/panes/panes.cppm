@@ -882,6 +882,39 @@ export {
           });
         }
 
+        // Reads what the Neovim of the editor pane `handle` names said on the pipe `event` is
+        // about, then writes what waits for its input; false for a pane or a pipe that is gone.
+        // An editor that fails is closed.
+        inline bool read(std::uint64_t handle, const Event& event) {
+          auto watched = asNvim(panes_.findHandle(handle));
+          if (!watched) {
+            return false;
+          }
+
+          auto pane = *watched;
+
+          try {
+            if (event.descriptor == pane.body.process->output()) {
+              if (!telar::runtime::read(pane)) {
+                closeOutput(pane);
+              }
+            } else if (event.descriptor == pane.body.process->error()) {
+              if (!pane.body.readErrors()) {
+                closeErrors(pane);
+              }
+            } else if (event.descriptor != pane.body.process->input()) {
+              return false;
+            }
+
+            // What Neovim said may have queued an answer, and its input may take what was left.
+            flush(pane);
+          } catch (const std::exception&) {
+            fail(pane);
+          }
+
+          return true;
+        }
+
         // Writes what waits for an editor's input; an editor that takes no more is closed.
         inline void flush(PaneRef<NvimBody> pane) {
           resource_.flushEditor(pane);

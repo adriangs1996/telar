@@ -14,7 +14,7 @@ import telar.runtime.server.workers;
 import telar.runtime.resources.agents.descriptions;
 import telar.runtime.resources.panes.media;
 import telar.runtime.resources.workspaces.git;
-import telar.runtime.resources.panes.executions;
+import telar.runtime.resources.workspaces.executions;
 import telar.runtime.resources.clients.admission;
 import telar.runtime.resources.panes;
 import telar.runtime.resources.agents;
@@ -47,7 +47,6 @@ import telar.wire.vocabulary;
 import telar.wire.agents;
 import telar.wire.clipboard;
 import telar.wire.editor;
-import telar.wire.execution;
 import telar.wire.files;
 import telar.wire.monitor;
 import telar.wire.nvim;
@@ -308,12 +307,6 @@ export {
       void read(resources::clients::Listener source, std::uint64_t identity, const Event& event);
       void read(resources::clients::Handshake source, std::uint64_t identity, const Event& event);
       void read(resources::clients::Connection source, std::uint64_t identity, const Event& event);
-      void read(resources::panes::Pty source, std::uint64_t identity, const Event& event);
-      void read(resources::panes::Nvim source, std::uint64_t identity, const Event& event);
-
-      template <typename Source>
-        requires std::same_as<Source, resources::panes::ExecutionOutput> || std::same_as<Source, resources::panes::ExecutionError> || std::same_as<Source, resources::panes::ExecutionInput>
-      void read(Source source, std::uint64_t identity, const Event& event);
 
       void accept();
 
@@ -326,12 +319,6 @@ export {
       void deliverQueued() noexcept;
 
       void clientEvent(std::uint64_t handle, const Event& event);
-
-      void paneEvent(std::uint64_t handle, const Event& event);
-      void paneEvent(PaneRef<TerminalBody> pane, const Event& event);
-      void paneEvent(PaneRef<NvimBody> pane, const Event& event);
-      // An explorer watches no descriptor, so no event is its own.
-      void paneEvent(PaneRef<ExplorerBody> pane, const Event& event) noexcept;
 
       // The client's frames leave its connection while their requests run, so a request can change any
       // client, its own included, without touching the bytes it was decoded from.
@@ -423,6 +410,18 @@ export {
           requires std::same_as<Grant, dispatch::Writes<resources::Completion>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.completion_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ExecutionService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.executions_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<MediaService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.media_;
         }
 
         template <typename Grant>
@@ -714,8 +713,6 @@ export {
       void fail(std::uint64_t identity, const RequestFailed& failure);
 
       void dispatch(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
-
-      void handle(std::uint64_t identity, const ExecutionRequest& message);
 
       void handle(std::uint64_t identity, const VerifyPaneDescent& message);
 

@@ -258,6 +258,7 @@ interfaz pública.
 | DetachPane | panes/detach | workspaces/detach_pane | `Panes::detach` escribe el modelo entero (geometría y vistas del workspace) |
 | PaneResize | panes/resize | workspaces/resize_pane | Escribe la concesión de geometría del workspace; `panes/resize` se queda SetPaneViewport |
 | LaunchWorktree, ForgetWorktree | worktrees/launch, worktrees/forget | workspaces/launch_worktree | Abren y cierran un workspace; worktrees está por debajo de workspaces (agents lo importa), así que el registro del worktree cambia por `resources::worktrees::Checkouts` |
+| ExecutionRequest | panes/execute_command | workspaces/execute_command (+ workspaces/read_execution para sus tuberías) | `ExecutionService` abre y cierra el workspace de administración en `model.workspaces`, estado de workspaces; las tuberías van en otra entrada porque su Access no tiene cliente que pide |
 
 Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
 `files/release_held_changes`. Su lógica es de ficheros (seguir movimientos, retener cambios) y

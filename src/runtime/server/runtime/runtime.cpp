@@ -12,7 +12,6 @@ import telar.platform.events;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
-import telar.runtime.resources.editor.read_nvim_output;
 import telar.runtime.resources.completion.deliver_words;
 import telar.runtime.resources.history.watch;
 import telar.runtime.resources.search.path_index;
@@ -33,7 +32,6 @@ import telar.runtime.state.memory.geometry_lease;
 import telar.runtime.resources.panes.paste;
 import telar.runtime.resources.files.release_held_changes;
 import telar.runtime.resources.panes.reap_exited;
-import telar.runtime.resources.panes.read_pty_output;
 import telar.runtime.resources.panes.search_text;
 
 namespace telar::runtime {
@@ -192,7 +190,17 @@ namespace telar::runtime {
     const auto identity = Polled::identity(event.token);
 
     dispatch::Entries::readable(event.token, [&]<typename Entry, typename Source> {
-      read(Source{}, identity, event);
+      if constexpr (Entry::template runs_with<Lender, Source, std::uint64_t, const Event&>) {
+        Lender lender{*this, 0};
+
+        Entry::run(lender, Source{}, identity, event);
+      } else if constexpr (Entry::template runs_with<Lender, Source, std::uint64_t, const Event&, decltype(announcer())>) {
+        Lender lender{*this, 0};
+
+        Entry::run(lender, Source{}, identity, event, announcer());
+      } else {
+        read(Source{}, identity, event);
+      }
     });
 
     return true;
@@ -216,26 +224,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::read(resources::clients::Connection /*source*/, std::uint64_t identity, const Event& event) {
     clientEvent(identity, event);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::read(resources::panes::Pty /*source*/, std::uint64_t identity, const Event& event) {
-    paneEvent(identity, event);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::read(resources::panes::Nvim /*source*/, std::uint64_t identity, const Event& event) {
-    paneEvent(identity, event);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  template <typename Source>
-    requires std::same_as<Source, resources::panes::ExecutionOutput> || std::same_as<Source, resources::panes::ExecutionError> || std::same_as<Source, resources::panes::ExecutionInput>
-  void Runtime<Poller, Background>::read(Source /*source*/, std::uint64_t identity, const Event& event) {
-    executions_.template event<Source>(identity, event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -369,55 +357,6 @@ namespace telar::runtime {
     } catch (const std::exception&) {
       dropClient(identity);
     }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::paneEvent(std::uint64_t handle, const Event& event) {
-    TELAR_TRACE("runtime.paneEvent");
-    auto* pane = model_.panes.findHandle(handle);
-    if (pane == nullptr) {
-      TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_pane_events));
-      return;
-    }
-
-    visitPaneAs(*pane, [&](auto kind) {
-      paneEvent(kind, event);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::paneEvent(PaneRef<TerminalBody> pane, const Event& event) {
-    const auto identity = pane.core.id;
-    Lender lender{*this, 0};
-
-    if (!dispatch::Entry<"panes", resources::panes::ReadPtyOutput>::run(lender, pane, event, announcer())) {
-      return;
-    }
-
-    // How much more it reads follows what its clients took of its frames.
-    try {
-      if (const auto observed = asTerminal(model_.panes.find(identity))) {
-        media_.updateReadInterest(*observed);
-      }
-    } catch (const std::exception&) {
-      if (const auto failed = asTerminal(model_.panes.find(identity))) {
-        panes_.failOutput(*failed);
-      }
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::paneEvent(PaneRef<ExplorerBody> /*pane*/, const Event& /*event*/) noexcept {}
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::paneEvent(PaneRef<NvimBody> pane, const Event& event) {
-    Lender lender{*this, 0};
-
-    dispatch::Entry<"editor", resources::editor::ReadNvimOutput>::run(lender, pane, event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -560,12 +499,6 @@ namespace telar::runtime {
     if (!recognized) {
       throw EncodingError{"Unknown request tag"};
     }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ExecutionRequest& message) {
-    executions_.request(model_, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>

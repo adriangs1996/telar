@@ -2,7 +2,7 @@ module;
 #include "telar_base/diagnostics/config.hpp"
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.resources.panes.executions;
+export module telar.runtime.resources.workspaces.executions;
 
 import std;
 import telar.tbc;
@@ -36,7 +36,7 @@ namespace telar::runtime {
 
 // Interface: runtime/execution_service.cppm
 export {
-  namespace telar::runtime::resources::panes {
+  namespace telar::runtime::resources::workspaces {
 
     // The pipes of an execution: its output, its errors and its input.
     struct ExecutionOutput {};
@@ -187,7 +187,7 @@ export {
 
       auto& process = execution->process.getMut();
 
-      if constexpr (std::same_as<Source, resources::panes::ExecutionInput>) {
+      if constexpr (std::same_as<Source, resources::workspaces::ExecutionInput>) {
         if (event.descriptor == process.input()) {
           flushInput(poller_, *execution);
         }
@@ -195,7 +195,7 @@ export {
         return;
       }
 
-      constexpr bool standard_output = std::same_as<Source, resources::panes::ExecutionOutput>;
+      constexpr bool standard_output = std::same_as<Source, resources::workspaces::ExecutionOutput>;
       const int descriptor = standard_output ? process.output() : process.error();
       if (event.descriptor != descriptor) {
         return;
@@ -295,8 +295,8 @@ export {
       execution.getMut().input_owner = request.stdin_open ? ds::Option{client_id} : ds::none;
       try {
         if (execution->process) {
-          poller_.watch(execution->process->output(), Poller::template token<resources::panes::ExecutionOutput>(token));
-          poller_.watch(execution->process->error(), Poller::template token<resources::panes::ExecutionError>(token));
+          poller_.watch(execution->process->output(), Poller::template token<resources::workspaces::ExecutionOutput>(token));
+          poller_.watch(execution->process->error(), Poller::template token<resources::workspaces::ExecutionError>(token));
         }
       } catch (...) {
         unwatch(poller_, execution.getMut());
@@ -410,7 +410,7 @@ export {
 
       const bool needed = !execution.input.empty();
       if (needed != execution.write_interest) {
-        poller.writeInterest(execution.process->input(), Poller::template token<resources::panes::ExecutionInput>(execution.token), needed);
+        poller.writeInterest(execution.process->input(), Poller::template token<resources::workspaces::ExecutionInput>(execution.token), needed);
         execution.write_interest = needed;
       }
     }

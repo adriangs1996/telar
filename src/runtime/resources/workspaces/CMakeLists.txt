@@ -1,5 +1,6 @@
 telar_add_domain(runtime resources/workspaces
   SOURCES
+    executions/executions-execution.cpp
     workspaces.cpp
   DEPS transport dispatch host workers resources/completion/shell_words workspaces nvim terminal traffic/tap agents/observation state/memory resources/limits resources/clients resources/panes resources/worktrees resources/search resources/editor )
 telar_add_entry(workspaces create)
@@ -17,3 +18,5 @@ telar_add_entry(workspaces detach_pane)
 telar_add_entry(workspaces resize_pane)
 telar_add_entry(workspaces launch_worktree)
 telar_add_entry(workspaces open_editor)
+telar_add_entry(workspaces execute_command)
+telar_add_entry(workspaces read_execution)
