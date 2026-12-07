@@ -31,7 +31,6 @@ import telar.wire.nvim;
 import telar.wire.pane_io;
 import telar.wire.review;
 import telar.wire.runtime;
-import telar.runtime.resources.review.sessions;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.host.stream_read_buffer;
@@ -722,6 +721,28 @@ export {
       ds::Array<Notice, notice_capacity> notices_{};
       std::size_t notice_count_ = 0;
       bool overflowed_ = false;
+    };
+
+  }
+
+  namespace telar::runtime::resources::workspaces {
+
+    // The tabs as another resource launches them, with no client asking: the workspaces, the
+    // layout they write and the panes they launch into, lent by the loop.
+    template <typename Panes>
+    struct [[tbc::generic]] Tabs {
+      tbc::mut_a<resources::Workspaces> workspaces;
+      tbc::mut_a<RuntimeModel> model;
+      tbc::mut_a<Panes> panes;
+      tbc::ref_a<state::memory::Clients> clients;
+
+      // The pane of a new tab in the request's workspace, which its clients are told of.
+      inline std::uint64_t launch(const LaunchTab& request) {
+        const auto pane = workspaces.launchBackground(model, panes, clients, request, 0);
+
+        ++model.workspace_revision;
+        return pane;
+      }
     };
 
   }

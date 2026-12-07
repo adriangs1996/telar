@@ -19,6 +19,7 @@ import telar.runtime.host.process_probe;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.resources.worktrees;
+import telar.runtime.resources.panes;
 import telar.runtime.transport.connection;
 import telar.platform.primitives;
 import telar.client;
@@ -390,5 +391,29 @@ export namespace telar::runtime::resources {
     bool has_session_files_ = false;
     SoundQueue sounds_;
   };
+
+  namespace agents {
+
+    // The agents as another resource prompts them, as a client would (SendPaneText): the agents
+    // and the terminals they type into, lent by the loop.
+    template <typename Panes>
+    struct [[tbc::generic]] Prompts {
+      tbc::mut_a<resources::Agents> agents;
+      panes::Terminals<Panes> terminals;
+      tbc::ref_a<WorkspaceStore> workspaces;
+      tbc::ref_a<runtime::Worktrees> worktrees;
+      tbc::mut_a<state::memory::Clients> clients;
+      tbc::ref_a<ClientLayouts> layouts;
+
+      // Types `request` as client `sender` typed it; a pane a window focuses, or whose agent waits
+      // for a decision, refuses it.
+      inline void send(std::uint64_t sender, const SendPaneText& request) {
+        const bool focused = resources::Agents::focused(clients, layouts, request.pane_id);
+
+        agents.sendText(workspaces, worktrees, terminals, telar::runtime::requireClient(clients, sender), request, focused);
+      }
+    };
+
+  }
 
 }

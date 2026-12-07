@@ -1,16 +1,18 @@
 telar_add_domain(runtime resources/review
   SOURCES
+    review.cpp
     change_set/change_set.cpp
     database/database.cpp
     flags/flags.cpp
     sessions/sessions.cpp
     worker/worker.cpp
-  DEPS dispatch sqlite workers nvim state/memory resources/panes telar::lua)
+  DEPS dispatch sqlite workers nvim terminal/command_capture state/memory resources/clients resources/panes resources/agents resources/workspaces telar::lua)
 telar_add_entry(review open)
 telar_add_entry(review query)
 telar_add_entry(review comment)
 telar_add_entry(review act_on_cards)
 telar_add_entry(review note_writes)
+telar_add_entry(review deliver_results)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/review LINK telar::base telar::platform telar::wire telar::render

@@ -34,11 +34,15 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] review query (QueryReview)
 - [x] review comment (ReviewComment): la entrada nombra el pane; el autor (proveedor del agente) lo resuelve el carril, que ya lee agents
 - [x] review act_on_cards (NvimCardAction, NvimSlotMeasured)
-- [ ] review: la orquestación (`askReview`, `reviewed`, `askReviewNext`, `deliverReview`, avisos al
-      editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces.
-      Las entradas montan la `ReviewRequest` y la pasan con `Passes<ReviewRequest>`, que hoy presta
-      el Runtime (`askReview`: worktrees, agents, evidencias). La orquestación sale con agents y
-      workspaces, porque llama a los dos (`startReviewer` abre un pane en un workspace)
+- [x] review: la orquestación sale del Runtime a `resources::Review` (`review/review.cppm`, que
+      guarda también el worker). `resources/review` sube en las capas por encima de agents y
+      workspaces (solo el runtime lo importa), y llama a agents y workspaces por vistas que presta
+      el loop: `panes::Editors` (`tell`, `tellEach`), `workspaces::Tabs` (lanzar el tab de un
+      revisor) y `agents::Prompts` (escribirle a un agente como su ventana). `review/deliver_results`
+      (`OnFinished<ReviewResult>`) reparte lo que contesta el worker; `review/note_writes` corre
+      `AgentReported`. Pedir una revisión (`Passes<ReviewRequest>`, el editor que pide) y el paso de
+      cada vuelta del loop (`askFinishedTurns`, `tellEditorsAgents`, junto a `deliverSounds` y
+      `deliverNotices`) llaman a `Review` desde el loop
 - [x] agents ReportAgentCommand: `agents/report` valida el pane y la pasa (`Passes`) a `history/record_agent_command` (`OnPassed`, hilo de history; `BackgroundService::process` busca primero las pasadas)
 - [x] editor configure (NvimConfiguration), opción A. Comprobado: el arranque de Neovim no pasaba
       por el worker (CreateNvimPane provisionaba y lanzaba en el loop). Ahora pasa:

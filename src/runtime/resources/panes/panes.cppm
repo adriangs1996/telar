@@ -881,6 +881,34 @@ export {
         resource_.failEditor(pane);
       }
 
+      // Gives `write` the editor of `pane_id` while it is open, and writes what it queued; an editor
+      // that takes no more is closed.
+      template <typename Write>
+      inline void tell(std::uint64_t pane_id, Write write) noexcept {
+        const auto found = asNvim(panes_.find(pane_id));
+        if (!found || found->core.close_requested || found->core.output_closed) {
+          return;
+        }
+
+        auto pane = *found;
+
+        try {
+          if (write(pane.body.editor)) {
+            resource_.flushEditor(pane);
+          }
+        } catch (const std::exception&) {
+          resource_.failEditor(pane);
+        }
+      }
+
+      // As tell, for every open editor.
+      template <typename Write>
+      inline void tellEach(Write write) noexcept {
+        eachLive([&](PaneRef<NvimBody> pane) {
+          return write(pane.body.editor);
+        });
+      }
+
       // Stops watching an editor's output, or its errors, that reached their end.
       inline void closeOutput(PaneRef<NvimBody> pane) noexcept {
         resource_.closeEditorOutput(pane);
