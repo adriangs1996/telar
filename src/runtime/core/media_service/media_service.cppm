@@ -264,7 +264,8 @@ export {
       HistoryReadLane history_reader_;
       RequestWorker<ConcurrentMemory, HistoryReadLane> history_reads_;
       RequestWorker<ConcurrentMemory, Editor> editor_;
-      RequestWorker<ConcurrentMemory, Suggestions> suggestions_;
+      WorkerLane<Suggestions> suggestion_lane_;
+      RequestWorker<ConcurrentMemory, WorkerLane<Suggestions>> suggestions_;
       resources::Files file_service_;
       WorkerLane<resources::Files> file_lane_;
       RequestWorker<ConcurrentMemory, WorkerLane<resources::Files>> files_;

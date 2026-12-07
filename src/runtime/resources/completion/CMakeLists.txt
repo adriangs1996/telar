@@ -1,5 +1,7 @@
 telar_add_domain(runtime resources/completion
   EXCLUDE words shell_words suggestions
-  DEPS dispatch)
+  SOURCES
+    completion.cpp
+  DEPS transport dispatch workers resources/completion/suggestions resources/completion/words resources/completion/shell_words state/memory)
 telar_add_entry(completion complete_words)
 telar_add_entry(completion suggest_command)

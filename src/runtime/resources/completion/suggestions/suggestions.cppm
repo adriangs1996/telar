@@ -1,9 +1,9 @@
 export module telar.runtime.resources.completion.suggestions;
 
 import std;
-import telar.runtime.workers.background_executor;
+import telar.runtime.dispatch;
+import telar.tbc;
 import telar.runtime.resources.completion.suggestions.generator;
-import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.base.memory.allocators;
@@ -18,11 +18,16 @@ export {
 
       bool available() const noexcept;
 
-      void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {});
-
       void idle() noexcept;
 
       void stop() noexcept;
+
+      // The generator an entry declared it writes.
+      template <typename Grant>
+        requires std::same_as<Grant, dispatch::Writes<suggestions::Generator>>
+      [[tbc::generic]] inline suggestions::Generator& lend() noexcept {
+        return engine_;
+      }
 
     private:
       suggestions::Generator engine_;

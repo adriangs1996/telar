@@ -86,6 +86,7 @@ import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
 import telar.runtime.resources.search.paths;
 import telar.runtime.resources.completion.suggestions;
+import telar.runtime.resources.completion;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -761,6 +762,18 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::Completion>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.completion_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<PaneStore>>
+        [[tbc::generic]] inline auto& lend() {
+          return std::as_const(runtime.model_.panes);
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.shutdown_;
@@ -818,12 +831,10 @@ export {
 
       // A command's completion spec, for a command the pane's shell runs. A remote shell's
       // commands are its host's, which this runtime cannot tell.
-      void handle(std::uint64_t identity, const RequestCommandSpec& message);
 
       // What a completion asks for, from the PATH and shell of the pane's shell where its
       // integration reported them, this runtime's PATH otherwise.
       // The request shares the names the pane's shell reported, region `a`.
-      tbc::val_a<resources::completion::WordRequest> makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const;
 
 
       void handle(std::uint64_t identity, const OpenEditor& message);
@@ -1005,11 +1016,9 @@ export {
       // A completion's words, or a command's spec, for the client that asked.
       void deliverWords(const resources::completion::WordResult& result);
       // Fails the waiting completion request the word service let go to make room, if it did.
-      static void failDropped(ClientSession& client, ds::Option<std::uint64_t> dropped);
       // What the pane's shell completed, or no words for a line it was not asked for.
       void deliverShellWords(resources::completion::ShellCompletionAsked asked, std::span<const resources::completion::ShellWord> found, bool truncated);
       // A pane `ssh` reached: its files, its shell's words and what its providers offer come from its host.
-      void askRemote(std::uint64_t identity, const CompleteWords& message);
 
       // A background worker's reply to `client_id`'s request: history failures become limits, the
       // rest goes to the client, which a failed send drops.
@@ -1050,7 +1059,6 @@ export {
 
       void stop() noexcept;
 
-      static std::string_view runtimePath();
 
       ConcurrentMemory& memory_;
       Poller& poller_;
@@ -1089,13 +1097,10 @@ export {
       std::uint64_t editors_agents_revision_ = 0;
       std::uint64_t editors_workspace_revision_ = 0;
       ds::String<ConcurrentMemory> editor_configuration_;
-      resources::completion::Words words_;
-      resources::completion::ShellWords shell_words_;
+      resources::Completion completion_;
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.
-      resources::completion::ShellWords remote_entries_;
       // This runtime's PATH, read once: nothing in the runtime changes it.
-      std::string_view runtime_path_ = runtimePath();
       WorktreeDetectionService<WorktreeDetectionProbe> worktree_detection_;
       AgentFileService<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.

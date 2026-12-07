@@ -31,6 +31,10 @@ export {
 
     class Generator {
     public:
+      // No place: the agent's process, which only the suggestions' worker talks to, is neither the
+      // loop's memory nor a disk.
+      static constexpr std::string_view owner = "completion";
+
       explicit Generator(ConcurrentMemory& memory, SuggestionOptions options);
 
       bool available() const noexcept;

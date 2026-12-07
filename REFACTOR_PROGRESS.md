@@ -192,6 +192,25 @@ Pendiente de history, con motivo:
 - Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
   (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
 
+## Fase 4: completion
+
+- `terminal/shell_completion` → `completion/shell_words`, `suggestions` → `completion/suggestions`
+  (sacado de background_executor), `shell_integration/words` → `completion/words`. Renombres:
+  `WordService`→`completion::Words`, `ShellCompletionService`→`completion::ShellWords`,
+  `SuggestionService`→`completion::Suggestions`, `SuggestionEngine`→`suggestions::Generator`.
+- `resources::Completion` (owner `completion`, place memory) guarda las palabras, las del shell y
+  las remotas, y el PATH; `completeWords`/`requestSpec` salen del Runtime. RequestCommandSpec corre
+  por su entrada (`Writes<Completion>`, `Reads<PaneStore>`, `RequestingClient`).
+- CompleteWords y el reparto de lo encontrado (OnFinished) siguen en el Runtime: una petición de
+  shell soltada para hacer sitio puede ser de otro cliente y responderla puede soltar a ese
+  cliente, y soltar clientes es del Runtime hasta que sea un evento (fase 5/6).
+- tbc: las peticiones comparten `names` (shared_ptr) del panel, así que `Completion` etiqueta sus
+  campos y los paneles con `lt::a` (como un `Completion<'a>` de Rust).
+- suggest_command corre en su worker por `WorkerLane<Suggestions>`, que presta
+  `Writes<suggestions::Generator>`; `WorkerLane` reenvía `idle`/`stop` si el recurso los tiene.
+  `Generator` no declara place: es el proceso del agente, ni memoria del loop ni disco. El paso
+  del loop (leer la pantalla y montar el prompt) sigue en el Runtime hasta Panes.
+
 ## Verificación de la fase 3
 
 - `tools/cpp build dev src/runtime/all src/cli/all`: limpio.

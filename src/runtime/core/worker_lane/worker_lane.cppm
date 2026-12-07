@@ -66,6 +66,19 @@ export {
         }
       }
 
+      // The worker's turns with no request, and its stop, are the resource's when it has them.
+      inline void idle() noexcept
+        requires requires(Resource& resource) { resource.idle(); }
+      {
+        resource_.idle();
+      }
+
+      inline void stop() noexcept
+        requires requires(Resource& resource) { resource.stop(); }
+      {
+        resource_.stop();
+      }
+
     private:
       Resource& resource_;
       ds::Vec<Byte, ConcurrentMemory> decode_;

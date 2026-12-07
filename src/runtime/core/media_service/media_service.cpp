@@ -45,7 +45,9 @@ namespace telar::runtime {
         history_reader_(history),
         history_reads_(memory, history_reader_),
         editor_(memory, editor),
-        suggestions_(memory, suggestions),
+        // A suggestion request decodes a prompt and a few short fields.
+        suggestion_lane_(memory, suggestions, std::size_t{1024}),
+        suggestions_(memory, suggestion_lane_),
         file_service_(memory),
         // The operations of the largest ChangeFiles, decoded.
         file_lane_(memory, file_service_, std::size_t{16} * 1024),

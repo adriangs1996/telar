@@ -2006,9 +2006,7 @@ namespace telar::runtime {
         data_home_(memory, options.data_home),
         editor_provision_(memory),
         editor_configuration_(memory, options.editor_configuration),
-        words_(memory, options.configuration_directory),
-        shell_words_(memory, resources::completion::ShellCompletionOptions{.enabled = options.shell_completion, .user_configuration = options.shell_completion_configuration, .cache_directory = options.data_home, .control_directory = options.ssh_control}),
-        remote_entries_(memory, resources::completion::ShellCompletionOptions{.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
+        completion_(memory, options.configuration_directory, {.enabled = options.shell_completion, .user_configuration = options.shell_completion_configuration, .cache_directory = options.data_home, .control_directory = options.ssh_control}, {.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
         agent_files_(memory),
         file_moves_(memory),
         held_changes_(memory),
@@ -2037,10 +2035,11 @@ namespace telar::runtime {
     poller_.watch(runtime_clipboard_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(workspace_git_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(shell_git_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(words_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(reviews_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(shell_words_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(remote_entries_.descriptor(), eventToken(EventSource::worker, 0));
+    for (const auto descriptor : completion_.descriptors()) {
+      poller_.watch(descriptor, eventToken(EventSource::worker, 0));
+    }
+
     poller_.watch(worktree_detection_.descriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(agent_files_.descriptor(), eventToken(EventSource::worker, 0));
     if (descriptions_.descriptor() >= 0) {
@@ -2547,152 +2546,10 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteWords& message) {
-    auto& client = requireClient(clients_, identity);
-    // Words are completed for the shell of a terminal.
-    const auto pane = asTerminal(model_.panes.find(message.pane_id));
-    if (!pane) {
-      throw RequestError{FailureCode::pane_not_found, "Could not complete words"};
-    }
-
-    // A remote shell's files, commands and branches are not this host's to read: its host's,
-    // asked through the connection its session shares.
-    if (pane->body.shell_state.remote) {
-      askRemote(identity, message);
-      return;
-    }
-
-    const auto directory = pane->body.shell_zones && !pane->body.shell_zones->directory().empty() ? pane->body.shell_zones->directory() : std::string_view{pane->core.cwd};
-
-    // The pane's own shell, in its directory and with its PATH; turned off, or a shell telar does
-    // not know, the line has no words of its shell.
-    if (message.provider == CompletionProvider::shell) {
-      const auto shell = pane->body.shell_state.shell;
-      if (!shell_words_.enabled() || shell == IntegratedShell::none) {
-        client.connection.send(CompletionWords{.request_id = message.request_id, .truncated = false, .words = {}});
-        return;
-      }
-
-      resources::completion::ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = resources::completion::ShellQuestion::line, .control = {}};
-
-      request.line.assign(message.prefix);
-      request.directory.assign(directory);
-      request.home.assign(processHome());
-      request.path.assign(pane->body.shell_zones && !pane->body.shell_zones->path().empty() ? pane->body.shell_zones->path() : runtime_path_);
-      if (const auto dropped = shell_words_.request(request)) {
-        deliverShellWords(*dropped, {}, false);
-      }
-
-      return;
-    }
-
-    auto request = makeWordRequest(client, message.request_id, message.provider, message.prefix, pane->body);
-
-    request.directory.assign(directory);
-    request.home.assign(processHome());
-    failDropped(client, words_.request(request));
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestCommandSpec& message) {
-    auto& client = requireClient(clients_, identity);
-    // A command's spec is asked for the shell of a terminal.
-    const auto pane = asTerminal(model_.panes.find(message.pane_id));
-    if (!pane) {
-      throw RequestError{FailureCode::pane_not_found, "Could not find a command spec"};
-    }
-
-    auto request = makeWordRequest(client, message.request_id, CompletionProvider::command, message.command, pane->body);
-
-    // A remote shell's commands are not this host's to find: the spec of any command it names.
-    request.remote = pane->body.shell_state.remote;
-    request.spec = true;
-    request.known_digest = message.known_digest;
-    failDropped(client, words_.request(request));
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::askRemote(std::uint64_t identity, const CompleteWords& message) {
-    auto& client = requireClient(clients_, identity);
-    // The caller found the terminal.
-    const auto terminal = asTerminal(model_.panes.find(message.pane_id));
-    const auto& pane = terminal->body;
-    // What the host answers: its files, its shell's words, and the words of every provider but
-    // its ssh hosts, read there as this host's own are here.
-    static constexpr ds::Array<std::pair<CompletionProvider, resources::completion::ShellQuestion>, 14> questions{
-        {
-            {CompletionProvider::path, resources::completion::ShellQuestion::paths},
-            {CompletionProvider::directory, resources::completion::ShellQuestion::directories},
-            {CompletionProvider::executable, resources::completion::ShellQuestion::executables},
-            {CompletionProvider::shell, resources::completion::ShellQuestion::line},
-            {CompletionProvider::command, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::branch, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::reference, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::remote, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::stash, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::process, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::make_target, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::just_recipe, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::package_script, resources::completion::ShellQuestion::provider},
-            {CompletionProvider::compose_service, resources::completion::ShellQuestion::provider},
-        },
-    };
-
-    const auto known = questions.view();
-    const auto asked = std::ranges::find(known, message.provider, &std::pair<CompletionProvider, resources::completion::ShellQuestion>::first);
-    const auto question = asked == known.end() ? ds::Option<resources::completion::ShellQuestion>{} : ds::Option<resources::completion::ShellQuestion>{asked->second};
-
-    if (!question) {
-      client.connection.send(CompletionWords{.request_id = message.request_id, .truncated = true, .words = {}});
-      return;
-    }
-
-    // A session that shares no connection, or a host whose shell telar does not know, has no
-    // words; once the connection closes, ssh finds no master and answers none either.
-    auto& service = *question == resources::completion::ShellQuestion::line ? shell_words_ : remote_entries_;
-    const auto control = pane.shell_zones ? pane.shell_zones->remoteControl() : std::string_view{};
-    const auto shell = pane.shell_zones ? pane.shell_zones->remoteShell() : IntegratedShell::none;
-    if (!service.enabled() || control.empty() || (*question == resources::completion::ShellQuestion::line && shell == IntegratedShell::none)) {
-      client.connection.send(CompletionWords{.request_id = message.request_id, .truncated = false, .words = {}});
-      return;
-    }
-
-    resources::completion::ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = *question, .control = {}, .provider = message.provider};
-
-    request.line.assign(message.prefix);
-    request.directory.assign(pane.shell_zones->remoteDirectory());
-    request.home.assign(processHome());
-    // ssh is this host's, on the PATH of the pane's own shell.
-    request.path.assign(pane.shell_zones->path().empty() ? std::string_view{runtime_path_} : pane.shell_zones->path());
-    request.control.assign(control);
-    if (const auto dropped = service.request(request)) {
+    // A shell's request let go to make room is answered with no words, maybe to another client.
+    if (const auto dropped = completion_.completeWords(model_.panes, requireClient(clients_, identity), message)) {
       deliverShellWords(*dropped, {}, false);
     }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::failDropped(ClientSession& client, ds::Option<std::uint64_t> dropped) {
-    // Every request is answered: the oldest one the service let go to make room fails.
-    if (dropped) {
-      client.connection.send(RequestFailed{.request_id = *dropped, .code = FailureCode::resource_limit, .message = "Too many completion requests are waiting"});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  tbc::val_a<resources::completion::WordRequest> Runtime<Poller, Background>::makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const {
-    resources::completion::WordRequest request{.client = client.id, .request = request_id, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
-
-    request.prefix.assign(prefix);
-    request.path.assign(pane.shell_zones && !pane.shell_zones->path().empty() ? pane.shell_zones->path() : runtime_path_);
-    request.shell = pane.shell_state.shell;
-    if (pane.shell_zones) {
-      request.names = pane.shell_zones->names();
-    }
-
-    return request;
   }
 
   template <EventLoop Poller, typename Background>
@@ -4134,15 +3991,9 @@ namespace telar::runtime {
       }
     });
 
-    words_.collect([&](const resources::completion::WordResult& result) {
+    completion_.collect([&](const resources::completion::WordResult& result) {
       deliverWords(result);
-    });
-
-    shell_words_.collect([&](const resources::completion::ShellCompletionResult& result) {
-      deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
-    });
-
-    remote_entries_.collect([&](const resources::completion::ShellCompletionResult& result) {
+    }, [&](const resources::completion::ShellCompletionResult& result) {
       deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
     });
 
@@ -4718,12 +4569,6 @@ namespace telar::runtime {
 
     observations_.finish(model_);
     media_.finish(model_);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  std::string_view Runtime<Poller, Background>::runtimePath() {
-    return process_environment.lookupOption("PATH").valueOr(std::string_view{"/usr/bin:/bin"});
   }
 
   template class Runtime<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
