@@ -28,7 +28,7 @@ import telar.runtime.server.tests.client_peer;
 import telar.runtime.resources.monitor.host_metrics;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
-import telar.runtime.metrics.host_sampler;
+import telar.runtime.resources.monitor.host_metrics.host_sampler;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
@@ -58,7 +58,7 @@ namespace {
   };
 
   void testProjection() {
-    HostSampler sampler;
+    resources::monitor::host_metrics::HostSampler sampler;
 
     check(!sampler.latest() && sampler.revision() == 1);
     HostCounters counters{.busy_ticks = 100, .total_ticks = 200, .memory_used_bytes = 3 * gib / 2, .memory_total_bytes = 16 * gib, .cpu_count = 8, .battery_percent = ds::none};

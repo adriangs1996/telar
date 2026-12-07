@@ -435,7 +435,8 @@ def check_common_ancestor(interfaces, sources, rule, generated):
     alone, so what several share lives in state/ or a folder of its own. A unit of a resource
     imports of another resource only its public interface, resources/<r>/<r>.cppm; a module nobody
     imports is dead. A generated module lives where its generator puts it and does not place what
-    it imports: the entry table reaches every entry's declaration, which lives in its entry. Nor
+    it imports: the entry table reaches every entry's declaration, which lives in its entry,
+    resources/<r>/<e>, whoever else imports it, though only through its resource's rule. Nor
     does the composition, `ancestor_rule.composition`: it builds every domain from its top module,
     which stays with its domain: what the composition alone imports is placed by nothing.
     `ancestor_rule.mode` is warn while the runtime is moving into resources, error after."""
@@ -457,12 +458,13 @@ def check_common_ancestor(interfaces, sources, rule, generated):
                 importers[name].add(PurePosixPath(path).parent)
 
     resources = [f'{folder}/resources/' for folder in folders]
+    entries = set().union(*generated.values())
     problems = []
     for name, folder in sorted(by_module.items()):
         if not str(folder).startswith(folders) or UNBUILT_FOLDER_RE.search('/' + str(folder) + '/'):
             continue
         found = importers.get(name, set())
-        if name in generated or (not found and any(name in dependencies for dependencies in generated.values())):
+        if name in generated or (not found and name in entries):
             continue
         if not found:
             problems.append(f'{name} has no importer outside tests and tools; delete it or use it')
@@ -472,7 +474,7 @@ def check_common_ancestor(interfaces, sources, rule, generated):
         common = PurePosixPath(os.path.commonpath([str(place) for place in found]))
         if str(common) + '/' in resources:
             common = common.parent
-        if not (str(common) + '/').startswith(str(folder) + '/') and not str(folder).startswith(str(common) + '/'):
+        if name not in entries and not (str(common) + '/').startswith(str(folder) + '/') and not str(folder).startswith(str(common) + '/'):
             target = common / folder.name
             relative = lambda place: str(place)[len('src/runtime/'):]
             problems.append(f'{name} lives in {folder}, above {common}, which holds all its importers: '

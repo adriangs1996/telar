@@ -789,6 +789,12 @@ export {
       std::uint64_t client = 0;
     };
 
+    // A request of client `client` ran apart from its connection's read (a report that waited
+    // for its pane): what it was answered waits to be written.
+    struct ClientAnswered {
+      std::uint64_t client = 0;
+    };
+
     // A worker answered client `client`'s request `request`, with `payload`, the encoded reply.
     struct WorkerAnswered {
       std::uint64_t client = 0;

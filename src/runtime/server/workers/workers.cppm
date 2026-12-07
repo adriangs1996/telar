@@ -36,7 +36,7 @@ import telar.base.ds;
 import telar.runtime.resources.search.paths;
 import telar.runtime.server.worker_lane;
 import telar.runtime.resources.editor.remote_editor;
-import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor;
 import telar.runtime.resources.search.text_search;
 import telar.runtime.resources.completion.suggestions;
 

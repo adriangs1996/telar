@@ -8,7 +8,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.resources.search.path_index;
+import telar.runtime.resources.search.paths.path_index;
 import telar.runtime.transport.connection;
 import telar.wire.editor;
 import telar.wire.runtime;
@@ -23,6 +23,7 @@ namespace {
   using namespace telar::runtime;
   using namespace telar::runtime::resources;
   using namespace telar::runtime::resources::search;
+  using namespace telar::runtime::resources::search::paths;
 
   struct Found {
     std::string path;

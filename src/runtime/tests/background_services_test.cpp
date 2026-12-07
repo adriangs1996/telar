@@ -22,7 +22,7 @@ import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.resources.editor.remote_editor;
-import telar.runtime.resources.search.path_index;
+import telar.runtime.resources.search.paths.path_index;
 import telar.runtime.workers.request_worker;
 import telar.runtime.resources.completion.suggestions.generator;
 import telar.wire.clients;
@@ -171,7 +171,7 @@ namespace {
     std::ofstream{root / ".hidden" / "ignored.cpp"} << "fixture";
     std::filesystem::create_directory_symlink(root, root / "cycle");
 
-    resources::search::PathIndex index{memory};
+    resources::search::paths::PathIndex index{memory};
     const FindPaths cached_query{.request_id = 1, .root = directory.data(), .query = "rt", .limit = 10};
 
     check(!index.canQueryInline(cached_query));

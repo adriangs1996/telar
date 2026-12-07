@@ -68,7 +68,7 @@ import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
 import telar.runtime.resources.review;
 import telar.runtime.resources.files.touches;
-import telar.runtime.resources.editor.opening;
+import telar.runtime.resources.editor;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.resources.workspaces;

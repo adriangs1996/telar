@@ -4,7 +4,7 @@ import std;
 import telar.tbc;
 import telar.runtime.dispatch;
 import telar.runtime.nvim.editor;
-import telar.runtime.resources.editor.opening;
+import telar.runtime.resources.editor;
 import telar.runtime.resources.panes;
 import telar.runtime.state.memory.clients;
 import telar.wire.nvim;

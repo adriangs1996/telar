@@ -7,7 +7,7 @@ import telar.base.ds;
 import telar.wire.vocabulary;
 import telar.wire.history;
 import telar.runtime.resources.history.database.matcher;
-import telar.runtime.resources.history.database.match_pool;
+import telar.runtime.resources.history.database.index.match_pool;
 
 // The history in memory, for the searches a person types: one compact record per run and one per
 // distinct command, so a keystroke matches each command once and filters its runs without SQL.
@@ -359,7 +359,7 @@ export namespace telar::runtime::resources::history::database {
     void boundCache(std::size_t slot, std::size_t incoming) noexcept;
 
     ConcurrentMemory& memory_;
-    MatchPool pool_;
+    resources::history::database::index::MatchPool pool_;
 
     // The runs, in the order of their ids, a column each.
     ds::Vec<std::int64_t, ConcurrentMemory> ids_;

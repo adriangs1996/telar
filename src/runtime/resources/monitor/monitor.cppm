@@ -10,7 +10,7 @@ import telar.runtime.workers.request_worker;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
-import telar.runtime.metrics.monitor;
+import telar.runtime.resources.monitor.sampler;
 import telar.runtime.host.process_table;
 import telar.sys.process;
 import telar.wire.monitor;
@@ -41,14 +41,14 @@ export {
 
     struct MonitorLimitsOfWork {
       static constexpr std::size_t maximum_roots = 256;
-      static constexpr std::size_t maximum_queries = MonitorSampler::maximum_answers;
+      static constexpr std::size_t maximum_queries = resources::monitor::Sampler::maximum_answers;
       static constexpr std::size_t maximum_actions = 16;
     };
 
     struct MonitorQueryTicket {
       std::uint64_t client = 0;
       std::uint64_t request_id = 0;
-      MonitorView view{};
+      resources::monitor::MonitorView view{};
     };
 
     // A signal, or a nice value when `signal` is none, for one process instance.
@@ -65,10 +65,10 @@ export {
     // What the runtime hands the monitor's worker: take a reading, answer queries, act on processes.
     struct MonitorWork {
       bool sample = false;
-      ds::Array<PaneRoot, MonitorLimitsOfWork::maximum_roots> roots{};
+      ds::Array<resources::monitor::PaneRoot, MonitorLimitsOfWork::maximum_roots> roots{};
       std::uint16_t root_count = 0;
       // The processes of the runtime's clients.
-      ds::Array<pid_t, maximum_monitor_clients> clients{};
+      ds::Array<pid_t, monitor::maximum_monitor_clients> clients{};
       std::uint8_t client_count = 0;
       ds::Array<MonitorQueryTicket, MonitorLimitsOfWork::maximum_queries> queries{};
       std::uint8_t query_count = 0;
@@ -107,7 +107,7 @@ export {
           : inspector_(inspector),
             processes_(std::move(processes)),
             host_(std::move(host)),
-            sampler_(memory, inspector, siblingPrograms()),
+            sampler_(memory, inspector, resources::monitor::siblingPrograms()),
             records_(memory) {}
 
       inline Result observe(const Request& work) noexcept {
@@ -138,7 +138,7 @@ export {
     private:
       // The answers view the sampler, region `a`, until the next work is submitted.
       inline void answerQueries(const Request& work, tbc::mut_a<MonitorOutcome> outcome) {
-        ds::Array<MonitorView, MonitorLimitsOfWork::maximum_queries> views{};
+        ds::Array<resources::monitor::MonitorView, MonitorLimitsOfWork::maximum_queries> views{};
 
         for (std::size_t index = 0; index < work.query_count; ++index) {
           views.atMut(index) = work.queries[index].view;
@@ -214,7 +214,7 @@ export {
       tbc::val_a<ProcessInspector> inspector_;
       Processes processes_;
       Host host_;
-      tbc::val_a<MonitorSampler> sampler_;
+      tbc::val_a<resources::monitor::Sampler> sampler_;
       tbc::val_a<ds::Vec<ProcessRecord, ConcurrentMemory>> records_;
       HostDetail detail_{};
     };

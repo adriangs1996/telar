@@ -1,7 +1,7 @@
 export module telar.runtime.resources.editor.forget_client;
 
 import telar.runtime.dispatch;
-import telar.runtime.resources.editor.opening;
+import telar.runtime.resources.editor;
 import telar.runtime.state.memory.client_layouts;
 
 namespace telar::runtime {

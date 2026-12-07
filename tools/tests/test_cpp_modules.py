@@ -702,6 +702,15 @@ class CommonAncestor(unittest.TestCase):
         self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.agents.list'}}),
                          '0 modules against the common ancestor')
 
+    def test_an_entry_stays_in_its_entry_whoever_imports_it(self):
+        sources = {'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n',
+                   'src/runtime/resources/panes/other/other.cpp': 'module telar.runtime.resources.panes.other;\nimport telar.runtime.resources.panes.open;\n',
+                   'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.host.probe;\n'}
+        interfaces = dict(self.INTERFACES, **{'src/runtime/resources/panes/other/other.cppm': 'telar.runtime.resources.panes.other'})
+
+        self.assertEqual(checker.check_common_ancestor(interfaces, sources, self.RULE, {'telar.runtime.dispatch.entry_table': {'telar.runtime.resources.panes.open', 'telar.runtime.resources.panes.other', 'telar.runtime.resources.agents.list'}}),
+                         '0 modules against the common ancestor')
+
     def test_a_resource_imports_another_only_through_its_interface(self):
         sources = {'src/runtime/resources/agents/list/list.cpp': 'module telar.runtime.resources.agents.list;\nimport telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\n',
                    'src/runtime/resources/panes/open/open.cpp': 'module telar.runtime.resources.panes.open;\nimport telar.runtime.host.probe;\nimport telar.runtime.resources.panes;\n'}

@@ -1,6 +1,6 @@
 module telar.runtime.resources.editor.refresh_editors;
 
-import telar.runtime.resources.search.path_index;
+import telar.runtime.fuzzy_match;
 import telar.runtime.resources.clipboard;
 import telar.base.ds;
 
@@ -92,7 +92,7 @@ namespace telar::runtime::resources::editor {
     const std::string_view text{listed.text.data(), listed.text.size()};
     const auto wanted = query->query.view();
     const auto limit = std::min<std::size_t>(query->limit, FindPaths::maximum_limit);
-    resources::search::FuzzyMatch<ConcurrentMemory> matcher{memory};
+    FuzzyMatch<ConcurrentMemory> matcher{memory};
     ds::Array<Ranked, FindPaths::maximum_limit> ranked{};
     std::size_t count = 0;
     bool truncated = false;

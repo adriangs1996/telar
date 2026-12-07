@@ -4,7 +4,7 @@ module;
 export module telar.runtime.state.disk.saved_session;
 
 import std;
-import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor;
 import telar.tbc;
 
 import telar.platform.process;

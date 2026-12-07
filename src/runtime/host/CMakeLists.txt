@@ -1,7 +1,6 @@
 telar_add_domain(runtime host
   SOURCES
     descriptor_path/descriptor_path.cpp
-    launch_program/launch_program.cpp
     local_listener/local_listener.cpp
     name_resolutions/name_resolutions.cpp
     process_probe/process_inspector.cpp

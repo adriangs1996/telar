@@ -1,9 +1,10 @@
 telar_add_domain(runtime resources/editor
   SOURCES
-    opening/opening.cpp
-    provision/provision.cpp
+    opening.cpp
+    prepared.cpp
+    provision.cpp
     remote_editor/remote_editor.cpp
-  DEPS diagnostics transport dispatch host workers nvim terminal state/memory resources/clipboard resources/clients resources/panes resources/search)
+  DEPS diagnostics fuzzy_match transport dispatch host workers nvim terminal state/memory resources/clipboard resources/clients resources/panes)
 telar_add_entry(editor open)
 telar_add_entry(editor send_input)
 telar_add_entry(editor navigate)

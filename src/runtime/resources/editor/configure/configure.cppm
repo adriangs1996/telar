@@ -2,7 +2,7 @@ export module telar.runtime.resources.editor.configure;
 
 import telar.base.memory.allocators;
 import telar.runtime.dispatch;
-import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.nvim;

@@ -1,10 +1,9 @@
 export module telar.runtime.resources.editor.prepare;
 
 import std;
-import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.runtime.dispatch;
-import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.nvim;
@@ -20,19 +19,6 @@ export namespace telar::runtime::resources::editor {
     using Access = dispatch::Access<dispatch::Writes<Provision>>;
 
     static void run(Provision& provision, const telar::CreateNvimPane& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-  };
-
-  // What Prepare hands back: the request it prepared, the program and telar's own init.lua, as
-  // `request id (8) | program length (4) | program | init`.
-  struct Prepared {
-    std::uint64_t request_id = 0;
-    std::string_view program;
-    std::string_view init;
-
-    void write(EncodedReply<ConcurrentMemory>& reply) const;
-
-    // Views `bytes`, what the worker handed back; none when they do not hold one.
-    [[nodiscard]] static ds::Option<Prepared> read(std::span<const Byte> bytes) noexcept;
   };
 
 }

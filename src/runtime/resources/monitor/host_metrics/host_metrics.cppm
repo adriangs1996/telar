@@ -10,7 +10,7 @@ import telar.tbc;
 
 import telar.runtime.workers.request_worker;
 
-import telar.runtime.metrics.host_sampler;
+import telar.runtime.resources.monitor.host_metrics.host_sampler;
 import telar.wire.monitor;
 
 import telar.wire.vocabulary;
@@ -31,8 +31,8 @@ export {
       requires HostMetricsProbe<std::remove_reference_t<Probe>>
     class [[tbc::generic]] HostMetricsReader {
     public:
-      using Request = HostSampler;
-      using Result = HostSampler;
+      using Request = resources::monitor::host_metrics::HostSampler;
+      using Result = resources::monitor::host_metrics::HostSampler;
 
       template <typename... Arguments>
       inline explicit HostMetricsReader(Arguments&&... probe) noexcept
@@ -81,7 +81,7 @@ export {
       }
 
       inline void collect() {
-        worker_.collect([this](const HostSampler& sample) {
+        worker_.collect([this](const resources::monitor::host_metrics::HostSampler& sample) {
           sampler_ = sample;
         });
       }
@@ -118,7 +118,7 @@ export {
 
     private:
       ObservationWorker<HostMetricsReader<Probe>> worker_;
-      HostSampler sampler_;
+      resources::monitor::host_metrics::HostSampler sampler_;
       Clock::time_point next_sample_;
     };
 

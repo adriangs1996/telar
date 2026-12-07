@@ -6,11 +6,11 @@ export module telar.runtime.resources.workspaces;
 
 import std;
 import telar.base.text.utf8;
-import telar.runtime.host.launch_program;
+import telar.runtime.resources.workspaces.launch_program;
 import telar.runtime.resources.worktrees;
 import telar.wire.worktrees;
 import telar.runtime.dispatch;
-import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor;
 import telar.runtime.state.memory.geometry_lease;
 import telar.sys.posix;
 import telar.tbc;
@@ -33,13 +33,11 @@ import telar.wire.review;
 import telar.wire.runtime;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
-import telar.runtime.resources.completion.shell_words;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
-import telar.runtime.resources.editor.prepare;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 
@@ -409,7 +407,7 @@ export {
         }
 
         model.workspaces.advanceCounter(workspace + 1);
-        checkouts.launched(request.worktree, workspace, pane, launchedProgram(request.launch.arguments));
+        checkouts.launched(request.worktree, workspace, pane, workspaces::launchedProgram(request.launch.arguments));
         const auto& launched = telar::runtime::requirePane(model.panes, pane);
 
         if (auto* client = clients.find(client_id)) {

@@ -14,7 +14,6 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_table;
 import telar.wire.monitor;
 
-import telar.runtime.resources.worktrees.git_probe;
 import telar.wire.vocabulary;
 import telar.wire.agents;
 import telar.platform.primitives;

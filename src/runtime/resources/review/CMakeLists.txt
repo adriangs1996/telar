@@ -1,9 +1,9 @@
 telar_add_domain(runtime resources/review
   SOURCES
     review.cpp
-    change_set/change_set.cpp
-    database/database.cpp
-    flags/flags.cpp
+    sessions/change_set/change_set.cpp
+    sessions/database/database.cpp
+    sessions/flags/flags.cpp
     sessions/sessions.cpp
     worker/worker.cpp
   DEPS dispatch host sqlite workers nvim terminal/command_capture state/memory resources/clients resources/panes resources/agents resources/workspaces telar::lua)

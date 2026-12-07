@@ -11,7 +11,7 @@ import telar.runtime.workers.request_worker;
 import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.runtime.terminal.control;
-import telar.runtime.resources.search.path_index;
+import telar.runtime.resources.search.paths.path_index;
 import telar.base.memory.allocators;
 import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
@@ -27,8 +27,8 @@ export {
   namespace telar::runtime::resources::search {
 
     // Kept whole: tests instantiate it with their own fake Index and Memory (path_service_test's GatedPathIndex).
-    template <ConcurrentAllocator Memory, typename Index = PathIndex>
-      requires PathSearchIndex<Index, Memory>
+    template <ConcurrentAllocator Memory, typename Index = resources::search::paths::PathIndex>
+      requires resources::search::paths::PathSearchIndex<Index, Memory>
     class [[tbc::generic]] Paths {
     public:
       // Its slots, which the loop fills and its index's threads answer.
@@ -100,7 +100,7 @@ export {
             pending |= answered_partial && !querying;
           });
 
-          slot.query_worker.collect([&querying = slot.querying, &answered_partial = slot.answered_partial, &pending = slot.pending, &index = std::as_const(slot.index), rebuild = slot.rebuild, abandoned = slot.abandoned, client = slot.client, &consume](const PathQueryTask<Memory, Index>::Result& result) {
+          slot.query_worker.collect([&querying = slot.querying, &answered_partial = slot.answered_partial, &pending = slot.pending, &index = std::as_const(slot.index), rebuild = slot.rebuild, abandoned = slot.abandoned, client = slot.client, &consume](const resources::search::paths::PathQueryTask<Memory, Index>::Result& result) {
             querying = false;
             answered_partial = !result.complete;
             if (!result.complete && index.complete() && !rebuild) {
@@ -152,7 +152,7 @@ export {
 
         std::uint64_t client;
         std::uint64_t used = 0;
-        OwnedPathQuery wanted;
+        resources::search::paths::OwnedPathQuery wanted;
         bool pending = false;
         bool rebuild = false;
         bool building = false;
@@ -160,8 +160,8 @@ export {
         bool answered_partial = false;
         bool abandoned = false;
         Index index;
-        tbc::val_self<ObservationWorker<PathBuildTask<Index>>> build_worker;
-        tbc::val_self<ObservationWorker<PathQueryTask<Memory, Index>>> query_worker;
+        tbc::val_self<ObservationWorker<resources::search::paths::PathBuildTask<Index>>> build_worker;
+        tbc::val_self<ObservationWorker<resources::search::paths::PathQueryTask<Memory, Index>>> query_worker;
       };
 
       inline Slot* findMut(std::uint64_t client) noexcept {

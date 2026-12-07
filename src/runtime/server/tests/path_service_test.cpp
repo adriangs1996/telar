@@ -20,7 +20,7 @@ import telar.platform.primitives;
 import telar.testing;
 import telar.wire.editor;
 import telar.wire.vocabulary;
-import telar.runtime.resources.search.path_index;
+import telar.runtime.resources.search.paths.path_index;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 import telar.runtime.resources.search.paths;
@@ -249,7 +249,7 @@ namespace {
 
   void testPublishedStorage() {
     SystemAllocator memory;
-    resources::search::PathIndexStorage storage{memory};
+    resources::search::paths::PathIndexStorage storage{memory};
     constexpr std::string_view path = "src/runtime.cpp";
     constexpr std::size_t count = 16 * 1024;
     std::jthread builder{[&] {

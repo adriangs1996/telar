@@ -88,8 +88,16 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   y presta. `clients/deliver_replies` (fuente `Replied`) reparte lo que contestan los workers.
 - Regla 12 a cero (`60ad5bd43`): `*Service` renombrados por su carpeta, cada módulo de
   `resources/` y `state/` en el namespace de su carpeta, `checkpoint` → `state::disk`.
-- Siguiente: regla 11 a cero (moves del checker e imports laterales), modo error en 11 y 12,
-  regla 6 (disco tras concept con `Result<>`), prueba de añadir/quitar request.
+- Dominios bajo quien los importa (`5901f6143`): nvim/editor, terminal/text_reader/engine,
+  traffic/proxy absorbe tls y http2 (un módulo cada uno), host y metrics a sus recursos.
+- Reglas 11 y 12 a cero y en modo error (commit siguiente): imports laterales resueltos sin
+  reexportar (la regla 4 lo prohíbe) — `editor.cppm` con particiones `:provision|:opening|:prepared`;
+  `FuzzyMatch` a `src/runtime/fuzzy_match` (solo lo usan search y editor; la GUI y lib/base usan
+  otro algoritmo, FuzzyMatchV2 de fzf, así que no va a lib/base); agents/refresh ya no llama a
+  `Admission`: anuncia `ClientAnswered` y `clients/follow_answered` vigila al cliente; dominio
+  `metrics` disuelto en `resources/monitor` (`MonitorSampler` → `monitor::Sampler`); módulos
+  movidos llevan el namespace de su carpeta (review::sessions, search::paths…).
+- Siguiente: regla 6 (disco tras concept con `Result<>`), prueba de añadir/quitar request.
 
 ### Hallazgo ajeno al refactor
 
@@ -264,6 +272,13 @@ workspaces.
   `Composition::admit`, el gancho que `dispatch::Loop` llama antes de cada request.
 - `Composition::stop` despide a los clientes, guarda la sesión y manda SIGTERM a los panes: es el
   final del bucle, no una entrada.
+
+- Refinamientos de la regla 11 (con test en `tools/tests/test_cpp_modules.py`): lo que comparten
+  varios recursos vive encima de `resources/`; un módulo generado (la tabla) se queda donde lo pone
+  su generador; la composición (`ancestor_rule.composition`, `src/runtime/server`) no coloca lo que
+  importa; la declaración de una entrada se queda en `resources/<r>/<e>` la importe quien la
+  importe (completion/complete_words usa `DeliverWords::shell`), aunque sigue sujeta a la regla de
+  la interfaz pública entre recursos.
 
 ### Mensajes que cambian de recurso respecto al brief
 

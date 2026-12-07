@@ -2,7 +2,6 @@ module telar.runtime.resources.workspaces;
 
 import telar.wire.content;
 import telar.runtime.nvim.frames;
-import telar.runtime.resources.search.path_index;
 import telar.platform.process;
 import telar.platform.error;
 import telar.platform.paths;

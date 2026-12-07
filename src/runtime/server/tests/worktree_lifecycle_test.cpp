@@ -48,7 +48,7 @@ import telar.base.memory.allocators;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.server.tests.client_peer;
-import telar.runtime.host.launch_program;
+import telar.runtime.resources.workspaces.launch_program;
 import telar.wire.content;
 import telar.wire.layout;
 import telar.wire.pane_io;
@@ -74,6 +74,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using resources::workspaces::launchedProgram;
 
   void testProgramLabels() {
     const ds::Array<std::string_view, 1> direct{"/usr/bin/command"};

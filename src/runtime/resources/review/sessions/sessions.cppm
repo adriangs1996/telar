@@ -9,8 +9,8 @@ import telar.base.memory.allocators;
 import telar.base.text.json;
 import telar.tbc;
 import telar.vocabulary;
-import telar.runtime.resources.review.change_set;
-import telar.runtime.resources.review.database;
+import telar.runtime.resources.review.sessions.change_set;
+import telar.runtime.resources.review.sessions.database;
 import telar.wire.vocabulary;
 import telar.wire.review;
 
@@ -296,7 +296,7 @@ export namespace telar::runtime::resources::review {
     void keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob);
     // The turn whose snapshot first holds each of the file's hunks, by its place in the file, zero
     // for none; false when no agent's write in the session's worktree is kept.
-    [[nodiscard]] bool turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns);
+    [[nodiscard]] bool turnsOf(const Session& session, const sessions::ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns);
 
     // An open reads one file's hunks, `wanted` or the lens's first, and answers at once; every
     // other request reads them all.
@@ -348,31 +348,31 @@ export namespace telar::runtime::resources::review {
     // now, and the time.
     struct ShownFile {
       std::uint64_t pane = 0;
-      std::span<const StoredComment> comments;
+      std::span<const sessions::StoredComment> comments;
       std::string_view content;
       std::uint64_t now = 0;
     };
 
     // How pane `pane` shows thread `root`, in NvimCard flags: open, collapsed.
-    [[nodiscard]] Byte threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept;
+    [[nodiscard]] Byte threadFlags(std::uint64_t pane, const sessions::StoredComment& root, ReviewCommentState state) const noexcept;
     // The flags of the thread `comment` is in, as the file's pane shows it.
-    [[nodiscard]] Byte threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const;
+    [[nodiscard]] Byte threadFlagsOf(const ShownFile& shown, const sessions::StoredComment& comment) const;
     void threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, ReviewResult& result);
     [[nodiscard]] ShownReview* shownIn(std::uint64_t pane) noexcept;
-    static ReviewCommentState shownState(const StoredComment& comment, std::string_view content) noexcept;
+    static ReviewCommentState shownState(const sessions::StoredComment& comment, std::string_view content) noexcept;
     static std::string_view stateName(ReviewCommentState state) noexcept;
 
     // Each part of `card` with `document`, as NvimCard sends it: one message for a card without one.
     static void pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result);
     // The shown file's content shows the lines a suggestion replaces.
-    void commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const;
+    void commentCard(const Session& session, const ShownFile& shown, const sessions::StoredComment& comment, Byte thread, ReviewResult& result) const;
     // The thread's agent follows the card of `root`, in its lane: none clears the one the card showed.
-    void threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const;
+    void threadAgentCard(std::uint64_t pane, const sessions::StoredComment& root, ReviewResult& result) const;
     // The last request that sent the thread of `root`, while the person keeps it open.
-    [[nodiscard]] ds::Option<std::size_t> requestOf(const StoredComment& root) const noexcept;
+    [[nodiscard]] ds::Option<std::size_t> requestOf(const sessions::StoredComment& root) const noexcept;
     // The requests of review `key` the person still waits on: a thread of each is open, or, for
     // a review, the agent's turn goes on. For the editor's status line.
-    [[nodiscard]] Text requestsOf(std::string_view key, std::span<const StoredComment> comments) const;
+    [[nodiscard]] Text requestsOf(std::string_view key, std::span<const sessions::StoredComment> comments) const;
     static void withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result);
     void render(std::string_view source, Text& document);
 
@@ -393,7 +393,7 @@ export namespace telar::runtime::resources::review {
     void restrictClaude(const Session& session, ReviewDelivery& delivery);
     void restrictPi(const Session& session, ReviewDelivery& delivery);
     [[nodiscard]] bool keptIn(const ReviewAgent& agent, std::string_view root) const noexcept;
-    void replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored);
+    void replyTo(const Session& session, const ReviewRequest& request, Text& path, sessions::StoredComment& stored);
     void delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result);
     // The hunks `agent` is handed, to count once its turn ends the ones it changed, and the
     // threads, whose cards show it from now on.
@@ -413,7 +413,7 @@ export namespace telar::runtime::resources::review {
     // The oldest first, at most ReviewLimits::cached_hunk_bytes of them.
     ds::Vec<CachedHunks, ConcurrentMemory> hunks_;
     std::size_t hunk_bytes_ = 0;
-    Database store_;
+    sessions::Database store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;
     ds::Vec<ShownReview, ConcurrentMemory> panes_;
     // shortcut: kept in memory, so a runtime restart forgets what was sent, keep it in review.db if that matters.

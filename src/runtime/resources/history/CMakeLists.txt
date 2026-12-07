@@ -3,7 +3,7 @@ telar_add_domain(runtime resources/history
     database/command_stats.cpp
     database/directory_keys/directory_keys.cpp
     database/index/index.cpp
-    database/match_pool/match_pool.cpp
+    database/index/match_pool/match_pool.cpp
     database/matcher/matcher.cpp
     database/redaction/redaction.cpp
     database/schema.cpp

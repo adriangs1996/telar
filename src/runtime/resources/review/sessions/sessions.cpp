@@ -16,9 +16,9 @@ import telar.tbc;
 import telar.platform.process;
 import telar.render.document;
 import telar.render.highlight;
-import telar.runtime.resources.review.change_set;
-import telar.runtime.resources.review.flags;
-import telar.runtime.resources.review.database;
+import telar.runtime.resources.review.sessions.change_set;
+import telar.runtime.resources.review.sessions.flags;
+import telar.runtime.resources.review.sessions.database;
 import telar.vocabulary;
 import telar.wire.clients;
 import telar.wire.vocabulary;
@@ -245,7 +245,7 @@ namespace telar::runtime::resources::review {
     }
 
     // Each file of `set` as the editor lists it, with the hunks of it in `viewed`.
-    void appendFiles(JsonWriter& json, const ChangeSet& set, std::span<const std::uint64_t> viewed) {
+    void appendFiles(JsonWriter& json, const sessions::ChangeSet& set, std::span<const std::uint64_t> viewed) {
       json.key("files").openArray();
       for (const auto& file : set.files()) {
         std::uint32_t seen = 0;
@@ -254,7 +254,7 @@ namespace telar::runtime::resources::review {
           seen += std::ranges::contains(viewed, hunk.id) ? 1U : 0U;
         }
 
-        json.open().field("path", set.text(file.path)).field("group", groupName(file.group)).field("status", statusName(file.status));
+        json.open().field("path", set.text(file.path)).field("group", sessions::groupName(file.group)).field("status", sessions::statusName(file.status));
         if (file.old_path.size > 0) {
           json.field("old_path", set.text(file.old_path));
         }
@@ -410,7 +410,7 @@ namespace telar::runtime::resources::review {
 
     // The lines a comment is on as `content` holds them now, each without a carriage return,
     // joined by newlines; false when it is on none, or they changed since it was written.
-    bool anchoredLines(std::string_view content, const StoredComment& comment, Text& out) {
+    bool anchoredLines(std::string_view content, const sessions::StoredComment& comment, Text& out) {
       out.clear();
       if (comment.from == 0 || comment.anchor_hash == 0 || content.empty() || linesHash(content, comment.from, comment.to) != comment.anchor_hash) {
         return false;
@@ -485,7 +485,7 @@ namespace telar::runtime::resources::review {
     // The lines a comment suggests, and the lines they replace while `content` still holds them:
     // `<leader>rp` puts the one in place of the other.
     // Its severity too, the editor's mark of the thread in the sign column.
-    void appendSuggestion(ConcurrentMemory& memory, JsonWriter& json, const StoredComment& comment, std::string_view content) {
+    void appendSuggestion(ConcurrentMemory& memory, JsonWriter& json, const sessions::StoredComment& comment, std::string_view content) {
       // By ReviewSeverity: none, note, should fix, blocker.
       constexpr ds::Array<std::string_view, 4> severities{"", "note", "should fix", "blocker"};
       Text suggestion{memory};
@@ -509,7 +509,7 @@ namespace telar::runtime::resources::review {
     }
 
     // The path of each open comment that is a blocker, once for each.
-    void blockerPaths(ConcurrentMemory& memory, tbc::val_a<std::span<const StoredComment>> comments, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> paths) {
+    void blockerPaths(ConcurrentMemory& memory, tbc::val_a<std::span<const sessions::StoredComment>> comments, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> paths) {
       Text suggestion{memory};
 
       for (const auto& comment : comments) {
@@ -522,7 +522,7 @@ namespace telar::runtime::resources::review {
     }
 
     // `blockers` as the editor's list of files reads it: each file with an open blocker, and how many.
-    void appendBlockers(ConcurrentMemory& memory, JsonWriter& json, std::span<const StoredComment> comments) {
+    void appendBlockers(ConcurrentMemory& memory, JsonWriter& json, std::span<const sessions::StoredComment> comments) {
       ds::Vec<std::string_view, ConcurrentMemory> paths{memory};
 
       blockerPaths(memory, comments, paths);
@@ -540,7 +540,7 @@ namespace telar::runtime::resources::review {
     }
 
     // A hunk's lines as the editor places them, with its moves and its changed words.
-    void appendHunkLines(JsonWriter& json, const ChangeSet& set, const ReviewHunk& hunk, ds::Vec<ReviewRun, ConcurrentMemory>& runs, ds::Vec<ReviewWord, ConcurrentMemory>& words) {
+    void appendHunkLines(JsonWriter& json, const sessions::ChangeSet& set, const sessions::ReviewHunk& hunk, ds::Vec<sessions::ReviewRun, ConcurrentMemory>& runs, ds::Vec<sessions::ReviewWord, ConcurrentMemory>& words) {
       const auto lines = set.lines(hunk);
 
       json.key("lines").openArray();
@@ -607,7 +607,7 @@ namespace telar::runtime::resources::review {
 
     // Whether the person can close a thread with this first comment: one still asked, sent or
     // put in the buffer, never a draft, which is accepted or dismissed.
-    bool resolvable(const StoredComment& comment) noexcept {
+    bool resolvable(const sessions::StoredComment& comment) noexcept {
       const auto state = comment.state;
 
       return comment.parent == 0 && (state == ReviewCommentState::pending || state == ReviewCommentState::sent || state == ReviewCommentState::accepted || state == ReviewCommentState::applied);
@@ -616,7 +616,7 @@ namespace telar::runtime::resources::review {
     // The actions a comment's card offers: open always; reply on a thread's first comment; edit
     // and remove on a pending one of yours; accept and dismiss on a draft; resolve on a thread
     // still asked, reopen on one resolved; apply when `applies`.
-    std::uint16_t actionsOf(const StoredComment& comment, ReviewCommentState state, bool applies) {
+    std::uint16_t actionsOf(const sessions::StoredComment& comment, ReviewCommentState state, bool applies) {
       auto actions = static_cast<std::uint16_t>(1U << std::to_underlying(ReviewAction::open));
 
       const auto offer = [&](ReviewAction action) {
@@ -772,29 +772,29 @@ namespace telar::runtime::resources::review {
     constexpr ds::Array<std::string_view, 6> claude_helpers{"apiKeyHelper", "proxyAuthHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper"};
     constexpr ds::Array<std::string_view, 3> claude_prefixes{"ANTHROPIC_", "AWS_", "VERTEX_REGION_"};
     constexpr ds::Array<std::string_view, 23> claude_variables{
-          "CLAUDE_CODE_USE_BEDROCK",
-          "CLAUDE_CODE_USE_VERTEX",
-          "CLAUDE_CODE_USE_FOUNDRY",
-          "CLAUDE_CODE_USE_GATEWAY",
-          "CLAUDE_CODE_USE_MANTLE",
-          "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-          "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-          "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
-          "CLAUDE_CODE_SKIP_VERTEX_AUTH",
-          "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
-          "CLAUDE_CODE_SKIP_MANTLE_AUTH",
-          "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
-          "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
-          "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
-          "CLAUDE_CODE_CLIENT_CERT",
-          "CLAUDE_CODE_CLIENT_KEY",
-          "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
-          "CLOUD_ML_REGION",
-          "GOOGLE_APPLICATION_CREDENTIALS",
-          "HTTPS_PROXY",
-          "HTTP_PROXY",
-          "NO_PROXY",
-          "NODE_EXTRA_CA_CERTS",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "CLAUDE_CODE_USE_GATEWAY",
+        "CLAUDE_CODE_USE_MANTLE",
+        "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+        "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+        "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
+        "CLAUDE_CODE_SKIP_VERTEX_AUTH",
+        "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        "CLAUDE_CODE_SKIP_MANTLE_AUTH",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_AWS_AUTH",
+        "CLAUDE_CODE_SKIP_ANTHROPIC_GOOGLE_CLOUD_AUTH",
+        "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+        "CLAUDE_CODE_CLIENT_CERT",
+        "CLAUDE_CODE_CLIENT_KEY",
+        "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+        "CLOUD_ML_REGION",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "NODE_EXTRA_CA_CERTS",
     };
 
     bool signsIn(std::string_view name) {
@@ -944,7 +944,7 @@ namespace telar::runtime::resources::review {
     }
 
     // The hunk of `file` whose lines, or the context around them, hold the lines a request comments on.
-    ds::Option<ReviewHunk> heldHunk(const ChangeSet& set, const ReviewFile& file, const ReviewRequest& request) {
+    ds::Option<sessions::ReviewHunk> heldHunk(const sessions::ChangeSet& set, const sessions::ReviewFile& file, const ReviewRequest& request) {
       for (const auto& hunk : set.hunks(file)) {
         const auto first = hunk.new_start > prompt_context ? hunk.new_start - prompt_context : 1;
         const auto last = hunk.new_start + hunk.new_count + prompt_context;
@@ -1015,7 +1015,7 @@ namespace telar::runtime::resources::review {
     class Git {
     public:
       Git(ConcurrentMemory& memory, std::string_view root, std::chrono::seconds time = git_time)
-          : output_(memory, ReviewLimits::diff_bytes),
+          : output_(memory, sessions::ReviewLimits::diff_bytes),
             git_(memory, root),
             deadline_(Clock::now() + time) {
         git_.inspect([&](Command<ConcurrentMemory>& command) {
@@ -1440,7 +1440,7 @@ namespace telar::runtime::resources::review {
     // Only some files' hunks were read, for an open to answer at once: totals, indices, moves and
     // flags wait for the rest.
     bool partial = false;
-    ChangeSet set;
+    sessions::ChangeSet set;
     ds::Vec<std::uint64_t, ConcurrentMemory> staged;
     ds::Vec<std::uint64_t, ConcurrentMemory> viewed;
 
@@ -1504,7 +1504,7 @@ namespace telar::runtime::resources::review {
         const auto& file = set.files()[place.file];
 
         if (!isViewed(set.hunks(file)[place.hunk].id)) {
-          return std::pair{file.group, set.text(file.path)} <= std::pair{groupOf(path), path};
+          return std::pair{file.group, set.text(file.path)} <= std::pair{sessions::groupOf(path), path};
         }
       }
 
@@ -1574,9 +1574,9 @@ namespace telar::runtime::resources::review {
     }
 
     // The patch of the last hunk of `set` whose id is `id`, into `patch`; false when no hunk has it.
-    bool hunkPatch(const ChangeSet& set, std::uint64_t id, Text& patch) {
-      const ReviewFile* found_file = nullptr;
-      const ReviewHunk* found = nullptr;
+    bool hunkPatch(const sessions::ChangeSet& set, std::uint64_t id, Text& patch) {
+      const sessions::ReviewFile* found_file = nullptr;
+      const sessions::ReviewHunk* found = nullptr;
 
       for (const auto& file : set.files()) {
         for (const auto& hunk : set.hunks(file)) {
@@ -1790,7 +1790,7 @@ namespace telar::runtime::resources::review {
     }
 
     // The files git does not track under `root`, each read up to `file_bytes`, as added files.
-    void addUntracked(ConcurrentMemory& memory, Git& git, std::string_view root, ChangeSet& set) {
+    void addUntracked(ConcurrentMemory& memory, Git& git, std::string_view root, sessions::ChangeSet& set) {
       Text paths{memory};
       Text content{memory};
       Text full{memory};
@@ -1818,7 +1818,7 @@ namespace telar::runtime::resources::review {
     }
 
     // Folds what git's attributes mark generated or -diff: it is listed, never diffed.
-    void foldAttributed(ConcurrentMemory& memory, Git& git, ChangeSet& set, std::string_view head) {
+    void foldAttributed(ConcurrentMemory& memory, Git& git, sessions::ChangeSet& set, std::string_view head) {
       Text attributes{memory};
       ds::Vec<std::string_view, ConcurrentMemory> folded{memory};
 
@@ -1867,7 +1867,7 @@ namespace telar::runtime::resources::review {
     // Into `key`, what names a file's content: its raw record and paths and, for a file of the
     // worktree at `root` (empty for a commit) git did not hash, its device, inode, size and times,
     // which a write moves. False when the file was written too recently for its hunks to be kept.
-    bool hunkKey(ConcurrentMemory& memory, const ChangeSet& set, const ReviewFile& file, std::string_view root, Text& key) {
+    bool hunkKey(ConcurrentMemory& memory, const sessions::ChangeSet& set, const sessions::ReviewFile& file, std::string_view root, Text& key) {
       const auto record = set.text(file.record);
 
       key.assign(record);
@@ -1914,7 +1914,7 @@ namespace telar::runtime::resources::review {
 
     // Reads the records of what `git diff -z --raw -p` wrote into `set` and cuts its patch into
     // each file's section, in the records' order; false when they do not pair up.
-    bool splitDiff(std::string_view output, ChangeSet& set, ds::Vec<ReviewText, ConcurrentMemory>& sections) {
+    bool splitDiff(std::string_view output, sessions::ChangeSet& set, ds::Vec<sessions::ReviewText, ConcurrentMemory>& sections) {
       if (output.empty()) {
         return set.parse(output);
       }
@@ -1945,7 +1945,7 @@ namespace telar::runtime::resources::review {
 
     // The file an open reads first: `wanted`, else the one the lens lists first by group and path,
     // binary files left out; flags, which need every file's hunks, are not known yet.
-    ds::Option<std::uint32_t> firstFile(const ChangeSet& set, std::string_view wanted) {
+    ds::Option<std::uint32_t> firstFile(const sessions::ChangeSet& set, std::string_view wanted) {
       const auto files = set.files();
       ds::Option<std::uint32_t> first;
 
@@ -1961,7 +1961,7 @@ namespace telar::runtime::resources::review {
           continue;
         }
 
-        if (!first || std::pair{groupOf(path), path} < std::pair{groupOf(set.text(files[*first].path)), set.text(files[*first].path)}) {
+        if (!first || std::pair{sessions::groupOf(path), path} < std::pair{sessions::groupOf(set.text(files[*first].path)), set.text(files[*first].path)}) {
           first = index;
         }
       }
@@ -1971,7 +1971,7 @@ namespace telar::runtime::resources::review {
 
     // The ids of the hunks the index holds against HEAD.
     void stagedHunks(ConcurrentMemory& memory, Git& git, ds::Vec<std::uint64_t, ConcurrentMemory>& staged) {
-      ChangeSet cached{memory};
+      sessions::ChangeSet cached{memory};
 
       if (const auto diff = git.run({"diff", "--cached", "-z", "--raw", "--numstat", "-p", "-U0", "--histogram", "--inter-hunk-context=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "--"}); diff && cached.parse(*diff)) {
         for (const auto& hunk : cached.allHunks()) {
@@ -2276,8 +2276,8 @@ namespace telar::runtime::resources::review {
     std::size_t missing_bytes = 0;
     // What the diff of the missing files listed, where it wrote each one's section, and the files
     // whose section may be kept.
-    ChangeSet fresh;
-    ds::Vec<ReviewText, ConcurrentMemory> fresh_sections;
+    sessions::ChangeSet fresh;
+    ds::Vec<sessions::ReviewText, ConcurrentMemory> fresh_sections;
     ds::Vec<std::uint32_t, ConcurrentMemory> fill;
   };
 
@@ -2340,7 +2340,7 @@ namespace telar::runtime::resources::review {
     }
 
     // Its path outlives the files' order, as the set's text only grows.
-    const auto first_path = first ? session.set.files()[*first].path : ReviewText{};
+    const auto first_path = first ? session.set.files()[*first].path : resources::review::sessions::ReviewText{};
 
     if (session.head.empty()) {
       addUntracked(memory_, git, session.root.view(), session.set);
@@ -2457,7 +2457,7 @@ namespace telar::runtime::resources::review {
 
     arguments.push("--");
     // Every file missing, or too many paths for one command line: the whole diff.
-    if (listing.missing == files.size() || listing.missing_bytes > ReviewLimits::pathspec_bytes) {
+    if (listing.missing == files.size() || listing.missing_bytes > sessions::ReviewLimits::pathspec_bytes) {
       return;
     }
 
@@ -2506,11 +2506,11 @@ namespace telar::runtime::resources::review {
       const auto section = diff.substr(place.offset, place.size);
       const auto bytes = key.size() + section.size();
 
-      if (bytes > ReviewLimits::cached_hunk_bytes) {
+      if (bytes > sessions::ReviewLimits::cached_hunk_bytes) {
         continue;
       }
 
-      while (!hunks_.empty() && hunk_bytes_ + bytes > ReviewLimits::cached_hunk_bytes) {
+      while (!hunks_.empty() && hunk_bytes_ + bytes > sessions::ReviewLimits::cached_hunk_bytes) {
         hunk_bytes_ -= hunks_[0].key.size() + hunks_[0].section.size();
         static_cast<void>(hunks_.remove(0));
       }
@@ -2722,8 +2722,8 @@ namespace telar::runtime::resources::review {
     }
 
     JsonWriter json{memory_};
-    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory_};
-    ds::Vec<ReviewWord, ConcurrentMemory> words{memory_};
+    ds::Vec<resources::review::sessions::ReviewRun, ConcurrentMemory> runs{memory_};
+    ds::Vec<resources::review::sessions::ReviewWord, ConcurrentMemory> words{memory_};
 
     ds::Vec<std::uint32_t, ConcurrentMemory> turns{memory_};
     const bool tracked = turnsOf(session, *file, content.view(), turns);
@@ -2731,7 +2731,7 @@ namespace telar::runtime::resources::review {
 
     json.open().field("kind", "file").field("key", session.key.view()).field("path", path);
     if (!session.head.empty()) {
-      json.field("head", session.head.view()).field("base", session.base.view()).field("status", statusName(file->status));
+      json.field("head", session.head.view()).field("base", session.base.view()).field("status", resources::review::sessions::statusName(file->status));
     }
 
     json.key("hunks").openArray();
@@ -2811,7 +2811,7 @@ namespace telar::runtime::resources::review {
   }
 
   // A thread shows as its root does.
-  Byte Sessions::threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const {
+  Byte Sessions::threadFlagsOf(const ShownFile& shown, const resources::review::sessions::StoredComment& comment) const {
     const auto root = comment.parent == 0 ? comment.id : comment.parent;
 
     for (const auto& first : shown.comments) {
@@ -2823,7 +2823,7 @@ namespace telar::runtime::resources::review {
     return Byte{};
   }
 
-  ReviewCommentState Sessions::shownState(const StoredComment& comment, std::string_view content) noexcept {
+  ReviewCommentState Sessions::shownState(const resources::review::sessions::StoredComment& comment, std::string_view content) noexcept {
     const bool changed = !content.empty() && comment.anchor_hash != 0 && linesHash(content, comment.from, comment.to) != comment.anchor_hash;
     const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
 
@@ -2852,7 +2852,7 @@ namespace telar::runtime::resources::review {
     }
   }
 
-  void Sessions::commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const {
+  void Sessions::commentCard(const Session& session, const ShownFile& shown, const resources::review::sessions::StoredComment& comment, Byte thread, ReviewResult& result) const {
     if (shown.pane == 0) {
       return;
     }
@@ -2873,7 +2873,7 @@ namespace telar::runtime::resources::review {
     Text anchor{memory_};
     Text age{memory_};
     ds::Vec<std::uint8_t, ConcurrentMemory> document{memory_};
-    const auto replies = static_cast<std::uint16_t>(std::ranges::count(shown.comments, comment.id, &StoredComment::parent));
+    const auto replies = static_cast<std::uint16_t>(std::ranges::count(shown.comments, comment.id, &resources::review::sessions::StoredComment::parent));
 
     label.assign(stateName(state));
     if (state == ReviewCommentState::sent && !comment.sent_to.empty()) {
@@ -2943,7 +2943,7 @@ namespace telar::runtime::resources::review {
     }
   }
 
-  void Sessions::threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const {
+  void Sessions::threadAgentCard(std::uint64_t pane, const resources::review::sessions::StoredComment& root, ReviewResult& result) const {
     NvimThreadAgent agent{.pane_id = pane, .id = root.id};
 
     if (const auto sent = requestOf(root)) {
@@ -2963,7 +2963,7 @@ namespace telar::runtime::resources::review {
     result.card_panes.push(pane);
   }
 
-  ds::Option<std::size_t> Sessions::requestOf(const StoredComment& root) const noexcept {
+  ds::Option<std::size_t> Sessions::requestOf(const resources::review::sessions::StoredComment& root) const noexcept {
     if (root.parent != 0 || root.state == ReviewCommentState::resolved || root.state == ReviewCommentState::dismissed) {
       return ds::none;
     }
@@ -2977,13 +2977,13 @@ namespace telar::runtime::resources::review {
     return ds::none;
   }
 
-  Sessions::Text Sessions::requestsOf(std::string_view key, std::span<const StoredComment> comments) const {
+  Sessions::Text Sessions::requestsOf(std::string_view key, std::span<const resources::review::sessions::StoredComment> comments) const {
     JsonWriter json{memory_};
 
     json.openArray();
     for (std::size_t index = 0; index < sent_.size(); ++index) {
       const auto& request = sent_[index];
-      const bool open = std::ranges::any_of(comments, [&](const StoredComment& comment) {
+      const bool open = std::ranges::any_of(comments, [&](const resources::review::sessions::StoredComment& comment) {
         return requestOf(comment) == ds::Option<std::size_t>{index};
       });
 
@@ -3036,7 +3036,7 @@ namespace telar::runtime::resources::review {
     return nullptr;
   }
 
-  Byte Sessions::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
+  Byte Sessions::threadFlags(std::uint64_t pane, const resources::review::sessions::StoredComment& root, ReviewCommentState state) const noexcept {
     const bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated || state == ReviewCommentState::resolved;
     Byte flags = 0;
 
@@ -3056,7 +3056,7 @@ namespace telar::runtime::resources::review {
     }
 
     const auto comments = store_.comments(session.key.view());
-    const auto found = std::ranges::find(comments, root, &StoredComment::id);
+    const auto found = std::ranges::find(comments, root, &resources::review::sessions::StoredComment::id);
 
     if (found == comments.end()) {
       return;
@@ -3267,7 +3267,7 @@ namespace telar::runtime::resources::review {
       deleteComment(session, *id, result);
     } else if (operation == "resolve" || operation == "reopen") {
       const auto comments = store_.comments(session.key.view());
-      const auto comment = std::ranges::find(comments, *id, &StoredComment::id);
+      const auto comment = std::ranges::find(comments, *id, &resources::review::sessions::StoredComment::id);
       const bool can = comment != comments.end() && (operation == "resolve" ? resolvable(*comment) : comment->state == ReviewCommentState::resolved);
 
       if (!can) {
@@ -3341,7 +3341,7 @@ namespace telar::runtime::resources::review {
   }
 
   bool Sessions::owns(const Session& session, std::uint64_t id) {
-    return std::ranges::contains(store_.comments(session.key.view()), id, &StoredComment::id);
+    return std::ranges::contains(store_.comments(session.key.view()), id, &resources::review::sessions::StoredComment::id);
   }
 
   // Stages or unstages one hunk: the patch is the runtime's own, from git's diff of the index,
@@ -3361,7 +3361,7 @@ namespace telar::runtime::resources::review {
     }
 
     Git git{memory_, session.root.view()};
-    ChangeSet current{memory_};
+    resources::review::sessions::ChangeSet current{memory_};
     ds::Option<std::string_view> diff;
 
     if (unstage) {
@@ -3453,7 +3453,7 @@ namespace telar::runtime::resources::review {
 
     store_.add(
         session.key.view(),
-        StoredComment{
+        resources::review::sessions::StoredComment{
             .parent = parent,
             .path = path.view(),
             .from = first,
@@ -3746,7 +3746,7 @@ namespace telar::runtime::resources::review {
 
       ids->eachElement([&](const JsonValue& value) {
         const auto id = parseExact<std::uint64_t>(value.encoded()).valueOr(0);
-        const auto found = std::ranges::find(comments, id, &StoredComment::id);
+        const auto found = std::ranges::find(comments, id, &resources::review::sessions::StoredComment::id);
 
         if (found == comments.end()) {
           return;
@@ -3912,7 +3912,7 @@ namespace telar::runtime::resources::review {
 
   // A hunk is the turn's whose snapshot, the oldest first, first holds its new lines with the
   // line on each side of them.
-  bool Sessions::turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns) {
+  bool Sessions::turnsOf(const Session& session, const resources::review::sessions::ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns) {
     // A range compares commits: what the worktree's file holds now is not its side.
     if (snapshots_.empty() || !session.head.empty()) {
       return false;
@@ -3990,7 +3990,7 @@ namespace telar::runtime::resources::review {
 
     static_cast<void>(session.readContent(memory_, path, content));
 
-    const ReviewHunk* found = nullptr;
+    const resources::review::sessions::ReviewHunk* found = nullptr;
 
     if (file != nullptr) {
       for (const auto& hunk : session.set.hunks(*file)) {
@@ -4135,7 +4135,7 @@ namespace telar::runtime::resources::review {
     // The question is kept as a comment of its own, so the answer has a thread to land in.
     const auto id = store_.add(
         session.key.view(),
-        StoredComment{
+        resources::review::sessions::StoredComment{
             .path = path.view(),
             .from = first,
             .to = last,
@@ -4278,7 +4278,7 @@ namespace telar::runtime::resources::review {
   }
 
   // A reply goes on its thread's lines, in the thread's first comment.
-  void Sessions::replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored) {
+  void Sessions::replyTo(const Session& session, const ReviewRequest& request, Text& path, resources::review::sessions::StoredComment& stored) {
     bool known = false;
 
     for (const auto& comment : store_.comments(session.key.view())) {
@@ -4315,7 +4315,7 @@ namespace telar::runtime::resources::review {
       throw Refusal{"An empty comment, or one that is not UTF-8, is not filed."};
     }
 
-    StoredComment stored{
+    resources::review::sessions::StoredComment stored{
         .author_kind = request.target == ReviewCommentTarget::reply ? ReviewAuthor::agent : ReviewAuthor::reviewer,
         .author = request.author.empty() ? std::string_view{"agent"} : request.author.view(),
         .author_pane = request.author_pane,
