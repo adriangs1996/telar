@@ -4,7 +4,8 @@
 es cualquier cosa que hace correr código de un recurso: una request de un cliente, un
 descriptor con datos, una señal, un intervalo, un trabajo de otro hilo que terminó o un hecho
 que otro recurso anunció. Leer una entrada es leer su carpeta y subir en línea recta; añadir
-una request toca `lib/wire` y una carpeta de `resources/`.
+una request toca `lib/wire` y una carpeta de `resources/`, y una respuesta nueva, además, su carril
+en `deliveryLane` (`transport/connection`), que no compila sin él.
 
 | Capa | Carpeta | Qué contiene |
 |---|---|---|

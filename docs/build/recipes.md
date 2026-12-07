@@ -6,7 +6,8 @@ marked **compiler**, **checker** or **test** fails by itself if you skip it; a s
 
 ## Add a request and its reply to the protocol
 
-On the runtime's side a request touches `lib/wire` and the folder of one resource. The history's
+On the runtime's side a request touches `lib/wire`, the folder of one resource and, for a reply
+that is new, its lane. The history's
 `QueryHistoryWorkspaces` and `HistoryWorkspaces` are the worked example: follow them through the
 tree with `git grep -n HistoryWorkspaces`; their entry is `resources/history/query_workspaces`.
 
@@ -33,9 +34,10 @@ tree with `git grep -n HistoryWorkspaces`; their entry is `resources/history/que
    resource's `CMakeLists.txt`. The rest is "Add an entry to a resource" below. *compiler*: a
    tag the wire names with no entry, or with two, does not compile (`covers_every_request`).
    An entry off the loop runs on the worker of its resource (`BackgroundPool::submit`).
-6. **The reply's lane.** A reply leaves by `management`, in order with the others, and needs
-   nothing. Only a message that must overtake them gets a case in `deliveryLane`
-   (`src/runtime/transport/connection/connection.cppm`). *silent*.
+6. **The reply's lane.** Add the reply's tag to `deliveryLane` in
+   `src/runtime/transport/connection/connection.cppm`: `management` for a reply, in order with
+   the others, or the lane of what it must overtake. *compiler*: a message without a lane does
+   not compile. A request whose reply already exists skips this step.
 7. **The literals.** `git grep -n '<previous schema>'` finds the tools and guides that spell
    the schema: `src/cli/tools/check_*.py`, `src/cli/exec-runtime.md`,
    `src/runtime/control-queries.md`. *test* for the tools, *silent* for the guides.

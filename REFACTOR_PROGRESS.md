@@ -111,9 +111,16 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   `probe/probe.cpp`, una línea `telar_add_entry` en su CMakeLists). Compiló, el checker pasó y un
   caso temporal sobre un runtime real (`RuntimeHost` + `ProtocolPeer`) recibió `RuntimeProbed`.
   Para llegar ahí hicieron falta dos cambios que se quedan:
-  - `deliveryLane`: una respuesta sin carril propio sale por `management` (68 `case` menos);
-    solo los mensajes que adelantan a otros nombran su carril. Antes un tag sin carril no
-    compilaba: ahora va a `management`, y una etiqueta que lib/wire no nombra sigue lanzando.
+  - `deliveryLane`: probé que una respuesta sin carril propio saliera por `management`
+    (`default`), y lo deshice a petición del coordinador: con el `default`, un mensaje nuevo que
+    debía adelantar a los demás caía en `management` en silencio. Un script
+    (`lanes.py ff7c07b20 HEAD`) comprobó que los 108 `ServerTag` salían por el mismo carril que en
+    la base. La alternativa pedida, que declare el carril la entrada que envía el mensaje
+    (`Sends<Msg, lane>`, cada tag una vez), choca con lo que no envía ninguna entrada: gráficos y
+    portapapeles del escritorio los compone `terminal/*`, los snapshots de panes y workspaces los
+    empuja `clients/delivery`, y `RequestCompleted`/`RequestFailed` los mandan 13 y 19 sitios. Queda
+    el `switch` exhaustivo de la base, en error con `-Wswitch`: una respuesta nueva añade una línea
+    a `deliveryLane` (una request que reutiliza una respuesta no la toca).
   - El checker deduce el nombre de los módulos `resources/<r>/<x>/<x>.cppm` por su ruta (regla
     12) en vez de pedirlos en `docs/build/modules.json` (166 líneas menos).
   Fuera del runtime, el lado cliente (schema, `handshake::since`, contrato) sigue la receta.
