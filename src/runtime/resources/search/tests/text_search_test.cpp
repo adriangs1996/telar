@@ -1,6 +1,7 @@
 #include <cstdlib>
 
 import std;
+import telar.runtime.dispatch;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
@@ -40,7 +41,7 @@ namespace {
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};
 
-    search.find(FindText{.request_id = 4, .root = root, .query = query, .limit = limit}, cancelled, reply);
+    search.find(FindText{.request_id = 4, .root = root, .query = query, .limit = limit}, cancelled, reply).value();
 
     const auto results = Codec::decode<TextResults>(reply.payload(), storage);
     Found found{.truncated = results.truncated};
@@ -116,8 +117,8 @@ namespace {
 
     try {
       search(memory, "relative/root", "needle");
-    } catch (const RequestError& error) {
-      refused = error.code() == FailureCode::invalid_request;
+    } catch (const std::bad_expected_access<dispatch::DiskError>& error) {
+      refused = error.error().code() == FailureCode::invalid_request;
     }
 
     check(refused, "a root that is not absolute is refused");

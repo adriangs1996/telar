@@ -16,7 +16,10 @@ export namespace telar::runtime::resources::editor {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<RemoteEditor>>;
 
-    static void run(RemoteEditor& editor, const telar::OpenEditor& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Reusing Editors>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Editors& editor, const telar::OpenEditor& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return editor.open(request, context, reply);
+    }
   };
 
 }

@@ -128,87 +128,89 @@ namespace telar::runtime::resources::search {
     return true;
   }
 
-  void TextSearch::find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.root.starts_with('/')) {
-      throw RequestError{FailureCode::invalid_request, "A text search needs an absolute directory"};
-    }
-
-    line_.clear();
-    oversized_ = false;
-    text_.clear();
-    found_.clear();
-    truncated_ = false;
-
-    const auto deadline = Clock::now() + search_time;
-    const auto consume = [&](std::span<const Byte> bytes) {
-      return feed(bytes, request.limit);
-    };
-
-    // ripgrep, where the runtime's PATH has it.
-    ds::String<ConcurrentMemory> ripgrep{memory_};
-
-    {
-      ds::Array<char, PATH_MAX> found{};
-      // Kept: what looks a program up may read the environment again.
-      const ds::String<ConcurrentMemory> path{memory_, process_environment.lookup("PATH")};
-
-      if (!path.empty() && findExecutable({.path = path.view(), .program = "rg"}, found.viewMut())) {
-        ripgrep.assign(found.data());
-      }
-    }
-
-    try {
-      if (!ripgrep.empty()) {
-        // Its own configuration file is left out: the search is the same for every user.
-        // The directory is named: without one, ripgrep reads its standard input when that is a pipe.
-        constexpr std::size_t words = 14;
-        const ds::Array<std::string_view, words> arguments{
-            ripgrep.view(),
-            "--no-config",
-            "--null",
-            "--line-number",
-            "--column",
-            "--no-heading",
-            "--color=never",
-            "--fixed-strings",
-            "--smart-case",
-            "--max-columns=480",
-            "--max-columns-preview",
-            "-e",
-            request.query,
-            "./",
-        };
-
-        Command command{memory_, Launch{.cwd = request.root, .arguments = arguments.view()}, CommandPurpose::administration};
-        CommandOutput<ConcurrentMemory> output{memory_, line_capacity, &cancelled};
-
-        static_cast<void>(output.stream(command, deadline, consume));
-      } else {
-        GitRepository git{memory_, request.root, deadline, cancelled};
-
-        static_cast<void>(git.stream({"grep", "-n", "--column", "-I", "-F", "-z", "--no-color", "-e", request.query}, consume, deadline));
-      }
-    } catch (const SystemError&) {
-      throw RequestError{FailureCode::invalid_request, "Searching text needs ripgrep, or git in a repository"};
-    } catch (const RequestError&) {
-      // Out of time, or ended for a newer search: what it found by then is what there is.
-      if (found_.empty()) {
-        throw;
+  dispatch::DiskResult<> TextSearch::find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.root.starts_with('/')) {
+        throw RequestError{FailureCode::invalid_request, "A text search needs an absolute directory"};
       }
 
-      truncated_ = true;
-    }
+      line_.clear();
+      oversized_ = false;
+      text_.clear();
+      found_.clear();
+      truncated_ = false;
 
-    ds::Array<TextMatch, FindText::maximum_limit> matches{};
-    const std::string_view text{text_.data(), text_.size()};
+      const auto deadline = Clock::now() + search_time;
+      const auto consume = [&](std::span<const Byte> bytes) {
+        return feed(bytes, request.limit);
+      };
 
-    for (std::size_t index = 0; index < found_.size(); ++index) {
-      const auto& found = found_[index];
+      // ripgrep, where the runtime's PATH has it.
+      ds::String<ConcurrentMemory> ripgrep{memory_};
 
-      matches.atMut(index) = {.path = text.substr(found.path, found.path_size), .line = found.line, .column = found.column, .text = text.substr(std::size_t{found.path} + found.path_size, found.text_size)};
-    }
+      {
+        ds::Array<char, PATH_MAX> found{};
+        // Kept: what looks a program up may read the environment again.
+        const ds::String<ConcurrentMemory> path{memory_, process_environment.lookup("PATH")};
 
-    reply.send(TextResults{.request_id = request.request_id, .root = request.root, .truncated = truncated_, .matches = matches.view().first(found_.size())});
+        if (!path.empty() && findExecutable({.path = path.view(), .program = "rg"}, found.viewMut())) {
+          ripgrep.assign(found.data());
+        }
+      }
+
+      try {
+        if (!ripgrep.empty()) {
+          // Its own configuration file is left out: the search is the same for every user.
+          // The directory is named: without one, ripgrep reads its standard input when that is a pipe.
+          constexpr std::size_t words = 14;
+          const ds::Array<std::string_view, words> arguments{
+              ripgrep.view(),
+              "--no-config",
+              "--null",
+              "--line-number",
+              "--column",
+              "--no-heading",
+              "--color=never",
+              "--fixed-strings",
+              "--smart-case",
+              "--max-columns=480",
+              "--max-columns-preview",
+              "-e",
+              request.query,
+              "./",
+          };
+
+          Command command{memory_, Launch{.cwd = request.root, .arguments = arguments.view()}, CommandPurpose::administration};
+          CommandOutput<ConcurrentMemory> output{memory_, line_capacity, &cancelled};
+
+          static_cast<void>(output.stream(command, deadline, consume));
+        } else {
+          GitRepository git{memory_, request.root, deadline, cancelled};
+
+          static_cast<void>(git.stream({"grep", "-n", "--column", "-I", "-F", "-z", "--no-color", "-e", request.query}, consume, deadline));
+        }
+      } catch (const SystemError&) {
+        throw RequestError{FailureCode::invalid_request, "Searching text needs ripgrep, or git in a repository"};
+      } catch (const RequestError&) {
+        // Out of time, or ended for a newer search: what it found by then is what there is.
+        if (found_.empty()) {
+          throw;
+        }
+
+        truncated_ = true;
+      }
+
+      ds::Array<TextMatch, FindText::maximum_limit> matches{};
+      const std::string_view text{text_.data(), text_.size()};
+
+      for (std::size_t index = 0; index < found_.size(); ++index) {
+        const auto& found = found_[index];
+
+        matches.atMut(index) = {.path = text.substr(found.path, found.path_size), .line = found.line, .column = found.column, .text = text.substr(std::size_t{found.path} + found.path_size, found.text_size)};
+      }
+
+      reply.send(TextResults{.request_id = request.request_id, .root = request.root, .truncated = truncated_, .matches = matches.view().first(found_.size())});
+    });
   }
 
 }

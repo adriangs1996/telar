@@ -15,7 +15,10 @@ export namespace telar::runtime::resources::search {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<TextSearch>>;
 
-    static void run(TextSearch& search, const telar::FindText& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Searching Searches>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Searches& search, const telar::FindText& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return search.find(request, context.cancellation(), reply);
+    }
   };
 
 }

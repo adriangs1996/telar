@@ -54,7 +54,7 @@ export namespace telar::runtime::resources::editor {
 
     // Makes the configuration hold `files` and nothing else (mirrorNvimConfiguration). Refused,
     // as an invalid request, without a configuration directory or with a path it may not hold.
-    void configure(std::span<const NvimConfigurationFile> files);
+    [[nodiscard]] dispatch::DiskResult<> configure(std::span<const NvimConfigurationFile> files);
 
     // The program to start: a path, or `nvim` to be found along the PATH.
     [[nodiscard]] std::string_view program() const noexcept;
@@ -69,6 +69,18 @@ export namespace telar::runtime::resources::editor {
     ds::String<ConcurrentMemory> program_;
     ds::String<ConcurrentMemory> init_;
   };
+
+  // What the editor's worker does with the Neovim it provisions, each failure of the disk in the
+  // signature: editor::Provision, or what a test stands in for it.
+  template <typename Provisions>
+  concept Provisioning = requires(Provisions& provision, std::span<const NvimConfigurationFile> files) {
+    { provision.configure(files) } -> std::same_as<dispatch::DiskResult<>>;
+    provision.resolve();
+    { provision.program() } -> std::same_as<std::string_view>;
+    { provision.ownInit() } -> std::same_as<std::string_view>;
+  };
+
+  static_assert(Provisioning<Provision>);
 
   // The environment of a Neovim an editor pane starts with `arguments`, as the runtime builds
   // them or as a session saved them: on telar's own configuration, or on none, both of which

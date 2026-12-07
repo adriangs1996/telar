@@ -6,6 +6,7 @@ import telar.runtime.resources.editor;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.nvim;
+import telar.wire.runtime;
 
 export namespace telar::runtime::resources::editor {
 
@@ -16,7 +17,16 @@ export namespace telar::runtime::resources::editor {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Provision>>;
 
-    static void run(Provision& provision, const telar::NvimConfiguration& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Provisioning Provisions>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Provisions& provision, const telar::NvimConfiguration& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      auto done = provision.configure(request.files);
+
+      if (done) {
+        reply.send(RequestCompleted{.request_id = request.request_id});
+      }
+
+      return done;
+    }
   };
 
 }

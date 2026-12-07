@@ -102,16 +102,18 @@ namespace telar::runtime::resources::editor {
     resolve({.data_home = data_home_.view(), .configured = configured.view(), .shipped = shipped ? shipped->view() : std::string_view{}});
   }
 
-  void Provision::configure(std::span<const NvimConfigurationFile> files) {
-    if (configuration_.empty()) {
-      throw RequestError{FailureCode::invalid_request, "This runtime has no directory for the editor's configuration"};
-    }
+  dispatch::DiskResult<> Provision::configure(std::span<const NvimConfigurationFile> files) {
+    return dispatch::onDisk([&] {
+      if (configuration_.empty()) {
+        throw RequestError{FailureCode::invalid_request, "This runtime has no directory for the editor's configuration"};
+      }
 
-    try {
-      static_cast<void>(mirrorNvimConfiguration(memory_, configuration_.view(), files));
-    } catch (const std::invalid_argument&) {
-      throw RequestError{FailureCode::invalid_request, "A path of the editor's configuration is not one it may hold"};
-    }
+      try {
+        static_cast<void>(mirrorNvimConfiguration(memory_, configuration_.view(), files));
+      } catch (const std::invalid_argument&) {
+        throw RequestError{FailureCode::invalid_request, "A path of the editor's configuration is not one it may hold"};
+      }
+    });
   }
 
   void Provision::resolve(const NvimHost& host) {

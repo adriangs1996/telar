@@ -36,7 +36,7 @@ export namespace telar::runtime::resources::search {
 
     // Sends the TextResults of `request`. Throws RequestError for a root that cannot be
     // searched, and when the search was cancelled before it found anything.
-    void find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
   private:
     // One match kept: where its path and its text are in `text_`.
@@ -60,5 +60,14 @@ export namespace telar::runtime::resources::search {
     ds::Vec<Found, ConcurrentMemory> found_;
     bool truncated_ = false;
   };
+
+  // What the search's worker asks of the files' text, each failure in the signature:
+  // search::TextSearch, or what a test stands in for it.
+  template <typename Searches>
+  concept Searching = requires(Searches& search, const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    { search.find(request, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+  };
+
+  static_assert(Searching<TextSearch>);
 
 }

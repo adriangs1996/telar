@@ -18,7 +18,11 @@ export namespace telar::runtime::resources::editor {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Provision>>;
 
-    static void run(Provision& provision, const telar::CreateNvimPane& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Provisioning Provisions>
+    [[tbc::generic]] inline static void run(Provisions& provision, const telar::CreateNvimPane& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      provision.resolve();
+      Prepared{.request_id = request.request_id, .program = provision.program(), .init = provision.ownInit()}.write(reply);
+    }
   };
 
 }

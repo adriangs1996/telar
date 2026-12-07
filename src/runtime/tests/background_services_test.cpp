@@ -204,7 +204,7 @@ namespace {
     resources::editor::RemoteEditor editor{memory};
     EncodedReply reply{memory};
 
-    editor.open(OpenEditor{.request_id = 1, .pane_id = 2, .path = "/nonexistent-telar-editor-fixture", .line = 1, .column = 1}, RequestContext{}, reply);
+    editor.open(OpenEditor{.request_id = 1, .pane_id = 2, .path = "/nonexistent-telar-editor-fixture", .line = 1, .column = 1}, RequestContext{}, reply).value();
     ds::Array<Byte, 1024> scratch;
     DecodeStorage storage{scratch.viewMut()};
 
@@ -259,7 +259,7 @@ namespace {
       resources::editor::RemoteEditor editor{memory};
       EncodedReply reply{memory};
 
-      editor.open(OpenEditor{.request_id = 1, .editor = "nvim", .path = filename, .line = 2, .column = 3}, context, reply);
+      editor.open(OpenEditor{.request_id = 1, .editor = "nvim", .path = filename, .line = 2, .column = 3}, context, reply).value();
       ds::Array<Byte, 1024> scratch;
       DecodeStorage storage{scratch.viewMut()};
       const auto opened = Codec::decode<EditorOpened>(reply.payload(), storage);
@@ -273,7 +273,7 @@ namespace {
       check(result.text() == filename + "\n2:3");
 
       ++context.editor_candidates.atMut(0).process.started_seconds;
-      editor.open(OpenEditor{.request_id = 2, .editor = "nvim", .path = filename}, context, reply);
+      editor.open(OpenEditor{.request_id = 2, .editor = "nvim", .path = filename}, context, reply).value();
       check(Codec::decode<EditorOpened>(reply.payload(), storage).outcome == EditorOutcome::unavailable);
     }
 

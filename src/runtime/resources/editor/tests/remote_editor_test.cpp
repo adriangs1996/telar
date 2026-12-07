@@ -100,7 +100,7 @@ namespace {
     ds::Array<Byte, 1024> scratch;
     DecodeStorage storage{scratch.viewMut()};
 
-    remote.open(OpenEditor{.request_id = 1, .editor = editor, .path = file, .line = 2, .column = 1}, context, reply);
+    remote.open(OpenEditor{.request_id = 1, .editor = editor, .path = file, .line = 2, .column = 1}, context, reply).value();
     const auto result = Codec::decode<EditorOpened>(reply.payload(), storage);
 
     if (opened != nullptr) {

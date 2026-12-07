@@ -49,7 +49,7 @@ export {
     public:
       explicit RemoteEditor(ConcurrentMemory& memory);
 
-      void open(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
+      [[nodiscard]] dispatch::DiskResult<> open(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
 
     private:
       static constexpr std::size_t output_limit = std::size_t{16} * 1024;
@@ -74,6 +74,15 @@ export {
       ds::String<ConcurrentMemory> editor_;
       ProcessInspector inspector_;
     };
+
+    // What the editor's worker asks of the editors this host runs, each failure in the signature:
+    // editor::RemoteEditor, or what a test stands in for it.
+    template <typename Editors>
+    concept Reusing = requires(Editors& editors, const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
+      { editors.open(request, context, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    };
+
+    static_assert(Reusing<RemoteEditor>);
 
   }
 }
