@@ -1,4 +1,4 @@
-export module telar.runtime.git.git_status;
+export module telar.runtime.git.status;
 
 import std;
 

@@ -4,7 +4,7 @@ module;
 module telar.runtime.resources.search.paths.path_index;
 
 import telar.platform.error;
-import telar.runtime.git.git_status;
+import telar.runtime.git.status;
 import telar.sys.posix;
 import telar.base.ds;
 

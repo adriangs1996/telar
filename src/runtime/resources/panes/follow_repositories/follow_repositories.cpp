@@ -1,7 +1,7 @@
 module telar.runtime.resources.panes.follow_repositories;
 
 import telar.base.ds;
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 import telar.wire.vocabulary;
 
 namespace telar::runtime::resources::panes {

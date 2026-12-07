@@ -19,7 +19,7 @@ import telar.base.memory.allocators;
 import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.git.git_probe;
+import telar.runtime.git.probe;
 import telar.runtime.resources.worktrees.git_probe;
 import telar.vocabulary;
 import telar.platform.process;

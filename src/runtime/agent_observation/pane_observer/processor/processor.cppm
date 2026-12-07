@@ -3,7 +3,7 @@ module;
 
 #include "telar_base/diagnostics/config.hpp"
 
-export module telar.runtime.agent_observation.observation.processor;
+export module telar.runtime.agent_observation.pane_observer.processor;
 
 import std;
 import telar.ghostty.vt;

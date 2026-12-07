@@ -5,7 +5,7 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.config.runtime;
 import telar.runtime.shell_events.event;
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 import telar.runtime.host.process_probe;
 import telar.runtime.terminal.text_reader;
 import telar.sys.process;

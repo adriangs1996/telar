@@ -2,7 +2,7 @@ telar_add_domain(runtime resources/worktrees
   SOURCES
     worktrees.cpp
     git_probe/git_probe.cpp
-  DEPS transport dispatch host workers git terminal agent_observation/observation state/memory resources/limits resources/files)
+  DEPS transport dispatch host workers git terminal agent_observation/pane_observer state/memory resources/limits resources/files)
 telar_add_entry(worktrees add)
 telar_add_entry(worktrees list)
 telar_add_entry(worktrees observe)

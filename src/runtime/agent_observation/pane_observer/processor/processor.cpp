@@ -1,4 +1,4 @@
-module telar.runtime.agent_observation.observation.processor;
+module telar.runtime.agent_observation.pane_observer.processor;
 import telar.base.ds;
 
 namespace telar::runtime {

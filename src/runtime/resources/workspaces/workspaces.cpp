@@ -7,7 +7,7 @@ import telar.platform.error;
 import telar.platform.paths;
 import telar.plugins;
 import telar.runtime.terminal.text_reader;
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 import telar.base.ds;
 import telar.runtime.state.memory.workspace_notifications;
 

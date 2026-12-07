@@ -1,4 +1,4 @@
-module telar.runtime.git.git_status;
+module telar.runtime.git.status;
 
 import telar.vocabulary;
 

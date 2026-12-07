@@ -34,7 +34,7 @@ import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 import telar.runtime.resources.agents.deferred_reports;
 import telar.runtime.resources.agents.observations;
 import telar.wire.vocabulary;

@@ -1,5 +1,5 @@
 telar_add_domain(runtime agent_observation
-  EXCLUDE observation
+  EXCLUDE pane_observer
   SOURCES
     description_generator/description_generator.cpp
     screen_inference/screen_inference.cpp

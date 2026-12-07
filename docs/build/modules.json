@@ -158,7 +158,7 @@
       "terminal/graphics",
       "agent_observation",
       "traffic/tap",
-      "agent_observation/observation",
+      "agent_observation/pane_observer",
       "state/memory",
       "resources/monitor",
       "resources/limits",
@@ -917,7 +917,7 @@
     "src/gui/ui/kit/timing/timing-window_frame_pacer.cppm": "telar.gui.ui.kit.timing:window_frame_pacer",
     "src/gui/ui/kit/timing/timing.cppm": "telar.gui.ui.kit.timing",
     "src/runtime/agent_observation/description_generator/description_generator.cppm": "telar.runtime.agent_observation.description_generator",
-    "src/runtime/agent_observation/observation/processor/processor.cppm": "telar.runtime.agent_observation.observation.processor",
+    "src/runtime/agent_observation/pane_observer/processor/processor.cppm": "telar.runtime.agent_observation.pane_observer.processor",
     "src/runtime/agent_observation/screen_inference/screen_inference.cppm": "telar.runtime.agent_observation.screen_inference",
     "src/runtime/agent_observation/snapshot/snapshot.cppm": "telar.runtime.agent_observation.snapshot",
     "src/runtime/diagnostics/line/line.cppm": "telar.runtime.diagnostics.line",
@@ -1076,8 +1076,8 @@
     "src/runtime/transport/connection/connection.cppm": "telar.runtime.transport.connection",
     "src/runtime/workers/background_executor/background_executor.cppm": "telar.runtime.workers.background_executor",
     "src/runtime/workers/request_worker/request_worker.cppm": "telar.runtime.workers.request_worker",
-    "src/runtime/git/git_probe/git_probe.cppm": "telar.runtime.git.git_probe",
-    "src/runtime/git/git_status/git_status.cppm": "telar.runtime.git.git_status"
+    "src/runtime/git/probe/probe.cppm": "telar.runtime.git.probe",
+    "src/runtime/git/status/status.cppm": "telar.runtime.git.status"
   },
   "textual_boundaries": {
     "lib/base/include/telar_base/diagnostics/config.hpp": "Project macro header: TELAR_DIAGNOSTIC, TELAR_DIAGNOSTICS and TELAR_ASSERT; includes nothing",
@@ -1557,7 +1557,7 @@
     ],
     "src/runtime/agent_observation": [
       "telar.runtime.agent_observation.description_generator",
-      "telar.runtime.agent_observation.observation.processor",
+      "telar.runtime.agent_observation.pane_observer.processor",
       "telar.runtime.agent_observation.screen_inference",
       "telar.runtime.agent_observation.snapshot"
     ],
@@ -1700,8 +1700,8 @@
       "telar.runtime.workers.request_worker"
     ],
     "src/runtime/git": [
-      "telar.runtime.git.git_probe",
-      "telar.runtime.git.git_status"
+      "telar.runtime.git.probe",
+      "telar.runtime.git.status"
     ]
   },
   "typed_folders": [

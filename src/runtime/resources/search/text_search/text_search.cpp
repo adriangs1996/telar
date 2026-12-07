@@ -7,7 +7,7 @@ import telar.platform.paths;
 import telar.platform.process;
 import telar.platform.primitives;
 import telar.runtime.transport.connection;
-import telar.runtime.git.git_status;
+import telar.runtime.git.status;
 import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;

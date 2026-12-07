@@ -17,13 +17,13 @@ import telar.platform.primitives;
 #if (TELAR_DIAGNOSTICS)
 #endif
 
-import telar.runtime.git.git_probe;
+import telar.runtime.git.probe;
 
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.transport.connection;
 import telar.base.diagnostics;
-import telar.runtime.git.git_status;
+import telar.runtime.git.status;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 

@@ -20,7 +20,7 @@ import telar.runtime.nvim.frames;
 import telar.runtime.agent_observation.screen_inference;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.terminal.graphics.pane_media;
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 import telar.runtime.terminal.shell_integration.git_context;
 export import :launch_record;
 import telar.base.memory.allocators;

@@ -18,7 +18,7 @@ import telar.runtime.host.process_table;
 import telar.sys.process;
 import telar.wire.monitor;
 
-import telar.runtime.agent_observation.observation.processor;
+import telar.runtime.agent_observation.pane_observer.processor;
 
 import telar.wire.vocabulary;
 import telar.platform.primitives;

@@ -3,7 +3,7 @@ export module telar.runtime.resources.worktrees.git_probe;
 import std;
 import telar.tbc;
 
-import telar.runtime.git.git_status;
+import telar.runtime.git.status;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 

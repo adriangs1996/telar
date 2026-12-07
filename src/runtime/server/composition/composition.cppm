@@ -77,7 +77,7 @@ import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration.git_context;
 import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
-import telar.runtime.git.git_probe;
+import telar.runtime.git.probe;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;

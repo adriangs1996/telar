@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.git.git_probe;
+module telar.runtime.git.probe;
 
 import std;
 import telar.platform.primitives;

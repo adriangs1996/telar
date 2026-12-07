@@ -1,8 +1,8 @@
-export module telar.runtime.git.git_probe;
+export module telar.runtime.git.probe;
 
 import std;
 
-import telar.runtime.git.git_status;
+import telar.runtime.git.status;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.ds;
