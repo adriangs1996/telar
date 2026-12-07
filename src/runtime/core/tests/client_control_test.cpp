@@ -85,7 +85,7 @@ namespace {
   void testNotificationCapacity(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ClientPeer requester{memory, model, clients, ClientRole::interactive};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
 
@@ -123,7 +123,7 @@ namespace {
   void testSaturatedCommandTarget(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ClientPeer requester{memory, model, clients, ClientRole::control};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
 
@@ -157,7 +157,7 @@ namespace {
   void testClosureResync(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/response-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -195,7 +195,7 @@ namespace {
   void testCommandRouting(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ClientPeer requester{memory, model, clients, ClientRole::control};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
     ClientPeer impostor{memory, model, clients, ClientRole::interactive};
@@ -276,7 +276,7 @@ namespace {
   void testFocusAndLayouts(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ClientLayouts layouts{memory};
     ClientPeer requester{memory, model, clients, ClientRole::control};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
@@ -363,7 +363,7 @@ namespace {
   void testPluginDelivery(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     PluginDelivery delivery{limits};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
     ClientPeer requester{memory, model, clients, ClientRole::control};

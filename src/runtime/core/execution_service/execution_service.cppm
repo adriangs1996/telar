@@ -59,7 +59,7 @@ export {
     template <EventLoop Poller>
     class ClientAdmission {
     public:
-      explicit ClientAdmission(Poller& poller, LimitService& limits);
+      explicit ClientAdmission(Poller& poller, resources::Limits& limits);
 
       ~ClientAdmission();
 
@@ -101,7 +101,7 @@ export {
       ds::Array<std::uint64_t, capacity> generations_{};
       std::size_t count_ = 0;
       Poller& poller_;
-      LimitService& limits_;
+      resources::Limits& limits_;
     };
 
     extern template class ClientAdmission<NativeEventLoop<ConcurrentMemory>>;
@@ -206,7 +206,7 @@ export {
     class [[tbc::generic]] PaneService {
     public:
       // The panes it launches keep the allocator, and the service keeps what it is given, all in region `a`.
-      inline explicit PaneService(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<LimitService> limits, tbc::val_a<PaneLaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
+      inline explicit PaneService(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, tbc::val_a<PaneLaunchOptions> options, tbc::mut_a<History> history = discarded_history) // NOLINT(performance-unnecessary-value-param): taken by value, the label says the views the options hold live in region `a`; a reference would demand it of the options themselves
           : memory_(memory),
             poller_(poller),
             limits_(limits),
@@ -1246,7 +1246,7 @@ export {
 
       tbc::mut_a<ConcurrentMemory> memory_;
       tbc::mut_a<Poller> poller_;
-      tbc::mut_a<LimitService> limits_;
+      tbc::mut_a<resources::Limits> limits_;
       tbc::mut_a<History> history_;
       tbc::val_a<std::string_view> socket_path_;
       ProxyClientConfiguration proxy_;
@@ -1265,7 +1265,7 @@ export {
     template <EventLoop Poller>
     class ExecutionService {
     public:
-      explicit ExecutionService(ConcurrentMemory& memory, Poller& poller, LimitService& limits);
+      explicit ExecutionService(ConcurrentMemory& memory, Poller& poller, resources::Limits& limits);
 
       ~ExecutionService();
 
@@ -1309,7 +1309,7 @@ export {
       static constexpr std::size_t capacity = 32;
       ConcurrentMemory& memory_;
       Poller& poller_;
-      LimitService& limits_;
+      resources::Limits& limits_;
       SlotStore<Execution<ConcurrentMemory>, capacity, ConcurrentMemory> executions_;
       std::uint64_t administration_ = 0;
     };

@@ -777,7 +777,7 @@ export {
       explicit RuntimeModel(ConcurrentMemory& memory, GraphicsLimits graphics = {});
 
       GraphicsLimits graphics_limits;
-      RuntimeLimits limits;
+      state::memory::Limits limits;
       // The buffers an editor pane's frames are written in, one set for every pane and client.
       NvimFrames editor_frames;
       [[no_unique_address]] diagnostics::RuntimeCounters metrics;

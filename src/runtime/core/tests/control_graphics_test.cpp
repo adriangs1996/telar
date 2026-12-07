@@ -749,7 +749,7 @@ namespace {
         ConcurrentMemory& memory = adapter;
         RuntimeModel model{memory};
         Clients clients{memory};
-        LimitService limits;
+        resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
         MediaService<decltype(poller), decltype(limits)> service{poller, limits};
@@ -796,7 +796,7 @@ namespace {
       {
         RuntimeModel model{memory};
         Clients clients{memory};
-        LimitService limits;
+        resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

@@ -551,7 +551,7 @@ namespace {
     void actualRouting(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -674,7 +674,7 @@ namespace {
     void closeBeforeExecution(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-close.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -730,7 +730,7 @@ namespace {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
           Clients clients{memory};
-          LimitService limits;
+          resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
@@ -851,7 +851,7 @@ namespace {
       for (const auto cancellation : {Cancellation::expired, Cancellation::closing, Cancellation::unannounced}) {
         RuntimeModel model{memory};
         Clients clients{memory};
-        LimitService limits;
+        resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
         WorkspaceService<decltype(poller)> workspaces{memory};
@@ -961,7 +961,7 @@ namespace {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
           Clients clients{memory};
-          LimitService limits;
+          resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
           WorkspaceService<decltype(poller)> workspaces{memory};
@@ -1082,7 +1082,7 @@ namespace {
       {
         RuntimeModel model{memory};
         Clients clients{memory};
-        LimitService limits;
+        resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

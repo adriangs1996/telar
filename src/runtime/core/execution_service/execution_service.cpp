@@ -19,7 +19,7 @@ namespace telar::runtime {
 namespace telar::runtime {
 
   template <EventLoop Poller>
-  ClientAdmission<Poller>::ClientAdmission(Poller& poller, LimitService& limits)
+  ClientAdmission<Poller>::ClientAdmission(Poller& poller, resources::Limits& limits)
       : poller_(poller),
         limits_(limits) {}
 
@@ -229,7 +229,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller>
-  ExecutionService<Poller>::ExecutionService(ConcurrentMemory& memory, Poller& poller, LimitService& limits)
+  ExecutionService<Poller>::ExecutionService(ConcurrentMemory& memory, Poller& poller, resources::Limits& limits)
       : memory_(memory),
         poller_(poller),
         limits_(limits),

@@ -161,7 +161,7 @@ namespace {
     void paletteNotification(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notifications.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -193,7 +193,7 @@ namespace {
     void notificationTransitions(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -299,7 +299,7 @@ namespace {
     void interruptedResponseWrites(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -414,7 +414,7 @@ namespace {
     void multipleClients(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-desktop.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};

@@ -23,30 +23,30 @@ namespace telar::runtime {
 
 // Interface: runtime/limit_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources {
 
     // Limits the runtime and its clients reach. Any service may report one: a report is copied into a
     // fixed queue, and the runtime delivers the queue once no client is borrowed, recording each limit and
     // showing it to interactive clients. Nothing the service holds moves, so many services keep it.
-    class [[tbc::shared]] LimitService {
+    class [[tbc::shared]] Limits {
     public:
-      LimitService() = default;
-      ~LimitService() = default;
-      LimitService(const LimitService&) = delete;
-      LimitService& operator=(const LimitService&) = delete;
-      LimitService(LimitService&&) = delete;
-      LimitService& operator=(LimitService&&) = delete;
+      Limits() = default;
+      ~Limits() = default;
+      Limits(const Limits&) = delete;
+      Limits& operator=(const Limits&) = delete;
+      Limits(Limits&&) = delete;
+      Limits& operator=(Limits&&) = delete;
 
       // Records a client's report at once, so a query in the same batch sees it; a control client's report
       // that is due is shown at the next delivery.
-      void receive(RuntimeLimits& limits, ClientSession& client, const ReportLimit& message);
+      void receive(state::memory::Limits& limits, ClientSession& client, const ReportLimit& message);
 
       void report(const LimitReach& reach) noexcept;
 
       static void query(ClientSession& client, const QueryLimits& request);
 
       // Records the reported limits and shows those that are due.
-      void deliver(RuntimeModel& model, Clients& clients) noexcept;
+      void deliver(RuntimeModel& model, state::memory::Clients& clients) noexcept;
 
     private:
       enum class Ledger : std::uint8_t {
@@ -64,9 +64,9 @@ export {
 
       void queueShow(Ledger ledger, std::size_t slot) noexcept;
 
-      static bool admit(RuntimeLimits& limits, ClientSession& client) noexcept;
+      static bool admit(state::memory::Limits& limits, ClientSession& client) noexcept;
 
-      static void show(Clients& clients, const LimitLedger::Row& row) noexcept;
+      static void show(state::memory::Clients& clients, const LimitLedger::Row& row) noexcept;
 
       static constexpr unsigned reports_per_second = 32;
       // The reports and shows held between two deliveries.

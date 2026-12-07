@@ -153,7 +153,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/client-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -250,7 +250,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/shell-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -283,7 +283,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/facts-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -401,7 +401,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -456,7 +456,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/document-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -593,7 +593,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -713,7 +713,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/sync-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};
@@ -752,7 +752,7 @@ namespace {
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/notice-delivery.sock"}};
       WorkspaceService<decltype(poller)> workspaces{memory};

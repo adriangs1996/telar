@@ -314,7 +314,7 @@ export {
     // Shows plugins' notifications on the clients and reports their dropped work as limits.
     class PluginDelivery {
     public:
-      explicit PluginDelivery(LimitService& limits) noexcept;
+      explicit PluginDelivery(resources::Limits& limits) noexcept;
 
       // Generic over the caller's plugin event source; the metrics it reads are reported in the
       // implementation unit.
@@ -338,7 +338,7 @@ export {
       void reportGrowth(std::uint64_t current, std::uint64_t previous, const LimitReach& reach);
 
       static constexpr std::size_t validation_bytes = 512;
-      LimitService& limits_;
+      resources::Limits& limits_;
       plugins::TapMetrics previous_;
     };
 
@@ -522,7 +522,7 @@ export {
       using Workspaces = WorkspaceService<Poller, History>;
       using Panes = PaneService<Poller, History>;
 
-      explicit WorktreeService(ConcurrentMemory& memory, LimitService& limits);
+      explicit WorktreeService(ConcurrentMemory& memory, resources::Limits& limits);
 
       static void registerEntry(RuntimeModel& model, ClientSession& client, const RegisterWorktree& request);
 
@@ -550,7 +550,7 @@ export {
 
       ds::Option<std::uint64_t> observing_;
       ConcurrentMemory& memory_;
-      LimitService& limits_;
+      resources::Limits& limits_;
     };
 
     extern template class WorktreeService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
@@ -1029,7 +1029,7 @@ export {
       RuntimeModel model_;
       state::memory::Shutdown shutdown_;
       Clients clients_;
-      LimitService limits_;
+      resources::Limits limits_;
       RuntimeClipboardService<> runtime_clipboard_;
       AttachmentStaging attachments_;
       ClientAdmission<Poller> admissions_;
@@ -1041,8 +1041,8 @@ export {
       ProcessInspector process_inspector_;
       Agents agents_;
       ProcessProbe<ProcessInspector> process_probe_;
-      PaneObservationService<Agents, LimitService, ProcessProbe<ProcessInspector>, Background> observations_;
-      MediaService<Poller, LimitService, Background> media_;
+      PaneObservationService<Agents, resources::Limits, ProcessProbe<ProcessInspector>, Background> observations_;
+      MediaService<Poller, resources::Limits, Background> media_;
       DeferredReports<Agents> deferred_reports_;
       Descents descents_;
       checkpoint::SessionStore<Agents> session_;

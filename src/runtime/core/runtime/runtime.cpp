@@ -874,7 +874,7 @@ namespace telar::runtime {
     return launch;
   }
 
-  PluginDelivery::PluginDelivery(LimitService& limits) noexcept
+  PluginDelivery::PluginDelivery(resources::Limits& limits) noexcept
       : limits_(limits) {}
 
   void PluginDelivery::reportMetrics(const plugins::TapMetrics& now) {
@@ -1758,7 +1758,7 @@ namespace telar::runtime {
   template class WorkspaceService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
 
   template <EventLoop Poller, HistoryEventSink History>
-  WorktreeService<Poller, History>::WorktreeService(ConcurrentMemory& memory, LimitService& limits)
+  WorktreeService<Poller, History>::WorktreeService(ConcurrentMemory& memory, resources::Limits& limits)
       : memory_(memory),
         limits_(limits) {}
 
@@ -2446,7 +2446,7 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryLimits& message) {
-    LimitService::query(requireClient(clients_, identity), message);
+    resources::Limits::query(requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>

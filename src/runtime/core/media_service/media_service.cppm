@@ -627,8 +627,8 @@ export {
     // The runtime's pool and media service, which name the services above.
     extern template class BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>;
 
-    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, LimitService, BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>>;
-    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, LimitService>;
+    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits, BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>>;
+    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits>;
 
   }
 }
@@ -646,7 +646,7 @@ export {
 
       // The probe is built in place on its worker from the arguments.
       template <typename... Arguments>
-      inline explicit WorkspaceGitService(LimitService& limits, Arguments&&... probe)
+      inline explicit WorkspaceGitService(resources::Limits& limits, Arguments&&... probe)
           : limits_(limits),
             worker_(std::in_place, std::forward<Arguments>(probe)...) {}
 
@@ -727,7 +727,7 @@ export {
       }
 
     private:
-      LimitService& limits_;
+      resources::Limits& limits_;
       ObservationWorker<Probe> worker_;
       ds::Option<std::uint64_t> pending_;
       Clock::time_point next_check_;

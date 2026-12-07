@@ -243,7 +243,7 @@ namespace {
     const auto fixture = checkpointFixture(buffer.viewMut());
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
@@ -330,7 +330,7 @@ namespace {
   void testSnapshotChanges(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
@@ -411,7 +411,7 @@ namespace {
     writer.append(checkpoint::PaneRecord{identity, 1, 1, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
@@ -443,7 +443,7 @@ namespace {
     writer.append(checkpoint::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
     writer.append(checkpoint::WorktreeRecord{9, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
     RuntimeModel model{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
@@ -478,7 +478,7 @@ namespace {
     std::ofstream{path, std::ios::binary}.write(reinterpret_cast<const char*>(fixture.data()), static_cast<std::streamsize>(fixture.size()));
     check(::chmod(path.c_str(), 0644) == 0);
     RuntimeModel model{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
@@ -525,7 +525,7 @@ namespace {
       std::ofstream{path, std::ios::binary}.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
       std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
       RuntimeModel model{memory};
-      LimitService limits;
+      resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
       ClientLayouts layouts{memory};
@@ -567,7 +567,7 @@ namespace {
     }
 
     RuntimeModel model;
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller;
     PaneService<NativeEventLoop<ConcurrentMemory>> panes;
     ClientLayouts layouts;
@@ -852,7 +852,7 @@ namespace {
     std::size_t dropped = 0;
     const auto session = checkpoint::Snapshot<SnapshotAgents>::encode(model, layouts, SnapshotAgents{}, buffer, dropped);
     RuntimeModel restored_model{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts restored{memory};

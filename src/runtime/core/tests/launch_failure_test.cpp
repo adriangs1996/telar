@@ -136,7 +136,7 @@ namespace {
     void checkLaunchRollback(ConcurrentMemory& memory, BackgroundService& service) {
       RuntimeModel model{memory};
       Clients clients{memory};
-      LimitService limits;
+      resources::Limits limits;
       FailingPoller poller{memory, model};
       RequestWorker worker{memory, service};
       QueuedHistory history{worker};

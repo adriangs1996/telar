@@ -549,7 +549,7 @@ namespace telar::runtime {
 
   template class BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>;
 
-  template class MediaService<NativeEventLoop<ConcurrentMemory>, LimitService, BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>>;
-  template class MediaService<NativeEventLoop<ConcurrentMemory>, LimitService>;
+  template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits, BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>>;
+  template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits>;
 
 }

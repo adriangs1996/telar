@@ -157,7 +157,7 @@ namespace {
   void testReportsAndIdentity(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -291,7 +291,7 @@ namespace {
   void testReporterCredentials(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -461,7 +461,7 @@ namespace {
   void testDescriptionQueue(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -560,7 +560,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};

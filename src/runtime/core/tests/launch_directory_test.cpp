@@ -90,7 +90,7 @@ namespace {
   void testLaunchScopes(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -171,7 +171,7 @@ namespace {
   void testEmptyDefaultTab(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -225,7 +225,7 @@ namespace {
   void testFailedLaunchLease(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -265,7 +265,7 @@ namespace {
   void testPaneReuseAndBackgroundColors(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -300,7 +300,7 @@ namespace {
   void testExhaustedTabIdentities(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -336,7 +336,7 @@ namespace {
   void testBackgroundTabIsTold(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};

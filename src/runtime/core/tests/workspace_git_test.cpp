@@ -169,7 +169,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ControlledGitProbe probe;
     GitService service{limits, probe};
     auto first = ds::makeBox<Workspace>(memory, memory, WorkspaceSpec{.id = 7, .path = "/first", .name = "first"});

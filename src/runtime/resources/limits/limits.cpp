@@ -11,7 +11,7 @@ import telar.wire.clients;
 import telar.base.ds;
 import telar.runtime.state.memory.limits;
 
-namespace telar::runtime {
+namespace telar::runtime::resources {
 
   namespace {
 
@@ -46,7 +46,7 @@ namespace telar::runtime {
 
   }
 
-  void LimitService::receive(RuntimeLimits& limits, ClientSession& client, const ReportLimit& message) {
+  void Limits::receive(state::memory::Limits& limits, ClientSession& client, const ReportLimit& message) {
     if (!admit(limits, client)) {
       return;
     }
@@ -57,7 +57,7 @@ namespace telar::runtime {
     }
   }
 
-  void LimitService::report(const LimitReach& reach) noexcept { // NOLINT(bugprone-exception-escape): every reach is named by the runtime's own literals, which fit the ledger's texts
+  void Limits::report(const LimitReach& reach) noexcept { // NOLINT(bugprone-exception-escape): every reach is named by the runtime's own literals, which fit the ledger's texts
     if (reports_ == reached_.size()) {
       dropped_ = saturatedAdd(dropped_, 1);
       return;
@@ -72,11 +72,11 @@ namespace telar::runtime {
     copy.requested = reach.requested;
   }
 
-  void LimitService::query(ClientSession& client, const QueryLimits& request) {
+  void Limits::query(ClientSession& client, const QueryLimits& request) {
     client.connection.defer(request);
   }
 
-  void LimitService::deliver(RuntimeModel& model, Clients& clients) noexcept {
+  void Limits::deliver(RuntimeModel& model, state::memory::Clients& clients) noexcept {
     for (const auto& reached : std::span{reached_}.first(reports_)) {
       const auto recorded = model.limits.runtime.record({.name = reached.name.view(), .noun = reached.noun.view(), .value = reached.value, .requested = reached.requested, .route = reached.route.view()}, 1);
       if (recorded.show) {
@@ -100,13 +100,13 @@ namespace telar::runtime {
     shows_ = 0;
   }
 
-  void LimitService::queueShow(Ledger ledger, std::size_t slot) noexcept {
+  void Limits::queueShow(Ledger ledger, std::size_t slot) noexcept {
     if (shows_ < shown_.size()) {
       shown_.atMut(shows_++) = {ledger, slot};
     }
   }
 
-  bool LimitService::admit(RuntimeLimits& limits, ClientSession& client) noexcept {
+  bool Limits::admit(state::memory::Limits& limits, ClientSession& client) noexcept {
     const auto now = std::chrono::steady_clock::now();
     if (now - client.limit_report_window >= std::chrono::seconds{1}) {
       client.limit_report_window = now;
@@ -122,7 +122,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void LimitService::show(Clients& clients, const LimitLedger::Row& row) noexcept {
+  void Limits::show(state::memory::Clients& clients, const LimitLedger::Row& row) noexcept {
     NotificationText text;
     const auto reach = row.reach();
     const std::string_view separator = reach.noun.empty() ? "" : " ";

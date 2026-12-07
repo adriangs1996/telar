@@ -76,7 +76,7 @@ namespace {
   void testLimits(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
     const ReportLimit report{.reach = {.name = "test.capacity", .noun = "items", .value = 10, .requested = 11, .route = "testing"}, .hits = 3};
@@ -144,7 +144,7 @@ namespace {
   void testExecutions(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
@@ -263,7 +263,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
@@ -295,7 +295,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
@@ -330,7 +330,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};

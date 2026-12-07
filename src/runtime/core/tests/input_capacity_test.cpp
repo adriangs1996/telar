@@ -79,7 +79,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
@@ -118,7 +118,7 @@ namespace {
     check(pane.core.input_revision == revision && observations == 0 && pane.body.input.size() == retained.size());
 
     limits.deliver(model, clients);
-    LimitService::query(control.session(), QueryLimits{.request_id = 3});
+    resources::Limits::query(control.session(), QueryLimits{.request_id = 3});
     const auto listed = control.receive<LimitList>();
 
     check(listed.entries.size() == 1 && listed.entries.front().hits == 2);
@@ -169,7 +169,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
     Clients clients{memory};
-    LimitService limits;
+    resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
