@@ -12,7 +12,6 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.workspaces.editors.remote_editor;
 import telar.runtime.paths.text_search;
 import telar.wire.vocabulary;
-import telar.wire.clipboard;
 import telar.wire.content;
 import telar.wire.editor;
 import telar.wire.layout;
@@ -33,35 +32,6 @@ import telar.base.ds;
 
 namespace telar::runtime {
   using namespace state::memory;
-}
-
-// Interface: runtime/clipboard_service.cppm
-export {
-  namespace telar::runtime {
-
-    // Desktop clipboard routing between panes and their attached clients.
-    class ClipboardService {
-    public:
-      static bool eligible(const ClientSession& client, PaneRef<const TerminalBody> pane) noexcept;
-
-      static void configure(const Clients& clients, PaneRef<TerminalBody> pane);
-
-      static bool advance(Clients& clients, PaneRef<TerminalBody> pane, std::chrono::steady_clock::time_point now);
-
-      static tbc::val_a<ds::Option<PaneRef<TerminalBody>>> complete(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion);
-
-      // An editor's reads go to the client that drives it, which Neovim answers for. Advances the
-      // read under way: what was asked, what was settled and what was withdrawn reach the driver.
-      static void advance(Clients& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now);
-
-      // The driver's answer to an editor's read; false when it answers nothing asked of it.
-      static bool completeEditor(tbc::mut_a<PaneStore> panes, ClientSession& sender, const CompleteClipboardDesktop& completion);
-
-    private:
-      static bool precedes(const ClientSession& candidate, const ClientSession& current, std::uint64_t pane) noexcept;
-    };
-
-  }
 }
 
 // Interface: runtime/delivery/attachment_delivery.cppm

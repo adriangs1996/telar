@@ -28,6 +28,7 @@ import telar.runtime.agents.observation.processor;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

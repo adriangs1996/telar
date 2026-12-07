@@ -1,7 +1,6 @@
 telar_add_domain(runtime core
   EXCLUDE model persistence
   SOURCES
-    attachment_staging/attachment_staging.cpp
     client_control/client_control.cpp
     delivery/client_delivery/client_delivery.cpp
     execution_service/execution_service-execution.cpp
@@ -9,7 +8,7 @@ telar_add_domain(runtime core
     media_service/media_service.cpp
     runtime/runtime.cpp
     runtime_telemetry/runtime_telemetry.cpp
-  DEPS diagnostics transport dispatch suggestions host workers terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files review resources/history resources/monitor resources/limits resources/clients dispatch/entry_table
+  DEPS diagnostics transport dispatch suggestions host workers terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees paths files review resources/history resources/monitor resources/limits resources/clipboard resources/clients dispatch/entry_table
        metrics terminal terminal/command_capture history terminal/graphics agents traffic/tap agents/observation state/memory traffic/exchange_capture
        traffic/proxy plugins workspaces/editors core/persistence nvim)
 

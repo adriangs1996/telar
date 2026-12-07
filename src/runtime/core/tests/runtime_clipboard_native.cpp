@@ -45,7 +45,6 @@ static_assert(true);
 #include <ghostty/vt.h>
 
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.client_control;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.wire.clipboard;
@@ -54,6 +53,7 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

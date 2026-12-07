@@ -49,7 +49,6 @@ import telar.runtime.terminal.control.clipboard;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.core.tests.clipboard_task;
 import telar.runtime.terminal.text_reader;
-import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.core.runtime;
 import telar.wire.clipboard;
 import telar.wire.pane_io;
@@ -66,6 +65,7 @@ import telar.runtime.core.execution_service;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 import telar.runtime.resources.limits;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

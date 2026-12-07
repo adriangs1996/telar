@@ -35,7 +35,6 @@ import telar.runtime.terminal.control;
 import telar.client;
 import telar.platform.events;
 import telar.runtime.host.stream_read_buffer;
-import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.terminal.text_reader;
 import telar.sys.posix;
 import telar.config.runtime;
@@ -47,6 +46,7 @@ import telar.runtime.files.moves;
 import telar.runtime.nvim.provision;
 import telar.base.ds;
 import telar.runtime.resources.limits;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

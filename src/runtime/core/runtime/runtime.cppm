@@ -22,7 +22,7 @@ import telar.runtime.core.persistence.session_store;
 import telar.config.runtime;
 
 import telar.runtime.plugins.service;
-import telar.runtime.core.attachment_staging;
+import telar.runtime.resources.clipboard.attachment_staging;
 import telar.runtime.core.client_control;
 import telar.runtime.resources.clients;
 import telar.runtime.state.memory.limits;
@@ -83,6 +83,7 @@ import telar.runtime.workspaces.git_probe;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

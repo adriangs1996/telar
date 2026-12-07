@@ -923,7 +923,6 @@
     "src/runtime/agents/observation/processor/processor.cppm": "telar.runtime.agents.observation.processor",
     "src/runtime/agents/screen_inference/screen_inference.cppm": "telar.runtime.agents.screen_inference",
     "src/runtime/agents/snapshot/snapshot.cppm": "telar.runtime.agents.snapshot",
-    "src/runtime/core/attachment_staging/attachment_staging.cppm": "telar.runtime.core.attachment_staging",
     "src/runtime/core/client_control/client_control.cppm": "telar.runtime.core.client_control",
     "src/runtime/core/delivery/client_delivery/client_delivery.cppm": "telar.runtime.core.delivery.client_delivery",
     "src/runtime/core/execution_service/execution_service-execution.cppm": "telar.runtime.core.execution_service:execution",
@@ -991,6 +990,8 @@
     "src/runtime/resources/clients/list/list.cppm": "telar.runtime.resources.clients.list",
     "src/runtime/resources/clients/notify/notify.cppm": "telar.runtime.resources.clients.notify",
     "src/runtime/resources/clients/run_command/run_command.cppm": "telar.runtime.resources.clients.run_command",
+    "src/runtime/resources/clipboard/attachment_staging/attachment_staging.cppm": "telar.runtime.resources.clipboard.attachment_staging",
+    "src/runtime/resources/clipboard/clipboard.cppm": "telar.runtime.resources.clipboard",
     "src/runtime/resources/clipboard/copy/copy.cppm": "telar.runtime.resources.clipboard.copy",
     "src/runtime/resources/clipboard/paste/paste.cppm": "telar.runtime.resources.clipboard.paste",
     "src/runtime/resources/clipboard/read/read.cppm": "telar.runtime.resources.clipboard.read",
@@ -1703,9 +1704,11 @@
     ],
     "src/runtime/resources": [
       "telar.runtime.resources.clients",
+      "telar.runtime.resources.clipboard",
       "telar.runtime.resources.history",
       "telar.runtime.resources.limits",
-      "telar.runtime.resources.monitor"
+      "telar.runtime.resources.monitor",
+      "telar.runtime.resources.clipboard.attachment_staging"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",

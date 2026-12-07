@@ -1,4 +1,4 @@
-module telar.runtime.core.attachment_staging;
+module telar.runtime.resources.clipboard.attachment_staging;
 
 import telar.platform.fs;
 import telar.sys.posix;

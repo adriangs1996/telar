@@ -61,6 +61,7 @@ import telar.wire.vocabulary;
 import telar.wire.runtime;
 import telar.base.memory.allocators;
 import telar.base.text.utf8;
+import telar.runtime.resources.clipboard;
 
 namespace telar::runtime {
   using namespace state::memory;

@@ -1,4 +1,4 @@
-export module telar.runtime.core.attachment_staging;
+export module telar.runtime.resources.clipboard.attachment_staging;
 
 import std;
 import telar.base.ds;
