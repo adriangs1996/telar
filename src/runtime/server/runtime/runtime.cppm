@@ -316,26 +316,30 @@ export {
 
       // Delivers a fact in place to each entry that listens: by its run, or by the runtime's own
       // `on` while the entry's resource still lives here.
+      // A worker's result is announced as an event is (dispatch::OnFinished); one its entry
+      // takes to write, as the review's, is handed on as it came.
       template <typename Event>
-      [[tbc::generic]] inline void announce(const Event& event) {
-        dispatch::Entries::announce<Event>([&]<typename Entry>() {
-          if constexpr (Entry::template runs_with<Lender, const Event&>) {
+      [[tbc::generic]] inline void announce(Event&& event) {
+        auto& announced = event;
+
+        dispatch::Entries::announce<std::remove_cvref_t<Event>>([&]<typename Entry>() {
+          if constexpr (Entry::template runs_with<Lender, decltype(announced)>) {
             Lender lender{*this, 0};
 
-            Entry::run(lender, event);
-          } else if constexpr (Entry::template runs_with<Lender, const Event&, decltype(announcer())>) {
+            Entry::run(lender, announced);
+          } else if constexpr (Entry::template runs_with<Lender, decltype(announced), decltype(announcer())>) {
             Lender lender{*this, 0};
 
-            Entry::run(lender, event, announcer());
+            Entry::run(lender, announced, announcer());
           } else {
-            on(typename Entry::Type{}, event);
+            on(typename Entry::Type{}, announced);
           }
         });
       }
 
       // What an entry that announces is given to announce with.
       [[tbc::generic]] inline auto announcer() noexcept {
-        return [this](const auto& event) {
+        return [this](auto&& event) {
           announce(event);
         };
       }
@@ -414,6 +418,18 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::Monitor<ProcessTable, NativeHostDetail>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.monitor_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::HostClipboard<>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.runtime_clipboard_;
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<resources::HostClipboard<>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.runtime_clipboard_;
@@ -435,6 +451,54 @@ export {
           requires std::same_as<Grant, dispatch::Writes<resources::Completion>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.completion_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::agents::Observing>>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::agents::Observing<decltype(runtime.observations_)>{runtime.observations_, runtime.model_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::panes::MediaWork>>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::panes::MediaWork<decltype(runtime.media_), Panes>{runtime.media_, runtime.model_, runtime.clients_, runtime.panes_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<AgentFileService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.agent_files_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DescriptionService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.descriptions_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DescentService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.descents_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<ShellGitService>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.shell_git_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<HostMetricsService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.metrics_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<WorkspaceGitService>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.workspace_git_;
         }
 
         template <typename Grant>

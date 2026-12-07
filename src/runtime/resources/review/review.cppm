@@ -274,3 +274,10 @@ export namespace telar::runtime::resources {
   };
 
 }
+
+export namespace telar::runtime::resources::review {
+
+  // The review's worker answered.
+  struct Reviewed {};
+
+}

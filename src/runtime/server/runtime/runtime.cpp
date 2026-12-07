@@ -7,12 +7,10 @@ module telar.runtime.server.runtime;
 import telar.runtime.resources.clients.delivery;
 
 import telar.runtime.resources.workspaces.open_editor;
-import telar.runtime.resources.review.deliver_results;
 import telar.platform.events;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
-import telar.runtime.resources.completion.deliver_words;
 import telar.runtime.resources.history.watch;
 import telar.runtime.resources.search.path_index;
 import telar.sys.process;
@@ -23,7 +21,6 @@ import telar.plugins;
 import telar.runtime.terminal.text_reader;
 import telar.base.text.utf8;
 import telar.runtime.diagnostics.line;
-import telar.runtime.agents.observation.processor;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
@@ -137,23 +134,23 @@ namespace telar::runtime {
       poller_.watch(session_.descriptor(), Polled::template token<dispatch::Finished>(0));
     }
 
-    poller_.watch(observations_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(media_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(descents_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(metrics_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(monitor_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(runtime_clipboard_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(workspace_git_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(shell_git_.descriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(review_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(observations_.descriptor(), Polled::template token<resources::agents::Observed>(0));
+    poller_.watch(media_.descriptor(), Polled::template token<resources::panes::MediaProcessed>(0));
+    poller_.watch(descents_.descriptor(), Polled::template token<resources::panes::DescentsChecked>(0));
+    poller_.watch(metrics_.descriptor(), Polled::template token<resources::monitor::MetricsRead>(0));
+    poller_.watch(monitor_.descriptor(), Polled::template token<resources::monitor::ProcessesRead>(0));
+    poller_.watch(runtime_clipboard_.descriptor(), Polled::template token<resources::clipboard::ClipboardRead>(0));
+    poller_.watch(workspace_git_.descriptor(), Polled::template token<resources::workspaces::GitRead>(0));
+    poller_.watch(shell_git_.descriptor(), Polled::template token<resources::panes::RepositoryRead>(0));
+    poller_.watch(review_.descriptor(), Polled::template token<resources::review::Reviewed>(0));
     for (const auto descriptor : completion_.descriptors()) {
-      poller_.watch(descriptor, Polled::template token<dispatch::Finished>(0));
+      poller_.watch(descriptor, Polled::template token<resources::completion::WordsFound>(0));
     }
 
-    poller_.watch(worktrees_.detectionDescriptor(), Polled::template token<dispatch::Finished>(0));
-    poller_.watch(agent_files_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(worktrees_.detectionDescriptor(), Polled::template token<resources::worktrees::WorktreesDetected>(0));
+    poller_.watch(agent_files_.descriptor(), Polled::template token<resources::agents::SessionFilesRead>(0));
     if (descriptions_.descriptor() >= 0) {
-      poller_.watch(descriptions_.descriptor(), Polled::template token<dispatch::Finished>(0));
+      poller_.watch(descriptions_.descriptor(), Polled::template token<resources::agents::Described>(0));
     }
   }
 
@@ -620,60 +617,12 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::collectBackground() {
     TELAR_TRACE("runtime.collectBackground");
     session_.collect();
-    observations_.collect(model_, agents_);
-    media_.collect(model_, clients_, panes_);
-    descents_.collect(clients_, model_.panes);
-    answerDeferredReports();
-    metrics_.collect();
-    monitor_.collect([&](std::uint64_t identity, const auto& message) {
-      if (auto* client = clients_.find(identity)) {
-        client->connection.send(message);
-      }
-    });
-
-    runtime_clipboard_.collect(clients_);
-    workspace_git_.collect(model_, Clock::now());
-    shell_git_.collect([&](const ShellGitResult& result) {
-      auto pane = asTerminal(findPane(model_.panes, {.id = result.pane, .generation = result.generation}));
-      if (pane && !pane->body.shell_state.remote && !(pane->core.git == result.summary)) {
-        // The branch the commands the pane runs from now carry into the history.
-        if (pane->core.git.branch.view() != result.summary.branch.view() && pane->body.observer) {
-          const auto branch = result.summary.repository ? result.summary.branch.view() : std::string_view{};
-
-          pane->body.observer->bytes(ObservationKind::branch, byteView(branch), ds::none);
-        }
-
-        pane.getMut().core.git = result.summary;
-        ++pane.getMut().core.git_revision;
-      }
-    });
-
-    completion_.collect([&](const auto& result) {
-      Lender lender{*this, 0};
-
-      dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
-    },
-        [&](const auto& result) {
-          Lender lender{*this, 0};
-
-          dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
-        });
-
-    worktrees_.collectDetected(model_.worktrees, model_.panes);
-    agent_files_.collect(agents_);
-    descriptions_.collect(agents_);
     if (const auto failures = background_.takeHistoryFailures()) {
       limits_.report(LimitReach{.name = "history.command_persistence", .noun = "failed events", .requested = failures, .route = "history"});
     }
 
     background_.collectWorktrees([&](const resources::worktrees::WorktreeProbeResult& result) {
       worktrees_.observed(model_.worktrees, result);
-    });
-
-    review_.collect([&](resources::review::ReviewResult& result) {
-      Lender lender{*this, 0};
-
-      dispatch::Entry<"review", resources::review::DeliverResults>::run(lender, result);
     });
 
     background_.collect([&](std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {
@@ -921,11 +870,12 @@ namespace telar::runtime {
   std::chrono::nanoseconds Runtime<Poller, Background>::publish(Clock::time_point now) {
     TELAR_TRACE("runtime.publish");
     admissions_.expire(now);
-    media_.collect(model_, clients_, panes_);
     // The longest a wake waits, and how soon it comes again while executions run.
     constexpr auto idle_wait = std::chrono::milliseconds{100};
     constexpr auto execution_wait = std::chrono::milliseconds{10};
     std::chrono::nanoseconds timeout = std::chrono::milliseconds{std::min<std::int64_t>(idle_wait.count(), dispatch::Entries::nearest_interval)};
+
+    timeout = std::min(timeout, wake<dispatch::Phase::gather>(now));
 
     // Panes are polled for what changes without a sound on a beat, not on every wake: output
     // from any pane wakes the loop, and asking each of them would cost syscalls per pane.
@@ -985,8 +935,7 @@ namespace telar::runtime {
     deliverQueued();
     timeout = std::min(timeout, wake<dispatch::Phase::deliver>(now));
     timeout = std::min(timeout, wake<dispatch::Phase::serve>(now));
-
-    media_.start(model_, clients_, panes_);
+    timeout = std::min(timeout, wake<dispatch::Phase::start>(now));
     return timeout;
   }
 

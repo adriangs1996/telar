@@ -175,7 +175,7 @@ namespace telar::runtime::resources {
   }
 
   HostClipboardReader::Result HostClipboardReader::observe(const Request& /*request*/) noexcept {
-    return clipboard::read(runtime_clipboard_max_bytes);
+    return telar::clipboard::read(runtime_clipboard_max_bytes);
   }
 
   void HostClipboardReader::stop() noexcept {}

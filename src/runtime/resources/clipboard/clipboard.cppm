@@ -194,3 +194,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::clipboard {
+
+  // The host's clipboard was read.
+  struct ClipboardRead {};
+
+}

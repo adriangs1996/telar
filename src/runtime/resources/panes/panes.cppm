@@ -1104,3 +1104,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::panes {
+
+  // The worker that reads the repository a pane's shell is at answered.
+  struct RepositoryRead {};
+
+}

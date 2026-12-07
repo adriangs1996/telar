@@ -58,3 +58,10 @@ export namespace telar::runtime::resources {
   };
 
 }
+
+export namespace telar::runtime::resources::completion {
+
+  // Words were found, by the words' worker, a shell or a host `ssh` reached.
+  struct WordsFound {};
+
+}

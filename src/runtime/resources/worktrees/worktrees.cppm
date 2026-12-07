@@ -27,40 +27,40 @@ export namespace telar::runtime::resources {
     // pages that each cost a page fault after a pane's fork() (see Connection::read).
     template <typename Pass>
     [[gnu::noinline]] [[tbc::generic]] inline void observe(const runtime::Worktrees& worktrees, Pass& pass) {
-        if (observing_) {
-          return;
+      if (observing_) {
+        return;
+      }
+
+      const auto now = std::chrono::steady_clock::now();
+      const Worktree* selected = nullptr;
+
+      for (const auto* entry : worktrees.items()) {
+        if (entry == nullptr || entry->state == WorktreeState::gone) {
+          continue;
         }
 
-        const auto now = std::chrono::steady_clock::now();
-        const Worktree* selected = nullptr;
-
-        for (const auto* entry : worktrees.items()) {
-          if (entry == nullptr || entry->state == WorktreeState::gone) {
-            continue;
-          }
-
-          const auto interval = entry->command_state == CommandState::running && entry->probe_failures < 2 ? std::chrono::seconds{5} : std::chrono::seconds{30};
-          if (now - entry->checked_at < interval) {
-            continue;
-          }
-
-          if (selected == nullptr || selected->checked_at > entry->checked_at) {
-            selected = entry;
-          }
+        const auto interval = entry->command_state == CommandState::running && entry->probe_failures < 2 ? std::chrono::seconds{5} : std::chrono::seconds{30};
+        if (now - entry->checked_at < interval) {
+          continue;
         }
 
-        if (selected == nullptr) {
-          return;
+        if (selected == nullptr || selected->checked_at > entry->checked_at) {
+          selected = entry;
         }
+      }
 
-        worktrees::WorktreeProbeRequest request{};
+      if (selected == nullptr) {
+        return;
+      }
 
-        request.identity = selected->id;
-        request.path.assign(selected->path);
-        request.base = selected->base;
-        if (pass(request)) {
-          observing_ = selected->id;
-        }
+      worktrees::WorktreeProbeRequest request{};
+
+      request.identity = selected->id;
+      request.path.assign(selected->path);
+      request.base = selected->base;
+      if (pass(request)) {
+        observing_ = selected->id;
+      }
     }
 
     // Keeps what a worktree's git said.
@@ -113,5 +113,12 @@ export namespace telar::runtime::resources {
     };
 
   }
+
+}
+
+export namespace telar::runtime::resources::worktrees {
+
+  // The worker that detects the worktrees the panes are in answered.
+  struct WorktreesDetected {};
 
 }

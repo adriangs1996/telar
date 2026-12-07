@@ -134,3 +134,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::workspaces {
+
+  // The worker that reads the workspaces' repositories answered.
+  struct GitRead {};
+
+}

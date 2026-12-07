@@ -124,3 +124,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::monitor {
+
+  // The host's metrics were read.
+  struct MetricsRead {};
+
+}

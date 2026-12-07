@@ -74,7 +74,8 @@ export namespace telar::runtime::dispatch {
   // The requests clients send, each run by its entry: lent to what reads a client's frames.
   struct Requests {};
 
-  // A job of another thread finished with this result.
+  // A job of another thread finished with this result. The entry that reads the worker's
+  // descriptor announces each result, which reaches these entries as an event does.
   template <typename Result>
   struct OnFinished {};
 
@@ -201,6 +202,11 @@ export namespace telar::runtime::dispatch {
     template <typename Event>
     struct Of<OnEvent<Event>> : Of<void> {
       using Events = std::tuple<Event>;
+    };
+
+    template <typename Result>
+    struct Of<OnFinished<Result>> : Of<void> {
+      using Events = std::tuple<Result>;
     };
 
     template <std::int64_t Milliseconds, Phase When>

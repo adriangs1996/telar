@@ -141,3 +141,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::panes {
+
+  // The worker that checks the descents panes claim answered.
+  struct DescentsChecked {};
+
+}

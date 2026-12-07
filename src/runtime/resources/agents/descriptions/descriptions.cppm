@@ -95,3 +95,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::agents {
+
+  // The worker that describes the agents' work answered.
+  struct Described {};
+
+}

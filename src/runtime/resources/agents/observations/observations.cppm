@@ -339,3 +339,17 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::agents {
+
+  // The observations' worker answered.
+  struct Observed {};
+
+  // The observations as the agents' entries call them, with the model the composition binds.
+  template <typename Service>
+  struct Observing {
+    tbc::mut_a<Service> service;
+    tbc::mut_a<RuntimeModel> model;
+  };
+
+}

@@ -317,3 +317,28 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::panes {
+
+  // The media worker answered.
+  struct MediaProcessed {};
+
+  // The media as the panes' entries call it, with the model, the clients and the panes the
+  // composition binds.
+  template <typename Media, typename Panes>
+  struct [[tbc::generic]] MediaWork {
+    tbc::mut_a<Media> media;
+    tbc::mut_a<RuntimeModel> model;
+    tbc::mut_a<state::memory::Clients> clients;
+    tbc::mut_a<Panes> panes;
+
+    inline void collect() {
+      media.collect(model, clients, panes);
+    }
+
+    inline void start() {
+      media.start(model, clients, panes);
+    }
+  };
+
+}

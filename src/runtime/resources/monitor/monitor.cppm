@@ -406,3 +406,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::monitor {
+
+  // The processes' sample was taken.
+  struct ProcessesRead {};
+
+}

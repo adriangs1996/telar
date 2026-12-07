@@ -74,3 +74,10 @@ export {
 
   }
 }
+
+export namespace telar::runtime::resources::agents {
+
+  // The worker that reads the agents' session files answered.
+  struct SessionFilesRead {};
+
+}
