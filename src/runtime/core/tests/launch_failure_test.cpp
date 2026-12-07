@@ -51,7 +51,7 @@ import telar.runtime.terminal.control;
 import telar.testing;
 import telar.runtime.workers.request_worker;
 import telar.runtime.core.media_service;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.platform.error;
 import telar.platform.fs;
 import telar.platform.process;

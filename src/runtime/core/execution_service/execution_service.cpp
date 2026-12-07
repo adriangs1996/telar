@@ -5,12 +5,12 @@ module;
 module telar.runtime.core.execution_service;
 
 import telar.sys.process;
-import telar.platform.error;
 import telar.platform.net;
 import telar.platform.paths;
-import telar.wire.layout;
 import telar.base.ds;
 import telar.runtime.resources.limits;
+import telar.sys.posix;
+import telar.base.diagnostics;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -141,92 +141,6 @@ namespace telar::runtime {
   }
 
   template class ClientAdmission<NativeEventLoop<ConcurrentMemory>>;
-
-  void notifyWorkspaceObservers(Clients& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept { // NOLINT(misc-const-correctness): the clients are written through the store's slots, a mutation tbc sees through the store
-    for (auto* client : clients.items()) {
-      if (client != nullptr && client->id != origin && client->connection.flags().negotiated && !client->connection.flags().closing && client->workspace == workspace) {
-        client->workspace_resync = ResyncRequired{.workspace = {.id = workspace}, .previous_workspace = previous};
-      }
-    }
-  }
-
-  ds::Option<std::uint64_t> previousWorkspace(const WorkspaceStore& workspaces, std::uint64_t identity) noexcept {
-    const auto items = workspaces.items();
-
-    for (std::size_t index = 0; index < items.size(); ++index) {
-      if (const auto* const item = items[index]; item == nullptr || item->id != identity) {
-        continue;
-      }
-
-      for (std::size_t offset = 1; offset < items.size(); ++offset) {
-        const auto* previous = items[(index + items.size() - offset) % items.size()];
-        if (previous != nullptr) {
-          return previous->id;
-        }
-      }
-
-      break;
-    }
-
-    return ds::none;
-  }
-
-  bool acquireGeometry(PaneStore& panes, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, const ClientSession& client, Workspace& workspace) { // NOLINT(misc-const-correctness): the panes are written through the store's slots, a mutation tbc sees through the store
-    if (workspace.geometry_client) {
-      TELAR_DIAGNOSTIC(diagnostics::accumulate(metrics.geometry_rejections, static_cast<std::uint64_t>(*workspace.geometry_client != client.id)));
-      return *workspace.geometry_client == client.id;
-    }
-
-    workspace.geometry_client = client.id;
-    for (auto* stored : panes.items()) {
-      // An editor takes the theme as its colorscheme; what it queues is written with its next input.
-      if (auto editor = asNvim(stored); editor && editor->core.location.workspace.id == workspace.id && !editor->core.close_requested) {
-        editor.getMut().body.editor.theme(client.colors);
-        continue;
-      }
-
-      auto pane = asTerminal(stored);
-      if (pane && pane->core.location.workspace.id == workspace.id) {
-        if (!pane->core.desktop_theme) {
-          pane.getMut().body.terminal.configureColors(client.colors);
-          pane.getMut().body.resumeControl();
-        }
-      }
-    }
-
-    return true;
-  }
-
-  void releaseGeometry(Clients& clients, std::uint64_t client, Workspace& workspace) noexcept {
-    if (workspace.geometry_client == client) {
-      workspace.geometry_client.reset();
-      notifyWorkspaceObservers(clients, workspace.id, client);
-    }
-  }
-
-  void releaseAllGeometry(WorkspaceStore& workspaces, Clients& clients, std::uint64_t client) noexcept { // NOLINT(misc-const-correctness): the workspaces are written through the store's slots, a mutation tbc sees through the store
-    for (auto* workspace : workspaces.items()) {
-      if (workspace != nullptr) {
-        releaseGeometry(clients, client, *workspace);
-      }
-    }
-  }
-
-  std::string_view launchFailureCause(const std::exception& error) noexcept {
-    if (dynamic_cast<const std::bad_alloc*>(&error) != nullptr) {
-      return "OutOfMemory";
-    }
-
-    if (const auto* request = dynamic_cast<const RequestError*>(&error)) {
-      return request->code() == FailureCode::resource_limit ? "PaneLimitReached" : "Unexpected";
-    }
-
-    if (const auto* system = dynamic_cast<const SystemError*>(&error)) {
-      return sys::errorName(system->code());
-    }
-
-    return "Unexpected";
-  }
 
   template <EventLoop Poller>
   ExecutionService<Poller>::ExecutionService(ConcurrentMemory& memory, Poller& poller, resources::Limits& limits)

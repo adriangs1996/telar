@@ -58,7 +58,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.core.persistence.session_store;
 import telar.runtime.workers.request_worker;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.wire.agents;
 import telar.wire.vocabulary;
 import telar.wire.worktrees;

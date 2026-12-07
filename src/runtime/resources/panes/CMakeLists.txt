@@ -1,5 +1,7 @@
 telar_add_domain(runtime resources/panes
-  DEPS dispatch)
+  SOURCES
+    processes/processes.cpp
+  DEPS diagnostics transport dispatch host traffic/proxy/client_configuration terminal/shell_integration nvim terminal history state/memory resources/limits resources/clipboard resources/files resources/editor)
 telar_add_entry(panes open)
 telar_add_entry(panes send_input)
 telar_add_entry(panes resize)

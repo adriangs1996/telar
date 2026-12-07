@@ -52,7 +52,7 @@ import telar.testing.test_memory;
 import telar.testing.one_shot_allocator;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.workers.request_worker;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.runtime.core.media_service;
 import telar.platform.graphics;
 import telar.runtime.terminal.text_reader;

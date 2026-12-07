@@ -1,6 +1,7 @@
 module telar.runtime.core.execution_service;
 
 import telar.platform.error;
+import telar.sys.posix;
 
 namespace telar::runtime {
 

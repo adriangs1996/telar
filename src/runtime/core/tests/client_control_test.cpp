@@ -62,7 +62,7 @@ import telar.platform.process;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.runtime.plugins.service;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
 import telar.base.ds;

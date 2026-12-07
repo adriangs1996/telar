@@ -28,6 +28,8 @@ import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
+import telar.runtime.state.memory.geometry_lease;
+import telar.runtime.state.memory.workspace_notifications;
 
 namespace telar::runtime {
   using namespace state::memory;

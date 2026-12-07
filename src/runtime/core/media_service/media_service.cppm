@@ -30,7 +30,7 @@ import telar.runtime.agents.snapshot;
 import telar.runtime.agents.description_generator;
 
 import telar.runtime.terminal.graphics.synchronizer;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 
 
 import telar.runtime.resources.files;

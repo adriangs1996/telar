@@ -56,7 +56,7 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.core.runtime_telemetry;

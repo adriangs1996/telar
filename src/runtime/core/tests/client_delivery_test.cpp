@@ -67,7 +67,7 @@ import telar.testing.test_memory;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.runtime.traffic.proxy.client_configuration;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.processes;
 import telar.runtime.terminal.ghostty;
 import telar.runtime.transport.connection;
 import telar.base.ds;
