@@ -31,7 +31,7 @@ namespace telar::runtime {
 
 // Interface: runtime/monitor_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources {
 
     template <typename Processes>
     concept ProcessTableProbe = requires(Processes& processes, ds::Vec<ProcessRecord, ConcurrentMemory>& records) {
@@ -223,14 +223,14 @@ export {
     // Kept whole: tests instantiate it with their own fake probes.
     template <typename Processes, typename Host>
       requires ProcessTableProbe<Processes> && HostDetailProbe<Host>
-    class [[tbc::generic]] MonitorService {
+    class [[tbc::generic]] Monitor {
     public:
       using Clock = std::chrono::steady_clock;
       static constexpr auto sample_interval = std::chrono::seconds{2};
       static constexpr auto warm_interval = std::chrono::seconds{1};
       static constexpr auto idle_after = std::chrono::seconds{10};
 
-      inline MonitorService(tbc::mut_a<ConcurrentMemory> memory, tbc::ref_a<ProcessInspector> inspector, Processes processes, Host host)
+      inline Monitor(tbc::mut_a<ConcurrentMemory> memory, tbc::ref_a<ProcessInspector> inspector, Processes processes, Host host)
           : worker_(std::in_place, memory, inspector, std::move(processes), std::move(host)) {}
 
       inline void query(std::uint64_t client, const QueryMonitor& message, Clock::time_point now) {

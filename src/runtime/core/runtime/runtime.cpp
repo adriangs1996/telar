@@ -4594,7 +4594,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::addMonitorRoots(MonitorWork& work) const {
+  void Runtime<Poller, Background>::addMonitorRoots(resources::MonitorWork& work) const {
     // Each pane's shell, and whether an agent runs in the pane now.
     for (const auto* pane : model_.panes.items()) {
       if (work.root_count == work.roots.size()) {
@@ -4724,7 +4724,7 @@ namespace telar::runtime {
     workspaces_.collectExited(model_, panes_, clients_);
     timeout = std::min(timeout, session_.tick(model_, client_layouts_, agents_, now));
     timeout = std::min(timeout, metrics_.tick(now));
-    timeout = std::min(timeout, monitor_.tick(now, [this](MonitorWork& work) {
+    timeout = std::min(timeout, monitor_.tick(now, [this](resources::MonitorWork& work) {
       addMonitorRoots(work);
     }));
 

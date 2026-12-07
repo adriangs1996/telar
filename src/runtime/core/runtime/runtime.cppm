@@ -1019,7 +1019,7 @@ export {
 
       void refreshServices(Clock::time_point now);
 
-      void addMonitorRoots(MonitorWork& work) const;
+      void addMonitorRoots(resources::MonitorWork& work) const;
 
       // Reads, answers and writes the client in a slot; how soon it needs the loop again.
       std::chrono::nanoseconds serveClient(std::size_t slot, Clock::time_point now);
@@ -1064,7 +1064,7 @@ export {
       Descents descents_;
       checkpoint::SessionStore<Agents> session_;
       HostMetricsService<NativeHostMetrics> metrics_;
-      MonitorService<ProcessTable, NativeHostDetail> monitor_;
+      resources::Monitor<ProcessTable, NativeHostDetail> monitor_;
       WorkspaceGitService<WorkspaceGitProbe> workspace_git_;
       ShellGitService shell_git_;
       // Where telar keeps its own files, and the Neovim and configuration found there for the

@@ -68,9 +68,9 @@ namespace {
     }
   };
 
-  using Service = MonitorService<FakeProcesses, FakeHost>;
+  using Service = resources::Monitor<FakeProcesses, FakeHost>;
 
-  void noRoots(MonitorWork&) {}
+  void noRoots(resources::MonitorWork&) {}
 
   // A cold query waits for two readings, a second apart, and is answered after the second.
   void testColdQueryWaitsForTwoReadings() {
@@ -147,7 +147,7 @@ namespace {
 
     check(self.hasValue());
     service.act({.client = client.session().id, .request_id = 4, .process = {.pid = ::getppid()}, .signal = ProcessSignal::resume, .peer = self});
-    service.tick(started, [&](MonitorWork& work) {
+    service.tick(started, [&](resources::MonitorWork& work) {
       work.roots.atMut(work.root_count++) = {.process = ::getpid(), .pane_id = 9, .agent = true};
     });
 
