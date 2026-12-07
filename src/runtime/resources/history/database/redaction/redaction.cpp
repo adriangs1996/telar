@@ -1,4 +1,4 @@
-module telar.runtime.resources.history.database.privacy;
+module telar.runtime.resources.history.database.redaction;
 
 import std;
 import telar.tbc;
@@ -6,13 +6,13 @@ import telar.wire.history;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history::database {
 
   namespace {
 
     std::span<char> allocated(ds::Vec<char, ConcurrentMemory>& buffer) {
       if (buffer.empty()) {
-        buffer.resize(HistoryRedaction::room_bytes);
+        buffer.resize(Redaction::room_bytes);
       }
 
       return buffer.viewMut();
@@ -28,15 +28,15 @@ namespace telar::runtime {
 
   }
 
-  HistoryRedaction::HistoryRedaction(ConcurrentMemory& memory)
+  Redaction::Redaction(ConcurrentMemory& memory)
       : command_(memory),
         output_(memory) {}
 
-  std::span<char> HistoryRedaction::command() const {
+  std::span<char> Redaction::command() const {
     return allocated(command_);
   }
 
-  std::span<char> HistoryRedaction::output() const {
+  std::span<char> Redaction::output() const {
     return allocated(output_);
   }
 

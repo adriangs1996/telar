@@ -63,7 +63,7 @@ export {
     // The history's service, which three threads share. The writer's worker calls process,
     // processInternal, drained and idle, and alone uses decode_ and the diagnostics' sampled
     // storage; the reader's calls read and warm, through HistoryReadLane, and alone uses
-    // read_decode_; the store splits its members between the two (HistoryStore). The runtime's
+    // read_decode_; the store splits its members between the two (resources::history::Database). The runtime's
     // thread calls separateLanes before either worker starts, and then only acceptsInternal, which
     // reads the filters, changesDescriptor and takeChanges, which reach the pipe and the store's
     // notices, and historyMetrics, which reads atomics.
@@ -110,7 +110,7 @@ export {
       // The caller's, which it keeps unchanged while the service lives, as the store does.
       const HistoryFilters& filters_;
       // None when the history cannot open: the filters stand in for it.
-      ds::Option<HistoryStore> store_;
+      ds::Option<resources::history::Database> store_;
       CompletionSignal changed_;
       bool lanes_ = false;
       ds::Vec<Byte, ConcurrentMemory> read_decode_;
@@ -349,7 +349,7 @@ export {
       }
 
       // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
-      // pages that each cost a page fault after a pane's fork() (see Connection::read).
+      // pages that each cost a page fault after a pane's fork() (see SqliteConnection::read).
       [[gnu::noinline]] inline void tick(Agents& agents) {
         if (!worker_) {
           return;
@@ -664,7 +664,7 @@ export {
             worker_(std::in_place, std::forward<Arguments>(probe)...) {}
 
       // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
-      // pages that each cost a page fault after a pane's fork() (see Connection::read).
+      // pages that each cost a page fault after a pane's fork() (see SqliteConnection::read).
       [[gnu::noinline]] inline std::chrono::nanoseconds tick(RuntimeModel& model, Clock::time_point now) {
         collect(model, now);
         if (pending_) {

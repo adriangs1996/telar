@@ -35,6 +35,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
   using Clock = std::chrono::steady_clock;
 
   constexpr std::size_t checked_runs = 100'000;
@@ -215,7 +216,7 @@ namespace {
     return std::format("{}[run {}]\n", lines.at(roll % lines.size()), run);
   }
 
-  void populate(HistoryStore& store, std::size_t runs) {
+  void populate(Database& store, std::size_t runs) {
     constexpr std::size_t directories = 200;
     // About one run in eight is a command never run before, as a long-lived shell history has it.
     const std::size_t distinct = std::max<std::size_t>(runs / 8, 1);
@@ -256,7 +257,7 @@ namespace {
 
   // Each prefix of each query, as a person types it, through `typed`'s mode; every keystroke a
   // sample. A query of the prompt keeps the same snapshot, as the window does while it types.
-  void typeQueries(ConcurrentMemory& memory, HistoryStore& store, const Typed& typed, std::size_t iterations) {
+  void typeQueries(ConcurrentMemory& memory, Database& store, const Typed& typed, std::size_t iterations) {
     constexpr std::array<std::string_view, 4> commands{"git commit", "kubectl get", "vim src/runtime", "cmake build"};
     constexpr std::array<std::string_view, 4> printed{"error: could", "warning: unused", "Permission denied", "Connection refused"};
     const auto& queries = typed.output ? printed : commands;
@@ -289,7 +290,7 @@ namespace {
   }
 
   // The same query again and again: the empty one the prompt and the browser open with.
-  void repeat(ConcurrentMemory& memory, HistoryStore& store, std::string_view name, const QueryHistory& query, std::size_t iterations) {
+  void repeat(ConcurrentMemory& memory, Database& store, std::string_view name, const QueryHistory& query, std::size_t iterations) {
     Samples samples;
     std::size_t reply_bytes = 0;
 
@@ -307,7 +308,7 @@ namespace {
   }
 
   // The pages a browser scrolls through, each after the one before.
-  void scroll(ConcurrentMemory& memory, HistoryStore& store, std::string_view name, bool distinct, std::size_t pages) {
+  void scroll(ConcurrentMemory& memory, Database& store, std::string_view name, bool distinct, std::size_t pages) {
     constexpr std::uint16_t page = 100;
     std::vector<Byte> storage(std::size_t{8} * 1024 * 1024);
     Samples samples;
@@ -337,7 +338,7 @@ namespace {
 
   // What an inspector reads of the runs a listing showed: each run alone, by its id, and its
   // output.
-  void inspect(ConcurrentMemory& memory, HistoryStore& store, std::size_t runs, std::size_t iterations) {
+  void inspect(ConcurrentMemory& memory, Database& store, std::size_t runs, std::size_t iterations) {
     Samples entries;
     Samples outputs;
     std::uint64_t request = 1;
@@ -447,7 +448,7 @@ int main(int argc, char** argv) {
 
   const bool fresh = !std::filesystem::exists(path);
   const auto opened = Clock::now();
-  HistoryStore store{memory, path.c_str()};
+  Database store{memory, path.c_str()};
 
   std::println(R"({{"workload":"open","seconds":{:.3f}}})", std::chrono::duration<double>(Clock::now() - opened).count());
 

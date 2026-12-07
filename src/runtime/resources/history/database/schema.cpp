@@ -6,7 +6,7 @@ import telar.native.sqlite;
 import telar.base.history;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history {
 
   namespace {
 
@@ -93,14 +93,14 @@ namespace telar::runtime {
       }
     }
 
-    bool tableExists(Database& database, const char* table) {
+    bool tableExists(SqliteConnection& database, const char* table) {
       Statement found{database, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1"};
 
       found.bind(1, std::string_view{table});
       return found.next();
     }
 
-    bool columnExists(Database& database, const char* table, const char* column) { // NOLINT(bugprone-easily-swappable-parameters): a table and one of its columns, as pragma_table_info reads them
+    bool columnExists(SqliteConnection& database, const char* table, const char* column) { // NOLINT(bugprone-easily-swappable-parameters): a table and one of its columns, as pragma_table_info reads them
       Statement found{database, "SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2"};
 
       found.bind(1, std::string_view{table});
@@ -108,7 +108,7 @@ namespace telar::runtime {
       return found.next();
     }
 
-    std::int64_t version(Database& database) {
+    std::int64_t version(SqliteConnection& database) {
       Statement read{database, "SELECT version FROM history_schema"};
 
       return read.next() ? read.integer(0) : 0;
@@ -116,7 +116,7 @@ namespace telar::runtime {
 
     // Outputs stored before the tracker dropped the shell integration's marks keep them, and the
     // pane's token they carry: version 6 strips them, once.
-    void stripOutputMarks(Database& database, ConcurrentMemory& memory) {
+    void stripOutputMarks(SqliteConnection& database, ConcurrentMemory& memory) {
       constexpr std::int64_t stripped_version = 6;
 
       if (version(database) >= stripped_version) {
@@ -150,7 +150,7 @@ namespace telar::runtime {
     // Commands stored before the history kept their directories' keys have none, and a scope
     // would miss them: version 7 gives each its keys, once. Read in the order of the directory,
     // each one is resolved once however many commands ran in it.
-    void keyDirectories(Database& database, ConcurrentMemory& memory) {
+    void keyDirectories(SqliteConnection& database, ConcurrentMemory& memory) {
       constexpr std::int64_t keyed_version = 7;
 
       if (version(database) >= keyed_version) {
@@ -202,7 +202,7 @@ namespace telar::runtime {
     // move whole into the new table, ids, outputs and all; a run a shell interrupted, which
     // older releases kept as failed, is interrupted. The table's references are kept as written
     // while it is renamed, so the outputs keep naming the runs, now in the new table.
-    void normalizeCommands(Database& database) {
+    void normalizeCommands(SqliteConnection& database) {
       if (version(database) >= history_version) {
         return;
       }
@@ -265,7 +265,7 @@ DROP TABLE command_v7;
 
   }
 
-  void registerHistoryFunctions(const Database& database) {
+  void registerHistoryFunctions(const SqliteConnection& database) {
     const int flags = combineFlags(SQLITE_UTF8, SQLITE_DETERMINISTIC, SQLITE_INNOCUOUS);
 
     [[tbc::unsafe("the handle is the database's open connection, and each function takes the one argument registered for it")]] {
@@ -274,7 +274,7 @@ DROP TABLE command_v7;
     }
   }
 
-  void migrateHistory(Database& database) {
+  void migrateHistory(SqliteConnection& database) {
     registerHistoryFunctions(database);
     bool fresh = false;
 
@@ -346,17 +346,17 @@ CREATE TABLE IF NOT EXISTS command_output (
     database.execute("UPDATE history_schema SET version = 5 WHERE version < 5");
   }
 
-  bool historyCurrent(Database& database) {
+  bool historyCurrent(SqliteConnection& database) {
     return version(database) >= history_version && !columnExists(database, "command", "command");
   }
 
-  void upgradeHistory(Database& database, ConcurrentMemory& memory) {
+  void upgradeHistory(SqliteConnection& database, ConcurrentMemory& memory) {
     stripOutputMarks(database, memory);
     keyDirectories(database, memory);
     normalizeCommands(database);
   }
 
-  bool enableHistoryIndex(Database& database) {
+  bool enableHistoryIndex(SqliteConnection& database) {
     // The matcher reads every text itself, folded as it folds: the trigram index over the texts
     // an earlier build of this version made has no reader.
     database.tryExecute("DROP TRIGGER IF EXISTS command_text_fts_insert; DROP TRIGGER IF EXISTS command_text_fts_delete; DROP TABLE IF EXISTS command_text_fts;");

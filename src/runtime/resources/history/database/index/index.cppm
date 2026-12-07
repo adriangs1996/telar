@@ -6,14 +6,14 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.wire.vocabulary;
 import telar.wire.history;
-import telar.runtime.resources.history.database.matching;
+import telar.runtime.resources.history.database.matcher;
 import telar.runtime.resources.history.database.match_pool;
 
 // The history in memory, for the searches a person types: one compact record per run and one per
 // distinct command, so a keystroke matches each command once and filters its runs without SQL.
 // The store loads it a page run a time from SQLite, then keeps it current with each change it
 // commits. It lives on the thread that reads; the writer hands it changes through a feed.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::history::database {
 
   // A run as the store hands it over, from a row it read or a write it committed.
   struct HistoryRunFacts {
@@ -56,7 +56,7 @@ export namespace telar::runtime {
 
   // A query as the index answers it, its directories already the keys the store matches by.
   struct HistoryIndexQuery {
-    const HistoryMatcher* matcher = nullptr;
+    const Matcher* matcher = nullptr;
     // Runs past this id are newer than the listing; 0 for every run.
     std::int64_t snapshot = 0;
     // [since, until) in milliseconds, each 0 when open.
@@ -135,7 +135,7 @@ export namespace telar::runtime {
     ds::Option<std::int32_t> last_exit;
   };
 
-  class HistoryIndex {
+  class Index {
   public:
     static constexpr std::size_t maximum_runs = std::size_t{1} << 21U;
     static constexpr std::size_t maximum_texts = std::size_t{1} << 20U;
@@ -145,13 +145,13 @@ export namespace telar::runtime {
     static constexpr std::size_t parallel_threshold = 10'000;
     static constexpr std::size_t chunk_texts = 1024;
 
-    HistoryIndex(ConcurrentMemory& memory, std::size_t workers);
+    Index(ConcurrentMemory& memory, std::size_t workers);
 
-    HistoryIndex(const HistoryIndex&) = delete;
-    HistoryIndex& operator=(const HistoryIndex&) = delete;
-    HistoryIndex(HistoryIndex&&) = delete;
-    HistoryIndex& operator=(HistoryIndex&&) = delete;
-    ~HistoryIndex();
+    Index(const Index&) = delete;
+    Index& operator=(const Index&) = delete;
+    Index(Index&&) = delete;
+    Index& operator=(Index&&) = delete;
+    ~Index();
 
     // Whether the index holds every run the store does. It does not while it loads, nor once a
     // bound above stopped it: the store then answers from SQL.
@@ -342,24 +342,24 @@ export namespace telar::runtime {
     Counted countScoped(const HistoryIndexStatsQuery& query, ds::Vec<std::uint64_t, ConcurrentMemory>& counts);
 
     // The texts the matcher matches, with their scores, from the cache or matched anew.
-    std::span<const Scored> match(const HistoryMatcher& matcher, const std::atomic<bool>* cancelled);
-    void matchInto(const HistoryMatcher& matcher, std::span<const Scored> candidates, std::size_t first_new, ds::Vec<Scored, ConcurrentMemory>& out, const std::atomic<bool>* cancelled);
+    std::span<const Scored> match(const Matcher& matcher, const std::atomic<bool>* cancelled);
+    void matchInto(const Matcher& matcher, std::span<const Scored> candidates, std::size_t first_new, ds::Vec<Scored, ConcurrentMemory>& out, const std::atomic<bool>* cancelled);
     // The text the `item`th candidate names: one of the earlier matches, then each text added
     // since they were found.
     [[nodiscard]] static std::uint32_t candidateText(std::span<const Scored> candidates, std::size_t first_new, std::size_t item) noexcept;
     // A text's score, run least 1 when it matched, 0 when it did not or has no run left.
-    [[nodiscard]] static std::uint32_t scoreText(const HistoryMatcher& matcher, std::uint32_t runs, HistoryText text, HistoryMatchWork& scratch) noexcept;
+    [[nodiscard]] static std::uint32_t scoreText(const Matcher& matcher, std::uint32_t runs, HistoryText text, HistoryMatchWork& scratch) noexcept;
     // Scores every candidate into keys_ across the pool's threads.
-    void matchInParallel(const HistoryMatcher& matcher, std::span<const Scored> candidates, std::size_t first_new, std::size_t total, const std::atomic<bool>* cancelled);
-    [[nodiscard]] ds::Option<std::size_t> cachedEntry(const HistoryMatcher& matcher) const noexcept;
-    [[nodiscard]] ds::Option<std::size_t> narrowerEntry(const HistoryMatcher& matcher) const noexcept;
+    void matchInParallel(const Matcher& matcher, std::span<const Scored> candidates, std::size_t first_new, std::size_t total, const std::atomic<bool>* cancelled);
+    [[nodiscard]] ds::Option<std::size_t> cachedEntry(const Matcher& matcher) const noexcept;
+    [[nodiscard]] ds::Option<std::size_t> narrowerEntry(const Matcher& matcher) const noexcept;
     [[nodiscard]] std::size_t freeCacheSlot() const noexcept;
     // Evicts the entries used least lately until the cache, with `incoming` more in `slot`, holds
     // run most cache_scored matches.
     void boundCache(std::size_t slot, std::size_t incoming) noexcept;
 
     ConcurrentMemory& memory_;
-    HistoryMatchPool pool_;
+    MatchPool pool_;
 
     // The runs, in the order of their ids, a column each.
     ds::Vec<std::int64_t, ConcurrentMemory> ids_;

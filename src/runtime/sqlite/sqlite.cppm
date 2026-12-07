@@ -20,15 +20,15 @@ export {
 
     // Trusted to keep the statements it hands out valid: SQLite keeps a connection's statements
     // across its other calls, and the connection finalizes a kept one only while none uses it.
-    class [[tbc::shared]] Database {
+    class [[tbc::shared]] SqliteConnection {
     public:
       // SQLite reads the path as a C string: the constructor copies it into one, so any view will do.
-      explicit Database(std::string_view path, DatabaseAccess access = DatabaseAccess::private_history);
-      ~Database();
-      Database(const Database&) = delete;
-      Database& operator=(const Database&) = delete;
-      Database(Database&&) = delete;
-      Database& operator=(Database&&) = delete;
+      explicit SqliteConnection(std::string_view path, DatabaseAccess access = DatabaseAccess::private_history);
+      ~SqliteConnection();
+      SqliteConnection(const SqliteConnection&) = delete;
+      SqliteConnection& operator=(const SqliteConnection&) = delete;
+      SqliteConnection(SqliteConnection&&) = delete;
+      SqliteConnection& operator=(SqliteConnection&&) = delete;
 
       void execute(std::string_view sql);
       bool tryExecute(std::string_view sql) noexcept;
@@ -80,7 +80,7 @@ export {
     public:
       // A prepared statement must be finalized before its database closes; a kept one, which
       // its database finalizes, is handed back to it.
-      explicit Statement(tbc::mut_a<Database> database, std::string_view sql, Preparation preparation = Preparation::once);
+      explicit Statement(tbc::mut_a<SqliteConnection> database, std::string_view sql, Preparation preparation = Preparation::once);
       ~Statement();
       Statement(const Statement&) = delete;
       Statement& operator=(const Statement&) = delete;
@@ -102,12 +102,12 @@ export {
     private:
       tbc::val_a<sqlite3_stmt*> statement_ = nullptr;
       // The database that keeps the statement, or null for one this finalizes.
-      tbc::val_a<Database*> keeper_ = nullptr;
+      tbc::val_a<SqliteConnection*> keeper_ = nullptr;
     };
 
     class Transaction {
     public:
-      explicit Transaction(Database& database);
+      explicit Transaction(SqliteConnection& database);
       ~Transaction();
       Transaction(const Transaction&) = delete;
       Transaction& operator=(const Transaction&) = delete;
@@ -117,7 +117,7 @@ export {
       void commit();
 
     private:
-      Database& database_;
+      SqliteConnection& database_;
       bool committed_ = false;
     };
 
@@ -125,7 +125,7 @@ export {
     // own: a savepoint, which nests.
     class WriteScope {
     public:
-      explicit WriteScope(Database& database);
+      explicit WriteScope(SqliteConnection& database);
       ~WriteScope();
       WriteScope(const WriteScope&) = delete;
       WriteScope& operator=(const WriteScope&) = delete;
@@ -135,7 +135,7 @@ export {
       void commit();
 
     private:
-      Database& database_;
+      SqliteConnection& database_;
       bool committed_ = false;
     };
 

@@ -13,7 +13,7 @@ import telar.base.text.utf8;
 import telar.wire.runtime;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history {
 
   namespace {
 
@@ -128,7 +128,7 @@ namespace telar::runtime {
     // Lets the connection end a statement while `cancelled` is set, for as long as it lives.
     class InterruptScope {
     public:
-      [[tbc::unchecked("cancelled is null, or outlives this scope")]] InterruptScope(Database& database, const std::atomic<bool>* cancelled) noexcept
+      [[tbc::unchecked("cancelled is null, or outlives this scope")]] InterruptScope(SqliteConnection& database, const std::atomic<bool>* cancelled) noexcept
           : database_(database) {
         [[tbc::unsafe("cancelled outlives this scope, whose destructor removes the handler")]] {
           database_.interruptWhen(cancelled);
@@ -147,7 +147,7 @@ namespace telar::runtime {
       InterruptScope& operator=(InterruptScope&&) = delete;
 
     private:
-      Database& database_;
+      SqliteConnection& database_;
     };
 
     void superseded(const QueryHistory& request, EncodedReply<ConcurrentMemory>& reply) {
@@ -193,7 +193,7 @@ namespace telar::runtime {
     using LegacyEntries = ds::Vec<LegacyEntry, ConcurrentMemory>;
 
     // The sessions an import made: those whose id is the identity of the source they name.
-    void findImportSessions(Database& database, ImportSessions& imports) {
+    void findImportSessions(SqliteConnection& database, ImportSessions& imports) {
       Statement sessions{database, "SELECT id, shell FROM session WHERE location_kind = 0 AND workspace_path = '' AND pane_id = location_id AND pane_id = tab_id"};
 
       while (sessions.next()) {
@@ -206,7 +206,7 @@ namespace telar::runtime {
 
     // A session's entries below first_entry, in the file's order, each with the time and identity
     // an import gives it now: runs of one command at one time count up as an import counts them.
-    void findLegacyEntries(Database& database, std::span<const std::uint8_t> session, ConcurrentMemory& memory, LegacyEntries& entries) {
+    void findLegacyEntries(SqliteConnection& database, std::span<const std::uint8_t> session, ConcurrentMemory& memory, LegacyEntries& entries) {
       ds::Map<std::uint64_t, std::uint32_t, ConcurrentMemory> runs{memory};
       Statement old{database, "SELECT c.id, c.started_at_ms, t.text FROM command c JOIN command_text t ON t.id = c.text_id WHERE c.session_id = ?1 AND c.sequence < ?2 ORDER BY c.sequence"};
 
@@ -229,7 +229,7 @@ namespace telar::runtime {
     // Imports before content identity numbered an entry by its line in the file, so lines a
     // trimmed file moved landed on taken numbers and were lost. Each such entry takes the
     // identity an import gives it now, once.
-    void rekeyImports(Database& database, ConcurrentMemory& memory) {
+    void rekeyImports(SqliteConnection& database, ConcurrentMemory& memory) {
       ImportSessions imports{memory};
       LegacyEntries entries{memory};
 
@@ -277,7 +277,7 @@ namespace telar::runtime {
 
     // What today's filters make of the entry `rows` stands on, and of its output, which `output`
     // reads; the redactions join `texts`.
-    RewriteChange decideRewrite(const HistoryFilters& filters, const HistoryRedaction& redaction, const Statement& rows, Statement& output, ds::String<ConcurrentMemory>& texts) {
+    RewriteChange decideRewrite(const HistoryFilters& filters, const Redaction& redaction, const Statement& rows, Statement& output, ds::String<ConcurrentMemory>& texts) {
       const auto id = rows.integer(0);
       const auto text = rows.text(1);
       const auto room = redaction.command();
@@ -355,7 +355,7 @@ namespace telar::runtime {
     // What a page of a rewrite reads, gathers and writes, and what it counted.
     struct RewritePage {
       const HistoryFilters& filters;
-      const HistoryRedaction& redaction;
+      const Redaction& redaction;
       Statement& rows;
       Statement& output;
       RewriteWriters& writers;
@@ -396,7 +396,7 @@ namespace telar::runtime {
 
   }
 
-  HistoryStore::HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters)
+  Database::Database(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters)
       : memory_(memory),
         filters_(filters),
         redaction_(memory),
@@ -433,18 +433,18 @@ namespace telar::runtime {
     }
   }
 
-  HistoryStore::~HistoryStore() {
+  Database::~Database() {
     try {
       flush();
     } catch (...) { // NOLINT(bugprone-empty-catch): a batch that cannot commit as the history closes is lost with the process, as it would be in a crash
     }
   }
 
-  void HistoryStore::separateLanes() {
+  void Database::separateLanes() {
     lanes_ = true;
   }
 
-  void HistoryStore::upgrade() {
+  void Database::upgrade() {
     if (prepared_) {
       return;
     }
@@ -466,7 +466,7 @@ namespace telar::runtime {
     upgraded_.store(true, std::memory_order_release);
   }
 
-  bool HistoryStore::readable(std::uint64_t request_id, EncodedReply<ConcurrentMemory>& reply) {
+  bool Database::readable(std::uint64_t request_id, EncodedReply<ConcurrentMemory>& reply) {
     // One thread does everything: it upgrades the file itself.
     if (!lanes_) {
       upgrade();
@@ -481,11 +481,11 @@ namespace telar::runtime {
     return false;
   }
 
-  HistoryWriteOptions HistoryStore::writeOptions() noexcept {
+  HistoryWriteOptions Database::writeOptions() noexcept {
     return {.host = host_.view(), .store_failed = filters_.store_failed, .keys = &keys_, .memory = &memory_};
   }
 
-  PaneHistoryWriter& HistoryStore::paneWriter() {
+  PaneHistoryWriter& Database::paneWriter() {
     if (!pane_writer_) {
       pane_writer_.emplace(database_, &log_, writeOptions());
     }
@@ -493,7 +493,7 @@ namespace telar::runtime {
     return pane_writer_.getMut();
   }
 
-  void HistoryStore::forgetTexts() noexcept {
+  void Database::forgetTexts() noexcept {
     if (pane_writer_) {
       pane_writer_.getMut().forgetTexts();
     }
@@ -503,7 +503,7 @@ namespace telar::runtime {
     }
   }
 
-  std::unique_lock<std::mutex> HistoryStore::readLock() {
+  std::unique_lock<std::mutex> Database::readLock() {
     if (lanes_ && !reader_) {
       return std::unique_lock{shared_connection_};
     }
@@ -511,12 +511,12 @@ namespace telar::runtime {
     return {};
   }
 
-  Database& HistoryStore::readerOf(ds::Option<Database>& reader, Database& writer) noexcept {
+  SqliteConnection& Database::readerOf(ds::Option<SqliteConnection>& reader, SqliteConnection& writer) noexcept {
     return reader ? reader.getMut() : writer;
   }
 
   template <typename Write>
-  void HistoryStore::write(Write&& body) {
+  void Database::write(Write&& body) {
     const auto lock = readLock();
     const auto mark = log_.mark();
 
@@ -532,14 +532,14 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryStore::beginBatch() {
+  void Database::beginBatch() {
     database_.execute("BEGIN IMMEDIATE");
     batch_open_ = true;
     batch_count_ = 0;
     batch_started_ = std::chrono::steady_clock::now();
   }
 
-  void HistoryStore::flush() {
+  void Database::flush() {
     if (!batch_open_) {
       return;
     }
@@ -559,7 +559,7 @@ namespace telar::runtime {
     publish();
   }
 
-  void HistoryStore::publish() {
+  void Database::publish() {
     if (log_.empty()) {
       return;
     }
@@ -655,11 +655,11 @@ namespace telar::runtime {
     std::swap(out, changes_);
   }
 
-  void HistoryStore::takeChanges(ds::Vec<HistoryChanged, ConcurrentMemory>& out) {
+  void Database::takeChanges(ds::Vec<HistoryChanged, ConcurrentMemory>& out) {
     notices_.take(out);
   }
 
-  void HistoryStore::reap() {
+  void Database::reap() {
     // A run still running when the runtime that recorded it stopped never finishes: it was
     // interrupted, when its session ended or, unknown, as it started.
     database_.execute(R"sql(
@@ -669,7 +669,7 @@ WHERE status = 2
 )sql");
   }
 
-  void HistoryStore::reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::reportAgentCommand(const ReportAgentCommand& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
     upgrade();
 
     // A redacted command is copied out of the room, which the next write fills again; only a
@@ -706,7 +706,7 @@ WHERE status = 2
     reply.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  void HistoryStore::record(const HistoryEventView& event) {
+  void Database::record(const HistoryEventView& event) {
     upgrade();
 
     // What the filters keep of the command and its output, redacted where they say: a redaction
@@ -776,13 +776,13 @@ WHERE status = 2
     }
   }
 
-  bool HistoryStore::accepts(const HistoryEventView& event) const noexcept {
+  bool Database::accepts(const HistoryEventView& event) const noexcept {
     const bool command = event.kind == HistoryEventKind::command_finished || event.kind == HistoryEventKind::command_started;
 
     return !command || filters_.recordsPane(event.command.command, event.command.directory);
   }
 
-  void HistoryStore::importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     upgrade();
     flush();
     write([&] {
@@ -849,7 +849,7 @@ WHERE status = 2
     reply.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  void HistoryStore::remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     upgrade();
     const auto id = integer(request.id);
     std::int64_t removed = 0;
@@ -869,7 +869,7 @@ WHERE status = 2
     reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
   }
 
-  void HistoryStore::removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::removeCommand(const DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply) {
     upgrade();
     const auto id = integer(request.id);
     std::int64_t removed = 0;
@@ -903,7 +903,7 @@ WHERE status = 2
     reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
   }
 
-  void HistoryStore::appendPruneFilters(ds::String<ConcurrentMemory>& sql, const RewriteHistory& request) {
+  void Database::appendPruneFilters(ds::String<ConcurrentMemory>& sql, const RewriteHistory& request) {
     if (!request.match.empty()) {
       // Each text once, folded as the matcher folds: a substring of any length.
       sql.append(" AND c.text_id IN (SELECT id FROM command_text WHERE instr(telar_fold(text), telar_fold(?3)) > 0)");
@@ -921,7 +921,7 @@ WHERE status = 2
     sql.append(" AND c.status != 2");
   }
 
-  void HistoryStore::bindPruneFilters(Statement& statement, const RewriteHistory& request, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
+  void Database::bindPruneFilters(Statement& statement, const RewriteHistory& request, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
     if (!request.match.empty()) {
       statement.bind(query_parameter::match, request.match);
     }
@@ -933,7 +933,7 @@ WHERE status = 2
     bindScope(statement, request.scope, request.scope_value, keys, key);
   }
 
-  void HistoryStore::prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::prune(const PruneHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     const RewriteHistory matched{.scope = request.scope, .scope_value = request.scope_value, .before_ms = request.before_ms, .failed_only = request.failed_only, .match = request.match};
 
     upgrade();
@@ -981,7 +981,7 @@ WHERE status = 2
     reply.send(HistoryPruned{.request_id = request.request_id, .removed = static_cast<std::uint64_t>(removed)});
   }
 
-  void HistoryStore::rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::rewrite(const RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     constexpr std::int64_t page_rows = 256;
     HistoryRewritten result{.request_id = request.request_id};
 
@@ -1039,7 +1039,7 @@ WHERE status = 2
     reply.send(result);
   }
 
-  void HistoryStore::choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::choose(const ChooseHistoryEntry& request, EncodedReply<ConcurrentMemory>& reply) {
     upgrade();
     flush();
 
@@ -1055,7 +1055,7 @@ WHERE status = 2
     reply.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  void HistoryStore::maintain(std::int64_t now_ms) {
+  void Database::maintain(std::int64_t now_ms) {
     upgrade();
     constexpr std::int64_t interval_ms = std::int64_t{10} * 60 * 1000;
 
@@ -1095,7 +1095,7 @@ WHERE status = 2
     database_.tryExecute("PRAGMA optimize");
   }
 
-  void HistoryStore::convertVacuum() {
+  void Database::convertVacuum() {
     constexpr std::int64_t free_share = 4;
 
     if (vacuum_checked_) {
@@ -1119,7 +1119,7 @@ WHERE status = 2
     database_.tryExecute("PRAGMA auto_vacuum = INCREMENTAL; VACUUM;");
   }
 
-  void HistoryStore::retain(std::int64_t now_ms) {
+  void Database::retain(std::int64_t now_ms) {
     constexpr std::int64_t chunk = 10'000;
     const auto& kept = filters_.retention;
 
@@ -1188,7 +1188,7 @@ WHERE status = 2
   // prune with keep_runs keeps them. Only a command run since the last pass can hold one too
   // many, so a pass reads those commands alone, through their index; a running run does not
   // count until it ends, so the mark stays before it.
-  void HistoryStore::keepNewestRuns(std::uint32_t keep) {
+  void Database::keepNewestRuns(std::uint32_t keep) {
     constexpr std::int64_t chunk = 10'000;
 
     if (keep != deduplicated_keep_) {
@@ -1223,7 +1223,7 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::checkpoint() noexcept {
+  void Database::checkpoint() noexcept {
     constexpr off_t wal_bound = off_t{32} * 1024 * 1024;
 
     if (path_.view() == ":memory:") {
@@ -1258,11 +1258,11 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::apply() {
+  void Database::apply() {
     applyChanges(feed_, applying_, index_);
   }
 
-  void HistoryStore::applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, HistoryIndex& index) try {
+  void Database::applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, Index& index) try {
     feed.drain(applying);
     for (const auto& change : applying.view()) {
       switch (change.kind) {
@@ -1295,7 +1295,7 @@ WHERE status = 2
     throw;
   }
 
-  bool HistoryStore::loadIndex(std::size_t pages) try {
+  bool Database::loadIndex(std::size_t pages) try {
     if (index_.complete() || index_.overflowed()) {
       return index_.complete();
     }
@@ -1342,7 +1342,7 @@ WHERE status = 2
     throw;
   }
 
-  void HistoryStore::warm() {
+  void Database::warm() {
     if (!upgraded_.load(std::memory_order_acquire)) {
       return;
     }
@@ -1353,14 +1353,14 @@ WHERE status = 2
     loadIndex(0);
   }
 
-  std::int64_t HistoryStore::newestId() {
+  std::int64_t Database::newestId() {
     Statement boundary{readerOf(reader_, database_), "SELECT COALESCE(MAX(id), 0) FROM command", Preparation::kept};
 
     checkRow(boundary);
     return boundary.integer(0);
   }
 
-  void HistoryStore::query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
+  void Database::query(QueryHistory request, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
     TELAR_TRACE("history.query");
     if (!readable(request.request_id, reply)) {
       return;
@@ -1400,7 +1400,7 @@ WHERE status = 2
       return;
     }
 
-    const HistoryMatcher matcher{memory_, request.match, request.query};
+    const Matcher matcher{memory_, request.match, request.query};
 
     loadIndex(0);
     if (index_.complete()) {
@@ -1422,7 +1422,7 @@ WHERE status = 2
     }
   }
 
-  HistoryIndexQuery HistoryStore::indexQuery(const QueryHistory& request, const HistoryMatcher& matcher, const std::atomic<bool>* cancelled) {
+  HistoryIndexQuery Database::indexQuery(const QueryHistory& request, const Matcher& matcher, const std::atomic<bool>* cancelled) {
     return {
         .matcher = &matcher,
         .snapshot = integer(request.snapshot_id),
@@ -1450,7 +1450,7 @@ WHERE status = 2
     };
   }
 
-  void HistoryStore::detailSql(ds::String<ConcurrentMemory>& sql) {
+  void Database::detailSql(ds::String<ConcurrentMemory>& sql) {
     // The details of up to detail_batch runs at once, in the order the page lists them.
     sql.append("SELECT ");
     sql.append(HistoryRows::entry_columns);
@@ -1467,7 +1467,7 @@ WHERE status = 2
     sql.append(" END");
   }
 
-  void HistoryStore::queryIndex(const QueryHistory& request, const HistoryMatcher& matcher, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
+  void Database::queryIndex(const QueryHistory& request, const Matcher& matcher, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled) {
     auto query = indexQuery(request, matcher, cancelled);
 
     if (request.scope == HistoryScope::cwd || request.scope == HistoryScope::workspace) {
@@ -1537,7 +1537,7 @@ WHERE status = 2
     reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .has_more = more, .entries = rows_.entries()});
   }
 
-  bool HistoryStore::listSqlByTime(const QueryHistory& request, const HistoryMatcher& matcher, Statement& statement, HistoryRows& rows, HistoryMatchWork& scratch, ConcurrentMemory& memory) { // NOLINT(readability-function-size): the store's parts it lends the scan, each borrowed apart
+  bool Database::listSqlByTime(const QueryHistory& request, const Matcher& matcher, Statement& statement, HistoryRows& rows, HistoryMatchWork& scratch, ConcurrentMemory& memory) { // NOLINT(readability-function-size): the store's parts it lends the scan, each borrowed apart
     HashSet seen{memory};
     ds::Array<HistoryRange, max_history_match_ranges> ranges{};
     const std::uint32_t skip = request.after_id != 0 ? 0 : request.offset;
@@ -1574,7 +1574,7 @@ WHERE status = 2
     return false;
   }
 
-  bool HistoryStore::rankSql(const QueryHistory& request, const HistoryMatcher& matcher, Statement& statement, ds::Vec<RankedEntry, ConcurrentMemory>& ranked, HistoryMatchWork& scratch, ConcurrentMemory& memory) { // NOLINT(readability-function-size): the store's parts it lends the scan, each borrowed apart
+  bool Database::rankSql(const QueryHistory& request, const Matcher& matcher, Statement& statement, ds::Vec<RankedEntry, ConcurrentMemory>& ranked, HistoryMatchWork& scratch, ConcurrentMemory& memory) { // NOLINT(readability-function-size): the store's parts it lends the scan, each borrowed apart
     HashSet seen{memory};
     std::uint32_t order = 0;
 
@@ -1596,7 +1596,7 @@ WHERE status = 2
     return false;
   }
 
-  void HistoryStore::sqlOf(const QueryHistory& request, ds::String<ConcurrentMemory>& sql) const {
+  void Database::sqlOf(const QueryHistory& request, ds::String<ConcurrentMemory>& sql) const {
     // The snapshot is +id, so SQLite walks the start time's index and stops at the page instead
     // of reading the whole range of ids and sorting it.
     sql.append("SELECT ");
@@ -1620,12 +1620,12 @@ WHERE status = 2
     sql.append(" ORDER BY c.started_at_ms DESC, c.id DESC");
   }
 
-  bool HistoryStore::paged(const QueryHistory& request) noexcept {
+  bool Database::paged(const QueryHistory& request) noexcept {
     // A list of each command once reads the runs before the cursor too: see beforeCursor.
     return request.after_id != 0 && !request.distinct && (request.output || !ranked(request));
   }
 
-  void HistoryStore::bindQuery(Statement& statement, const QueryHistory& request, bool indexed, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
+  void Database::bindQuery(Statement& statement, const QueryHistory& request, bool indexed, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
     statement.bind(query_parameter::snapshot, integer(request.snapshot_id));
     if (request.output && indexed) {
       bindPhrase(statement, request.query);
@@ -1640,7 +1640,7 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::plan(QueryHistory request, ds::String<ConcurrentMemory>& out) {
+  void Database::plan(QueryHistory request, ds::String<ConcurrentMemory>& out) {
     const auto lock = readLock();
     auto sql = string("EXPLAIN QUERY PLAN ");
 
@@ -1662,7 +1662,7 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::querySql(const QueryHistory& request, const HistoryMatcher& matcher, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::querySql(const QueryHistory& request, const Matcher& matcher, EncodedReply<ConcurrentMemory>& reply) {
     // The runs newest first, matched as they are read: what answers while the index loads, and
     // once a history grew past the index's bounds.
     auto sql = string("");
@@ -1714,7 +1714,7 @@ WHERE status = 2
     reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .has_more = capped || start + rows_.entries().size() < ranked_entries.size(), .entries = rows_.entries()});
   }
 
-  HistoryStore::Excerpt HistoryStore::excerptOf(const HistoryMatcher& matcher, std::string_view plain, HistoryMatchWork& scratch) {
+  Database::Excerpt Database::excerptOf(const Matcher& matcher, std::string_view plain, HistoryMatchWork& scratch) {
     constexpr std::size_t excerpt_before = 120;
     ds::Array<HistoryRange, 1> first{};
     const bool matched = matcher.ranges({.original = plain, .folded = plain}, first.viewMut(), scratch) == 1;
@@ -1733,7 +1733,7 @@ WHERE status = 2
     return excerpt;
   }
 
-  void HistoryStore::queryOutput(const QueryHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::queryOutput(const QueryHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     // The runs whose captured output holds the query, newest first, each with a piece of its
     // output around the match: a substring, whatever the mode, as the output is not a command.
     auto sql = string("");
@@ -1744,7 +1744,7 @@ WHERE status = 2
 
     bindQuery(statement, request, indexed, keys_, scope_key_);
 
-    const HistoryMatcher matcher{memory_, HistoryMatch::substring, request.query};
+    const Matcher matcher{memory_, HistoryMatch::substring, request.query};
     HashSet seen{memory_};
     const std::uint32_t skip = request.after_id != 0 ? 0 : request.offset;
     std::uint32_t skipped = 0;
@@ -1777,7 +1777,7 @@ WHERE status = 2
     reply.send(HistoryResults{.request_id = request.request_id, .snapshot_id = request.snapshot_id, .has_more = more, .entries = rows_.entries()});
   }
 
-  void HistoryStore::readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::readOutput(const ReadHistoryOutput& request, EncodedReply<ConcurrentMemory>& reply) {
     // An older file's outputs may still hold the marks its upgrade strips.
     if (!readable(request.request_id, reply)) {
       return;
@@ -1800,7 +1800,7 @@ WHERE status = 2
     reply.send(result);
   }
 
-  void HistoryStore::workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::workspaces(const QueryHistoryWorkspaces& request, EncodedReply<ConcurrentMemory>& reply) {
     const auto lock = readLock();
 
     rows_.clear();
@@ -1835,7 +1835,7 @@ WHERE status = 2
     reply.send(result);
   }
 
-  void HistoryStore::stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::stats(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!readable(request.request_id, reply)) {
       return;
     }
@@ -1870,7 +1870,7 @@ WHERE status = 2
     reply.send(HistoryStatsResult{.request_id = request.request_id, .total = counted.total, .unique = counted.unique, .top = std::span{top}.first(count)});
   }
 
-  void HistoryStore::statsSql(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::statsSql(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply) {
     // Every command counts toward its group, not only the most frequent: a group spread over
     // many variants, as `git commit -m ...` is, has all its runs.
     auto sql = string("SELECT t.text, COUNT(*) FROM command c JOIN command_text t ON t.id = c.text_id WHERE 1=1");
@@ -1922,11 +1922,11 @@ WHERE status = 2
     reply.send(result);
   }
 
-  ds::String<ConcurrentMemory> HistoryStore::string(std::string_view value) const {
+  ds::String<ConcurrentMemory> Database::string(std::string_view value) const {
     return ds::String<ConcurrentMemory>{memory_, value};
   }
 
-  std::int64_t HistoryStore::integer(std::uint64_t value) {
+  std::int64_t Database::integer(std::uint64_t value) {
     if (value > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
       throw RequestError{FailureCode::invalid_request, "History identity exceeds the database integer range"};
     }
@@ -1934,13 +1934,13 @@ WHERE status = 2
     return static_cast<std::int64_t>(value);
   }
 
-  void HistoryStore::checkRow(Statement& statement) {
+  void Database::checkRow(Statement& statement) {
     if (!statement.next()) {
       throw RequestError{FailureCode::internal, "Expected history row is absent"};
     }
   }
 
-  bool HistoryStore::useIndex(std::string_view query) const noexcept {
+  bool Database::useIndex(std::string_view query) const noexcept {
     // A UTF-8 continuation byte is 10xxxxxx; every other byte starts a character.
     constexpr unsigned continuation_mask = 0xc0;
     constexpr unsigned continuation_tag = 0x80;
@@ -1953,7 +1953,7 @@ WHERE status = 2
     return indexed_ && characters >= 3;
   }
 
-  void HistoryStore::bindPhrase(Statement& statement, std::string_view query) {
+  void Database::bindPhrase(Statement& statement, std::string_view query) {
     // A phrase of the output index's trigrams: the query whole, its quotes doubled, at most
     // twice the bytes of the longest query.
     constexpr std::size_t phrase_bytes = (QueryHistory::maximum_query_bytes * 2) + 2;
@@ -1972,7 +1972,7 @@ WHERE status = 2
     statement.bind(query_parameter::match, std::string_view{quoted.data(), length});
   }
 
-  void HistoryStore::appendScope(ds::String<ConcurrentMemory>& sql, HistoryScope scope, bool preload) {
+  void Database::appendScope(ds::String<ConcurrentMemory>& sql, HistoryScope scope, bool preload) {
     switch (scope) {
     case HistoryScope::global:
       break;
@@ -1988,7 +1988,7 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::bindScope(Statement& statement, HistoryScope scope, const HistoryScopeValue& value, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
+  void Database::bindScope(Statement& statement, HistoryScope scope, const HistoryScopeValue& value, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
     if (scope == HistoryScope::pane) {
       statement.bind(query_parameter::scope, integer(std::get<std::uint64_t>(value)));
     } else if (scope != HistoryScope::global) {
@@ -1998,7 +1998,7 @@ WHERE status = 2
     }
   }
 
-  void HistoryStore::appendFilters(ds::String<ConcurrentMemory>& sql, const QueryHistory& request) {
+  void Database::appendFilters(ds::String<ConcurrentMemory>& sql, const QueryHistory& request) {
     if (request.failed_only) {
       sql.append(" AND c.exit_code IS NOT NULL AND c.exit_code <> 0 AND c.status = 0");
     }
@@ -2039,7 +2039,7 @@ WHERE status = 2
     appendScope(sql, request.scope, request.preload);
   }
 
-  void HistoryStore::bindFilters(Statement& statement, const QueryHistory& request, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
+  void Database::bindFilters(Statement& statement, const QueryHistory& request, DirectoryKeys& keys, FixedText<PATH_MAX>& key) {
     if (request.exit_code) {
       statement.bind(query_parameter::exit_code, std::int64_t{*request.exit_code});
     }

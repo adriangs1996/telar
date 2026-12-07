@@ -67,9 +67,9 @@ export namespace telar::runtime {
 
   private:
     ConcurrentMemory& memory_;
-    Database database_;
+    SqliteConnection database_;
     ds::Vec<char, ConcurrentMemory> text_;
-    // Each views `text_`, so the store is pinned: Database cannot move.
+    // Each views `text_`, so the store is pinned: SqliteConnection cannot move.
     tbc::val_self<ds::Vec<StoredComment, ConcurrentMemory>> comments_;
   };
 

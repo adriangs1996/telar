@@ -3,12 +3,12 @@ module telar.runtime.resources.history.database.match_pool;
 import std;
 import telar.platform.thread;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history::database {
 
-  HistoryMatchPool::HistoryMatchPool(std::size_t workers) noexcept
+  MatchPool::MatchPool(std::size_t workers) noexcept
       : workers_(std::clamp<std::size_t>(workers, 1, maximum_workers)) {}
 
-  HistoryMatchPool::~HistoryMatchPool() {
+  MatchPool::~MatchPool() {
     {
       const std::scoped_lock lock{mutex_};
 
@@ -21,11 +21,11 @@ namespace telar::runtime {
     }
   }
 
-  std::size_t HistoryMatchPool::workers() const noexcept {
+  std::size_t MatchPool::workers() const noexcept {
     return started_ ? helpers_started_ + 1 : workers_;
   }
 
-  void HistoryMatchPool::start() noexcept {
+  void MatchPool::start() noexcept {
     started_ = true;
     for (std::size_t worker = 1; worker < workers_; ++worker) {
       try {
@@ -42,7 +42,7 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryMatchPool::dispatch(std::size_t chunks, Call call, void* context) {
+  void MatchPool::dispatch(std::size_t chunks, Call call, void* context) {
     if (!started_) {
       start();
     }
@@ -79,7 +79,7 @@ namespace telar::runtime {
     context_ = nullptr;
   }
 
-  void HistoryMatchPool::drain(std::size_t worker) noexcept {
+  void MatchPool::drain(std::size_t worker) noexcept {
     for (;;) {
       const auto chunk = next_.fetch_add(1, std::memory_order_relaxed);
       if (chunk >= chunks_) {
@@ -90,7 +90,7 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryMatchPool::help(std::size_t worker) noexcept {
+  void MatchPool::help(std::size_t worker) noexcept {
     std::uint64_t seen = 0;
 
     for (;;) {

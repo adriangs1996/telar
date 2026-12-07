@@ -69,6 +69,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
 
   namespace {
 
@@ -201,7 +202,7 @@ namespace {
         checkLaunchRollback(memory, service);
       }
 
-      Database database{path.c_str(), DatabaseAccess::read_only};
+      SqliteConnection database{path.c_str(), DatabaseAccess::read_only};
       Statement row{database, "SELECT pane_id, pane_generation, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms, failed_at_ms, phase, cause FROM launch_attempt ORDER BY id"};
 
       check(row.next());
@@ -220,7 +221,7 @@ namespace {
 
     template <ConcurrentAllocator Memory>
     void checkLaunchEventOwnership(Memory& memory) {
-      Database database{":memory:"};
+      SqliteConnection database{":memory:"};
 
       migrateHistory(database);
       LaunchHistoryWriter writer{database};

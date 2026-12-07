@@ -24,6 +24,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
 
   template <typename Message>
   Message decodeReply(const EncodedReply<ConcurrentMemory>& reply, std::span<Byte> storage_bytes) {
@@ -61,11 +62,11 @@ namespace {
     return HistorySession{.id = {identity}, .pane = 1, .workspace_path = workspace, .shell = "/bin/sh"};
   }
 
-  void finished(HistoryStore& store, const HistorySession& owner, std::string_view command, std::string_view directory, ds::Option<int> exit_code = 0) {
+  void finished(Database& store, const HistorySession& owner, std::string_view command, std::string_view directory, ds::Option<int> exit_code = 0) {
     store.record({.kind = HistoryEventKind::command_finished, .session = owner, .command = {.command = command, .directory = directory, .started = {}, .exit_code = exit_code}});
   }
 
-  std::vector<std::string> commands(HistoryStore& store, EncodedReply<ConcurrentMemory>& reply, QueryHistory query) {
+  std::vector<std::string> commands(Database& store, EncodedReply<ConcurrentMemory>& reply, QueryHistory query) {
     std::vector<Byte> storage(8 * 1024 * 1024);
 
     store.query(query, reply);
@@ -107,7 +108,7 @@ namespace {
     IndexAllocationGate gate;
     SynchronizedAllocator synchronized{gate};
     MemoryAdapter memory{synchronized};
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply<ConcurrentMemory> reply{memory};
     const auto owner = session(1, "/workspace");
     const QueryHistory query{.request_id = 1, .query = "printf", .limit = 10};
@@ -162,7 +163,7 @@ namespace {
 
     // The tables as a release before tabs, titles and agent authors wrote them.
     {
-      Database legacy{path.c_str()};
+      SqliteConnection legacy{path.c_str()};
 
       legacy.execute(R"sql(
 CREATE TABLE history_schema (version INTEGER NOT NULL);
@@ -180,7 +181,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 )sql");
     }
 
-    HistoryStore store{memory, path.c_str()};
+    Database store{memory, path.c_str()};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
 
@@ -208,13 +209,13 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
                         signature + "\x1b\\";
 
     {
-      HistoryStore store{memory, path.c_str()};
+      Database store{memory, path.c_str()};
 
       finished(store, session(1, "/work"), "ls", "/work");
     }
 
     {
-      Database database{path.c_str()};
+      SqliteConnection database{path.c_str()};
       Statement output{database, "INSERT INTO command_output (command_id, content, truncated, observed_bytes) VALUES (1, ?1, 0, 0)"};
 
       output.bind(1, std::string_view{marked});
@@ -222,7 +223,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       database.execute("UPDATE history_schema SET version = 5");
     }
 
-    HistoryStore store{memory, path.c_str()};
+    Database store{memory, path.c_str()};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
 
@@ -239,7 +240,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testRemovesEveryRunOfACommand() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
     const auto owner = session(1, "/work");
@@ -258,12 +259,12 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testFuzzyCapCountsCommands() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const auto owner = session(1, "/work");
 
     finished(store, owner, "needle in the haystack", "/work");
-    for (std::size_t index = 0; index <= HistoryStore::maximum_fuzzy_candidates; ++index) {
+    for (std::size_t index = 0; index <= Database::maximum_fuzzy_candidates; ++index) {
       finished(store, owner, "make", "/work");
     }
 
@@ -275,7 +276,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testFoldsCaseAtAnyLength() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const auto owner = session(1, "/work");
 
@@ -304,7 +305,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 
     std::filesystem::create_directory(path);
     std::filesystem::create_directory_symlink(path, linked);
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
 
@@ -332,18 +333,18 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     std::filesystem::create_directory(path);
     std::filesystem::create_directory_symlink(path, linked);
     {
-      HistoryStore store{memory, file.c_str()};
+      Database store{memory, file.c_str()};
 
       finished(store, session(1, linked), "before the keys", linked);
     }
 
     {
-      Database database{file.c_str()};
+      SqliteConnection database{file.c_str()};
 
       database.execute("UPDATE command SET cwd_key = '', workspace_key = ''; UPDATE history_schema SET version = 6");
     }
 
-    HistoryStore store{memory, file.c_str()};
+    Database store{memory, file.c_str()};
     EncodedReply reply{memory};
 
     check(commands(store, reply, QueryHistory{.request_id = 1, .scope = HistoryScope::cwd, .scope_value = std::string_view{path}, .limit = 10}) == std::vector<std::string>{"before the keys"}, "a stored command matches its directory's real path");
@@ -353,7 +354,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testFailedWriteRollsBack() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     bool refused = false;
 
@@ -373,7 +374,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testPageRespectsPayloadCap() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(8 * 1024 * 1024);
     const auto owner = session(1, "/tmp");
@@ -416,7 +417,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testPruneFailedOnly() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
     const auto owner = session(1, "/tmp");
@@ -433,7 +434,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testWorkspaceScope() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
 
@@ -454,7 +455,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testWorkspacesListEachRecordedPathOnce() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
 
@@ -477,7 +478,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testWorkspacesSkipNoPathsAgainstTheLimit() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(2 * 1024 * 1024);
 
@@ -499,7 +500,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testStatsOfALongCommand() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(256 * 1024);
 
@@ -552,7 +553,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     bool refused = false;
 
     try {
-      HistoryStore store{memory, path.c_str()};
+      Database store{memory, path.c_str()};
     } catch (const std::exception&) {
       refused = true;
     }
@@ -567,7 +568,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     writeFile(shared, "", 0600);
     check(::link(shared.c_str(), linked.c_str()) == 0);
     const auto open = [&] {
-      HistoryStore store{memory, linked.c_str()};
+      Database store{memory, linked.c_str()};
     };
 
     check(requestFailure(open) == FailureCode::permission_denied, "the history opened a hard-linked file");
@@ -581,7 +582,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
 
     // A file an older release or a wide umask left readable by others.
     writeFile(path, "", 0644);
-    HistoryStore store{memory, path.c_str()};
+    Database store{memory, path.c_str()};
 
     check(permissions(path) == 0600, "the history file stays readable by others");
   }
@@ -589,7 +590,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testAuthorFilter() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     RequestContext context{.location = {.workspace = {.id = 1}, .tab_id = 1}, .workspace_path = "/tmp"};
 
@@ -605,7 +606,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testShortQuerySubstring() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const auto owner = session(1, "/tmp");
 
@@ -625,7 +626,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testDistinctListsEachCommandOnce() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const auto owner = session(1, "/tmp");
 
@@ -642,7 +643,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testQueryWithDoubleQuote() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const auto owner = session(1, "/tmp");
 
@@ -654,7 +655,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testExactEntryQuery() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
     const auto owner = session(1, "/tmp");
@@ -685,7 +686,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     const auto path = directory.file("history.db");
 
     {
-      HistoryStore store{memory, path.c_str()};
+      Database store{memory, path.c_str()};
 
       finished(store, session(1, "/tmp"), "stored", "/tmp");
     }
@@ -693,12 +694,12 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     // Values no release writes, as an external tool or a newer release could leave them.
     for (const char* corruption : {"UPDATE command SET status = 9", "UPDATE command SET status = 0, author = 7"}) {
       {
-        Database database{path.c_str()};
+        SqliteConnection database{path.c_str()};
 
         database.execute(corruption);
       }
 
-      HistoryStore store{memory, path.c_str()};
+      Database store{memory, path.c_str()};
       EncodedReply reply{memory};
 
       const auto query = [&] {
@@ -712,7 +713,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testAgentCommandWithoutToolCall() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     std::vector<Byte> storage(64 * 1024);
     RequestContext context{.location = {.workspace = {.id = 1}, .tab_id = 1}, .workspace_path = "/tmp"};
@@ -736,7 +737,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testRejectsIdentitiesBeyondInt64() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     constexpr auto beyond = static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1;
 
@@ -762,7 +763,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     check(commands(store, reply, QueryHistory{.request_id = 4, .limit = 10}) == std::vector<std::string>{"first imported", "second imported"});
   }
 
-  void importLines(HistoryStore& store, EncodedReply<ConcurrentMemory>& reply, std::string_view source, std::span<const ImportHistoryEntry> entries) {
+  void importLines(Database& store, EncodedReply<ConcurrentMemory>& reply, std::string_view source, std::span<const ImportHistoryEntry> entries) {
     store.importEntries(ImportHistory{.request_id = 1, .source = source, .entries = entries}, reply);
   }
 
@@ -771,7 +772,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testReimportOfTrimmedFileAddsOnlyNewRuns() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const ds::Array<ImportHistoryEntry, 3> first{ImportHistoryEntry{1000, "make"}, ImportHistoryEntry{2000, "make test"}, ImportHistoryEntry{3000, "git push"}};
     const ds::Array<ImportHistoryEntry, 3> trimmed{ImportHistoryEntry{2000, "make test"}, ImportHistoryEntry{3000, "git push"}, ImportHistoryEntry{4000, "git pull"}};
@@ -787,7 +788,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testIdenticalRunsAreKeptApart() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     const ds::Array<ImportHistoryEntry, 3> runs{ImportHistoryEntry{0, "ls"}, ImportHistoryEntry{1, "ls"}, ImportHistoryEntry{2, "ls"}};
 
@@ -804,7 +805,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     HistoryFilters filters;
 
     filters.commands.append("vault login");
-    HistoryStore store{memory, ":memory:", filters};
+    Database store{memory, ":memory:", filters};
     EncodedReply reply{memory};
     const ds::Array<ImportHistoryEntry, 4> lines{ImportHistoryEntry{1000, "vault login -method=oidc"}, ImportHistoryEntry{2000, " echo private"}, ImportHistoryEntry{3000, "export API_TOKEN=abc123"}, ImportHistoryEntry{4000, "echo kept"}};
 
@@ -817,7 +818,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
   void testCapturedOutputKeepsNoSecret() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    HistoryStore store{memory, ":memory:"};
+    Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     // The name and its value are put together here, so no line of the source pairs a credential's
     // name with a quoted value.
@@ -846,11 +847,11 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     const ImportIdentity identity{source};
 
     {
-      HistoryStore created{memory, path.c_str()};
+      Database created{memory, path.c_str()};
     }
 
     {
-      Database database{path.c_str()};
+      SqliteConnection database{path.c_str()};
       Statement owner{database, "INSERT INTO session(id, pane_id, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms) VALUES(?1, ?2, 0, ?2, ?2, '', ?3, 0)"};
 
       owner.bind(1, std::span{identity.session});
@@ -871,7 +872,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       }
     }
 
-    HistoryStore store{memory, path.c_str()};
+    Database store{memory, path.c_str()};
     EncodedReply reply{memory};
     const ds::Array<ImportHistoryEntry, 4> grown{ImportHistoryEntry{0, "ls"}, ImportHistoryEntry{1, "ls"}, ImportHistoryEntry{0, "make"}, ImportHistoryEntry{5000, "new"}};
 
@@ -887,7 +888,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     HistoryFilters filters;
 
     filters.directories.append("/private");
-    HistoryStore store{memory, ":memory:", filters};
+    Database store{memory, ":memory:", filters};
     EncodedReply reply{memory};
     const ds::Array<ImportHistoryEntry, 3> entries{
         ImportHistoryEntry{.started_at_ms = 1000, .command = "make", .cwd = "/src", .exit_code = 2, .duration_ns = 5'000'000'000},
@@ -920,7 +921,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
       HistoryFilters lenient;
 
       lenient.secrets = false;
-      HistoryStore before{memory, path.c_str(), lenient};
+      Database before{memory, path.c_str(), lenient};
 
       finished(before, session(1, "/tmp"), "vault login", "/tmp");
       finished(before, session(1, "/tmp"), "export API_TOKEN=abc123", "/tmp");
@@ -931,7 +932,7 @@ INSERT INTO command VALUES (1, x'01', 1, 0, 1, 1, 'legacy command', 0, '/legacy'
     HistoryFilters filters;
 
     filters.commands.append("vault");
-    HistoryStore store{memory, path.c_str(), filters};
+    Database store{memory, path.c_str(), filters};
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> storage;
 

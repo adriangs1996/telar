@@ -1,10 +1,10 @@
-module telar.runtime.resources.history.database.matching;
+module telar.runtime.resources.history.database.matcher;
 
 import std;
 import telar.base.history;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history::database {
 
   namespace {
 
@@ -38,7 +38,7 @@ namespace telar::runtime {
       : arena_(ds::makeBox<HistoryMatchArena>(memory)),
         pattern_(ds::makeBox<PatternScratch>(memory)) {}
 
-  HistoryMatcher::HistoryMatcher(ConcurrentMemory& memory, HistoryMatch mode, std::string_view query)
+  Matcher::Matcher(ConcurrentMemory& memory, HistoryMatch mode, std::string_view query)
       : mode_(mode),
         query_(memory, query),
         pattern_(mode == HistoryMatch::regex ? std::string_view{} : query, patternMode(mode)) {
@@ -52,19 +52,19 @@ namespace telar::runtime {
     }
   }
 
-  HistoryMatch HistoryMatcher::mode() const noexcept {
+  HistoryMatch Matcher::mode() const noexcept {
     return mode_;
   }
 
-  std::string_view HistoryMatcher::query() const noexcept {
+  std::string_view Matcher::query() const noexcept {
     return query_.view();
   }
 
-  bool HistoryMatcher::empty() const noexcept {
+  bool Matcher::empty() const noexcept {
     return mode_ == HistoryMatch::regex ? query_.empty() : pattern_.empty();
   }
 
-  bool HistoryMatcher::narrows(HistoryMatch previous_mode, std::string_view previous_query) const noexcept {
+  bool Matcher::narrows(HistoryMatch previous_mode, std::string_view previous_query) const noexcept {
     // What changes what a longer query matches beyond narrowing it.
     constexpr std::string_view widening = "|!$\\";
 
@@ -77,7 +77,7 @@ namespace telar::runtime {
     return query.starts_with(previous_query) && previous_query.find_first_of(widening) == std::string_view::npos && query.find_first_of(widening) == std::string_view::npos;
   }
 
-  ds::Option<std::uint32_t> HistoryMatcher::score(HistoryText text, HistoryMatchWork& scratch) const noexcept {
+  ds::Option<std::uint32_t> Matcher::score(HistoryText text, HistoryMatchWork& scratch) const noexcept {
     if (mode_ != HistoryMatch::regex) {
       return historyMatch(pattern_, text.original, scratch.arena_.getMut());
     }
@@ -93,7 +93,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  std::size_t HistoryMatcher::ranges(HistoryText text, std::span<HistoryRange> out, HistoryMatchWork& scratch) const noexcept {
+  std::size_t Matcher::ranges(HistoryText text, std::span<HistoryRange> out, HistoryMatchWork& scratch) const noexcept {
     if (out.empty() || empty()) {
       return 0;
     }

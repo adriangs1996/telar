@@ -5,7 +5,7 @@ import telar.base.history;
 import telar.base.text.utf8;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history::database {
 
   namespace {
 
@@ -24,11 +24,11 @@ namespace telar::runtime {
 
   }
 
-  HistoryIndex::Interner::Interner(ConcurrentMemory& memory)
+  Index::Interner::Interner(ConcurrentMemory& memory)
       : memory_(memory),
         ids_(memory) {}
 
-  std::uint32_t HistoryIndex::Interner::intern(std::string_view text) {
+  std::uint32_t Index::Interner::intern(std::string_view text) {
     if (text.empty()) {
       return 0;
     }
@@ -43,7 +43,7 @@ namespace telar::runtime {
     return id;
   }
 
-  ds::Option<std::uint32_t> HistoryIndex::Interner::find(std::string_view text) const {
+  ds::Option<std::uint32_t> Index::Interner::find(std::string_view text) const {
     if (text.empty()) {
       return 0U;
     }
@@ -55,15 +55,15 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  std::uint32_t HistoryIndex::Interner::size() const noexcept {
+  std::uint32_t Index::Interner::size() const noexcept {
     return static_cast<std::uint32_t>(ids_.size() + 1);
   }
 
-  void HistoryIndex::Interner::clear() noexcept {
+  void Index::Interner::clear() noexcept {
     ids_.clear();
   }
 
-  HistoryIndex::HistoryIndex(ConcurrentMemory& memory, std::size_t workers)
+  Index::Index(ConcurrentMemory& memory, std::size_t workers)
       : memory_(memory),
         pool_(workers),
         ids_(memory),
@@ -99,17 +99,17 @@ namespace telar::runtime {
     reset();
   }
 
-  HistoryIndex::~HistoryIndex() = default;
+  Index::~Index() = default;
 
-  bool HistoryIndex::complete() const noexcept {
+  bool Index::complete() const noexcept {
     return !loading_ && !overflowed_;
   }
 
-  bool HistoryIndex::overflowed() const noexcept {
+  bool Index::overflowed() const noexcept {
     return overflowed_;
   }
 
-  void HistoryIndex::reset() noexcept {
+  void Index::reset() noexcept {
     for (auto* column : {&ids_, &started_}) {
       column->clear();
     }
@@ -146,7 +146,7 @@ namespace telar::runtime {
     loaded_through_ = 0;
   }
 
-  bool HistoryIndex::load(const HistoryRunFacts& run) {
+  bool Index::load(const HistoryRunFacts& run) {
     if (overflowed_) {
       return false;
     }
@@ -160,15 +160,15 @@ namespace telar::runtime {
     return true;
   }
 
-  std::int64_t HistoryIndex::loadedThrough() const noexcept {
+  std::int64_t Index::loadedThrough() const noexcept {
     return loaded_through_;
   }
 
-  void HistoryIndex::loaded() noexcept {
+  void Index::loaded() noexcept {
     loading_ = false;
   }
 
-  ds::Option<std::uint32_t> HistoryIndex::internText(const HistoryRunFacts& run) {
+  ds::Option<std::uint32_t> Index::internText(const HistoryRunFacts& run) {
     if (const auto* found = by_text_id_.find(run.text_id)) {
       return *found;
     }
@@ -203,7 +203,7 @@ namespace telar::runtime {
     return index;
   }
 
-  bool HistoryIndex::append(const HistoryRunFacts& run) {
+  bool Index::append(const HistoryRunFacts& run) {
     if (ids_.size() >= maximum_runs) {
       return false;
     }
@@ -241,7 +241,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void HistoryIndex::assign(std::size_t slot, const HistoryRunFacts& run, std::uint32_t text) {
+  void Index::assign(std::size_t slot, const HistoryRunFacts& run, std::uint32_t text) {
     constexpr std::int64_t nanoseconds_per_millisecond = 1'000'000;
     const Place place{.cwd = strings_.intern(run.cwd_key), .workspace = strings_.intern(run.workspace_key), .branch = strings_.intern(run.branch)};
     const auto place_key = combine(combine(place.cwd, place.workspace), place.branch);
@@ -290,13 +290,13 @@ namespace telar::runtime {
     records_.atMut(text).selected = std::max(records_[text].selected, run.selected);
   }
 
-  HistoryStatus HistoryIndex::statusAt(std::size_t run) const noexcept {
+  HistoryStatus Index::statusAt(std::size_t run) const noexcept {
     constexpr unsigned status_mask = 0x3U;
 
     return static_cast<HistoryStatus>((static_cast<unsigned>(flags_[run]) >> status_shift) & status_mask);
   }
 
-  ds::Option<std::int32_t> HistoryIndex::exitAt(std::size_t run) const noexcept {
+  ds::Option<std::int32_t> Index::exitAt(std::size_t run) const noexcept {
     if ((flags_[run] & flag_has_exit) == 0) {
       return ds::none;
     }
@@ -304,7 +304,7 @@ namespace telar::runtime {
     return exits_[run];
   }
 
-  void HistoryIndex::count(std::size_t run) noexcept {
+  void Index::count(std::size_t run) noexcept {
     tally(run, 1);
 
     auto& record = records_.atMut(texts_[run]);
@@ -339,7 +339,7 @@ namespace telar::runtime {
     remember(record.recent_contexts.viewMut(), contexts_[run]);
   }
 
-  void HistoryIndex::tally(std::size_t run, int sign) noexcept {
+  void Index::tally(std::size_t run, int sign) noexcept {
     const auto step = static_cast<std::uint32_t>(sign);
     const auto exit = exitAt(run);
     const bool ended = exit && statusAt(run) == HistoryStatus::completed;
@@ -356,7 +356,7 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryIndex::uncount(std::size_t run) noexcept {
+  void Index::uncount(std::size_t run) noexcept {
     tally(run, -1);
 
     auto& record = records_.atMut(texts_[run]);
@@ -374,7 +374,7 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryIndex::recomputeLast(std::uint32_t text) noexcept {
+  void Index::recomputeLast(std::uint32_t text) noexcept {
     auto& record = records_.atMut(text);
     bool found = false;
 
@@ -396,7 +396,7 @@ namespace telar::runtime {
     }
   }
 
-  ds::Option<std::size_t> HistoryIndex::position(std::int64_t id) const noexcept {
+  ds::Option<std::size_t> Index::position(std::int64_t id) const noexcept {
     const auto found = std::ranges::lower_bound(ids_.view(), id);
     if (found == ids_.view().end() || *found != id) {
       return ds::none;
@@ -405,7 +405,7 @@ namespace telar::runtime {
     return static_cast<std::size_t>(found - ids_.view().begin());
   }
 
-  void HistoryIndex::upsert(const HistoryRunFacts& run) {
+  void Index::upsert(const HistoryRunFacts& run) {
     // A run past what the load read is one it reads yet, as it is now.
     if (loading_ && run.id > loaded_through_) {
       return;
@@ -444,7 +444,7 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryIndex::remove(std::int64_t id) {
+  void Index::remove(std::int64_t id) {
     if (loading_ && id > loaded_through_) {
       return;
     }
@@ -458,7 +458,7 @@ namespace telar::runtime {
     flags_.atMut(*run) |= flag_deleted;
   }
 
-  void HistoryIndex::removeText(std::int64_t text_id) {
+  void Index::removeText(std::int64_t text_id) {
     const auto* found = by_text_id_.find(text_id);
     if (found == nullptr) {
       return;
@@ -488,7 +488,7 @@ namespace telar::runtime {
     by_text_id_.remove(text_id);
   }
 
-  void HistoryIndex::session(std::uint64_t pane, std::int64_t started_ms) {
+  void Index::session(std::uint64_t pane, std::int64_t started_ms) {
     constexpr std::size_t maximum_panes = std::size_t{1} << 16U;
 
     if (auto* known = pane_started_.findMut(pane)) {
@@ -498,13 +498,13 @@ namespace telar::runtime {
     }
   }
 
-  void HistoryIndex::select(std::int64_t text_id) {
+  void Index::select(std::int64_t text_id) {
     if (const auto* found = by_text_id_.find(text_id)) {
       ++records_.atMut(*found).selected;
     }
   }
 
-  void HistoryIndex::follow(std::uint64_t pane, std::uint32_t text) {
+  void Index::follow(std::uint64_t pane, std::uint32_t text) {
     constexpr std::size_t maximum_panes = std::size_t{1} << 16U;
 
     if (pane == 0) {
@@ -528,7 +528,7 @@ namespace telar::runtime {
     }
   }
 
-  std::uint32_t HistoryIndex::follows(std::uint64_t pane, std::uint32_t text) const noexcept { // NOLINT(bugprone-easily-swappable-parameters): a pane id and a text index, of different widths
+  std::uint32_t Index::follows(std::uint64_t pane, std::uint32_t text) const noexcept { // NOLINT(bugprone-easily-swappable-parameters): a pane id and a text index, of different widths
     const auto* previous = pane_last_.find(pane);
     if (previous == nullptr) {
       return 0;
@@ -539,7 +539,7 @@ namespace telar::runtime {
     return counted == nullptr ? 0 : *counted;
   }
 
-  HistoryText HistoryIndex::text(std::uint32_t text) const noexcept {
+  HistoryText Index::text(std::uint32_t text) const noexcept {
     const auto& record = records_[text];
     const auto bytes = text_bytes_.view();
     const auto original = bytes.subspan(record.offset, record.length);
@@ -548,11 +548,11 @@ namespace telar::runtime {
     return {.original = {original.data(), original.size()}, .folded = {folded.data(), folded.size()}};
   }
 
-  std::int64_t HistoryIndex::newestId() const noexcept {
+  std::int64_t Index::newestId() const noexcept {
     return ids_.empty() ? 0 : ids_.back();
   }
 
-  void HistoryIndex::ensureOrder() {
+  void Index::ensureOrder() {
     if (ordered_ || !order_stale_) {
       return;
     }
@@ -569,11 +569,11 @@ namespace telar::runtime {
     order_stale_ = false;
   }
 
-  std::uint32_t HistoryIndex::candidateText(std::span<const Scored> candidates, std::size_t first_new, std::size_t item) noexcept {
+  std::uint32_t Index::candidateText(std::span<const Scored> candidates, std::size_t first_new, std::size_t item) noexcept {
     return item < candidates.size() ? candidates[item].text : static_cast<std::uint32_t>(first_new + (item - candidates.size()));
   }
 
-  void HistoryIndex::matchInto(const HistoryMatcher& matcher, std::span<const Scored> candidates, std::size_t first_new, ds::Vec<Scored, ConcurrentMemory>& out, const std::atomic<bool>* cancelled) {
+  void Index::matchInto(const Matcher& matcher, std::span<const Scored> candidates, std::size_t first_new, ds::Vec<Scored, ConcurrentMemory>& out, const std::atomic<bool>* cancelled) {
     const auto fresh = records_.size() - std::min(first_new, records_.size());
     const auto total = candidates.size() + fresh;
 
@@ -610,7 +610,7 @@ namespace telar::runtime {
     }
   }
 
-  std::uint32_t HistoryIndex::scoreText(const HistoryMatcher& matcher, std::uint32_t runs, HistoryText text, HistoryMatchWork& scratch) noexcept {
+  std::uint32_t Index::scoreText(const Matcher& matcher, std::uint32_t runs, HistoryText text, HistoryMatchWork& scratch) noexcept {
     if (runs == 0) {
       return 0;
     }
@@ -621,7 +621,7 @@ namespace telar::runtime {
     return score ? std::max<std::uint32_t>(*score, 1) : 0;
   }
 
-  void HistoryIndex::matchInParallel(const HistoryMatcher& matcher, std::span<const Scored> candidates, std::size_t first_new, std::size_t total, const std::atomic<bool>* cancelled) { // NOLINT(bugprone-easily-swappable-parameters): the first new text, then how many candidates there are in all
+  void Index::matchInParallel(const Matcher& matcher, std::span<const Scored> candidates, std::size_t first_new, std::size_t total, const std::atomic<bool>* cancelled) { // NOLINT(bugprone-easily-swappable-parameters): the first new text, then how many candidates there are in all
     // Each chunk writes the scores of its own slice, so no two threads write one place.
     keys_.resize(total);
     const auto chunks = (total + chunk_texts - 1) / chunk_texts;
@@ -646,7 +646,7 @@ namespace telar::runtime {
     }
   }
 
-  ds::Option<std::size_t> HistoryIndex::cachedEntry(const HistoryMatcher& matcher) const noexcept {
+  ds::Option<std::size_t> Index::cachedEntry(const Matcher& matcher) const noexcept {
     for (std::size_t index = 0; index < cache_.size(); ++index) {
       if (cache_[index] && cache_[index]->mode == matcher.mode() && cache_[index]->query.view() == matcher.query()) {
         return index;
@@ -656,7 +656,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  ds::Option<std::size_t> HistoryIndex::narrowerEntry(const HistoryMatcher& matcher) const noexcept {
+  ds::Option<std::size_t> Index::narrowerEntry(const Matcher& matcher) const noexcept {
     ds::Option<std::size_t> narrower;
 
     for (std::size_t index = 0; index < cache_.size(); ++index) {
@@ -671,7 +671,7 @@ namespace telar::runtime {
     return narrower;
   }
 
-  std::size_t HistoryIndex::freeCacheSlot() const noexcept {
+  std::size_t Index::freeCacheSlot() const noexcept {
     std::size_t slot = 0;
 
     for (std::size_t index = 0; index < cache_.size(); ++index) {
@@ -687,7 +687,7 @@ namespace telar::runtime {
     return slot;
   }
 
-  void HistoryIndex::boundCache(std::size_t slot, std::size_t incoming) noexcept { // NOLINT(bugprone-easily-swappable-parameters): the slot that takes a match, then its size
+  void Index::boundCache(std::size_t slot, std::size_t incoming) noexcept { // NOLINT(bugprone-easily-swappable-parameters): the slot that takes a match, then its size
     std::size_t held = incoming;
 
     for (std::size_t index = 0; index < cache_.size(); ++index) {
@@ -716,7 +716,7 @@ namespace telar::runtime {
     }
   }
 
-  std::span<const HistoryIndex::Scored> HistoryIndex::match(const HistoryMatcher& matcher, const std::atomic<bool>* cancelled) {
+  std::span<const Index::Scored> Index::match(const Matcher& matcher, const std::atomic<bool>* cancelled) {
     ++cache_clock_;
     // The same query again, as after a backspace: its matches, and those among the texts since.
     if (const auto index = cachedEntry(matcher)) {
@@ -766,7 +766,7 @@ namespace telar::runtime {
     return cache_[slot]->scored.view();
   }
 
-  std::uint32_t HistoryIndex::nextListing() {
+  std::uint32_t Index::nextListing() {
     if (listed_.size() < records_.size()) {
       listed_.resize(records_.size());
     }
@@ -779,13 +779,13 @@ namespace telar::runtime {
     return listed_stamp_;
   }
 
-  std::size_t HistoryIndex::runAt(std::size_t rank) const noexcept {
+  std::size_t Index::runAt(std::size_t rank) const noexcept {
     const auto from_end = ids_.size() - 1 - rank;
 
     return ordered_ ? from_end : order_[from_end];
   }
 
-  std::uint32_t HistoryIndex::scoreOf(const Filter& filter, std::uint32_t text) const noexcept {
+  std::uint32_t Index::scoreOf(const Filter& filter, std::uint32_t text) const noexcept {
     if (filter.all_texts) {
       return 1;
     }
@@ -793,7 +793,7 @@ namespace telar::runtime {
     return stamps_[text] == stamp_ ? stamped_scores_[text] : 0;
   }
 
-  bool HistoryIndex::passes(const HistoryIndexQuery& query, const Filter& filter, std::size_t run) const noexcept {
+  bool Index::passes(const HistoryIndexQuery& query, const Filter& filter, std::size_t run) const noexcept {
     const auto flags = flags_[run];
     if ((flags & flag_deleted) != 0 || ids_[run] > filter.snapshot) {
       return false;
@@ -842,7 +842,7 @@ namespace telar::runtime {
     return true;
   }
 
-  HistoryPriors HistoryIndex::features(const HistoryIndexQuery& query, const Filter& filter, std::uint32_t text, ds::Option<std::size_t> run) const noexcept {
+  HistoryPriors Index::features(const HistoryIndexQuery& query, const Filter& filter, std::uint32_t text, ds::Option<std::size_t> run) const noexcept {
     const auto& record = records_[text];
     HistoryPriors result{.runs = record.runs, .last_ms = record.last_ms, .now_ms = query.now_ms, .recent_failure = record.last_failed, .selected = record.selected};
     const auto place = run ? places_[*run] : none;
@@ -876,7 +876,7 @@ namespace telar::runtime {
     return result;
   }
 
-  HistoryIndexPage HistoryIndex::query(const HistoryIndexQuery& query) {
+  HistoryIndexPage Index::query(const HistoryIndexQuery& query) {
     hits_.clear();
     ensureOrder();
 
@@ -935,7 +935,7 @@ namespace telar::runtime {
     return query.by_rank ? listByRank(query, filter, matched) : listByTime(query, filter);
   }
 
-  std::size_t HistoryIndex::cursorRank(const HistoryIndexQuery& query) const noexcept {
+  std::size_t Index::cursorRank(const HistoryIndexQuery& query) const noexcept {
     std::size_t low = 0;
     std::size_t high = ids_.size();
 
@@ -954,13 +954,13 @@ namespace telar::runtime {
     return low;
   }
 
-  HistoryIndexHit HistoryIndex::hitAt(std::size_t run, bool neighbour) const noexcept {
+  HistoryIndexHit Index::hitAt(std::size_t run, bool neighbour) const noexcept {
     const auto& record = records_[texts_[run]];
 
     return {.id = ids_[run], .text = texts_[run], .run_count = record.runs, .last_exit = record.last_has_exit ? ds::Option{record.last_exit} : ds::none, .neighbour = neighbour};
   }
 
-  bool HistoryIndex::listOnce(std::uint32_t text, std::uint32_t listed) noexcept {
+  bool Index::listOnce(std::uint32_t text, std::uint32_t listed) noexcept {
     if (listed_[text] == listed) {
       return false;
     }
@@ -969,7 +969,7 @@ namespace telar::runtime {
     return true;
   }
 
-  bool HistoryIndex::keepNeighbour(const HistoryIndexQuery& query, Neighbours& around, std::size_t run) {
+  bool Index::keepNeighbour(const HistoryIndexQuery& query, Neighbours& around, std::size_t run) {
     if (around.after_left == 0) {
       around.before.atMut(around.before_count % query.neighbours) = run;
       ++around.before_count;
@@ -985,7 +985,7 @@ namespace telar::runtime {
     return true;
   }
 
-  bool HistoryIndex::pushMatch(const HistoryIndexQuery& query, Neighbours& around, std::size_t run) {
+  bool Index::pushMatch(const HistoryIndexQuery& query, Neighbours& around, std::size_t run) {
     const bool raw = query.neighbours != 0 && !query.distinct;
     const auto shown = raw ? std::min<std::size_t>(around.before_count, query.neighbours) : 0;
 
@@ -1003,7 +1003,7 @@ namespace telar::runtime {
     return true;
   }
 
-  HistoryIndexPage HistoryIndex::listByTime(const HistoryIndexQuery& query, const Filter& filter) {
+  HistoryIndexPage Index::listByTime(const HistoryIndexQuery& query, const Filter& filter) {
     // Newest first, past the cursor: the run a listing showed last, when it names one. A list of
     // each command once walks the runs before the cursor too, listing none, so that a command an
     // earlier page showed is not listed again at an older run.
@@ -1053,7 +1053,7 @@ namespace telar::runtime {
     return {.hits = hits_.view()};
   }
 
-  void HistoryIndex::pushRanked(const HistoryIndexQuery& query, const Filter& filter, std::uint32_t text, std::uint32_t score, ds::Option<std::size_t> run) {
+  void Index::pushRanked(const HistoryIndexQuery& query, const Filter& filter, std::uint32_t text, std::uint32_t score, ds::Option<std::size_t> run) {
     const auto& record = records_[text];
     const auto order = static_cast<std::uint32_t>(ranked_.size());
 
@@ -1064,7 +1064,7 @@ namespace telar::runtime {
     });
   }
 
-  void HistoryIndex::rankRecords(const HistoryIndexQuery& query, const Filter& filter, std::span<const Scored> matched) {
+  void Index::rankRecords(const HistoryIndexQuery& query, const Filter& filter, std::span<const Scored> matched) {
     // Each command once, from what its record keeps: no walk of the runs.
     if (!filter.all_texts) {
       for (const auto& scored : matched) {
@@ -1083,7 +1083,7 @@ namespace telar::runtime {
     }
   }
 
-  bool HistoryIndex::rankRuns(const HistoryIndexQuery& query, const Filter& filter) {
+  bool Index::rankRuns(const HistoryIndexQuery& query, const Filter& filter) {
     const auto listed = query.distinct ? nextListing() : 0;
 
     for (std::size_t position = 0; position < ids_.size(); ++position) {
@@ -1104,7 +1104,7 @@ namespace telar::runtime {
     return true;
   }
 
-  HistoryIndexPage HistoryIndex::listByRank(const HistoryIndexQuery& query, const Filter& filter, std::span<const Scored> matched) {
+  HistoryIndexPage Index::listByRank(const HistoryIndexQuery& query, const Filter& filter, std::span<const Scored> matched) {
     ranked_.clear();
     if (query.distinct && !filter.any && filter.snapshot >= newestId()) {
       rankRecords(query, filter, matched);
@@ -1132,7 +1132,7 @@ namespace telar::runtime {
     return {.more = candidates.size() > end, .hits = hits_.view()};
   }
 
-  bool HistoryIndex::inStatsScope(const HistoryIndexStatsQuery& query, ds::Option<std::uint32_t> key, std::size_t run) const noexcept {
+  bool Index::inStatsScope(const HistoryIndexStatsQuery& query, ds::Option<std::uint32_t> key, std::size_t run) const noexcept {
     if ((flags_[run] & flag_deleted) != 0 || (query.since_ms != 0 && started_[run] < query.since_ms)) {
       return false;
     }
@@ -1153,7 +1153,7 @@ namespace telar::runtime {
     return false;
   }
 
-  HistoryIndex::Counted HistoryIndex::countScoped(const HistoryIndexStatsQuery& query, ds::Vec<std::uint64_t, ConcurrentMemory>& counts) {
+  Index::Counted Index::countScoped(const HistoryIndexStatsQuery& query, ds::Vec<std::uint64_t, ConcurrentMemory>& counts) {
     const auto key = strings_.find(query.scope_key);
     ds::Vec<std::uint32_t, ConcurrentMemory> seen{memory_};
     Counted counted;
@@ -1176,7 +1176,7 @@ namespace telar::runtime {
     return counted;
   }
 
-  ds::Option<HistoryIndexCommandStats> HistoryIndex::commandStats(std::int64_t text_id, std::int64_t until_ms, std::span<std::uint32_t> per_day) { // NOLINT(bugprone-easily-swappable-parameters): a text's row id, then the end of the days asked for
+  ds::Option<HistoryIndexCommandStats> Index::commandStats(std::int64_t text_id, std::int64_t until_ms, std::span<std::uint32_t> per_day) { // NOLINT(bugprone-easily-swappable-parameters): a text's row id, then the end of the days asked for
     constexpr std::int64_t day_ms = 86'400'000;
 
     std::ranges::fill(per_day, 0U);
@@ -1227,7 +1227,7 @@ namespace telar::runtime {
     return result;
   }
 
-  HistoryIndexStats HistoryIndex::stats(const HistoryIndexStatsQuery& query) {
+  HistoryIndexStats Index::stats(const HistoryIndexStatsQuery& query) {
     groups_.clear();
     ds::Vec<std::uint64_t, ConcurrentMemory> counts{memory_};
 

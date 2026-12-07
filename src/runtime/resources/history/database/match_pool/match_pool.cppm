@@ -8,7 +8,7 @@ import telar.base.ds;
 // thread matches in a keystroke splits them in chunks; the asking thread and these helpers take
 // the next chunk from one counter until none is left. The helpers are a fixed few, started on the
 // first search that needs them and kept, so no search creates a thread.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::history::database {
 
   // Send and Sync, as Rust's `unsafe impl` would say: the helpers and the asking thread share the
   // pool, and each member is either the asker's alone or synchronized.
@@ -20,18 +20,18 @@ export namespace telar::runtime {
   // - busy_, generation_ and stopping_ are read and written under mutex_ on every side; next_ is
   //   atomic; mutex_, wake_ and finished_ synchronize themselves.
   // - *context_ is the work run lends, which run's caller makes safe to call from several threads.
-  class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] HistoryMatchPool {
+  class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] MatchPool {
   public:
     static constexpr std::size_t maximum_workers = 8;
 
     // A pool of `workers` threads, counting the one that asks, at most maximum_workers.
-    explicit HistoryMatchPool(std::size_t workers) noexcept;
-    ~HistoryMatchPool();
+    explicit MatchPool(std::size_t workers) noexcept;
+    ~MatchPool();
 
-    HistoryMatchPool(const HistoryMatchPool&) = delete;
-    HistoryMatchPool& operator=(const HistoryMatchPool&) = delete;
-    HistoryMatchPool(HistoryMatchPool&&) = delete;
-    HistoryMatchPool& operator=(HistoryMatchPool&&) = delete;
+    MatchPool(const MatchPool&) = delete;
+    MatchPool& operator=(const MatchPool&) = delete;
+    MatchPool(MatchPool&&) = delete;
+    MatchPool& operator=(MatchPool&&) = delete;
 
     [[nodiscard]] std::size_t workers() const noexcept;
 

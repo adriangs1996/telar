@@ -7,7 +7,7 @@ import telar.base.ds;
 // How one command's runs went, as the inspector tells them: the index keeps each command's counts
 // as its runs change and walks only the days asked for; while it loads, or once it outgrew its
 // bounds, SQL counts them through the runs' text_id and start-time index.
-namespace telar::runtime {
+namespace telar::runtime::resources::history {
 
   namespace {
 
@@ -16,7 +16,7 @@ namespace telar::runtime {
 
   }
 
-  void HistoryStore::commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply) {
+  void Database::commandStats(const QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply) {
     if (!readable(request.request_id, reply)) {
       return;
     }
@@ -51,7 +51,7 @@ namespace telar::runtime {
     reply.send(result);
   }
 
-  ds::Option<std::int64_t> HistoryStore::commandTextId(const QueryHistoryCommandStats& request) {
+  ds::Option<std::int64_t> Database::commandTextId(const QueryHistoryCommandStats& request) {
     auto& database = readerOf(reader_, database_);
 
     if (request.entry_id != 0) {
@@ -72,7 +72,7 @@ namespace telar::runtime {
     return text.next() ? ds::Option<std::int64_t>{text.integer(0)} : ds::none;
   }
 
-  ds::Option<HistoryIndexCommandStats> HistoryStore::commandStatsSql(std::int64_t text_id, std::int64_t until_ms, std::span<std::uint32_t> per_day) {
+  ds::Option<HistoryIndexCommandStats> Database::commandStatsSql(std::int64_t text_id, std::int64_t until_ms, std::span<std::uint32_t> per_day) {
     auto& database = readerOf(reader_, database_);
     // Counted as the index counts them: a duration in whole milliseconds, at most 2^32 - 1.
     Statement counts{database, "SELECT COUNT(*), COALESCE(SUM(duration_ns > 0 AND status != ?2), 0), COALESCE(SUM(CASE WHEN duration_ns > 0 AND status != ?2 THEN MIN(duration_ns / ?4, 4294967295) ELSE 0 END), 0), COALESCE(SUM(exit_code IS NOT NULL AND status = ?3), 0), COALESCE(SUM(exit_code = 0 AND status = ?3), 0) FROM command WHERE text_id = ?1", Preparation::kept};

@@ -9,9 +9,9 @@ import telar.runtime.workers.background_executor;
 
 import telar.runtime.history.event;
 import telar.runtime.resources.history.database.index;
-import telar.runtime.resources.history.database.matching;
+import telar.runtime.resources.history.database.matcher;
 import telar.runtime.resources.history.database.directory_keys;
-import telar.runtime.resources.history.database.privacy;
+import telar.runtime.resources.history.database.redaction;
 
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -26,14 +26,19 @@ import telar.platform.primitives;
 import telar.runtime.history.command;
 import telar.base.ds;
 
+// The database's units name the modules below it unqualified; importers do not see this.
+namespace telar::runtime::resources::history {
+  using namespace database;
+}
+
 // Interface: history/command_texts.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // Each distinct command text the history keeps once, by an id the runs refer to.
     class HistoryTexts {
     public:
-      explicit HistoryTexts(Database& database);
+      explicit HistoryTexts(SqliteConnection& database);
 
       // The id of `text`, stored first when the history has none, in the caller's write.
       std::int64_t idOf(std::string_view text);
@@ -119,11 +124,11 @@ export {
 
 // Interface: history/agent_command.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     class AgentCommandWriter {
     public:
-      explicit AgentCommandWriter(Database& database, HistoryChangeLog* log = nullptr, HistoryWriteOptions options = {});
+      explicit AgentCommandWriter(SqliteConnection& database, HistoryChangeLog* log = nullptr, HistoryWriteOptions options = {});
 
       void persist(const ReportAgentCommand& request, const RequestContext& context);
 
@@ -183,7 +188,7 @@ RETURNING id
 
       static constexpr std::string_view drop_sql = "DELETE FROM command WHERE id = ?1";
 
-      Database& database_;
+      SqliteConnection& database_;
       HistoryChangeLog* log_;
       HistoryWriteOptions options_;
       HistoryTexts texts_;
@@ -200,7 +205,7 @@ RETURNING id
 
 // Interface: history/import_identity.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     class ImportIdentity {
     public:
@@ -225,11 +230,11 @@ export {
 
 // Interface: history/launch_writer.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     class LaunchHistoryWriter {
     public:
-      explicit LaunchHistoryWriter(Database& database);
+      explicit LaunchHistoryWriter(SqliteConnection& database);
 
       void persist(const HistoryEventView& event);
 
@@ -249,7 +254,7 @@ INSERT INTO launch_attempt (
 
 // Interface: history/pane_writer.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // A person chose a command from the history for a pane, and it counts once the pane runs
     // it unchanged in the same directory, named by its key's hash.
@@ -265,7 +270,7 @@ export {
       static constexpr std::size_t maximum_choices = 64;
       static constexpr std::int64_t choice_lifetime_ms = std::int64_t{10} * 60 * 1000;
 
-      explicit PaneHistoryWriter(Database& database, HistoryChangeLog* log = nullptr, HistoryWriteOptions options = {});
+      explicit PaneHistoryWriter(SqliteConnection& database, HistoryChangeLog* log = nullptr, HistoryWriteOptions options = {});
 
       void persist(const HistoryEventView& event);
 
@@ -318,7 +323,7 @@ RETURNING id
       static constexpr std::string_view title_sql = "UPDATE session SET title = ?2, title_source = ?3, title_state = ?4 WHERE id = ?1";
       static constexpr std::string_view select_sql = "UPDATE command_text SET selected = selected + 1 WHERE id = ?1";
 
-      Database& database_;
+      SqliteConnection& database_;
       HistoryChangeLog* log_;
       HistoryWriteOptions options_;
       HistoryTexts texts_;
@@ -345,7 +350,7 @@ RETURNING id
 
 // Interface: history/result_rows.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // What a row has besides its columns: what the index knows of its command, and where the
     // query matched it.
@@ -407,7 +412,7 @@ export {
 
 // Interface: history/schema.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // The version a history this release writes has, and what made each one:
     // 5 the directories and agent columns, 6 outputs without the integration's marks, 7 the
@@ -509,8 +514,8 @@ CREATE INDEX IF NOT EXISTS session_pane_started ON session(pane_id, started_at_m
     // Creates the history's tables, or brings an older history's to version 5; the versions past
     // it read and rewrite rows, which the store does when it opens. Registers the functions the
     // history's SQL calls on `database`.
-    void migrateHistory(Database& database);
-    bool enableHistoryIndex(Database& database);
+    void migrateHistory(SqliteConnection& database);
+    bool enableHistoryIndex(SqliteConnection& database);
 
     // A command's output as the search reads it: without the terminal's control sequences, its
     // line breaks and tabs as spaces, written to `out`.
@@ -521,7 +526,7 @@ CREATE INDEX IF NOT EXISTS session_pane_started ON session(pane_id, started_at_m
 
 // Interface: history/index_feed.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // The changes the writer committed, for the reader to apply to its index: the writer
     // publishes, the reader drains. Each change owns its texts.
@@ -570,7 +575,7 @@ export {
 
 // Interface: history/notices.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // The changes the writer committed, for the clients that watch: any thread takes them.
     class [[tbc::shared]] HistoryNotices {
@@ -595,7 +600,7 @@ export {
 
 // Interface: history/store.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::history {
 
     // Send and Sync, as Rust's `unsafe impl` would say: the history's writer, its reader and the
     // runtime's thread share it, each through its own methods (separateLanes below).
@@ -612,15 +617,15 @@ export {
     //   loaded upgraded_ with acquire.
     // - keys_, feed_ and notices_ lock their own mutex: the writer publishes to the feed and the
     //   notices, the reader drains the feed, and takeChanges, from any thread, the notices.
-    class [[tbc::send]] [[tbc::sync]] HistoryStore {
+    class [[tbc::send]] [[tbc::sync]] Database {
     public:
-      explicit HistoryStore(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
-      ~HistoryStore();
+      explicit Database(ConcurrentMemory& memory, std::string_view path, const HistoryFilters& filters = defaultHistoryFilters());
+      ~Database();
 
-      HistoryStore(const HistoryStore&) = delete;
-      HistoryStore& operator=(const HistoryStore&) = delete;
-      HistoryStore(HistoryStore&&) = delete;
-      HistoryStore& operator=(HistoryStore&&) = delete;
+      Database(const Database&) = delete;
+      Database& operator=(const Database&) = delete;
+      Database(Database&&) = delete;
+      Database& operator=(Database&&) = delete;
 
       // By default one thread calls the store. Once its lanes are separated, one thread writes,
       // calling the writes, flush and maintain, and another reads, calling the reads and warm:
@@ -711,21 +716,21 @@ export {
       bool readable(std::uint64_t request_id, EncodedReply<ConcurrentMemory>& reply);
       [[nodiscard]] std::unique_lock<std::mutex> readLock();
       // The reader's connection, or the one an in-memory history shares.
-      static tbc::mut_a<Database> readerOf(tbc::mut_a<ds::Option<Database>> reader, tbc::mut_a<Database> writer) noexcept;
+      static tbc::mut_a<SqliteConnection> readerOf(tbc::mut_a<ds::Option<SqliteConnection>> reader, tbc::mut_a<SqliteConnection> writer) noexcept;
       void apply();
       // What the writer committed, from `feed` onto `index`, through `applying`.
-      static void applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, HistoryIndex& index);
+      static void applyChanges(HistoryIndexFeed& feed, ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory>& applying, Index& index);
       bool loadIndex(std::size_t pages);
       [[nodiscard]] std::int64_t newestId();
-      void queryIndex(const QueryHistory& request, const HistoryMatcher& matcher, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled);
+      void queryIndex(const QueryHistory& request, const Matcher& matcher, EncodedReply<ConcurrentMemory>& reply, const std::atomic<bool>* cancelled);
       // The query as the index answers it, but for the keys of its directories.
-      static tbc::val_a<HistoryIndexQuery> indexQuery(tbc::ref_a<QueryHistory> request, tbc::ref_a<HistoryMatcher> matcher, tbc::val_a<const std::atomic<bool>*> cancelled);
+      static tbc::val_a<HistoryIndexQuery> indexQuery(tbc::ref_a<QueryHistory> request, tbc::ref_a<Matcher> matcher, tbc::val_a<const std::atomic<bool>*> cancelled);
       static void detailSql(ds::String<ConcurrentMemory>& sql);
-      void querySql(const QueryHistory& request, const HistoryMatcher& matcher, EncodedReply<ConcurrentMemory>& reply);
+      void querySql(const QueryHistory& request, const Matcher& matcher, EncodedReply<ConcurrentMemory>& reply);
       // The matches of `statement`'s rows, newest first, appended to `rows`; whether there is more.
-      static bool listSqlByTime(const QueryHistory& request, const HistoryMatcher& matcher, Statement& statement, HistoryRows& rows, HistoryMatchWork& scratch, ConcurrentMemory& memory);
+      static bool listSqlByTime(const QueryHistory& request, const Matcher& matcher, Statement& statement, HistoryRows& rows, HistoryMatchWork& scratch, ConcurrentMemory& memory);
       // The matches of `statement`'s rows with their scores; whether the cap stopped the read.
-      static bool rankSql(const QueryHistory& request, const HistoryMatcher& matcher, Statement& statement, ds::Vec<RankedEntry, ConcurrentMemory>& ranked, HistoryMatchWork& scratch, ConcurrentMemory& memory);
+      static bool rankSql(const QueryHistory& request, const Matcher& matcher, Statement& statement, ds::Vec<RankedEntry, ConcurrentMemory>& ranked, HistoryMatchWork& scratch, ConcurrentMemory& memory);
       void queryOutput(const QueryHistory& request, EncodedReply<ConcurrentMemory>& reply);
 
       // A piece of an output around where the query matched it, and that match within it.
@@ -735,7 +740,7 @@ export {
         std::size_t count = 0;
       };
 
-      static tbc::val_a<Excerpt> excerptOf(const HistoryMatcher& matcher, tbc::val_a<std::string_view> plain, HistoryMatchWork& scratch);
+      static tbc::val_a<Excerpt> excerptOf(const Matcher& matcher, tbc::val_a<std::string_view> plain, HistoryMatchWork& scratch);
       void statsSql(const HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply);
       // The id of the text a command stats request names, by a run of it or by itself.
       [[nodiscard]] ds::Option<std::int64_t> commandTextId(const QueryHistoryCommandStats& request);
@@ -763,12 +768,12 @@ export {
       ConcurrentMemory& memory_;
       const HistoryFilters& filters_;
       // The writer's: where what the filters redact is written.
-      HistoryRedaction redaction_;
+      Redaction redaction_;
       ds::String<ConcurrentMemory> path_;
       FixedText<max_history_host_bytes> host_;
       DirectoryKeys keys_;
-      Database database_;
-      ds::Option<Database> reader_;
+      SqliteConnection database_;
+      ds::Option<SqliteConnection> reader_;
       // One connection serves both lanes of an in-memory history, under this lock.
       std::mutex shared_connection_;
       bool lanes_ = false;
@@ -800,7 +805,7 @@ export {
 
       // The reader's.
       HistoryRows rows_;
-      HistoryIndex index_;
+      Index index_;
       ds::Vec<HistoryIndexFeed::Change, ConcurrentMemory> applying_;
       ds::Option<Statement> detail_;
       // The matcher's arena, made with the first query.
@@ -815,15 +820,15 @@ export {
 }
 
 // What the store's units share and no importer reads.
-namespace telar::runtime {
+namespace telar::runtime::resources::history {
 
   // Registers on `database` the functions the history's SQL calls: telar_fold and telar_hash.
-  void registerHistoryFunctions(const Database& database);
+  void registerHistoryFunctions(const SqliteConnection& database);
 
   // Brings a history of version 5 to the current one: the steps that read and rewrite rows.
-  void upgradeHistory(Database& database, ConcurrentMemory& memory);
+  void upgradeHistory(SqliteConnection& database, ConcurrentMemory& memory);
 
   // Whether the history is of the current version, with nothing left to rewrite.
-  bool historyCurrent(Database& database);
+  bool historyCurrent(SqliteConnection& database);
 
 }

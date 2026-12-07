@@ -11,7 +11,7 @@ import telar.base.diagnostics;
 import telar.base.text.utf8;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history {
 
   namespace {
 
@@ -242,7 +242,7 @@ namespace telar::runtime {
       out.assign(resolveDirectoryKey(path, buffer));
     }
 
-    bool outputIndexed(Database& database) {
+    bool outputIndexed(SqliteConnection& database) {
       Statement table{database, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'command_output_fts'"};
 
       return table.next();
@@ -326,7 +326,7 @@ namespace telar::runtime {
 
   }
 
-  HistoryTexts::HistoryTexts(Database& database)
+  HistoryTexts::HistoryTexts(SqliteConnection& database)
       : find_(database, "SELECT id FROM command_text WHERE hash = ?1 AND text = ?2"),
         insert_(database, "INSERT INTO command_text(hash, text) VALUES (?1, ?2) RETURNING id") {}
 
@@ -448,7 +448,7 @@ namespace telar::runtime {
     return items_.view();
   }
 
-  AgentCommandWriter::AgentCommandWriter(Database& database, HistoryChangeLog* log, HistoryWriteOptions options)
+  AgentCommandWriter::AgentCommandWriter(SqliteConnection& database, HistoryChangeLog* log, HistoryWriteOptions options)
       : database_(database),
         log_(log),
         options_(options),
@@ -611,7 +611,7 @@ namespace telar::runtime {
     return mix(static_cast<std::uint64_t>(product) ^ wyhash_secret[0] ^ input.size(), static_cast<std::uint64_t>(product >> word_bits) ^ wyhash_secret[1]);
   }
 
-  LaunchHistoryWriter::LaunchHistoryWriter(Database& database)
+  LaunchHistoryWriter::LaunchHistoryWriter(SqliteConnection& database)
       : insert_(database, insert_sql) {}
 
   void LaunchHistoryWriter::persist(const HistoryEventView& event) {
@@ -637,7 +637,7 @@ namespace telar::runtime {
     insert_.finish();
   }
 
-  PaneHistoryWriter::PaneHistoryWriter(Database& database, HistoryChangeLog* log, HistoryWriteOptions options)
+  PaneHistoryWriter::PaneHistoryWriter(SqliteConnection& database, HistoryChangeLog* log, HistoryWriteOptions options)
       : database_(database),
         log_(log),
         options_(options),

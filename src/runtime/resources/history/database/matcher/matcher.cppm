@@ -1,4 +1,4 @@
-export module telar.runtime.resources.history.database.matching;
+export module telar.runtime.resources.history.database.matcher;
 
 import std;
 import telar.base.memory.allocators;
@@ -11,7 +11,7 @@ import telar.base.text.pattern;
 // matcher, its syntax and the ranking formula are telar.base.history's; every search of the
 // store and of its index calls them through here, so replacing either changes this module alone.
 // The regex mode is telar.base.text.pattern's engine, matching as the history folds case.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::history::database {
 
   // A command's text as the history matches it, as it ran. `folded` is the same text for a
   // caller that holds it folded; the matcher folds what it needs itself.
@@ -27,24 +27,24 @@ export namespace telar::runtime {
     explicit HistoryMatchWork(ConcurrentMemory& memory);
 
   private:
-    friend class HistoryMatcher;
+    friend class Matcher;
 
     ds::Box<HistoryMatchArena, ConcurrentMemory> arena_;
     ds::Box<PatternScratch, ConcurrentMemory> pattern_;
     HistoryMatchRanges ranges_;
   };
 
-  class HistoryMatcher {
+  class Matcher {
   public:
     // Throws RequestError(invalid_request) for a regex that does not compile.
-    HistoryMatcher(ConcurrentMemory& memory, HistoryMatch mode, std::string_view query);
+    Matcher(ConcurrentMemory& memory, HistoryMatch mode, std::string_view query);
 
     // Threads share one matcher by reference while a search runs.
-    HistoryMatcher(const HistoryMatcher&) = delete;
-    HistoryMatcher& operator=(const HistoryMatcher&) = delete;
-    HistoryMatcher(HistoryMatcher&&) = delete;
-    HistoryMatcher& operator=(HistoryMatcher&&) = delete;
-    ~HistoryMatcher() = default;
+    Matcher(const Matcher&) = delete;
+    Matcher& operator=(const Matcher&) = delete;
+    Matcher(Matcher&&) = delete;
+    Matcher& operator=(Matcher&&) = delete;
+    ~Matcher() = default;
 
     [[nodiscard]] HistoryMatch mode() const noexcept;
     [[nodiscard]] std::string_view query() const noexcept;

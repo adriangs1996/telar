@@ -52,6 +52,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
 
   template <typename Message, Allocator Memory>
   Message decodeReply(const EncodedReply<Memory>& reply, std::span<Byte> storage_bytes) {
@@ -117,7 +118,7 @@ namespace {
         std::swap(entries[count / 2].started_at_ms, entries[count / 2 + 1].started_at_ms);
       }
 
-      HistoryStore store{memory, ":memory:"};
+      resources::history::Database store{memory, ":memory:"};
       EncodedReply reply{memory};
 
       if (!entries.empty()) {
@@ -174,7 +175,7 @@ namespace {
 
   template <ConcurrentAllocator Memory>
   void testHistoryQueries(Memory& memory) {
-    HistoryStore store{memory, ":memory:"};
+    resources::history::Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     ds::Array<Byte, 128 * 1024> storage;
     const ds::Array<ImportHistoryEntry, 6> entries{{
@@ -253,7 +254,7 @@ namespace {
     constexpr std::size_t timestamp_period = 61;
 
     for (const bool shuffled : {false, true}) {
-      HistoryStore store{memory, ":memory:"};
+      resources::history::Database store{memory, ":memory:"};
       EncodedReply reply{memory};
       std::vector<ImportHistoryEntry> entries(entry_count);
 
@@ -311,7 +312,7 @@ namespace {
 
   template <ConcurrentAllocator Memory>
   void testAgentCommands(Memory& memory) {
-    HistoryStore store{memory, ":memory:"};
+    resources::history::Database store{memory, ":memory:"};
     EncodedReply reply{memory};
     ds::Array<Byte, 128 * 1024> storage;
     RequestContext context{.location = {.workspace = {.id = 1}, .tab_id = 2}, .workspace_path = "/project", .received_at_ms = 1000};
@@ -354,14 +355,14 @@ namespace {
     EncodedReply reply{memory};
 
     {
-      HistoryStore store{memory, path.c_str()};
+      resources::history::Database store{memory, path.c_str()};
       const ds::Array<ImportHistoryEntry, 1> entries{{{100, "retained after restart"}}};
 
       store.importEntries(ImportHistory{.request_id = 1, .source = "persistence-test", .entries = entries}, reply);
     }
 
     {
-      HistoryStore reopened{memory, path.c_str()};
+      resources::history::Database reopened{memory, path.c_str()};
 
       reopened.query(QueryHistory{.request_id = 2, .limit = 10}, reply);
       ds::Array<Byte, 4096> storage;
@@ -557,7 +558,7 @@ namespace {
     check(!filters.allowsAgent("excluded-command", "/tmp"));
     check(!filters.allowsPane("printf test", "/excluded-directory/subdirectory"));
 
-    HistoryStore store{memory, ":memory:", filters};
+    resources::history::Database store{memory, ":memory:", filters};
     EncodedReply reply{memory};
     const HistorySession session{.id = {9}, .pane = 3, .workspace_path = "/tmp", .shell = "/bin/sh"};
 

@@ -31,6 +31,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
 
   std::span<const Byte> inputBytes(std::string_view text) {
     return {reinterpret_cast<const Byte*>(text.data()), text.size()};
@@ -166,7 +167,7 @@ namespace {
   }
 
   void testTitlePersistence(SystemAllocator& memory) {
-    Database database{":memory:"};
+    SqliteConnection database{":memory:"};
 
     migrateHistory(database);
     PaneHistoryWriter writer{database};

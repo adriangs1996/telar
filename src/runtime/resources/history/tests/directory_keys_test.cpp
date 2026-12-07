@@ -16,6 +16,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
+  using namespace telar::runtime::resources::history::database;
 
   constexpr std::string_view stuck_root = "/stuck";
   constexpr std::string_view resolved_root = "/resolved";

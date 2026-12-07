@@ -147,7 +147,7 @@ namespace {
 
     request.watch.configure("thread", path, AgentSessionFileKind::codex_state);
     check(!reader.observe(request).title && !std::filesystem::exists(path));
-    Database database{path.c_str()};
+    SqliteConnection database{path.c_str()};
 
     database.execute("CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT)");
     database.execute("INSERT INTO threads VALUES('thread','Codex title')");
@@ -159,7 +159,7 @@ namespace {
     check(result.title && result.title->view().empty());
     database.execute("DELETE FROM threads");
     check(!reader.observe(request).title);
-    Database read_only{path.c_str(), DatabaseAccess::read_only};
+    SqliteConnection read_only{path.c_str(), DatabaseAccess::read_only};
 
     check(!read_only.tryExecute("INSERT INTO threads VALUES('thread','forbidden')"));
   }

@@ -5,7 +5,7 @@ import telar.sys.posix;
 import telar.platform.thread;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::history::database {
 
   std::string_view writtenDirectory(std::string_view path) noexcept {
     while (path.size() > 1 && path.ends_with('/')) {

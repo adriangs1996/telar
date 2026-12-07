@@ -767,7 +767,7 @@ namespace telar::runtime {
 
   template <Allocator Memory>
   void SessionFileReader<Memory>::codex(const SessionFileWatch& watch, Result& result) {
-    Database database{path_.view(), DatabaseAccess::read_only};
+    SqliteConnection database{path_.view(), DatabaseAccess::read_only};
     Statement statement{database, "SELECT name FROM threads WHERE id = ?1"};
 
     statement.bind(1, watch.session.view());

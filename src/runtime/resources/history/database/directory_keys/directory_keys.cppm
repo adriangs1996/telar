@@ -12,7 +12,7 @@ import telar.base.ds;
 // a path can block for as long as a network mount hangs, so a helper thread resolves it while the
 // history waits a bounded time; past it the history keys the directory as written. Keys are kept
 // a short while, as the same few directories come back with every command.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::history::database {
 
   // A directory as the history shows it: as it was written, without the slashes it ends with.
   [[nodiscard]] std::string_view writtenDirectory(std::string_view path) noexcept;

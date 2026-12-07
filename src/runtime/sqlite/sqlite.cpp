@@ -107,7 +107,7 @@ namespace telar::runtime {
     }
   }
 
-  Database::Database(std::string_view path, DatabaseAccess access) {
+  SqliteConnection::SqliteConnection(std::string_view path, DatabaseAccess access) {
     constexpr int reader_busy_timeout_ms = 200;
     constexpr int writer_busy_timeout_ms = 2000;
     const bool read_only = access == DatabaseAccess::read_only;
@@ -131,7 +131,7 @@ namespace telar::runtime {
     }
   }
 
-  Database::~Database() {
+  SqliteConnection::~SqliteConnection() {
     // A connection with a statement left closes as a zombie that is never freed.
     [[tbc::unsafe("kept_ holds this connection's statements or null, which sqlite3_finalize accepts; no Statement, which borrows the database, holds one now")]] {
       for (const auto& kept : kept_.view()) {
@@ -144,7 +144,7 @@ namespace telar::runtime {
     }
   }
 
-  void Database::execute(std::string_view sql) {
+  void SqliteConnection::execute(std::string_view sql) {
     if (sql.contains('\0')) {
       throw RequestError{FailureCode::internal, "SQL statement contains NUL"};
     }
@@ -157,7 +157,7 @@ namespace telar::runtime {
     }
   }
 
-  bool Database::tryExecute(std::string_view sql) noexcept {
+  bool SqliteConnection::tryExecute(std::string_view sql) noexcept {
     if (sql.contains('\0')) {
       return false;
     }
@@ -185,17 +185,17 @@ namespace telar::runtime {
     }
   }
 
-  sqlite3* Database::handle() const noexcept {
+  sqlite3* SqliteConnection::handle() const noexcept {
     return database_;
   }
 
-  std::int64_t Database::changes() const noexcept {
+  std::int64_t SqliteConnection::changes() const noexcept {
     [[tbc::unsafe("database_ is this open connection")]] {
       return sqlite3_changes64(database_);
     }
   }
 
-  void Database::interruptWhen(const std::atomic<bool>* cancelled) noexcept {
+  void SqliteConnection::interruptWhen(const std::atomic<bool>* cancelled) noexcept {
     // How many virtual machine steps run between two looks at the flag: a few microseconds.
     constexpr int steps = 4096;
 
@@ -220,7 +220,7 @@ namespace telar::runtime {
     }
   }
 
-  Database::Prepared Database::prepared(std::string_view sql) {
+  SqliteConnection::Prepared SqliteConnection::prepared(std::string_view sql) {
     constexpr std::uint64_t offset_basis = 0xcbf29ce484222325;
     constexpr std::uint64_t prime = 0x100000001b3;
     std::uint64_t hash = offset_basis;
@@ -278,7 +278,7 @@ namespace telar::runtime {
     return {.statement = statement, .kept = true};
   }
 
-  void Database::release(sqlite3_stmt* statement) noexcept {
+  void SqliteConnection::release(sqlite3_stmt* statement) noexcept {
     // A failed step left its error with the statement, which its caller already had.
     [[tbc::unsafe("statement is a kept one this connection handed out, which its Statement hands back once")]] {
       static_cast<void>(sqlite3_reset(statement));
@@ -293,7 +293,7 @@ namespace telar::runtime {
     }
   }
 
-  Transaction::Transaction(Database& database)
+  Transaction::Transaction(SqliteConnection& database)
       : database_(database) {
     database_.execute("BEGIN IMMEDIATE");
   }
@@ -309,7 +309,7 @@ namespace telar::runtime {
     committed_ = true;
   }
 
-  WriteScope::WriteScope(Database& database)
+  WriteScope::WriteScope(SqliteConnection& database)
       : database_(database) {
     database_.execute("SAVEPOINT history_write");
   }
@@ -326,7 +326,7 @@ namespace telar::runtime {
     committed_ = true;
   }
 
-  Statement::Statement(Database& database, std::string_view sql, Preparation preparation) {
+  Statement::Statement(SqliteConnection& database, std::string_view sql, Preparation preparation) {
     if (preparation == Preparation::once) {
       const int length = sqliteLength(sql.size());
 

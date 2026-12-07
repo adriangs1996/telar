@@ -25,6 +25,7 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources::history;
 
   // A private directory for a history file and the directories commands run in, removed with it.
   class Directory {
@@ -96,14 +97,14 @@ namespace {
     }
 
     template <typename Reply, typename Request>
-    Reply answer(void (HistoryStore::*call)(const Request&, EncodedReply<ConcurrentMemory>&), const Request& request) {
+    Reply answer(void (Database::*call)(const Request&, EncodedReply<ConcurrentMemory>&), const Request& request) {
       (store.*call)(request, reply);
       DecodeStorage decoded{storage_};
 
       return Codec::decode<Reply>(reply.payload(), decoded);
     }
 
-    HistoryStore store;
+    Database store;
     EncodedReply<ConcurrentMemory> reply;
 
   private:
@@ -340,7 +341,7 @@ namespace {
     const auto first = history.query({.limit = 4});
 
     check(first.entries.size() == 4 && first.has_more);
-    static_cast<void>(history.answer<HistoryPruned>(&HistoryStore::remove, DeleteHistory{.request_id = 1, .id = first.entries[0].id}));
+    static_cast<void>(history.answer<HistoryPruned>(&Database::remove, DeleteHistory{.request_id = 1, .id = first.entries[0].id}));
 
     const auto& last = first.entries.back();
     const auto second = history.query({.limit = 4, .snapshot_id = first.snapshot_id, .after_started_ms = last.started_at_ms, .after_id = last.id});
@@ -461,7 +462,7 @@ namespace {
       finished(history, owner, {.command = "ls", .started_ms = 1000 + index});
     }
 
-    const auto stats = history.answer<HistoryStatsResult>(&HistoryStore::stats, HistoryStatsQuery{.request_id = 1});
+    const auto stats = history.answer<HistoryStatsResult>(&Database::stats, HistoryStatsQuery{.request_id = 1});
 
     check(stats.total == 800 && stats.unique == 501);
     check(!stats.top.empty() && stats.top[0].command == "git commit" && stats.top[0].count == 500, "a group spread over many commands has all its runs");
@@ -493,7 +494,7 @@ namespace {
       finished(history, owner, {.command = "make", .directory = "/b", .started_ms = 2000 + index});
     }
 
-    const auto pruned = history.answer<HistoryPruned>(&HistoryStore::prune, PruneHistory{.request_id = 1, .keep_runs = 2});
+    const auto pruned = history.answer<HistoryPruned>(&Database::prune, PruneHistory{.request_id = 1, .keep_runs = 2});
 
     check(pruned.removed == 6, "three runs go in each directory");
     const auto left = history.query({});
@@ -579,7 +580,7 @@ namespace {
 
   // A history as version 7 wrote it, each run holding its text: four runs, one output.
   void writeVersionSeven(const std::string& path) {
-    Database legacy{path.c_str()};
+    SqliteConnection legacy{path.c_str()};
 
     legacy.execute(R"sql(
 CREATE TABLE history_schema (version INTEGER NOT NULL);
@@ -623,10 +624,10 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     check(history.commands({.distinct = true}) == std::vector<std::string>{"sleep 9", "make", "ls"}, "each command once");
     check(history.commands({.scope = HistoryScope::cwd, .scope_value = std::string_view{"/w/src"}}) == std::vector<std::string>{"make"}, "its directory's key");
 
-    const auto output = history.answer<HistoryOutput>(&HistoryStore::readOutput, ReadHistoryOutput{.request_id = 1, .id = 9});
+    const auto output = history.answer<HistoryOutput>(&Database::readOutput, ReadHistoryOutput{.request_id = 1, .id = 9});
 
     check(std::string_view{reinterpret_cast<const char*>(output.content.data()), output.content.size()} == "built", "its output");
-    check(history.answer<HistoryPruned>(&HistoryStore::removeCommand, DeleteHistoryCommand{.request_id = 2, .id = 3}).removed == 2, "deleting a command deletes all its runs");
+    check(history.answer<HistoryPruned>(&Database::removeCommand, DeleteHistoryCommand{.request_id = 2, .id = 3}).removed == 2, "deleting a command deletes all its runs");
     finished(history, pane(2), {.command = "after the upgrade", .started_ms = 500});
     check(history.commands({.limit = 10}).front() == "after the upgrade", "the upgraded file takes new commands");
   }
@@ -716,7 +717,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     const auto stats = [&](QueryHistoryCommandStats request) {
       request.request_id = 1;
       request.until_ms = midnight;
-      return history.answer<HistoryCommandStats>(&HistoryStore::commandStats, request);
+      return history.answer<HistoryCommandStats>(&Database::commandStats, request);
     };
     const auto days = [](const HistoryCommandStats& result) {
       return std::vector<std::uint32_t>(result.per_day.begin(), result.per_day.end());
@@ -741,7 +742,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     finished(history, owner, {.command = "make test", .started_ms = midnight - 1, .exit_code = 0, .duration_ns = 8 * second_ns});
     const auto failed = history.query({.query = "make test", .match = HistoryMatch::substring, .exit_code = 2}).entries[0].id;
 
-    static_cast<void>(history.answer<HistoryPruned>(&HistoryStore::remove, DeleteHistory{.request_id = 2, .id = failed}));
+    static_cast<void>(history.answer<HistoryPruned>(&Database::remove, DeleteHistory{.request_id = 2, .id = failed}));
     test = stats({.command = "make test", .days = 2});
     check(test.runs == 3 && test.measured == 3 && test.mean_duration_ms == 16000 / 3, "the finished run is measured once, the deleted one is gone");
     check(test.ended == 2 && test.succeeded == 2 && test.last_exit && *test.last_exit == 0, "both that ended succeeded");
@@ -760,7 +761,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
     const auto entries = history.query({.query = "deploy staging"});
     const auto staging = entries.entries[0].id;
 
-    static_cast<void>(history.answer<RequestCompleted>(&HistoryStore::choose, ChooseHistoryEntry{.request_id = 1, .id = staging, .pane_id = 4}));
+    static_cast<void>(history.answer<RequestCompleted>(&Database::choose, ChooseHistoryEntry{.request_id = 1, .id = staging, .pane_id = 4}));
     finished(history, owner, {.command = "deploy staging", .directory = "/w", .started_ms = 900});
     finished(history, owner, {.command = "deploy prod", .directory = "/w", .started_ms = 900});
 
@@ -796,7 +797,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
 
     const auto id = changes[0].entry_id;
 
-    static_cast<void>(history.answer<HistoryPruned>(&HistoryStore::remove, DeleteHistory{.request_id = 1, .id = id}));
+    static_cast<void>(history.answer<HistoryPruned>(&Database::remove, DeleteHistory{.request_id = 1, .id = id}));
     history.store.takeChanges(changes);
     check(changes.size() == 1 && changes[0].change == HistoryChange::removed && changes[0].entry_id == id, "a deleted entry");
 
@@ -817,7 +818,7 @@ INSERT INTO command_output VALUES (9, 'built', 0, 5);
 
     const auto entries = history.query({.query = "first"});
 
-    static_cast<void>(history.answer<HistoryPruned>(&HistoryStore::removeCommand, DeleteHistoryCommand{.request_id = 1, .id = entries.entries[0].id}));
+    static_cast<void>(history.answer<HistoryPruned>(&Database::removeCommand, DeleteHistoryCommand{.request_id = 1, .id = entries.entries[0].id}));
     check(history.commands({.query = "fir", .match = HistoryMatch::fuzzy}) == std::vector<std::string>{"firmware update"}, "a command deleted since");
   }
 
