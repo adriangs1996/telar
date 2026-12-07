@@ -99,11 +99,11 @@ namespace {
     check(message.pane_id == 7 && message.branch == "trunk");
 
     run("git branch feature/x && git branch other");
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::branch, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::branch, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.directory.assign(repository.path());
-    const auto texts = [&](const WordRequest& query) {
+    const auto texts = [&](const resources::completion::WordRequest& query) {
       std::vector<std::string> result;
 
       for (const auto& word : reader.observe(query).words) {
@@ -145,9 +145,9 @@ namespace {
     make(".ssh/config", "Host build-01 build-02\n  HostName x\nhost *.internal\nHost=builder\nMatch all\n", 0600);
     make("Makefile", "all: build\nbuild test: deps\n\tcc\n.PHONY: all\nVAR := 1\n%.o: %.c\ninstall::\n", 0600);
 
-    WordReader reader{memory, base + "/telar"};
+    resources::completion::WordReader reader{memory, base + "/telar"};
     const auto ask = [&](CompletionProvider provider, std::string_view prefix) {
-      WordRequest request{.client = 1, .request = 9, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+      resources::completion::WordRequest request{.client = 1, .request = 9, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
       request.prefix.assign(prefix);
       request.directory.assign(root.path());
@@ -168,7 +168,7 @@ namespace {
     check(ask(CompletionProvider::command, "telar-") == std::vector<std::string>{"telar-one", "telar-two"});
     // A shell's builtins and the names it reported count as commands; until it reports them,
     // the list cannot tell a missing command.
-    WordRequest named{.client = 1, .request = 4, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordRequest named{.client = 1, .request = 4, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     named.prefix.assign("gs");
     named.path.assign(base + "/bin");
@@ -191,7 +191,7 @@ namespace {
     check(ask(CompletionProvider::package_script, "") == std::vector<std::string>{"dev", "test:unit"});
     check(ask(CompletionProvider::compose_service, "") == std::vector<std::string>{"db", "web"});
     check(::mkdir((base + "/nested").c_str(), 0700) == 0);
-    WordRequest nested{.client = 1, .request = 9, .provider = CompletionProvider::just_recipe, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordRequest nested{.client = 1, .request = 9, .provider = CompletionProvider::just_recipe, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     nested.directory.assign(base + "/nested");
     const auto from_child = reader.observe(nested).words;
@@ -201,7 +201,7 @@ namespace {
 
     // Command specs: offered for a command the shell runs, from the user's completions
     // directory when it compiles, else the one telar ships; an unchanged one is not sent again.
-    const auto shipped = shippedSpecs();
+    const auto shipped = resources::completion::shippedSpecs();
 
     for (const auto& [name, source] : shipped) {
       try {
@@ -216,7 +216,7 @@ namespace {
     make("bin/nmap", "", 0700);
     std::string reported = "gst";
     const auto spec = [&](std::string_view command, std::uint64_t known = 0) {
-      WordRequest request{.client = 1, .request = 5, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+      resources::completion::WordRequest request{.client = 1, .request = 5, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
       request.prefix.assign(command);
       request.path.assign(base + "/bin");
@@ -256,17 +256,17 @@ namespace {
 
     // This process is the user's, named; newer ones come first. The prefix also matches
     // longer process identifiers, newer than this one, so it need not be the first.
-    WordRequest processes{.client = 1, .request = 3, .provider = CompletionProvider::process, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordRequest processes{.client = 1, .request = 3, .provider = CompletionProvider::process, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     processes.prefix.assign(std::to_string(::getpid()));
     const auto own = reader.observe(processes).words;
     const auto pid = std::to_string(::getpid());
-    const auto found = std::ranges::find_if(own, [&](const Word& word) {
+    const auto found = std::ranges::find_if(own, [&](const resources::completion::Word& word) {
       return word.text == std::string_view{pid};
     });
 
     check(found != own.end() && !found->description.empty());
-    check(std::ranges::is_sorted(own, std::greater{}, [](const Word& word) {
+    check(std::ranges::is_sorted(own, std::greater{}, [](const resources::completion::Word& word) {
       return parseExact<long long>(word.text.view()).valueOr(0);
     }));
   }

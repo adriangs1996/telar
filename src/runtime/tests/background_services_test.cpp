@@ -24,7 +24,7 @@ import telar.testing.test_memory;
 import telar.runtime.workspaces.editors.remote_editor;
 import telar.runtime.resources.search.path_index;
 import telar.runtime.workers.request_worker;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.wire.clients;
 import telar.wire.editor;
 import telar.wire.runtime;
@@ -101,7 +101,7 @@ namespace {
   static void testSuggestions(ConcurrentMemory& memory) {
     constexpr std::string_view mock = "while IFS= read -r line; do case \"$line\" in *get_last_assistant_text*) printf '%s\\n' '{\"type\":\"response\",\"command\":\"get_last_assistant_text\",\"success\":true,\"data\":{\"text\":\"```sh\\ngit status\\n```\"}}';; *) printf '%s\\n' '{\"type\":\"response\",\"command\":\"prompt\",\"success\":true}' '{\"type\":\"agent_settled\"}';; esac; done";
     const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", mock};
-    SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::milliseconds{1000}}};
+    resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::milliseconds{1000}}};
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> scratch;
     DecodeStorage storage{scratch.viewMut()};
@@ -113,12 +113,12 @@ namespace {
       check(suggestion.status == SuggestionStatus::ready && suggestion.text == "git status");
     }
 
-    SuggestionEngine unavailable{memory, SuggestionOptions{}};
+    resources::completion::suggestions::Generator unavailable{memory, resources::completion::suggestions::SuggestionOptions{}};
 
     unavailable.suggest(SuggestCommand{.request_id = 3}, {}, reply);
     check(Codec::decode<CommandSuggestion>(reply.payload(), storage).status == SuggestionStatus::unavailable);
     const ds::Array<std::string_view, 2> sleeping{"/bin/sleep", "5"};
-    SuggestionEngine timeout{memory, SuggestionOptions{.arguments = sleeping, .timeout = std::chrono::milliseconds{50}}};
+    resources::completion::suggestions::Generator timeout{memory, resources::completion::suggestions::SuggestionOptions{.arguments = sleeping, .timeout = std::chrono::milliseconds{50}}};
 
     timeout.suggest(SuggestCommand{.request_id = 4}, "hello", reply);
     check(Codec::decode<CommandSuggestion>(reply.payload(), storage).status == SuggestionStatus::timeout);
@@ -141,7 +141,7 @@ namespace {
       const auto& [text, accepted] = answers[index];
       const auto mock = "while IFS= read -r line; do case \"$line\" in *get_last_assistant_text*) printf '%s\\n' '{\"type\":\"response\",\"command\":\"get_last_assistant_text\",\"success\":true,\"data\":{\"text\":\"" + text + "\"}}';; *) printf '%s\\n' '{\"type\":\"response\",\"command\":\"prompt\",\"success\":true}' '{\"type\":\"agent_settled\"}';; esac; done";
       const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", mock};
-      SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::milliseconds{2000}}};
+      resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::milliseconds{2000}}};
       EncodedReply reply{memory};
       ds::Array<Byte, 4096> scratch;
       DecodeStorage storage{scratch.viewMut()};

@@ -20,7 +20,7 @@ import telar.base.ds;
 // of its environment; the line reaches it as an argument, never as code it runs or keys it reads.
 // A pane `ssh` reached is asked on its host, through the connection its session shares, with a
 // command of the runtime's own and the line on standard input.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::completion {
 
   // What a request asks: the words the shell would complete at the end of the line, or, on a host
   // `ssh` reached, the entries of the one directory the line's word names, as typed: files, only
@@ -182,17 +182,17 @@ export namespace telar::runtime {
   // One shell at a time; a pane waits with its latest line only, for each question one Tab asks.
   // A newer line of the pane whose shell runs that question ends that shell, which answers with
   // no words: the person typed on.
-  class ShellCompletionService {
+  class ShellWords {
   public:
     static constexpr std::size_t waiting_requests = 8;
 
-    ShellCompletionService(tbc::mut_a<ConcurrentMemory> memory, const ShellCompletionOptions& options);
+    ShellWords(tbc::mut_a<ConcurrentMemory> memory, const ShellCompletionOptions& options);
 
-    ShellCompletionService(const ShellCompletionService&) = delete;
-    ShellCompletionService& operator=(const ShellCompletionService&) = delete;
-    ShellCompletionService(ShellCompletionService&&) = delete;
-    ShellCompletionService& operator=(ShellCompletionService&&) = delete;
-    ~ShellCompletionService() = default;
+    ShellWords(const ShellWords&) = delete;
+    ShellWords& operator=(const ShellWords&) = delete;
+    ShellWords(ShellWords&&) = delete;
+    ShellWords& operator=(ShellWords&&) = delete;
+    ~ShellWords() = default;
 
     [[nodiscard]] bool enabled() const noexcept;
 

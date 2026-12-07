@@ -22,7 +22,7 @@ import telar.runtime.host.event_loop;
 import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.core.media_service;
 import telar.runtime.core.runtime;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.terminal.shell_integration;
 import telar.testing;
 import telar.base.ds;
@@ -106,7 +106,7 @@ namespace {
     EditorService editor{memory};
     // The suggestion engine, when the test gives one, is the shell script it names.
     const ds::Array<std::string_view, 2> engine_arguments{"/bin/sh", engine};
-    SuggestionService suggestions{memory, SuggestionOptions{.arguments = engine.empty() ? std::span<const std::string_view>{} : std::span<const std::string_view>{engine_arguments}}};
+    resources::completion::Suggestions suggestions{memory, resources::completion::suggestions::SuggestionOptions{.arguments = engine.empty() ? std::span<const std::string_view>{} : std::span<const std::string_view>{engine_arguments}}};
     BackgroundPool background{memory, history, paths, editor, suggestions};
     NativeEventLoop<ConcurrentMemory> poller{memory};
 

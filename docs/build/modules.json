@@ -991,7 +991,7 @@
     "src/runtime/resources/completion/shell_words/shell_words.cppm": "telar.runtime.resources.completion.shell_words",
     "src/runtime/resources/completion/shell_words/tests/ssh_host/ssh_host.cppm": "telar.runtime.resources.completion.shell_words.tests.ssh_host",
     "src/runtime/resources/completion/suggest_command/suggest_command.cppm": "telar.runtime.resources.completion.suggest_command",
-    "src/runtime/resources/completion/suggestions/engine/engine.cppm": "telar.runtime.resources.completion.suggestions.engine",
+    "src/runtime/resources/completion/suggestions/generator/generator.cppm": "telar.runtime.resources.completion.suggestions.generator",
     "src/runtime/resources/completion/suggestions/suggestions.cppm": "telar.runtime.resources.completion.suggestions",
     "src/runtime/resources/completion/words/words.cppm": "telar.runtime.resources.completion.words",
     "src/runtime/resources/editor/answer_prompts/answer_prompts.cppm": "telar.runtime.resources.editor.answer_prompts",
@@ -1730,7 +1730,7 @@
     ],
     "src/runtime/resources/completion/suggestions": [
       "telar.runtime.resources.completion.suggestions",
-      "telar.runtime.resources.completion.suggestions.engine"
+      "telar.runtime.resources.completion.suggestions.generator"
     ],
     "src/runtime/terminal": [
       "telar.runtime.terminal.command_capture.tracker",

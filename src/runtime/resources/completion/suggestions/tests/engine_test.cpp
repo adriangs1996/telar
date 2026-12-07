@@ -3,7 +3,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.transport.connection;
 import telar.wire.editor;
 import telar.wire.vocabulary;
@@ -22,7 +22,7 @@ namespace {
     return std::format(R"(while IFS= read -r line; do case "$line" in *get_last_assistant_text*) {} printf '%s\n' '{{"type":"response","command":"get_last_assistant_text","success":true,"data":{{"text":"git status"}}}}';; *) printf '%s\n' '{{"type":"response","command":"prompt","success":true}}' '{{"type":"agent_settled"}}';; esac; done)", before_answer);
   }
 
-  SuggestionStatus ask(SuggestionEngine& engine, ConcurrentMemory& memory, std::uint64_t request, std::string* text = nullptr) {
+  SuggestionStatus ask(resources::completion::suggestions::Generator& engine, ConcurrentMemory& memory, std::uint64_t request, std::string* text = nullptr) {
     EncodedReply reply{memory};
     ds::Array<Byte, 4096> scratch;
     DecodeStorage storage{scratch.viewMut()};
@@ -54,7 +54,7 @@ namespace {
       std::filesystem::remove(started);
       const auto script = std::format("if [ -e '{}' ]; then {}; else touch '{}'; {}; fi", started, answering(), started, first_run);
       const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", script};
-      SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{10}}};
+      resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{10}}};
       const auto asked = std::chrono::steady_clock::now();
       std::string text;
 
@@ -68,7 +68,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const ds::Array<std::string_view, 1> arguments{"/nonexistent/telar-suggestion-engine"};
-    SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{5}}};
+    resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{5}}};
 
     // Not configured on this host, which the GUI tells apart from an engine that broke.
     check(ask(engine, memory, 1) == SuggestionStatus::unavailable);
@@ -82,7 +82,7 @@ namespace {
     const auto junk = std::format("head -c {} /dev/zero | tr '\\0' x; printf '\\n';", 200 * 1024);
     const auto script = answering(junk);
     const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", script};
-    SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{5}}};
+    resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{5}}};
     std::string text;
 
     check(ask(engine, memory, 1, &text) == SuggestionStatus::ready && text == "git status");
@@ -92,7 +92,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", "while read -r line; do :; done"};
-    SuggestionEngine engine{memory, SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{30}}};
+    resources::completion::suggestions::Generator engine{memory, resources::completion::suggestions::SuggestionOptions{.arguments = arguments, .timeout = std::chrono::seconds{30}}};
     auto pending = std::async(std::launch::async, [&] {
       return ask(engine, memory, 1);
     });

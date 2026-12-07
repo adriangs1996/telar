@@ -22,7 +22,7 @@ import telar.runtime.terminal.command_capture.tracker;
 import telar.base.editors;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.diagnostics.line;
 import telar.runtime.agents.observation.processor;
 import telar.base.ds;
@@ -2007,8 +2007,8 @@ namespace telar::runtime {
         editor_provision_(memory),
         editor_configuration_(memory, options.editor_configuration),
         words_(memory, options.configuration_directory),
-        shell_words_(memory, ShellCompletionOptions{.enabled = options.shell_completion, .user_configuration = options.shell_completion_configuration, .cache_directory = options.data_home, .control_directory = options.ssh_control}),
-        remote_entries_(memory, ShellCompletionOptions{.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
+        shell_words_(memory, resources::completion::ShellCompletionOptions{.enabled = options.shell_completion, .user_configuration = options.shell_completion_configuration, .cache_directory = options.data_home, .control_directory = options.ssh_control}),
+        remote_entries_(memory, resources::completion::ShellCompletionOptions{.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
         agent_files_(memory),
         file_moves_(memory),
         held_changes_(memory),
@@ -2572,7 +2572,7 @@ namespace telar::runtime {
         return;
       }
 
-      ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = ShellQuestion::line, .control = {}};
+      resources::completion::ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = resources::completion::ShellQuestion::line, .control = {}};
 
       request.line.assign(message.prefix);
       request.directory.assign(directory);
@@ -2620,28 +2620,28 @@ namespace telar::runtime {
     const auto& pane = terminal->body;
     // What the host answers: its files, its shell's words, and the words of every provider but
     // its ssh hosts, read there as this host's own are here.
-    static constexpr ds::Array<std::pair<CompletionProvider, ShellQuestion>, 14> questions{
+    static constexpr ds::Array<std::pair<CompletionProvider, resources::completion::ShellQuestion>, 14> questions{
         {
-            {CompletionProvider::path, ShellQuestion::paths},
-            {CompletionProvider::directory, ShellQuestion::directories},
-            {CompletionProvider::executable, ShellQuestion::executables},
-            {CompletionProvider::shell, ShellQuestion::line},
-            {CompletionProvider::command, ShellQuestion::provider},
-            {CompletionProvider::branch, ShellQuestion::provider},
-            {CompletionProvider::reference, ShellQuestion::provider},
-            {CompletionProvider::remote, ShellQuestion::provider},
-            {CompletionProvider::stash, ShellQuestion::provider},
-            {CompletionProvider::process, ShellQuestion::provider},
-            {CompletionProvider::make_target, ShellQuestion::provider},
-            {CompletionProvider::just_recipe, ShellQuestion::provider},
-            {CompletionProvider::package_script, ShellQuestion::provider},
-            {CompletionProvider::compose_service, ShellQuestion::provider},
+            {CompletionProvider::path, resources::completion::ShellQuestion::paths},
+            {CompletionProvider::directory, resources::completion::ShellQuestion::directories},
+            {CompletionProvider::executable, resources::completion::ShellQuestion::executables},
+            {CompletionProvider::shell, resources::completion::ShellQuestion::line},
+            {CompletionProvider::command, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::branch, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::reference, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::remote, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::stash, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::process, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::make_target, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::just_recipe, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::package_script, resources::completion::ShellQuestion::provider},
+            {CompletionProvider::compose_service, resources::completion::ShellQuestion::provider},
         },
     };
 
     const auto known = questions.view();
-    const auto asked = std::ranges::find(known, message.provider, &std::pair<CompletionProvider, ShellQuestion>::first);
-    const auto question = asked == known.end() ? ds::Option<ShellQuestion>{} : ds::Option<ShellQuestion>{asked->second};
+    const auto asked = std::ranges::find(known, message.provider, &std::pair<CompletionProvider, resources::completion::ShellQuestion>::first);
+    const auto question = asked == known.end() ? ds::Option<resources::completion::ShellQuestion>{} : ds::Option<resources::completion::ShellQuestion>{asked->second};
 
     if (!question) {
       client.connection.send(CompletionWords{.request_id = message.request_id, .truncated = true, .words = {}});
@@ -2650,15 +2650,15 @@ namespace telar::runtime {
 
     // A session that shares no connection, or a host whose shell telar does not know, has no
     // words; once the connection closes, ssh finds no master and answers none either.
-    auto& service = *question == ShellQuestion::line ? shell_words_ : remote_entries_;
+    auto& service = *question == resources::completion::ShellQuestion::line ? shell_words_ : remote_entries_;
     const auto control = pane.shell_zones ? pane.shell_zones->remoteControl() : std::string_view{};
     const auto shell = pane.shell_zones ? pane.shell_zones->remoteShell() : IntegratedShell::none;
-    if (!service.enabled() || control.empty() || (*question == ShellQuestion::line && shell == IntegratedShell::none)) {
+    if (!service.enabled() || control.empty() || (*question == resources::completion::ShellQuestion::line && shell == IntegratedShell::none)) {
       client.connection.send(CompletionWords{.request_id = message.request_id, .truncated = false, .words = {}});
       return;
     }
 
-    ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = *question, .control = {}, .provider = message.provider};
+    resources::completion::ShellCompletionRequest request{.client = client.id, .request = message.request_id, .pane = message.pane_id, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = *question, .control = {}, .provider = message.provider};
 
     request.line.assign(message.prefix);
     request.directory.assign(pane.shell_zones->remoteDirectory());
@@ -2682,8 +2682,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  tbc::val_a<WordRequest> Runtime<Poller, Background>::makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const {
-    WordRequest request{.client = client.id, .request = request_id, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+  tbc::val_a<resources::completion::WordRequest> Runtime<Poller, Background>::makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const {
+    resources::completion::WordRequest request{.client = client.id, .request = request_id, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.prefix.assign(prefix);
     request.path.assign(pane.shell_zones && !pane.shell_zones->path().empty() ? pane.shell_zones->path() : runtime_path_);
@@ -2762,7 +2762,7 @@ namespace telar::runtime {
       TextReader reader{memory_, pane.getMut().body.terminal, suggestion_screen_bytes};
 
       reader.read(PaneTextSource::screen, suggestion_screen_rows);
-      const auto prompt = suggestionPrompt(memory_, {.cwd = pane->core.cwd, .screen = reader.text(), .request = message.text});
+      const auto prompt = resources::completion::suggestions::suggestionPrompt(memory_, {.cwd = pane->core.cwd, .screen = reader.text(), .request = message.text});
 
       submitBackground(background_, client, message, RequestContext{.prompt = prompt});
     } catch (const RequestError&) {
@@ -4134,15 +4134,15 @@ namespace telar::runtime {
       }
     });
 
-    words_.collect([&](const WordResult& result) {
+    words_.collect([&](const resources::completion::WordResult& result) {
       deliverWords(result);
     });
 
-    shell_words_.collect([&](const ShellCompletionResult& result) {
+    shell_words_.collect([&](const resources::completion::ShellCompletionResult& result) {
       deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
     });
 
-    remote_entries_.collect([&](const ShellCompletionResult& result) {
+    remote_entries_.collect([&](const resources::completion::ShellCompletionResult& result) {
       deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
     });
 
@@ -4188,7 +4188,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverWords(const WordResult& result) {
+  void Runtime<Poller, Background>::deliverWords(const resources::completion::WordResult& result) {
     auto* client = clients_.find(result.client);
     if (client == nullptr) {
       return;
@@ -4222,7 +4222,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverShellWords(ShellCompletionAsked asked, std::span<const ShellWord> found, bool truncated) {
+  void Runtime<Poller, Background>::deliverShellWords(resources::completion::ShellCompletionAsked asked, std::span<const resources::completion::ShellWord> found, bool truncated) {
     const auto [client_id, request_id] = asked;
     auto* client = clients_.find(client_id);
     if (client == nullptr) {

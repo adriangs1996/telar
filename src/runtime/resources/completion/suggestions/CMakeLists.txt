@@ -1,6 +1,6 @@
 telar_add_domain(runtime resources/completion/suggestions
   SOURCES
-    engine/engine.cpp
+    generator/generator.cpp
     suggestions.cpp
   DEPS transport workers)
 

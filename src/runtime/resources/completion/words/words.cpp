@@ -14,7 +14,7 @@ import telar.ebnf.matcher;
 import telar.base.ds;
 import telar.tbc;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::completion {
 
   namespace {
 
@@ -1281,11 +1281,11 @@ namespace telar::runtime {
     return source;
   }
 
-  WordService::WordService(tbc::mut_a<ConcurrentMemory> memory, std::string_view configuration_directory)
+  Words::Words(tbc::mut_a<ConcurrentMemory> memory, std::string_view configuration_directory)
       : worker_(std::in_place, memory, configuration_directory),
         queue_(memory) {}
 
-  ds::Option<std::uint64_t> WordService::request(tbc::holds<const WordRequest&, tbc::lt::a> request) {
+  ds::Option<std::uint64_t> Words::request(tbc::holds<const WordRequest&, tbc::lt::a> request) {
     ds::Option<std::uint64_t> dropped;
     const auto waiting = queue_.waiting();
 
@@ -1303,7 +1303,7 @@ namespace telar::runtime {
     return dropped;
   }
 
-  int WordService::descriptor() const noexcept {
+  int Words::descriptor() const noexcept {
     return worker_.descriptor();
   }
 

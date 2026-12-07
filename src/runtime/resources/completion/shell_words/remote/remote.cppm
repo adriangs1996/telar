@@ -6,7 +6,7 @@ import telar.wire.vocabulary;
 
 // How a pane `ssh` reached completes on its host: through the connection the pane's session
 // shares, with a command that is the runtime's own and data that only standard input carries.
-export namespace telar::runtime::remote_completion {
+export namespace telar::runtime::resources::completion::shell_words {
 
   // The host's answer starts after this byte: what the login shell's own startup printed goes
   // before it.

@@ -8,7 +8,7 @@ import telar.wire.vocabulary;
 import telar.base.text;
 import telar.base.ds;
 
-namespace telar::runtime::remote_completion {
+namespace telar::runtime::resources::completion::shell_words {
 
   namespace scripts {
 

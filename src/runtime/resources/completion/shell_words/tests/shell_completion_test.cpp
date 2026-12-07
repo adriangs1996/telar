@@ -98,8 +98,8 @@ namespace {
     return false;
   }
 
-  ShellCompletionRequest lineIn(IntegratedShell shell, std::string_view line, const std::filesystem::path& directory, std::string_view path) {
-    ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}};
+  resources::completion::ShellCompletionRequest lineIn(IntegratedShell shell, std::string_view line, const std::filesystem::path& directory, std::string_view path) {
+    resources::completion::ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}};
 
     request.line.assign(line);
     request.directory.assign(directory.string());
@@ -114,15 +114,15 @@ namespace {
   };
 
   // A loaded host may take a second to make zsh's dump, which each case keeps in its directory.
-  ShellCompletionOptions patient(const Directory& directory) {
+  resources::completion::ShellCompletionOptions patient(const Directory& directory) {
     return {.cache_directory = directory.path.native(), .time = std::chrono::seconds{20}};
   }
 
-  Answer complete(IntegratedShell shell, std::string_view line, const Directory& directory, ds::Option<ShellCompletionOptions> options = ds::none, std::string_view path = {}) {
+  Answer complete(IntegratedShell shell, std::string_view line, const Directory& directory, ds::Option<resources::completion::ShellCompletionOptions> options = ds::none, std::string_view path = {}) {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, options ? *options : patient(directory)};
+    resources::completion::ShellCompleter completer{memory, cancelled, options ? *options : patient(directory)};
     const auto host = hostPath();
     const auto result = completer.observe(lineIn(shell, line, directory.path, path.empty() ? std::string_view{host} : path));
     Answer answer;
@@ -254,7 +254,7 @@ namespace {
     const Directory directory;
     const auto path = slowShell(directory, IntegratedShell::bash);
     const auto started = Clock::now();
-    const auto answer = complete(IntegratedShell::bash, "ls a", directory, ShellCompletionOptions{.time = std::chrono::milliseconds{300}}, path);
+    const auto answer = complete(IntegratedShell::bash, "ls a", directory, resources::completion::ShellCompletionOptions{.time = std::chrono::milliseconds{300}}, path);
     const auto took = Clock::now() - started;
 
     check(answer.words.empty(), "a shell out of time completes nothing");
@@ -272,7 +272,7 @@ namespace {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, patient(directory)};
+    resources::completion::ShellCompleter completer{memory, cancelled, patient(directory)};
     const auto host = hostPath();
     const auto request = lineIn(IntegratedShell::zsh, "cat al", directory.path, host);
     const auto first = completer.observe(request);
@@ -289,16 +289,16 @@ namespace {
   }
 
   // Waits for the service's answers, at most `limit`.
-  std::vector<ShellCompletionResult> answers(ShellCompletionService& service, telar::ConcurrentMemory& memory, std::size_t count, std::chrono::milliseconds limit) {
-    std::vector<ShellCompletionResult> found;
+  std::vector<resources::completion::ShellCompletionResult> answers(resources::completion::ShellWords& service, telar::ConcurrentMemory& memory, std::size_t count, std::chrono::milliseconds limit) {
+    std::vector<resources::completion::ShellCompletionResult> found;
     const auto deadline = Clock::now() + limit;
 
     while (found.size() < count && Clock::now() < deadline) {
       pollfd descriptor{.fd = service.descriptor(), .events = POLLIN, .revents = 0};
 
       static_cast<void>(::poll(&descriptor, 1, 20));
-      service.collect([&](const ShellCompletionResult& result) {
-        ShellCompletionResult copy{memory};
+      service.collect([&](const resources::completion::ShellCompletionResult& result) {
+        resources::completion::ShellCompletionResult copy{memory};
 
         copy.client = result.client;
         copy.request = result.request;
@@ -315,7 +315,7 @@ namespace {
     const auto path = slowShell(directory, IntegratedShell::bash);
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
-    ShellCompletionService service{memory, {.time = std::chrono::seconds{20}}};
+    resources::completion::ShellWords service{memory, {.time = std::chrono::seconds{20}}};
     auto first = lineIn(IntegratedShell::bash, "ls a", directory.path, path);
     auto second = first;
 
@@ -338,7 +338,7 @@ namespace {
     const auto path = slowShell(directory, IntegratedShell::bash);
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
-    ShellCompletionService service{memory, {.time = std::chrono::seconds{20}}};
+    resources::completion::ShellWords service{memory, {.time = std::chrono::seconds{20}}};
     auto running = lineIn(IntegratedShell::bash, "ls a", directory.path, path);
     auto waiting = running;
     auto latest = running;

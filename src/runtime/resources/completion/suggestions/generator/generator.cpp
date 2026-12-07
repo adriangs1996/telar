@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.resources.completion.suggestions.engine;
+module telar.runtime.resources.completion.suggestions.generator;
 
 import telar.tbc;
 import std;
@@ -14,7 +14,7 @@ import telar.platform.primitives;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::completion::suggestions {
 
   namespace {
 
@@ -27,7 +27,7 @@ namespace telar::runtime {
 
   }
 
-  SuggestionEngine::SuggestionEngine(ConcurrentMemory& memory, SuggestionOptions options)
+  Generator::Generator(ConcurrentMemory& memory, SuggestionOptions options)
       : memory_(memory),
         options_(options),
         input_(memory, input_capacity),
@@ -40,21 +40,21 @@ namespace telar::runtime {
     input_.reserve(input_capacity);
   }
 
-  bool SuggestionEngine::available() const noexcept {
+  bool Generator::available() const noexcept {
     return !options_.arguments.empty();
   }
 
-  void SuggestionEngine::stop() noexcept {
+  void Generator::stop() noexcept {
     stopping_ = true;
   }
 
-  void SuggestionEngine::idle() noexcept {
+  void Generator::idle() noexcept {
     if (process_ && Clock::now() - last_used_ >= options_.idle_timeout) {
       process_.reset();
     }
   }
 
-  void SuggestionEngine::suggest(const SuggestCommand& request, std::string_view prompt, EncodedReply<ConcurrentMemory>& reply) {
+  void Generator::suggest(const SuggestCommand& request, std::string_view prompt, EncodedReply<ConcurrentMemory>& reply) {
     TELAR_TRACE("suggestions.ask");
     if (!available()) {
       reply.send(CommandSuggestion{.request_id = request.request_id, .status = SuggestionStatus::unavailable});
@@ -82,7 +82,7 @@ namespace telar::runtime {
     reply.send(CommandSuggestion{.request_id = request.request_id, .status = status, .text = status == SuggestionStatus::ready ? suggestion : std::string_view{}});
   }
 
-  void SuggestionEngine::ask(std::string_view prompt) {
+  void Generator::ask(std::string_view prompt) {
     idle();
     if (!process_) {
       Command command{memory_, Launch{.cwd = "/", .arguments = options_.arguments}, CommandPurpose::administration};
@@ -107,7 +107,7 @@ namespace telar::runtime {
     }
   }
 
-  bool SuggestionEngine::settles(std::string_view line) {
+  bool Generator::settles(std::string_view line) {
     const auto record = JsonValue::parse(line);
     const auto type = record.field("type");
     if (!type) {
@@ -125,7 +125,7 @@ namespace telar::runtime {
     return type->equals("agent_settled");
   }
 
-  std::string_view SuggestionEngine::answer() {
+  std::string_view Generator::answer() {
     write("{\"type\":\"get_last_assistant_text\"}\n");
     for (;;) {
       nextLine();
@@ -154,7 +154,7 @@ namespace telar::runtime {
     }
   }
 
-  std::string_view SuggestionEngine::extract(std::string_view text) noexcept {
+  std::string_view Generator::extract(std::string_view text) noexcept {
     while (!text.empty()) {
       const auto newline = text.find('\n');
       auto line = trimText(textPrefix(text, newline), blanks);
@@ -183,7 +183,7 @@ namespace telar::runtime {
     return {};
   }
 
-  void SuggestionEngine::poll(bool writing) {
+  void Generator::poll(bool writing) {
     if (stopping_) {
       throw Rejected{};
     }
@@ -222,7 +222,7 @@ namespace telar::runtime {
     }
   }
 
-  void SuggestionEngine::write(std::string_view bytes) {
+  void Generator::write(std::string_view bytes) {
     while (!bytes.empty()) {
       if (stopping_) {
         throw Rejected{};
@@ -243,7 +243,7 @@ namespace telar::runtime {
     }
   }
 
-  void SuggestionEngine::nextLine() {
+  void Generator::nextLine() {
     bool discarded = false;
 
     for (;;) {

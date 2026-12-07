@@ -3,16 +3,16 @@ module telar.runtime.resources.completion.suggestions;
 import std;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::completion {
 
-  SuggestionService::SuggestionService(ConcurrentMemory& memory, SuggestionOptions options)
+  Suggestions::Suggestions(ConcurrentMemory& memory, suggestions::SuggestionOptions options)
       : engine_(memory, options) {}
 
-  bool SuggestionService::available() const noexcept {
+  bool Suggestions::available() const noexcept {
     return engine_.available();
   }
 
-  void SuggestionService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+  void Suggestions::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
     // A suggestion request decodes a prompt and a few short fields.
     constexpr std::size_t decode_bytes = 1024;
     ds::Array<Byte, decode_bytes> scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): the decoder writes the bytes it hands out before they are read, so zeroing them would cost every suggestion request
@@ -22,11 +22,11 @@ namespace telar::runtime {
     engine_.suggest(request, context.prompt, reply);
   }
 
-  void SuggestionService::idle() noexcept {
+  void Suggestions::idle() noexcept {
     engine_.idle();
   }
 
-  void SuggestionService::stop() noexcept {
+  void Suggestions::stop() noexcept {
     engine_.stop();
   }
 

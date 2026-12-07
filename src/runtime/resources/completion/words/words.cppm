@@ -15,7 +15,7 @@ import telar.tbc;
 // The values a completion spec leaves to the runtime, found where the shell runs: commands on
 // its PATH, the repository's branches, the hosts in the SSH configuration and the targets of
 // the makefile in its directory. Read on a worker, so a slow file system never stalls panes.
-export namespace telar::runtime {
+export namespace telar::runtime::resources::completion {
 
   struct WordRequest {
     static constexpr std::size_t prefix_bytes = 256;
@@ -125,11 +125,11 @@ export namespace telar::runtime {
   };
 
   // One query at a time; later ones wait in order, at most a few per client.
-  class WordService {
+  class Words {
   public:
     static constexpr std::size_t waiting_per_client = 4;
 
-    explicit WordService(tbc::mut_a<ConcurrentMemory> memory, std::string_view configuration_directory = {});
+    explicit Words(tbc::mut_a<ConcurrentMemory> memory, std::string_view configuration_directory = {});
 
     // The service keeps the request, and the names it shares, until its turn comes. A client
     // with as many waiting as it keeps makes room: the id of its oldest waiting request, which

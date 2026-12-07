@@ -1,4 +1,4 @@
-export module telar.runtime.resources.completion.suggestions.engine;
+export module telar.runtime.resources.completion.suggestions.generator;
 
 import std;
 import telar.tbc;
@@ -12,7 +12,7 @@ import telar.base.ds;
 
 // Interface: suggestions/engine.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::completion::suggestions {
 
     // Send and Sync, as Rust's `unsafe impl` would say: the options go to the suggestions' worker,
     // and the runtime's thread asks whether they name an agent while it runs.
@@ -29,9 +29,9 @@ export {
       std::chrono::milliseconds idle_timeout = default_idle_timeout;
     };
 
-    class SuggestionEngine {
+    class Generator {
     public:
-      explicit SuggestionEngine(ConcurrentMemory& memory, SuggestionOptions options);
+      explicit Generator(ConcurrentMemory& memory, SuggestionOptions options);
 
       bool available() const noexcept;
       void stop() noexcept;
@@ -77,7 +77,7 @@ export {
 
 // Interface: suggestions/prompt.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::completion::suggestions {
 
     // What a suggestion is asked from: the pane's working directory, its last screen rows and what
     // the user asked for.

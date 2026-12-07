@@ -28,7 +28,7 @@ import telar.plugins;
 import telar.runtime.host.event_loop;
 import telar.runtime.terminal.shell_integration;
 import telar.runtime.traffic.tap.protocol;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.host.name_resolutions;
 import telar.base.ds;
 #ifdef __APPLE__
@@ -437,7 +437,7 @@ namespace telar::runtime::cli {
     EditorService editor_service{memory};
     const auto engine_arguments = configuration.engine.views();
     const auto selected_arguments = options.engine_argument_count == 0 ? engine_arguments.span() : std::span{options.engine_arguments}.first(options.engine_argument_count);
-    SuggestionService suggestion_service{memory, SuggestionOptions{.arguments = selected_arguments, .timeout = configuration.engine.timeout, .idle_timeout = configuration.engine.idle_timeout}};
+    resources::completion::Suggestions suggestion_service{memory, resources::completion::suggestions::SuggestionOptions{.arguments = selected_arguments, .timeout = configuration.engine.timeout, .idle_timeout = configuration.engine.idle_timeout}};
     const auto description_arguments = configuration.descriptions.views();
     BackgroundPool background{memory, background_service, path_service, editor_service, suggestion_service};
     NativeEventLoop<ConcurrentMemory> poller{memory};

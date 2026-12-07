@@ -95,7 +95,7 @@ namespace telar::runtime {
 // instantiated for them.
 namespace telar::runtime {
 
-  using RuntimeBackground = BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, SuggestionService>;
+  using RuntimeBackground = BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>;
 
 }
 
@@ -823,7 +823,7 @@ export {
       // What a completion asks for, from the PATH and shell of the pane's shell where its
       // integration reported them, this runtime's PATH otherwise.
       // The request shares the names the pane's shell reported, region `a`.
-      tbc::val_a<WordRequest> makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const;
+      tbc::val_a<resources::completion::WordRequest> makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const;
 
 
       void handle(std::uint64_t identity, const OpenEditor& message);
@@ -1003,11 +1003,11 @@ export {
       void noticeReview(std::uint64_t pane_id, std::string_view message);
 
       // A completion's words, or a command's spec, for the client that asked.
-      void deliverWords(const WordResult& result);
+      void deliverWords(const resources::completion::WordResult& result);
       // Fails the waiting completion request the word service let go to make room, if it did.
       static void failDropped(ClientSession& client, ds::Option<std::uint64_t> dropped);
       // What the pane's shell completed, or no words for a line it was not asked for.
-      void deliverShellWords(ShellCompletionAsked asked, std::span<const ShellWord> found, bool truncated);
+      void deliverShellWords(resources::completion::ShellCompletionAsked asked, std::span<const resources::completion::ShellWord> found, bool truncated);
       // A pane `ssh` reached: its files, its shell's words and what its providers offer come from its host.
       void askRemote(std::uint64_t identity, const CompleteWords& message);
 
@@ -1089,11 +1089,11 @@ export {
       std::uint64_t editors_agents_revision_ = 0;
       std::uint64_t editors_workspace_revision_ = 0;
       ds::String<ConcurrentMemory> editor_configuration_;
-      WordService words_;
-      ShellCompletionService shell_words_;
+      resources::completion::Words words_;
+      resources::completion::ShellWords shell_words_;
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.
-      ShellCompletionService remote_entries_;
+      resources::completion::ShellWords remote_entries_;
       // This runtime's PATH, read once: nothing in the runtime changes it.
       std::string_view runtime_path_ = runtimePath();
       WorktreeDetectionService<WorktreeDetectionProbe> worktree_detection_;

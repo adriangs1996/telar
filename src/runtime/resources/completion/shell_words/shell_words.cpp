@@ -13,7 +13,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.base.text.utf8;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::completion {
 
   namespace scripts {
 
@@ -156,7 +156,7 @@ namespace telar::runtime {
     private:
       bool step(char character) {
         if (!started_) {
-          started_ = character == remote_completion::answer_start;
+          started_ = character == shell_words::answer_start;
           return ++skipped_ != limit_;
         }
 
@@ -338,7 +338,7 @@ namespace telar::runtime {
     const bool listing = request.question != ShellQuestion::line;
     const bool provider = request.question == ShellQuestion::provider;
     const auto shell = listing ? IntegratedShell::none : request.shell;
-    auto question = listing ? listingQuestion(request.question) : remote_completion::question(shell);
+    auto question = listing ? listingQuestion(request.question) : shell_words::question(shell);
 
     if (provider) {
       question = providerQuestion(request.provider);
@@ -348,7 +348,7 @@ namespace telar::runtime {
     const auto control = request.control.view();
     ds::Array<char, PATH_MAX> ssh{};
     // The socket is checked last, just before ssh opens it.
-    if (question.empty() || (!directory.empty() && !directory.starts_with('/')) || !printable(directory) || !findExecutable({.path = path, .program = "ssh"}, ssh.viewMut()) || !remote_completion::acceptedControl(control, control_directory_.view())) {
+    if (question.empty() || (!directory.empty() && !directory.starts_with('/')) || !printable(directory) || !findExecutable({.path = path, .program = "ssh"}, ssh.viewMut()) || !shell_words::acceptedControl(control, control_directory_.view())) {
       return false;
     }
 
@@ -359,7 +359,7 @@ namespace telar::runtime {
     ds::Array<std::string_view, most_words> words{};
     std::size_t count = 0;
 
-    for (const auto word : {std::string_view{ssh.data()}, std::string_view{"-F"}, std::string_view{"/dev/null"}, std::string_view{"-S"}, control, std::string_view{"-T"}, std::string_view{"-x"}, std::string_view{"-e"}, std::string_view{"none"}, std::string_view{"-o"}, std::string_view{"ControlMaster=no"}, std::string_view{"-o"}, std::string_view{"BatchMode=yes"}, std::string_view{"-o"}, std::string_view{"ProxyCommand=false"}, std::string_view{"-o"}, std::string_view{"ClearAllForwardings=yes"}, std::string_view{"--"}, std::string_view{"telar"}, remote_completion::command(shell), question}) {
+    for (const auto word : {std::string_view{ssh.data()}, std::string_view{"-F"}, std::string_view{"/dev/null"}, std::string_view{"-S"}, control, std::string_view{"-T"}, std::string_view{"-x"}, std::string_view{"-e"}, std::string_view{"none"}, std::string_view{"-o"}, std::string_view{"ControlMaster=no"}, std::string_view{"-o"}, std::string_view{"BatchMode=yes"}, std::string_view{"-o"}, std::string_view{"ProxyCommand=false"}, std::string_view{"-o"}, std::string_view{"ClearAllForwardings=yes"}, std::string_view{"--"}, std::string_view{"telar"}, shell_words::command(shell), question}) {
       words.atMut(count++) = word;
     }
 
@@ -512,16 +512,16 @@ namespace telar::runtime {
     return dump_.view();
   }
 
-  ShellCompletionService::ShellCompletionService(tbc::mut_a<ConcurrentMemory> memory, const ShellCompletionOptions& options)
+  ShellWords::ShellWords(tbc::mut_a<ConcurrentMemory> memory, const ShellCompletionOptions& options)
       : enabled_(options.enabled),
         worker_(std::in_place, memory, cancelled_, options),
         waiting_(memory) {}
 
-  bool ShellCompletionService::enabled() const noexcept {
+  bool ShellWords::enabled() const noexcept {
     return enabled_;
   }
 
-  ds::Option<ShellCompletionAsked> ShellCompletionService::request(const ShellCompletionRequest& request) {
+  ds::Option<ShellCompletionAsked> ShellWords::request(const ShellCompletionRequest& request) {
     ds::Option<ShellCompletionAsked> dropped;
 
     // The line typed on from the one the pane's shell completes: that shell's answer is stale.
@@ -551,11 +551,11 @@ namespace telar::runtime {
     return dropped;
   }
 
-  int ShellCompletionService::descriptor() const noexcept {
+  int ShellWords::descriptor() const noexcept {
     return worker_.descriptor();
   }
 
-  void ShellCompletionService::startNext() {
+  void ShellWords::startNext() {
     if (running_ || waiting_.empty()) {
       return;
     }

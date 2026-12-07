@@ -23,8 +23,8 @@ namespace {
 
   using Clock = std::chrono::steady_clock;
 
-  ShellCompletionRequest ask(ShellQuestion question, std::string_view line, const std::filesystem::path& directory, std::string_view socket, IntegratedShell shell = IntegratedShell::none) {
-    ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = question, .control = {}};
+  resources::completion::ShellCompletionRequest ask(resources::completion::ShellQuestion question, std::string_view line, const std::filesystem::path& directory, std::string_view socket, IntegratedShell shell = IntegratedShell::none) {
+    resources::completion::ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = question, .control = {}};
 
     request.line.assign(line);
     request.directory.assign(directory.string());
@@ -36,15 +36,15 @@ namespace {
   }
 
   // A loaded host may take a few seconds to make zsh's dump the first time.
-  ShellCompletionOptions patient(const Host& host) {
+  resources::completion::ShellCompletionOptions patient(const Host& host) {
     return {.control_directory = host.control.native(), .time = std::chrono::seconds{20}};
   }
 
-  std::vector<std::string> complete(const ShellCompletionRequest& request, const ShellCompletionOptions& options) {
+  std::vector<std::string> complete(const resources::completion::ShellCompletionRequest& request, const resources::completion::ShellCompletionOptions& options) {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, options};
+    resources::completion::ShellCompleter completer{memory, cancelled, options};
     const auto result = completer.observe(request);
     std::vector<std::string> words;
 
@@ -76,12 +76,12 @@ namespace {
     Host host;
     const auto directory = remoteDirectory(host);
     const auto socket = host.master(host.control / "master");
-    const auto words = complete(ask(ShellQuestion::paths, "my", directory, socket), patient(host));
+    const auto words = complete(ask(resources::completion::ShellQuestion::paths, "my", directory, socket), patient(host));
 
     check(words == std::vector<std::string>{"my dir/", "my file.txt"}, "the entries the word starts, a directory with its slash");
-    check(complete(ask(ShellQuestion::paths, "my dir/", directory, socket), patient(host)).empty(), "an empty directory lists nothing");
-    check(has(complete(ask(ShellQuestion::paths, ".h", directory, socket), patient(host)), ".hidden/"), "a word that starts with a dot lists hidden entries");
-    check(!has(complete(ask(ShellQuestion::paths, "", directory, socket), patient(host)), ".hidden/"), "hidden entries only for a word that starts with a dot");
+    check(complete(ask(resources::completion::ShellQuestion::paths, "my dir/", directory, socket), patient(host)).empty(), "an empty directory lists nothing");
+    check(has(complete(ask(resources::completion::ShellQuestion::paths, ".h", directory, socket), patient(host)), ".hidden/"), "a word that starts with a dot lists hidden entries");
+    check(!has(complete(ask(resources::completion::ShellQuestion::paths, "", directory, socket), patient(host)), ".hidden/"), "hidden entries only for a word that starts with a dot");
   }
 
   void testTheHomeIsTheHosts() {
@@ -89,7 +89,7 @@ namespace {
     const auto socket = host.master(host.control / "master");
 
     std::filesystem::create_directory(host.home / "only-there");
-    const auto words = complete(ask(ShellQuestion::paths, "~/on", host.root, socket), patient(host));
+    const auto words = complete(ask(resources::completion::ShellQuestion::paths, "~/on", host.root, socket), patient(host));
 
     check(words == std::vector<std::string>{"~/only-there/"}, "~/ is the home of the host's session, written back as typed");
   }
@@ -98,8 +98,8 @@ namespace {
     Host host;
     const auto directory = remoteDirectory(host);
     const auto socket = host.master(host.control / "master");
-    const auto directories = complete(ask(ShellQuestion::directories, "", directory, socket), patient(host));
-    const auto executables = complete(ask(ShellQuestion::executables, "./", directory, socket), patient(host));
+    const auto directories = complete(ask(resources::completion::ShellQuestion::directories, "", directory, socket), patient(host));
+    const auto executables = complete(ask(resources::completion::ShellQuestion::executables, "./", directory, socket), patient(host));
 
     check(directories == std::vector<std::string>{"my dir/"}, "only the directories");
     check(executables == std::vector<std::string>{"./my dir/", "./tool"}, "the directories and the programs there");
@@ -157,7 +157,7 @@ namespace {
       }
 
       ++ran;
-      const auto words = complete(ask(ShellQuestion::line, "ls my", directory, socket, shell), patient(host));
+      const auto words = complete(ask(resources::completion::ShellQuestion::line, "ls my", directory, socket, shell), patient(host));
 
       check(has(words, "my dir/") && has(words, "my file.txt") && !has(words, "other"), std::format("{} on the host completes the files the word starts", shellName(shell)));
     }
@@ -178,7 +178,7 @@ namespace {
       std::ofstream{host.home / file} << "echo my-greeting\n";
     }
 
-    const auto words = complete(ask(ShellQuestion::paths, "my", directory, socket), patient(host));
+    const auto words = complete(ask(resources::completion::ShellQuestion::paths, "my", directory, socket), patient(host));
 
     check(words == std::vector<std::string>{"my dir/", "my file.txt"}, "the greeting is not an entry");
   }
@@ -200,11 +200,11 @@ namespace {
     };
 
     for (const auto line : lines) {
-      static_cast<void>(complete(ask(ShellQuestion::paths, line, directory, socket), patient(host)));
-      static_cast<void>(complete(ask(ShellQuestion::paths, line.substr(line.find(' ') + 1), directory, socket), patient(host)));
+      static_cast<void>(complete(ask(resources::completion::ShellQuestion::paths, line, directory, socket), patient(host)));
+      static_cast<void>(complete(ask(resources::completion::ShellQuestion::paths, line.substr(line.find(' ') + 1), directory, socket), patient(host)));
       for (const auto shell : shells) {
         if (!program(shellName(shell)).empty()) {
-          static_cast<void>(complete(ask(ShellQuestion::line, line, directory, socket, shell), patient(host)));
+          static_cast<void>(complete(ask(resources::completion::ShellQuestion::line, line, directory, socket, shell), patient(host)));
         }
       }
     }
@@ -220,12 +220,12 @@ namespace {
     Host host;
     const auto directory = remoteDirectory(host);
     const auto socket = host.master(host.control / "master");
-    const ShellCompletionOptions options{.control_directory = host.control.native()};
+    const resources::completion::ShellCompletionOptions options{.control_directory = host.control.native()};
 
-    check(!complete(ask(ShellQuestion::paths, "my", directory, socket), options).empty(), "the connection answers while it is open");
+    check(!complete(ask(resources::completion::ShellQuestion::paths, "my", directory, socket), options).empty(), "the connection answers while it is open");
     host.close(socket);
     const auto started = Clock::now();
-    const auto words = complete(ask(ShellQuestion::paths, "o", directory, socket), options);
+    const auto words = complete(ask(resources::completion::ShellQuestion::paths, "o", directory, socket), options);
     const auto took = Clock::now() - started;
 
     check(words.empty(), "a closed connection completes nothing, and ssh makes no connection of its own");
@@ -242,12 +242,12 @@ namespace {
     ::chmod(shared.c_str(), 0777);
     const auto open = host.master(shared / "master");
 
-    check(complete(ask(ShellQuestion::paths, "my", directory, open), patient(host)).empty(), "a socket in a directory others may write is refused");
+    check(complete(ask(resources::completion::ShellQuestion::paths, "my", directory, open), patient(host)).empty(), "a socket in a directory others may write is refused");
 
     const auto link = host.control / "link";
 
     std::filesystem::create_symlink(open, link);
-    check(complete(ask(ShellQuestion::paths, "my", directory, link.string()), patient(host)).empty(), "a link in the private directory is no socket");
+    check(complete(ask(resources::completion::ShellQuestion::paths, "my", directory, link.string()), patient(host)).empty(), "a link in the private directory is no socket");
 
     // A directory of the user's alone, where the user's own ssh_config may keep its sockets, is
     // as good as the private one.
@@ -257,7 +257,7 @@ namespace {
     ::chmod(own.c_str(), 0700);
     const auto mine = host.master(own / "master");
 
-    check(!complete(ask(ShellQuestion::paths, "my", directory, mine), patient(host)).empty(), "a socket in the user's own directory carries the line");
+    check(!complete(ask(resources::completion::ShellQuestion::paths, "my", directory, mine), patient(host)).empty(), "a socket in the user's own directory carries the line");
   }
 
   const telar::testing::Case case_path{"remote_completion.a_path_lists_the_remote_directory", testAPathListsTheRemoteDirectory};

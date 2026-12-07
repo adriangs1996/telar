@@ -41,15 +41,15 @@ namespace {
       check(::chmod(path.c_str(), 0700) == 0);
     }
 
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.prefix.assign("capcmd");
     request.path.assign(root);
     request.names = std::allocate_shared<ds::String<telar::ConcurrentMemory>>(telar::AllocatorRef<ds::String<telar::ConcurrentMemory>, telar::ConcurrentMemory>{memory}, memory);
     const auto result = reader.observe(request);
 
-    check(result.words.size() == WordReader::maximum_words, "a reply carries more words than the wire allows");
+    check(result.words.size() == resources::completion::WordReader::maximum_words, "a reply carries more words than the wire allows");
     check(result.truncated);
     check(std::ranges::is_sorted(result.words) && result.words.front().text == "capcmd000");
     std::filesystem::remove_all(root);
@@ -75,20 +75,20 @@ namespace {
       check(::chmod(path.c_str(), 0700) == 0);
     }
 
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.path.assign(root);
     request.shell = IntegratedShell::zsh;
     request.names = std::allocate_shared<ds::String<telar::ConcurrentMemory>>(telar::AllocatorRef<ds::String<telar::ConcurrentMemory>, telar::ConcurrentMemory>{memory}, memory, "aafunc gst=git%20status");
     const auto result = reader.observe(request);
     const auto has = [&](std::string_view word) {
-      return std::ranges::any_of(result.words, [&](const Word& found) {
+      return std::ranges::any_of(result.words, [&](const resources::completion::Word& found) {
         return found.text.view() == word;
       });
     };
 
-    check(result.truncated && result.words.size() == WordReader::maximum_words, "the reply is cut to what the wire carries");
+    check(result.truncated && result.words.size() == resources::completion::WordReader::maximum_words, "the reply is cut to what the wire carries");
     check(has("aafunc") && has("cd"), "a function and a builtin are kept whatever PATH holds");
     check(std::ranges::is_sorted(result.words), "sorted");
     std::filesystem::remove_all(root);
@@ -99,8 +99,8 @@ namespace {
   void testFullQueueFailsOldest() {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
-    WordService service{memory};
-    WordRequest request{.client = 1, .request = 1, .provider = CompletionProvider::make_target, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::Words service{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 1, .provider = CompletionProvider::make_target, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.directory.assign("/nonexistent");
     // The first runs until it is collected; the next four wait.
@@ -136,8 +136,8 @@ namespace {
 
     check(std::system(script.c_str()) == 0);
     const auto words = [&](CompletionProvider provider) {
-      WordReader reader{memory};
-      WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+      resources::completion::WordReader reader{memory};
+      resources::completion::WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
       request.directory.assign(root);
       std::vector<std::string> found;
@@ -165,8 +165,8 @@ namespace {
     const std::string root{directory.data()};
 
     std::ofstream{root + "/justfile"} << "#\n####\n# Build it\nbuild:\n    make\n\n#\ntest:\n    make test\n";
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::just_recipe, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::just_recipe, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.directory.assign(root);
     const auto words = reader.observe(request).words;
@@ -192,8 +192,8 @@ namespace {
     std::ofstream{home + "/.ssh/config.d/play"} << "Host play\n";
     std::ofstream{home + "/.ssh/extra"} << "host extra\n";
     std::ofstream{home + "/.ssh/nested"} << "Host nested\nInclude nested\n";
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::ssh_host, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::ssh_host, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.home.assign(home);
     std::vector<std::string> hosts;
@@ -217,8 +217,8 @@ namespace {
     check(::mkdtemp(directory.dataMut()) != nullptr);
     const std::string root{directory.data()};
     const auto observe = [&](CompletionProvider provider) {
-      WordReader reader{memory};
-      WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+      resources::completion::WordReader reader{memory};
+      resources::completion::WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
       request.directory.assign(root);
       auto pending = std::async(std::launch::async, [&] {
@@ -237,7 +237,7 @@ namespace {
     std::ofstream{root + "/package.json"} << scripts;
     check(observe(CompletionProvider::package_script).words.size() == 1);
 
-    std::ofstream{root + "/package.json"} << scripts << std::string(WordReader::maximum_file, ' ');
+    std::ofstream{root + "/package.json"} << scripts << std::string(resources::completion::WordReader::maximum_file, ' ');
     check(observe(CompletionProvider::package_script).words.empty(), "a package.json past the limit was read");
     std::filesystem::remove_all(root);
   }
@@ -262,8 +262,8 @@ namespace {
     }
 
     std::ofstream{root + "/package.json"} << R"({"scripts": {"build": ")" << command << R"("}})";
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::package_script, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::package_script, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.directory.assign(root);
     const auto result = reader.observe(request);
@@ -282,8 +282,8 @@ namespace {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     const auto names = "g=h%20" + std::string(250, 'a') + " h=git%20" + std::string(250, 'b') + " git";
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.spec = true;
     request.prefix.assign("g");
@@ -321,8 +321,8 @@ namespace {
     std::filesystem::create_directory_symlink(root + "/d00", root + "/linked");
 
     const auto words = [&](CompletionProvider provider, std::string_view prefix, std::string_view home = {}) {
-      WordReader reader{memory};
-      WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+      resources::completion::WordReader reader{memory};
+      resources::completion::WordRequest request{.client = 1, .request = 2, .provider = provider, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
       request.prefix.assign(prefix);
       request.directory.assign(root);
@@ -357,7 +357,7 @@ namespace {
 
     const auto [many, truncated] = words(CompletionProvider::path, "many");
 
-    check(many.size() == WordReader::maximum_words && truncated && many.front() == "many000", "a cut list says so");
+    check(many.size() == resources::completion::WordReader::maximum_words && truncated && many.front() == "many000", "a cut list says so");
     std::filesystem::remove_all(root);
   }
 
@@ -366,8 +366,8 @@ namespace {
   void testRemoteSpecs() {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
-    WordReader reader{memory};
-    WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
+    resources::completion::WordReader reader{memory};
+    resources::completion::WordRequest request{.client = 1, .request = 2, .provider = CompletionProvider::command, .prefix = {}, .directory = {}, .home = {}, .path = {}};
 
     request.spec = true;
     request.prefix.assign("git");

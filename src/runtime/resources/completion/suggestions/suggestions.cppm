@@ -2,7 +2,7 @@ export module telar.runtime.resources.completion.suggestions;
 
 import std;
 import telar.runtime.workers.background_executor;
-import telar.runtime.resources.completion.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
 import telar.wire.editor;
@@ -10,11 +10,11 @@ import telar.base.memory.allocators;
 
 // Interface: runtime/suggestion_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::completion {
 
-    class SuggestionService {
+    class Suggestions {
     public:
-      explicit SuggestionService(ConcurrentMemory& memory, SuggestionOptions options);
+      explicit Suggestions(ConcurrentMemory& memory, suggestions::SuggestionOptions options);
 
       bool available() const noexcept;
 
@@ -25,7 +25,7 @@ export {
       void stop() noexcept;
 
     private:
-      SuggestionEngine engine_;
+      suggestions::Generator engine_;
     };
 
   }

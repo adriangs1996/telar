@@ -29,8 +29,8 @@ namespace {
 
   using Clock = std::chrono::steady_clock;
 
-  ShellCompletionRequest ask(CompletionProvider provider, std::string_view prefix, const std::filesystem::path& directory, std::string_view socket, IntegratedShell shell = IntegratedShell::none) {
-    ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = ShellQuestion::provider, .control = {}, .provider = provider};
+  resources::completion::ShellCompletionRequest ask(CompletionProvider provider, std::string_view prefix, const std::filesystem::path& directory, std::string_view socket, IntegratedShell shell = IntegratedShell::none) {
+    resources::completion::ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = shell, .line = {}, .directory = {}, .home = {}, .path = {}, .question = resources::completion::ShellQuestion::provider, .control = {}, .provider = provider};
 
     request.line.assign(prefix);
     request.directory.assign(directory.string());
@@ -41,16 +41,16 @@ namespace {
     return request;
   }
 
-  ShellCompletionOptions patient(const Host& host) {
+  resources::completion::ShellCompletionOptions patient(const Host& host) {
     return {.control_directory = host.control.native(), .time = std::chrono::seconds{20}};
   }
 
   // Each word with its description.
-  std::vector<std::pair<std::string, std::string>> described(const ShellCompletionRequest& request, const ShellCompletionOptions& options) {
+  std::vector<std::pair<std::string, std::string>> described(const resources::completion::ShellCompletionRequest& request, const resources::completion::ShellCompletionOptions& options) {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, options};
+    resources::completion::ShellCompleter completer{memory, cancelled, options};
     const auto result = completer.observe(request);
     std::vector<std::pair<std::string, std::string>> words;
 
@@ -61,7 +61,7 @@ namespace {
     return words;
   }
 
-  std::vector<std::string> complete(const ShellCompletionRequest& request, const ShellCompletionOptions& options) {
+  std::vector<std::string> complete(const resources::completion::ShellCompletionRequest& request, const resources::completion::ShellCompletionOptions& options) {
     std::vector<std::string> words;
 
     for (auto& [text, description] : described(request, options)) {
@@ -216,7 +216,7 @@ namespace {
   }
 
   // Waits for the service's answers, at most `limit`, keeping each one's request and words.
-  std::map<std::uint64_t, std::vector<std::string>> answers(ShellCompletionService& service, std::size_t count, std::chrono::milliseconds limit) {
+  std::map<std::uint64_t, std::vector<std::string>> answers(resources::completion::ShellWords& service, std::size_t count, std::chrono::milliseconds limit) {
     std::map<std::uint64_t, std::vector<std::string>> found;
     const auto deadline = Clock::now() + limit;
 
@@ -224,7 +224,7 @@ namespace {
       pollfd descriptor{.fd = service.descriptor(), .events = POLLIN, .revents = 0};
 
       static_cast<void>(::poll(&descriptor, 1, 20));
-      service.collect([&](const ShellCompletionResult& result) {
+      service.collect([&](const resources::completion::ShellCompletionResult& result) {
         auto& words = found[result.request];
 
         for (const auto& word : result.words) {
@@ -244,11 +244,11 @@ namespace {
     const auto socket = host.master(host.control / "master");
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
-    ShellCompletionService service{memory, patient(host)};
+    resources::completion::ShellWords service{memory, patient(host)};
     auto files = ask(CompletionProvider::path, "fi", repository, socket);
     auto branches = ask(CompletionProvider::branch, "fe", repository, socket);
 
-    files.question = ShellQuestion::paths;
+    files.question = resources::completion::ShellQuestion::paths;
     branches.request = 5;
     check(!service.request(files).hasValue() && !service.request(branches).hasValue(), "neither question replaces the other");
     const auto found = answers(service, 2, std::chrono::seconds{30});

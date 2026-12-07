@@ -60,8 +60,8 @@ namespace {
     telar::testing::TestMemory adapter;
     telar::ConcurrentMemory& memory = adapter;
     std::atomic<bool> cancelled{false};
-    ShellCompleter completer{memory, cancelled, {.control_directory = control.native(), .time = std::chrono::seconds{20}}};
-    ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = IntegratedShell::none, .line = {}, .directory = {}, .home = {}, .path = {}, .question = ShellQuestion::paths, .control = {}};
+    resources::completion::ShellCompleter completer{memory, cancelled, {.control_directory = control.native(), .time = std::chrono::seconds{20}}};
+    resources::completion::ShellCompletionRequest request{.client = 1, .request = 2, .pane = 3, .shell = IntegratedShell::none, .line = {}, .directory = {}, .home = {}, .path = {}, .question = resources::completion::ShellQuestion::paths, .control = {}};
 
     request.line.assign(line);
     request.directory.assign(directory.string());
