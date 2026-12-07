@@ -12,8 +12,8 @@ export namespace telar::runtime::resources::shutdown {
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<state::memory::Shutdown>>;
 
-    [[tbc::hot_path]] static inline void run(Access access, const telar::RuntimeStop& /*message*/) {
-      access.write<state::memory::Shutdown>().requested = true;
+    [[tbc::hot_path]] static inline void run(state::memory::Shutdown& shutdown, const telar::RuntimeStop& /*message*/) {
+      shutdown.requested = true;
     }
   };
 

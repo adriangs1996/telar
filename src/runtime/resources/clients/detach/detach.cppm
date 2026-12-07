@@ -12,7 +12,7 @@ export namespace telar::runtime::resources::clients {
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<state::memory::Clients>, dispatch::RequestingClient<state::memory::ClientSession>>;
 
-    static void run(Access access, const telar::DetachClient& message);
+    static void run(state::memory::Clients& clients, state::memory::ClientSession& client, const telar::DetachClient& message);
   };
 
 }

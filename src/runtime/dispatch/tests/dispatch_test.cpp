@@ -40,9 +40,9 @@ namespace {
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
     using Access = dispatch::Access<dispatch::Writes<Store>>;
 
-    static int run(Access access, int entries) {
-      access.write<Store>().entries += entries;
-      return access.read<Store>().entries;
+    static int run(Store& store, int entries) {
+      store.entries += entries;
+      return store.entries;
     }
   };
 
@@ -157,19 +157,27 @@ namespace {
     }
   };
 
-  void testAccess() {
-    World world;
-    const dispatch::Access<dispatch::Writes<Table>, dispatch::Reads<Store>> access{world};
+  // Each grant is an argument of its own, in the order the access declares them.
+  struct Copy {
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<Typed>>;
+    static constexpr dispatch::Thread thread = dispatch::Thread::loop;
+    using Access = dispatch::Access<dispatch::Writes<Table>, dispatch::Reads<Store>>;
 
-    access.write<Table>().rows = 3;
-    check(world.table.rows == 3 && access.read<Table>().rows == 3 && &access.read<Store>() == &world.store);
-  }
+    static int run(Table& table, const Store& store) {
+      table.rows = store.entries;
+      return table.rows;
+    }
+  };
+
+  using CopyEntry = dispatch::Entry<"panes", Copy>;
 
   // An entry runs with the access it declared, lent by the world that owns the state.
   void testRun() {
     World world;
 
     check(SearchEntry::run(world, 2) == 2 && SearchEntry::run(world, 3) == 5 && world.store.entries == 5);
+    static_assert(SearchEntry::runs_with<World, int> && !SearchEntry::runs_with<World, const char*>);
+    check(CopyEntry::run(world) == 5 && world.table.rows == 5);
   }
 
   const telar::testing::Case case_declarations{"dispatch.declarations", testDeclarationsRead};
@@ -177,7 +185,6 @@ namespace {
   const telar::testing::Case case_requests{"dispatch.requests", testRequests};
   const telar::testing::Case case_sources{"dispatch.sources", testSources};
   const telar::testing::Case case_events{"dispatch.events", testEvents};
-  const telar::testing::Case case_access{"dispatch.access", testAccess};
   const telar::testing::Case case_run{"dispatch.run", testRun};
 
 }

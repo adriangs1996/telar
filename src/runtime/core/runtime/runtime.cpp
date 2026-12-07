@@ -2376,7 +2376,7 @@ namespace telar::runtime {
       // An entry that runs on the loop runs here with the state it borrows; one of a background
       // thread goes to its worker, unless the runtime still handles it itself while its resource
       // moves.
-      if constexpr (Entry::thread == dispatch::Thread::loop && requires { Entry::Type::run(std::declval<typename Entry::Type::Access>(), message); }) {
+      if constexpr (Entry::thread == dispatch::Thread::loop && Entry::template runs_with<Lender, const Message&>) {
         Lender lender{*this, identity};
 
         Entry::run(lender, message);
@@ -2435,18 +2435,6 @@ namespace telar::runtime {
     if (!recognized) {
       throw EncodingError{"Unknown request tag"};
     }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportLimit& message) {
-    limits_.receive(model_.limits, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryLimits& message) {
-    resources::Limits::query(requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>

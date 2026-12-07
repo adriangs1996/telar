@@ -5,7 +5,7 @@ antes de seguir.
 
 ## Fase actual
 
-Fase 3 en curso: clients hecho. Siguen monitor, limits, shutdown, clipboard.
+Fase 3 en curso: clients, shutdown y limits hechos. Siguen monitor y clipboard.
 
 ## Hecho
 
@@ -120,6 +120,24 @@ Pendiente de history, con motivo:
 - `.gitignore` ignoraba toda carpeta `state/`; ahora solo `/state/` (la de la raíz).
 - `client_control_test.cpp` sigue en `core/tests`: también conduce el `Runtime`.
 
+## Fase 3: shutdown y limits (hecho)
+
+- shutdown: `state::memory::Shutdown` (antes `RuntimeModel::stopping`); `stop` lo escribe. Un
+  solo commit: no había código que mover ni renombrar.
+- limits: `resources::Limits` (antes `LimitService`, con `NotificationText`) y
+  `state::memory::Limits` (antes `RuntimeLimits`). Entradas query y report.
+- **`run` recibe cada grant como argumento propio**, en el orden del `Access`
+  (`Writes<T>` → `T&`, `Reads<T>` → `const T&`, `Calls<R>` → `R&`, `RequestingClient<S>` → `S&`).
+  `Access` queda como declaración. Motivo: tbc (`tbc-invalidated-borrow`) rechaza pasar a una
+  llamada dos préstamos mutables obtenidos por métodos del mismo objeto (`access.write<A>()`,
+  `access.client<B>()`), y un bloque `tbc::unsafe` no lo apaga; como en Rust, se desestructura.
+  `dispatch::Entry::run` presta en una tupla y llama con `std::apply` (todo en línea).
+  `Entry::runs_with<World, Args...>` dice si una entrada corre con lo que un mundo presta.
+- El `Lender` de `Runtime` tiene una sobrecarga restringida por grant (un grant que no presta no
+  es viable; un `static_assert` rompía la comprobación de las entradas de otros hilos).
+- `telar_add_entry` toma `<e>.cpp` al configurar: tras crear uno, tocar el CMakeLists del recurso.
+- Visto una vez: el build murió con "Segmentation fault" (sin fichero); al repetir, limpio.
+
 ## Fase 6, obligatorio además de borrar core/
 
 - Regla 6 del brief: cada estado de disco detrás de un concept (`HistoryDatabase`, la base de
@@ -127,7 +145,7 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Fase 3: monitor, limits, shutdown, clipboard (clients hecho).
+1. Fase 3: monitor y clipboard (clients, shutdown y limits hechos).
 
 ## Verificación de la fase 1
 

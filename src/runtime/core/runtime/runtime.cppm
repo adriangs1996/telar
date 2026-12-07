@@ -25,6 +25,7 @@ import telar.runtime.plugins.service;
 import telar.runtime.core.attachment_staging;
 import telar.runtime.core.client_control;
 import telar.runtime.resources.clients;
+import telar.runtime.state.memory.limits;
 import telar.runtime.state.memory.shutdown;
 
 import telar.runtime.host.local_listener;
@@ -708,16 +709,33 @@ export {
         std::uint64_t identity;
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<state::memory::Clients>>
         [[tbc::generic]] inline auto& lend() {
-          if constexpr (std::same_as<Grant, dispatch::Writes<state::memory::Clients>>) {
-            return runtime.clients_;
-          } else if constexpr (std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>) {
-            return runtime.shutdown_;
-          } else if constexpr (std::same_as<Grant, dispatch::RequestingClient<state::memory::ClientSession>>) {
-            return requireClient(runtime.clients_, identity);
-          } else {
-            static_assert(false, "The runtime lends no such state");
-          }
+          return runtime.clients_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<state::memory::Limits>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.model_.limits;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::Limits>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.limits_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.shutdown_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::RequestingClient<state::memory::ClientSession>>
+        [[tbc::generic]] inline auto& lend() {
+          return requireClient(runtime.clients_, identity);
         }
       };
 
@@ -730,9 +748,7 @@ export {
 
       void dispatch(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
 
-      void handle(std::uint64_t identity, const ReportLimit& message);
 
-      void handle(std::uint64_t identity, const QueryLimits& message);
 
       void handle(std::uint64_t identity, const LaunchTab& message);
 

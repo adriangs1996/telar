@@ -15,7 +15,7 @@ export namespace telar::runtime::resources::history {
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
     using Access = dispatch::Access<dispatch::Writes<Database>>;
 
-    static void run(Access access, const telar::RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::RewriteHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }

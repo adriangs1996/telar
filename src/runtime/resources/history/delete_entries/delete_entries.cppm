@@ -15,9 +15,9 @@ export namespace telar::runtime::resources::history {
     static constexpr dispatch::Thread thread = dispatch::Thread::history;
     using Access = dispatch::Access<dispatch::Writes<Database>>;
 
-    static void run(Access access, const telar::DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Access access, const telar::DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Access access, const telar::PruneHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::DeleteHistoryCommand& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::PruneHistory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }

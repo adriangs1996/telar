@@ -70,9 +70,10 @@ export namespace telar::runtime::dispatch {
   // ---- Access: the state an entry borrows. It receives only what it declares.
 
   // Only an entry of the resource that owns `State` (`State::owner`) may write it.
-  template <typename State>
+  template <typename Written>
   struct Writes {
     static constexpr bool writes = true;
+    using State = Written;
   };
 
   template <typename State>
@@ -88,89 +89,12 @@ export namespace telar::runtime::dispatch {
   template <typename Session>
   struct RequestingClient {};
 
-  namespace detail {
-
-    template <typename Grant>
-    struct Lent;
-
-    template <typename State>
-    struct Lent<Writes<State>> {
-      using Type = State;
-      using Reference = State&;
-    };
-
-    template <typename State>
-    struct Lent<Reads<State>> {
-      using Type = State;
-      using Reference = const State&;
-    };
-
-    template <typename Resource>
-    struct Lent<Calls<Resource>> {
-      using Type = Resource;
-      using Reference = Resource&;
-    };
-
-    template <typename Session>
-    struct Lent<RequestingClient<Session>> {
-      using Type = Session;
-      using Reference = Session&;
-    };
-
-    // The index of `Wanted` among the grants, or their count when it is not one.
-    template <typename Wanted, typename... Grants>
-    consteval std::size_t positionOf() {
-      std::size_t index = 0;
-      std::size_t found = sizeof...(Grants);
-
-      ((found = std::same_as<Wanted, Grants> && found == sizeof...(Grants) ? index : found, ++index), ...);
-      return found;
-    }
-
-    template <typename Wanted, typename... Grants>
-    inline constexpr std::size_t position = positionOf<Wanted, Grants...>();
-
-  }
-
-  // The borrows of one run: one reference per grant, taken from the composition that owns every
-  // state (`world.template lend<Grant>()`). Built and dropped in the caller's frame, so the
-  // optimizer sees through it to the fields the references name.
+  // The grants an entry borrows for one run, in the order its run takes them: Writes<T> as T&,
+  // Reads<T> as const T&, Calls<R> as R&, RequestingClient<S> as S&. The world that owns every
+  // state lends each (`world.template lend<Grant>()`) as an argument of its own, so the borrows
+  // are distinct inputs, as a Rust struct of borrows is destructured.
   template <typename... Grants>
-  class [[tbc::hot_path]] Access {
-  public:
-    template <typename World>
-    [[gnu::always_inline]] explicit constexpr Access(World& world) noexcept
-        : borrows_{world.template lend<Grants>()...} {}
-
-    template <typename State>
-    [[nodiscard, gnu::always_inline]] constexpr State& write() const noexcept {
-      return std::get<detail::position<Writes<State>, Grants...>>(borrows_);
-    }
-
-    template <typename State>
-    [[nodiscard, gnu::always_inline]] constexpr const State& read() const noexcept {
-      constexpr auto reads = detail::position<Reads<State>, Grants...>;
-
-      if constexpr (reads < sizeof...(Grants)) {
-        return std::get<reads>(borrows_);
-      } else {
-        return std::get<detail::position<Writes<State>, Grants...>>(borrows_);
-      }
-    }
-
-    template <typename Resource>
-    [[nodiscard, gnu::always_inline]] constexpr Resource& call() const noexcept {
-      return std::get<detail::position<Calls<Resource>, Grants...>>(borrows_);
-    }
-
-    template <typename Session>
-    [[nodiscard, gnu::always_inline]] constexpr Session& client() const noexcept {
-      return std::get<detail::position<RequestingClient<Session>, Grants...>>(borrows_);
-    }
-
-  private:
-    std::tuple<typename detail::Lent<Grants>::Reference...> borrows_;
-  };
+  struct Access {};
 
   // ---- Reading a declaration.
 
@@ -256,6 +180,28 @@ export namespace telar::runtime::dispatch {
 
   }
 
+  namespace detail {
+
+    // Each grant as an argument of its own, in the order the access declares them: distinct
+    // inputs, as a Rust struct of borrows is destructured.
+    template <typename Declaration, typename World, typename... Grants, typename... Arguments>
+    [[tbc::hot_path]] [[gnu::always_inline]] constexpr decltype(auto) runLent(World& world, std::tuple<Grants...> /*grants*/, Arguments&&... arguments) {
+      std::tuple<decltype(world.template lend<Grants>())...> borrows{world.template lend<Grants>()...};
+
+      return std::apply([&](auto&... lent) -> decltype(auto) {
+        return Declaration::run(lent..., std::forward<Arguments>(arguments)...);
+      }, borrows);
+    }
+
+    template <typename Declaration, typename World, typename Grants, typename... Arguments>
+    struct Lendable : std::false_type {};
+
+    template <typename Declaration, typename World, typename... Grants, typename... Arguments>
+      requires requires(World& world, Arguments&&... arguments) { Declaration::run(world.template lend<Grants>()..., std::forward<Arguments>(arguments)...); }
+    struct Lendable<Declaration, World, std::tuple<Grants...>, Arguments...> : std::true_type {};
+
+  }
+
   // An entry of the table: the folder of its resource and its declaration.
   template <FixedString Resource, typename Declaration>
   struct Entry {
@@ -268,10 +214,14 @@ export namespace telar::runtime::dispatch {
     using Grants = typename detail::GrantsOf<Declaration>::List;
     static constexpr std::int64_t interval = detail::Lists<typename Declaration::Triggers>::interval;
 
+    // Whether the entry runs with the grants `World` lends and these arguments.
+    template <typename World, typename... Arguments>
+    static constexpr bool runs_with = detail::Lendable<Declaration, World, Grants, Arguments...>::value;
+
     // Runs the entry with the access it declared, lent by `world`, the state's owner.
     template <typename World, typename... Arguments>
     [[tbc::hot_path]] [[gnu::always_inline]] static constexpr decltype(auto) run(World& world, Arguments&&... arguments) {
-      return Declaration::run(typename Declaration::Access{world}, std::forward<Arguments>(arguments)...);
+      return detail::runLent<Declaration>(world, Grants{}, std::forward<Arguments>(arguments)...);
     }
   };
 
@@ -307,7 +257,7 @@ export namespace telar::runtime::dispatch {
     template <typename Entry, typename Grant>
     consteval bool owned() {
       if constexpr (requires { Grant::writes; }) {
-        return Lent<Grant>::Type::owner == Entry::resource;
+        return Grant::State::owner == Entry::resource;
       } else if constexpr (requires { Grant::calls; }) {
         return Entry::thread == Thread::loop;
       } else {

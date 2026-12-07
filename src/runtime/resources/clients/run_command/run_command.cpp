@@ -4,12 +4,12 @@ import telar.runtime.resources.clients;
 
 namespace telar::runtime::resources::clients {
 
-  void RunCommand::run(Access access, const telar::RequestClientCommand& message) {
-    Clients::requestCommand(access.write<state::memory::Clients>(), access.client<state::memory::ClientSession>().id, message);
+  void RunCommand::run(state::memory::Clients& clients, state::memory::ClientSession& client, const telar::RequestClientCommand& message) {
+    Clients::requestCommand(clients, client.id, message);
   }
 
-  void RunCommand::run(Access access, const telar::CompleteClientCommand& message) {
-    Clients::completeCommand(access.write<state::memory::Clients>(), access.client<state::memory::ClientSession>().id, message);
+  void RunCommand::run(state::memory::Clients& clients, state::memory::ClientSession& client, const telar::CompleteClientCommand& message) {
+    Clients::completeCommand(clients, client.id, message);
   }
 
 }

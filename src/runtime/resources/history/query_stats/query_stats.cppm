@@ -17,8 +17,8 @@ export namespace telar::runtime::resources::history {
     // connection, index and rows), which a const Database, Sync for tbc, may not change.
     using Access = dispatch::Access<dispatch::Writes<Database>>;
 
-    static void run(Access access, const telar::HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Access access, const telar::QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::HistoryStatsQuery& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Database& database, const telar::QueryHistoryCommandStats& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }
