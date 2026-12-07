@@ -30,7 +30,7 @@ export namespace telar::runtime::resources::clients {
   // every wake, which also lets go of a client that closed once its last bytes left. A client
   // that fails to read or write is let go.
   struct Serve {
-    using Triggers = dispatch::Triggers<dispatch::OnReadable<Connection>, dispatch::OnInterval<100, dispatch::Phase::serve>>;
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<Connection>, dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::serve>>;
     using Announces = dispatch::Announces<state::memory::events::ClientUnreachable>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<state::memory::Clients>, dispatch::Calls<dispatch::Of<resources::clients::Admission>>, dispatch::Calls<dispatch::Of<ClientWriter>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<ConcurrentMemory>, dispatch::Counts<diagnostics::RuntimeCounters>>;
@@ -117,7 +117,7 @@ export namespace telar::runtime::resources::clients {
     // any client, its own included, without touching the bytes it was decoded from.
     template <typename Requests>
     [[tbc::generic]] inline static void receive(state::memory::Clients& clients, Requests& requests, ConcurrentMemory& memory, std::uint64_t identity) {
-      typename telar::runtime::Connection<ConcurrentMemory>::Frames frames{memory};
+      telar::runtime::Connection<ConcurrentMemory>::Frames frames{memory};
 
       requireClient(clients, identity).connection.exchange(frames);
       bool remaining = false;

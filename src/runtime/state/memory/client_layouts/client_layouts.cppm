@@ -798,7 +798,7 @@ export {
     // A worker answered client `client`'s request `request`, with `payload`, the encoded reply.
     struct WorkerAnswered {
       std::uint64_t client = 0;
-      ClientTag request{};
+      ClientTag request{}; // NOLINT(bugprone-invalid-enum-default-initialization): every WorkerAnswered names its request
       std::span<const std::uint8_t> payload;
     };
 

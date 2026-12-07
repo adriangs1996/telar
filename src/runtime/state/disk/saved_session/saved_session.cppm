@@ -1000,7 +1000,7 @@ export {
         }
       }
 
-      inline int descriptor() const noexcept {
+      [[nodiscard]] inline int descriptor() const noexcept {
         return worker_ ? worker_->descriptor() : -1;
       }
 

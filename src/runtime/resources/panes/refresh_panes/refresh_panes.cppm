@@ -21,7 +21,7 @@ export namespace telar::runtime::resources::panes {
   // clipboard requests advanced, its shell observed when it changes the terminal without
   // printing, its repository followed and its exit recorded. The loop comes back on the beat.
   struct RefreshPanes {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::refresh>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::refresh>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Calls<resources::Clients>, dispatch::Calls<dispatch::Of<MediaWork>>, dispatch::Calls<ShellGitService>>;
 

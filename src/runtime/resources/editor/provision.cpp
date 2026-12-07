@@ -79,7 +79,7 @@ namespace telar::runtime::resources::editor {
     return pinned_version;
   }
 
-  Provision::Provision(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration)
+  Provision::Provision(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration) // NOLINT(bugprone-easily-swappable-parameters): where telar keeps its data, then the configuration the user named
       : memory_(memory),
         data_home_(memory, data_home),
         configuration_(memory, configuration),

@@ -912,7 +912,7 @@ export {
 
         // Visits each editor pane, by slot.
         template <typename Visit>
-        inline void each(Visit&& visit) {
+        inline void each(Visit visit) {
           for (std::size_t slot = 0; slot < panes_.items().size(); ++slot) {
             if (const auto editor = asNvim(panes_.items()[slot])) {
               visit(*editor);
@@ -1117,7 +1117,7 @@ export {
       // Hands `use` the directory of terminal `pane_id` and the text of its last `rows` rows, at most
       // `bytes` of it; false when it is no terminal.
       template <typename Use>
-      [[tbc::generic]] inline bool readScreen(PaneStore& panes, std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
+      [[tbc::generic]] inline bool readScreen(PaneStore& panes, std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) { // NOLINT(bugprone-easily-swappable-parameters): at most this many bytes of at most this many rows
         auto found = asTerminal(panes.find(pane_id));
         if (!found) {
           return false;

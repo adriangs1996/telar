@@ -11,7 +11,7 @@ export namespace telar::runtime::resources::panes {
   // Applies what the media worker made of the panes' images and links, when it answers and first
   // thing on every wake.
   struct CollectMedia {
-    using Triggers = dispatch::Triggers<dispatch::OnReadable<MediaProcessed>, dispatch::OnInterval<100, dispatch::Phase::gather>>;
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<MediaProcessed>, dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::gather>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<MediaWork>>>;
 

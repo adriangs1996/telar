@@ -42,7 +42,7 @@ namespace telar::runtime::resources::editor {
     return ds::none;
   }
 
-  void Opening::forget(std::uint64_t client) noexcept {
+  void Opening::forget(std::uint64_t client) {
     for (std::size_t index = kept_.size(); index > 0; --index) {
       if (kept_[index - 1].client == client) {
         static_cast<void>(kept_.remove(index - 1));

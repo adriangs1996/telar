@@ -377,7 +377,7 @@ export {
         constexpr std::size_t workspace_title_bytes = 128;
 
         const auto& entry = checkouts.require(request.worktree);
-        auto* found = entry.workspace ? model.workspaces.find(*entry.workspace) : nullptr;
+        const auto* found = entry.workspace ? model.workspaces.find(*entry.workspace) : nullptr;
         const bool created = found == nullptr;
         auto workspace = found == nullptr ? std::uint64_t{0} : found->id;
 
@@ -411,12 +411,12 @@ export {
         const auto& launched = telar::runtime::requirePane(model.panes, pane);
 
         if (auto* client = clients.find(client_id)) {
-          client->connection.send(PaneOpened{request.request_id, launched.id, launched.location, created, launched.generation});
+          client->connection.send(PaneOpened{.request_id = request.request_id, .pane_id = launched.id, .location = launched.location, .created = created, .pane_generation = launched.generation});
         }
       }
 
       // Closes a worktree's workspace and forgets the worktree.
-      void forgetWorktree(RuntimeModel& model, state::memory::Clients& clients, worktrees::Checkouts& checkouts, std::uint64_t client_id, const ForgetWorktree& request);
+      static void forgetWorktree(RuntimeModel& model, state::memory::Clients& clients, worktrees::Checkouts& checkouts, std::uint64_t client_id, const ForgetWorktree& request);
 
       void renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request);
 
@@ -493,7 +493,7 @@ export {
 
       void closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request);
 
-      void closeWorkspace(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity);
+      static void closeWorkspace(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity);
 
       static void sendTabSnapshot(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
 
@@ -654,7 +654,7 @@ export {
         auto launch = requested;
 
         requireTab(model.workspaces, location);
-        auto& client = requireClient(clients, client_id);
+        const auto& client = requireClient(clients, client_id);
         if (!acquireGeometry(model.panes, model.metrics, client, require(model.workspaces, location.workspace))) {
           throw RequestError{FailureCode::resource_limit, "workspace geometry is leased by another client"};
         }

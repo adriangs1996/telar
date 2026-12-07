@@ -223,7 +223,7 @@ export namespace telar::runtime::resources {
     };
 
     // False when no manifest names the delivery's program.
-    bool reviewer(std::uint64_t editor, const review::ReviewDelivery& delivery, const Sight& sight, Reviewer& reviewer) const;
+    static bool reviewer(std::uint64_t editor, const review::ReviewDelivery& delivery, const Sight& sight, Reviewer& reviewer);
 
     template <typename Editors, typename Tabs>
     [[tbc::generic]] inline ds::Option<std::uint64_t> startReviewer(std::uint64_t editor, const review::ReviewDelivery& delivery, const Sight& sight, Editors& editors, Tabs& tabs) {
@@ -254,7 +254,7 @@ export namespace telar::runtime::resources {
     }
 
     template <typename Editors, typename Prompts>
-    [[tbc::generic]] inline bool promptReviewer(std::uint64_t editor, std::uint64_t driver, const review::ReviewDelivery& delivery, Editors& editors, Prompts& prompts) {
+    [[tbc::generic]] inline bool promptReviewer(std::uint64_t editor, std::uint64_t driver, const review::ReviewDelivery& delivery, Editors& editors, Prompts& prompts) { // NOLINT(bugprone-easily-swappable-parameters): the editor that asked, then the pane of the agent that reviews
       // shortcut: the runtime asks as the editor's window, which is told this request's completion
       // under an id no window uses; a full input queue is told only to it.
       const SendPaneText request{.request_id = std::numeric_limits<std::uint64_t>::max(), .pane_id = delivery.pane, .pane_generation = delivery.generation, .mode = PaneTextMode::prompt, .text = delivery.text.view()};

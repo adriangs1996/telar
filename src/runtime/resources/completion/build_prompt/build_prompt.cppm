@@ -41,8 +41,8 @@ export namespace telar::runtime::resources::completion {
         if (read) {
           return;
         }
-      } catch (const RequestError&) {
-      } catch (const std::bad_alloc&) {
+      } catch (const RequestError&) {   // NOLINT(bugprone-empty-catch): a pane gone or unreadable is a suggestion that failed, answered below
+      } catch (const std::bad_alloc&) { // NOLINT(bugprone-empty-catch): so is a screen too large to read
       }
 
       client.connection.send(CommandSuggestion{.request_id = request.request_id, .status = SuggestionStatus::failed});

@@ -96,9 +96,9 @@ namespace telar::runtime::resources {
 
   bool Workspaces::ownerBarePrompt(const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
-    const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
+    const auto* sizer = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
 
-    return owner != nullptr && owner->bare_prompt;
+    return sizer != nullptr && sizer->bare_prompt;
   }
 
   void Workspaces::renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request) {
@@ -279,7 +279,7 @@ namespace telar::runtime::resources {
       return;
     }
 
-    notices_.atMut(notice_count_++) = {workspace, origin, previous};
+    notices_.atMut(notice_count_++) = {.workspace = workspace, .origin = origin, .previous = previous};
   }
 
   TabClosed Workspaces::removeTab(RuntimeModel& model, TabLocation location) {

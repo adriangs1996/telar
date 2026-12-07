@@ -14,7 +14,7 @@ export namespace telar::runtime::resources::workspaces {
 
   // Asks the worker for the workspaces' repositories that may have changed.
   struct FollowGit {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::workspaces::Git>>, dispatch::Writes<RuntimeModel>>;
 

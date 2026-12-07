@@ -10,7 +10,7 @@ namespace telar::runtime::resources {
   Clients::Clients(tbc::mut_a<state::memory::Clients> clients) noexcept
       : clients_(clients) {}
 
-  void Clients::noteInput(std::uint64_t sender, std::uint64_t pane) noexcept {
+  void Clients::noteInput(std::uint64_t sender, std::uint64_t pane) noexcept { // NOLINT(bugprone-easily-swappable-parameters): the client that typed, then the pane it typed into
     ++clients_.input_sequence;
     // The count wrapped: every client typed before the next input, which starts it again.
     if (clients_.input_sequence == 0) {
@@ -43,7 +43,6 @@ namespace telar::runtime::resources {
     },
         change);
   }
-
 
   const state::memory::Clients& Clients::table() const noexcept {
     return clients_;

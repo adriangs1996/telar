@@ -29,7 +29,7 @@ export namespace telar::runtime::resources::agents {
   // their session files and descriptions asked for when due. Work that runs out of memory or
   // capacity tries again on the next wake.
   struct Refresh {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::refresh>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::refresh>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<Observing>>, dispatch::Writes<resources::Agents>, dispatch::Calls<dispatch::Of<DeferredReports>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<resources::Clients>, dispatch::Calls<dispatch::Of<resources::panes::Terminals>>, dispatch::Reads<ClientLayouts>, dispatch::Calls<dispatch::Of<resources::agents::SessionFiles>>, dispatch::Calls<dispatch::Of<resources::agents::Descriptions>>, dispatch::Calls<ConcurrentMemory>>;
 
@@ -62,7 +62,7 @@ export namespace telar::runtime::resources::agents {
         ds::Vec<Byte, ConcurrentMemory> payload{memory};
 
         reports.open(*client, payload);
-        typename telar::runtime::Connection<ConcurrentMemory>::Frames frames{memory};
+        telar::runtime::Connection<ConcurrentMemory>::Frames frames{memory};
 
         client->connection.exchange(frames);
         bool answered = false;

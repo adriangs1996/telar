@@ -60,49 +60,53 @@ namespace telar::runtime::resources::editor {
 
   dispatch::DiskResult<> RemoteEditor::open(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
     return dispatch::onDisk([&] {
-      TELAR_TRACE("editor.open");
-      path_.assign(request.path);
-      editor_.assign(request.editor);
-      struct stat status{};
-      EditorOpened result{.request_id = request.request_id, .outcome = EditorOutcome::unavailable};
-      [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and stat writes one stat into status")]] const int found = ::stat(path_.data(), &status);
-
-      if (found != 0 || !S_ISREG(status.st_mode)) {
-        result.outcome = EditorOutcome::missing;
-        reply.send(result);
-        return;
-      }
-
-      Session session{.request = request, .context = context, .kind = identifyEditor(request.editor), .deadline = Clock::now() + std::chrono::seconds{3}};
-
-      try {
-        if (context.editor_candidate_count != 0) {
-          switch (session.kind) {
-          case EditorKind::neovim:
-            discoverNeovim(session);
-            break;
-          case EditorKind::vim:
-            discoverVim(session);
-            break;
-          case EditorKind::emacs:
-            discoverEmacs(session);
-            break;
-          case EditorKind::unsupported:
-            break;
-          }
-        }
-
-        if (session.opened != nullptr) {
-          result.outcome = EditorOutcome::opened;
-          result.pane_id = session.opened->pane;
-          result.pane_generation = session.opened->generation;
-        }
-      } catch (...) {
-        result.outcome = EditorOutcome::failed;
-      }
-
-      reply.send(result);
+      reuseEditor(request, context, reply);
     });
+  }
+
+  void RemoteEditor::reuseEditor(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply) {
+    TELAR_TRACE("editor.open");
+    path_.assign(request.path);
+    editor_.assign(request.editor);
+    struct stat status{};
+    EditorOpened result{.request_id = request.request_id, .outcome = EditorOutcome::unavailable};
+    [[tbc::unsafe("path_ is a String, whose bytes end in a NUL, and stat writes one stat into status")]] const int found = ::stat(path_.data(), &status);
+
+    if (found != 0 || !S_ISREG(status.st_mode)) {
+      result.outcome = EditorOutcome::missing;
+      reply.send(result);
+      return;
+    }
+
+    Session session{.request = request, .context = context, .kind = identifyEditor(request.editor), .deadline = Clock::now() + std::chrono::seconds{3}};
+
+    try {
+      if (context.editor_candidate_count != 0) {
+        switch (session.kind) {
+        case EditorKind::neovim:
+          discoverNeovim(session);
+          break;
+        case EditorKind::vim:
+          discoverVim(session);
+          break;
+        case EditorKind::emacs:
+          discoverEmacs(session);
+          break;
+        case EditorKind::unsupported:
+          break;
+        }
+      }
+
+      if (session.opened != nullptr) {
+        result.outcome = EditorOutcome::opened;
+        result.pane_id = session.opened->pane;
+        result.pane_generation = session.opened->generation;
+      }
+    } catch (...) {
+      result.outcome = EditorOutcome::failed;
+    }
+
+    reply.send(result);
   }
 
   std::string_view RemoteEditor::command(Session& session, std::span<const std::string_view> arguments) {

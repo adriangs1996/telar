@@ -95,6 +95,12 @@ export namespace telar::runtime::resources::files {
     [[nodiscard]] dispatch::DiskResult<> inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
   private:
+    // Answers `request`, throwing what fails.
+    void readWorktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+
+    // Answers `request`, throwing what fails.
+    void readChanges(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+
     using Clock = std::chrono::steady_clock;
 
     // The base git named for a repository at a commit, kept so that asking again what changed

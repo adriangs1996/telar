@@ -222,7 +222,7 @@ namespace telar::runtime::resources {
     return json;
   }
 
-  review::ReviewRequest Review::delivered(std::uint64_t editor, std::uint64_t pane, const review::ReviewDelivery& delivery, const PaneStore& panes) {
+  review::ReviewRequest Review::delivered(std::uint64_t editor, std::uint64_t pane, const review::ReviewDelivery& delivery, const PaneStore& panes) { // NOLINT(bugprone-easily-swappable-parameters): the editor that asked, then the pane the review went to
     ds::String<ConcurrentMemory> receiver{memory_};
     review::ReviewRequest request{memory_};
 
@@ -240,7 +240,7 @@ namespace telar::runtime::resources {
     return request;
   }
 
-  bool Review::reviewer(std::uint64_t editor, const review::ReviewDelivery& delivery, const Sight& sight, Reviewer& reviewer) const {
+  bool Review::reviewer(std::uint64_t editor, const review::ReviewDelivery& delivery, const Sight& sight, Reviewer& reviewer) {
     bool known = false;
 
     for (const auto& entry : sight.manifests.entries()) {

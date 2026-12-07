@@ -58,7 +58,7 @@ export namespace telar::runtime::resources {
     [[tbc::generic]] inline void record(Keep&& keep) {
       sample();
       TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
-      if (database_ && keep(*this)) {
+      if (database_ && std::forward<Keep>(keep)(*this)) {
         return;
       }
 

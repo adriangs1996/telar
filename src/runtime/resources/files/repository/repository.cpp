@@ -377,16 +377,16 @@ namespace telar::runtime::resources::files {
     }
 
     const auto now = Clock::now();
-    auto place = bases_.size();
+    auto slot = bases_.size();
 
     for (std::size_t index = 0; index < bases_.size(); ++index) {
       if (bases_[index].root.view() == root_.view()) {
-        place = index;
+        slot = index;
       }
     }
 
-    if (place < bases_.size()) {
-      const auto& kept = bases_[place];
+    if (slot < bases_.size()) {
+      const auto& kept = bases_[slot];
       if (kept.commit.view() == commit_.view() && kept.upstream.view() == upstream_.view() && now - kept.read < base_time) {
         base_.assign(kept.name.view());
         ahead_ = kept.ahead;
@@ -396,13 +396,13 @@ namespace telar::runtime::resources::files {
       bases_.push(Based{memory_});
     } else {
       // The repository asked about longest ago gives its place.
-      place = next_base_;
+      slot = next_base_;
       next_base_ = (next_base_ + 1) % kept_bases;
     }
 
     readBase(git);
 
-    auto& kept = bases_.atMut(place);
+    auto& kept = bases_.atMut(slot);
 
     kept.root.assign(root_.view());
     kept.commit.assign(commit_.view());
@@ -414,81 +414,85 @@ namespace telar::runtime::resources::files {
 
   dispatch::DiskResult<> Repository::changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     return dispatch::onDisk([&] {
-      if (!request.path.starts_with('/')) {
-        throw RequestError{FailureCode::invalid_request, "A repository's changes need an absolute directory"};
-      }
+      readChanges(request, cancelled, reply);
+    });
+  }
 
-      record_.clear();
-      oversized_ = false;
-      text_.clear();
-      changes_.clear();
-      cursor_ = 0;
+  void Repository::readChanges(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    if (!request.path.starts_with('/')) {
+      throw RequestError{FailureCode::invalid_request, "A repository's changes need an absolute directory"};
+    }
+
+    record_.clear();
+    oversized_ = false;
+    text_.clear();
+    changes_.clear();
+    cursor_ = 0;
+    root_.clear();
+    branch_.clear();
+    commit_.clear();
+    upstream_.clear();
+    unpushed_ = 0;
+    base_.clear();
+    ahead_ = 0;
+    truncated_ = false;
+
+    const auto deadline = Clock::now() + status_time;
+
+    try {
+      GitRepository git{memory_, request.path, deadline, cancelled};
+
+      root_.assign(git.run({"rev-parse", "--show-toplevel"}));
+      static_cast<void>(git.stream({"status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignored=traditional"}, [&](std::span<const Byte> bytes) {
+        return feed(bytes, [&](std::string_view record) {
+          return keep(record);
+        });
+      },
+          deadline));
+      measureBase(git);
+
+      const auto counted = [&](std::span<const Byte> bytes) {
+        return feed(bytes, [&](std::string_view record) {
+          count(record);
+          return true;
+        });
+      };
+
+      // The lines of what the working tree changed, then of what the index holds.
+      if (!changes_.empty()) {
+        record_.clear();
+        static_cast<void>(git.stream({"diff", "--numstat", "-z", "--no-renames"}, counted, deadline));
+        record_.clear();
+        static_cast<void>(git.stream({"diff", "--cached", "--numstat", "-z", "--no-renames"}, counted, deadline));
+      }
+    } catch (const SystemError&) {
+      // Without git every path shows as committed.
       root_.clear();
-      branch_.clear();
-      commit_.clear();
-      upstream_.clear();
-      unpushed_ = 0;
-      base_.clear();
-      ahead_ = 0;
-      truncated_ = false;
-
-      const auto deadline = Clock::now() + status_time;
-
-      try {
-        GitRepository git{memory_, request.path, deadline, cancelled};
-
-        root_.assign(git.run({"rev-parse", "--show-toplevel"}));
-        static_cast<void>(git.stream({"status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignored=traditional"}, [&](std::span<const Byte> bytes) {
-          return feed(bytes, [&](std::string_view record) {
-            return keep(record);
-          });
-        },
-            deadline));
-        measureBase(git);
-
-        const auto counted = [&](std::span<const Byte> bytes) {
-          return feed(bytes, [&](std::string_view record) {
-            count(record);
-            return true;
-          });
-        };
-
-        // The lines of what the working tree changed, then of what the index holds.
-        if (!changes_.empty()) {
-          record_.clear();
-          static_cast<void>(git.stream({"diff", "--numstat", "-z", "--no-renames"}, counted, deadline));
-          record_.clear();
-          static_cast<void>(git.stream({"diff", "--cached", "--numstat", "-z", "--no-renames"}, counted, deadline));
-        }
-      } catch (const SystemError&) {
-        // Without git every path shows as committed.
+    } catch (const RequestError&) {
+      // Outside a repository, or out of time: what was read by then is what there is.
+      if (changes_.empty()) {
         root_.clear();
-      } catch (const RequestError&) {
-        // Outside a repository, or out of time: what was read by then is what there is.
-        if (changes_.empty()) {
-          root_.clear();
-        } else {
-          truncated_ = true;
-        }
+      } else {
+        truncated_ = true;
       }
+    }
 
-      ds::Vec<FileChange, ConcurrentMemory> listed{memory_};
+    ds::Vec<FileChange, ConcurrentMemory> listed{memory_};
 
-      listed.reserve(changes_.size());
-      for (const auto& change : changes_) {
-        listed.push({.path = pathOf(change), .staged = change.staged, .unstaged = change.unstaged, .added = change.added, .removed = change.removed});
-      }
+    listed.reserve(changes_.size());
+    for (const auto& change : changes_) {
+      listed.push({.path = pathOf(change), .staged = change.staged, .unstaged = change.unstaged, .added = change.added, .removed = change.removed});
+    }
 
-      reply.send(RepositoryChanges{
-          .request_id = request.request_id,
-          .path = request.path,
-          .root = root_.view().size() > FileLimits::path_bytes ? std::string_view{} : root_.view(),
-          .branch = valid(branch_.view()) ? branch_.view() : std::string_view{},
-          .base = valid(base_.view()) ? base_.view() : std::string_view{},
-          .ahead = ahead_,
-          .truncated = truncated_,
-          .changes = listed.view(),
-      });
+    reply.send(RepositoryChanges{
+        .request_id = request.request_id,
+        .path = request.path,
+        .root = root_.view().size() > FileLimits::path_bytes ? std::string_view{} : root_.view(),
+        .branch = valid(branch_.view()) ? branch_.view() : std::string_view{},
+        .base = valid(base_.view()) ? base_.view() : std::string_view{},
+        .ahead = ahead_,
+        .truncated = truncated_,
+        .changes = listed.view(),
     });
   }
 
@@ -607,45 +611,49 @@ namespace telar::runtime::resources::files {
 
   dispatch::DiskResult<> Repository::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     return dispatch::onDisk([&] {
-      if (!request.path.starts_with('/')) {
-        throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
-      }
+      readWorktrees(request, cancelled, reply);
+    });
+  }
 
-      record_.clear();
-      oversized_ = false;
+  void Repository::readWorktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    if (!request.path.starts_with('/')) {
+      throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
+    }
+
+    record_.clear();
+    oversized_ = false;
+    listing_.clear();
+
+    const auto deadline = Clock::now() + status_time;
+    bool cut = false;
+
+    try {
+      GitRepository git{memory_, request.path, deadline, cancelled};
+
+      // `-z` ends each record with a NUL, so that no path can write a record of its own. Outside
+      // a repository git lists nothing.
+      static_cast<void>(git.stream({"worktree", "list", "--porcelain", "-z"}, [&](std::span<const Byte> bytes) {
+        return feed(bytes, [&](std::string_view record) {
+          return listing_.take(record);
+        });
+      },
+          deadline));
+    } catch (const SystemError&) {
       listing_.clear();
+    } catch (const RequestError&) {
+      // Outside a repository, with a git too old for `-z`, or out of time: what was read by
+      // then is what there is.
+      cut = !listing_.empty();
+    }
 
-      const auto deadline = Clock::now() + status_time;
-      bool cut = false;
+    ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory_};
 
-      try {
-        GitRepository git{memory_, request.path, deadline, cancelled};
-
-        // `-z` ends each record with a NUL, so that no path can write a record of its own. Outside
-        // a repository git lists nothing.
-        static_cast<void>(git.stream({"worktree", "list", "--porcelain", "-z"}, [&](std::span<const Byte> bytes) {
-          return feed(bytes, [&](std::string_view record) {
-            return listing_.take(record);
-          });
-        },
-            deadline));
-      } catch (const SystemError&) {
-        listing_.clear();
-      } catch (const RequestError&) {
-        // Outside a repository, with a git too old for `-z`, or out of time: what was read by
-        // then is what there is.
-        cut = !listing_.empty();
-      }
-
-      ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory_};
-
-      WorktreeListing::list(listing_, listed);
-      reply.send(RepositoryWorktrees{
-          .request_id = request.request_id,
-          .path = request.path,
-          .truncated = cut || listing_.truncated(),
-          .worktrees = listed.view(),
-      });
+    WorktreeListing::list(listing_, listed);
+    reply.send(RepositoryWorktrees{
+        .request_id = request.request_id,
+        .path = request.path,
+        .truncated = cut || listing_.truncated(),
+        .worktrees = listed.view(),
     });
   }
 
@@ -682,15 +690,15 @@ namespace telar::runtime::resources::files {
 
       diff_.clear();
 
-      const auto place = placeOf(request.path);
+      const auto located = placeOf(request.path);
       const auto deadline = Clock::now() + inspection_time;
 
       try {
-        GitRepository git{memory_, place.directory, deadline, cancelled};
+        GitRepository git{memory_, located.directory, deadline, cancelled};
 
-        commit = lastCommit(git, place.name, subject);
+        commit = lastCommit(git, located.name, subject);
         if (kind == FileKind::file) {
-          head.truncated = readDiff(git, place.name, deadline, diff_) || head.truncated;
+          head.truncated = readDiff(git, located.name, deadline, diff_) || head.truncated;
         }
       } catch (const SystemError&) {  // NOLINT(bugprone-empty-catch): without git a preview shows the file alone
       } catch (const RequestError&) { // NOLINT(bugprone-empty-catch): outside a repository a preview shows the file alone

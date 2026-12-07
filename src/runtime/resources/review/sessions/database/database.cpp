@@ -118,7 +118,7 @@ namespace telar::runtime::resources::review::sessions {
   }
 
   dispatch::DiskResult<std::uint64_t> Database::add(std::string_view key, const StoredComment& comment) {
-    return dispatch::onDisk([&]() -> std::uint64_t {
+    return dispatch::onDisk([&] -> std::uint64_t {
       Statement statement{
           database_,
           "INSERT INTO comments (review, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash) "

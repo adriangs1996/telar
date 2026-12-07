@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::clients {
 
   // Records what reached a limit and shows the clients what they asked to see of it.
   struct DeliverLimits {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::deliver>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::deliver>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<resources::LimitsDelivery>, dispatch::Writes<state::memory::Clients>>;
 

@@ -137,8 +137,8 @@ export {
 
     private:
       struct Slot {
-        inline explicit Slot(Memory& memory, CompletionSignal& completion, std::uint64_t owner)
-            : client(owner),
+        inline explicit Slot(Memory& memory, CompletionSignal& completion, std::uint64_t asker)
+            : client(asker),
               index(memory),
               build_worker(&completion, std::in_place, index),
               query_worker(&completion, std::in_place, memory, index) {}

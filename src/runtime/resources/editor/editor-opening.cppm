@@ -50,7 +50,7 @@ export namespace telar::runtime::resources::editor {
     [[nodiscard]] ds::Option<Kept> take(std::uint64_t client, std::uint64_t request_id);
 
     // A client that left opens nothing.
-    void forget(std::uint64_t client) noexcept;
+    void forget(std::uint64_t client);
 
   private:
     ConcurrentMemory& memory_;

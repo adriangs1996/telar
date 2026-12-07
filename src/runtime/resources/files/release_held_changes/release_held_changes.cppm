@@ -18,7 +18,7 @@ export namespace telar::runtime::resources::files {
   // Passes on to the workers each held change whose editors all answered or are gone, or whose
   // patience ran out, the oldest first.
   struct ReleaseHeldChanges {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>, dispatch::OnEvent<state::memory::events::EditorHeard>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>, dispatch::OnEvent<state::memory::events::EditorHeard>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<ConcurrentMemory>, dispatch::Writes<HeldChanges>, dispatch::Reads<state::memory::Panes>, dispatch::Reads<state::memory::Clients>, dispatch::Passes<telar::ChangeFiles>>;
 

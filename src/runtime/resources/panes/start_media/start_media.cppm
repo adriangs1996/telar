@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::panes {
 
   // Gives the media worker what the panes printed since, last thing on every wake.
   struct StartMedia {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::start>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::start>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<MediaWork>>>;
 

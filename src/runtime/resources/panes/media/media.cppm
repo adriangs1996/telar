@@ -69,7 +69,7 @@ export {
       static bool wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept;
 
       // The request shares the model's retired media, and so what that media keeps: region `a`.
-      static void enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<typename Processor::Request> request) noexcept;
+      static void enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<Processor::Request> request) noexcept;
 
       void apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result);
 

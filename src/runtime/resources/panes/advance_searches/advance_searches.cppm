@@ -15,7 +15,7 @@ export namespace telar::runtime::resources::panes {
   // Advances each client's search of a pane's text a step, before the clients are written; a
   // search that answers sends its result. The loop comes back at once while one is left.
   struct AdvanceSearches {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::deliver>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::deliver>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<state::memory::Panes>, dispatch::Calls<resources::Clients>>;
 

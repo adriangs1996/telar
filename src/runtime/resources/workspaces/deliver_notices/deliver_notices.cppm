@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::workspaces {
 
   // Sends the clients the notices the workspaces queued.
   struct DeliverNotices {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::deliver>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::deliver>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Workspaces>, dispatch::Calls<resources::Clients>>;
 

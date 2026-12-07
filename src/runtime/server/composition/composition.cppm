@@ -458,7 +458,7 @@ export {
         template <typename Grant>
           requires std::same_as<Grant, dispatch::Calls<resources::LimitsDelivery>>
         [[tbc::generic]] inline auto lend() {
-          return resources::LimitsDelivery{runtime.limits_, runtime.model_.limits};
+          return resources::LimitsDelivery{.limits = runtime.limits_, .ledger = runtime.model_.limits};
         }
 
         template <typename Grant>

@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::clients {
 
   // Drops the handshakes that took too long and ends the listener's rest, first on every wake.
   struct ExpireHandshakes {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::gather>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::gather>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::clients::Admission>>>;
 

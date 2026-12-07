@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::agents {
 
   // Sends the clients the sounds the agents queued.
   struct DeliverSounds {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::deliver>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::deliver>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Agents>, dispatch::Calls<resources::Clients>>;
 

@@ -9,7 +9,7 @@ export namespace telar::runtime::resources::monitor {
 
   // Asks the worker to read the host's metrics when they are due.
   struct ReadMetrics {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::monitor::HostMetrics>>>;
 

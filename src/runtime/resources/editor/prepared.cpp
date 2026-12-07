@@ -10,16 +10,16 @@ namespace telar::runtime::resources::editor {
     // `value` in its `out.size()` low bytes, the least significant first.
     void put(std::span<Byte> out, std::uint64_t value) noexcept {
       for (auto& byte : out) {
-        byte = static_cast<Byte>(value & 0xFFU);
-        value >>= 8U;
+        byte = static_cast<Byte>(value);
+        value >>= std::numeric_limits<Byte>::digits;
       }
     }
 
-    std::uint64_t get(std::span<const Byte> in) noexcept {
+    std::uint64_t get(std::span<const Byte> bytes) noexcept {
       std::uint64_t value = 0;
 
-      for (std::size_t index = in.size(); index > 0; --index) {
-        value = (value << 8U) | static_cast<std::uint64_t>(in[index - 1]);
+      for (std::size_t index = bytes.size(); index > 0; --index) {
+        value = (value << std::numeric_limits<Byte>::digits) | static_cast<std::uint64_t>(bytes[index - 1]);
       }
 
       return value;

@@ -52,6 +52,9 @@ export {
       [[nodiscard]] dispatch::DiskResult<> open(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
 
     private:
+      // Opens the file in the editor `request` names, throwing what fails.
+      void reuseEditor(const OpenEditor& request, const RequestContext& context, EncodedReply<ConcurrentMemory>& reply);
+
       static constexpr std::size_t output_limit = std::size_t{16} * 1024;
 
       std::string_view command(Session& session, std::span<const std::string_view> arguments);

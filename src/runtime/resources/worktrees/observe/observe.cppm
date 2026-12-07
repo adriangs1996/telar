@@ -17,7 +17,7 @@ export namespace telar::runtime::resources::worktrees {
   // Keeps the worktrees in step with the panes: registers the checkouts panes entered, notes a
   // command that exited and a workspace that closed, and asks git of the one checked longest ago.
   struct Observe {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>, dispatch::OnFinished<WorktreeProbeResult>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>, dispatch::OnFinished<WorktreeProbeResult>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Worktrees>, dispatch::Writes<runtime::Worktrees>, dispatch::Reads<PaneStore>, dispatch::Reads<WorkspaceStore>, dispatch::Passes<WorktreeProbeRequest>>;
 

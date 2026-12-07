@@ -8,7 +8,7 @@ import telar.wire.vocabulary;
 
 namespace telar::runtime::resources {
 
-  Completion::Completion(tbc::mut_a<ConcurrentMemory> memory, tbc::val_a<std::string_view> configuration_directory, tbc::holds<const completion::ShellCompletionOptions&, tbc::lt::a> shell, tbc::holds<const completion::ShellCompletionOptions&, tbc::lt::a> remote)
+  Completion::Completion(tbc::mut_a<ConcurrentMemory> memory, tbc::val_a<std::string_view> configuration_directory, tbc::holds<const completion::ShellCompletionOptions&, tbc::lt::a> shell, tbc::holds<const completion::ShellCompletionOptions&, tbc::lt::a> remote) // NOLINT(bugprone-easily-swappable-parameters): the options of this machine's shell, then those of remote hosts
       : words_(memory, configuration_directory),
         shell_words_(memory, shell),
         remote_entries_(memory, remote),

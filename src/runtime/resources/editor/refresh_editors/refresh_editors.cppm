@@ -27,7 +27,7 @@ export namespace telar::runtime::resources::editor {
   // client that drives it, to every window and to the other resources; what it queued outside a
   // request written to it; its directory followed; and its pane closed if Neovim could not attach.
   struct RefreshEditors {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::refresh>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::refresh>>;
     using Announces = dispatch::Announces<state::memory::events::EditorHeard, state::memory::events::EditorReviewAsked>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::panes::Editors>>, dispatch::Calls<resources::Clients>, dispatch::Calls<ConcurrentMemory>>;

@@ -18,7 +18,7 @@ export namespace telar::runtime::resources::review {
 
   // Asks for a review of each agent's turn that finished, when its editor asked for them.
   struct AskFinishedTurns {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Review>, dispatch::Reads<PaneStore>, dispatch::Reads<resources::Agents>, dispatch::Reads<AgentManifests>, dispatch::Reads<runtime::Worktrees>, dispatch::Calls<dispatch::Of<resources::panes::Editors>>, dispatch::Calls<resources::Clients>>;
 

@@ -934,14 +934,14 @@ namespace telar::runtime::state::memory {
   void ClientLayouts::keepPlaces(const KeepPlaces& places) {
     std::size_t bytes = 0;
 
-    for (const auto& place : places.places) {
-      const auto letter = static_cast<char>(place.letter);
+    for (const auto& kept : places.places) {
+      const auto letter = static_cast<char>(kept.letter);
       const bool marks = (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
-      if (!marks && place.letter != 0) {
+      if (!marks && kept.letter != 0) {
         return;
       }
 
-      bytes += place.machine.size() + place.root.size() + place.selected.size();
+      bytes += kept.machine.size() + kept.root.size() + kept.selected.size();
     }
 
     if (bytes > FileLimits::places_bytes || places.jump > places.places.size()) {

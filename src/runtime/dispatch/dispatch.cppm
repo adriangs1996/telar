@@ -63,13 +63,13 @@ export namespace telar::runtime::dispatch {
   // that nothing it meets leaves as an exception: a refused request keeps its code, a malformed
   // text is the request's, and memory running out is the request's budget.
   template <typename Operation>
-  [[tbc::generic]] inline auto onDisk(Operation&& operation) noexcept -> DiskResult<std::invoke_result_t<Operation&>> {
+  [[tbc::generic]] inline auto onDisk(Operation&& operation) noexcept -> DiskResult<std::invoke_result_t<Operation>> {
     try {
-      if constexpr (std::is_void_v<std::invoke_result_t<Operation&>>) {
-        operation();
+      if constexpr (std::is_void_v<std::invoke_result_t<Operation>>) {
+        std::forward<Operation>(operation)();
         return {};
       } else {
-        return operation();
+        return std::forward<Operation>(operation)();
       }
     } catch (const RequestError& error) {
       return std::unexpected{DiskError{error.code(), error.what()}};
@@ -136,6 +136,9 @@ export namespace telar::runtime::dispatch {
   // nearest one, or until the soonest an entry's run returns.
   template <std::int64_t Milliseconds, Phase When = Phase::refresh>
   struct OnInterval {};
+
+  // The interval of the work every wake runs: the loop wakes at least this often for it.
+  inline constexpr std::int64_t each_wake_ms = 100;
 
   // The requests clients send, each run by its entry: lent to what reads a client's frames.
   struct Requests {};
@@ -354,12 +357,12 @@ export namespace telar::runtime::dispatch {
     using Type = Declaration;
     static constexpr std::string_view resource{Resource.value.data(), Resource.value.size() - 1};
     static constexpr Thread thread = Declaration::thread;
-    using Messages = typename detail::Lists<typename Declaration::Triggers>::Messages;
-    using Passed = typename detail::Lists<typename Declaration::Triggers>::Passed;
-    using Sources = typename detail::Lists<typename Declaration::Triggers>::Sources;
-    using Events = typename detail::Lists<typename Declaration::Triggers>::Events;
-    using Signals = typename detail::Lists<typename Declaration::Triggers>::Signals;
-    using Grants = typename detail::GrantsOf<Declaration>::List;
+    using Messages = detail::Lists<typename Declaration::Triggers>::Messages;
+    using Passed = detail::Lists<typename Declaration::Triggers>::Passed;
+    using Sources = detail::Lists<typename Declaration::Triggers>::Sources;
+    using Events = detail::Lists<typename Declaration::Triggers>::Events;
+    using Signals = detail::Lists<typename Declaration::Triggers>::Signals;
+    using Grants = detail::GrantsOf<Declaration>::List;
     static constexpr std::int64_t interval = detail::Lists<typename Declaration::Triggers>::interval;
     static constexpr Phase phase = detail::Lists<typename Declaration::Triggers>::phase;
 
@@ -421,7 +424,7 @@ export namespace telar::runtime::dispatch {
       }
     }
 
-    template <typename Entry, typename Grants = typename Entry::Grants>
+    template <typename Entry, typename Grants = Entry::Grants>
     struct Checked;
 
     template <typename Entry, typename... Grants>
@@ -437,7 +440,7 @@ export namespace telar::runtime::dispatch {
     consteval bool listens() {
       return []<typename... Events>(std::tuple<Events...>*) {
         return (std::same_as<Events, Event> || ...);
-      }(static_cast<typename Entry::Events*>(nullptr));
+      }(static_cast<Entry::Events*>(nullptr));
     }
 
   }
@@ -453,13 +456,13 @@ export namespace telar::runtime::dispatch {
     // when no entry takes it. Inlined into the caller, so the chain of comparisons lowers to the
     // jump table the switch it replaces was.
     template <typename Consumer>
-    [[gnu::always_inline]] inline static bool request(ClientTag tag, Consumer&& consume) {
+    [[gnu::always_inline]] inline static bool request(ClientTag tag, Consumer consume) {
       return (requestOf<Entries, typename Entries::Messages>(tag, consume) || ...);
     }
 
     // As request, for the entry a request `tag` names was passed on to.
     template <typename Consumer>
-    [[gnu::always_inline]] inline static bool passed(ClientTag tag, Consumer&& consume) {
+    [[gnu::always_inline]] inline static bool passed(ClientTag tag, Consumer consume) {
       return (requestOf<Entries, typename Entries::Passed>(tag, consume) || ...);
     }
 
@@ -516,7 +519,7 @@ export namespace telar::runtime::dispatch {
             ...);
       };
 
-      (visit(static_cast<typename Entries::Sources*>(nullptr)), ...);
+      (visit(static_cast<Entries::Sources*>(nullptr)), ...);
       return found;
     }();
 
@@ -539,7 +542,7 @@ export namespace telar::runtime::dispatch {
     // Calls `consume.template operator()<Entry, Source>()` for the source a token names; false
     // for Finished, which no entry reads.
     template <typename Consumer>
-    [[gnu::always_inline]] inline static bool readable(std::uint64_t token, Consumer&& consume) {
+    [[gnu::always_inline]] inline static bool readable(std::uint64_t token, Consumer consume) {
       const auto id = static_cast<std::size_t>(token & ((std::uint64_t{1} << source_bits) - 1));
       std::size_t index = 0;
 
@@ -549,14 +552,14 @@ export namespace telar::runtime::dispatch {
     // ---- Signals: the process received one; each entry that waits for it runs.
 
     template <typename Consumer>
-    [[gnu::always_inline]] inline static void signaled(int signal, Consumer&& consume) {
+    [[gnu::always_inline]] inline static void signaled(int signal, Consumer consume) {
       (signaledOf<Entries>(signal, consume), ...);
     }
 
     // ---- Events: delivered in place, with a fold over the entries that listen.
 
     template <typename Event, typename Consumer>
-    [[gnu::always_inline]] inline static void announce(Consumer&& consume) {
+    [[gnu::always_inline]] inline static void announce(Consumer consume) {
       (announceTo<Entries, Event>(consume), ...);
     }
 
@@ -574,7 +577,7 @@ export namespace telar::runtime::dispatch {
 
     // The periodic entries of one phase, in the order of the table.
     template <Phase When, typename Consumer>
-    [[gnu::always_inline]] inline static void intervals(Consumer&& consume) {
+    [[gnu::always_inline]] inline static void intervals(Consumer consume) {
       (intervalOf<Entries, When>(consume), ...);
     }
 
@@ -598,14 +601,14 @@ export namespace telar::runtime::dispatch {
     static consteval bool everyRequestOf(Predicate& predicate) {
       return []<typename... Requested>(Predicate& check, std::tuple<Requested...>*) {
         return (check.template operator()<typename Requested::Type, Entry::thread>() && ...);
-      }(predicate, static_cast<typename Entry::Messages*>(nullptr));
+      }(predicate, static_cast<Entry::Messages*>(nullptr));
     }
 
     template <typename Entry, typename Consumer>
     [[gnu::always_inline]] inline static bool readableOf(std::size_t id, std::size_t& index, Consumer& consume) {
       return [&]<typename... Sources>(std::tuple<Sources...>*) {
         return ((id == index++ && (consume.template operator()<Entry, Sources>(), true)) || ...);
-      }(static_cast<typename Entry::Sources*>(nullptr));
+      }(static_cast<Entry::Sources*>(nullptr));
     }
 
     template <typename Entry, typename Consumer>
@@ -615,7 +618,7 @@ export namespace telar::runtime::dispatch {
           if (((signal == Signals::value) || ...)) {
             consume.template operator()<Entry>();
           }
-        }(static_cast<typename Entry::Signals*>(nullptr));
+        }(static_cast<Entry::Signals*>(nullptr));
       }
     }
 
@@ -637,7 +640,7 @@ export namespace telar::runtime::dispatch {
     static constexpr void eachRequest(Fill& fill) {
       [&]<typename... Requested>(std::tuple<Requested...>*) {
         (fill(MessageSchema<typename Requested::Type>::tag, Requested::control, Entry::thread), ...);
-      }(static_cast<typename Entry::Messages*>(nullptr));
+      }(static_cast<Entry::Messages*>(nullptr));
     }
 
     struct Slots {
@@ -801,10 +804,10 @@ export namespace telar::runtime::dispatch {
     // event is (OnFinished); one its entry takes to write, as the review's, is handed on as it
     // came.
     template <typename Event>
-    [[tbc::generic]] [[gnu::always_inline]] inline void announce(Event&& event) {
+    [[tbc::generic]] [[gnu::always_inline]] inline void announce(Event&& event) { // NOLINT(cppcoreguidelines-missing-std-forward): each listener in turn gets the same lvalue, so none may move it
       auto& announced = event;
 
-      Table::template announce<std::remove_cvref_t<Event>>([&]<typename Entry>() {
+      Table::template announce<std::remove_cvref_t<Event>>([&]<typename Entry> {
         auto lender = world_.lender(0);
 
         if constexpr (Entry::template runs_with<decltype(lender), decltype(announced)>) {
@@ -821,7 +824,7 @@ export namespace telar::runtime::dispatch {
       tbc::mut_a<World> world;
 
       template <typename Event>
-      [[tbc::generic]] [[gnu::always_inline]] inline void operator()(Event&& event) const {
+      [[tbc::generic]] [[gnu::always_inline]] inline void operator()(Event&& event) const { // NOLINT(cppcoreguidelines-missing-std-forward): handed on as an lvalue, as announce takes it
         Loop{world}.announce(event);
       }
     };

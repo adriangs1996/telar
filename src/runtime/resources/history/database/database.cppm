@@ -687,6 +687,9 @@ export {
       static constexpr std::size_t detail_batch = 64;
 
     private:
+      // Imports one batch, throwing what fails.
+      void importBatch(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply);
+
       // upgrade, which throws what it meets: what the other operations call.
       void upgradeOnce();
       // flush, which throws what it meets: what the other operations call.

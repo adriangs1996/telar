@@ -119,12 +119,11 @@ namespace telar::runtime::resources {
     return detection_.descriptor();
   }
 
-
   worktrees::Checkouts::Checkouts(tbc::mut_a<runtime::Worktrees> worktrees, tbc::mut_a<std::uint64_t> workspace_revision) noexcept
       : worktrees_(worktrees),
         workspace_revision_(workspace_revision) {}
 
-  std::uint64_t worktrees::Checkouts::resolve(const Pane& pane, std::string_view cwd, std::string_view path, std::string_view branch) {
+  std::uint64_t worktrees::Checkouts::resolve(const Pane& pane, std::string_view cwd, std::string_view path, std::string_view branch) { // NOLINT(bugprone-easily-swappable-parameters): the pane's directory, then the worktree's path and branch, as git reports them
     if (const auto* worktree = worktrees_.containing(cwd)) {
       return worktree->id;
     }
@@ -149,7 +148,7 @@ namespace telar::runtime::resources {
     return *entry;
   }
 
-  void worktrees::Checkouts::launched(std::uint64_t identity, std::uint64_t workspace, std::uint64_t pane, std::string_view label) {
+  void worktrees::Checkouts::launched(std::uint64_t identity, std::uint64_t workspace, std::uint64_t pane, std::string_view label) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, then the workspace and the pane it launched in
     constexpr std::size_t command_label_bytes = 48;
     auto* current = worktrees_.find(identity);
     if (current == nullptr) {

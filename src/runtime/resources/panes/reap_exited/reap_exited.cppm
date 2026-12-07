@@ -14,7 +14,7 @@ export namespace telar::runtime::resources::panes {
   // Tells the others of each pane whose program exited, whose output was all read and that nothing
   // observes. Its process is reaped on the loop's beat, before the pane refreshes.
   struct ReapExited {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>>;
     using Announces = dispatch::Announces<state::memory::events::PaneExited>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Reads<state::memory::Panes>>;

@@ -882,67 +882,71 @@ namespace telar::runtime::resources::files {
 
   dispatch::DiskResult<> Changer::write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
     return dispatch::onDisk([&] {
-      if (!acceptable(request.target) || nameOf(request.target).size() > FileLimits::name_bytes) {
-        throw RequestError{FailureCode::invalid_request, "A file arrives at a plain absolute path"};
-      }
-
-      Path partial{memory_, request.partial};
-      FileDescriptor file;
-
-      if (request.partial.empty()) {
-        if (request.offset != 0) {
-          throw RequestError{FailureCode::invalid_request, "The first bytes of a file go at its start"};
-        }
-
-        static_cast<void>(abandon(arriving_idle));
-        if (arriving_.size() == arriving_limit) {
-          throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
-        }
-
-        if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
-          throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
-        }
-
-        partialFor(partial, request.target);
-        // Exclusive: what exists is never written over, and a link there is not followed.
-        file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
-      } else if (partialOf(request.partial, request.target)) {
-        file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
-      } else {
-        throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
-      }
-
-      struct stat status{};
-      const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
-      if (!regular) {
-        throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
-      }
-
-      // A chunk that came twice, or out of turn, would leave a file that is not the one sent.
-      if (std::cmp_not_equal(status.st_size, request.offset)) {
-        throw RequestError{FailureCode::invalid_request, "The bytes do not go where the file that arrives ends"};
-      }
-
-      if (const int failure = writeDescriptor(file.get(), request.bytes); failure != 0) {
-        throw RequestError{FailureCode::invalid_request, "The file that arrives could not be written"};
-      }
-
-      // The file is known as arriving until it ends, with when it last did.
-      bool known = false;
-
-      for (auto& waited : arriving_.viewMut()) {
-        if (waited.partial.view() == partial.view()) {
-          waited.touched = Clock::now();
-          known = true;
-        }
-      }
-
-      if (!known && arriving_.size() < arriving_limit) {
-        arriving_.push({.partial = Path{memory_, partial.view()}, .touched = Clock::now()});
-      }
-
-      reply.send(FileWritten{.request_id = request.request_id, .partial = partial.view(), .size = request.offset + request.bytes.size()});
+      writeChunk(request, reply);
     });
+  }
+
+  void Changer::writeChunk(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
+    if (!acceptable(request.target) || nameOf(request.target).size() > FileLimits::name_bytes) {
+      throw RequestError{FailureCode::invalid_request, "A file arrives at a plain absolute path"};
+    }
+
+    Path partial{memory_, request.partial};
+    FileDescriptor file;
+
+    if (request.partial.empty()) {
+      if (request.offset != 0) {
+        throw RequestError{FailureCode::invalid_request, "The first bytes of a file go at its start"};
+      }
+
+      static_cast<void>(abandon(arriving_idle));
+      if (arriving_.size() == arriving_limit) {
+        throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
+      }
+
+      if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
+        throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
+      }
+
+      partialFor(partial, request.target);
+      // Exclusive: what exists is never written over, and a link there is not followed.
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
+    } else if (partialOf(request.partial, request.target)) {
+      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
+    } else {
+      throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
+    }
+
+    struct stat status{};
+    const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
+    if (!regular) {
+      throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
+    }
+
+    // A chunk that came twice, or out of turn, would leave a file that is not the one sent.
+    if (std::cmp_not_equal(status.st_size, request.offset)) {
+      throw RequestError{FailureCode::invalid_request, "The bytes do not go where the file that arrives ends"};
+    }
+
+    if (const int failure = writeDescriptor(file.get(), request.bytes); failure != 0) {
+      throw RequestError{FailureCode::invalid_request, "The file that arrives could not be written"};
+    }
+
+    // The file is known as arriving until it ends, with when it last did.
+    bool known = false;
+
+    for (auto& waited : arriving_.viewMut()) {
+      if (waited.partial.view() == partial.view()) {
+        waited.touched = Clock::now();
+        known = true;
+      }
+    }
+
+    if (!known && arriving_.size() < arriving_limit) {
+      arriving_.push({.partial = Path{memory_, partial.view()}, .touched = Clock::now()});
+    }
+
+    reply.send(FileWritten{.request_id = request.request_id, .partial = partial.view(), .size = request.offset + request.bytes.size()});
   }
 
   std::size_t Changer::abandon(std::chrono::milliseconds idle) {

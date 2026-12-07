@@ -17,6 +17,15 @@ namespace telar::runtime {
 
 namespace telar::runtime {
 
+  namespace {
+    // An editor's request and a search of text decode a few paths and short fields.
+    constexpr std::size_t editor_decode_bytes = 1024;
+    // A suggestion request decodes a prompt and a few short fields.
+    constexpr std::size_t suggestion_decode_bytes = 1024;
+    // The operations of the largest ChangeFiles, decoded.
+    constexpr std::size_t file_decode_bytes = std::size_t{16} * 1024;
+  }
+
   template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees>
   BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::BackgroundPool(ConcurrentMemory& memory, History& history, Paths& paths, Editor& editor, Suggestions& suggestions)
       : path_service_(paths),
@@ -29,15 +38,12 @@ namespace telar::runtime {
         history_(memory, history),
         history_reader_(history),
         history_reads_(memory, history_reader_),
-        // An editor's request and a search of text decode a few paths and short fields.
-        editor_lane_(memory, editor, std::size_t{1024}),
+        editor_lane_(memory, editor, editor_decode_bytes),
         editor_(memory, editor_lane_),
-        // A suggestion request decodes a prompt and a few short fields.
-        suggestion_lane_(memory, suggestions, std::size_t{1024}),
+        suggestion_lane_(memory, suggestions, suggestion_decode_bytes),
         suggestions_(memory, suggestion_lane_),
         file_service_(memory),
-        // The operations of the largest ChangeFiles, decoded.
-        file_lane_(memory, file_service_, std::size_t{16} * 1024),
+        file_lane_(memory, file_service_, file_decode_bytes),
         files_(memory, file_lane_),
         worktrees_(std::in_place, memory) {
   }
@@ -138,7 +144,7 @@ namespace telar::runtime {
     history_.sample();
     const auto tag = static_cast<ClientTag>(payload.front());
     const auto run = [&]<typename Entry, typename Message> {
-      DecodeStorage storage{decode_.viewMut()};
+      DecodeStorage storage{decode_.viewMut()}; // NOLINT(misc-const-correctness): the workers' branch decodes into it
 
       if constexpr (Entry::thread == dispatch::Thread::history) {
         history_.execute<Entry>(Codec::decode<Message>(payload, storage), reply, context);
@@ -167,8 +173,8 @@ namespace telar::runtime {
     history_.record([&](resources::History& history) {
       dispatch::DiskResult<> done;
 
-      dispatch::Entries::announce<state::memory::events::CommandFinished>([&]<typename Entry>() {
-        if (auto kept = Entry::run(history, finished); !kept) {
+      dispatch::Entries::announce<state::memory::events::CommandFinished>([&]<typename Entry> {
+        if (const auto kept = Entry::run(history, finished); !kept) {
           done = kept;
         }
       });

@@ -20,7 +20,7 @@ export namespace telar::runtime::resources::agents {
   // Asks the monitor's worker for a sample of the processes when one is due: each pane's shell,
   // whether an agent works in it now, and the clients connected, telar's processes too.
   struct SampleProcesses {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<dispatch::each_wake_ms, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<resources::Monitor<ProcessTable, NativeHostDetail>>, dispatch::Reads<PaneStore>, dispatch::Reads<resources::Agents>, dispatch::Reads<state::memory::Clients>>;
 

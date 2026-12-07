@@ -798,71 +798,75 @@ WHERE status = 2
 
   dispatch::DiskResult<> Database::importEntries(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
     return dispatch::onDisk([&] {
-      upgradeOnce();
-      commitBatch();
-      write([&] {
-        const ImportIdentity identity{request.source};
-        WriteScope scope{database_};
-        HistoryTexts texts{database_};
-        Statement session{database_, "INSERT OR IGNORE INTO session(id, pane_id, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms) VALUES(?1, ?2, 0, ?2, ?2, '', ?3, ?4)"};
+      importBatch(request, reply);
+    });
+  }
 
-        session.bind(1, std::span{identity.session});
-        session.bind(2, integer(identity.pane));
-        session.bind(3, request.source);
-        session.bind(4, request.entries.front().started_at_ms);
-        session.finish();
+  void Database::importBatch(const ImportHistory& request, EncodedReply<ConcurrentMemory>& reply) {
+    upgradeOnce();
+    commitBatch();
+    write([&] {
+      const ImportIdentity identity{request.source};
+      WriteScope scope{database_};
+      HistoryTexts texts{database_};
+      Statement session{database_, "INSERT OR IGNORE INTO session(id, pane_id, location_kind, location_id, tab_id, workspace_path, shell, started_at_ms) VALUES(?1, ?2, 0, ?2, ?2, '', ?3, ?4)"};
 
-        // An entry is known by what it ran and when, not by where the file holds it, so importing
-        // a file again, grown or trimmed, adds only the runs it did not have; base_sequence numbers
-        // nothing. Two runs of one command at one time differ by the milliseconds the importer adds
-        // to the later ones, or, sent in one request, by their order in it. A line passes the
-        // filters a recorded command passes, with the directory its source knew.
-        Statement command{database_, "INSERT OR IGNORE INTO command(session_id, pane_id, location_kind, location_id, tab_id, sequence, text_id, cwd, workspace_path, started_at_ms, duration_ns, exit_code, status, author, origin, host, shell, cwd_key) VALUES(?1, ?2, 0, ?2, ?2, ?3, ?4, ?7, '', ?5, ?9, ?10, 0, 0, 0, ?6, '', ?8) RETURNING id"};
-        ds::Map<std::uint64_t, std::uint32_t, ConcurrentMemory> runs{memory_};
-        FixedText<PATH_MAX> key;
+      session.bind(1, std::span{identity.session});
+      session.bind(2, integer(identity.pane));
+      session.bind(3, request.source);
+      session.bind(4, request.entries.front().started_at_ms);
+      session.finish();
 
-        for (const auto& entry : request.entries) {
-          const auto hash = ImportIdentity::hash(static_cast<std::uint64_t>(entry.started_at_ms), entry.command);
-          auto* count = runs.findMut(hash);
-          const auto run = count == nullptr ? 0 : (*count)++;
+      // An entry is known by what it ran and when, not by where the file holds it, so importing
+      // a file again, grown or trimmed, adds only the runs it did not have; base_sequence numbers
+      // nothing. Two runs of one command at one time differ by the milliseconds the importer adds
+      // to the later ones, or, sent in one request, by their order in it. A line passes the
+      // filters a recorded command passes, with the directory its source knew.
+      Statement command{database_, "INSERT OR IGNORE INTO command(session_id, pane_id, location_kind, location_id, tab_id, sequence, text_id, cwd, workspace_path, started_at_ms, duration_ns, exit_code, status, author, origin, host, shell, cwd_key) VALUES(?1, ?2, 0, ?2, ?2, ?3, ?4, ?7, '', ?5, ?9, ?10, 0, 0, 0, ?6, '', ?8) RETURNING id"};
+      ds::Map<std::uint64_t, std::uint32_t, ConcurrentMemory> runs{memory_};
+      FixedText<PATH_MAX> key;
 
-          if (count == nullptr) {
-            runs.insert(hash, 1);
-          }
+      for (const auto& entry : request.entries) {
+        const auto hash = ImportIdentity::hash(static_cast<std::uint64_t>(entry.started_at_ms), entry.command);
+        auto* count = runs.findMut(hash);
+        const auto run = count == nullptr ? 0 : (*count)++;
 
-          const auto kept = keptImportedCommand(filters_, entry.command, entry.cwd, redaction_.command());
-          if (!kept) {
-            continue;
-          }
-
-          keys_.key(entry.cwd, key);
-          command.reset();
-          command.bind(import_command_parameter::session, std::span{identity.session});
-          command.bind(import_command_parameter::pane, integer(identity.pane));
-          command.bind(import_command_parameter::sequence, ImportIdentity::entry(entry.started_at_ms, entry.command, run));
-          command.bind(import_command_parameter::text, texts.idOf(*kept));
-          command.bind(import_command_parameter::started_at, entry.started_at_ms);
-          command.bind(import_command_parameter::host, host_.view());
-          command.bind(import_command_parameter::cwd, writtenDirectory(entry.cwd));
-          command.bind(import_command_parameter::cwd_key, entry.cwd.empty() ? std::string_view{} : key.view());
-          command.bind(import_command_parameter::duration, std::max<std::int64_t>(0, entry.duration_ns));
-          if (entry.exit_code) {
-            command.bind(import_command_parameter::exit_code, *entry.exit_code);
-          } else {
-            command.bindNull(import_command_parameter::exit_code);
-          }
-
-          if (command.next()) {
-            log_.ran(command.integer(0), identity.pane);
-          }
+        if (count == nullptr) {
+          runs.insert(hash, 1);
         }
 
-        command.reset();
-        scope.commit();
-      });
+        const auto kept = keptImportedCommand(filters_, entry.command, entry.cwd, redaction_.command());
+        if (!kept) {
+          continue;
+        }
 
-      reply.send(RequestCompleted{.request_id = request.request_id});
+        keys_.key(entry.cwd, key);
+        command.reset();
+        command.bind(import_command_parameter::session, std::span{identity.session});
+        command.bind(import_command_parameter::pane, integer(identity.pane));
+        command.bind(import_command_parameter::sequence, ImportIdentity::entry(entry.started_at_ms, entry.command, run));
+        command.bind(import_command_parameter::text, texts.idOf(*kept));
+        command.bind(import_command_parameter::started_at, entry.started_at_ms);
+        command.bind(import_command_parameter::host, host_.view());
+        command.bind(import_command_parameter::cwd, writtenDirectory(entry.cwd));
+        command.bind(import_command_parameter::cwd_key, entry.cwd.empty() ? std::string_view{} : key.view());
+        command.bind(import_command_parameter::duration, std::max<std::int64_t>(0, entry.duration_ns));
+        if (entry.exit_code) {
+          command.bind(import_command_parameter::exit_code, *entry.exit_code);
+        } else {
+          command.bindNull(import_command_parameter::exit_code);
+        }
+
+        if (command.next()) {
+          log_.ran(command.integer(0), identity.pane);
+        }
+      }
+
+      command.reset();
+      scope.commit();
     });
+
+    reply.send(RequestCompleted{.request_id = request.request_id});
   }
 
   dispatch::DiskResult<> Database::remove(const DeleteHistory& request, EncodedReply<ConcurrentMemory>& reply) {

@@ -29,8 +29,8 @@ export namespace telar::runtime::resources::workspaces {
     }
 
     template <typename Panes>
-    [[tbc::generic]] inline static void run(resources::Workspaces& workspaces, RuntimeModel& model, Panes& /*panes*/, resources::Clients& clients, worktrees::Checkouts& checkouts, const state::memory::ClientSession& client, const telar::ForgetWorktree& request) {
-      workspaces.forgetWorktree(model, clients.sessions(), checkouts, client.id, request);
+    [[tbc::generic]] inline static void run(resources::Workspaces& /*workspaces*/, RuntimeModel& model, Panes& /*panes*/, resources::Clients& clients, worktrees::Checkouts& checkouts, const state::memory::ClientSession& client, const telar::ForgetWorktree& request) {
+      resources::Workspaces::forgetWorktree(model, clients.sessions(), checkouts, client.id, request);
     }
   };
 

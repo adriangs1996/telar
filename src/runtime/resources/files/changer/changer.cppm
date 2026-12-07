@@ -57,6 +57,9 @@ export namespace telar::runtime::resources::files {
     std::size_t abandon(std::chrono::milliseconds idle);
 
   private:
+    // Writes one chunk, throwing what fails.
+    void writeChunk(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply);
+
     using Clock = std::chrono::steady_clock;
     using Path = ds::String<ConcurrentMemory>;
 
