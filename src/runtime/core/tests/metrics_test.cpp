@@ -26,7 +26,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.host.stream_read_buffer;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.monitor.host_metrics;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.runtime.metrics.host_sampler;

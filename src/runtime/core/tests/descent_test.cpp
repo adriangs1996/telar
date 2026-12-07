@@ -18,7 +18,7 @@ import telar.base.memory.allocators;
 
 import telar.platform.primitives;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.panes.descents;
 import telar.wire.pane_io;
 import telar.wire.runtime;
 import telar.wire.vocabulary;

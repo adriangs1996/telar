@@ -20,7 +20,7 @@ import telar.base.memory.allocators;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.agents.deferred_reports;
 import telar.wire.vocabulary;
 import telar.testing;
 import telar.testing.test_memory;

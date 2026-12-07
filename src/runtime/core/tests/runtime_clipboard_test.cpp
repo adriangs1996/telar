@@ -46,7 +46,7 @@ static_assert(true);
 #include <variant>
 
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.agents.deferred_reports;
 import telar.runtime.terminal.control;
 import telar.clipboard;
 import telar.testing;

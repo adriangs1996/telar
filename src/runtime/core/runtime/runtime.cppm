@@ -21,7 +21,11 @@ import telar.config.runtime;
 
 import telar.runtime.plugins.service;
 import telar.runtime.resources.clipboard.attachment_staging;
-import telar.runtime.core.client_control;
+import telar.runtime.resources.agents.session_files;
+import telar.runtime.resources.agents.deferred_reports;
+import telar.runtime.resources.panes.descents;
+import telar.runtime.resources.monitor.host_metrics;
+import telar.runtime.resources.agents.observations;
 import telar.runtime.resources.clients;
 import telar.runtime.state.memory.limits;
 import telar.runtime.state.memory.shutdown;
