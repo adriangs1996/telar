@@ -9,6 +9,7 @@ import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
 import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.editor.read_nvim_output;
 import telar.runtime.resources.search.path_index;
 import telar.ghostty.vt;
 import telar.sys.process;
@@ -2136,26 +2137,11 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::paneEvent(PaneRef<NvimBody> pane, const Event& event) {
-    try {
-      if (event.descriptor == pane.body.process->output()) {
-        if (!telar::runtime::read(pane)) {
-          panes_.closeEditorOutput(pane);
-        }
-      } else if (event.descriptor == pane.body.process->error()) {
-        if (!pane.body.readErrors()) {
-          panes_.closeEditorErrors(pane);
-        }
-      } else if (event.descriptor != pane.body.process->input()) {
-        TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_pane_events));
-        return;
-      }
+    Lender lender{*this, 0};
 
-      // What Neovim said may have queued an answer, and its input may take what was left.
-      panes_.flushEditor(pane);
-    } catch (const std::exception&) {
-      panes_.failEditor(pane);
-    }
+    dispatch::Entry<"editor", resources::editor::ReadNvimOutput>::run(lender, pane, event);
   }
+
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>

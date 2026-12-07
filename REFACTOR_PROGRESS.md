@@ -24,7 +24,7 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] editor list_buffers (NvimBuffers, NvimList, NvimPreview): NvimBuffers por `Editors::queryBuffers` (la consulta pendiente vive en el pane)
 - [x] editor open (CreateNvimPane, NvimOpen): CreateNvimPane pasa por el worker del editor (`editor/prepare`); colocar el pane sigue en `WorkspaceService::createEditor` hasta workspaces
 - [x] editor open_from_pane: el paso del loop es `editor/find_editors`, que pasa la request (`OnPassed`) a `open_from_pane`
-- [ ] editor read_nvim_output (OnReadable)
+- [x] editor read_nvim_output (OnReadable): la lectura de las tuberías de Neovim. Lo que el editor dijo y se reparte en cada vuelta (`relay`: buffers, portapapeles, review, ficheros escritos, movimientos oídos) va con `refreshPane`, que sigue en el Runtime como el del terminal, y sale en la fase 6
 - [ ] completion CompleteWords y el reparto de lo encontrado (OnFinished<WordResult>)
 - [ ] completion suggest_command: el paso del loop (leer la pantalla y montar el prompt)
 - [ ] history watch (WatchHistory) y la publicación de cambios (`deliverHistoryChanges`)

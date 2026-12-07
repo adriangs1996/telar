@@ -871,6 +871,24 @@ export {
         });
       }
 
+      // Writes what waits for an editor's input; an editor that takes no more is closed.
+      inline void flush(PaneRef<NvimBody> pane) {
+        resource_.flushEditor(pane);
+      }
+
+      inline void fail(PaneRef<NvimBody> pane) noexcept {
+        resource_.failEditor(pane);
+      }
+
+      // Stops watching an editor's output, or its errors, that reached their end.
+      inline void closeOutput(PaneRef<NvimBody> pane) noexcept {
+        resource_.closeEditorOutput(pane);
+      }
+
+      inline void closeErrors(PaneRef<NvimBody> pane) noexcept {
+        resource_.closeEditorErrors(pane);
+      }
+
       // Hands the editor of `pane_id` to `request` for a client that shows it (Panes::editorRequest).
       template <typename Request>
       inline void request(const ClientSession& client, std::uint64_t pane_id, Request&& request) {
