@@ -273,7 +273,7 @@ export {
         Launch started = launch;
 
         if (started.environment.empty()) {
-          started.environment = nvimEnvironment(launch.arguments);
+          started.environment = resources::editor::nvimEnvironment(launch.arguments);
         }
 
         Command command{memory_, started, CommandPurpose::configured_helper};

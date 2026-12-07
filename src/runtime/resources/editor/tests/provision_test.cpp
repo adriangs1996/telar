@@ -37,9 +37,9 @@ namespace {
     TemporaryDirectory home{"/tmp/telar-provision-XXXXXX"};
     const std::string root{home.path()};
     const auto data = root + "/data";
-    const auto provisioned = data + "/telar/nvim/" + std::string{pinnedNeovim()} + "/bin/nvim";
+    const auto provisioned = data + "/telar/nvim/" + std::string{resources::editor::pinnedNeovim()} + "/bin/nvim";
     const auto named = root + "/mine/nvim";
-    NvimProvision provision{memory};
+    resources::editor::Provision provision{memory};
 
     provision.resolve({.data_home = data});
     check(provision.program() == "nvim", "without one of telar's, the PATH's Neovim");
@@ -72,7 +72,7 @@ namespace {
     TemporaryDirectory home{"/tmp/telar-provision-XXXXXX"};
     const std::string root{home.path()};
     const auto data = root + "/data";
-    NvimProvision provision{memory};
+    resources::editor::Provision provision{memory};
 
     std::filesystem::create_directories(data);
     provision.resolve({.data_home = data});
@@ -111,10 +111,10 @@ namespace {
         NvimConfigurationFile{.path = "lazy-lock.json", .content = bytes("{}\n")},
     };
 
-    auto change = mirrorNvimConfiguration(memory, editor.native(), first.view());
+    auto change = resources::editor::mirrorNvimConfiguration(memory, editor.native(), first.view());
     check(change.written == 4 && change.removed == 0 && text((editor / "lua/plugins/ui.lua").string()) == "return {}\n", "the files are written, with the directories they are in");
 
-    change = mirrorNvimConfiguration(memory, editor.native(), first.view());
+    change = resources::editor::mirrorNvimConfiguration(memory, editor.native(), first.view());
     check(change.written == 0 && change.removed == 0, "the same configuration again changes nothing");
 
     std::filesystem::create_directories(editor / ".git");
@@ -127,7 +127,7 @@ namespace {
         NvimConfigurationFile{.path = "lazy-lock.json", .content = bytes("{}\n")},
     };
 
-    change = mirrorNvimConfiguration(memory, editor.native(), second.view());
+    change = resources::editor::mirrorNvimConfiguration(memory, editor.native(), second.view());
     check(change.written == 1 && text((editor / "init.lua").string()).contains("wrap"), "a file that differs is written again");
     check(change.removed == 3 && !std::filesystem::exists(editor / "lua/plugins") && !std::filesystem::exists(editor / "stray.lua") && !std::filesystem::is_symlink(editor / "linked"), "what the client lacks goes, a directory left empty with it");
     check(std::filesystem::exists("/etc/hosts") && std::filesystem::exists(editor / ".git/HEAD"), "a link goes without what it points at, and a dot entry stays");
@@ -141,14 +141,14 @@ namespace {
         NvimConfigurationFile{.path = "lua/config/init.lua.d/more.lua", .content = bytes("--\n")},
     };
 
-    change = mirrorNvimConfiguration(memory, editor.native(), third.view());
+    change = resources::editor::mirrorNvimConfiguration(memory, editor.native(), third.view());
     check(std::filesystem::is_regular_file(editor / "lazy-lock.json") && std::filesystem::is_regular_file(editor / "lua/config/init.lua.d/more.lua"), "what stands in the way of a file or a directory goes");
 
     const auto refused = [&](std::string_view path) {
       const ds::Array one{NvimConfigurationFile{.path = path, .content = bytes("x")}};
 
       try {
-        static_cast<void>(mirrorNvimConfiguration(memory, editor.native(), one.view()));
+        static_cast<void>(resources::editor::mirrorNvimConfiguration(memory, editor.native(), one.view()));
       } catch (const std::invalid_argument&) {
         return std::filesystem::exists(editor / "lazy-lock.json");
       }
@@ -164,7 +164,7 @@ namespace {
     bool doubled = false;
 
     try {
-      static_cast<void>(mirrorNvimConfiguration(memory, editor.native(), twice.view()));
+      static_cast<void>(resources::editor::mirrorNvimConfiguration(memory, editor.native(), twice.view()));
     } catch (const std::invalid_argument&) {
       doubled = true;
     }

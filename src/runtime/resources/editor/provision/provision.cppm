@@ -6,7 +6,7 @@ import telar.base.memory.allocators;
 import telar.wire.vocabulary;
 import telar.wire.nvim;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::editor {
 
   // The Neovim release telar provisions: `telar integration install editor` installs it under
   // the data directory, where the runtime looks for this version.
@@ -28,14 +28,14 @@ export namespace telar::runtime {
   // for its version. The configuration is telar's own, written under the data directory, and
   // the user's layer over it is the one in telar's configuration directory, editor/init.lua:
   // the one of the user's own Neovim is never read.
-  class NvimProvision {
+  class Provision {
   public:
     // The name Neovim runs under: its configuration is $XDG_CONFIG_HOME/telar/editor, and its
     // plugins and its state are kept under telar/editor of its other directories. Never the
     // user's own `nvim`.
     static constexpr std::string_view own_name = "telar/editor";
 
-    explicit NvimProvision(ConcurrentMemory& memory);
+    explicit Provision(ConcurrentMemory& memory);
 
     // Looks at the host as it is now: a Neovim added since the last pane is found by the next.
     void resolve(const NvimHost& host);
@@ -54,7 +54,7 @@ export namespace telar::runtime {
 
   // The environment of a Neovim an editor pane starts with `arguments`, as the runtime builds
   // them or as a session saved them: on telar's own configuration, or on none, both of which
-  // only the runtime names with -u, it keeps its files under NvimProvision::own_name, and
+  // only the runtime names with -u, it keeps its files under Provision::own_name, and
   // TELAR_EDITOR_RUNTIME names the parsers and queries this telar brings, share/telar/editor
   // beside its programs, when it has them.
   [[nodiscard]] std::span<const EnvironmentEntry> nvimEnvironment(std::span<const std::string_view> arguments) noexcept;

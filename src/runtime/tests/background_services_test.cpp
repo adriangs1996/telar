@@ -201,7 +201,7 @@ namespace {
   }
 
   static void testMissingEditor(ConcurrentMemory& memory) {
-    RemoteEditor editor{memory};
+    resources::editor::RemoteEditor editor{memory};
     EncodedReply reply{memory};
 
     editor.open(OpenEditor{.request_id = 1, .pane_id = 2, .path = "/nonexistent-telar-editor-fixture", .line = 1, .column = 1}, RequestContext{}, reply);
@@ -256,7 +256,7 @@ namespace {
       check(identity.hasValue());
       context.editor_candidates.atMut(0) = {.pane = 7, .generation = 9, .process = *identity};
       context.editor_candidate_count = 1;
-      RemoteEditor editor{memory};
+      resources::editor::RemoteEditor editor{memory};
       EncodedReply reply{memory};
 
       editor.open(OpenEditor{.request_id = 1, .editor = "nvim", .path = filename, .line = 2, .column = 3}, context, reply);

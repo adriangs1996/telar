@@ -95,7 +95,7 @@ namespace {
   };
 
   EditorOutcome open(ConcurrentMemory& memory, const RequestContext& context, std::string_view editor, const std::string& file, EditorOpened* opened = nullptr) {
-    RemoteEditor remote{memory};
+    resources::editor::RemoteEditor remote{memory};
     EncodedReply reply{memory};
     ds::Array<Byte, 1024> scratch;
     DecodeStorage storage{scratch.viewMut()};

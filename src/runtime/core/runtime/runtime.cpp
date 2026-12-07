@@ -1111,7 +1111,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const NvimProvision& provision) {
+  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Provision& provision) {
     const auto client_id = asked.client_id;
     const auto& request = asked.request;
     // The program, the flag that makes it speak its UI protocol on its pipes, telar's own
@@ -2507,7 +2507,7 @@ namespace telar::runtime {
     // programs.
     ds::String<ConcurrentMemory> packaged{memory_, "../share/telar/nvim/"};
 
-    packaged.append(pinnedNeovim());
+    packaged.append(resources::editor::pinnedNeovim());
     packaged.append("/bin/nvim");
 
     const auto shipped = ExecutablePath::sibling({packaged.view()});
@@ -3185,7 +3185,7 @@ namespace telar::runtime {
     }
 
     try {
-      static_cast<void>(mirrorNvimConfiguration(memory_, editor_configuration_.view(), message.files));
+      static_cast<void>(resources::editor::mirrorNvimConfiguration(memory_, editor_configuration_.view(), message.files));
     } catch (const std::invalid_argument&) {
       throw RequestError{FailureCode::invalid_request, "A path of the editor's configuration is not one it may hold"};
     }

@@ -9,7 +9,7 @@ import telar.sys.posix;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::editor {
 
   namespace {
 

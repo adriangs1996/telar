@@ -16,7 +16,7 @@ import telar.base.ds;
 
 // Interface: editors/remote_editor.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::editor {
 
     class RemoteEditor {
     private:

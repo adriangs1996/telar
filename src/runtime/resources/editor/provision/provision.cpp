@@ -11,7 +11,7 @@ import telar.wire.vocabulary;
 import telar.wire.nvim;
 import telar.base.memory.allocators;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::editor {
 
   namespace {
 
@@ -78,12 +78,12 @@ namespace telar::runtime {
     return pinned_version;
   }
 
-  NvimProvision::NvimProvision(ConcurrentMemory& memory)
+  Provision::Provision(ConcurrentMemory& memory)
       : memory_(memory),
         program_(memory),
         init_(memory) {}
 
-  void NvimProvision::resolve(const NvimHost& host) {
+  void Provision::resolve(const NvimHost& host) {
     program_.assign(host.configured);
     if (!host.configured.starts_with('/') || !executable(program_)) {
       program_.assign(host.data_home);
@@ -125,11 +125,11 @@ namespace telar::runtime {
     }
   }
 
-  std::string_view NvimProvision::program() const noexcept {
+  std::string_view Provision::program() const noexcept {
     return program_.view();
   }
 
-  std::string_view NvimProvision::ownInit() const noexcept {
+  std::string_view Provision::ownInit() const noexcept {
     return init_.view();
   }
 
@@ -175,7 +175,7 @@ namespace telar::runtime {
     // Where this runtime's programs are does not change while it runs.
     static const EditorRuntime runtime = findEditorRuntime();
     static const ds::Array<EnvironmentEntry, 2> own{
-        EnvironmentEntry{.name = "NVIM_APPNAME", .value = NvimProvision::own_name},
+        EnvironmentEntry{.name = "NVIM_APPNAME", .value = Provision::own_name},
         EnvironmentEntry{.name = "TELAR_EDITOR_RUNTIME", .value = runtime.found ? std::string_view{runtime.path.data()} : std::string_view{}},
     };
 

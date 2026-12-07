@@ -403,7 +403,7 @@ export {
       void createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request);
 
       // An editor pane on the request's files, in a tab of its own or beside a tab's panes.
-      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const NvimProvision& provision);
+      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Provision& provision);
 
       // An explorer pane beside a tab's panes, with the windows the request gives it. A tab has
       // one at most: a second is refused.
@@ -1092,7 +1092,7 @@ export {
       // Where telar keeps its own files, and the Neovim and configuration found there for the
       // editor pane being made.
       ds::String<ConcurrentMemory> data_home_;
-      NvimProvision editor_provision_;
+      resources::editor::Provision editor_provision_;
       // The agents and panes the editors were last told of.
       std::uint64_t editors_agents_revision_ = 0;
       std::uint64_t editors_workspace_revision_ = 0;

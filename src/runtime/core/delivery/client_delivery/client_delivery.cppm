@@ -516,7 +516,7 @@ export {
       }
 
     private:
-      RemoteEditor editor_;
+      resources::editor::RemoteEditor editor_;
       resources::search::TextSearch search_;
     };
 
