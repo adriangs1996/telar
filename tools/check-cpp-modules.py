@@ -416,7 +416,7 @@ def check_resource_names(files, roots, read, mode='error'):
         for used in sorted(exported_namespaces(tokens(read(path)))):
             if used != expected and not used.startswith(expected + '::'):
                 errors.append(f'{path} exports into {used or "the global namespace"}; {declared[2]} exports into {expected}')
-        if not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)?{main}\b', text):
+        if not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)*{main}\b', text):
             errors.append(f'{path}: {declared[2]} declares no {expected}::{main}, the type its folder names')
     if errors and mode == 'error':
         raise RuntimeError('Names against rule 12 (docs/code-style.md, Naming):\n  ' + '\n  '.join(errors))
