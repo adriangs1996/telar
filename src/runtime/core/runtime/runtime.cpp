@@ -4,8 +4,8 @@ module;
 
 module telar.runtime.core.runtime;
 
+import telar.runtime.resources.workspaces.open_editor;
 import telar.runtime.resources.review.deliver_results;
-import telar.runtime.resources.editor.prepare;
 import telar.platform.events;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
@@ -934,45 +934,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::openEditor(std::uint64_t client_id, std::span<const Byte> payload) noexcept {
-    const auto prepared = payload.front() == EncodedReply<ConcurrentMemory>::handed_back ? resources::editor::Prepared::read(payload.subspan(1)) : ds::none;
-    // The request the reply names: what was prepared, or what the worker refused.
-    std::uint64_t request_id = 0;
-
-    try {
-      request_id = prepared ? prepared->request_id : Codec::decode<RequestFailed>(payload).request_id;
-    } catch (const std::exception&) {
-      return;
-    }
-
-    const auto kept = editor_opening_.take(client_id, request_id);
-    auto* client = clients_.find(client_id);
-    if (!kept || client == nullptr || client->connection.flags().closing) {
-      return;
-    }
-
-    if (!prepared) {
-      client->connection.sendPayload(payload);
-      return;
-    }
-
-    ds::Array<std::string_view, max_nvim_files> names{};
-
-    try {
-      workspaces_.createEditor(model_, panes_, clients_, {.client_id = client_id, .request = resources::editor::Opening::Kept::request(*kept, names)}, *prepared);
-    } catch (const RequestError& error) {
-      fail(client_id, RequestFailed{.request_id = request_id, .code = error.code(), .message = error.what()});
-    } catch (const SystemError& error) {
-      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::spawn_failed, .message = error.what()});
-    } catch (const std::bad_alloc&) {
-      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = "Runtime memory or capacity limit reached"});
-    } catch (const std::exception& error) {
-      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::invalid_request, .message = error.what()});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {
     // Before the client is looked for: the files moved whether or not it is still here.
     if ((request_tag == ClientTag::change_files || request_tag == ClientTag::undo_file_changes) && file_moves_.waiting()) {
@@ -980,7 +941,9 @@ namespace telar::runtime {
     }
 
     if (request_tag == ClientTag::create_nvim_pane) {
-      openEditor(client_id, payload);
+      Lender lender{*this, 0};
+
+      dispatch::Entry<"workspaces", resources::workspaces::OpenEditor>::run(lender, resources::editor::Answered{.client = client_id, .payload = payload});
       return;
     }
 

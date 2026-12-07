@@ -71,9 +71,9 @@ casilla abierta), agents (Move `2b70cdb49`, Rename `47b031356`, Refactor `d18279
 (Move `b3d7d8135`, Rename `c15d932e6`, Refactor en `0311984c0` y `10bf1e54b`), la orquestación de
 review (`c078bc1e2`) y history record_command (`d2486d6f0`).
 
-En curso, último paso de workspaces: `workspaces/open_editor` (`OnFinished<editor::Answered>`), que
-saca `Runtime::openEditor`: coloca el pane del editor que preparó su worker y toma la petición
-guardada por `Calls<editor::Opening>`.
+Último paso de workspaces, hecho: `workspaces/open_editor` (`OnFinished<editor::Answered>`) saca
+`Runtime::openEditor`: coloca el pane del editor que preparó su worker y toma la petición guardada
+por `Calls<editor::Opening>` (su interfaz `take`; editor está por debajo de workspaces).
 
 Quedan en el Runtime (`runtime.cppm`) tres `handle`, todos de servicios de `core/` que se mueven en
 la fase 6:

@@ -1094,6 +1094,7 @@
     "src/runtime/resources/workspaces/keep_client_layout/keep_client_layout.cppm": "telar.runtime.resources.workspaces.keep_client_layout",
     "src/runtime/resources/workspaces/keep_places/keep_places.cppm": "telar.runtime.resources.workspaces.keep_places",
     "src/runtime/resources/workspaces/launch_worktree/launch_worktree.cppm": "telar.runtime.resources.workspaces.launch_worktree",
+    "src/runtime/resources/workspaces/open_editor/open_editor.cppm": "telar.runtime.resources.workspaces.open_editor",
     "src/runtime/resources/workspaces/open_explorer/open_explorer.cppm": "telar.runtime.resources.workspaces.open_explorer",
     "src/runtime/resources/workspaces/open_pane/open_pane.cppm": "telar.runtime.resources.workspaces.open_pane",
     "src/runtime/resources/workspaces/rename/rename.cppm": "telar.runtime.resources.workspaces.rename",
@@ -1735,7 +1736,6 @@
       "telar.runtime.resources.completion.deliver_words",
       "telar.runtime.resources.completion.shell_words",
       "telar.runtime.resources.editor.opening",
-      "telar.runtime.resources.editor.prepare",
       "telar.runtime.resources.editor.provision",
       "telar.runtime.resources.editor.read_nvim_output",
       "telar.runtime.resources.editor.remote_editor",
@@ -1759,6 +1759,7 @@
       "telar.runtime.resources.search.paths",
       "telar.runtime.resources.search.text_search",
       "telar.runtime.resources.workspaces",
+      "telar.runtime.resources.workspaces.open_editor",
       "telar.runtime.resources.worktrees",
       "telar.runtime.resources.worktrees.git_probe"
     ],

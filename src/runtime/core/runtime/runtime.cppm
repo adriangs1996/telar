@@ -612,6 +612,12 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::editor::Opening>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.editor_opening_;
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<OpenEditor>>
         [[tbc::generic]] inline auto lend() {
           return EditorLane{runtime.background_};
@@ -742,10 +748,6 @@ export {
       [[nodiscard]] resources::Review::Sight reviewSight() const noexcept;
       // A pane `ssh` reached: its files, its shell's words and what its providers offer come from its host.
 
-      // A background worker's reply to `client_id`'s request: history failures become limits, the
-      // rest goes to the client, which a failed send drops.
-      // Starts the editor pane whose Neovim the editor's worker prepared, or tells its client why not.
-      void openEditor(std::uint64_t client_id, std::span<const Byte> payload) noexcept;
       void deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload);
       // Tells the editors where the files an answered change moved went: a buffer that shows one
       // follows it.

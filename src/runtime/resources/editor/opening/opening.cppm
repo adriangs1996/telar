@@ -10,6 +10,13 @@ import telar.wire.vocabulary;
 
 export namespace telar::runtime::resources::editor {
 
+  // The editor's worker answered client `client`'s CreateNvimPane: what it prepared (Prepared,
+  // handed back), or why it refused, lent while the loop takes it.
+  struct Answered {
+    std::uint64_t client = 0;
+    std::span<const Byte> payload;
+  };
+
   // The editor panes asked for whose Neovim the editor's worker is preparing: a copy of each
   // request, kept on the loop until the worker hands it back, in the order they were asked.
   class Opening {
