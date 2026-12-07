@@ -68,6 +68,19 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 
 Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
 
+### Hecho en la fase 6
+
+- `core/` borrado: saved session a `state/disk/saved_session` (`eb5d0c986`); client_control
+  repartido (`e80ed6859`); Runtime y sus tests e2e a `server/runtime` y `server/tests`
+  (`f764dd653`, label `runtime.server`); media_service repartido, pool e hilo de history a
+  `server/workers` (`df08d1996`); admission, delivery, executions y telemetry (`a10d0f5bc`).
+- Tokens por entrada (`c2df040df`): `dispatch::Polled` (marcado `[[tbc::shared]]` como `Kqueue`),
+  fuentes declaradas por cada recurso, `dispatch::Finished` reservado para las respuestas del pool;
+  `route` usa `Entries::readable`. `clients/accept|admit|serve` declaradas sin `run` (el Runtime
+  las corre con `read(Source, …)`), igual que `panes::Pty`, `Nvim` y las tres de ejecución.
+- Siguiente: el código de `read(…)` y de `collectBackground` a sus entradas (una por worker),
+  luego `publish` a `OnInterval`, luego disolver la clase en `server/` + `dispatch` loop.
+
 ### Hallazgo ajeno al refactor
 
 `runtime.resources.files.transfer.an_arrival_is_part_of_the_last_change_and_goes_back_with_it`
