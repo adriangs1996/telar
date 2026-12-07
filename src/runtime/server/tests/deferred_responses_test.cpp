@@ -39,6 +39,8 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.runtime.resources.workspaces;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
@@ -79,7 +81,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/deferred-responses.sock"}};
     resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};

@@ -14,7 +14,6 @@ import telar.wire.vocabulary;
 import telar.wire.nvim;
 import telar.wire.runtime;
 import telar.runtime.terminal.control;
-import telar.runtime.host.stream_read_buffer;
 import telar.base.ds;
 
 namespace telar::runtime {

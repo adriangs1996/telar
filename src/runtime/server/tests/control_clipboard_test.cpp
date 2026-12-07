@@ -41,6 +41,8 @@ static_assert(true);
 #include <termios.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 import telar.config.runtime;
@@ -558,7 +560,8 @@ namespace {
       Clients clients{memory};
       resources::Clients inputs{clients};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
@@ -682,7 +685,8 @@ namespace {
       Clients clients{memory};
       resources::Clients inputs{clients};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
@@ -739,7 +743,8 @@ namespace {
           Clients clients{memory};
           resources::Clients inputs{clients};
           resources::Limits limits;
-          NativeEventLoop<ConcurrentMemory> poller{memory};
+          NativeEventLoop<ConcurrentMemory> native_poller{memory};
+          dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
           resources::Workspaces workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
@@ -861,7 +866,8 @@ namespace {
         Clients clients{memory};
         resources::Clients inputs{clients};
         resources::Limits limits;
-        NativeEventLoop<ConcurrentMemory> poller{memory};
+        NativeEventLoop<ConcurrentMemory> native_poller{memory};
+        dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
         resources::Workspaces workspaces{memory};
         ClientPeer client{memory, model, clients, ClientRole::interactive};
@@ -972,7 +978,8 @@ namespace {
           Clients clients{memory};
           resources::Clients inputs{clients};
           resources::Limits limits;
-          NativeEventLoop<ConcurrentMemory> poller{memory};
+          NativeEventLoop<ConcurrentMemory> native_poller{memory};
+          dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
           resources::Workspaces workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
@@ -1094,7 +1101,8 @@ namespace {
         Clients clients{memory};
         resources::Clients inputs{clients};
         resources::Limits limits;
-        NativeEventLoop<ConcurrentMemory> poller{memory};
+        NativeEventLoop<ConcurrentMemory> native_poller{memory};
+        dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};

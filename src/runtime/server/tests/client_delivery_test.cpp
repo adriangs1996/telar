@@ -40,6 +40,8 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -154,7 +156,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientLayouts layouts{memory};
@@ -251,7 +254,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -284,7 +288,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -402,7 +407,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -457,7 +463,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -594,7 +601,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -714,7 +722,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
@@ -753,7 +762,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
       resources::Workspaces workspaces{memory};
       ClientPeer owner{memory, model, clients, ClientRole::interactive};

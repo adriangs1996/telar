@@ -40,6 +40,8 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -145,7 +147,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ClientPeer outsider{memory, model, clients, ClientRole::control};
@@ -193,7 +196,9 @@ namespace {
     while (executions.refresh(model)) {
       check(std::chrono::steady_clock::now() < deadline);
       for (const auto& event : poller.wait(std::chrono::milliseconds{10}, ready.viewMut())) {
-        executions.event(event);
+        dispatch::Entries::readable(event.token, [&]<typename Entry, typename Source> {
+          executions.template event<Source>(dispatch::Entries::identity(event.token), event);
+        });
       }
     }
 
@@ -253,7 +258,9 @@ namespace {
     while (executions.refresh(model)) {
       check(std::chrono::steady_clock::now() < deadline);
       for (const auto& event : poller.wait(std::chrono::milliseconds{10}, ready.viewMut())) {
-        executions.event(event);
+        dispatch::Entries::readable(event.token, [&]<typename Entry, typename Source> {
+          executions.template event<Source>(dispatch::Entries::identity(event.token), event);
+        });
       }
     }
   }
@@ -264,7 +271,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> done{"/usr/bin/true"};
@@ -296,7 +304,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ds::Array<char, 64> home{};
@@ -331,7 +340,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     ExecutionService executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> echo{"/bin/cat"};
@@ -356,7 +366,9 @@ namespace {
     while (executions.refresh(model)) {
       check(std::chrono::steady_clock::now() < deadline);
       for (const auto& event : poller.wait(std::chrono::milliseconds{10}, ready.viewMut())) {
-        executions.event(event);
+        dispatch::Entries::readable(event.token, [&]<typename Entry, typename Source> {
+          executions.template event<Source>(dispatch::Entries::identity(event.token), event);
+        });
       }
     }
 

@@ -60,7 +60,6 @@ import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.base.text.json;
 import telar.runtime.traffic.exchange_capture.pipeline;
-import telar.runtime.host.stream_read_buffer;
 import telar.runtime.resources.completion.shell_words;
 import telar.config.core;
 import telar.base.diagnostics;
@@ -229,6 +228,9 @@ export {
       requires BackgroundExecutor<Background, ConcurrentMemory>
     class Runtime {
       using Agents = resources::Agents;
+      // The poller every resource watches its descriptors with: its tokens name their source
+      // (dispatch::Polled, which the composition wraps the native poller in).
+      using Polled = Poller;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = resources::Workspaces;
       using Control = resources::Clients;
@@ -258,12 +260,12 @@ export {
         PluginDelivery delivery{limits_};
         const int capture_descriptor = captures.descriptor();
         if (capture_descriptor >= 0) {
-          poller_.watch(capture_descriptor, eventToken(EventSource::worker, 0));
+          poller_.watch(capture_descriptor, Polled::template token<dispatch::Finished>(0));
         }
 
         const int plugin_descriptor = plugins.descriptor();
         if (plugin_descriptor >= 0) {
-          poller_.watch(plugin_descriptor, eventToken(EventSource::worker, 0));
+          poller_.watch(plugin_descriptor, Polled::template token<dispatch::Finished>(0));
         }
 
         while (!shutdown_.requested) {
@@ -302,6 +304,17 @@ export {
       // Hands a ready event to what its source names; false once a stop signal arrives.
       bool route(const Event& event);
 
+      // The sources whose entries still run here, as the runtime's own until their resource takes them.
+      void read(resources::clients::Listener source, std::uint64_t identity, const Event& event);
+      void read(resources::clients::Handshake source, std::uint64_t identity, const Event& event);
+      void read(resources::clients::Connection source, std::uint64_t identity, const Event& event);
+      void read(resources::panes::Pty source, std::uint64_t identity, const Event& event);
+      void read(resources::panes::Nvim source, std::uint64_t identity, const Event& event);
+
+      template <typename Source>
+        requires std::same_as<Source, resources::panes::ExecutionOutput> || std::same_as<Source, resources::panes::ExecutionError> || std::same_as<Source, resources::panes::ExecutionInput>
+      void read(Source source, std::uint64_t identity, const Event& event);
+
       void accept();
 
       void admitClient(FileDescriptor descriptor);
@@ -312,9 +325,9 @@ export {
       // the clients are written.
       void deliverQueued() noexcept;
 
-      void clientEvent(const Event& event);
+      void clientEvent(std::uint64_t handle, const Event& event);
 
-      void paneEvent(const Event& event);
+      void paneEvent(std::uint64_t handle, const Event& event);
       void paneEvent(PaneRef<TerminalBody> pane, const Event& event);
       void paneEvent(PaneRef<NvimBody> pane, const Event& event);
       // An explorer watches no descriptor, so no event is its own.
@@ -774,7 +787,7 @@ export {
 
       std::chrono::nanoseconds writeClient(std::uint64_t identity, Clock::time_point now);
 
-      static void updateWriteInterest(Poller& poller, ClientSession& client);
+      static void updateWriteInterest(Polled& poller, ClientSession& client);
 
       // A due report runs as its client's next request, its payload and the client's frames held apart
       // from the client meanwhile.
@@ -793,17 +806,17 @@ export {
       resources::Limits limits_;
       resources::HostClipboard<> runtime_clipboard_;
       resources::clipboard::AttachmentStaging attachments_;
-      ClientAdmission<Poller> admissions_;
+      ClientAdmission<Polled> admissions_;
       ClientLayouts client_layouts_;
       Panes panes_;
       Workspaces workspaces_;
       resources::Worktrees worktrees_;
-      ExecutionService<Poller> executions_;
+      ExecutionService<Polled> executions_;
       ProcessInspector process_inspector_;
       Agents agents_;
       ProcessProbe<ProcessInspector> process_probe_;
       PaneObservationService<Agents, resources::Limits, ProcessProbe<ProcessInspector>, Background> observations_;
-      MediaService<Poller, resources::Limits, Background> media_;
+      MediaService<Polled, resources::Limits, Background> media_;
       DeferredReports<Agents> deferred_reports_;
       Descents descents_;
       checkpoint::SessionStore<Agents> session_;
@@ -839,7 +852,7 @@ export {
       requires BackgroundExecutor<Background, ConcurrentMemory>
     Runtime(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy = {}) -> Runtime<Poller, Background>;
 
-    extern template class Runtime<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
+    extern template class Runtime<dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries>, RuntimeBackground>;
 
   }
 }

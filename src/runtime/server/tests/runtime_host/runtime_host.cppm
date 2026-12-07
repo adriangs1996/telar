@@ -15,6 +15,8 @@ module;
 export module telar.runtime.server.tests.runtime_host;
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.process;
@@ -129,7 +131,8 @@ namespace {
 
     options.shell_integration = scripts;
     options.capture_output = capture;
-    Runtime runtime{memory, poller, background, options};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> polled{poller};
+    Runtime runtime{memory, polled, background, options};
 
     runtime.run();
     return 0;

@@ -28,7 +28,6 @@ import telar.runtime.diagnostics.line;
 import telar.runtime.terminal.control;
 import telar.client;
 import telar.platform.events;
-import telar.runtime.host.stream_read_buffer;
 import telar.sys.posix;
 import telar.config.runtime;
 import telar.runtime.history.event;
@@ -46,6 +45,18 @@ namespace telar::runtime {
 }
 
 // Interface: runtime/launch_failure_cause.cppm
+export {
+  namespace telar::runtime::resources::panes {
+
+    // The descriptors a pane's entries read: a terminal's pseudo-terminal, and the pipes of an
+    // editor's Neovim (its output, its errors and its input).
+    struct Pty {};
+
+    struct Nvim {};
+
+  }
+}
+
 export {
   namespace telar::runtime::resources::panes {
 
@@ -158,11 +169,11 @@ export {
           auto inserted = requireNvim(model.panes, identity.id);
 
           inserted.core.event_identity = handle;
-          if (handle > maximum_event_identity) {
+          if (handle > Poller::maximum_identity) {
             throw RequestError{FailureCode::resource_limit, "Pane event identity space exhausted"};
           }
 
-          const auto token = eventToken(EventSource::pane, handle);
+          const auto token = Poller::template token<panes::Nvim>(handle);
 
           poller_.watch(inserted.body.process->output(), token);
           poller_.watch(inserted.body.process->error(), token);
@@ -211,7 +222,7 @@ export {
         const bool waiting = pane.body.hasInput();
         if (waiting != pane.core.write_interest) {
           pane.core.write_interest = waiting;
-          poller_.writeInterest(pane.body.process->input(), eventToken(EventSource::pane, pane.core.event_identity), waiting);
+          poller_.writeInterest(pane.body.process->input(), Poller::template token<panes::Nvim>(pane.core.event_identity), waiting);
         }
       }
 
@@ -591,7 +602,7 @@ export {
           pane.body.write();
           const bool needs_write = pane.body.hasInput();
           if (needs_write != pane.core.write_interest) {
-            poller_.writeInterest(pane.body.process->descriptor(), eventToken(EventSource::pane, pane.core.event_identity), needs_write);
+            poller_.writeInterest(pane.body.process->descriptor(), Poller::template token<panes::Pty>(pane.core.event_identity), needs_write);
             pane.core.write_interest = needs_write;
           }
         } catch (const std::exception&) {
@@ -732,7 +743,6 @@ export {
       }
 
     private:
-
       inline static PaneKey allocateIdentity(RuntimeModel& model, std::uint64_t restored_identity = 0) {
         if (model.panes.size() + std::max(model.retired_observer_count, model.retired_media_count) >= pane_capacity) {
           throw RequestError{FailureCode::resource_limit, "Pane capacity is occupied by active processes or pending observations"};
@@ -804,12 +814,12 @@ export {
           auto inserted = telar::runtime::requireTerminal(model.panes, identity.id);
 
           inserted.core.event_identity = handle;
-          if (handle > maximum_event_identity) {
+          if (handle > Poller::maximum_identity) {
             throw RequestError{FailureCode::resource_limit, "Pane event identity space exhausted"};
           }
 
           phase = LaunchPhase::output_actor;
-          poller_.watch(inserted.body.process->descriptor(), eventToken(EventSource::pane, handle));
+          poller_.watch(inserted.body.process->descriptor(), Poller::template token<panes::Pty>(handle));
         } catch (const std::exception& error) {
           history_.recordHistory(HistoryEventView{.kind = HistoryEventKind::launch_failed, .session = session, .finished_at_ms = ObservationTime::now().milliseconds, .failure = {.generation = identity.generation, .phase = phase, .cause = panes::launchFailureCause(error)}});
           if (registered) {
@@ -859,203 +869,203 @@ export {
     // the Panes the composition built.
     namespace panes {
 
-    template <typename Resource>
-    class [[tbc::generic]] Editors {
-    public:
-      inline Editors(tbc::mut_a<Resource> resource, tbc::mut_a<PaneStore> panes) noexcept
-          : resource_(resource),
-            panes_(panes) {}
+      template <typename Resource>
+      class [[tbc::generic]] Editors {
+      public:
+        inline Editors(tbc::mut_a<Resource> resource, tbc::mut_a<PaneStore> panes) noexcept
+            : resource_(resource),
+              panes_(panes) {}
 
-      [[nodiscard]] inline bool any() const noexcept {
-        return std::ranges::any_of(panes_.items(), [](const Pane* stored) {
-          return static_cast<bool>(asNvim(stored));
-        });
-      }
-
-      // Writes what waits for an editor's input; an editor that takes no more is closed.
-      inline void flush(PaneRef<NvimBody> pane) {
-        resource_.flushEditor(pane);
-      }
-
-      inline void fail(PaneRef<NvimBody> pane) noexcept {
-        resource_.failEditor(pane);
-      }
-
-      // Gives `write` the editor of `pane_id` while it is open, and writes what it queued; an editor
-      // that takes no more is closed.
-      template <typename Write>
-      inline void tell(std::uint64_t pane_id, Write write) noexcept {
-        const auto found = asNvim(panes_.find(pane_id));
-        if (!found || found->core.close_requested || found->core.output_closed) {
-          return;
+        [[nodiscard]] inline bool any() const noexcept {
+          return std::ranges::any_of(panes_.items(), [](const Pane* stored) {
+            return static_cast<bool>(asNvim(stored));
+          });
         }
 
-        auto pane = *found;
+        // Writes what waits for an editor's input; an editor that takes no more is closed.
+        inline void flush(PaneRef<NvimBody> pane) {
+          resource_.flushEditor(pane);
+        }
 
-        try {
-          if (write(pane.body.editor)) {
-            resource_.flushEditor(pane);
-          }
-        } catch (const std::exception&) {
+        inline void fail(PaneRef<NvimBody> pane) noexcept {
           resource_.failEditor(pane);
         }
-      }
 
-      // As tell, for every open editor.
-      template <typename Write>
-      inline void tellEach(Write write) noexcept {
-        eachLive([&](PaneRef<NvimBody> pane) {
-          return write(pane.body.editor);
-        });
-      }
-
-      // Stops watching an editor's output, or its errors, that reached their end.
-      inline void closeOutput(PaneRef<NvimBody> pane) noexcept {
-        resource_.closeEditorOutput(pane);
-      }
-
-      inline void closeErrors(PaneRef<NvimBody> pane) noexcept {
-        resource_.closeEditorErrors(pane);
-      }
-
-      // Hands the editor of `pane_id` to `request` for a client that shows it (Panes::editorRequest).
-      template <typename Request>
-      inline void request(const ClientSession& client, std::uint64_t pane_id, Request&& request) {
-        resource_.editorRequest(panes_, client, pane_id, std::forward<Request>(request));
-      }
-
-      // Gives the editor `pane_id`, which the client shows, to the client to drive: its review's
-      // cards go to that client's window. `cwd` takes the editor's directory.
-      inline void drive(const ClientSession& client, std::uint64_t pane_id, ds::String<ConcurrentMemory>& cwd) {
-        auto pane = requireNvim(panes_, pane_id);
-
-        if (client.attachment(pane_id) == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
-        }
-
-        cwd.assign(pane.core.cwd.view());
-        pane.body.driver = client.id;
-      }
-
-      // Asks the editor of `request.pane_id` for its buffers, for a client that shows it; the
-      // answer goes to that client as Neovim gives it. One question at a time: a newer one takes
-      // the place of the one before.
-      inline void queryBuffers(const ClientSession& client, const NvimBuffers& request) {
-        auto pane = requireNvim(panes_, request.pane_id);
-
-        if (client.attachment(request.pane_id) == nullptr) {
-          throw RequestError{FailureCode::pane_not_found, "The editor's buffers are listed for a client that shows it"};
-        }
-
-        auto& query = pane.body.buffer_query.emplace();
-
-        query.client = client.id;
-        query.request_id = request.request_id;
-        query.limit = request.limit;
-        query.query.assign(request.query);
-        this->request(client, request.pane_id, [&](NvimEditor& editor) {
-          return editor.listBuffers(request.request_id);
-        });
-      }
-
-      // Tells each live editor what `operations` are about to move; one that waits to hear them
-      // done joins `told`.
-      inline void willMove(std::span<const FileOperation> operations, ds::Vec<std::uint64_t, ConcurrentMemory>& told) {
-        eachLive([&](PaneRef<NvimBody> pane) {
-          if (!pane.body.editor.willMove(operations)) {
-            return false;
-          }
-
-          told.push(pane.core.id);
-          return true;
-        });
-      }
-
-      // Asks each live editor to follow the `count` moves `moves` tells (`moves.told(index)`, a
-      // `from` and a `to`): a buffer that shows a moved file shows it under its new name.
-      template <typename Moves>
-      inline void follow(const Moves& moves, std::size_t count) noexcept {
-        eachLive([&](PaneRef<NvimBody> pane) {
-          bool asked = false;
-
-          for (std::size_t index = 0; index < count; ++index) {
-            const auto move = moves.told(index);
-
-            asked = pane.body.editor.follow(move.from, move.to) || asked;
-          }
-
-          return asked;
-        });
-      }
-
-    private:
-      // Runs `ask` on each editor still open; one it asked something is flushed, and one that
-      // failed is failed. By index: flushing may close what the table lends.
-      template <typename Ask>
-      inline void eachLive(Ask ask) noexcept {
-        for (std::size_t index = 0; index < panes_.items().size(); ++index) {
-          const auto found = asNvim(panes_.items()[index]);
-
+        // Gives `write` the editor of `pane_id` while it is open, and writes what it queued; an editor
+        // that takes no more is closed.
+        template <typename Write>
+        inline void tell(std::uint64_t pane_id, Write write) noexcept {
+          const auto found = asNvim(panes_.find(pane_id));
           if (!found || found->core.close_requested || found->core.output_closed) {
-            continue;
+            return;
           }
 
           auto pane = *found;
 
           try {
-            if (ask(pane)) {
+            if (write(pane.body.editor)) {
               resource_.flushEditor(pane);
             }
           } catch (const std::exception&) {
             resource_.failEditor(pane);
           }
         }
-      }
 
-      tbc::mut_a<Resource> resource_;
-      tbc::mut_a<PaneStore> panes_;
-    };
+        // As tell, for every open editor.
+        template <typename Write>
+        inline void tellEach(Write write) noexcept {
+          eachLive([&](PaneRef<NvimBody> pane) {
+            return write(pane.body.editor);
+          });
+        }
 
-    // The terminal panes as the agents type into them: the panes, which admit and write a terminal's
-    // input, lent with the table the terminals live in, two fields a call borrows apart as Rust's
-    // disjoint field borrows. `Resource` is the Panes the composition built.
-    template <typename Resource>
-    struct [[tbc::generic]] Terminals {
-      tbc::mut_a<Resource> resource;
-      tbc::mut_a<PaneStore> table;
-    };
+        // Stops watching an editor's output, or its errors, that reached their end.
+        inline void closeOutput(PaneRef<NvimBody> pane) noexcept {
+          resource_.closeEditorOutput(pane);
+        }
 
-    // Hands `use` the directory of terminal `pane_id` and the text of its last `rows` rows, at most
-    // `bytes` of it; false when it is no terminal.
-    template <typename Use>
-    [[tbc::generic]] inline bool readScreen(PaneStore& panes, std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
-      auto found = asTerminal(panes.find(pane_id));
-      if (!found) {
-        return false;
-      }
+        inline void closeErrors(PaneRef<NvimBody> pane) noexcept {
+          resource_.closeEditorErrors(pane);
+        }
 
-      auto pane = found.getMut();
-      TextReader reader{memory, pane.body.terminal, bytes};
+        // Hands the editor of `pane_id` to `request` for a client that shows it (Panes::editorRequest).
+        template <typename Request>
+        inline void request(const ClientSession& client, std::uint64_t pane_id, Request&& request) {
+          resource_.editorRequest(panes_, client, pane_id, std::forward<Request>(request));
+        }
 
-      reader.read(PaneTextSource::screen, rows);
-      use(std::string_view{pane.core.cwd}, reader.text());
-      return true;
-    }
+        // Gives the editor `pane_id`, which the client shows, to the client to drive: its review's
+        // cards go to that client's window. `cwd` takes the editor's directory.
+        inline void drive(const ClientSession& client, std::uint64_t pane_id, ds::String<ConcurrentMemory>& cwd) {
+          auto pane = requireNvim(panes_, pane_id);
 
-    // The screens of the terminal panes as another resource reads them: reading a terminal's text
-    // lays out its rows, which writes the terminal.
-    class [[tbc::generic]] Screens {
-    public:
-      explicit Screens(tbc::mut_a<PaneStore> panes) noexcept;
+          if (client.attachment(pane_id) == nullptr) {
+            throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
+          }
 
+          cwd.assign(pane.core.cwd.view());
+          pane.body.driver = client.id;
+        }
+
+        // Asks the editor of `request.pane_id` for its buffers, for a client that shows it; the
+        // answer goes to that client as Neovim gives it. One question at a time: a newer one takes
+        // the place of the one before.
+        inline void queryBuffers(const ClientSession& client, const NvimBuffers& request) {
+          auto pane = requireNvim(panes_, request.pane_id);
+
+          if (client.attachment(request.pane_id) == nullptr) {
+            throw RequestError{FailureCode::pane_not_found, "The editor's buffers are listed for a client that shows it"};
+          }
+
+          auto& query = pane.body.buffer_query.emplace();
+
+          query.client = client.id;
+          query.request_id = request.request_id;
+          query.limit = request.limit;
+          query.query.assign(request.query);
+          this->request(client, request.pane_id, [&](NvimEditor& editor) {
+            return editor.listBuffers(request.request_id);
+          });
+        }
+
+        // Tells each live editor what `operations` are about to move; one that waits to hear them
+        // done joins `told`.
+        inline void willMove(std::span<const FileOperation> operations, ds::Vec<std::uint64_t, ConcurrentMemory>& told) {
+          eachLive([&](PaneRef<NvimBody> pane) {
+            if (!pane.body.editor.willMove(operations)) {
+              return false;
+            }
+
+            told.push(pane.core.id);
+            return true;
+          });
+        }
+
+        // Asks each live editor to follow the `count` moves `moves` tells (`moves.told(index)`, a
+        // `from` and a `to`): a buffer that shows a moved file shows it under its new name.
+        template <typename Moves>
+        inline void follow(const Moves& moves, std::size_t count) noexcept {
+          eachLive([&](PaneRef<NvimBody> pane) {
+            bool asked = false;
+
+            for (std::size_t index = 0; index < count; ++index) {
+              const auto move = moves.told(index);
+
+              asked = pane.body.editor.follow(move.from, move.to) || asked;
+            }
+
+            return asked;
+          });
+        }
+
+      private:
+        // Runs `ask` on each editor still open; one it asked something is flushed, and one that
+        // failed is failed. By index: flushing may close what the table lends.
+        template <typename Ask>
+        inline void eachLive(Ask ask) noexcept {
+          for (std::size_t index = 0; index < panes_.items().size(); ++index) {
+            const auto found = asNvim(panes_.items()[index]);
+
+            if (!found || found->core.close_requested || found->core.output_closed) {
+              continue;
+            }
+
+            auto pane = *found;
+
+            try {
+              if (ask(pane)) {
+                resource_.flushEditor(pane);
+              }
+            } catch (const std::exception&) {
+              resource_.failEditor(pane);
+            }
+          }
+        }
+
+        tbc::mut_a<Resource> resource_;
+        tbc::mut_a<PaneStore> panes_;
+      };
+
+      // The terminal panes as the agents type into them: the panes, which admit and write a terminal's
+      // input, lent with the table the terminals live in, two fields a call borrows apart as Rust's
+      // disjoint field borrows. `Resource` is the Panes the composition built.
+      template <typename Resource>
+      struct [[tbc::generic]] Terminals {
+        tbc::mut_a<Resource> resource;
+        tbc::mut_a<PaneStore> table;
+      };
+
+      // Hands `use` the directory of terminal `pane_id` and the text of its last `rows` rows, at most
+      // `bytes` of it; false when it is no terminal.
       template <typename Use>
-      [[tbc::generic]] inline bool read(std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
-        return readScreen(panes_, pane_id, memory, bytes, rows, use);
+      [[tbc::generic]] inline bool readScreen(PaneStore& panes, std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
+        auto found = asTerminal(panes.find(pane_id));
+        if (!found) {
+          return false;
+        }
+
+        auto pane = found.getMut();
+        TextReader reader{memory, pane.body.terminal, bytes};
+
+        reader.read(PaneTextSource::screen, rows);
+        use(std::string_view{pane.core.cwd}, reader.text());
+        return true;
       }
 
-    private:
-      tbc::mut_a<PaneStore> panes_;
-    };
+      // The screens of the terminal panes as another resource reads them: reading a terminal's text
+      // lays out its rows, which writes the terminal.
+      class [[tbc::generic]] Screens {
+      public:
+        explicit Screens(tbc::mut_a<PaneStore> panes) noexcept;
+
+        template <typename Use>
+        [[tbc::generic]] inline bool read(std::uint64_t pane_id, ConcurrentMemory& memory, std::size_t bytes, std::uint16_t rows, const Use& use) {
+          return readScreen(panes_, pane_id, memory, bytes, rows, use);
+        }
+
+      private:
+        tbc::mut_a<PaneStore> panes_;
+      };
 
     }
 

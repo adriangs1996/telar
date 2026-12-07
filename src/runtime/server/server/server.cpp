@@ -1,6 +1,8 @@
 module telar.runtime.server.server;
 
 import telar.tbc;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.sys.posix;
 import telar.sys.socket;
 import telar.sys.process;
@@ -476,7 +478,8 @@ namespace telar::runtime::cli {
         .review_profile = options.profile,
     };
 
-    Runtime runtime{memory, poller, background, runtime_options, proxy.clientConfiguration()};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> polled{poller};
+    Runtime runtime{memory, polled, background, runtime_options, proxy.clientConfiguration()};
 
     runtime.run(proxy, plugin_service);
   }

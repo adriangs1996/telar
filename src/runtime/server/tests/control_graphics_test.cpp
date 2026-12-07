@@ -41,6 +41,8 @@ static_assert(true);
 #include <zlib.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.base.memory.allocators;
 import telar.base.text;
 import telar.config.core;
@@ -750,7 +752,8 @@ namespace {
         RuntimeModel model{memory};
         Clients clients{memory};
         resources::Limits limits;
-        NativeEventLoop<ConcurrentMemory> poller{memory};
+        NativeEventLoop<ConcurrentMemory> native_poller{memory};
+        dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
         MediaService<decltype(poller), decltype(limits)> service{poller, limits};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -797,7 +800,8 @@ namespace {
         RuntimeModel model{memory};
         Clients clients{memory};
         resources::Limits limits;
-        NativeEventLoop<ConcurrentMemory> poller{memory};
+        NativeEventLoop<ConcurrentMemory> native_poller{memory};
+        dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-semantic-failure.sock"}};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};

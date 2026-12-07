@@ -1,7 +1,6 @@
 telar_add_domain(runtime resources/panes
   SOURCES
     executions/executions-execution.cpp
-    executions/executions.cpp
     panes.cpp
   DEPS diagnostics transport dispatch host traffic/proxy/client_configuration workers terminal/shell_integration nvim terminal history terminal/graphics agents state/memory resources/limits resources/clipboard resources/clients resources/history)
 telar_add_entry(panes send_input)

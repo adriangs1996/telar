@@ -134,32 +134,32 @@ namespace telar::runtime {
     model_.manifests = manifestsOf(options);
     agents_.enableDescriptions(descriptions_.enabled());
     session_.configure(model_, panes_, client_layouts_, options.session);
-    poller_.watch(listener_.descriptor(), eventToken(EventSource::listener, 0));
+    poller_.watch(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0));
     for (const int descriptor : background_.descriptors()) {
-      poller_.watch(descriptor, eventToken(EventSource::worker, 0));
+      poller_.watch(descriptor, Polled::template token<dispatch::Finished>(0));
     }
 
     if (session_.descriptor() >= 0) {
-      poller_.watch(session_.descriptor(), eventToken(EventSource::worker, 0));
+      poller_.watch(session_.descriptor(), Polled::template token<dispatch::Finished>(0));
     }
 
-    poller_.watch(observations_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(media_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(descents_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(metrics_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(monitor_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(runtime_clipboard_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(workspace_git_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(shell_git_.descriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(review_.descriptor(), eventToken(EventSource::worker, 0));
+    poller_.watch(observations_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(media_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(descents_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(metrics_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(monitor_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(runtime_clipboard_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(workspace_git_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(shell_git_.descriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(review_.descriptor(), Polled::template token<dispatch::Finished>(0));
     for (const auto descriptor : completion_.descriptors()) {
-      poller_.watch(descriptor, eventToken(EventSource::worker, 0));
+      poller_.watch(descriptor, Polled::template token<dispatch::Finished>(0));
     }
 
-    poller_.watch(worktrees_.detectionDescriptor(), eventToken(EventSource::worker, 0));
-    poller_.watch(agent_files_.descriptor(), eventToken(EventSource::worker, 0));
+    poller_.watch(worktrees_.detectionDescriptor(), Polled::template token<dispatch::Finished>(0));
+    poller_.watch(agent_files_.descriptor(), Polled::template token<dispatch::Finished>(0));
     if (descriptions_.descriptor() >= 0) {
-      poller_.watch(descriptions_.descriptor(), eventToken(EventSource::worker, 0));
+      poller_.watch(descriptions_.descriptor(), Polled::template token<dispatch::Finished>(0));
     }
   }
 
@@ -184,33 +184,58 @@ namespace telar::runtime {
       return false;
     }
 
-    switch (eventSource(event.token)) {
-    case EventSource::listener:
-      accept();
-      break;
-    case EventSource::client:
-      clientEvent(event);
-      break;
-    case EventSource::handshake:
-      admissions_.event(event, [this](FileDescriptor descriptor) {
-        admitClient(std::move(descriptor));
-      });
-
-      break;
-    case EventSource::pane:
-      paneEvent(event);
-      break;
-    case EventSource::execution_output:
-    case EventSource::execution_error:
-    case EventSource::execution_input:
-      executions_.event(event);
-      break;
-    case EventSource::worker:
+    if (dispatch::Entries::finished(event.token)) {
       collectBackground();
-      break;
+      return true;
     }
 
+    const auto identity = Polled::identity(event.token);
+
+    dispatch::Entries::readable(event.token, [&]<typename Entry, typename Source> {
+      read(Source{}, identity, event);
+    });
+
     return true;
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::read(resources::clients::Listener /*source*/, std::uint64_t /*identity*/, const Event& /*event*/) {
+    accept();
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::read(resources::clients::Handshake /*source*/, std::uint64_t identity, const Event& event) {
+    admissions_.event(identity, event, [this](FileDescriptor descriptor) {
+      admitClient(std::move(descriptor));
+    });
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::read(resources::clients::Connection /*source*/, std::uint64_t identity, const Event& event) {
+    clientEvent(identity, event);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::read(resources::panes::Pty /*source*/, std::uint64_t identity, const Event& event) {
+    paneEvent(identity, event);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::read(resources::panes::Nvim /*source*/, std::uint64_t identity, const Event& event) {
+    paneEvent(identity, event);
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
+  template <typename Source>
+    requires std::same_as<Source, resources::panes::ExecutionOutput> || std::same_as<Source, resources::panes::ExecutionError> || std::same_as<Source, resources::panes::ExecutionInput>
+  void Runtime<Poller, Background>::read(Source /*source*/, std::uint64_t identity, const Event& event) {
+    executions_.template event<Source>(identity, event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -231,7 +256,7 @@ namespace telar::runtime {
       if (!descriptor) {
         // Out of descriptors or memory, the listener rests until publish takes it back.
         if (listener_.waitDescriptor() < 0) {
-          poller_.readInterest(listener_.descriptor(), eventToken(EventSource::listener, 0), false);
+          poller_.readInterest(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0), false);
           listener_resting_ = true;
         }
 
@@ -259,11 +284,11 @@ namespace telar::runtime {
 
     admitted.event_identity = handle;
     try {
-      if (handle > maximum_event_identity) {
+      if (handle > Polled::maximum_identity) {
         throw std::bad_alloc{};
       }
 
-      poller_.watch(admitted.connection.descriptor(), eventToken(EventSource::client, handle));
+      poller_.watch(admitted.connection.descriptor(), Polled::template token<resources::clients::Connection>(handle));
     } catch (...) {
       dropClient(identity);
       throw;
@@ -313,8 +338,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::clientEvent(const Event& event) {
-    auto* client = clients_.findHandle(eventIdentity(event.token));
+  void Runtime<Poller, Background>::clientEvent(std::uint64_t handle, const Event& event) {
+    auto* client = clients_.findHandle(handle);
     if (client == nullptr || client->connection.descriptor() != event.descriptor) {
       TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_client_messages));
       return;
@@ -348,9 +373,9 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::paneEvent(const Event& event) {
+  void Runtime<Poller, Background>::paneEvent(std::uint64_t handle, const Event& event) {
     TELAR_TRACE("runtime.paneEvent");
-    auto* pane = model_.panes.findHandle(eventIdentity(event.token));
+    auto* pane = model_.panes.findHandle(handle);
     if (pane == nullptr) {
       TELAR_DIAGNOSTIC(diagnostics::accumulate(model_.metrics.stale_pane_events));
       return;
@@ -1193,7 +1218,7 @@ namespace telar::runtime {
 
     // The listener's rest is shorter than the longest wait: the next publish ends it.
     if (listener_resting_ && listener_.waitDescriptor() >= 0) {
-      poller_.readInterest(listener_.descriptor(), eventToken(EventSource::listener, 0), true);
+      poller_.readInterest(listener_.descriptor(), Polled::template token<resources::clients::Listener>(0), true);
       listener_resting_ = false;
     }
 
@@ -1280,16 +1305,16 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::updateWriteInterest(Poller& poller, ClientSession& client) {
+  void Runtime<Poller, Background>::updateWriteInterest(Polled& poller, ClientSession& client) {
     const bool enabled = client.connection.hasOutput();
     if (enabled != client.connection.flags().write_interest) {
-      poller.writeInterest(client.connection.descriptor(), eventToken(EventSource::client, client.event_identity), enabled);
+      poller.writeInterest(client.connection.descriptor(), Polled::template token<resources::clients::Connection>(client.event_identity), enabled);
       client.connection.flagsMut().write_interest = enabled;
     }
 
     const bool readable = !client.connection.flags().read_paused;
     if (readable != client.connection.flags().read_interest) {
-      poller.readInterest(client.connection.descriptor(), eventToken(EventSource::client, client.event_identity), readable);
+      poller.readInterest(client.connection.descriptor(), Polled::template token<resources::clients::Connection>(client.event_identity), readable);
       client.connection.flagsMut().read_interest = readable;
     }
   }
@@ -1374,6 +1399,6 @@ namespace telar::runtime {
     media_.finish(model_);
   }
 
-  template class Runtime<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
+  template class Runtime<dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries>, RuntimeBackground>;
 
 }

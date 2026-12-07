@@ -8,7 +8,6 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
-import telar.runtime.host.stream_read_buffer;
 import telar.runtime.diagnostics.runtime_counters;
 
 namespace telar::runtime {

@@ -15,6 +15,18 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
+export namespace telar::runtime::resources::clients {
+
+  // The descriptors the clients' entries read: the socket clients connect to, a connection still
+  // in its handshake, and an admitted client's connection.
+  struct Listener {};
+
+  struct Handshake {};
+
+  struct Connection {};
+
+}
+
 export namespace telar::runtime::resources {
 
   // Requests between clients. Each call is given the client table and the requester's identity, and

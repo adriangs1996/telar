@@ -7,7 +7,6 @@ export module telar.runtime.resources.panes.media;
 import std;
 import telar.runtime.dispatch;
 import telar.tbc;
-import telar.runtime.host.stream_read_buffer;
 
 import telar.runtime.history.event;
 import telar.runtime.workers.request_worker;
@@ -54,7 +53,7 @@ export {
       using Panes = resources::Panes<Poller, History>;
 
     public:
-      explicit MediaService(Poller& poller, Limits& limits);
+      explicit MediaService(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits);
 
       void start(RuntimeModel& model, const Clients& clients, Panes& service);
 
@@ -87,15 +86,15 @@ export {
         }
       }
 
-      Poller& poller_;
-      Limits& limits_;
+      tbc::mut_a<Poller> poller_;
+      tbc::mut_a<Limits> limits_;
       ObservationWorker<Processor> worker_;
       std::size_t next_slot_ = 0;
       bool pending_ = false;
     };
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline MediaService<Poller, Limits, History>::MediaService(Poller& poller, Limits& limits)
+    inline MediaService<Poller, Limits, History>::MediaService(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits)
         : poller_(poller),
           limits_(limits),
           worker_(std::in_place) {}
@@ -160,7 +159,7 @@ export {
 
       const bool paused = pane.body.terminal.hasPendingControl() || pane.body.media->holdsRead(TerminalBody::read_buffer_size);
       if (paused != pane.core.read_paused) {
-        poller_.readInterest(pane.body.process->descriptor(), eventToken(EventSource::pane, pane.core.event_identity), !paused);
+        poller_.readInterest(pane.body.process->descriptor(), Poller::template token<resources::panes::Pty>(pane.core.event_identity), !paused);
         pane.core.read_paused = paused;
       }
     }

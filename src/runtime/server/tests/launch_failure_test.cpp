@@ -45,6 +45,8 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.base.memory.allocators;
 
 import telar.runtime.terminal.control;
@@ -137,7 +139,8 @@ namespace {
       RuntimeModel model{memory};
       Clients clients{memory};
       resources::Limits limits;
-      FailingPoller poller{memory, model};
+      FailingPoller failing{memory, model};
+      dispatch::Polled<FailingPoller, dispatch::Entries> poller{failing};
       RequestWorker worker{memory, service};
       QueuedHistory history{worker};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/launch-failure.sock"}, history};
@@ -160,14 +163,14 @@ namespace {
         }
 
         check(failed && model.panes.size() == 0);
-        check(poller.process > 0 && ::waitpid(poller.process, nullptr, WNOHANG) == -1 && errno == ECHILD);
-        check(::fcntl(poller.descriptor, F_GETFD) == -1 && errno == EBADF);
-        check(history.submissions == poller.removals);
+        check(failing.process > 0 && ::waitpid(failing.process, nullptr, WNOHANG) == -1 && errno == ECHILD);
+        check(::fcntl(failing.descriptor, F_GETFD) == -1 && errno == EBADF);
+        check(history.submissions == failing.removals);
       }
 
       check(history.submissions == 2 && model.panes.next_generation == 3);
       history.accepting = true;
-      poller.fail = false;
+      failing.fail = false;
       const auto pane = panes.launch(model, {.location = location, .size = size}, launch);
 
       check(model.panes.size() == 1 && pane.core.generation == 3 && history.submissions == 2);

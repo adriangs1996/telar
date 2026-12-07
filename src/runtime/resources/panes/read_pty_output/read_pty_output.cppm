@@ -17,10 +17,7 @@ export namespace telar::runtime::resources::panes {
 
   // What a terminal pane's program wrote, read into its terminal: the hottest path of telar.
   struct ReadPtyOutput {
-    // The pane's pseudo-terminal, whose descriptor has output to read or room for input.
-    struct Pty {};
-
-    using Triggers = dispatch::Triggers<dispatch::OnReadable<Pty>>;
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<panes::Pty>>;
     using Announces = dispatch::Announces<state::memory::events::PtyServiced>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Counts<diagnostics::RuntimeCounters>>;

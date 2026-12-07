@@ -51,6 +51,8 @@ static_assert(true);
 #include <pthread.h>
 
 import std;
+import telar.runtime.dispatch.entry_table;
+import telar.runtime.dispatch;
 import telar.base.memory.allocators;
 import telar.base.text.utf8;
 import telar.runtime.terminal.control;
@@ -70,7 +72,6 @@ import telar.platform.process;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
-import telar.runtime.host.stream_read_buffer;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 
@@ -244,7 +245,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
@@ -331,7 +333,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     SnapshotAgents agents;
@@ -412,7 +415,8 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
@@ -444,7 +448,8 @@ namespace {
     writer.append(checkpoint::WorktreeRecord{9, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
     RuntimeModel model{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     checkpoint::Restore restore{memory, model, panes, layouts, false};
@@ -479,7 +484,8 @@ namespace {
     check(::chmod(path.c_str(), 0644) == 0);
     RuntimeModel model{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     SnapshotAgents agents;
@@ -526,7 +532,8 @@ namespace {
       std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write);
       RuntimeModel model{memory};
       resources::Limits limits;
-      NativeEventLoop<ConcurrentMemory> poller{memory};
+      NativeEventLoop<ConcurrentMemory> native_poller{memory};
+      dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
       ClientLayouts layouts{memory};
       SnapshotAgents agents;
@@ -556,7 +563,8 @@ namespace {
   struct RestoredSession {
     explicit RestoredSession(ConcurrentMemory& memory)
         : model(memory),
-          poller(memory),
+          native_poller(memory),
+          poller(native_poller),
           panes(memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}),
           layouts(memory) {}
 
@@ -568,8 +576,9 @@ namespace {
 
     RuntimeModel model;
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller;
-    resources::Panes<NativeEventLoop<ConcurrentMemory>> panes;
+    NativeEventLoop<ConcurrentMemory> native_poller;
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller;
+    resources::Panes<dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries>> panes;
     ClientLayouts layouts;
   };
 
@@ -853,7 +862,8 @@ namespace {
     const auto session = checkpoint::Snapshot<SnapshotAgents>::encode(model, layouts, SnapshotAgents{}, buffer, dropped);
     RuntimeModel restored_model{memory};
     resources::Limits limits;
-    NativeEventLoop<ConcurrentMemory> poller{memory};
+    NativeEventLoop<ConcurrentMemory> native_poller{memory};
+    dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts restored{memory};
     checkpoint::Restore restore{memory, restored_model, panes, restored, false};

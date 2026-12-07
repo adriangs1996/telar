@@ -18,10 +18,7 @@ export namespace telar::runtime::resources::editor {
   // What an editor pane's Neovim said on its pipes, read into its editor, and what waits for its
   // input written. An editor that fails is closed.
   struct ReadNvimOutput {
-    // The pipes of the pane's Neovim: its output, its errors and its input.
-    struct Nvim {};
-
-    using Triggers = dispatch::Triggers<dispatch::OnReadable<Nvim>>;
+    using Triggers = dispatch::Triggers<dispatch::OnReadable<panes::Nvim>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::panes::Editors>>, dispatch::Counts<diagnostics::RuntimeCounters>>;
 

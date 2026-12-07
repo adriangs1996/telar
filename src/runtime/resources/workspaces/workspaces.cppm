@@ -33,7 +33,6 @@ import telar.wire.review;
 import telar.wire.runtime;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
-import telar.runtime.host.stream_read_buffer;
 import telar.runtime.resources.completion.shell_words;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;

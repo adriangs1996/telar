@@ -1,6 +1,7 @@
 export module telar.runtime.dispatch;
 
 import std;
+import telar.tbc;
 
 import telar.base.ds;
 import telar.wire.vocabulary;
@@ -65,6 +66,10 @@ export namespace telar::runtime::dispatch {
   // Another resource announced this fact.
   template <typename Event>
   struct OnEvent {};
+
+  // Dispatch's own source: a worker finished, and what it answered goes back to the clients that
+  // asked. No entry reads it; the loop delivers it.
+  struct Finished {};
 
   // The triggers of one entry; an entry may have several.
   template <typename... List>
@@ -227,7 +232,8 @@ export namespace telar::runtime::dispatch {
 
       return std::apply([&](auto&... lent) -> decltype(auto) {
         return Declaration::run(lent..., std::forward<Arguments>(arguments)...);
-      }, borrows);
+      },
+          borrows);
     }
 
     template <typename Declaration, typename World, typename Grants, typename... Arguments>
@@ -370,17 +376,22 @@ export namespace telar::runtime::dispatch {
     // ---- Readable sources: the poller's token carries the source's id beside an identity.
 
     static constexpr std::size_t source_count = (detail::size<typename Entries::Sources> + ... + 0);
-    static constexpr unsigned source_bits = source_count <= 1 ? 1U : static_cast<unsigned>(std::bit_width(source_count - 1));
+    // One id past the entries' is dispatch's own: Finished, which the loop delivers itself.
+    static constexpr unsigned source_bits = static_cast<unsigned>(std::bit_width(source_count) == 0 ? 1 : std::bit_width(source_count));
     static constexpr std::uint64_t maximum_identity = std::numeric_limits<std::uint64_t>::max() >> source_bits;
 
     // The id the table gives `Source`, in the order of the entries and of their triggers.
     template <typename Source>
     static constexpr std::size_t source = [] {
-      std::size_t found = source_count;
+      if constexpr (std::same_as<Source, Finished>) {
+        return source_count;
+      }
+
+      std::size_t found = source_count + 1;
       std::size_t index = 0;
       const auto visit = [&]<typename... Sources>(std::tuple<Sources...>*) {
         ([&] {
-          if (std::same_as<Sources, Source> && found == source_count) {
+          if (std::same_as<Sources, Source> && found == source_count + 1) {
             found = index;
           }
 
@@ -395,7 +406,7 @@ export namespace telar::runtime::dispatch {
 
     template <typename Source>
     [[nodiscard]] static constexpr std::uint64_t token(std::uint64_t identity) noexcept {
-      static_assert(source<Source> < source_count, "No entry reads this source");
+      static_assert(source<Source> <= source_count, "No entry reads this source");
 
       return (identity << source_bits) | source<Source>;
     }
@@ -404,7 +415,13 @@ export namespace telar::runtime::dispatch {
       return token >> source_bits;
     }
 
-    // Calls `consume.template operator()<Entry, Source>()` for the source a token names.
+    // Whether a token names dispatch's own source, Finished.
+    [[nodiscard]] static constexpr bool finished(std::uint64_t token) noexcept {
+      return (token & ((std::uint64_t{1} << source_bits) - 1)) == source_count;
+    }
+
+    // Calls `consume.template operator()<Entry, Source>()` for the source a token names; false
+    // for Finished, which no entry reads.
     template <typename Consumer>
     [[gnu::always_inline]] inline static bool readable(std::uint64_t token, Consumer&& consume) {
       const auto id = static_cast<std::size_t>(token & ((std::uint64_t{1} << source_bits) - 1));
@@ -521,6 +538,56 @@ export namespace telar::runtime::dispatch {
 
     static_assert((detail::Checked<Entries>::placed && ...), "An entry on the loop borrows only memory state, one off the loop only disk state");
     static_assert((detail::Checked<Entries>::owned && ...), "Only the resource that owns a state writes it, and only the loop calls another resource");
+  };
+
+  // The poller the composition lends what watches descriptors: the token of a descriptor names
+  // the source an entry reads (EntryList::token), beside the identity of what it watches, so the
+  // loop finds the entry at compile time. Everything else goes to `Poller`.
+  template <typename Poller, typename Table>
+  class [[tbc::hot_path]] [[tbc::shared]] Polled {
+  public:
+    static constexpr std::size_t event_capacity = Poller::event_capacity;
+    static constexpr std::uint64_t maximum_identity = Table::maximum_identity;
+
+    explicit Polled(Poller& poller) noexcept
+        : poller_(poller) {}
+
+    template <typename Source>
+    [[nodiscard]] static constexpr std::uint64_t token(std::uint64_t identity) noexcept {
+      return Table::template token<Source>(identity);
+    }
+
+    [[nodiscard]] static constexpr std::uint64_t identity(std::uint64_t token) noexcept {
+      return Table::identity(token);
+    }
+
+    inline void watch(int descriptor, std::uint64_t token) {
+      poller_.watch(descriptor, token);
+    }
+
+    inline void readInterest(int descriptor, std::uint64_t token, bool enabled) {
+      poller_.readInterest(descriptor, token, enabled);
+    }
+
+    inline void writeInterest(int descriptor, std::uint64_t token, bool enabled) {
+      poller_.writeInterest(descriptor, token, enabled);
+    }
+
+    inline void remove(int descriptor) noexcept {
+      poller_.remove(descriptor);
+    }
+
+    template <typename Events>
+    inline tbc::val_a<std::span<const typename Events::element_type>> wait(std::chrono::nanoseconds timeout, tbc::val_a<Events> events) {
+      return poller_.wait(timeout, events);
+    }
+
+    [[nodiscard]] inline Poller& native() noexcept {
+      return poller_;
+    }
+
+  private:
+    Poller& poller_;
   };
 
 }
