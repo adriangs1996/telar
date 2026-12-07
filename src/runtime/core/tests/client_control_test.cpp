@@ -161,7 +161,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/response-capacity.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 

@@ -166,7 +166,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notifications.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -198,7 +198,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -304,7 +304,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -419,7 +419,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-desktop.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
       ClientPeer outsider{memory, model, clients, ClientRole::interactive};

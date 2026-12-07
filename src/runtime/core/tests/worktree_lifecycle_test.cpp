@@ -100,7 +100,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/closure-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
     constexpr TerminalSize size{80, 24, 0, 0};

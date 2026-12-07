@@ -56,7 +56,6 @@ namespace telar::runtime {
 
   }
 
-
   PluginDelivery::PluginDelivery(resources::Limits& limits) noexcept
       : limits_(limits) {}
 
@@ -114,9 +113,9 @@ namespace telar::runtime {
 
     try {
       auto launch = request.launch;
-      LaunchDirectory directory;
+      resources::workspaces::LaunchDirectory directory;
 
-      launch.cwd = ownDirectory(directory, require(model.worktrees, request.worktree).path);
+      launch.cwd = resources::workspaces::ownDirectory(directory, require(model.worktrees, request.worktree).path);
       launch.cwd_source = 0;
       pane = services.workspaces.launchBackground(model, services.panes, clients, LaunchTab{.request_id = request.request_id, .workspace = workspace, .label = request.label, .size = request.size, .launch = launch}, client_id);
     } catch (...) {
@@ -478,7 +477,6 @@ namespace telar::runtime {
 
     dispatch::Entry<"editor", resources::editor::ReadNvimOutput>::run(lender, pane, event);
   }
-
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
@@ -1434,13 +1432,13 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestTabSnapshot& message) {
-    Workspaces::tabSnapshot(model_, clients_, identity, message);
+    Workspaces::sendTabSnapshot(model_, clients_, identity, message);
   }
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestWorkspaceSnapshot& message) {
-    Workspaces::workspaceSnapshot(model_, requireClient(clients_, identity), message);
+    Workspaces::sendWorkspaceSnapshot(model_, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>
@@ -1551,11 +1549,12 @@ namespace telar::runtime {
       Lender lender{*this, 0};
 
       dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
-    }, [&](const auto& result) {
-      Lender lender{*this, 0};
+    },
+        [&](const auto& result) {
+          Lender lender{*this, 0};
 
-      dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
-    });
+          dispatch::Entry<"completion", resources::completion::DeliverWords>::run(lender, result, announcer());
+        });
 
     worktrees_.collectDetected(model_.worktrees, model_.panes);
     agent_files_.collect(agents_);
@@ -1590,7 +1589,6 @@ namespace telar::runtime {
       });
     }
   }
-
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>

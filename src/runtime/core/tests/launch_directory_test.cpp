@@ -94,7 +94,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
 
@@ -104,58 +104,58 @@ namespace {
 
     pane.core.cwd.assign("/observed/directory");
     const Launch launch{.cwd = "/explicit", .cwd_source = pane.core.id, .arguments = arguments};
-    LaunchDirectory directory;
+    resources::workspaces::LaunchDirectory directory;
 
-    for (const LaunchDirectoryScope scope : {LaunchDirectoryScope{}, LaunchDirectoryScope{pane.core.location.workspace}, LaunchDirectoryScope{pane.core.location}}) {
-      const auto resolved = resolveLaunchDirectory(model, owner.session(), launch, directory, scope);
+    for (const resources::workspaces::LaunchDirectoryScope scope : {resources::workspaces::LaunchDirectoryScope{}, resources::workspaces::LaunchDirectoryScope{pane.core.location.workspace}, resources::workspaces::LaunchDirectoryScope{pane.core.location}}) {
+      const auto resolved = resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory, scope);
 
       check(resolved.cwd == pane.core.cwd && resolved.cwd_source == 0 && resolved.arguments.data() == arguments.data());
     }
 
-    check(resolveLaunchDirectory(model, outsider.session(), Launch{.cwd = "/explicit"}, directory).cwd == "/explicit");
+    check(resources::workspaces::resolveLaunchDirectory(model, outsider.session(), Launch{.cwd = "/explicit"}, directory).cwd == "/explicit");
 
     constexpr std::string_view unavailable = "cwd source pane is unavailable";
 
     expectFailure([&] {
-      resolveLaunchDirectory(model, outsider.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, outsider.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory, WorkspaceLocation{.id = pane.core.location.workspace.id + 1});
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory, WorkspaceLocation{.id = pane.core.location.workspace.id + 1});
     },
         FailureCode::invalid_request,
         unavailable);
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory, TabLocation{pane.core.location.workspace, pane.core.location.tab_id + 1});
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory, TabLocation{pane.core.location.workspace, pane.core.location.tab_id + 1});
     },
         FailureCode::invalid_request,
         unavailable);
 
     requestClose(pane.core);
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
     requestClose(pane.core);
     check(pane.core.close_requested);
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
     pane.core.close_requested = false;
     pane.core.exit_status = 0;
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
     pane.core.exit_status.reset();
     panes.detach(model, clients, {.client = owner.session().id, .pane = pane.core.id});
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
@@ -163,7 +163,7 @@ namespace {
     owner.session().attachments.push(ds::makeBox<Attachment>(memory, memory, owner.session().graphics_credit, pane.core.id, pane.body.media));
     panes.remove(model, clients, pane.core.id);
     expectFailure([&] {
-      resolveLaunchDirectory(model, owner.session(), launch, directory);
+      resources::workspaces::resolveLaunchDirectory(model, owner.session(), launch, directory);
     },
         FailureCode::invalid_request,
         unavailable);
@@ -175,7 +175,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
     const auto identity = model.workspaces.nextId();
@@ -229,7 +229,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
     const auto identity = model.workspaces.nextId();
@@ -269,7 +269,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
 
     owner.session().colors.foreground = ds::Array<Byte, 3>{17, 34, 51};
@@ -304,7 +304,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};
 
@@ -340,7 +340,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer window{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};
 

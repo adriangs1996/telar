@@ -156,7 +156,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientLayouts layouts{memory};
       Agents agents;
       Metrics metrics;
@@ -253,7 +253,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -286,7 +286,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       ClientDelivery delivery{memory, model};
@@ -404,7 +404,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -459,7 +459,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -596,7 +596,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -716,7 +716,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -755,7 +755,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer owner{memory, model, clients, ClientRole::interactive};
       ClientPeer observer{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

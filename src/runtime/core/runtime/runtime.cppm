@@ -190,7 +190,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class WorktreeService {
     public:
-      using Workspaces = WorkspaceService;
+      using Workspaces = resources::Workspaces;
       using Panes = resources::Panes<Poller, History>;
 
       explicit WorktreeService(ConcurrentMemory& memory);
@@ -261,7 +261,7 @@ export {
     class Runtime {
       using Agents = resources::Agents;
       using Panes = resources::Panes<Poller, Background>;
-      using Workspaces = WorkspaceService;
+      using Workspaces = resources::Workspaces;
       using Worktrees = WorktreeService<Poller, Background>;
       using Control = resources::Clients;
       using Descents = DescentService<ProcessInspector>;

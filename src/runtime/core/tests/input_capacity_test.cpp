@@ -85,7 +85,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer control{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -179,7 +179,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

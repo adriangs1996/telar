@@ -81,7 +81,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/deferred-responses.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer reader{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -107,8 +107,8 @@ namespace {
 
     check(missing.code == FailureCode::pane_not_found && missing.message == "pane closed before its text was read");
 
-    workspaces.tabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{3, location});
-    workspaces.workspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{4, location.workspace});
+    workspaces.sendTabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{3, location});
+    workspaces.sendWorkspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{4, location.workspace});
     workspace.name.assign("Current workspace");
     workspace.tabs.atMut(0).label.assign("Current tab");
     pane.core.close_requested = true;
@@ -120,17 +120,17 @@ namespace {
 
     pane.core.close_requested = false;
     pane.core.cwd.assign("/tmp/described");
-    workspaces.workspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{10, location.workspace});
+    workspaces.sendWorkspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{10, location.workspace});
     const auto described = reader.receive<WorkspaceSnapshot>();
 
     check(described.tabs.front().panes.size() == 1 && described.tabs.front().panes.front().pane_id == pane.core.id && described.tabs.front().panes.front().cwd == "/tmp/described");
     pane.core.cwd.assign(std::string_view{"/tmp/\0hostile", 13});
-    workspaces.workspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{11, location.workspace});
+    workspaces.sendWorkspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{11, location.workspace});
     const auto hostile = reader.receive<WorkspaceSnapshot>();
 
     check(hostile.tabs.front().panes.size() == 1 && hostile.tabs.front().panes.front().cwd.empty());
 
-    workspaces.tabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{5, location});
+    workspaces.sendTabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{5, location});
     pane.core.exit_status = 7 << 8;
     check(reader.receive<TabSnapshot>().panes.empty());
     resources::panes::ReadText::run(model.panes, reader.session(), read);
@@ -143,8 +143,8 @@ namespace {
 
     check(listed.entries.size() == 1 && listed.entries.front().hits == 4 && listed.refused_reports == 9);
 
-    workspaces.workspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{7, location.workspace});
-    workspaces.tabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{8, location});
+    workspaces.sendWorkspaceSnapshot(model, reader.session(), RequestWorkspaceSnapshot{7, location.workspace});
+    workspaces.sendTabSnapshot(model, clients, reader.session().id, RequestTabSnapshot{8, location});
     resources::panes::ReadText::run(model.panes, reader.session(), read);
     model.exited_panes.record({.id = pane.core.id, .generation = pane.core.generation}, PaneText{.text = "Exited text", .exit_code = 17});
     panes.remove(model, clients, pane.core.id);

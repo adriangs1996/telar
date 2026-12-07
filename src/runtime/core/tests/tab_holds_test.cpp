@@ -104,7 +104,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer holder{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -130,7 +130,7 @@ namespace {
     });
     check(model.panes.find(opened.pane_id) == nullptr);
     check(workspaces.requireTab(model.workspaces, location).panes.empty());
-    workspaces.tabSnapshot(model, clients, owner.session().id, RequestTabSnapshot{3, location});
+    workspaces.sendTabSnapshot(model, clients, owner.session().id, RequestTabSnapshot{3, location});
     check(owner.receive<TabSnapshot>().panes.empty());
 
     workspaces.holdTab(model, panes, clients, owner.session().id, HoldTab{.request_id = 4, .location = location, .held = false});
@@ -164,7 +164,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/tab-holds.sock"}};
-    WorkspaceService workspaces{memory};
+    resources::Workspaces workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ClientPeer holder{memory, model, clients, ClientRole::control};
     const auto workspace_id = model.workspaces.nextId();

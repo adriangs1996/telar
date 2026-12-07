@@ -216,11 +216,11 @@ namespace {
       }
 
       check(completedPane(resources::Clipboard::complete(panes, client.session(), CompleteClipboardDesktop{
-                                                                                  .ticket = task.ticket,
-                                                                                  .status = result.status,
-                                                                                  .contents = std::span{contents}.first(result.contents.size()),
-                                                                                  .available = std::span{available}.first(result.available.size()),
-                                                                              })) == &pane.core);
+                                                                                      .ticket = task.ticket,
+                                                                                      .status = result.status,
+                                                                                      .contents = std::span{contents}.first(result.contents.size()),
+                                                                                      .available = std::span{available}.first(result.available.size()),
+                                                                                  })) == &pane.core);
     }
 
     void protocolAndPermissions(auto& memory) {
@@ -560,7 +560,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -684,7 +684,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
-      WorkspaceService workspaces{memory};
+      resources::Workspaces workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -741,7 +741,7 @@ namespace {
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
-          WorkspaceService workspaces{memory};
+          resources::Workspaces workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -863,7 +863,7 @@ namespace {
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
-        WorkspaceService workspaces{memory};
+        resources::Workspaces workspaces{memory};
         ClientPeer client{memory, model, clients, ClientRole::interactive};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -974,7 +974,7 @@ namespace {
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
-          WorkspaceService workspaces{memory};
+          resources::Workspaces workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
           const Launch launch{.cwd = "/tmp", .arguments = arguments};

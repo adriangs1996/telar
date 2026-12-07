@@ -16,9 +16,9 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-namespace telar::runtime {
+namespace telar::runtime::resources {
 
-  tbc::val_a<std::string_view> ownDirectory(tbc::mut_a<LaunchDirectory> storage, std::string_view directory) {
+  tbc::val_a<std::string_view> workspaces::ownDirectory(tbc::mut_a<resources::workspaces::LaunchDirectory> storage, std::string_view directory) {
     if (directory.size() > launch_directory_bytes) {
       throw RequestError{FailureCode::invalid_request, "working directory is too long"};
     }
@@ -27,7 +27,7 @@ namespace telar::runtime {
     return storage.view();
   }
 
-  tbc::val_a<Launch> resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<LaunchDirectory> directory, LaunchDirectoryScope scope) {
+  tbc::val_a<Launch> workspaces::resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<resources::workspaces::LaunchDirectory> directory, LaunchDirectoryScope scope) {
     if (launch.cwd_source == 0) {
       // A window on another machine sends `~` as typed: only this runtime knows the home it means.
       if (launch.cwd == "~" || launch.cwd.starts_with("~/")) {
@@ -44,7 +44,7 @@ namespace telar::runtime {
         ds::Array<char, launch_directory_bytes> joined{};
 
         std::ranges::copy(below, std::ranges::copy(home, joined.viewMut().begin()).out);
-        launch.cwd = ownDirectory(directory, {joined.data(), home.size() + below.size()});
+        launch.cwd = resources::workspaces::ownDirectory(directory, {joined.data(), home.size() + below.size()});
       }
 
       return launch;
@@ -69,15 +69,15 @@ namespace telar::runtime {
       throw RequestError{FailureCode::invalid_request, "cwd source pane is unavailable"};
     }
 
-    launch.cwd = ownDirectory(directory, pane->cwd);
+    launch.cwd = resources::workspaces::ownDirectory(directory, pane->cwd);
     launch.cwd_source = 0;
     return launch;
   }
 
-  WorkspaceService::WorkspaceService(ConcurrentMemory& memory)
+  Workspaces::Workspaces(ConcurrentMemory& memory)
       : memory_(memory) {}
 
-  Workspace& WorkspaceService::require(WorkspaceStore& workspaces, WorkspaceLocation location) {
+  Workspace& Workspaces::require(WorkspaceStore& workspaces, WorkspaceLocation location) {
     auto* workspace = workspaces.find(location.id);
     if (location.kind != WorkspaceLocation::Kind::workspace || workspace == nullptr) {
       throw RequestError{FailureCode::workspace_not_found, "Workspace does not exist"};
@@ -86,7 +86,7 @@ namespace telar::runtime {
     return *workspace;
   }
 
-  Tab& WorkspaceService::requireTab(WorkspaceStore& workspaces, TabLocation location) {
+  Tab& Workspaces::requireTab(WorkspaceStore& workspaces, TabLocation location) {
     auto* tab = require(workspaces, location.workspace).tabMut(location.tab_id);
     if (tab == nullptr) {
       throw RequestError{FailureCode::tab_not_found, "Tab does not exist"};
@@ -95,28 +95,28 @@ namespace telar::runtime {
     return *tab;
   }
 
-  tbc::val_a<const ConfigureTerminalColors*> WorkspaceService::ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept {
+  tbc::val_a<const ConfigureTerminalColors*> Workspaces::ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<state::memory::Clients> clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
     const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
 
     return owner == nullptr ? nullptr : &owner->colors;
   }
 
-  bool WorkspaceService::ownerBarePrompt(const WorkspaceStore& workspaces, const Clients& clients, std::uint64_t workspace) noexcept {
+  bool Workspaces::ownerBarePrompt(const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
     const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
 
     return owner != nullptr && owner->bare_prompt;
   }
 
-  void WorkspaceService::renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request) {
+  void Workspaces::renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request) {
     require(model.workspaces, request.workspace).name.assign(request.name);
     ++model.workspace_revision;
     notify(request.workspace.id, client.id);
-    workspaceSnapshot(model, client, RequestWorkspaceSnapshot{.request_id = request.request_id, .workspace = request.workspace});
+    sendWorkspaceSnapshot(model, client, RequestWorkspaceSnapshot{.request_id = request.request_id, .workspace = request.workspace});
   }
 
-  void WorkspaceService::renameTab(RuntimeModel& model, ClientSession& client, const RenameTab& request) {
+  void Workspaces::renameTab(RuntimeModel& model, ClientSession& client, const RenameTab& request) {
     auto& tab = requireTab(model.workspaces, request.location);
 
     tab.label.assign(request.label);
@@ -125,7 +125,7 @@ namespace telar::runtime {
     client.connection.send(TabRenamed{.request_id = request.request_id, .location = request.location, .label = tab.label});
   }
 
-  void WorkspaceService::moveTab(RuntimeModel& model, ClientSession& client, const MoveTab& request) {
+  void Workspaces::moveTab(RuntimeModel& model, ClientSession& client, const MoveTab& request) {
     auto& workspace = require(model.workspaces, request.location.workspace);
     const auto listed = workspace.tabs.view();
     const auto tab = std::ranges::find(listed, request.location.tab_id, &Tab::id);
@@ -173,7 +173,7 @@ namespace telar::runtime {
     client.connection.send(TabMoved{.request_id = request.request_id, .location = request.location, .position = static_cast<std::uint16_t>(destination)});
   }
 
-  void WorkspaceService::closePane(RuntimeModel& model, const ClientSession& client, const ClosePane& request) {
+  void Workspaces::closePane(RuntimeModel& model, const ClientSession& client, const ClosePane& request) {
     if (client.attachment(request.pane_id) == nullptr) {
       throw RequestError{FailureCode::pane_not_found, "pane not attached"};
     }
@@ -181,7 +181,7 @@ namespace telar::runtime {
     requestClose(telar::runtime::requirePane(model.panes, request.pane_id));
   }
 
-  void WorkspaceService::closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request) {
+  void Workspaces::closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request) {
     auto closed = removeTab(model, request.location);
 
     notify(request.location.workspace.id, client.id, closed.previous_workspace);
@@ -189,7 +189,7 @@ namespace telar::runtime {
     client.connection.send(closed);
   }
 
-  void WorkspaceService::closeWorkspace(RuntimeModel& model, Clients& clients, std::uint64_t identity) {
+  void Workspaces::closeWorkspace(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity) {
     const auto* workspace = model.workspaces.find(identity);
 
     while (workspace != nullptr && !workspace->tabs.empty()) {
@@ -201,7 +201,7 @@ namespace telar::runtime {
     }
   }
 
-  void WorkspaceService::tabSnapshot(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request) {
+  void Workspaces::sendTabSnapshot(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request) {
     const auto* workspace = model.workspaces.find(request.location.workspace.id);
     const auto* tab = workspace == nullptr ? nullptr : workspace->tab(request.location.tab_id);
     if (request.location.workspace.kind != WorkspaceLocation::Kind::workspace || tab == nullptr || (!firstPane(model.panes, *tab) && !tabHeld(clients, request.location))) {
@@ -211,7 +211,7 @@ namespace telar::runtime {
     requireClient(clients, client_id).connection.defer(request);
   }
 
-  void WorkspaceService::workspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request) {
+  void Workspaces::sendWorkspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request) {
     const auto* workspace = model.workspaces.find(request.workspace.id);
     if (request.workspace.kind != WorkspaceLocation::Kind::workspace || workspace == nullptr) {
       throw RequestError{FailureCode::workspace_not_found, "workspace not found"};
@@ -223,7 +223,7 @@ namespace telar::runtime {
     }
   }
 
-  void WorkspaceService::publishList(const RuntimeModel& model, ClientSession& client) {
+  void Workspaces::publishList(const RuntimeModel& model, ClientSession& client) {
     ds::Array<WorkspaceListEntry, WorkspaceStore::capacity> entries{};
     std::size_t count = 0;
 
@@ -253,7 +253,7 @@ namespace telar::runtime {
     client.workspace_revision = model.workspaceRevision();
   }
 
-  void WorkspaceService::deliverNotices(Clients& clients) noexcept {
+  void Workspaces::deliverNotices(state::memory::Clients& clients) noexcept {
     if (overflowed_) {
       for (auto* client : clients.items()) {
         if (client != nullptr && client->workspace && client->connection.flags().negotiated && !client->connection.flags().closing) {
@@ -270,7 +270,7 @@ namespace telar::runtime {
     overflowed_ = false;
   }
 
-  void WorkspaceService::notify(std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept {
+  void Workspaces::notify(std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept {
     if (notice_count_ == notices_.size()) {
       overflowed_ = true;
       return;
@@ -279,7 +279,7 @@ namespace telar::runtime {
     notices_.atMut(notice_count_++) = {workspace, origin, previous};
   }
 
-  TabClosed WorkspaceService::removeTab(RuntimeModel& model, TabLocation location) {
+  TabClosed Workspaces::removeTab(RuntimeModel& model, TabLocation location) {
     if (location.workspace.kind != WorkspaceLocation::Kind::workspace) {
       throw RequestError{FailureCode::tab_not_found, "tab not found"};
     }
@@ -321,7 +321,7 @@ namespace telar::runtime {
     return TabClosed{.location = location, .workspace_closed = workspace_closed, .previous_workspace = previous};
   }
 
-  std::uint64_t WorkspaceService::nextTabIdentity(const RuntimeModel& model) {
+  std::uint64_t Workspaces::nextTabIdentity(const RuntimeModel& model) {
     if (model.next_tab_id == 0) {
       throw RequestError{FailureCode::spawn_failed, "could not start the command"};
     }
@@ -329,11 +329,11 @@ namespace telar::runtime {
     return model.next_tab_id;
   }
 
-  ds::Option<std::uint64_t> WorkspaceService::firstPane(const PaneStore& panes, const Workspace& workspace) noexcept {
+  ds::Option<std::uint64_t> Workspaces::firstPane(const PaneStore& panes, const Workspace& workspace) noexcept {
     return workspace.tabs.empty() ? ds::none : firstPane(panes, workspace.tabs.front());
   }
 
-  ds::Option<std::uint64_t> WorkspaceService::firstPane(const PaneStore& panes, const Tab& tab) noexcept {
+  ds::Option<std::uint64_t> Workspaces::firstPane(const PaneStore& panes, const Tab& tab) noexcept {
     for (const auto identity : tab.panes) {
       if (const auto* pane = panes.find(identity); pane != nullptr && !pane->close_requested && !pane->exit_status) {
         return identity;
@@ -343,7 +343,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  void WorkspaceService::createDirectories(std::string_view path) {
+  void Workspaces::createDirectories(std::string_view path) {
     if (path.empty() || path.size() >= PATH_MAX || path.front() != '/') {
       throw RequestError{FailureCode::invalid_request, "Working directory must be an absolute path"};
     }
@@ -370,7 +370,7 @@ namespace telar::runtime {
     }
   }
 
-  void WorkspaceService::announceKind(ClientSession& client, const Pane& pane) {
+  void Workspaces::announceKind(ClientSession& client, const Pane& pane) {
     if (pane.kind() != PaneKind::terminal) {
       client.connection.send(PaneKindNotice{.pane_id = pane.id, .kind = pane.kind()});
     }
@@ -390,7 +390,7 @@ namespace telar::runtime {
     }
   }
 
-  void WorkspaceService::sendOpened(ClientSession& client, std::uint64_t request, const Pane& pane, bool created, GenerationField generation) {
+  void Workspaces::sendOpened(ClientSession& client, std::uint64_t request, const Pane& pane, bool created, GenerationField generation) {
     announceKind(client, pane);
     client.connection.send(PaneOpened{
         .request_id = request,
@@ -401,7 +401,7 @@ namespace telar::runtime {
     });
   }
 
-  void WorkspaceService::retainFinalText(ExitedPanes& exited, PaneRef<TerminalBody> pane) noexcept {
+  void Workspaces::retainFinalText(ExitedPanes& exited, PaneRef<TerminalBody> pane) noexcept {
     const auto exit_code = pane.core.exitCode();
 
     try {

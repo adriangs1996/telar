@@ -46,7 +46,7 @@ namespace telar::runtime {
 
 // The directory a launch starts in.
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::workspaces {
 
     using LaunchDirectoryScope = std::variant<std::monostate, WorkspaceLocation, TabLocation>;
 
@@ -69,24 +69,24 @@ export {
 
 // The workspaces, their tabs and the panes in them.
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources {
 
-    class WorkspaceService {
+    class Workspaces {
     public:
-      explicit WorkspaceService(ConcurrentMemory& memory);
+      explicit Workspaces(ConcurrentMemory& memory);
 
       static Workspace& require(WorkspaceStore& workspaces, WorkspaceLocation location);
 
       static Tab& requireTab(WorkspaceStore& workspaces, TabLocation location);
 
       // The colors of a workspace's geometry owner, which its new panes take.
-      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept;
+      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<state::memory::Clients> clients, std::uint64_t workspace) noexcept;
 
       // Whether a workspace's geometry owner draws telar's editor, so its new panes' shells print no prompt.
-      static bool ownerBarePrompt(const WorkspaceStore& workspaces, const Clients& clients, std::uint64_t workspace) noexcept;
+      static bool ownerBarePrompt(const WorkspaceStore& workspaces, const state::memory::Clients& clients, std::uint64_t workspace) noexcept;
 
       template <typename Panes>
-      [[tbc::generic]] inline void open(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const OpenPane& request) {
+      [[tbc::generic]] inline void open(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const OpenPane& request) {
         ds::Option<std::uint64_t> pane;
         bool created = false;
 
@@ -104,8 +104,8 @@ export {
             throw RequestError{FailureCode::invalid_request, "default pane launch is missing"};
           }
 
-          LaunchDirectory directory;
-          const auto launch = resolveLaunchDirectory(model, requireClient(clients, client_id), *request.launch, directory);
+          resources::workspaces::LaunchDirectory directory;
+          const auto launch = resources::workspaces::resolveLaunchDirectory(model, requireClient(clients, client_id), *request.launch, directory);
           const Workspace* workspace = nullptr;
 
           for (const auto* candidate : model.workspaces.items()) {
@@ -138,9 +138,9 @@ export {
       }
 
       template <typename Panes>
-      [[tbc::generic]] inline void createWorkspace(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateWorkspace& request) {
-        LaunchDirectory directory;
-        const auto launch = resolveLaunchDirectory(model, requireClient(clients, client_id), request.launch, directory);
+      [[tbc::generic]] inline void createWorkspace(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreateWorkspace& request) {
+        resources::workspaces::LaunchDirectory directory;
+        const auto launch = resources::workspaces::resolveLaunchDirectory(model, requireClient(clients, client_id), request.launch, directory);
 
         if (request.create_cwd && request.launch.cwd_source == 0) {
           createDirectories(launch.cwd);
@@ -165,19 +165,20 @@ export {
       };
 
       template <typename Panes>
-      [[tbc::generic]] inline void createTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateTab& request) {
+      [[tbc::generic]] inline void createTab(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreateTab& request) {
         createTab(model, panes, clients, Asked{.client_id = client_id}, request);
       }
+
       template <typename Panes>
-      [[tbc::generic]] inline void createTab(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreateTab& request) {
+      [[tbc::generic]] inline void createTab(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, Asked asked, const CreateTab& request) {
         const auto [client_id, kind] = asked;
 
         if (!acquireGeometry(model.panes, model.metrics, requireClient(clients, client_id), require(model.workspaces, request.workspace))) {
           throw RequestError{FailureCode::resource_limit, "workspace geometry is leased by another client"};
         }
 
-        LaunchDirectory directory;
-        const auto launch = resolveLaunchDirectory(model, requireClient(clients, client_id), request.launch, directory, request.workspace);
+        resources::workspaces::LaunchDirectory directory;
+        const auto launch = resources::workspaces::resolveLaunchDirectory(model, requireClient(clients, client_id), request.launch, directory, request.workspace);
         auto& workspace = require(model.workspaces, request.workspace);
         if (workspace.tabs.size() == maximum_tabs) {
           throw RequestError{FailureCode::resource_limit, "Workspace tab limit reached"};
@@ -215,7 +216,7 @@ export {
       // A tab launched without a client, in the colors of its workspace's geometry owner. The
       // clients that view its workspace, but `origin` (zero for none), are told of it.
       template <typename Panes>
-      [[tbc::generic]] inline std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const Clients& clients, const LaunchTab& request, std::uint64_t origin) {
+      [[tbc::generic]] inline std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const state::memory::Clients& clients, const LaunchTab& request, std::uint64_t origin) {
         if (request.launch.cwd_source != 0) {
           throw RequestError{FailureCode::invalid_request, "A background tab requires an explicit working directory"};
         }
@@ -230,10 +231,10 @@ export {
         workspace.tabs.emplace(memory_, tab_id, request.label);
         try {
           auto launch = request.launch;
-          LaunchDirectory directory;
+          resources::workspaces::LaunchDirectory directory;
 
           if (launch.cwd.empty()) {
-            launch.cwd = ownDirectory(directory, workspace.path);
+            launch.cwd = resources::workspaces::ownDirectory(directory, workspace.path);
           }
 
           const auto pane = panes.launch(model, {.owner_colors = ownerColors(model.workspaces, clients, request.workspace), .bare_prompt = ownerBarePrompt(model.workspaces, clients, request.workspace), .location = TabLocation{.workspace = {.id = request.workspace}, .tab_id = tab_id}, .size = request.size}, launch).core.id;
@@ -253,7 +254,7 @@ export {
       }
 
       template <typename Panes>
-      [[tbc::generic]] inline void launchTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const LaunchTab& request) {
+      [[tbc::generic]] inline void launchTab(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const LaunchTab& request) {
         const auto pane = launchBackground(model, panes, clients, request, client_id);
         const auto& launched = telar::runtime::requirePane(model.panes, pane);
 
@@ -261,11 +262,12 @@ export {
       }
 
       template <typename Panes>
-      [[tbc::generic]] inline void createPane(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreatePane& request) {
+      [[tbc::generic]] inline void createPane(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreatePane& request) {
         createPane(model, panes, clients, Asked{.client_id = client_id}, request);
       }
+
       template <typename Panes>
-      [[tbc::generic]] inline void createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request) {
+      [[tbc::generic]] inline void createPane(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, Asked asked, const CreatePane& request) {
         const auto [client_id, kind] = asked;
 
         const auto* workspace = model.workspaces.find(request.location.workspace.id);
@@ -281,7 +283,7 @@ export {
 
       // An editor pane on the request's files, in a tab of its own or beside a tab's panes.
       template <typename Panes>
-      [[tbc::generic]] inline void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Prepared& prepared) {
+      [[tbc::generic]] inline void createEditor(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, EditorRequest asked, const resources::editor::Prepared& prepared) {
         const auto client_id = asked.client_id;
         const auto& request = asked.request;
         // The program, the flag that makes it speak its UI protocol on its pipes, telar's own
@@ -326,7 +328,7 @@ export {
       // An explorer pane beside a tab's panes, with the windows the request gives it. A tab has
       // one at most: a second is refused.
       template <typename Panes>
-      [[tbc::generic]] inline void createExplorer(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request) {
+      [[tbc::generic]] inline void createExplorer(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request) {
         const auto location = request.location;
         const auto* workspace = model.workspaces.find(location.workspace.id);
         const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
@@ -349,8 +351,8 @@ export {
         }
 
         // The workspace's directory has storage of its own, which the new pane copies.
-        LaunchDirectory directory;
-        const auto started_in = ownDirectory(directory, require(model.workspaces, location.workspace).path);
+        resources::workspaces::LaunchDirectory directory;
+        const auto started_in = resources::workspaces::ownDirectory(directory, require(model.workspaces, location.workspace).path);
         const auto pane = panes.launchExplorer(model, {.location = location, .size = request.size}, started_in).core.id;
 
         try {
@@ -377,7 +379,7 @@ export {
 
       // Takes a pane whose program exited out of its tab, and the tab out of its workspace once empty.
       template <typename Panes>
-      [[tbc::generic]] inline void closeExited(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t identity) {
+      [[tbc::generic]] inline void closeExited(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t identity) {
         auto* pane = model.panes.find(identity);
         if (pane == nullptr) {
           return;
@@ -407,7 +409,7 @@ export {
       }
 
       template <typename Panes>
-      [[tbc::generic]] inline void holdTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const HoldTab& request) {
+      [[tbc::generic]] inline void holdTab(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id, const HoldTab& request) {
         TELAR_TRACE("runtime.holdTab");
         const auto* workspace = model.workspaces.find(request.location.workspace.id);
         if (request.location.workspace.kind != WorkspaceLocation::Kind::workspace || workspace == nullptr || workspace->tab(request.location.tab_id) == nullptr) {
@@ -429,7 +431,7 @@ export {
       }
 
       template <typename Panes>
-      [[tbc::generic]] inline void releaseHeldTabs(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id) {
+      [[tbc::generic]] inline void releaseHeldTabs(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t client_id) {
         while (auto* client = clients.find(client_id)) {
           const auto location = client->held_tabs.pop();
           if (!location) {
@@ -442,11 +444,11 @@ export {
 
       void closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request);
 
-      void closeWorkspace(RuntimeModel& model, Clients& clients, std::uint64_t identity);
+      void closeWorkspace(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t identity);
 
-      static void tabSnapshot(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
+      static void sendTabSnapshot(RuntimeModel& model, state::memory::Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
 
-      static void workspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request);
+      static void sendWorkspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request);
 
       // Not inlined: StateProjection::prepare runs for every lane of every client write and publishes the
       // list only when it changed; its locals in that frame would put each write on stack pages that cost
@@ -454,7 +456,7 @@ export {
       [[gnu::noinline]] static void publishList(const RuntimeModel& model, ClientSession& client);
 
       // Marks the clients viewing the workspaces changed since the last delivery for a resync.
-      void deliverNotices(Clients& clients) noexcept;
+      void deliverNotices(state::memory::Clients& clients) noexcept;
 
     private:
       struct Notice {
@@ -467,7 +469,7 @@ export {
       void notify(std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
 
       template <typename Panes>
-      [[tbc::generic]] inline void releaseEmptyTab(RuntimeModel& model, Panes& panes, Clients& clients, TabLocation location) {
+      [[tbc::generic]] inline void releaseEmptyTab(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, TabLocation location) {
         const auto* workspace = model.workspaces.find(location.workspace.id);
         const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
         if (tab == nullptr || !tab->panes.empty() || tabHeld(clients, location)) {
@@ -492,7 +494,7 @@ export {
       // Tells each client viewing the closed tab's workspace, after `seen` notes it; one whose queue
       // is full resynchronizes the workspace instead.
       template <typename Seen>
-      [[tbc::generic]] inline static void broadcastTabClosed(Clients& clients, const TabClosed& closed, const Seen& seen) noexcept {
+      [[tbc::generic]] inline static void broadcastTabClosed(state::memory::Clients& clients, const TabClosed& closed, const Seen& seen) noexcept {
         deliver(clients, [&](const ClientSession& client) {
           return client.connection.flags().negotiated && client.workspace == closed.location.workspace.id;
         },
@@ -507,7 +509,7 @@ export {
       static TabClosed removeTab(RuntimeModel& model, TabLocation location);
 
       template <typename Panes>
-      [[tbc::generic]] inline void leaveEmptyViews(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t workspace) noexcept {
+      [[tbc::generic]] inline void leaveEmptyViews(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, std::uint64_t workspace) noexcept {
         for (const auto* pane : model.panes.items()) {
           if (pane != nullptr && pane->location.workspace.id == workspace && pane->exit_status) {
             return;
@@ -541,7 +543,7 @@ export {
       };
 
       template <typename Panes>
-      [[tbc::generic]] inline std::uint64_t createRoot(RuntimeModel& model, Panes& panes, Clients& clients, const WorkspaceOpening& opening) {
+      [[tbc::generic]] inline std::uint64_t createRoot(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, const WorkspaceOpening& opening) {
         const auto& [client_id, launch, size, name, replace_view] = opening;
 
         if (model.next_tab_id == 0 || model.workspaces.nextCounter() == 0) {
@@ -598,7 +600,7 @@ export {
       };
 
       template <typename Panes>
-      [[tbc::generic]] inline std::uint64_t createAt(RuntimeModel& model, Panes& panes, Clients& clients, const TabOpening& opening) {
+      [[tbc::generic]] inline std::uint64_t createAt(RuntimeModel& model, Panes& panes, state::memory::Clients& clients, const TabOpening& opening) {
         const auto& [client_id, location, requested, size, kind] = opening;
         auto launch = requested;
 
@@ -608,18 +610,18 @@ export {
           throw RequestError{FailureCode::resource_limit, "workspace geometry is leased by another client"};
         }
 
-        LaunchDirectory directory;
+        resources::workspaces::LaunchDirectory directory;
 
-        launch = resolveLaunchDirectory(model, client, launch, directory, location);
+        launch = resources::workspaces::resolveLaunchDirectory(model, client, launch, directory, location);
         if (requireTab(model.workspaces, location).panes.size() == maximum_panes_per_tab) {
           throw RequestError{FailureCode::resource_limit, "Tab pane limit reached"};
         }
 
         // The workspace's directory has storage of its own: the launch may still view `directory`.
-        LaunchDirectory fallback;
+        resources::workspaces::LaunchDirectory fallback;
 
         if (launch.cwd.empty()) {
-          launch.cwd = ownDirectory(fallback, require(model.workspaces, location.workspace).path);
+          launch.cwd = resources::workspaces::ownDirectory(fallback, require(model.workspaces, location.workspace).path);
         }
 
         // An editor's plugins and state are kept apart from the user's own Neovim, and from telar's files.
@@ -669,7 +671,5 @@ export {
       bool overflowed_ = false;
     };
 
-
   }
 }
-
