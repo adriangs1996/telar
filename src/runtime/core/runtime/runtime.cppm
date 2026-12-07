@@ -865,6 +865,14 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<resources::review::ReviewRequest>>
+        [[tbc::generic]] inline auto lend() {
+          return [&owner = runtime](resources::review::ReviewRequest&& request) {
+            owner.askReview(std::move(request));
+          };
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<CreateNvimPane>>
         [[tbc::generic]] inline auto lend() {
           return [&background = runtime.background_](const ClientSession& client, const CreateNvimPane& request) {
@@ -1001,11 +1009,6 @@ export {
 
       void handle(std::uint64_t identity, const CreateExplorerPane& message);
       // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
-      void handle(std::uint64_t identity, const NvimReview& message);
-      void handle(std::uint64_t identity, const NvimSlotMeasured& message);
-      void handle(std::uint64_t identity, const NvimCardAction& message);
-      void handle(std::uint64_t identity, const QueryReview& message);
-      void handle(std::uint64_t identity, const ReviewComment& message);
       // The explorer's requests on files, each answered on the files worker.
 
       void handle(std::uint64_t identity, const KeepPlaces& message);

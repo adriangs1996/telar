@@ -896,6 +896,19 @@ export {
         resource_.editorRequest(panes_, client, pane_id, std::forward<Request>(request));
       }
 
+      // Gives the editor `pane_id`, which the client shows, to the client to drive: its review's
+      // cards go to that client's window. `cwd` takes the editor's directory.
+      inline void drive(const ClientSession& client, std::uint64_t pane_id, ds::String<ConcurrentMemory>& cwd) {
+        auto pane = requireNvim(panes_, pane_id);
+
+        if (client.attachment(pane_id) == nullptr) {
+          throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
+        }
+
+        cwd.assign(pane.core.cwd.view());
+        pane.body.driver = client.id;
+      }
+
       // Asks the editor of `request.pane_id` for its buffers, for a client that shows it; the
       // answer goes to that client as Neovim gives it. One question at a time: a newer one takes
       // the place of the one before.

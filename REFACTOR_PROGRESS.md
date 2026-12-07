@@ -30,12 +30,15 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] history watch (WatchHistory) y la publicación de cambios: `history/watch` declara `Watch` (escribe la sesión que pide, excepción de la regla 4) y `PublishChanges` (`OnFinished<HistoryChanged>`, `Calls<resources::Clients>` → `tellHistoryWatchers`). `resources/history` sube en las capas por encima de `resources/clients`; `description_test` pasa a `resources/history/tests` (el checker lo pide)
 - [ ] history record_command (OnEvent<CommandFinished>): va con agents. El fin de un comando lo ve la observación de agents (`processor.cppm`, `recordHistory`), que nace como evento en esa fase
 - [x] history `Reader`: decidido no separarlo. La regla 4 solo veta `Writes<T>` a quien no es dueño y las consultas son de history. Separarlo pide envolver en un `[[tbc::shared]]` la conexión que comparten los carriles de una historia en memoria, que usan todos los writers: coste sin regla que lo pida
-- [ ] review open (NvimReview)
-- [ ] review query (QueryReview)
-- [ ] review comment (ReviewComment)
-- [ ] review act_on_cards (NvimCardAction, NvimSlotMeasured)
+- [x] review open (NvimReview): el editor pasa a quien lo conduce por `Editors::drive`
+- [x] review query (QueryReview)
+- [x] review comment (ReviewComment): la entrada nombra el pane; el autor (proveedor del agente) lo resuelve el carril, que ya lee agents
+- [x] review act_on_cards (NvimCardAction, NvimSlotMeasured)
 - [ ] review: la orquestación (`askReview`, `reviewed`, `askReviewNext`, `deliverReview`, avisos al
-      editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces
+      editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces.
+      Las entradas montan la `ReviewRequest` y la pasan con `Passes<ReviewRequest>`, que hoy presta
+      el Runtime (`askReview`: worktrees, agents, evidencias). La orquestación sale con agents y
+      workspaces, porque llama a los dos (`startReviewer` abre un pane en un workspace)
 - [ ] agents ReportAgentCommand (hoy `History::recordAgentCommand` desde el adaptador)
 - [x] editor configure (NvimConfiguration), opción A. Comprobado: el arranque de Neovim no pasaba
       por el worker (CreateNvimPane provisionaba y lanzaba en el loop). Ahora pasa:
@@ -43,7 +46,8 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
       - `editor/open` (loop) guarda una copia de CreateNvimPane en `editor::Opening` y la pasa a
         `editor/prepare` (workers, `OnPassed`), que provisiona Neovim (escribe el init.lua de telar)
         en la misma cola FIFO y devuelve programa e init al loop (`EncodedReply::handBack`, un tag 0
-        que ningún mensaje del servidor usa). El loop lanza el pane al recibirlo.
+        que ningún mensaje del servidor usa: un `static_assert` en `connection.cppm` lo comprueba con
+        `serverTagName`, que nombra cada tag de lib/wire). El loop lanza el pane al recibirlo.
       - `Provision` es estado de disco del editor (lo presta `EditorService`, con `data_home` y el
         directorio de la configuración); `RuntimeOptions::editor_configuration` desaparece.
       - NvimOpen no arranca Neovim: abre un fichero en uno que ya corre.

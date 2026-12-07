@@ -5,7 +5,7 @@ telar_add_domain(runtime resources/review
     flags/flags.cpp
     sessions/sessions.cpp
     worker/worker.cpp
-  DEPS dispatch sqlite workers telar::lua)
+  DEPS dispatch sqlite workers nvim state/memory resources/panes telar::lua)
 telar_add_entry(review open)
 telar_add_entry(review query)
 telar_add_entry(review comment)
