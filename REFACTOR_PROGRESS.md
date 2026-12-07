@@ -66,29 +66,28 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 
 ## Fase actual
 
-Fase 5 casi cerrada. Hechos: panes (Move, Rename, Refactor), la deuda de la lista (vacía: ninguna
-casilla abierta), agents (Move `2b70cdb49`, Rename `47b031356`, Refactor `d18279a7d`), workspaces
-(Move `b3d7d8135`, Rename `c15d932e6`, Refactor en `0311984c0` y `10bf1e54b`), la orquestación de
-review (`c078bc1e2`) y history record_command (`d2486d6f0`).
+Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
 
-Último paso de workspaces, hecho: `workspaces/open_editor` (`OnFinished<editor::Answered>`) saca
-`Runtime::openEditor`: coloca el pane del editor que preparó su worker y toma la petición guardada
-por `Calls<editor::Opening>` (su interfaz `take`; editor está por debajo de workspaces).
+### Plan de la fase 6 (orden de commits)
 
-Quedan en el Runtime (`runtime.cppm`) tres `handle`, todos de servicios de `core/` que se mueven en
-la fase 6:
-- `ExecutionRequest` (`panes/execute_command`): `ExecutionService` (`core/execution_service`).
-- `VerifyPaneDescent` (`panes/verify_descent`): `DescentService` (`descents_`) y su `schedule`.
-- `CompleteClipboardDesktop` (`panes/paste`): ya corre su entrada; el Runtime le presta el callback
-  de interés de lectura de `media_` (`MediaService`, `core/media_service`).
-Y dos `on` de oyentes sin `run`: `agents/observe_panes` con `PtyServiced` (`observations_`, camino
-caliente) y `clients/drop_unreachable` (`dropClient`).
-
-Fase 6, lo siguiente: mover lo que queda de `core/` a su recurso o dominio (`media_service`,
-`execution_service`, `client_control`, `delivery`, `persistence`, `runtime_telemetry`,
-`worker_lane`, `attachment_staging`), con los tres `handle` y los dos `on` de arriba; borrar
-`core/` y la clase `Runtime` (el loop y su `Lender` quedan en el nivel que componga los recursos);
-pasar las reglas del checker a error; y la regla 6 (disco detrás de un concept con `Result<>`).
+1. Tokens por entrada: `dispatch::Polled<Poller, Table>` envuelve el poller de la composición y
+   da `token<Source>(identidad)` con el id que la tabla asigna (`EntryList::token`); cada recurso
+   declara las fuentes que vigila (`clients::Listener`, `clients::Handshake`,
+   `clients::Connection`, `panes::Pty`, las de las ejecuciones y una por worker). Muere
+   `EventSource` (`host/stream_read_buffer`); `route` pasa a `Entries::readable`.
+2. `route` a entradas `OnReadable`: `clients/accept`, `clients/admit`, `clients/serve` (lee el
+   socket y entrega cada mensaje a dispatch), `panes/serve_pty` (hoy `paneEvent`),
+   `panes/execute_command` (pipes de la ejecución), y una entrada por worker que recoge lo suyo
+   (hoy `collectBackground`). Las respuestas genéricas del pool las entrega dispatch. `SIGCHLD`
+   como `OnSignal`. `dropClient` anuncia `ClientLeft`, que escuchan los dueños.
+3. `publish` a entradas `OnInterval` que devuelven su próximo plazo (fold de `min`).
+4. Lo que queda de `core/` a su dueño (checker, regla del ancestro común); la clase `Runtime`
+   desaparece: el bucle es `dispatch` (`dispatch/loop`) y la composición, `server/` (los
+   miembros y sus `lend`). Se borra `core/`.
+5. Regla 6: disco detrás de un concept por estado de disco, con los errores en `Result<>`;
+   `history::Reader` si sigue abierto.
+6. Reglas 11 y 12 del checker en error, cero avisos.
+7. Prueba: añadir y quitar una request tocando solo `lib/wire` y una carpeta.
 
 ### Diseño del Refactor de panes (decidido)
 
