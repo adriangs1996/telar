@@ -8,7 +8,7 @@ import telar.runtime.resources.files.touches;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
-import telar.runtime.nvim.provision;
+import telar.runtime.resources.editor.provision;
 import telar.runtime.resources.search.path_index;
 import telar.ghostty.vt;
 import telar.sys.process;

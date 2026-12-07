@@ -1,4 +1,4 @@
-module telar.runtime.nvim.provision;
+module telar.runtime.resources.editor.provision;
 
 import std;
 import telar.sys.posix;

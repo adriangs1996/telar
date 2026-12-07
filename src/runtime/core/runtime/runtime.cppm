@@ -15,7 +15,7 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;
-import telar.runtime.nvim.provision;
+import telar.runtime.resources.editor.provision;
 
 import telar.runtime.agents.description_generator;
 import telar.runtime.core.persistence.session_store;

@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.workspaces.editors.remote_editor;
+module telar.runtime.resources.editor.remote_editor;
 
 import std;
 import telar.base.text;

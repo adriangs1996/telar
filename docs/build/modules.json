@@ -184,7 +184,6 @@
       "traffic",
       "traffic/proxy",
       "plugins",
-      "workspaces/editors",
       "core/persistence",
       "core",
       "server",
@@ -961,7 +960,6 @@
     "src/runtime/metrics/monitor/monitor.cppm": "telar.runtime.metrics.monitor",
     "src/runtime/nvim/editor/editor.cppm": "telar.runtime.nvim.editor",
     "src/runtime/nvim/frames/frames.cppm": "telar.runtime.nvim.frames",
-    "src/runtime/nvim/provision/provision.cppm": "telar.runtime.nvim.provision",
     "src/runtime/nvim/redraw/redraw.cppm": "telar.runtime.nvim.redraw",
     "src/runtime/nvim/rpc/rpc.cppm": "telar.runtime.nvim.rpc",
     "src/runtime/nvim/screen/screen.cppm": "telar.runtime.nvim.screen",
@@ -1000,6 +998,8 @@
     "src/runtime/resources/editor/navigate/navigate.cppm": "telar.runtime.resources.editor.navigate",
     "src/runtime/resources/editor/open/open.cppm": "telar.runtime.resources.editor.open",
     "src/runtime/resources/editor/open_from_pane/open_from_pane.cppm": "telar.runtime.resources.editor.open_from_pane",
+    "src/runtime/resources/editor/provision/provision.cppm": "telar.runtime.resources.editor.provision",
+    "src/runtime/resources/editor/remote_editor/remote_editor.cppm": "telar.runtime.resources.editor.remote_editor",
     "src/runtime/resources/editor/send_input/send_input.cppm": "telar.runtime.resources.editor.send_input",
     "src/runtime/resources/files/browse/browse.cppm": "telar.runtime.resources.files.browse",
     "src/runtime/resources/files/change_files/change_files.cppm": "telar.runtime.resources.files.change_files",
@@ -1161,7 +1161,6 @@
     "src/runtime/transport/connection/connection.cppm": "telar.runtime.transport.connection",
     "src/runtime/workers/background_executor/background_executor.cppm": "telar.runtime.workers.background_executor",
     "src/runtime/workers/request_worker/request_worker.cppm": "telar.runtime.workers.request_worker",
-    "src/runtime/workspaces/editors/remote_editor/remote_editor.cppm": "telar.runtime.workspaces.editors.remote_editor",
     "src/runtime/workspaces/git_probe/git_probe.cppm": "telar.runtime.workspaces.git_probe",
     "src/runtime/workspaces/git_status/git_status.cppm": "telar.runtime.workspaces.git_status"
   },
@@ -1688,8 +1687,7 @@
     ],
     "src/runtime/nvim": [
       "telar.runtime.nvim.editor",
-      "telar.runtime.nvim.frames",
-      "telar.runtime.nvim.provision"
+      "telar.runtime.nvim.frames"
     ],
     "src/runtime/plugins": [
       "telar.runtime.plugins.run_worker",
@@ -1704,6 +1702,8 @@
       "telar.runtime.resources.completion",
       "telar.runtime.resources.completion.shell_words",
       "telar.runtime.resources.completion.words",
+      "telar.runtime.resources.editor.provision",
+      "telar.runtime.resources.editor.remote_editor",
       "telar.runtime.resources.files",
       "telar.runtime.resources.files.moves",
       "telar.runtime.resources.files.touches",
@@ -1780,7 +1780,6 @@
       "telar.runtime.workers.request_worker"
     ],
     "src/runtime/workspaces": [
-      "telar.runtime.workspaces.editors.remote_editor",
       "telar.runtime.workspaces.git_probe",
       "telar.runtime.workspaces.git_status"
     ]

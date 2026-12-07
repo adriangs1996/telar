@@ -5,7 +5,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.nvim.provision;
+import telar.runtime.resources.editor.provision;
 import telar.wire.nvim;
 import telar.wire.vocabulary;
 import telar.base.ds;

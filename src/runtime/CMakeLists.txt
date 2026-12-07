@@ -151,7 +151,7 @@ foreach(domain IN ITEMS diagnostics transport dispatch server/config host sqlite
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review
     resources/agents resources/panes resources/workspaces dispatch/entry_table
     traffic/http1 traffic/http traffic/exchange_capture traffic/http2 traffic/tls traffic/redirect
-    traffic traffic/proxy plugins workspaces/editors core/persistence core server)
+    traffic traffic/proxy plugins core/persistence core server)
   add_subdirectory(${domain})
 endforeach()
 

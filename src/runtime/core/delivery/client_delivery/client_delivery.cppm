@@ -9,7 +9,7 @@ import telar.tbc;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 
-import telar.runtime.workspaces.editors.remote_editor;
+import telar.runtime.resources.editor.remote_editor;
 import telar.runtime.resources.search.text_search;
 import telar.wire.vocabulary;
 import telar.wire.content;

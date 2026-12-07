@@ -21,7 +21,7 @@ import telar.base.text.json;
 import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.workspaces.editors.remote_editor;
+import telar.runtime.resources.editor.remote_editor;
 import telar.runtime.resources.search.path_index;
 import telar.runtime.workers.request_worker;
 import telar.runtime.resources.completion.suggestions.generator;

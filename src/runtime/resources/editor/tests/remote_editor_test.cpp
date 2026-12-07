@@ -13,7 +13,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.workspaces.editors.remote_editor;
+import telar.runtime.resources.editor.remote_editor;
 import telar.runtime.workers.background_executor;
 import telar.runtime.host.process_probe;
 import telar.runtime.transport.connection;

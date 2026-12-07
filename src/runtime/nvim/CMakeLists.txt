@@ -2,7 +2,6 @@ telar_add_domain(runtime nvim
   SOURCES
     editor/editor.cpp
     frames/frames.cpp
-    provision/provision.cpp
     redraw/redraw.cpp
     rpc/rpc.cpp
     screen/screen.cpp

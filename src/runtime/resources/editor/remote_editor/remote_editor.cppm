@@ -1,4 +1,4 @@
-export module telar.runtime.workspaces.editors.remote_editor;
+export module telar.runtime.resources.editor.remote_editor;
 
 import std;
 import telar.sys.posix;
