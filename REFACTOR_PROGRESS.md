@@ -192,6 +192,25 @@ Pendiente de history, con motivo:
 - Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
   (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
 
+## Fase 4: editor
+
+- `workspaces/editors` → `resources/editor/remote_editor`, `nvim/provision` → `resources/editor/provision`
+  (con sus tests). `nvim/` se queda: lo usan state/memory (NvimBody), panes y editor.
+  Renombres: `NvimProvision`→`editor::Provision`, `RemoteEditor`→`editor::RemoteEditor`; `NvimHost`,
+  `pinnedNeovim`, `nvimEnvironment`, `mirrorNvimConfiguration`… pasan a `resources::editor`.
+- open_from_pane corre en el worker del editor por `WorkerLane<EditorService>`: `RemoteEditor`
+  (owner `editor`, place disk) se presta como `Writes<editor::RemoteEditor>`. `EditorService` queda
+  en core como estado del hilo del editor (presta también `search::TextSearch`, de otro recurso):
+  es composición, y se va con ella en la fase 6. El paso del loop de OpenEditor (buscar editores
+  candidatos en la pestaña) sigue en el Runtime hasta Panes.
+- send_input, navigate, answer_prompts, list_buffers y open pasan por `PaneService::editorRequest`
+  (poller y cierre del pane): esperan a la interfaz de panes (fase 5).
+- **Pregunta abierta (configure)**: la regla 3 prohíbe estado de disco en una entrada del loop, y
+  NvimConfiguration escribe la configuración en disco en el loop a propósito: la GUI la manda al
+  conectar y puede abrir un editor justo después; en un worker, Neovim podría arrancar antes de que
+  esté escrita. Sigue en el Runtime; decidir en la fase 6 (worker + orden con CreateNvimPane, o
+  excepción documentada).
+
 ## Fase 4: worktrees
 
 - `workspaces/worktrees` (sonda git) → `resources/worktrees/git_probe`; la detección sale de

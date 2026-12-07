@@ -44,7 +44,9 @@ namespace telar::runtime {
         history_(memory, history),
         history_reader_(history),
         history_reads_(memory, history_reader_),
-        editor_(memory, editor),
+        // An editor's request and a search of text decode a few paths and short fields.
+        editor_lane_(memory, editor, std::size_t{1024}),
+        editor_(memory, editor_lane_),
         // A suggestion request decodes a prompt and a few short fields.
         suggestion_lane_(memory, suggestions, std::size_t{1024}),
         suggestions_(memory, suggestion_lane_),

@@ -3,6 +3,7 @@ export module telar.runtime.resources.editor.remote_editor;
 import std;
 import telar.sys.posix;
 import telar.tbc;
+import telar.runtime.dispatch;
 
 import telar.runtime.workers.background_executor;
 import telar.runtime.transport.connection;
@@ -19,6 +20,11 @@ export {
   namespace telar::runtime::resources::editor {
 
     class RemoteEditor {
+    public:
+      // The editors of this host it reuses, found in their files and sockets.
+      static constexpr std::string_view owner = "editor";
+      static constexpr dispatch::Place place = dispatch::Place::disk;
+
     private:
       using Clock = std::chrono::steady_clock;
 

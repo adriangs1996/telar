@@ -17,7 +17,6 @@ import telar.platform.paths;
 import telar.base.text.utf8;
 import telar.base.ds;
 import telar.wire.clipboard;
-import telar.runtime.core.worker_lane;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -777,18 +776,6 @@ namespace telar::runtime {
       : editor_(memory),
         search_(memory) {}
 
-  void EditorService::process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
-    constexpr std::size_t decode_scratch_bytes = 1024;
-    ds::Array<Byte, decode_scratch_bytes> scratch{};
-
-    if (runWorkerEntry(*this, scratch.viewMut(), payload, reply, context)) {
-      return;
-    }
-
-    DecodeStorage storage{scratch.viewMut()};
-
-    editor_.open(Codec::decode<OpenEditor>(payload, storage), context, reply);
-  }
 
 
 }
