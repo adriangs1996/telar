@@ -3,6 +3,31 @@ include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/TelarBuild.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/TelarChecks.cmake")
 
+# Every target that provides C++ modules compiles through cmake/scripts/bmi-launcher.sh, which
+# keeps a BMI whose bytes did not change, so that Ninja's restat skips the units importing it. The
+# launcher is set on each target once every folder has declared its own: CMAKE_CXX_COMPILER_LAUNCHER
+# would also reach the managed dependencies, whose cache keys name it.
+function(_telar_bmi_launcher directory)
+  get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+  foreach(target IN LISTS targets)
+    get_target_property(module_sets ${target} CXX_MODULE_SETS)
+    if(module_sets)
+      get_target_property(launcher ${target} CXX_COMPILER_LAUNCHER)
+      if(NOT launcher)
+        set(launcher)
+      endif()
+      set_property(TARGET ${target} PROPERTY CXX_COMPILER_LAUNCHER "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scripts/bmi-launcher.sh" ${launcher})
+    endif()
+  endforeach()
+  get_property(folders DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+  foreach(folder IN LISTS folders)
+    _telar_bmi_launcher("${folder}")
+  endforeach()
+endfunction()
+if(CMAKE_GENERATOR MATCHES "Ninja" AND NOT WIN32)
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _telar_bmi_launcher "${CMAKE_SOURCE_DIR}")
+endif()
+
 # How every telar library, domain and test is declared. A library or domain is a
 # static archive whose module interfaces are every .cppm below its folder; a test
 # builds beside the process it tests. Each helper registers its target for the
