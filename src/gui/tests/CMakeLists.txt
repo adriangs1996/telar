@@ -288,7 +288,7 @@ if(TELAR_GUI_NATIVE)
   endif()
   telar_add_test(gui-quick-test QT NO_TEST SOURCES quick_test.cpp LIBRARIES gui-quick gui-quickplugin gui-qt-test-fixtures telar::gui::qt::testing gui-test-window-activation gui-test-fixtures)
   telar_add_qt_test_moc(gui-quick-test)
-  target_compile_definitions(gui-quick-test PRIVATE TELAR_REVIEW_FIXTURE="${CMAKE_SOURCE_DIR}/src/runtime/review/tools/review-fixture.sh")
+  target_compile_definitions(gui-quick-test PRIVATE TELAR_REVIEW_FIXTURE="${CMAKE_SOURCE_DIR}/src/runtime/resources/review/tools/review-fixture.sh")
   qt_add_resources(gui-quick-test gui-machine-wizard-fixtures
     PREFIX "/telar/machine-wizard"
     BASE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/machine-wizard"

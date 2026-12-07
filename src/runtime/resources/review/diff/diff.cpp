@@ -1,4 +1,4 @@
-module telar.runtime.review.diff;
+module telar.runtime.resources.review.diff;
 
 import std;
 import telar.base.memory.allocators;

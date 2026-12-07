@@ -1,9 +1,9 @@
-module telar.runtime.review.worker;
+module telar.runtime.resources.review.worker;
 
 import std;
 import telar.base.memory.allocators;
 import telar.tbc;
-import telar.runtime.review.service;
+import telar.runtime.resources.review.service;
 
 namespace telar::runtime {
 

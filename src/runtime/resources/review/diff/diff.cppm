@@ -1,6 +1,6 @@
 // What changed between two states of a repository, as git's diff says, read into hunks a review
 // shows: which files, in which group, and each hunk's lines and stable id.
-export module telar.runtime.review.diff;
+export module telar.runtime.resources.review.diff;
 
 import std;
 import telar.base.memory.allocators;

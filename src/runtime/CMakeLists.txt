@@ -55,12 +55,12 @@ configure_file(plugins/bootstrap.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/p
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua" TELAR_TRAFFIC_API)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/traffic_api.lua")
 configure_file(plugins/traffic_api.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/traffic_api.inc" @ONLY)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua" TELAR_REVIEW_FLAGS)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/review/flags/flags.lua")
-configure_file(review/flags/flags.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/review_flags.inc" @ONLY)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/review/service/pi_reviewer.ts" TELAR_PI_REVIEWER)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/review/service/pi_reviewer.ts")
-configure_file(review/service/pi_reviewer.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/pi_reviewer.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review/flags/flags.lua" TELAR_REVIEW_FLAGS)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review/flags/flags.lua")
+configure_file(resources/review/flags/flags.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/review_flags.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/review/service/pi_reviewer.ts" TELAR_PI_REVIEWER)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/review/service/pi_reviewer.ts")
+configure_file(resources/review/service/pi_reviewer.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/pi_reviewer.inc" @ONLY)
 # The shell integration scripts are compiled in: remote hosts receive only the executables.
 foreach(script IN ITEMS "ZSHENV=zshenv.zsh" "ZSH=telar.zsh" "BASH=telar.bash" "FISH=telar.fish" "SSH=ssh.sh" "REMOTE=remote.sh")
   string(REPLACE "=" ";" script "${script}")
@@ -145,7 +145,7 @@ endif()
 
 # The domains of docs/build/modules.json (process_layers), lowest first.
 foreach(domain IN ITEMS diagnostics transport dispatch server/config host sqlite workers resources/completion/suggestions
-    terminal/shell_integration resources/completion/words resources/completion/shell_words workspaces nvim metrics terminal history review
+    terminal/shell_integration resources/completion/words resources/completion/shell_words workspaces nvim metrics terminal history
     terminal/command_capture terminal/graphics agents traffic/tap agents/observation
     state/memory resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review

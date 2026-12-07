@@ -1,12 +1,12 @@
 // The review's thread, as the runtime's thread sees it: requests wait in order, a bounded number
 // of them, and each result is handed back once the service answered it.
-export module telar.runtime.review.worker;
+export module telar.runtime.resources.review.worker;
 
 import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.tbc;
-import telar.runtime.review.service;
+import telar.runtime.resources.review.service;
 import telar.runtime.workers.request_worker;
 
 export namespace telar::runtime {

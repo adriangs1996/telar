@@ -1,6 +1,6 @@
 // review.db: what survives a restart of a review, by its key: the hunks viewed and the comments.
 // Staged state is git's index, never stored here.
-export module telar.runtime.review.store;
+export module telar.runtime.resources.review.store;
 
 import std;
 import telar.base.ds;

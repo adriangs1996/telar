@@ -3,8 +3,8 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.base.ds;
-import telar.runtime.review.tests.fixture;
-import telar.runtime.review.diff;
+import telar.runtime.resources.review.tests.fixture;
+import telar.runtime.resources.review.diff;
 import telar.wire.review;
 
 namespace {

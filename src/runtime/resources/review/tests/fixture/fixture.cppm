@@ -1,6 +1,6 @@
 // The scrollback fixture of the review's tests: the repository review-fixture.sh builds in a
 // directory of its own, and the shell its cases run git in.
-export module telar.runtime.review.tests.fixture;
+export module telar.runtime.resources.review.tests.fixture;
 
 import std;
 import telar.testing;

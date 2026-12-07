@@ -152,7 +152,6 @@
       "metrics",
       "terminal",
       "history",
-      "review",
       "terminal/command_capture",
       "terminal/graphics",
       "agents",
@@ -1050,8 +1049,14 @@
     "src/runtime/resources/panes/verify_descent/verify_descent.cppm": "telar.runtime.resources.panes.verify_descent",
     "src/runtime/resources/review/act_on_cards/act_on_cards.cppm": "telar.runtime.resources.review.act_on_cards",
     "src/runtime/resources/review/comment/comment.cppm": "telar.runtime.resources.review.comment",
+    "src/runtime/resources/review/diff/diff.cppm": "telar.runtime.resources.review.diff",
+    "src/runtime/resources/review/flags/flags.cppm": "telar.runtime.resources.review.flags",
     "src/runtime/resources/review/open/open.cppm": "telar.runtime.resources.review.open",
     "src/runtime/resources/review/query/query.cppm": "telar.runtime.resources.review.query",
+    "src/runtime/resources/review/service/service.cppm": "telar.runtime.resources.review.service",
+    "src/runtime/resources/review/store/store.cppm": "telar.runtime.resources.review.store",
+    "src/runtime/resources/review/tests/fixture/fixture.cppm": "telar.runtime.resources.review.tests.fixture",
+    "src/runtime/resources/review/worker/worker.cppm": "telar.runtime.resources.review.worker",
     "src/runtime/resources/search/find_paths/find_paths.cppm": "telar.runtime.resources.search.find_paths",
     "src/runtime/resources/search/find_text/find_text.cppm": "telar.runtime.resources.search.find_text",
     "src/runtime/resources/search/path_index/path_index.cppm": "telar.runtime.resources.search.path_index",
@@ -1073,12 +1078,6 @@
     "src/runtime/resources/worktrees/launch/launch.cppm": "telar.runtime.resources.worktrees.launch",
     "src/runtime/resources/worktrees/list/list.cppm": "telar.runtime.resources.worktrees.list",
     "src/runtime/resources/worktrees/worktrees.cppm": "telar.runtime.resources.worktrees",
-    "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
-    "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
-    "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
-    "src/runtime/review/store/store.cppm": "telar.runtime.review.store",
-    "src/runtime/review/tests/fixture/fixture.cppm": "telar.runtime.review.tests.fixture",
-    "src/runtime/review/worker/worker.cppm": "telar.runtime.review.worker",
     "src/runtime/server/config/loader/loader.cppm": "telar.runtime.server.config.loader",
     "src/runtime/server/server/server-tap.cppm": "telar.runtime.server.server:tap",
     "src/runtime/server/server/server.cppm": "telar.runtime.server.server",
@@ -1205,7 +1204,7 @@
     "src/gui/tests/platform/private_clipboard.hpp": "Objective-C++ ABI",
     "src/gui/tests/platform/window_activation.hpp": "Objective-C++ ABI",
     "src/gui/tools/animation_presentation.hpp": "Objective-C++ ABI",
-    "src/runtime/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled"
+    "src/runtime/resources/review/tests/fixtures/scrollback/base/src/ring.hpp": "Test data: a file of the review fixture repository, copied by review-fixture.sh, never compiled"
   },
   "macro_headers": [
     "lib/base/include/telar_base/diagnostics/config.hpp",
@@ -1710,15 +1709,13 @@
       "telar.runtime.resources.history",
       "telar.runtime.resources.limits",
       "telar.runtime.resources.monitor",
+      "telar.runtime.resources.review.service",
+      "telar.runtime.resources.review.worker",
       "telar.runtime.resources.search.path_index",
       "telar.runtime.resources.search.paths",
       "telar.runtime.resources.search.text_search",
       "telar.runtime.resources.worktrees",
       "telar.runtime.resources.worktrees.git_probe"
-    ],
-    "src/runtime/review": [
-      "telar.runtime.review.service",
-      "telar.runtime.review.worker"
     ],
     "src/runtime/server": [
       "telar.runtime.server.server"

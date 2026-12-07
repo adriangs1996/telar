@@ -1,11 +1,11 @@
-module telar.runtime.review.flags;
+module telar.runtime.resources.review.flags;
 
 import std;
 import telar.base.ds;
 import telar.base.history.secrets;
 import telar.base.memory.allocators;
 import telar.lua;
-import telar.runtime.review.diff;
+import telar.runtime.resources.review.diff;
 import telar.wire.review;
 
 namespace telar::runtime {

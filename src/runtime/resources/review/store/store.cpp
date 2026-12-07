@@ -1,4 +1,4 @@
-module telar.runtime.review.store;
+module telar.runtime.resources.review.store;
 
 import std;
 import telar.base.ds;

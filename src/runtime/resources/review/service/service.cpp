@@ -1,4 +1,4 @@
-module telar.runtime.review.service;
+module telar.runtime.resources.review.service;
 
 import std;
 import telar.base.ds;
@@ -16,9 +16,9 @@ import telar.tbc;
 import telar.platform.process;
 import telar.render.document;
 import telar.render.highlight;
-import telar.runtime.review.diff;
-import telar.runtime.review.flags;
-import telar.runtime.review.store;
+import telar.runtime.resources.review.diff;
+import telar.runtime.resources.review.flags;
+import telar.runtime.resources.review.store;
 import telar.vocabulary;
 import telar.wire.clients;
 import telar.wire.vocabulary;

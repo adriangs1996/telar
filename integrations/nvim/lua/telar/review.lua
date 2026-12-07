@@ -2,7 +2,7 @@
 -- set and calls `receive` with one JSON object per call; this module places marks, virtual
 -- lines and folds, marks each thread in the sign column, where the window finds it to draw the
 -- thread beside the code, and sends what the keys ask for. The contract is
--- src/runtime/review/README.md, "The editor's side".
+-- src/runtime/resources/review/README.md, "The editor's side".
 local M = {}
 
 local api = vim.api

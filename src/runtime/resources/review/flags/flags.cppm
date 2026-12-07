@@ -1,12 +1,12 @@
 // The flags of a change set's files: predicates of telar's (flags.lua) and of the configuration's
 // `runtime.review.flags`, run over each file in a Lua machine made for the call and dropped after
 // it, so no closure of the configuration outlives it.
-export module telar.runtime.review.flags;
+export module telar.runtime.resources.review.flags;
 
 import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
-import telar.runtime.review.diff;
+import telar.runtime.resources.review.diff;
 
 export namespace telar::runtime {
 

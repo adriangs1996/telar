@@ -3,7 +3,7 @@
 -- the fixture's real `git diff`, and what the module sends is recorded instead of sent.
 local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local root = vim.fs.normalize(here .. "/../../../../..")
-local fixture = root .. "/src/runtime/review/tests/fixtures/scrollback"
+local fixture = root .. "/src/runtime/resources/review/tests/fixtures/scrollback"
 package.path = root .. "/integrations/nvim/lua/?.lua;" .. root .. "/integrations/nvim/lua/?/init.lua;" .. package.path
 
 local api = vim.api
