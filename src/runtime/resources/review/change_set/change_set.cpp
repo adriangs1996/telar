@@ -1,4 +1,4 @@
-module telar.runtime.resources.review.diff;
+module telar.runtime.resources.review.change_set;
 
 import std;
 import telar.base.memory.allocators;
@@ -6,7 +6,7 @@ import telar.base.ds;
 import telar.base.text;
 import telar.wire.review;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::review {
 
   namespace {
 

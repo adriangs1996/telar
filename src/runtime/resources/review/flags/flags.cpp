@@ -5,10 +5,10 @@ import telar.base.ds;
 import telar.base.history.secrets;
 import telar.base.memory.allocators;
 import telar.lua;
-import telar.runtime.resources.review.diff;
+import telar.runtime.resources.review.change_set;
 import telar.wire.review;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::review {
 
   namespace {
 
@@ -92,7 +92,7 @@ namespace telar::runtime {
 
   }
 
-  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const FlagsConfiguration& configuration, ds::String<ConcurrentMemory>& out) {
+  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const Flags& configuration, ds::String<ConcurrentMemory>& out) {
     const auto source = configuration.source;
     const auto profile = configuration.profile;
 

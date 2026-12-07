@@ -1,9 +1,9 @@
 telar_add_domain(runtime resources/review
   SOURCES
-    diff/diff.cpp
+    change_set/change_set.cpp
+    database/database.cpp
     flags/flags.cpp
-    service/service.cpp
-    store/store.cpp
+    sessions/sessions.cpp
     worker/worker.cpp
   DEPS dispatch sqlite workers telar::lua)
 telar_add_entry(review open)

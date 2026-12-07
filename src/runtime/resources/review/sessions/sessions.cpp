@@ -1,4 +1,4 @@
-module telar.runtime.resources.review.service;
+module telar.runtime.resources.review.sessions;
 
 import std;
 import telar.base.ds;
@@ -16,16 +16,16 @@ import telar.tbc;
 import telar.platform.process;
 import telar.render.document;
 import telar.render.highlight;
-import telar.runtime.resources.review.diff;
+import telar.runtime.resources.review.change_set;
 import telar.runtime.resources.review.flags;
-import telar.runtime.resources.review.store;
+import telar.runtime.resources.review.database;
 import telar.vocabulary;
 import telar.wire.clients;
 import telar.wire.vocabulary;
 import telar.wire.runtime;
 import telar.wire.review;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::review {
 
   namespace {
 
@@ -1411,7 +1411,7 @@ namespace telar::runtime {
         notification(memory) {}
 
   // A review resolved: where it is, what it compares, and what changed.
-  struct ReviewService::Session {
+  struct Sessions::Session {
     explicit Session(ConcurrentMemory& memory)
         : key(memory),
           source(memory),
@@ -1982,7 +1982,7 @@ namespace telar::runtime {
 
   }
 
-  ReviewService::ReviewService(ConcurrentMemory& memory, const ReviewOptions& options)
+  Sessions::Sessions(ConcurrentMemory& memory, const ReviewOptions& options)
       : memory_(memory),
         program_(memory),
         configuration_(memory, options.configuration),
@@ -1999,47 +1999,47 @@ namespace telar::runtime {
     program_.assign(options.program);
   }
 
-  ReviewService::KnownReview::KnownReview(ConcurrentMemory& memory)
+  Sessions::KnownReview::KnownReview(ConcurrentMemory& memory)
       : key(memory),
         root(memory),
         source(memory) {}
 
-  ReviewService::ShownReview::ShownReview(ConcurrentMemory& memory)
+  Sessions::ShownReview::ShownReview(ConcurrentMemory& memory)
       : key(memory),
         path(memory) {}
 
-  ReviewService::SentReview::SentReview(ConcurrentMemory& memory)
+  Sessions::SentReview::SentReview(ConcurrentMemory& memory)
       : key(memory),
         to(memory),
         hunks(memory),
         threads(memory),
         purpose(memory) {}
 
-  ReviewService::CachedHunks::CachedHunks(ConcurrentMemory& memory)
+  Sessions::CachedHunks::CachedHunks(ConcurrentMemory& memory)
       : key(memory),
         section(memory) {}
 
-  ReviewService::Flags::Flags(ConcurrentMemory& memory)
+  Sessions::KnownFlags::KnownFlags(ConcurrentMemory& memory)
       : names(memory) {}
 
-  ReviewService::Snapshot::Snapshot(ConcurrentMemory& memory)
+  Sessions::Snapshot::Snapshot(ConcurrentMemory& memory)
       : root(memory),
         path(memory),
         blob(memory) {}
 
-  std::uint64_t ReviewService::rendered() const noexcept {
+  std::uint64_t Sessions::rendered() const noexcept {
     return rendered_;
   }
 
-  std::uint64_t ReviewService::diffed() const noexcept {
+  std::uint64_t Sessions::diffed() const noexcept {
     return diffed_;
   }
 
-  void ReviewService::stop() noexcept {
+  void Sessions::stop() noexcept {
     stopping_.store(true, std::memory_order_relaxed);
   }
 
-  ReviewResult ReviewService::observe(const ReviewRequest& request) noexcept {
+  ReviewResult Sessions::observe(const ReviewRequest& request) noexcept {
     ReviewResult result{memory_};
 
     result.pane = request.pane;
@@ -2062,7 +2062,7 @@ namespace telar::runtime {
     return result;
   }
 
-  void ReviewService::fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message) {
+  void Sessions::fail(const ReviewRequest& request, ReviewResult& result, FailureCode code, const char* message) {
     if (request.kind == ReviewRequestKind::query || request.kind == ReviewRequestKind::comment) {
       encode(result.reply, RequestFailed{.request_id = request.request_id, .code = code, .message = message});
       return;
@@ -2073,7 +2073,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::answer(const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::answer(const ReviewRequest& request, ReviewResult& result) {
     switch (request.kind) {
     case ReviewRequestKind::editor:
     case ReviewRequestKind::delivered:
@@ -2096,7 +2096,7 @@ namespace telar::runtime {
 
   // --- Sessions.
 
-  void ReviewService::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session, Reading reading) { // NOLINT(bugprone-easily-swappable-parameters): the directory, then the source written there, as every request carries them
+  void Sessions::resolve(const ReviewRequest& request, std::string_view directory, std::string_view written, Session& session, Reading reading) { // NOLINT(bugprone-easily-swappable-parameters): the directory, then the source written there, as every request carries them
     auto source_text = written;
     Text root{memory_};
 
@@ -2152,7 +2152,7 @@ namespace telar::runtime {
   }
 
   // `pr:N` compares the fetched commit with where it left the base branch.
-  void ReviewService::basePull(std::string_view number, Text& root, Session& session) {
+  void Sessions::basePull(std::string_view number, Text& root, Session& session) {
     Text ref{memory_, "refs/telar/pr/"};
 
     ref.append(number);
@@ -2176,7 +2176,7 @@ namespace telar::runtime {
   }
 
   // `worktree:NAME` compares the worktree with where it left its base branch.
-  void ReviewService::baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session) {
+  void Sessions::baseWorktree(const ReviewRequest& request, std::string_view name, Text& root, Session& session) {
     Text base_branch{memory_};
 
     if (!findWorktree(memory_, request, name, root, base_branch)) {
@@ -2200,7 +2200,7 @@ namespace telar::runtime {
   }
 
   // `A..B` compares two commits; uncommitted changes, the worktree's files with HEAD.
-  void ReviewService::baseCommits(const ReviewSource& source, std::string_view root, Session& session) {
+  void Sessions::baseCommits(const ReviewSource& source, std::string_view root, Session& session) {
     Git git{memory_, root};
 
     if (source.kind == ReviewSourceKind::range) {
@@ -2221,7 +2221,7 @@ namespace telar::runtime {
 
   // The last build or test command a pane in the session's worktree ran, and the files of the
   // change set modified after it finished: one stat for each file.
-  void ReviewService::evidence(const ReviewRequest& request, Session& session) {
+  void Sessions::evidence(const ReviewRequest& request, Session& session) {
     const ReviewCommand* last = nullptr;
 
     for (const auto& command : request.commands.view()) {
@@ -2253,7 +2253,7 @@ namespace telar::runtime {
     }
   }
 
-  struct ReviewService::Listing {
+  struct Sessions::Listing {
     static constexpr auto none = std::numeric_limits<std::uint32_t>::max();
     // A file this load leaves unread.
     static constexpr auto skipped = none - 1;
@@ -2287,7 +2287,7 @@ namespace telar::runtime {
   // one file's hunks: false when the first unseen hunk may be in a file it left unread.
   // shortcut: the key names a file's content, not the attributes or settings git diffs it with, so a
   // change to those alone shows once the file changes; key on .gitattributes' blob if that matters.
-  bool ReviewService::load(Session& session, Reading reading) {
+  bool Sessions::load(Session& session, Reading reading) {
     Git git{memory_, session.root.view()};
     const std::string_view base = session.base.view();
     const std::string_view head = session.head.view();
@@ -2361,7 +2361,7 @@ namespace telar::runtime {
   }
 
   // Each file's section, in order: kept, read now from `written`, or none.
-  void ReviewService::appendSections(const Listing& listing, std::string_view written, Text& combined) const {
+  void Sessions::appendSections(const Listing& listing, std::string_view written, Text& combined) const {
     for (std::size_t index = 0; index < listing.keys.size(); ++index) {
       const auto cached = listing.cached[index];
 
@@ -2378,7 +2378,7 @@ namespace telar::runtime {
   }
 
   // Flags (once every file is read), the lens's order, moves, what was viewed, and each hunk's place.
-  void ReviewService::arrange(Session& session) {
+  void Sessions::arrange(Session& session) {
     if (!session.partial) {
       flag(session);
     }
@@ -2401,7 +2401,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::lookUp(const Session& session, ds::Option<std::uint32_t> only, Listing& listing) const {
+  void Sessions::lookUp(const Session& session, ds::Option<std::uint32_t> only, Listing& listing) const {
     const auto& set = session.set;
     const auto files = set.files();
     // Only a file of the worktree is named by its stat.
@@ -2430,7 +2430,7 @@ namespace telar::runtime {
     }
   }
 
-  ds::Option<std::uint32_t> ReviewService::cachedHunks(std::string_view key) const noexcept {
+  ds::Option<std::uint32_t> Sessions::cachedHunks(std::string_view key) const noexcept {
     const auto hash = fnv1a64(key);
 
     for (std::uint32_t index = 0; index < hunks_.size(); ++index) {
@@ -2442,7 +2442,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  void ReviewService::diffArguments(tbc::ref_a<Session> session, const Listing& listing, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> arguments) {
+  void Sessions::diffArguments(tbc::ref_a<Session> session, const Listing& listing, tbc::mut_a<ds::Vec<std::string_view, ConcurrentMemory>> arguments) {
     const auto& set = session.set;
     const auto files = set.files();
 
@@ -2475,7 +2475,7 @@ namespace telar::runtime {
   }
 
   // A file the diff does not name changed back since it was listed: it shows no hunks now.
-  void ReviewService::pairSections(const Session& session, Listing& listing) {
+  void Sessions::pairSections(const Session& session, Listing& listing) {
     const auto& set = session.set;
     const auto& fresh = listing.fresh;
     const auto files = set.files();
@@ -2499,7 +2499,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::cacheHunks(const Listing& listing, std::string_view diff) {
+  void Sessions::cacheHunks(const Listing& listing, std::string_view diff) {
     for (const auto index : listing.fill.view()) {
       const auto key = listing.keys[index].view();
       const auto place = listing.fresh_sections[listing.read[index]];
@@ -2525,7 +2525,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::flag(Session& session) {
+  void Sessions::flag(Session& session) {
     Text source{memory_};
 
     if (!configuration_.empty() && !readFile(configuration_.view(), source)) {
@@ -2550,10 +2550,10 @@ namespace telar::runtime {
       }
     }
 
-    auto found = std::ranges::find(flags_.view(), hash, &Flags::hash);
+    auto found = std::ranges::find(flags_.view(), hash, &KnownFlags::hash);
 
     if (found == flags_.view().end()) {
-      Flags made{memory_};
+      KnownFlags made{memory_};
       const auto path = configuration_.view();
 
       made.hash = hash;
@@ -2585,7 +2585,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::remember(const Session& session) {
+  void Sessions::remember(const Session& session) {
     for (const auto& known : sessions_.view()) {
       if (known.key.view() == session.key.view()) {
         return;
@@ -2601,7 +2601,7 @@ namespace telar::runtime {
   }
 
   // The session of a key the editor was handed; anything else is refused.
-  void ReviewService::reopen(const ReviewRequest& request, std::string_view key, Session& session) {
+  void Sessions::reopen(const ReviewRequest& request, std::string_view key, Session& session) {
     for (const auto& known : sessions_.view()) {
       if (known.key.view() == key) {
         Text root{memory_};
@@ -2619,14 +2619,14 @@ namespace telar::runtime {
 
   // --- What the editor is sent.
 
-  void ReviewService::notify(ReviewResult& result, std::uint64_t pane, std::string_view message, std::string_view level) {
+  void Sessions::notify(ReviewResult& result, std::uint64_t pane, std::string_view message, std::string_view level) {
     JsonWriter json{memory_};
 
     json.open().field("kind", "notify").field("message", message).field("level", level).close();
     pushEditor(result, pane, json.view());
   }
 
-  std::uint32_t ReviewService::pendingOf(std::string_view key) {
+  std::uint32_t Sessions::pendingOf(std::string_view key) {
     std::uint32_t pending = 0;
 
     for (const auto& comment : store_.comments(key)) {
@@ -2636,7 +2636,7 @@ namespace telar::runtime {
     return pending;
   }
 
-  void ReviewService::sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result) {
+  void Sessions::sendOpen(const Session& session, std::uint64_t pane, std::string_view wanted, ReviewResult& result) {
     JsonWriter json{memory_};
     const auto files = session.set.files();
     // Where to open: the file asked for, else the first unseen hunk, else the first file.
@@ -2687,7 +2687,7 @@ namespace telar::runtime {
     showing(pane, session, path);
   }
 
-  void ReviewService::complete(const Session& session, std::uint64_t now, ReviewResult& result) {
+  void Sessions::complete(const Session& session, std::uint64_t now, ReviewResult& result) {
     JsonWriter json{memory_};
 
     json.open().field("kind", "summary").field("key", session.key.view());
@@ -2709,7 +2709,7 @@ namespace telar::runtime {
   }
 
   // Everything the editor places for one file, and the cards of its hunks and threads.
-  void ReviewService::sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result) {
+  void Sessions::sendFile(const Session& session, std::uint64_t pane, std::string_view path, std::uint64_t now, ReviewResult& result) {
     const auto* file = session.set.find(path);
     if (file == nullptr) {
       return;
@@ -2811,7 +2811,7 @@ namespace telar::runtime {
   }
 
   // A thread shows as its root does.
-  Byte ReviewService::threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const {
+  Byte Sessions::threadFlagsOf(const ShownFile& shown, const StoredComment& comment) const {
     const auto root = comment.parent == 0 ? comment.id : comment.parent;
 
     for (const auto& first : shown.comments) {
@@ -2823,20 +2823,20 @@ namespace telar::runtime {
     return Byte{};
   }
 
-  ReviewCommentState ReviewService::shownState(const StoredComment& comment, std::string_view content) noexcept {
+  ReviewCommentState Sessions::shownState(const StoredComment& comment, std::string_view content) noexcept {
     const bool changed = !content.empty() && comment.anchor_hash != 0 && linesHash(content, comment.from, comment.to) != comment.anchor_hash;
     const bool open = comment.state == ReviewCommentState::pending || comment.state == ReviewCommentState::sent || comment.state == ReviewCommentState::draft;
 
     return changed && open ? ReviewCommentState::outdated : comment.state;
   }
 
-  std::string_view ReviewService::stateName(ReviewCommentState state) noexcept {
+  std::string_view Sessions::stateName(ReviewCommentState state) noexcept {
     constexpr ds::Array<std::string_view, 8> names{"pending", "sent", "draft", "accepted", "dismissed", "outdated", "applied", "resolved"};
 
     return names[std::to_underlying(state)];
   }
 
-  void ReviewService::pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result) {
+  void Sessions::pushCard(std::uint64_t pane, NvimCard card, std::span<const Byte> document, ReviewResult& result) {
     card.size = static_cast<std::uint32_t>(document.size());
 
     // A card without a document is one part of size 0.
@@ -2852,7 +2852,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const {
+  void Sessions::commentCard(const Session& session, const ShownFile& shown, const StoredComment& comment, Byte thread, ReviewResult& result) const {
     if (shown.pane == 0) {
       return;
     }
@@ -2943,7 +2943,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const {
+  void Sessions::threadAgentCard(std::uint64_t pane, const StoredComment& root, ReviewResult& result) const {
     NvimThreadAgent agent{.pane_id = pane, .id = root.id};
 
     if (const auto sent = requestOf(root)) {
@@ -2963,7 +2963,7 @@ namespace telar::runtime {
     result.card_panes.push(pane);
   }
 
-  ds::Option<std::size_t> ReviewService::requestOf(const StoredComment& root) const noexcept {
+  ds::Option<std::size_t> Sessions::requestOf(const StoredComment& root) const noexcept {
     if (root.parent != 0 || root.state == ReviewCommentState::resolved || root.state == ReviewCommentState::dismissed) {
       return ds::none;
     }
@@ -2977,7 +2977,7 @@ namespace telar::runtime {
     return ds::none;
   }
 
-  ReviewService::Text ReviewService::requestsOf(std::string_view key, std::span<const StoredComment> comments) const {
+  Sessions::Text Sessions::requestsOf(std::string_view key, std::span<const StoredComment> comments) const {
     JsonWriter json{memory_};
 
     json.openArray();
@@ -2997,7 +2997,7 @@ namespace telar::runtime {
     return Text{memory_, json.view()};
   }
 
-  void ReviewService::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) {
+  void Sessions::withdrawCard(std::uint64_t pane, std::uint64_t id, std::uint64_t comment, ReviewResult& result) {
     if (pane == 0) {
       return;
     }
@@ -3005,7 +3005,7 @@ namespace telar::runtime {
     pushCard(pane, NvimCard{.pane_id = pane, .kind = ReviewSlotKind::card, .id = id, .comment = comment}, {}, result);
   }
 
-  void ReviewService::showing(std::uint64_t pane, const Session& session, std::string_view path) {
+  void Sessions::showing(std::uint64_t pane, const Session& session, std::string_view path) {
     if (pane == 0) {
       return;
     }
@@ -3026,7 +3026,7 @@ namespace telar::runtime {
     panes_.push(std::move(shown));
   }
 
-  ReviewService::ShownReview* ReviewService::shownIn(std::uint64_t pane) noexcept {
+  Sessions::ShownReview* Sessions::shownIn(std::uint64_t pane) noexcept {
     for (auto& shown : panes_.viewMut()) {
       if (shown.pane == pane) {
         return &shown;
@@ -3036,7 +3036,7 @@ namespace telar::runtime {
     return nullptr;
   }
 
-  Byte ReviewService::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
+  Byte Sessions::threadFlags(std::uint64_t pane, const StoredComment& root, ReviewCommentState state) const noexcept {
     const bool collapsed = state == ReviewCommentState::dismissed || state == ReviewCommentState::outdated || state == ReviewCommentState::resolved;
     Byte flags = 0;
 
@@ -3050,7 +3050,7 @@ namespace telar::runtime {
   }
 
   // The cards of thread `root` of the file the request's pane shows.
-  void ReviewService::threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::threadCards(const Session& session, std::uint64_t root, const ReviewRequest& request, ReviewResult& result) {
     if (root == 0) {
       return;
     }
@@ -3077,7 +3077,7 @@ namespace telar::runtime {
   }
 
   // The file every pane that shows review `key` is on, placed again.
-  void ReviewService::refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result) {
+  void Sessions::refreshPanes(const Session& session, std::uint64_t now, ReviewResult& result) {
     Text path{memory_};
 
     for (std::size_t index = 0; index < panes_.size(); ++index) { // NOLINT(modernize-loop-convert): tbc rejects a borrow of panes_ held across sendFile, which names the pane's file again
@@ -3098,7 +3098,7 @@ namespace telar::runtime {
 
   // The comment's Markdown rendered by `telar render`, in base64 as it prints it, into
   // `document`; empty when the child failed, took too long, or wrote what does not decode.
-  void ReviewService::render(std::string_view source, Text& document) {
+  void Sessions::render(std::string_view source, Text& document) {
     document.clear();
     if (program_.empty()) {
       return;
@@ -3163,7 +3163,7 @@ namespace telar::runtime {
 
   // --- The editor's requests.
 
-  void ReviewService::editor(const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::editor(const ReviewRequest& request, ReviewResult& result) {
     const auto parsed = JsonValue::parse(request.text.view());
     Text operation{memory_};
     Text key{memory_};
@@ -3213,7 +3213,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::openReview(const ReviewRequest& request, const JsonValue& parsed, std::string_view path, ReviewResult& result) {
+  void Sessions::openReview(const ReviewRequest& request, const JsonValue& parsed, std::string_view path, ReviewResult& result) {
     Session session{memory_};
     Text source{memory_};
     Text cwd{memory_};
@@ -3244,7 +3244,7 @@ namespace telar::runtime {
     result.changed.assign(session.root.view());
   }
 
-  void ReviewService::markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::markViewed(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id", true);
 
     if (id && session.indexOf(*id) != 0) {
@@ -3257,7 +3257,7 @@ namespace telar::runtime {
   }
 
   // Deletes, accepts or dismisses a comment; resolves a thread, or opens it again as pending.
-  void ReviewService::judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::judgeComment(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id");
     if (!id || !owns(session, *id)) {
       throw Refusal{"No such comment in this review."};
@@ -3282,7 +3282,7 @@ namespace telar::runtime {
     refreshPanes(session, request.now, result);
   }
 
-  void ReviewService::deleteComment(const Session& session, std::uint64_t id, ReviewResult& result) {
+  void Sessions::deleteComment(const Session& session, std::uint64_t id, ReviewResult& result) {
     std::uint64_t parent = 0;
 
     for (const auto& comment : store_.comments(session.key.view())) {
@@ -3300,7 +3300,7 @@ namespace telar::runtime {
   }
 
   // The editor put a suggestion in the buffer.
-  void ReviewService::applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::applied(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id");
     Text suggestion{memory_};
     Text sent_to{memory_};
@@ -3322,7 +3322,7 @@ namespace telar::runtime {
   }
 
   // Opens a thread: the window draws it whole in its panel, and the one open before in brief.
-  void ReviewService::openThread(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::openThread(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     const auto id = readNumber(parsed, "id");
     auto* shown = shownIn(request.pane);
 
@@ -3340,13 +3340,13 @@ namespace telar::runtime {
     threadCards(session, *id, request, result);
   }
 
-  bool ReviewService::owns(const Session& session, std::uint64_t id) {
+  bool Sessions::owns(const Session& session, std::uint64_t id) {
     return std::ranges::contains(store_.comments(session.key.view()), id, &StoredComment::id);
   }
 
   // Stages or unstages one hunk: the patch is the runtime's own, from git's diff of the index,
   // never the editor's text, and is applied only while the hunk is still what was reviewed.
-  void ReviewService::stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::stage(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     if (session.readonly) {
       throw Refusal{"This review is of a range: it is read-only."};
     }
@@ -3392,7 +3392,7 @@ namespace telar::runtime {
     notify(result, request.pane, unstage ? "Unstaged." : "Staged.", "info");
   }
 
-  void ReviewService::addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::addComment(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     Text path{memory_};
     Text raw{memory_};
     Text source{memory_};
@@ -3472,7 +3472,7 @@ namespace telar::runtime {
 
   // The agents a review can send to: those working in its worktree. For a review of a main
   // checkout, those inside it and not inside one of its linked worktrees.
-  void ReviewService::pickAgent(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::pickAgent(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
     const auto pending = pendingOf(session.key.view());
     const auto ask = parsed.field("ask");
     const bool asking = ask && ask->encoded().starts_with('{');
@@ -3548,14 +3548,14 @@ namespace telar::runtime {
   }
 
   // Whether a turn of `agent` kept a snapshot of a file in the worktree at `root`.
-  bool ReviewService::keptIn(const ReviewAgent& agent, std::string_view root) const noexcept {
+  bool Sessions::keptIn(const ReviewAgent& agent, std::string_view root) const noexcept {
     return std::ranges::any_of(snapshots_.view(), [&](const Snapshot& snapshot) {
       return snapshot.pane == agent.pane && snapshot.generation == agent.generation && snapshot.root.view() == root;
     });
   }
 
   // The prompt of what is sent, and to whom: the runtime's thread types it into the agent's pane.
-  void ReviewService::deliver(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::deliver(Session& session, const JsonValue& parsed, std::string_view operation, const ReviewRequest& request, ReviewResult& result) {
     Text purpose{memory_};
 
     readText(parsed, "purpose", purpose);
@@ -3610,7 +3610,7 @@ namespace telar::runtime {
     result.delivery.emplace(std::move(delivery));
   }
 
-  void ReviewService::newAgent(const Session& session, const JsonValue& parsed, bool reviewer, ReviewDelivery& delivery) {
+  void Sessions::newAgent(const Session& session, const JsonValue& parsed, bool reviewer, ReviewDelivery& delivery) {
     Text provider{memory_};
 
     readText(parsed, "provider", provider);
@@ -3640,7 +3640,7 @@ namespace telar::runtime {
   // that reads outside it, writes or reaches the network (`curl`), the web and MCP servers are
   // denied, never asked. It loads no settings file, whose allow rules could give it more, and its
   // file tools read nothing outside its worktree. Only the user's sign-in reaches it, as --settings.
-  void ReviewService::restrictClaude(const Session& session, ReviewDelivery& delivery) {
+  void Sessions::restrictClaude(const Session& session, ReviewDelivery& delivery) {
     Text listing{memory_};
     Text sign_in{memory_};
 
@@ -3668,7 +3668,7 @@ namespace telar::runtime {
   // extension, MCP server, skill, template or project file of its own loads; nor do AGENTS.md and
   // CLAUDE.md, written for the author, which a pull request may carry under a name telar does not
   // keep off disk.
-  void ReviewService::restrictPi(const Session& session, ReviewDelivery& delivery) {
+  void Sessions::restrictPi(const Session& session, ReviewDelivery& delivery) {
     Text extension{memory_};
     Text state{memory_};
 
@@ -3689,7 +3689,7 @@ namespace telar::runtime {
     }
   }
 
-  void ReviewService::delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::delivered(Session& session, const JsonValue& parsed, const ReviewRequest& request, ReviewResult& result) {
     Text recipient{memory_};
     Text purpose{memory_};
     std::uint32_t count = 0;
@@ -3729,7 +3729,7 @@ namespace telar::runtime {
     notify(result, request.pane, message.view(), "info");
   }
 
-  void ReviewService::rememberSent(const Session& session, const JsonValue& parsed, std::uint64_t agent) {
+  void Sessions::rememberSent(const Session& session, const JsonValue& parsed, std::uint64_t agent) {
     SentReview sent{memory_};
 
     sent.pane = agent;
@@ -3769,7 +3769,7 @@ namespace telar::runtime {
 
   // An agent's turn ended: the hunks of the review sent to it that it changed since, on its card.
   // Each changed hunk has a new id, so the review shows it unseen.
-  void ReviewService::finished(const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::finished(const ReviewRequest& request, ReviewResult& result) {
     const auto parsed = JsonValue::parse(request.text.view());
     const auto pane = readNumber(parsed, "pane").valueOr(0);
     const auto generation = readNumber(parsed, "generation").valueOr(0);
@@ -3827,7 +3827,7 @@ namespace telar::runtime {
 
   // An agent's tool wrote a file: its blob as the agent's turn leaves it, if the file is a
   // regular one inside a git worktree.
-  void ReviewService::wrote(const ReviewRequest& request) {
+  void Sessions::wrote(const ReviewRequest& request) {
     const auto parsed = JsonValue::parse(request.text.view());
     const auto named = request.file.view();
     Text full{memory_};
@@ -3873,7 +3873,7 @@ namespace telar::runtime {
     }
   }
 
-  ReviewService::AgentTurn& ReviewService::turnOf(std::uint64_t pane, std::uint64_t generation) {
+  Sessions::AgentTurn& Sessions::turnOf(std::uint64_t pane, std::uint64_t generation) {
     for (auto& turn : turns_.viewMut()) {
       if (turn.pane == pane && turn.generation == generation) {
         return turn;
@@ -3888,7 +3888,7 @@ namespace telar::runtime {
   }
 
   // One snapshot of a file for each turn that wrote it: the last write of the turn replaces it.
-  void ReviewService::keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, the file's path in it, then its blob, as a Snapshot holds them
+  void Sessions::keep(const AgentTurn& turn, std::string_view root, std::string_view path, std::string_view blob) { // NOLINT(bugprone-easily-swappable-parameters): the worktree, the file's path in it, then its blob, as a Snapshot holds them
     for (auto& snapshot : snapshots_.viewMut()) {
       if (snapshot.pane == turn.pane && snapshot.generation == turn.generation && snapshot.turn == turn.number && snapshot.root.view() == root && snapshot.path.view() == path) {
         snapshot.blob.assign(blob);
@@ -3912,7 +3912,7 @@ namespace telar::runtime {
 
   // A hunk is the turn's whose snapshot, the oldest first, first holds its new lines with the
   // line on each side of them.
-  bool ReviewService::turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns) {
+  bool Sessions::turnsOf(const Session& session, const ReviewFile& file, std::string_view content, ds::Vec<std::uint32_t, ConcurrentMemory>& turns) {
     // A range compares commits: what the worktree's file holds now is not its side.
     if (snapshots_.empty() || !session.head.empty()) {
       return false;
@@ -3969,7 +3969,7 @@ namespace telar::runtime {
 
   // --- Prompts.
 
-  void ReviewService::promptHeader(const Session& session, std::string_view what, Text& out) {
+  void Sessions::promptHeader(const Session& session, std::string_view what, Text& out) {
     out.append(what);
     out.append(" on ");
     out.append(session.label.view());
@@ -3984,7 +3984,7 @@ namespace telar::runtime {
 
   // The hunk that holds lines `first_line` to `last_line`, with 3 lines of context from the file
   // around it; the lines alone with their context when no hunk holds them.
-  void ReviewService::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const {
+  void Sessions::hunkExcerpt(const Session& session, std::string_view path, std::uint32_t first_line, std::uint32_t last_line, Text& out) const {
     const auto* file = session.set.find(path);
     Text content{memory_};
 
@@ -4036,7 +4036,7 @@ namespace telar::runtime {
     context(out, end + 1, end + prompt_context);
   }
 
-  void ReviewService::fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
+  void Sessions::fixPrompt(const Session& session, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
     out.clear();
     promptHeader(session, "Review comments", out);
     out.append("Address each comment. Change only what the comments ask for.\n");
@@ -4095,7 +4095,7 @@ namespace telar::runtime {
     out.append("\nWhen you finish, reply with what you changed for each numbered comment.\n");
   }
 
-  void ReviewService::reviewPrompt(const Session& session, Text& out) {
+  void Sessions::reviewPrompt(const Session& session, Text& out) {
     out.clear();
     promptHeader(session, "Review the changes", out);
     out.append("Read every hunk and leave findings as review comments; do not change any file.\n\n");
@@ -4110,7 +4110,7 @@ namespace telar::runtime {
     out.append("When you finish, reply with a one-line summary.\n");
   }
 
-  void ReviewService::askPrompt(const Session& session, const JsonValue& ask, const ReviewRequest& request, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
+  void Sessions::askPrompt(const Session& session, const JsonValue& ask, const ReviewRequest& request, Text& out, ds::Vec<std::uint64_t, ConcurrentMemory>& sent) {
     Text path{memory_};
     Text question{memory_};
     Text clean{memory_};
@@ -4189,7 +4189,7 @@ namespace telar::runtime {
 
   // --- The clients' requests.
 
-  void ReviewService::query(const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::query(const ReviewRequest& request, ReviewResult& result) {
     Session session{memory_};
 
     resolve(request, request.path.view(), request.source.view(), session, {});
@@ -4278,7 +4278,7 @@ namespace telar::runtime {
   }
 
   // A reply goes on its thread's lines, in the thread's first comment.
-  void ReviewService::replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored) {
+  void Sessions::replyTo(const Session& session, const ReviewRequest& request, Text& path, StoredComment& stored) {
     bool known = false;
 
     for (const auto& comment : store_.comments(session.key.view())) {
@@ -4301,7 +4301,7 @@ namespace telar::runtime {
 
   // A comment an agent or a script files: a draft, on lines a hunk of the change set holds or
   // the context around it, on a hunk, on the whole review, or a reply. It can only add text.
-  void ReviewService::comment(const ReviewRequest& request, ReviewResult& result) {
+  void Sessions::comment(const ReviewRequest& request, ReviewResult& result) {
     Session session{memory_};
     Text source{memory_};
     Text content{memory_};

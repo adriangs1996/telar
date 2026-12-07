@@ -6,17 +6,17 @@ import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.tbc;
-import telar.runtime.resources.review.service;
+import telar.runtime.resources.review.sessions;
 import telar.runtime.workers.request_worker;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::review {
 
-  class ReviewWorker {
+  class Worker {
   public:
     // Requests past this wait nowhere: the caller tells whoever asked.
     static constexpr std::size_t most_waiting = 64;
 
-    ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const ReviewOptions& options);
+    Worker(tbc::mut_a<ConcurrentMemory> memory, const ReviewOptions& options);
 
     // False when too many wait: the request is dropped.
     bool request(tbc::holds<ReviewRequest&&, tbc::lt::a> request);
@@ -39,7 +39,7 @@ export namespace telar::runtime {
   private:
     void next();
 
-    tbc::val_a<ObservationWorker<ReviewService>> worker_;
+    tbc::val_a<ObservationWorker<Sessions>> worker_;
     tbc::val_a<ds::Vec<ReviewRequest, ConcurrentMemory>> waiting_;
     bool busy_ = false;
   };

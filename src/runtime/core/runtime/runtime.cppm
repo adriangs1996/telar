@@ -54,7 +54,7 @@ import telar.wire.pane_io;
 import telar.wire.review;
 import telar.wire.runtime;
 import telar.wire.worktrees;
-import telar.runtime.resources.review.service;
+import telar.runtime.resources.review.sessions;
 import telar.runtime.resources.review.worker;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
@@ -984,23 +984,23 @@ export {
 
       // Hands the review's worker a request, with the worktrees and agents only this thread
       // knows; whoever asked is told when too many wait.
-      void askReview(ReviewRequest&& request);
+      void askReview(resources::review::ReviewRequest&& request);
       // Adds each shell's last build or test command that ended, the review's evidence.
-      void reviewEvidence(ReviewRequest& request);
+      void reviewEvidence(resources::review::ReviewRequest& request);
       // Delivers what the review's worker answered: to editors, windows, the client that asked,
       // and the agent a prompt is for.
-      void reviewed(ReviewResult& result);
+      void reviewed(resources::review::ReviewResult& result);
       // Asks, as its editor would, what a result says the editor pane that asked needs next: the
       // rest of a review an open answered in part, once the editor has the file it opens.
-      void askReviewNext(const ReviewResult& result);
+      void askReviewNext(const resources::review::ReviewResult& result);
       // Types a review's prompt into an agent's pane, or starts a new agent with it.
-      void deliverReview(std::uint64_t editor, const ReviewDelivery& delivery);
+      void deliverReview(std::uint64_t editor, const resources::review::ReviewDelivery& delivery);
       // Starts the new agent a review's prompt is for, in a tab of the worktree's workspace or else
       // the editor's; none when it did not start, which the editor's person is told.
-      ds::Option<std::uint64_t> startReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
+      ds::Option<std::uint64_t> startReviewer(std::uint64_t editor, const resources::review::ReviewDelivery& delivery);
       // Types a review's prompt into its agent's pane, as the window that drives the editor would;
       // false when it could not, which the editor's person is told.
-      bool promptReviewer(std::uint64_t editor, const ReviewDelivery& delivery);
+      bool promptReviewer(std::uint64_t editor, const resources::review::ReviewDelivery& delivery);
       // Asks the review's worker what each agent whose turn just ended changed of a review sent to it.
       void reviewFinishedTurns();
       // Hands the review's worker the file an agent's tool line says it wrote, to give its hunks a turn.
@@ -1107,7 +1107,7 @@ export {
       // The changes that move files, until the editors were told what they move.
       resources::files::HeldChanges held_changes_;
       DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
-      ReviewWorker reviews_;
+      resources::review::Worker reviews_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
       static constexpr auto pane_poll_interval = std::chrono::milliseconds{100};
       Clock::time_point next_pane_poll_;

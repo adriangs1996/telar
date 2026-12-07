@@ -6,12 +6,12 @@ export module telar.runtime.resources.review.flags;
 import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
-import telar.runtime.resources.review.diff;
+import telar.runtime.resources.review.change_set;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::review {
 
   // The configuration the flags come from.
-  struct FlagsConfiguration {
+  struct Flags {
     // config.lua, empty for none.
     std::string_view source;
     // Where its local modules are.
@@ -23,6 +23,6 @@ export namespace telar::runtime {
   // Writes, for each file of `set` in its order, the names of the flags raised on it separated by
   // spaces, and a newline. A predicate that fails, or a configuration that does not load, raises
   // nothing.
-  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const FlagsConfiguration& configuration, ds::String<ConcurrentMemory>& out);
+  void flagFiles(ConcurrentMemory& memory, const ChangeSet& set, const Flags& configuration, ds::String<ConcurrentMemory>& out);
 
 }

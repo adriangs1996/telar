@@ -1,4 +1,4 @@
-module telar.runtime.resources.review.store;
+module telar.runtime.resources.review.database;
 
 import std;
 import telar.base.ds;
@@ -6,7 +6,7 @@ import telar.base.memory.allocators;
 import telar.runtime.sqlite;
 import telar.wire.review;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::review {
 
   namespace {
 
@@ -87,7 +87,7 @@ namespace telar::runtime {
 
   }
 
-  ReviewStore::ReviewStore(ConcurrentMemory& memory, const char* path)
+  Database::Database(ConcurrentMemory& memory, const char* path)
       : memory_(memory),
         database_(path),
         text_(memory),
@@ -96,7 +96,7 @@ namespace telar::runtime {
     database_.execute(schema);
   }
 
-  void ReviewStore::markViewed(std::string_view key, std::uint64_t hunk, bool viewed) {
+  void Database::markViewed(std::string_view key, std::uint64_t hunk, bool viewed) {
     Statement statement{database_, viewed ? "INSERT OR IGNORE INTO viewed (review, hunk) VALUES (?1, ?2)" : "DELETE FROM viewed WHERE review = ?1 AND hunk = ?2"};
 
     statement.bind(1, key);
@@ -104,7 +104,7 @@ namespace telar::runtime {
     static_cast<void>(statement.next());
   }
 
-  void ReviewStore::viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks) {
+  void Database::viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks) {
     Statement statement{database_, "SELECT hunk FROM viewed WHERE review = ?1"};
 
     statement.bind(1, key);
@@ -113,7 +113,7 @@ namespace telar::runtime {
     }
   }
 
-  std::uint64_t ReviewStore::add(std::string_view key, const StoredComment& comment) {
+  std::uint64_t Database::add(std::string_view key, const StoredComment& comment) {
     Statement statement{
         database_,
         "INSERT INTO comments (review, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash) "
@@ -142,7 +142,7 @@ namespace telar::runtime {
     return loaded(last.integer(0));
   }
 
-  void ReviewStore::edit(std::uint64_t id, std::string_view source, std::string_view document) { // NOLINT(bugprone-easily-swappable-parameters): a comment's Markdown, then the document it renders to
+  void Database::edit(std::uint64_t id, std::string_view source, std::string_view document) { // NOLINT(bugprone-easily-swappable-parameters): a comment's Markdown, then the document it renders to
     Statement statement{database_, "UPDATE comments SET source = ?2, document = ?3 WHERE id = ?1"};
 
     statement.bind(1, stored(id));
@@ -151,7 +151,7 @@ namespace telar::runtime {
     static_cast<void>(statement.next());
   }
 
-  void ReviewStore::setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to) {
+  void Database::setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to) {
     Statement statement{database_, "UPDATE comments SET state = ?2, sent_to = ?3 WHERE id = ?1"};
 
     statement.bind(1, stored(id));
@@ -160,14 +160,14 @@ namespace telar::runtime {
     static_cast<void>(statement.next());
   }
 
-  void ReviewStore::remove(std::uint64_t id) {
+  void Database::remove(std::uint64_t id) {
     Statement statement{database_, "DELETE FROM comments WHERE id = ?1 OR parent = ?1"};
 
     statement.bind(1, stored(id));
     static_cast<void>(statement.next());
   }
 
-  std::span<const StoredComment> ReviewStore::comments(std::string_view key) {
+  std::span<const StoredComment> Database::comments(std::string_view key) {
     // Each text is kept as an offset into `text_` while it grows, then turned into a view.
     struct Piece {
       std::size_t offset = 0;
@@ -244,7 +244,7 @@ namespace telar::runtime {
     return comments_.view();
   }
 
-  std::string_view ReviewStore::keyOf(std::uint64_t id) {
+  std::string_view Database::keyOf(std::uint64_t id) {
     Statement statement{database_, "SELECT review FROM comments WHERE id = ?1"};
 
     statement.bind(1, stored(id));
@@ -256,7 +256,7 @@ namespace telar::runtime {
     return {text_.data(), text_.size()};
   }
 
-  void ReviewStore::setActive(std::string_view root, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): a worktree, then the source it reviews
+  void Database::setActive(std::string_view root, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): a worktree, then the source it reviews
     Statement statement{database_, "INSERT OR REPLACE INTO active (root, source) VALUES (?1, ?2)"};
 
     statement.bind(1, root);
@@ -264,7 +264,7 @@ namespace telar::runtime {
     static_cast<void>(statement.next());
   }
 
-  std::string_view ReviewStore::active(std::string_view root) {
+  std::string_view Database::active(std::string_view root) {
     Statement statement{database_, "SELECT source FROM active WHERE root = ?1"};
 
     statement.bind(1, root);

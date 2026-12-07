@@ -7,7 +7,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.base.text.json;
 import telar.platform.fs;
-import telar.runtime.resources.review.service;
+import telar.runtime.resources.review.sessions;
 import telar.runtime.resources.review.tests.fixture;
 import telar.wire.clients;
 import telar.wire.vocabulary;
@@ -35,14 +35,14 @@ namespace {
   struct Reviewer {
     explicit Reviewer(const std::string& database, std::string telar = program(), const std::string& configuration = {})
         : memory(adapter),
-          service(memory, ReviewOptions{.database = database.c_str(), .program = telar, .configuration = configuration, .data_home = std::filesystem::path{database}.parent_path().string()}) {}
+          service(memory, resources::review::ReviewOptions{.database = database.c_str(), .program = telar, .configuration = configuration, .data_home = std::filesystem::path{database}.parent_path().string()}) {}
 
-    ReviewResult ask(ReviewRequestKind kind, const std::string& path, const std::string& text, std::uint64_t pane = 3) {
-      ReviewRequest request{memory};
+    resources::review::ReviewResult ask(resources::review::ReviewRequestKind kind, const std::string& path, const std::string& text, std::uint64_t pane = 3) {
+      resources::review::ReviewRequest request{memory};
 
       request.kind = kind;
-      request.pane = kind == ReviewRequestKind::editor || kind == ReviewRequestKind::delivered ? pane : 0;
-      request.client = kind == ReviewRequestKind::query || kind == ReviewRequestKind::comment ? 9 : 0;
+      request.pane = kind == resources::review::ReviewRequestKind::editor || kind == resources::review::ReviewRequestKind::delivered ? pane : 0;
+      request.client = kind == resources::review::ReviewRequestKind::query || kind == resources::review::ReviewRequestKind::comment ? 9 : 0;
       request.request_id = 1;
       request.path.assign(path);
       request.text.assign(text);
@@ -55,7 +55,7 @@ namespace {
       }
 
       for (const auto& agent : agents) {
-        ReviewAgent entry{memory};
+        resources::review::ReviewAgent entry{memory};
 
         entry.pane = agent.pane;
         entry.generation = agent.generation;
@@ -70,13 +70,13 @@ namespace {
     }
 
     // What the runtime asks next, once it delivered `result`: the rest of an open read in part.
-    ReviewResult next(const ReviewResult& result, const std::string& path) {
+    resources::review::ReviewResult next(const resources::review::ReviewResult& result, const std::string& path) {
       check(!result.next.empty(), "the open is read in part, the rest next");
-      return ask(ReviewRequestKind::editor, path, std::string{result.next.view()});
+      return ask(resources::review::ReviewRequestKind::editor, path, std::string{result.next.view()});
     }
 
     // The build or test commands the panes' shells ran, as the runtime's thread hands them.
-    void give(ReviewRequest& request) const {
+    void give(resources::review::ReviewRequest& request) const {
       for (const auto& command : commands) {
         auto& entry = request.commands.emplace(memory);
 
@@ -88,7 +88,7 @@ namespace {
     }
 
     // What the editor was sent, each a JSON object.
-    static std::vector<std::string> editor(const ReviewResult& result) {
+    static std::vector<std::string> editor(const resources::review::ReviewResult& result) {
       std::vector<std::string> payloads;
       std::size_t start = 0;
 
@@ -101,7 +101,7 @@ namespace {
     }
 
     // The first payload of kind `kind`.
-    static std::string payload(const ReviewResult& result, std::string_view kind) {
+    static std::string payload(const resources::review::ReviewResult& result, std::string_view kind) {
       for (auto& text : editor(result)) {
         if (text.contains(std::format("\"kind\":\"{}\"", kind))) {
           return text;
@@ -128,7 +128,7 @@ namespace {
 
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory;
-    ReviewService service;
+    resources::review::Sessions service;
     std::vector<Agent> agents;
     std::vector<Command> commands;
     // The worktrees telar made, each its path and its branch.
@@ -152,7 +152,7 @@ namespace {
   }
 
   // The agents of the threads a result sends the window, by the thread's first comment.
-  std::vector<NvimThreadAgent> threadAgents(const ReviewResult& result) {
+  std::vector<NvimThreadAgent> threadAgents(const resources::review::ReviewResult& result) {
     std::vector<NvimThreadAgent> agents;
     std::vector<Byte> arena(1024);
     std::size_t start = 0;
@@ -182,7 +182,7 @@ namespace {
     return ids;
   }
 
-  ReviewChangeSet decodeSet(const ReviewResult& result, std::span<Byte> arena) {
+  ReviewChangeSet decodeSet(const resources::review::ReviewResult& result, std::span<Byte> arena) {
     DecodeStorage storage{arena};
 
     check(!result.reply.empty() && static_cast<ServerTag>(result.reply[0]) == ServerTag::review_change_set, "a change set is answered");
@@ -190,9 +190,9 @@ namespace {
   }
 
   std::string query(Reviewer& reviewer, const std::string& path, const std::string& source) {
-    ReviewRequest request{reviewer.memory};
+    resources::review::ReviewRequest request{reviewer.memory};
 
-    request.kind = ReviewRequestKind::query;
+    request.kind = resources::review::ReviewRequestKind::query;
     request.client = 9;
     request.request_id = 1;
     request.path.assign(path);
@@ -219,7 +219,7 @@ namespace {
     fixture.hostile();
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
     const auto payload = Reviewer::payload(opened, "open");
 
     check(!payload.empty(), std::format("the editor is told to open the review: {}", Reviewer::editor(opened).empty() ? std::string{"nothing"} : Reviewer::editor(opened)[0]));
@@ -231,9 +231,9 @@ namespace {
     check(field(summary, "hunks") == "5" && field(summary, "viewed") == "0", "5 hunks, none viewed");
     check(field(payload, "root") == std::filesystem::canonical(fixture.worktree()).string(), "in the worktree");
 
-    ReviewRequest request{reviewer.memory};
+    resources::review::ReviewRequest request{reviewer.memory};
 
-    request.kind = ReviewRequestKind::query;
+    request.kind = resources::review::ReviewRequestKind::query;
     request.client = 9;
     request.request_id = 1;
     request.path.assign(fixture.main());
@@ -265,7 +265,7 @@ namespace {
     const auto worktree = std::filesystem::canonical(fixture.worktree()).string();
 
     reviewer.worktrees = {{std::format("{}/elsewhere/fix-scrollback", fixture.directory.path()), "fix-scrollback"}, {worktree, "fix-scrollback"}};
-    check(field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("worktree:fix-scrollback", worktree)), "open"), "root") == worktree, "the worktree asking wins over another of its name");
+    check(field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, worktree, open("worktree:fix-scrollback", worktree)), "open"), "root") == worktree, "the worktree asking wins over another of its name");
   }
 
   // E2E-2: one hunk staged and unstaged in the index; a hunk that changed since is refused, and a
@@ -277,32 +277,32 @@ namespace {
     fixture.hostile();
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("uncommitted", fixture.main()));
+    const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("uncommitted", fixture.main()));
     const auto key = field(Reviewer::payload(opened, "open"), "key");
-    const auto file = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key)), "file");
+    const auto file = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key)), "file");
     const auto ids = hunkIds(file);
 
     check(ids.size() == 1, "one hunk");
 
     const auto stage = std::format(R"({{"op":"stage","key":"{}","path":"docs/configuration.md","id":"{}","unstage":false}})", key, ids[0]);
-    const auto staged = reviewer.ask(ReviewRequestKind::editor, fixture.main(), stage);
+    const auto staged = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), stage);
 
     check(fixture.git(fixture.main(), "diff --cached --numstat") == "1\t1\tdocs/configuration.md\n", "the hunk is staged");
     check(Reviewer::payload(staged, "file").contains("\"staged\":true"), "and shown staged");
 
     const auto unstage = std::format(R"({{"op":"stage","key":"{}","path":"docs/configuration.md","id":"{}","unstage":true}})", key, ids[0]);
 
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), unstage);
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), unstage);
     check(fixture.git(fixture.main(), "diff --cached").empty(), "and unstaged");
 
     output(std::format("cd '{}' && perl -pi -e 's/^# The configuration/# Its configuration/' docs/configuration.md", fixture.main()));
 
-    const auto refused = reviewer.ask(ReviewRequestKind::editor, fixture.main(), stage);
+    const auto refused = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), stage);
 
     check(Reviewer::payload(refused, "notify").contains("Hunk changed since; it was not staged."), "a hunk that changed since is not staged");
     check(fixture.git(fixture.main(), "diff --cached").empty(), "the index is unchanged");
 
-    const auto range = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("HEAD~0..HEAD", fixture.main()));
+    const auto range = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("HEAD~0..HEAD", fixture.main()));
 
     check(Reviewer::payload(range, "notify").contains("Nothing changed"), "an empty range has nothing to review");
     check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
@@ -317,21 +317,21 @@ namespace {
 
     {
       Reviewer reviewer{database(fixture)};
-      const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+      const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
 
       key = field(Reviewer::payload(opened, "open"), "key");
-      ring = hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)), "file"));
-      scrollback = hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file"));
-      reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"src/ring.hpp","id":"{}","viewed":true}})", key, ring[0]));
+      ring = hunkIds(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)), "file"));
+      scrollback = hunkIds(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file"));
+      reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"src/ring.hpp","id":"{}","viewed":true}})", key, ring[0]));
 
-      const auto second = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"src/scrollback.cpp","id":"{}","viewed":true}})", key, scrollback[0]));
+      const auto second = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"src/scrollback.cpp","id":"{}","viewed":true}})", key, scrollback[0]));
 
       check(Reviewer::payload(second, "file").contains("\"summary\":{\"hunks\":5,\"viewed\":2"), "viewed 2 of 5");
     }
 
     // Another runtime, on the same database.
     Reviewer again{database(fixture)};
-    const auto reopened = Reviewer::payload(again.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+    const auto reopened = Reviewer::payload(again.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
 
     check(field(reopened, "viewed") == "2", "viewed 2 of 5 after a restart");
     check(field(reopened, "path") == "src/scrollback.cpp" && field(reopened, "line") == "45", "on the first unseen hunk");
@@ -340,7 +340,7 @@ namespace {
     output(std::format("cd '{}' && perl -pi -e 's|^( *\\+\\+dropped;)|$1\\n    // counted|' src/scrollback.cpp", fixture.worktree()));
     output(std::format("cd '{}' && printf '// one\\n// two\\n// three\\n' | cat - src/ring.hpp > ring && mv ring src/ring.hpp", fixture.worktree()));
 
-    const auto changed = Reviewer::payload(again.next(again.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
+    const auto changed = Reviewer::payload(again.next(again.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
 
     check(field(changed, "hunks") == "6" && field(changed, "viewed") == "1", "6 hunks, the moved one still viewed");
   }
@@ -349,11 +349,11 @@ namespace {
   void commentsRender() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture)};
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
 
     const std::string source = "| a | b |\\n|---|---|\\n| 1 | 2 |\\n\\n- [x] done\\n\\nUse `trim`.\\n\\n> [!WARNING]\\n> Careful.";
-    const auto written = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"{}"}})", key, source));
+    const auto written = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"{}"}})", key, source));
     const auto file = Reviewer::payload(written, "file");
 
     check(file.contains("\"state\":\"pending\"") && file.contains("\"pending\":1"), std::format("a pending comment: {}", Reviewer::editor(written).empty() ? std::string{"nothing"} : Reviewer::editor(written)[0]));
@@ -364,7 +364,7 @@ namespace {
 
     // A question to an agent is a comment of its own, rendered as any other.
     reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
-    const auto asked = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"ask","ask":{{"path":"src/ring.hpp","from":14,"to":14,"question":"Why `trim`?"}}}})", key));
+    const auto asked = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"ask","ask":{{"path":"src/ring.hpp","from":14,"to":14,"question":"Why `trim`?"}}}})", key));
 
     check(asked.delivery.hasValue() && asked.delivery->text.view().contains("Why `trim`?"), "the question goes to the agent");
     if (!program().empty()) {
@@ -376,10 +376,10 @@ namespace {
     check(json.contains("> [!WARNING]"), "the change set holds its source");
 
     const std::string huge(16 * 1024 + 1, 'x');
-    const auto refused = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"{}"}})", key, huge));
+    const auto refused = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"{}"}})", key, huge));
 
     check(Reviewer::payload(refused, "notify").contains("16 KiB"), "a comment past 16 KiB is refused");
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file").contains("\"pending\":1"), "and nothing is stored");
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file").contains("\"pending\":1"), "and nothing is stored");
 
     // One that renders past a part's 64 KiB goes in parts, in order from offset 0, all rendered.
     if (!program().empty()) {
@@ -389,7 +389,7 @@ namespace {
         paragraphs += "a\\n\\n";
       }
 
-      const auto large = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"{}"}})", key, paragraphs));
+      const auto large = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"{}"}})", key, paragraphs));
       std::vector<Byte> arena(256 * 1024);
       std::size_t start = 0;
       std::uint32_t size = 0;
@@ -432,18 +432,18 @@ namespace {
         {.pane = 8, .generation = 1, .provider = "claude", .status = "working", .directory = fixture.main()},
     };
 
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
 
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"fix","key":"{}"}})", key)), "notify").contains("No pending comments. <leader>rc writes one."));
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Return what was dropped."}})", key));
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/ring.hpp","from":14,"to":15,"source":"Name it."}})", key));
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"fix","key":"{}"}})", key)), "notify").contains("No pending comments. <leader>rc writes one."));
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Return what was dropped."}})", key));
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/ring.hpp","from":14,"to":15,"source":"Name it."}})", key));
 
-    const auto agents = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"fix","key":"{}"}})", key)), "agents");
+    const auto agents = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"fix","key":"{}"}})", key)), "agents");
 
     check(field(agents, "title") == "Fix 2 comments with…", "the picker's title");
     check(field(agents, "left_out") == "1" && agents.contains("\"pane\":7") && !agents.contains("\"pane\":8"), "the agent of the worktree, and one left out");
 
-    const auto sent = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
+    const auto sent = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
 
     check(sent.delivery.hasValue() && sent.delivery->pane == 7 && sent.delivery->generation == 2, "to the agent's pane, by its generation");
 
@@ -503,7 +503,7 @@ namespace {
 
     // The runtime typed it: both comments are sent.
     const auto receipt = std::string{sent.delivery->receipt.view()};
-    const auto delivered = reviewer.ask(ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7"})");
+    const auto delivered = reviewer.ask(resources::review::ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7"})");
 
     check(Reviewer::payload(delivered, "notify").contains("Sent 2 comments to codex · pane 7."), "the person is told");
     check(Reviewer::payload(delivered, "file").contains("\"state\":\"sent\""), "and the comments say sent");
@@ -560,7 +560,7 @@ namespace {
     return expected;
   }
 
-  std::vector<std::string> arguments(const ReviewDelivery& delivery) {
+  std::vector<std::string> arguments(const resources::review::ReviewDelivery& delivery) {
     std::vector<std::string> list;
 
     for (const auto& argument : delivery.arguments.view()) {
@@ -578,10 +578,10 @@ namespace {
 
     reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
 
-    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
+    const auto opened = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open");
     const auto key = field(opened, "key");
     const auto ask = [&](const std::string& json) {
-      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), json);
+      return reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), json);
     };
 
     {
@@ -685,9 +685,9 @@ namespace {
     Reviewer reviewer{database(fixture), ""};
 
     const auto file = [&](ReviewCommentTarget target, std::string_view path, std::uint32_t from, std::string_view text) {
-      ReviewRequest request{reviewer.memory};
+      resources::review::ReviewRequest request{reviewer.memory};
 
-      request.kind = ReviewRequestKind::comment;
+      request.kind = resources::review::ReviewRequestKind::comment;
       request.client = 9;
       request.request_id = 4;
       request.path.assign(fixture.main());
@@ -720,37 +720,37 @@ namespace {
 
     reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = fixture.worktree()}};
 
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
     const auto file = [&](std::string_view path) {
-      return Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path)), "file");
+      return Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path)), "file");
     };
 
     for (const std::string_view path : {"src/ring.hpp", "src/scrollback.cpp", "tests/scrollback_test.cpp", "docs/configuration.md"}) {
       for (const auto& id : hunkIds(file(path))) {
-        reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"{}","id":"{}","viewed":true}})", key, path, id));
+        reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"viewed","key":"{}","path":"{}","id":"{}","viewed":true}})", key, path, id));
       }
     }
 
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Say it is one step."}})", key));
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"Say it is one step."}})", key));
 
     file("src/scrollback.cpp");
 
-    const auto sent = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
+    const auto sent = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"fix"}})", key));
     const auto receipt = std::string{sent.delivery->receipt.view()};
 
-    const auto delivered = reviewer.ask(ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7","agent":7,"generation":2})");
+    const auto delivered = reviewer.ask(resources::review::ReviewRequestKind::delivered, fixture.main(), receipt.substr(0, receipt.size() - 1) + R"(,"to":"codex · pane 7","agent":7,"generation":2})");
     const auto working = threadAgents(delivered);
 
     check(working.size() == 1 && working[0].agent == 7 && working[0].generation == 2 && working[0].flags == 0, "the sent thread's card names the agent at work on it");
     check(Reviewer::payload(delivered, "file").contains(R"("agent":{"pane":7,"generation":2,"asked":false,"ended":false,"changed":0})"), "and so does the editor's thread");
     check(Reviewer::payload(delivered, "file").contains(R"("requests":[{"pane":7,"generation":2,"to":"codex · pane 7","purpose":"fix","ended":false,"changed":0}])"), "the review's summary lists the request");
-    check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":1})").notification.empty(), "another generation's turn says nothing");
+    check(reviewer.ask(resources::review::ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":1})").notification.empty(), "another generation's turn says nothing");
 
     // The fake agent changes the commented line and the ring's comment.
     output(std::format("cd '{}' && perl -pi -e 's|^( *lines_.eraseFront\\(dropped\\);)|$1 // in one step|' src/scrollback.cpp", fixture.worktree()));
     output(std::format("cd '{}' && perl -pi -e 's|in one step[.]|at once.|' src/ring.hpp", fixture.worktree()));
 
-    const auto finished = reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+    const auto finished = reviewer.ask(resources::review::ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
     std::vector<Byte> arena(64 * 1024);
     DecodeStorage storage{arena};
 
@@ -760,9 +760,9 @@ namespace {
 
     check(card.message == "Review again: 2 hunks changed since", std::format("its card counts the changed hunks: {}", card.message));
     check(card.title == "codex · pane 7" && card.target.kind == NotificationTarget::Kind::review && card.target.id == 7, "and opens the review of the agent's pane");
-    check(reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})").notification.empty(), "the send is forgotten once told");
+    check(reviewer.ask(resources::review::ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})").notification.empty(), "the send is forgotten once told");
 
-    const auto reopened = Reviewer::payload(reviewer.next(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
+    const auto reopened = Reviewer::payload(reviewer.next(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), fixture.main()), "summary");
 
     check(field(reopened, "hunks") == "5" && field(reopened, "viewed") == "3", std::format("exactly the 2 changed hunks are unseen: {}", reopened.substr(0, 200)));
 
@@ -789,7 +789,7 @@ namespace {
       thread = std::string{comment.field("id")->encoded()};
     });
 
-    const auto resolved = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"resolve","key":"{}","id":{}}})", key, thread));
+    const auto resolved = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"resolve","key":"{}","id":{}}})", key, thread));
     const auto released = threadAgents(resolved);
 
     check(released.size() == 1 && released[0].agent == 0, "a resolved thread's card names no agent");
@@ -798,7 +798,7 @@ namespace {
   }
 
   // The flags of the cards a result sends, in order.
-  std::vector<std::pair<std::uint64_t, Byte>> cardFlags(const ReviewResult& result) {
+  std::vector<std::pair<std::uint64_t, Byte>> cardFlags(const resources::review::ReviewResult& result) {
     std::vector<std::pair<std::uint64_t, Byte>> flags;
     std::vector<Byte> arena(256 * 1024);
     std::size_t start = 0;
@@ -831,9 +831,9 @@ namespace {
     const Fixture fixture;
     Reviewer reviewer{database(fixture), ""};
     const auto wrote = [&](std::string_view path) {
-      ReviewRequest request{reviewer.memory};
+      resources::review::ReviewRequest request{reviewer.memory};
 
-      request.kind = ReviewRequestKind::wrote;
+      request.kind = resources::review::ReviewRequestKind::wrote;
       request.text.assign(R"({"pane":7,"generation":2})");
       request.path.assign(fixture.main());
       request.file.assign(path);
@@ -847,20 +847,20 @@ namespace {
     // Turn 1 reports its tool before it writes, as some agents do: its end keeps what it wrote.
     wrote("src/scrollback.cpp");
     insert("src/scrollback.cpp", 2, "// turn one");
-    reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+    reviewer.ask(resources::review::ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
 
     // Turn 2 reports it after; a shell tool's line names a file it does not count as written.
     insert("src/scrollback.cpp", 41, "// turn two");
     wrote("src/scrollback.cpp");
     wrote("../outside.cpp");
-    reviewer.ask(ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
+    reviewer.ask(resources::review::ReviewRequestKind::finished, fixture.main(), R"({"pane":7,"generation":2})");
 
     // A shell writes after both turns, in the agent's file and in another.
     insert("src/scrollback.cpp", 21, "// by a shell");
     insert("docs/configuration.md", 1, "By a shell.");
 
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("uncommitted", fixture.main())), "open"), "key");
-    const auto placed = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("uncommitted", fixture.main())), "open"), "key");
+    const auto placed = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
     const auto file = Reviewer::payload(placed, "file");
     std::vector<std::string> turns;
 
@@ -872,33 +872,33 @@ namespace {
 
     check(turns == std::vector<std::string>{"3:1", "22:none", "43:2"}, std::format("each hunk's turn: {}", turns));
 
-    const auto docs = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key));
+    const auto docs = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key));
 
     check(!Reviewer::payload(docs, "file").contains("\"turn\""), "a file only a shell wrote names no turn");
 
     // A worktree no agent wrote in names no turn.
-    const auto other = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto other = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
     const auto other_key = field(Reviewer::payload(other, "open"), "key");
 
-    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", other_key)), "file").contains("\"turn\""), "no turn is named where none is kept");
+    check(!Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", other_key)), "file").contains("\"turn\""), "no turn is named where none is kept");
 
     // The agent whose turns wrote it works elsewhere now: its provider still wrote the change, so
     // Review with Agent offers the other provider's reviewer first.
     const SearchPath path{fakeAgent(fakeAgent(std::format("{}/bin", fixture.directory.path())), "pi")};
 
     reviewer.agents = {{.pane = 7, .generation = 2, .provider = "claude", .status = "ready", .directory = "/"}};
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents").contains(std::format(R"("reviewers":[{},{}])", pi_reviewer, claude_reviewer)), "Pi first");
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents").contains(std::format(R"("reviewers":[{},{}])", pi_reviewer, claude_reviewer)), "Pi first");
   }
 
   void namesWrittenPaths() {
-    check(writtenPath("» Edit src/a.cpp") == "src/a.cpp");
-    check(writtenPath("» MultiEdit /w/a b.cpp") == "/w/a b.cpp", "a path with a blank");
-    check(writtenPath("» write_to_file a.md") == "a.md");
-    check(writtenPath("» replace_file_content a.md") == "a.md");
-    check(writtenPath("» Bash sed -i s/a/b/ a.cpp").empty(), "a shell's line names, it does not write");
-    check(writtenPath("» Read a.cpp").empty());
-    check(writtenPath("» TodoWrite").empty(), "a tool that names no file");
-    check(writtenPath("Edit a.cpp").empty(), "only a tool's line");
+    check(resources::review::writtenPath("» Edit src/a.cpp") == "src/a.cpp");
+    check(resources::review::writtenPath("» MultiEdit /w/a b.cpp") == "/w/a b.cpp", "a path with a blank");
+    check(resources::review::writtenPath("» write_to_file a.md") == "a.md");
+    check(resources::review::writtenPath("» replace_file_content a.md") == "a.md");
+    check(resources::review::writtenPath("» Bash sed -i s/a/b/ a.cpp").empty(), "a shell's line names, it does not write");
+    check(resources::review::writtenPath("» Read a.cpp").empty());
+    check(resources::review::writtenPath("» TodoWrite").empty(), "a tool that names no file");
+    check(resources::review::writtenPath("Edit a.cpp").empty(), "only a tool's line");
   }
 
   // ]t opens a thread, and the one open before closes; the ops of the rows cards once kept are
@@ -906,12 +906,12 @@ namespace {
   void threadsOpen() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture), ""};
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
     const auto file = std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key);
 
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), file);
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), file);
 
-    const auto written = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"one\ntwo\nthree"}})", key));
+    const auto written = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":28,"to":28,"source":"one\ntwo\nthree"}})", key));
     std::string id;
 
     JsonValue::parse(Reviewer::payload(written, "file")).field("comments")->eachElement([&](const JsonValue& comment) {
@@ -922,11 +922,11 @@ namespace {
 
     check(!Reviewer::payload(written, "file").contains("\"rows\""), "a comment keeps no rows");
 
-    const auto opened = cardFlags(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, id)));
+    const auto opened = cardFlags(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, id)));
 
     check(opened.size() == 1 && (opened[0].second & NvimCard::open) != 0, "the opened thread's card says so");
 
-    const auto second = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"four"}})", key));
+    const auto second = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":30,"to":30,"source":"four"}})", key));
     std::string other;
 
     JsonValue::parse(Reviewer::payload(second, "file")).field("comments")->eachElement([&](const JsonValue& comment) {
@@ -935,17 +935,17 @@ namespace {
 
     other = other.substr(1, other.size() - 2);
 
-    const auto moved = cardFlags(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, other)));
+    const auto moved = cardFlags(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"{}"}})", key, other)));
 
     check(moved.size() == 2 && (moved[0].second & NvimCard::open) == 0 && (moved[1].second & NvimCard::open) != 0, "opening another closes the first");
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"open_thread","key":"{}","id":"99"}})", key)), "notify").contains("No such comment"), "a thread of another review is refused");
     for (const auto* retired : {"expand", "show_all", "symbols"}) {
-      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", retired, key, id)), "notify").contains("does not know"), std::format("{} is refused", retired));
+      check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", retired, key, id)), "notify").contains("does not know"), std::format("{} is refused", retired));
     }
 
     // The person resolves their thread: it folds, and opens again as pending.
     const auto judge = [&](std::string_view op) {
-      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", op, key, id));
+      return reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"{}","key":"{}","id":"{}"}})", op, key, id));
     };
 
     check(Reviewer::payload(judge("reopen"), "notify").contains("Only a resolved thread"), "an open thread is not reopened");
@@ -971,10 +971,10 @@ namespace {
     std::ofstream{fixture.main() + "/docs/configuration.md"} << "local line\n";
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("main..fix-scrollback", fixture.main()));
+    const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("main..fix-scrollback", fixture.main()));
     const auto key = field(Reviewer::payload(opened, "open"), "key");
     const auto held = [&](const std::string& action) {
-      return Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), action), "file");
+      return Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), action), "file");
     };
 
     static_cast<void>(held(std::format(R"({{"op":"file","key":"{}","path":"docs/configuration.md"}})", key)));
@@ -1014,7 +1014,7 @@ namespace {
     ::setenv("CLAUDE_CONFIG_DIR", std::format("{}/claude-config", fixture.directory.path()).c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
 
     Reviewer reviewer{database(fixture)};
-    const auto answered = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
+    const auto answered = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
     const auto opened = Reviewer::payload(answered, "open");
     const auto worktree = std::format("{}/repo-worktrees/pr-7", std::filesystem::canonical(fixture.directory.path()).string());
     const auto summary = Reviewer::payload(reviewer.next(answered, fixture.main()), "summary");
@@ -1032,7 +1032,7 @@ namespace {
     {
       const SearchPath empty{std::format("{}/empty", fixture.directory.path())};
 
-      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", field(opened, "key"))), "notify").contains("Claude Code or Pi: neither is on PATH"), "with neither on PATH, none");
+      check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", field(opened, "key"))), "notify").contains("Claude Code or Pi: neither is on PATH"), "with neither on PATH, none");
     }
 
     {
@@ -1041,21 +1041,21 @@ namespace {
 
       reviewer.agents = {{.pane = 7, .generation = 2, .provider = "codex", .status = "ready", .directory = worktree}};
 
-      const auto agents = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents");
+      const auto agents = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"review_agent","key":"{}"}})", key)), "agents");
 
       check(agents.contains(std::format(R"("reviewers":[{},{}])", claude_reviewer, pi_reviewer)) && agents.contains(R"("rows":[])") && agents.contains(R"("providers":[])"), std::format("only new reviewers: {}", agents));
 
-      const auto started = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
+      const auto started = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"new_reviewer","key":"{}","provider":"claude"}})", key));
       const std::vector<std::string> expected{"--restricted", "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Bash(telar review comment *)", "Bash(telar review --json pr:7)", "--permission-mode", "dontAsk", "--strict-mcp-config", "--"};
 
       check(started.delivery.hasValue() && arguments(*started.delivery) == expected && started.delivery->directory.view() == worktree, "restricted, with no settings file, in its worktree");
 
       ::setenv("PI_CODING_AGENT_DIR", std::format("{}/pi-agent", fixture.directory.path()).c_str(), 1); // NOLINT(concurrency-mt-unsafe): a case runs in a process of its own
 
-      const auto pi = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"new_reviewer","key":"{}","provider":"pi"}})", key));
+      const auto pi = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"new_reviewer","key":"{}","provider":"pi"}})", key));
 
       check(pi.delivery.hasValue() && arguments(*pi.delivery) == piArguments(std::format("{}/telar/pi/reviewer.ts", fixture.directory.path()), "", "pr:7") && pi.delivery->directory.view() == worktree, std::format("and Pi, with no shell, in its worktree: {}", arguments(*pi.delivery)));
-      check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"review"}})", key)), "notify").contains("new reviewer"), "a running agent is refused the review");
+      check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"send","key":"{}","pane":7,"generation":2,"purpose":"review"}})", key)), "notify").contains("new reviewer"), "a running agent is refused the review");
       reviewer.agents.clear();
     }
 
@@ -1068,7 +1068,7 @@ namespace {
     check(fixture.git(worktree, "ls-files -v -- .claude/settings.json .pi/settings.json AGENTS.md src/scrollback.cpp") == "S .claude/settings.json\nS .pi/settings.json\nS AGENTS.md\nH src/scrollback.cpp\n", "git keeps them in the index, skip-worktree");
     check(output(std::format("tr '\\0' '\\n' < '{}'", marker)) == ".claude/settings.json\n.pi/settings.json\nAGENTS.md\n", "the marker lists them");
 
-    const auto settings = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":".claude/settings.json"}})", field(opened, "key"))), "file");
+    const auto settings = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":".claude/settings.json"}})", field(opened, "key"))), "file");
 
     check(settings.contains("\"new_start\":1"), std::format("the review still shows what it adds: {}", settings));
 
@@ -1077,9 +1077,9 @@ namespace {
 
     std::ofstream{worktree + "/src/scrollback.cpp"} << original;
     std::ofstream{worktree + "/local-only.txt"} << "outside the PR\n";
-    const auto reopened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
+    const auto reopened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("pr:7", fixture.main()));
     const auto refreshed = Reviewer::payload(reviewer.next(reopened, fixture.main()), "summary");
-    const auto scrollback = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", field(opened, "key"))), "file");
+    const auto scrollback = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, worktree, std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", field(opened, "key"))), "file");
 
     check(field(refreshed, "hunks") == "8" && !refreshed.contains("local-only.txt"), "a local edit cannot hide PR hunks or add local files to the review");
     check(hunkIds(scrollback).size() == 2 && field(scrollback, "head") + "\n" == fixture.git(fixture.worktree(), "rev-parse HEAD"), "the editor receives the fetched commit and its hunks");
@@ -1088,9 +1088,9 @@ namespace {
     check(std::string{std::istreambuf_iterator<char>{edited}, {}} == original, "the local edit is preserved");
     check(kept_off(), "checked out again, still off disk");
     std::filesystem::rename(marker, std::format("{}/telar-trusted", directory.substr(0, directory.size() - 1)));
-    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
+    check(!Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, worktree, open("pr:7", worktree)), "open").empty(), "and from its own worktree");
     check(!std::filesystem::exists(marker), "a trusted worktree stays trusted");
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("pr:8", fixture.main())), "notify").contains("Could not fetch"), "a pull request origin does not have is refused");
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("pr:8", fixture.main())), "notify").contains("Could not fetch"), "a pull request origin does not have is refused");
     check(!std::filesystem::exists(std::format("{}/markers", fixture.directory.path())) || fixture.markers().empty(), "no hook, fsmonitor or filter driver ran");
   }
 
@@ -1104,7 +1104,7 @@ namespace {
     bool apply;
   };
 
-  std::vector<Shown> commentCards(const ReviewResult& result) {
+  std::vector<Shown> commentCards(const resources::review::ReviewResult& result) {
     std::vector<Shown> shown;
     std::vector<Byte> arena(256 * 1024);
     std::size_t start = 0;
@@ -1141,15 +1141,15 @@ namespace {
 
     const Fixture fixture;
     Reviewer reviewer{database(fixture)};
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())), "open"), "key");
     const auto comment = [&](std::uint32_t from, std::uint32_t to, std::string_view source) {
-      return reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":{},"to":{},"source":"{}"}})", key, from, to, source));
+      return reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"comment","key":"{}","path":"src/scrollback.cpp","from":{},"to":{},"source":"{}"}})", key, from, to, source));
     };
     const auto blockers = [&] {
       std::vector<Byte> arena(1024 * 1024);
-      ReviewRequest request{reviewer.memory};
+      resources::review::ReviewRequest request{reviewer.memory};
 
-      request.kind = ReviewRequestKind::query;
+      request.kind = resources::review::ReviewRequestKind::query;
       request.client = 9;
       request.request_id = 1;
       request.path.assign(fixture.main());
@@ -1166,7 +1166,7 @@ namespace {
       return std::uint32_t{99};
     };
 
-    reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
     comment(25, 26, "> [!NOTE]\\n> Fine.\\n\\n> [!CAUTION]\\n> Not the first alert.");
     comment(27, 27, "> [!WARNING]\\n> Should fix.");
 
@@ -1183,19 +1183,19 @@ namespace {
     check(file.contains(R"("blockers":{"src/scrollback.cpp":1})"), std::format("the editor's list of files counts the blocker: {}", file));
 
     const auto id = cards.empty() ? 0 : cards[2].comment;
-    const auto applied = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, id));
+    const auto applied = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, id));
 
     check(Reviewer::payload(applied, "file").contains(R"("state":"applied")"), "applied");
     check(commentCards(applied).size() == 3 && !commentCards(applied)[2].apply, "an applied suggestion offers Apply no more");
     check(blockers() == 0, "an applied blocker is not counted");
     check(Reviewer::payload(applied, "file").contains(R"("blockers":{})"), "nor in the editor's list of files");
-    check(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, cards.empty() ? 0 : cards[1].comment)), "notify").contains("No suggestion"), "a comment without a suggestion is refused");
+    check(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"applied","key":"{}","id":"{}"}})", key, cards.empty() ? 0 : cards[1].comment)), "notify").contains("No suggestion"), "a comment without a suggestion is refused");
 
     // The lines of another suggestion change: the editor is not told what they were.
     comment(25, 26, "```suggestion\\n```");
     output(std::format("cd '{}' && perl -pi -e 's/\\+\\+dropped;/dropped += 1;/' src/scrollback.cpp", fixture.worktree()));
 
-    const auto changed = reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
+    const auto changed = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key));
     const auto after = Reviewer::payload(changed, "file");
 
     check(after.contains(R"("suggestion":[])") && !after.contains(R"("suggestion":[],"anchored")"), std::format("an empty suggestion removes the lines; changed, they are not offered: {}", after));
@@ -1208,13 +1208,13 @@ namespace {
   void sendsOnlyTheFileOnScreen() {
     const Fixture fixture;
     Reviewer reviewer{database(fixture)};
-    const auto opened = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())));
+    const auto opened = Reviewer::editor(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main())));
 
     check(opened.size() == 2 && opened[0].contains("\"kind\":\"open\"") && !opened[0].contains("\"hunks\":["), "opening sends the list, not a hunk");
     check(field(opened[1], "kind") == "file" && field(opened[1], "path") == "src/ring.hpp" && !opened[1].contains("scrollback.cpp") && !opened[1].contains("scrollback_test.cpp"), "then the file it opens, nothing of another");
 
     const auto key = field(opened[0], "key");
-    const auto placed = Reviewer::editor(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)));
+    const auto placed = Reviewer::editor(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key)));
     std::size_t bytes = 0;
 
     for (const auto& text : placed) {
@@ -1231,9 +1231,9 @@ namespace {
   void foldsNoise() {
     const Noise noise;
     Reviewer reviewer{std::format("{}/review.db", noise.directory.path())};
-    const auto key = field(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, noise.root(), open("uncommitted", noise.root())), "open"), "key");
+    const auto key = field(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, noise.root(), open("uncommitted", noise.root())), "open"), "key");
     const auto placed = [&](std::string_view path) {
-      return reviewer.ask(ReviewRequestKind::editor, noise.root(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path));
+      return reviewer.ask(resources::review::ReviewRequestKind::editor, noise.root(), std::format(R"({{"op":"file","key":"{}","path":"{}"}})", key, path));
     };
 
     const auto format = placed("src/format.c");
@@ -1255,10 +1255,10 @@ namespace {
     const Noise noise;
     const auto files = [&](Reviewer& reviewer) {
       std::vector<Byte> arena(1024 * 1024);
-      ReviewRequest request{reviewer.memory};
+      resources::review::ReviewRequest request{reviewer.memory};
       std::vector<std::pair<std::string, std::string>> listed;
 
-      request.kind = ReviewRequestKind::query;
+      request.kind = resources::review::ReviewRequestKind::query;
       request.client = 9;
       request.request_id = 1;
       request.path.assign(noise.root());
@@ -1323,11 +1323,11 @@ namespace {
 
   void namesBuildsAndTests() {
     for (const std::string_view built : {"make", "ctest -L review", "cd out/dev && ctest -L '^runtime'", "CC=clang make -j8", "time cargo test --workspace", "/usr/bin/make check", "cmake --build out/dev 2>&1 | grep error:", "npm run test:unit", "bundle exec rspec spec/a_spec.rb", "python3 -m pytest -q", "(cd build; ninja)"}) {
-      check(buildsOrTests(built), std::format("{} builds or tests", built));
+      check(resources::review::buildsOrTests(built), std::format("{} builds or tests", built));
     }
 
     for (const std::string_view other : {"", "git status", "echo make", "cmake -S . -B out", "cargo fmt", "npm run lint", "npm run", "maker", "go vet ./..."}) {
-      check(!buildsOrTests(other), std::format("{} neither builds nor tests", other));
+      check(!resources::review::buildsOrTests(other), std::format("{} neither builds nor tests", other));
     }
   }
 
@@ -1338,9 +1338,9 @@ namespace {
     Reviewer reviewer{database(fixture)};
     std::vector<Byte> arena(1024 * 1024);
     const auto ask = [&] {
-      ReviewRequest request{reviewer.memory};
+      resources::review::ReviewRequest request{reviewer.memory};
 
-      request.kind = ReviewRequestKind::query;
+      request.kind = resources::review::ReviewRequestKind::query;
       request.client = 9;
       request.request_id = 1;
       request.path.assign(fixture.worktree());
@@ -1354,7 +1354,7 @@ namespace {
     auto set = decodeSet(answered, arena);
 
     check(!set.evidence, "no evidence before any pane built or tested");
-    check(!Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open").contains("evidence"), "nor in the editor");
+    check(!Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open").contains("evidence"), "nor in the editor");
 
     // A success in a directory of the worktree, by a path through /tmp's link; a later failure in
     // the main checkout is another worktree's.
@@ -1366,7 +1366,7 @@ namespace {
     set = decodeSet(answered, arena);
     check(set.evidence && set.evidence->command == "ctest -L review" && set.evidence->exit_code == 0 && set.evidence->finished == now && set.evidence->changed == 0, "the worktree's success, with nothing changed since");
 
-    const auto opened = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open");
+    const auto opened = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.worktree(), open("worktree:fix-scrollback", fixture.worktree())), "open");
 
     check(opened.contains(R"("evidence":{"command":"ctest -L review","exit_code":0,)") && opened.contains(R"("changed":0})"), std::format("the editor's summary has it: {}", opened));
 
@@ -1383,19 +1383,19 @@ namespace {
   }
 
   void parsesSources() {
-    check(parseReviewSource("")->kind == ReviewSourceKind::uncommitted);
-    check(parseReviewSource("uncommitted")->kind == ReviewSourceKind::uncommitted);
-    check(parseReviewSource("worktree:fix-scrollback")->name == "fix-scrollback");
-    check(parseReviewSource("HEAD~1..HEAD")->from == "HEAD~1" && parseReviewSource("HEAD~1..HEAD")->to == "HEAD");
-    check(!parseReviewSource("--output=x..HEAD"), "a rev that reads as an option is refused");
-    check(!parseReviewSource("main..-x"), "on either side");
-    check(!parseReviewSource("worktree:-x"));
-    check(parseReviewSource("pr:7")->kind == ReviewSourceKind::pull && parseReviewSource("pr:7")->name == "7");
+    check(resources::review::parseReviewSource("")->kind == resources::review::ReviewSourceKind::uncommitted);
+    check(resources::review::parseReviewSource("uncommitted")->kind == resources::review::ReviewSourceKind::uncommitted);
+    check(resources::review::parseReviewSource("worktree:fix-scrollback")->name == "fix-scrollback");
+    check(resources::review::parseReviewSource("HEAD~1..HEAD")->from == "HEAD~1" && resources::review::parseReviewSource("HEAD~1..HEAD")->to == "HEAD");
+    check(!resources::review::parseReviewSource("--output=x..HEAD"), "a rev that reads as an option is refused");
+    check(!resources::review::parseReviewSource("main..-x"), "on either side");
+    check(!resources::review::parseReviewSource("worktree:-x"));
+    check(resources::review::parseReviewSource("pr:7")->kind == resources::review::ReviewSourceKind::pull && resources::review::parseReviewSource("pr:7")->name == "7");
     for (const std::string_view refused : {"pr:", "pr:07", "pr:-1", "pr:7a", "pr:1234567890"}) {
-      check(!parseReviewSource(refused), std::format("{} is refused", refused));
+      check(!resources::review::parseReviewSource(refused), std::format("{} is refused", refused));
     }
 
-    check(!parseReviewSource("a...b"), "nor a symmetric range");
+    check(!resources::review::parseReviewSource("a...b"), "nor a symmetric range");
   }
 
   // A file's hunks are read once for its content: asked again, an unchanged file is not diffed, a
@@ -1408,25 +1408,25 @@ namespace {
     std::this_thread::sleep_for(std::chrono::seconds{3});
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
     const auto key = field(Reviewer::payload(opened, "open"), "key");
     const auto ring = std::format(R"({{"op":"file","key":"{}","path":"src/ring.hpp"}})", key);
 
     static_cast<void>(reviewer.next(opened, fixture.main()));
     check(reviewer.service.diffed() == 5, std::format("each file diffed once: {}", reviewer.service.diffed()));
-    check(hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 1, "the ring's hunk");
+    check(hunkIds(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 1, "the ring's hunk");
     check(reviewer.service.diffed() == 5, "asked again, no file is diffed");
 
     output(std::format("cd '{}' && printf '// one\\n// two\\n// three\\n' | cat - src/ring.hpp > ring && mv ring src/ring.hpp", fixture.worktree()));
     static_cast<void>(fixture.git(fixture.worktree(), "mv docs/configuration.md docs/config.md"));
     output(std::format("cd '{}' && echo end >> docs/config.md", fixture.worktree()));
-    check(hunkIds(Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 2, "the written file's new hunks");
+    check(hunkIds(Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), ring), "file")).size() == 2, "the written file's new hunks");
     check(reviewer.service.diffed() == 7, std::format("only the two written files are diffed: {}", reviewer.service.diffed()));
 
     std::vector<Byte> arena(1024 * 1024);
-    ReviewRequest request{reviewer.memory};
+    resources::review::ReviewRequest request{reviewer.memory};
 
-    request.kind = ReviewRequestKind::query;
+    request.kind = resources::review::ReviewRequestKind::query;
     request.client = 9;
     request.request_id = 1;
     request.path.assign(fixture.main());
@@ -1451,7 +1451,7 @@ namespace {
     std::this_thread::sleep_for(std::chrono::seconds{3});
 
     Reviewer reviewer{database(fixture)};
-    const auto opened = reviewer.ask(ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
+    const auto opened = reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), open("worktree:fix-scrollback", fixture.main()));
     const auto first = Reviewer::payload(opened, "file");
 
     check(reviewer.service.diffed() == 1, std::format("only the file it opens is diffed: {}", reviewer.service.diffed()));
@@ -1473,7 +1473,7 @@ namespace {
     check(completed.next.empty(), "nothing is left to read");
 
     const auto key = field(Reviewer::payload(opened, "open"), "key");
-    const auto next = Reviewer::payload(reviewer.ask(ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file");
+    const auto next = Reviewer::payload(reviewer.ask(resources::review::ReviewRequestKind::editor, fixture.main(), std::format(R"({{"op":"file","key":"{}","path":"src/scrollback.cpp"}})", key)), "file");
 
     check(hunkIds(next).size() == 2 && reviewer.service.diffed() == 5, "the next file is kept by the time it is asked for");
   }

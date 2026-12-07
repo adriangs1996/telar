@@ -1,7 +1,7 @@
 // The review worker: one thread that owns the change sets, review.db and the child processes a
 // review runs (git through HardenedGit, `telar render`), and answers what the editor and the
 // clients ask of a review.
-export module telar.runtime.resources.review.service;
+export module telar.runtime.resources.review.sessions;
 
 import std;
 import telar.base.ds;
@@ -9,12 +9,12 @@ import telar.base.memory.allocators;
 import telar.base.text.json;
 import telar.tbc;
 import telar.vocabulary;
-import telar.runtime.resources.review.diff;
-import telar.runtime.resources.review.store;
+import telar.runtime.resources.review.change_set;
+import telar.runtime.resources.review.database;
 import telar.wire.vocabulary;
 import telar.wire.review;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::review {
 
   enum class ReviewSourceKind : std::uint8_t {
     uncommitted,
@@ -181,12 +181,12 @@ export namespace telar::runtime {
     std::string_view data_home;
   };
 
-  class ReviewService {
+  class Sessions {
   public:
     using Request = ReviewRequest;
     using Result = ReviewResult;
 
-    ReviewService(ConcurrentMemory& memory, const ReviewOptions& options);
+    Sessions(ConcurrentMemory& memory, const ReviewOptions& options);
 
     [[nodiscard]] ReviewResult observe(const ReviewRequest& request) noexcept;
     void stop() noexcept;
@@ -262,8 +262,8 @@ export namespace telar::runtime {
 
     // The flags of a change set, by the hash of what they were raised from: the configuration and
     // every file's path, status, modes and hunks.
-    struct Flags {
-      explicit Flags(ConcurrentMemory& memory);
+    struct KnownFlags {
+      explicit KnownFlags(ConcurrentMemory& memory);
 
       std::uint64_t hash = 0;
       Text names;
@@ -409,11 +409,11 @@ export namespace telar::runtime {
     ds::String<ConcurrentMemory> configuration_;
     ds::String<ConcurrentMemory> profile_;
     ds::String<ConcurrentMemory> data_home_;
-    ds::Vec<Flags, ConcurrentMemory> flags_;
+    ds::Vec<KnownFlags, ConcurrentMemory> flags_;
     // The oldest first, at most ReviewLimits::cached_hunk_bytes of them.
     ds::Vec<CachedHunks, ConcurrentMemory> hunks_;
     std::size_t hunk_bytes_ = 0;
-    ReviewStore store_;
+    Database store_;
     ds::Vec<KnownReview, ConcurrentMemory> sessions_;
     ds::Vec<ShownReview, ConcurrentMemory> panes_;
     // shortcut: kept in memory, so a runtime restart forgets what was sent, keep it in review.db if that matters.

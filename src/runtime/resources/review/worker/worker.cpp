@@ -3,15 +3,15 @@ module telar.runtime.resources.review.worker;
 import std;
 import telar.base.memory.allocators;
 import telar.tbc;
-import telar.runtime.resources.review.service;
+import telar.runtime.resources.review.sessions;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::review {
 
-  ReviewWorker::ReviewWorker(tbc::mut_a<ConcurrentMemory> memory, const ReviewOptions& options)
+  Worker::Worker(tbc::mut_a<ConcurrentMemory> memory, const ReviewOptions& options)
       : worker_(std::in_place, memory, options),
         waiting_(memory) {}
 
-  bool ReviewWorker::request(tbc::holds<ReviewRequest&&, tbc::lt::a> request) {
+  bool Worker::request(tbc::holds<ReviewRequest&&, tbc::lt::a> request) {
     if (waiting_.size() >= most_waiting) {
       return false;
     }
@@ -21,11 +21,11 @@ namespace telar::runtime {
     return true;
   }
 
-  int ReviewWorker::descriptor() const noexcept {
+  int Worker::descriptor() const noexcept {
     return worker_.descriptor();
   }
 
-  void ReviewWorker::next() {
+  void Worker::next() {
     if (busy_ || waiting_.empty()) {
       return;
     }

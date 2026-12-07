@@ -1,6 +1,6 @@
 // review.db: what survives a restart of a review, by its key: the hunks viewed and the comments.
 // Staged state is git's index, never stored here.
-export module telar.runtime.resources.review.store;
+export module telar.runtime.resources.review.database;
 
 import std;
 import telar.base.ds;
@@ -9,7 +9,7 @@ import telar.tbc;
 import telar.runtime.sqlite;
 import telar.wire.review;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::review {
 
   // A comment as stored; its texts view the store's buffer until the next read.
   struct StoredComment {
@@ -40,10 +40,10 @@ export namespace telar::runtime {
   // - comments_ views only the store's own text_, never another object's data nor a thread's
   //   state, and the store cannot move, so the views stay valid on whichever thread holds it.
   // Not Sync: every call, the reads among them, rewrites text_ and comments_.
-  class [[tbc::send]] ReviewStore {
+  class [[tbc::send]] Database {
   public:
     // `path` is a file, created private to the user, or `:memory:`.
-    ReviewStore(ConcurrentMemory& memory, const char* path);
+    Database(ConcurrentMemory& memory, const char* path);
 
     void markViewed(std::string_view key, std::uint64_t hunk, bool viewed);
     // The viewed hunk ids of a review, appended to `hunks`.

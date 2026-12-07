@@ -4,7 +4,7 @@ import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.runtime.resources.review.tests.fixture;
-import telar.runtime.resources.review.diff;
+import telar.runtime.resources.review.change_set;
 import telar.wire.review;
 
 namespace {
@@ -17,7 +17,7 @@ namespace {
   using review_tests::Noise;
   using review_tests::output;
 
-  std::string_view lineText(const ChangeSet& set, const ReviewHunk& hunk, std::size_t index) {
+  std::string_view lineText(const resources::review::ChangeSet& set, const resources::review::ReviewHunk& hunk, std::size_t index) {
     return set.text(set.lines(hunk)[index].text);
   }
 
@@ -26,7 +26,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Fixture fixture;
-    ChangeSet set{memory};
+    resources::review::ChangeSet set{memory};
 
     check(set.parse(fixture.diff()), "the diff reads");
     set.classify({});
@@ -67,8 +67,8 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Fixture fixture;
-    ChangeSet before{memory};
-    ChangeSet after{memory};
+    resources::review::ChangeSet before{memory};
+    resources::review::ChangeSet after{memory};
 
     check(before.parse(fixture.diff()));
     output(std::format("cd '{}' && printf '// one\\n// two\\n// three\\n' | cat - src/ring.hpp > ring && mv ring src/ring.hpp", fixture.worktree()));
@@ -92,9 +92,9 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Fixture fixture;
-    ChangeSet set{memory};
-    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory};
-    ds::Vec<ReviewWord, ConcurrentMemory> words{memory};
+    resources::review::ChangeSet set{memory};
+    ds::Vec<resources::review::ReviewRun, ConcurrentMemory> runs{memory};
+    ds::Vec<resources::review::ReviewWord, ConcurrentMemory> words{memory};
 
     check(set.parse(fixture.diff()));
 
@@ -102,15 +102,15 @@ namespace {
     const auto trim = set.hunks(file)[0];
     const auto append = set.hunks(file)[1];
 
-    runsOf(set.lines(trim), trim.new_start, runs);
+    resources::review::runsOf(set.lines(trim), trim.new_start, runs);
     check(runs.size() == 2, "trim's hunk has two runs");
     check(runs[0].removed == 4 && runs[0].added == 5 && runs[0].new_start == 22, "the first replaces four lines with five");
     check(runs[1].removed == 0 && runs[1].added == 2 && runs[1].new_start == 28, "the second adds two from line 28");
-    wordsOf(set, set.lines(trim), runs[0], words);
+    resources::review::wordsOf(set, set.lines(trim), runs[0], words);
     check(words.empty(), "runs of different lengths are not compared word by word");
 
-    runsOf(set.lines(append), append.new_start, runs);
-    wordsOf(set, set.lines(append), runs[0], words);
+    resources::review::runsOf(set.lines(append), append.new_start, runs);
+    resources::review::wordsOf(set, set.lines(append), runs[0], words);
     check(words.size() == 2, "one changed word on each side");
     check(set.text(set.lines(append)[0].text).substr(words[0].from, words[0].to - words[0].from) == "size", "the old word");
     check(set.text(set.lines(append)[1].text).substr(words[1].from, words[1].to - words[1].from) == "capacity", "the new word");
@@ -120,23 +120,23 @@ namespace {
   void wordsSkipLongLines() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    ds::Vec<ReviewRun, ConcurrentMemory> runs{memory};
-    ds::Vec<ReviewWord, ConcurrentMemory> words{memory};
+    ds::Vec<resources::review::ReviewRun, ConcurrentMemory> runs{memory};
+    ds::Vec<resources::review::ReviewWord, ConcurrentMemory> words{memory};
 
-    for (const std::size_t size : {ReviewLimits::word_line_bytes, ReviewLimits::word_line_bytes + 1}) {
+    for (const std::size_t size : {resources::review::ReviewLimits::word_line_bytes, resources::review::ReviewLimits::word_line_bytes + 1}) {
       const std::string before(size, 'a');
       const auto after = std::string(size - 1, 'a') + "b";
       const auto diff = std::format(":100644 100644 1 2 M{}a.txt{}{}diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-{}\n+{}\n", '\0', '\0', '\0', before, after);
-      ChangeSet set{memory};
+      resources::review::ChangeSet set{memory};
 
       check(set.parse(diff), "the diff reads");
 
       const auto hunk = set.allHunks()[0];
 
-      runsOf(set.lines(hunk), hunk.new_start, runs);
+      resources::review::runsOf(set.lines(hunk), hunk.new_start, runs);
       words.clear();
-      wordsOf(set, set.lines(hunk), runs[0], words);
-      check(words.size() == (size > ReviewLimits::word_line_bytes ? 0U : 2U), std::format("a line of {} bytes: {} words", size, words.size()));
+      resources::review::wordsOf(set, set.lines(hunk), runs[0], words);
+      check(words.size() == (size > resources::review::ReviewLimits::word_line_bytes ? 0U : 2U), std::format("a line of {} bytes: {} words", size, words.size()));
     }
   }
 
@@ -146,8 +146,8 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Fixture fixture;
-    ChangeSet counted{memory};
-    ChangeSet read{memory};
+    resources::review::ChangeSet counted{memory};
+    resources::review::ChangeSet read{memory};
 
     check(counted.parse(fixture.diff()) && read.parse(fixture.git(fixture.worktree(), "diff -z --raw -p -U0 --histogram --inter-hunk-context=3 --no-color --no-ext-diff --no-textconv -M main")), "both read");
     check(read.files().size() == counted.files().size() && read.added() == 20 && read.removed() == 14, "+20 -14");
@@ -163,14 +163,14 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     const Fixture fixture;
-    ChangeSet set{memory};
+    resources::review::ChangeSet set{memory};
     ds::String<ConcurrentMemory> patch{memory};
 
     check(set.parse(fixture.diff("HEAD")));
 
     const auto& file = *set.find("src/scrollback.cpp");
 
-    patchOf(set, file, set.hunks(file)[1], patch);
+    resources::review::patchOf(set, file, set.hunks(file)[1], patch);
 
     const auto path = std::format("{}/one.patch", fixture.directory.path());
 
@@ -183,22 +183,22 @@ namespace {
 
   // A path is grouped by its name.
   void groupsByName() {
-    check(groupOf("src/a.cpp") == ReviewGroup::code);
-    check(groupOf("tests/a.cpp") == ReviewGroup::tests);
-    check(groupOf("lib/x/tests/a.cpp") == ReviewGroup::tests);
-    check(groupOf("src/a_test.go") == ReviewGroup::tests);
-    check(groupOf("web/a.test.ts") == ReviewGroup::tests);
-    check(groupOf("spec/a_spec.rb") == ReviewGroup::tests);
-    check(groupOf("README.md") == ReviewGroup::docs);
-    check(groupOf("docs/guide.txt") == ReviewGroup::docs);
-    check(groupOf("contests/a.cpp") == ReviewGroup::code);
+    check(resources::review::groupOf("src/a.cpp") == ReviewGroup::code);
+    check(resources::review::groupOf("tests/a.cpp") == ReviewGroup::tests);
+    check(resources::review::groupOf("lib/x/tests/a.cpp") == ReviewGroup::tests);
+    check(resources::review::groupOf("src/a_test.go") == ReviewGroup::tests);
+    check(resources::review::groupOf("web/a.test.ts") == ReviewGroup::tests);
+    check(resources::review::groupOf("spec/a_spec.rb") == ReviewGroup::tests);
+    check(resources::review::groupOf("README.md") == ReviewGroup::docs);
+    check(resources::review::groupOf("docs/guide.txt") == ReviewGroup::docs);
+    check(resources::review::groupOf("contests/a.cpp") == ReviewGroup::code);
   }
 
   // A file git does not track is one hunk of new lines.
   void untrackedFiles() {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
-    ChangeSet set{memory};
+    resources::review::ChangeSet set{memory};
 
     check(set.parse(""));
     set.addUntracked("notes.txt", "one\ntwo\n");
@@ -223,7 +223,7 @@ namespace {
     output(std::format("cd '{}' && printf 'int k0;\\nvoid moved(void) {{\\n  one();\\n  two();\\n}}\\nint k1;\\nint k2;\\nint k3;\\nint k4;\\nint k5;\\nint k6;\\nint pa;\\nint pb;\\n' > m.c && {} add m.c && {} commit -qm m -- m.c", noise.root(), git, git));
     output(std::format("cd '{}' && printf 'int k0;\\nint k1;\\nint pa;\\nint pb;\\nint k2;\\nint k3;\\nint k4;\\nint k5;\\nint k6;\\n  void moved(void) {{\\n    one();\\n    two();\\n  }}\\n' > m.c && true", noise.root()));
 
-    ChangeSet set{memory};
+    resources::review::ChangeSet set{memory};
 
     check(set.parse(output(std::format("{} diff -z --raw --numstat -p -U0 --histogram --inter-hunk-context=3 --no-color --no-ext-diff --no-textconv -M HEAD -- m.c", git))), "the diff reads");
     set.findMoves();

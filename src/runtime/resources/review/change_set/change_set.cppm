@@ -1,13 +1,13 @@
 // What changed between two states of a repository, as git's diff says, read into hunks a review
 // shows: which files, in which group, and each hunk's lines and stable id.
-export module telar.runtime.resources.review.diff;
+export module telar.runtime.resources.review.change_set;
 
 import std;
 import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.wire.review;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::review {
 
   struct ReviewLimits {
     // The files one change set lists; past it the set says it was cut.

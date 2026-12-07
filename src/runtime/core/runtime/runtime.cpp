@@ -2631,9 +2631,9 @@ namespace telar::runtime {
       throw RequestError{FailureCode::pane_not_found, "A review opens in an editor the client shows"};
     }
 
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
-    request.kind = ReviewRequestKind::editor;
+    request.kind = resources::review::ReviewRequestKind::editor;
     request.pane = pane.core.id;
     request.path.assign(pane.core.cwd.view());
     request.text.assign(R"({"op":"open","source":)");
@@ -2669,9 +2669,9 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryReview& message) {
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
-    request.kind = ReviewRequestKind::query;
+    request.kind = resources::review::ReviewRequestKind::query;
     request.client = requireClient(clients_, identity).id;
     request.request_id = message.request_id;
     request.path.assign(message.path);
@@ -2682,9 +2682,9 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReviewComment& message) {
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
-    request.kind = ReviewRequestKind::comment;
+    request.kind = resources::review::ReviewRequestKind::comment;
     request.client = requireClient(clients_, identity).id;
     request.request_id = message.request_id;
     request.path.assign(message.path);
@@ -2711,7 +2711,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::askReview(ReviewRequest&& request) {
+  void Runtime<Poller, Background>::askReview(resources::review::ReviewRequest&& request) {
     request.now = static_cast<std::uint64_t>(wallMilliseconds());
     for (const auto* worktree : model_.worktrees.items()) {
       if (worktree == nullptr) {
@@ -2765,7 +2765,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::reviewEvidence(ReviewRequest& request) {
+  void Runtime<Poller, Background>::reviewEvidence(resources::review::ReviewRequest& request) {
     // Each shell's last build or test command that ended, for the review's evidence: the blocks
     // it keeps, newest first, read only when asked.
     // shortcut: only blocks still in the scrollback count, so `clear` forgets a run; keep each pane's last one if that matters.
@@ -2785,7 +2785,7 @@ namespace telar::runtime {
         const bool ended = block.state == CommandBlockState::succeeded || block.state == CommandBlockState::failed || (block.state == CommandBlockState::interrupted && block.status != 0);
 
         // A command of a remote shell ran on another machine's files.
-        if (!ended || block.nest == CommandBlockNest::inside || !buildsOrTests(block.command)) {
+        if (!ended || block.nest == CommandBlockNest::inside || !resources::review::buildsOrTests(block.command)) {
           continue;
         }
 
@@ -2892,7 +2892,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::reviewed(ReviewResult& result) {
+  void Runtime<Poller, Background>::reviewed(resources::review::ReviewResult& result) {
     const std::string_view calls{result.editor.data(), result.editor.size()};
     std::size_t start = 0;
 
@@ -2948,15 +2948,15 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::askReviewNext(const ReviewResult& result) {
+  void Runtime<Poller, Background>::askReviewNext(const resources::review::ReviewResult& result) {
     auto* const editor = result.next.empty() ? nullptr : model_.panes.find(result.pane);
     if (editor == nullptr) {
       return;
     }
 
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
-    request.kind = ReviewRequestKind::editor;
+    request.kind = resources::review::ReviewRequestKind::editor;
     request.pane = editor->id;
     request.text.assign(result.next.view());
     request.path.assign(editor->cwd.view());
@@ -2974,9 +2974,9 @@ namespace telar::runtime {
         continue;
       }
 
-      ReviewRequest request{memory_};
+      resources::review::ReviewRequest request{memory_};
 
-      request.kind = ReviewRequestKind::finished;
+      request.kind = resources::review::ReviewRequestKind::finished;
       ds::formatTo(request.text, R"({{"pane":{},"generation":{}}})", sound.pane_id, sound.pane_generation);
       askReview(std::move(request));
     }
@@ -2985,16 +2985,16 @@ namespace telar::runtime {
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::reviewWrite(std::uint64_t pane_id, std::string_view event) {
-    const auto written = writtenPath(event);
+    const auto written = resources::review::writtenPath(event);
     const auto* pane = written.empty() ? nullptr : model_.panes.find(pane_id);
 
     if (pane == nullptr) {
       return;
     }
 
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
-    request.kind = ReviewRequestKind::wrote;
+    request.kind = resources::review::ReviewRequestKind::wrote;
     ds::formatTo(request.text, R"({{"pane":{},"generation":{}}})", pane->id, pane->generation);
     request.path.assign(pane->cwd.view());
     request.file.assign(written);
@@ -3004,7 +3004,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::deliverReview(std::uint64_t editor, const ReviewDelivery& delivery) {
+  void Runtime<Poller, Background>::deliverReview(std::uint64_t editor, const resources::review::ReviewDelivery& delivery) {
     auto editor_pane = asNvim(model_.panes.find(editor));
     auto* driver = editor_pane ? clients_.find(editor_pane->body.driver) : nullptr;
 
@@ -3029,10 +3029,10 @@ namespace telar::runtime {
 
     // The receipt the worker marks the comments sent by, with whom they went to.
     ds::String<ConcurrentMemory> receiver{memory_};
-    ReviewRequest request{memory_};
+    resources::review::ReviewRequest request{memory_};
 
     ds::formatTo(receiver, "{} · pane {}", delivery.provider.view(), pane);
-    request.kind = ReviewRequestKind::delivered;
+    request.kind = resources::review::ReviewRequestKind::delivered;
     request.pane = editor;
     request.text.assign(delivery.receipt.view().substr(0, delivery.receipt.size() - 1));
     request.text.append(R"(,"to":)");
@@ -3047,7 +3047,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  ds::Option<std::uint64_t> Runtime<Poller, Background>::startReviewer(std::uint64_t editor, const ReviewDelivery& delivery) {
+  ds::Option<std::uint64_t> Runtime<Poller, Background>::startReviewer(std::uint64_t editor, const resources::review::ReviewDelivery& delivery) {
     // Its tab's size until a window shows it.
     constexpr std::uint16_t columns = 120;
     constexpr std::uint16_t rows = 40;
@@ -3102,7 +3102,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  bool Runtime<Poller, Background>::promptReviewer(std::uint64_t editor, const ReviewDelivery& delivery) {
+  bool Runtime<Poller, Background>::promptReviewer(std::uint64_t editor, const resources::review::ReviewDelivery& delivery) {
     // shortcut: the runtime asks as the editor's window, which is told this request's completion
     // under an id no window uses; a full input queue is told only to it.
     const SendPaneText request{.request_id = std::numeric_limits<std::uint64_t>::max(), .pane_id = delivery.pane, .pane_generation = delivery.generation, .mode = PaneTextMode::prompt, .text = delivery.text.view()};
@@ -3332,9 +3332,9 @@ namespace telar::runtime {
     readClipboard(pane, pulse.clipboard_read);
     if (pulse.review) {
       pane.body.editor.takeReviews([&](std::string_view json) {
-        ReviewRequest request{memory_};
+        resources::review::ReviewRequest request{memory_};
 
-        request.kind = ReviewRequestKind::editor;
+        request.kind = resources::review::ReviewRequestKind::editor;
         request.pane = pane.core.id;
         request.text.assign(json);
         request.path.assign(pane.core.cwd.view());
@@ -3859,7 +3859,7 @@ namespace telar::runtime {
       worktrees_.observed(model_.worktrees, result);
     });
 
-    reviews_.collect([&](ReviewResult& result) {
+    reviews_.collect([&](resources::review::ReviewResult& result) {
       reviewed(result);
     });
 
