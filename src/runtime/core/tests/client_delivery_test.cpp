@@ -72,6 +72,10 @@ import telar.runtime.terminal.ghostty;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -147,7 +151,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/client-delivery.sock"}};
@@ -244,7 +248,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/shell-delivery.sock"}};
@@ -277,7 +281,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/facts-delivery.sock"}};
@@ -395,7 +399,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
@@ -450,7 +454,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/document-delivery.sock"}};
@@ -587,7 +591,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
@@ -707,7 +711,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/sync-delivery.sock"}};
@@ -746,7 +750,7 @@ namespace {
       telar::testing::TestMemory adapter;
       ConcurrentMemory& memory = adapter;
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/notice-delivery.sock"}};

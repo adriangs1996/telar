@@ -60,6 +60,10 @@ import telar.runtime.core.execution_service;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.core.runtime_telemetry;
+
+namespace telar::runtime {
+  using namespace state::memory;
+}
 #endif
 
 namespace {
@@ -73,7 +77,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};
@@ -163,7 +167,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/input-capacity.sock"}};

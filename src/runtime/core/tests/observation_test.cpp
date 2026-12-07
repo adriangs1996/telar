@@ -47,6 +47,10 @@ import telar.runtime.host.process_probe;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -326,7 +330,7 @@ namespace {
 
   void testPendingInputPreservesForegroundObservation(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
     Command command{memory, Launch{.cwd = "/tmp", .arguments = arguments}};
     auto owned = ds::makeBox<Pane>(memory, memory, 1, TabLocation{}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits});
@@ -360,7 +364,7 @@ namespace {
 
   void testEmptyObservationRequiresExplicitRecheck(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
     Command command{memory, Launch{.cwd = "/tmp", .arguments = arguments}};
     auto owned = ds::makeBox<Pane>(memory, memory, 1, TabLocation{}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits});
@@ -394,7 +398,7 @@ namespace {
 
   void testRetiredCapture(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     UnusedAgents agents;
     NoObservationFailures limits;
     ProcessInspector inspector;

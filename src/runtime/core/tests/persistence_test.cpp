@@ -73,6 +73,10 @@ import telar.runtime.host.event_loop;
 import telar.runtime.host.stream_read_buffer;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -237,7 +241,7 @@ namespace {
     ds::Array<Byte, 4096> buffer;
     const auto fixture = checkpointFixture(buffer.viewMut());
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
@@ -324,7 +328,7 @@ namespace {
 
   void testSnapshotChanges(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
@@ -405,7 +409,7 @@ namespace {
 
     writer.append(checkpoint::PaneRecord{identity, 1, 1, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};

@@ -53,6 +53,10 @@ import telar.base.diagnostics;
 import telar.runtime.workspaces.git_status;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: runtime/background_service.cppm
 export {
 #if TELAR_DIAGNOSTICS
@@ -384,9 +388,9 @@ export {
     public:
       explicit MediaService(Poller& poller, Limits& limits);
 
-      void start(RuntimeModel& model, const ClientStore& clients, Panes& service);
+      void start(RuntimeModel& model, const Clients& clients, Panes& service);
 
-      void collect(RuntimeModel& model, ClientStore& clients, Panes& service);
+      void collect(RuntimeModel& model, Clients& clients, Panes& service);
 
       void updateReadInterest(PaneRef<TerminalBody> pane);
 
@@ -395,14 +399,14 @@ export {
       int descriptor() const noexcept;
 
     private:
-      static bool wanted(const ClientStore& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept;
+      static bool wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept;
 
       // The request shares the model's retired media, and so what that media keeps: region `a`.
       static void enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<typename Processor::Request> request) noexcept;
 
-      void apply(RuntimeModel& model, ClientStore& clients, Panes& service, const Processor::Result& result);
+      void apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result);
 
-      static void stageTransfers(ClientStore& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage);
+      static void stageTransfers(Clients& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage);
 
       void reportLimits(const GraphicsLimits& graphics, MediaTerminal& terminal);
 

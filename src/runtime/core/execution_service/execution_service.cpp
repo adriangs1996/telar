@@ -13,6 +13,10 @@ import telar.wire.layout;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -77,7 +81,7 @@ namespace telar::runtime {
     client.connection.defer(request);
   }
 
-  void LimitService::deliver(RuntimeModel& model, ClientStore& clients) noexcept {
+  void LimitService::deliver(RuntimeModel& model, Clients& clients) noexcept {
     for (const auto& reached : std::span{reached_}.first(reports_)) {
       const auto recorded = model.limits.runtime.record({.name = reached.name.view(), .noun = reached.noun.view(), .value = reached.value, .requested = reached.requested, .route = reached.route.view()}, 1);
       if (recorded.show) {
@@ -123,7 +127,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void LimitService::show(ClientStore& clients, const LimitLedger::Row& row) noexcept {
+  void LimitService::show(Clients& clients, const LimitLedger::Row& row) noexcept {
     NotificationText text;
     const auto reach = row.reach();
     const std::string_view separator = reach.noun.empty() ? "" : " ";
@@ -284,7 +288,7 @@ namespace telar::runtime {
 
   template class ClientAdmission<NativeEventLoop<ConcurrentMemory>>;
 
-  void notifyWorkspaceObservers(ClientStore& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept { // NOLINT(misc-const-correctness): the clients are written through the store's slots, a mutation tbc sees through the store
+  void notifyWorkspaceObservers(Clients& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept { // NOLINT(misc-const-correctness): the clients are written through the store's slots, a mutation tbc sees through the store
     for (auto* client : clients.items()) {
       if (client != nullptr && client->id != origin && client->connection.flags().negotiated && !client->connection.flags().closing && client->workspace == workspace) {
         client->workspace_resync = ResyncRequired{.workspace = {.id = workspace}, .previous_workspace = previous};
@@ -339,14 +343,14 @@ namespace telar::runtime {
     return true;
   }
 
-  void releaseGeometry(ClientStore& clients, std::uint64_t client, Workspace& workspace) noexcept {
+  void releaseGeometry(Clients& clients, std::uint64_t client, Workspace& workspace) noexcept {
     if (workspace.geometry_client == client) {
       workspace.geometry_client.reset();
       notifyWorkspaceObservers(clients, workspace.id, client);
     }
   }
 
-  void releaseAllGeometry(WorkspaceStore& workspaces, ClientStore& clients, std::uint64_t client) noexcept { // NOLINT(misc-const-correctness): the workspaces are written through the store's slots, a mutation tbc sees through the store
+  void releaseAllGeometry(WorkspaceStore& workspaces, Clients& clients, std::uint64_t client) noexcept { // NOLINT(misc-const-correctness): the workspaces are written through the store's slots, a mutation tbc sees through the store
     for (auto* workspace : workspaces.items()) {
       if (workspace != nullptr) {
         releaseGeometry(clients, client, *workspace);

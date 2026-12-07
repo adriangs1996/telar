@@ -47,6 +47,10 @@ import telar.runtime.files.moves;
 import telar.runtime.nvim.provision;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: runtime/limit_service.cppm
 export {
   namespace telar::runtime {
@@ -72,7 +76,7 @@ export {
       static void query(ClientSession& client, const QueryLimits& request);
 
       // Records the reported limits and shows those that are due.
-      void deliver(RuntimeModel& model, ClientStore& clients) noexcept;
+      void deliver(RuntimeModel& model, Clients& clients) noexcept;
 
     private:
       enum class Ledger : std::uint8_t {
@@ -92,7 +96,7 @@ export {
 
       static bool admit(RuntimeLimits& limits, ClientSession& client) noexcept;
 
-      static void show(ClientStore& clients, const LimitLedger::Row& row) noexcept;
+      static void show(Clients& clients, const LimitLedger::Row& row) noexcept;
 
       static constexpr unsigned reports_per_second = 32;
       // The reports and shows held between two deliveries.
@@ -170,7 +174,7 @@ export {
 export {
   namespace telar::runtime {
 
-    void notifyWorkspaceObservers(ClientStore& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
+    void notifyWorkspaceObservers(Clients& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
 
     ds::Option<std::uint64_t> previousWorkspace(const WorkspaceStore& workspaces, std::uint64_t identity) noexcept;
 
@@ -184,9 +188,9 @@ export {
     // The panes of a workspace whose geometry a client takes follow that client's colors.
     bool acquireGeometry(PaneStore& panes, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, const ClientSession& client, Workspace& workspace);
 
-    void releaseGeometry(ClientStore& clients, std::uint64_t client, Workspace& workspace) noexcept;
+    void releaseGeometry(Clients& clients, std::uint64_t client, Workspace& workspace) noexcept;
 
-    void releaseAllGeometry(WorkspaceStore& workspaces, ClientStore& clients, std::uint64_t client) noexcept;
+    void releaseAllGeometry(WorkspaceStore& workspaces, Clients& clients, std::uint64_t client) noexcept;
 
   }
 }
@@ -541,7 +545,7 @@ export {
         }
       }
 
-      inline void detach(RuntimeModel& model, ClientStore& clients, AttachmentKey key) noexcept {
+      inline void detach(RuntimeModel& model, Clients& clients, AttachmentKey key) noexcept {
         if (!release(model, clients, key)) {
           return;
         }
@@ -552,7 +556,7 @@ export {
       }
 
       // Drops a client's attachment to a pane; whether it had one.
-      inline bool release(RuntimeModel& model, ClientStore& clients, AttachmentKey key) noexcept {
+      inline bool release(RuntimeModel& model, Clients& clients, AttachmentKey key) noexcept {
         const auto identity = key.pane;
         auto* client = clients.find(key.client);
         if (client == nullptr) {
@@ -572,7 +576,7 @@ export {
         return removed != 0;
       }
 
-      inline void detachAll(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id) noexcept {
+      inline void detachAll(RuntimeModel& model, Clients& clients, std::uint64_t client_id) noexcept {
         auto* client = clients.find(client_id);
         if (client == nullptr) {
           return;
@@ -605,7 +609,7 @@ export {
         }
       }
 
-      inline void remove(RuntimeModel& model, ClientStore& clients, std::uint64_t identity) noexcept {
+      inline void remove(RuntimeModel& model, Clients& clients, std::uint64_t identity) noexcept {
         auto* pane = model.panes.find(identity);
         if (pane == nullptr) {
           return;
@@ -680,7 +684,7 @@ export {
       inline void release(PaneRef<ExplorerBody> /*removed*/) noexcept {}
 
       template <typename Observer = IgnorePaneInput>
-      inline void input(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const PaneInput& request, const Observer& observe = {}) {
+      inline void input(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PaneInput& request, const Observer& observe = {}) {
         if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
           return;
         }
@@ -840,7 +844,7 @@ export {
         poller_.remove(pane.body.process->descriptor());
       }
 
-      inline void configureDesktop(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const ConfigurePaneDesktop& request) {
+      inline void configureDesktop(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const ConfigurePaneDesktop& request) {
         const auto pane = requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation).core.id;
         auto* client = clients.find(client_id);
         auto* attachment = client == nullptr ? nullptr : client->attachmentMut(pane);
@@ -927,7 +931,7 @@ export {
       // RunPaneCommand. Its text is recorded for the command's history, then typed as a prompt
       // sent with sendText is. What became of it, for a RunPaneCommand's answer.
       template <typename Command, typename Observer = IgnorePaneInput>
-      inline CommandAdmission command(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const Command& request, const Observer& observe = {}) {
+      inline CommandAdmission command(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const Command& request, const Observer& observe = {}) {
         if (const auto* client = clients.find(client_id); client == nullptr || client->attachment(request.pane_id) == nullptr) {
           return CommandAdmission::not_shown;
         }
@@ -969,7 +973,7 @@ export {
       // A command the client answers for: RequestCompleted once typed, RequestFailed when it was
       // not, so the editor keeps a command the pane refused instead of losing it.
       template <typename Observer = IgnorePaneInput>
-      inline void runCommand(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const RunPaneCommand& request, const Observer& observe = {}) {
+      inline void runCommand(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RunPaneCommand& request, const Observer& observe = {}) {
         switch (command(model, clients, client_id, request, observe)) {
         case CommandAdmission::typed:
           requireClient(clients, client_id).connection.send(RequestCompleted{.request_id = request.request_id});
@@ -1011,7 +1015,7 @@ export {
         client.connection.send(RequestCompleted{.request_id = request.request_id});
       }
 
-      inline void pasteClipboard(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
+      inline void pasteClipboard(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const PastePaneClipboard& request) {
         auto pane = requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
         const auto* client = clients.find(client_id);
         if (client == nullptr || !ClipboardService::eligible(*client, pane) || pane.core.output_closed) {
@@ -1125,7 +1129,7 @@ export {
 
       static constexpr std::size_t encoded_key_bytes = 128;
 
-      inline static void recordInputOrigin(RuntimeModel& model, ClientStore& clients, InputOrigin origin) noexcept {
+      inline static void recordInputOrigin(RuntimeModel& model, Clients& clients, InputOrigin origin) noexcept {
         ++model.input_sequence;
         if (model.input_sequence == 0) {
           for (auto* session : clients.items()) {
@@ -1145,7 +1149,7 @@ export {
 
       // Visibility is the union of explicit live reports. The oldest visible
       // reporter supplies theme facts; focus and the geometry lease cannot steal it.
-      inline static void refreshDesktop(RuntimeModel& model, const ClientStore& clients, std::uint64_t identity) {
+      inline static void refreshDesktop(RuntimeModel& model, const Clients& clients, std::uint64_t identity) {
         auto pane = requireTerminal(model.panes, identity);
         control::ClientFacts facts;
         const ConfigurePaneDesktop* theme = nullptr;
@@ -1285,7 +1289,7 @@ export {
         return requireTerminal(model.panes, identity.id);
       }
 
-      inline void refreshAfterDetach(RuntimeModel& model, const ClientStore& clients, std::uint64_t identity) noexcept {
+      inline void refreshAfterDetach(RuntimeModel& model, const Clients& clients, std::uint64_t identity) noexcept {
         // What a client's leaving changes is a terminal's: who it reports focus and colors for.
         if (!asTerminal(model.panes.find(identity))) {
           return;

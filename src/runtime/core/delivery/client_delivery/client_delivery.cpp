@@ -19,6 +19,10 @@ import telar.base.text.utf8;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -151,7 +155,7 @@ namespace telar::runtime {
     return !pane.core.close_requested && !pane.core.output_closed && client.role == ClientRole::interactive && !client.connection.flags().closing && attachment != nullptr && attachment->desktop && attachment->desktop->pane_generation == pane.core.generation && attachment->desktop->visible && attachment->desktop->clipboard;
   }
 
-  void ClipboardService::configure(const ClientStore& clients, PaneRef<TerminalBody> pane) {
+  void ClipboardService::configure(const Clients& clients, PaneRef<TerminalBody> pane) {
     ds::Array<control::ClipboardRoute, control::ClipboardGrants::capacity> routes;
     std::size_t count = 0;
     const ClientSession* preferred = nullptr;
@@ -174,7 +178,7 @@ namespace telar::runtime {
     pane.body.terminal.clipboardControl().routes(std::span{routes}.first(count), preferred != nullptr ? ds::Option{control::ClipboardRoute{.client = preferred->id, .generation = preferred->generation}} : ds::none);
   }
 
-  bool ClipboardService::advance(ClientStore& clients, PaneRef<TerminalBody> pane, std::chrono::steady_clock::time_point now) {
+  bool ClipboardService::advance(Clients& clients, PaneRef<TerminalBody> pane, std::chrono::steady_clock::time_point now) {
     auto& clipboard = pane.body.terminal.clipboardControl();
 
     clipboard.expire(now);
@@ -216,7 +220,7 @@ namespace telar::runtime {
     return *pane;
   }
 
-  void ClipboardService::advance(ClientStore& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now) {
+  void ClipboardService::advance(Clients& clients, PaneRef<NvimBody> pane, std::chrono::steady_clock::time_point now) {
     auto& clipboard = pane.body.clipboard;
     auto* driver = clients.find(pane.body.driver);
     ds::Option<control::ClipboardRoute> route;

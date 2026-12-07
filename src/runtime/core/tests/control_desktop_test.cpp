@@ -63,6 +63,10 @@ import telar.runtime.host.event_loop;
 import telar.runtime.core.execution_service;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -155,7 +159,7 @@ namespace {
 
     void paletteNotification(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notifications.sock"}};
@@ -187,7 +191,7 @@ namespace {
 
     void notificationTransitions(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-notification-transitions.sock"}};
@@ -293,7 +297,7 @@ namespace {
 
     void interruptedResponseWrites(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-interrupted-writes.sock"}};
@@ -408,7 +412,7 @@ namespace {
 
     void multipleClients(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-desktop.sock"}};

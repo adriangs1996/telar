@@ -25,7 +25,7 @@ import telar.base.ds;
 
 // Interface: model/pending_clipboard.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     class PendingClipboard {
     public:
@@ -52,7 +52,7 @@ export {
 
 // Interface: model/client.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     // The inline documents a client has, or is being sent, oldest first, with the rows it last
     // heard each one stands for.
@@ -230,12 +230,12 @@ export {
 
 // Interface: model/clients.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
-    using ClientStore = SlotStore<ClientSession, client_capacity, ConcurrentMemory>;
+    using Clients = SlotStore<ClientSession, client_capacity, ConcurrentMemory>;
 
     // The stored client with an identity, which a request names.
-    ClientSession& requireClient(const ClientStore& clients, std::uint64_t identity);
+    ClientSession& requireClient(const Clients& clients, std::uint64_t identity);
 
   }
 }

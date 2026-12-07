@@ -7,6 +7,10 @@ import telar.runtime.state.memory.clients;
 import telar.wire.clipboard;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime {
 
   // The images windows paste into the agents of this machine's panes, staged as files only the
@@ -38,8 +42,8 @@ export namespace telar::runtime {
     AttachmentStaging& operator=(AttachmentStaging&&) = delete;
 
     // A transfer whose owner left, closed or went idle ends before the request is weighed.
-    void stage(ClientStore& clients, std::uint64_t client_id, const StageAttachment& request);
-    void expire(const ClientStore& clients, Clock::time_point now) noexcept;
+    void stage(Clients& clients, std::uint64_t client_id, const StageAttachment& request);
+    void expire(const Clients& clients, Clock::time_point now) noexcept;
 
   private:
     // `prefix`, a random UUID, `extension` and the terminator.

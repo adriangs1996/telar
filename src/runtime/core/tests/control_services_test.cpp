@@ -61,6 +61,10 @@ import telar.runtime.state.memory.slot_store;
 import telar.runtime.host.event_loop;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -70,7 +74,7 @@ namespace {
 
   void testLimits(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
@@ -138,7 +142,7 @@ namespace {
 
   void testExecutions(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
@@ -257,7 +261,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
@@ -289,7 +293,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};
@@ -324,7 +328,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     ExecutionService executions{memory, poller, limits};

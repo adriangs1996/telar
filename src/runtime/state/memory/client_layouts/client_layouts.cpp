@@ -10,6 +10,10 @@ import telar.platform.events;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -761,7 +765,7 @@ namespace telar::runtime {
     return workspace;
   }
 
-  bool tabHeld(const ClientStore& clients, TabLocation location) noexcept {
+  bool tabHeld(const Clients& clients, TabLocation location) noexcept {
     return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
       return client != nullptr && !client->connection.flags().closing && client->held_tabs.contains(location);
     });

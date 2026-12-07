@@ -33,6 +33,10 @@ import telar.wire.vocabulary;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 using telar::testing::check;
 
 export {
@@ -60,7 +64,7 @@ export {
 
   class ClientPeer {
   public:
-    explicit ClientPeer(telar::ConcurrentMemory& memory, telar::runtime::RuntimeModel& model, telar::runtime::ClientStore& clients, telar::runtime::ClientRole role)
+    explicit ClientPeer(telar::ConcurrentMemory& memory, telar::runtime::RuntimeModel& model, telar::runtime::Clients& clients, telar::runtime::ClientRole role)
         : memory_(memory),
           model_(model),
           clients_(clients),
@@ -141,7 +145,7 @@ export {
 
     telar::ConcurrentMemory& memory_;
     telar::runtime::RuntimeModel& model_;
-    telar::runtime::ClientStore& clients_;
+    telar::runtime::Clients& clients_;
     std::uint64_t id_;
     telar::runtime::FileDescriptor peer_;
     telar::ds::Array<telar::Byte, 64 * 1024 + 1024> payload_;

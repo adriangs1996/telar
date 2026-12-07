@@ -33,6 +33,10 @@ import telar.runtime.workspaces.worktrees.git_probe;
 import telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -135,7 +139,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
     Command command{memory, Launch{.cwd = "/tmp", .arguments = arguments}};
 

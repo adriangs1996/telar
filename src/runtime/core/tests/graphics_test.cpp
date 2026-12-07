@@ -38,6 +38,10 @@ import telar.runtime.terminal.graphics_storage;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -185,7 +189,7 @@ namespace {
 
   void testGraphicsTransfer(ConcurrentMemory& memory, bool shared) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer peer{memory, model, clients, ClientRole::control};
     auto media = std::allocate_shared<PaneMedia>(AllocatorRef<PaneMedia, ConcurrentMemory>{memory}, memory, model.media_budget, model.graphics_limits, TerminalSize{80, 24, 8, 16});
     auto& terminal = *media->terminal();
@@ -272,7 +276,7 @@ namespace {
 
   void testIdleBoundaryTransfer(ConcurrentMemory& memory, bool shared, std::size_t placement_count) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer peer{memory, model, clients, ClientRole::control};
     auto media = std::allocate_shared<PaneMedia>(AllocatorRef<PaneMedia, ConcurrentMemory>{memory}, memory, model.media_budget, model.graphics_limits, TerminalSize{80, 24, 8, 16});
     GraphicsSynchronizer sync{peer.session().graphics_credit, 42, media};
@@ -429,7 +433,7 @@ namespace {
     using Message = std::variant<GraphicsSnapshot, GraphicsImage, GraphicsImageChunk, GraphicsPlacementMessage, GraphicsDeletePlacement, GraphicsDeleteImage>;
 
     RuntimeModel model;
-    ClientStore clients;
+    Clients clients;
     ClientPeer peer;
     std::shared_ptr<PaneMedia> media;
     GraphicsSynchronizer sync;

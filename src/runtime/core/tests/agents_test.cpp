@@ -69,6 +69,10 @@ import telar.runtime.host.event_loop;
 import telar.runtime.core.execution_service;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -89,7 +93,7 @@ namespace {
   };
 
   template <typename Verification>
-  void verifyAndWait(Verification& verification, RuntimeModel& model, ClientStore& clients, ClientPeer& reporter, const VerifyPaneDescent& request) {
+  void verifyAndWait(Verification& verification, RuntimeModel& model, Clients& clients, ClientPeer& reporter, const VerifyPaneDescent& request) {
     verification.verify(model.panes, reporter.session(), request);
     verification.schedule(clients);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{2};
@@ -151,7 +155,7 @@ namespace {
 
   void testReportsAndIdentity(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
@@ -285,7 +289,7 @@ namespace {
 
   void testReporterCredentials(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
@@ -455,7 +459,7 @@ namespace {
 
   void testDescriptionQueue(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
@@ -554,7 +558,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};

@@ -48,6 +48,10 @@ import telar.platform.process;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: runtime/agent_file_service.cppm
 export {
   namespace telar::runtime {
@@ -108,37 +112,37 @@ export {
     // looks up the clients it reaches, as two elements of one Rust map are borrowed one after the other.
     class ClientControl {
     public:
-      static void list(ClientStore& clients, std::uint64_t requester_id, const QueryClients& request);
+      static void list(Clients& clients, std::uint64_t requester_id, const QueryClients& request);
 
-      static void detach(ClientStore& clients, std::uint64_t requester_id, const DetachClient& request);
+      static void detach(Clients& clients, std::uint64_t requester_id, const DetachClient& request);
 
-      static void requestCommand(ClientStore& clients, std::uint64_t requester_id, const RequestClientCommand& request);
+      static void requestCommand(Clients& clients, std::uint64_t requester_id, const RequestClientCommand& request);
 
-      static void completeCommand(ClientStore& clients, std::uint64_t sender_id, const CompleteClientCommand& completion);
+      static void completeCommand(Clients& clients, std::uint64_t sender_id, const CompleteClientCommand& completion);
 
-      static void requestFocus(const PaneStore& panes, ClientStore& clients, std::uint64_t requester_id, const RequestPaneFocus& request);
+      static void requestFocus(const PaneStore& panes, Clients& clients, std::uint64_t requester_id, const RequestPaneFocus& request);
 
-      static void completeFocus(ClientStore& clients, std::uint64_t sender_id, const CompletePaneFocus& completion);
+      static void completeFocus(Clients& clients, std::uint64_t sender_id, const CompletePaneFocus& completion);
 
       // Shows a notification on the interactive clients and tells the requester how many received it. The
       // confirmation takes its place in the requester's queue first, so a full queue refuses the request
       // before anything is shown; its count is filled in by offset once the clients are reached.
-      static void notify(ClientStore& clients, std::uint64_t requester_id, const ShowNotification& request);
+      static void notify(Clients& clients, std::uint64_t requester_id, const ShowNotification& request);
 
-      static std::uint8_t publish(ClientStore& clients, const NotificationBody& body);
+      static std::uint8_t publish(Clients& clients, const NotificationBody& body);
 
-      static void abandon(ClientStore& clients, std::uint64_t departed) noexcept;
+      static void abandon(Clients& clients, std::uint64_t departed) noexcept;
 
     private:
       static void requireRole(const ClientSession& client, ClientRole expected);
 
       static bool routable(const ClientSession* client) noexcept;
 
-      static ClientSession* resolve(ClientStore& clients, ClientRoute target) noexcept;
+      static ClientSession* resolve(Clients& clients, ClientRoute target) noexcept;
 
       static ClientRoute route(const ClientSession& client) noexcept;
 
-      static ClientSession* focusOrigin(ClientStore& clients, std::uint64_t pane_id) noexcept;
+      static ClientSession* focusOrigin(Clients& clients, std::uint64_t pane_id) noexcept;
 
       static void failAbandoned(ClientSession& client, std::uint64_t request_id) noexcept;
     };
@@ -237,7 +241,7 @@ export {
       }
 
       // Marks whether each due report's process was checked again.
-      inline Due due(ClientStore& clients, const PaneStore& panes, const Agents& agents, ObservationTime now) const {
+      inline Due due(Clients& clients, const PaneStore& panes, const Agents& agents, ObservationTime now) const {
         Due due;
 
         if (pending_ == 0) {
@@ -369,7 +373,7 @@ export {
         client.connection.flagsMut().read_paused = true;
       }
 
-      inline void collect(ClientStore& clients, const PaneStore& panes) {
+      inline void collect(Clients& clients, const PaneStore& panes) {
         if (!pending_) {
           return;
         }
@@ -389,7 +393,7 @@ export {
       }
 
       // Submits the held checks no worker runs yet.
-      inline void schedule(ClientStore& clients) {
+      inline void schedule(Clients& clients) {
         if (pending_) {
           return;
         }
@@ -415,7 +419,7 @@ export {
       }
 
     private:
-      inline static void finish(ClientStore& clients, const PaneStore& panes, const DescentProbe<Inspector>::Completion& completed) noexcept {
+      inline static void finish(Clients& clients, const PaneStore& panes, const DescentProbe<Inspector>::Completion& completed) noexcept {
         const auto& check = completed.check;
         auto* client = clients.find(check.client);
         if (client == nullptr || client->generation != check.client_generation) {
@@ -1264,7 +1268,7 @@ export {
           : worker_(std::in_place, std::forward<Arguments>(reader)...) {}
 
       // A transfer whose owner left, closed or timed out ends before the request is weighed.
-      inline void read(ClientStore& clients, std::uint64_t client_id, const ReadRuntimeClipboard& request) {
+      inline void read(Clients& clients, std::uint64_t client_id, const ReadRuntimeClipboard& request) {
         expire(clients, Clock::now());
         auto& client = requireClient(clients, client_id);
 
@@ -1290,7 +1294,7 @@ export {
         expires_ = Clock::now() + transfer_timeout;
       }
 
-      inline void collect(ClientStore& clients) {
+      inline void collect(Clients& clients) {
         worker_.collect([&](Reader::Result& result) {
           pending_ = false;
           auto* client = clients.find(owner_);
@@ -1317,7 +1321,7 @@ export {
         });
       }
 
-      inline void expire(const ClientStore& clients, Clock::time_point now) noexcept {
+      inline void expire(const Clients& clients, Clock::time_point now) noexcept {
         if (!pending_ && owner_ != 0) {
           const auto* client = clients.find(owner_);
           if (now >= expires_ || client == nullptr || client->generation != generation_ || client->connection.flags().closing) {

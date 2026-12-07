@@ -62,6 +62,10 @@ import telar.wire.runtime;
 import telar.base.memory.allocators;
 import telar.base.text.utf8;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 #ifdef TELAR_TEST_NATIVE_CLIPBOARD
 // Defined in runtime_clipboard_native.cpp, which builds only with the native clipboard.
 void nativeClipboardTests(telar::ConcurrentMemory& memory);
@@ -118,7 +122,7 @@ namespace {
 
     void transferTests(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       ClientPeer first{memory, model, clients, ClientRole::control};
       ClientPeer other{memory, model, clients, ClientRole::control};
       RuntimeClipboardService<Reader> service;

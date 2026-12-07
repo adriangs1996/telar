@@ -3,7 +3,7 @@ module telar.runtime.state.memory.clients;
 import std;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::state::memory {
 
   PendingClipboard::PendingClipboard(ConcurrentMemory& memory)
       : bytes_(memory) {}
@@ -115,7 +115,7 @@ namespace telar::runtime {
     return nullptr;
   }
 
-  ClientSession& requireClient(const ClientStore& clients, std::uint64_t identity) {
+  ClientSession& requireClient(const Clients& clients, std::uint64_t identity) {
     auto* client = clients.find(identity);
     if (client == nullptr) {
       throw RequestError{FailureCode::invalid_request, "Client does not exist"};

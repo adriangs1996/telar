@@ -66,6 +66,10 @@ import telar.runtime.core.execution_service;
 import telar.runtime.transport.connection;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -545,7 +549,7 @@ namespace {
 
     void actualRouting(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard.sock"}};
@@ -668,7 +672,7 @@ namespace {
 
     void closeBeforeExecution(ConcurrentMemory& memory) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-close.sock"}};
@@ -724,7 +728,7 @@ namespace {
       for (const auto transition : transitions) {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
-          ClientStore clients{memory};
+          Clients clients{memory};
           LimitService limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
@@ -845,7 +849,7 @@ namespace {
 
       for (const auto cancellation : {Cancellation::expired, Cancellation::closing, Cancellation::unannounced}) {
         RuntimeModel model{memory};
-        ClientStore clients{memory};
+        Clients clients{memory};
         LimitService limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
@@ -955,7 +959,7 @@ namespace {
       for (const auto change : {Change::hidden, Change::clipboard_disabled, Change::control_only, Change::pane_reused}) {
         for (const auto stage : {Stage::requested, Stage::prepared, Stage::committed}) {
           RuntimeModel model{memory};
-          ClientStore clients{memory};
+          Clients clients{memory};
           LimitService limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
@@ -1076,7 +1080,7 @@ namespace {
 
       {
         RuntimeModel model{memory};
-        ClientStore clients{memory};
+        Clients clients{memory};
         LimitService limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/control-failure.sock"}};

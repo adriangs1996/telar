@@ -64,6 +64,10 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.host.event_loop;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -130,7 +134,7 @@ namespace {
 
     void checkLaunchRollback(ConcurrentMemory& memory, BackgroundService& service) {
       RuntimeModel model{memory};
-      ClientStore clients{memory};
+      Clients clients{memory};
       LimitService limits;
       FailingPoller poller{memory, model};
       RequestWorker worker{memory, service};

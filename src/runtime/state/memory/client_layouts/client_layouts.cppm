@@ -47,6 +47,10 @@ import telar.runtime.terminal.command_capture.tracker;
 import telar.runtime.history.event;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: model/pane.cppm
 export {
   namespace telar::runtime {
@@ -720,7 +724,7 @@ export {
     // Generic over the caller's predicate and sender, and run for every message sent to all clients. Takes
     // both themselves, as the lambdas callers pass build them in place.
     template <typename Admits, typename Send>
-    [[tbc::generic]] inline void deliver(ClientStore& clients, Admits admits, Send send) noexcept {
+    [[tbc::generic]] inline void deliver(Clients& clients, Admits admits, Send send) noexcept {
       for (auto* client : clients.items()) {
         if (client == nullptr || client->connection.flags().closing || !admits(*client)) {
           continue;
@@ -737,7 +741,7 @@ export {
     // Sends `message` to each open client `admits` accepts, as deliver does; how many queued it.
     // Generic over the caller's predicate and message, as deliver.
     template <typename Admits, typename Message>
-    [[tbc::generic]] inline std::size_t broadcast(ClientStore& clients, Admits admits, const Message& message) noexcept {
+    [[tbc::generic]] inline std::size_t broadcast(Clients& clients, Admits admits, const Message& message) noexcept {
       std::size_t delivered = 0;
 
       deliver(clients, admits, [&](ClientSession& client) {
@@ -748,7 +752,7 @@ export {
     }
 
     // Whether a live client holds a tab.
-    bool tabHeld(const ClientStore& clients, TabLocation location) noexcept;
+    bool tabHeld(const Clients& clients, TabLocation location) noexcept;
 
     // The pane `key` names while it has the key's generation; none for another generation. No pane
     // has generation 0, so 0 finds none.

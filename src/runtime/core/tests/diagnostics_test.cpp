@@ -48,6 +48,10 @@ import telar.runtime.traffic.proxy.http2_capture_streams;
 import telar.runtime.traffic.tap.exchange;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -373,7 +377,7 @@ namespace {
 
       {
         RuntimeModel model{memory};
-        ClientStore clients{memory};
+        Clients clients{memory};
 
         model.metrics.panes.pty_bytes = 72;
         model.metrics.client_messages = 9;

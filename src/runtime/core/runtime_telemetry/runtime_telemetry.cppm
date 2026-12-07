@@ -23,6 +23,10 @@ import telar.runtime.state.memory.clients;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 #if (TELAR_DIAGNOSTICS)
 
 #endif
@@ -214,7 +218,7 @@ export {
 
     // The sample reads counters that only a diagnostics build keeps.
 #if TELAR_DIAGNOSTICS
-    void writeRuntimeSample(Line& line, RuntimeModel& model, const ClientStore& clients);
+    void writeRuntimeSample(Line& line, RuntimeModel& model, const Clients& clients);
 #endif
 
   }
@@ -244,7 +248,7 @@ export {
 
       // Kept here: Captures and Background are the runtime's services, from modules that import this one.
       template <typename Captures, typename Background>
-      [[tbc::generic]] inline std::chrono::nanoseconds tick(RuntimeModel& model, const ClientStore& clients, ConcurrentMemory& memory, TelemetryServices<Captures, Background> services, Clock::time_point now) noexcept {
+      [[tbc::generic]] inline std::chrono::nanoseconds tick(RuntimeModel& model, const Clients& clients, ConcurrentMemory& memory, TelemetryServices<Captures, Background> services, Clock::time_point now) noexcept {
         if (now < next_sample_) {
           return next_sample_ - now;
         }

@@ -55,6 +55,10 @@ import telar.runtime.state.memory.slot_store;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 using telar::testing::check;
 
 using namespace telar;
@@ -63,7 +67,7 @@ using namespace telar::runtime;
 void nativeClipboardTests(ConcurrentMemory& memory) {
   telar::gui::test::PrivateClipboard isolated;
   RuntimeModel model{memory};
-  ClientStore clients{memory};
+  Clients clients{memory};
   ClientPeer client{memory, model, clients, ClientRole::control};
   RuntimeClipboardService<> service;
   auto collect = [&] {

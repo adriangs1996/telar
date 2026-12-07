@@ -5,6 +5,10 @@ import telar.sys.posix;
 import telar.vocabulary;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -79,7 +83,7 @@ namespace telar::runtime {
     }
   }
 
-  void AttachmentStaging::stage(ClientStore& clients, std::uint64_t client_id, const StageAttachment& request) {
+  void AttachmentStaging::stage(Clients& clients, std::uint64_t client_id, const StageAttachment& request) {
     expire(clients, Clock::now());
     auto& client = requireClient(clients, client_id);
 
@@ -107,7 +111,7 @@ namespace telar::runtime {
     client.connection.send(AttachmentStaged{.request_id = request.request_id, .transfer_id = transfer, .received = received, .path = {path.data(), static_cast<std::size_t>(cursor - path.viewMut().begin())}});
   }
 
-  void AttachmentStaging::expire(const ClientStore& clients, Clock::time_point now) noexcept {
+  void AttachmentStaging::expire(const Clients& clients, Clock::time_point now) noexcept {
     if (owner_ == 0) {
       return;
     }

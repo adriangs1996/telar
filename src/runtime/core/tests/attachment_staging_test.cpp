@@ -23,6 +23,10 @@ import telar.wire.clipboard;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -77,7 +81,7 @@ namespace {
   }
 
   // An image whole in one chunk; the path it was staged at.
-  std::string stageWhole(AttachmentStaging& staging, ClientStore& clients, ClientPeer& peer, std::uint64_t request, std::size_t size) {
+  std::string stageWhole(AttachmentStaging& staging, Clients& clients, ClientPeer& peer, std::uint64_t request, std::size_t size) {
     const auto bytes = png(size);
 
     staging.stage(clients, peer.session().id, {.request_id = request, .total_bytes = bytes.size(), .bytes = bytes});
@@ -95,7 +99,7 @@ namespace {
     touch(directory.path(), "telar-clipboard-stale.png");
     touch(directory.path(), "notes.txt");
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer first{memory, model, clients, ClientRole::interactive};
     ClientPeer other{memory, model, clients, ClientRole::interactive};
     AttachmentStaging staging{directory.path()};
@@ -152,7 +156,7 @@ namespace {
   void abandonedTransfers(ConcurrentMemory& memory) {
     const TemporaryDirectory directory{"/tmp/telar-attachments-XXXXXX"};
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer first{memory, model, clients, ClientRole::interactive};
     ClientPeer other{memory, model, clients, ClientRole::interactive};
     AttachmentStaging staging{directory.path()};
@@ -180,7 +184,7 @@ namespace {
   void retainsTheLatest(ConcurrentMemory& memory) {
     const TemporaryDirectory directory{"/tmp/telar-attachments-XXXXXX"};
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer peer{memory, model, clients, ClientRole::interactive};
     std::vector<std::string> paths;
 
@@ -202,7 +206,7 @@ namespace {
   void refusesWithoutADirectory(ConcurrentMemory& memory) {
     const TemporaryDirectory directory{"/tmp/telar-attachments-XXXXXX"};
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer peer{memory, model, clients, ClientRole::interactive};
     const auto bytes = png(32);
 

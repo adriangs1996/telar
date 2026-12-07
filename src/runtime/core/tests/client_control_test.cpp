@@ -67,6 +67,10 @@ import telar.runtime.traffic.tap.protocol;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
 import telar.runtime.core.runtime_telemetry;
+
+namespace telar::runtime {
+  using namespace state::memory;
+}
 #endif
 
 namespace {
@@ -78,7 +82,7 @@ namespace {
 
   void testNotificationCapacity(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ClientPeer requester{memory, model, clients, ClientRole::interactive};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
@@ -116,7 +120,7 @@ namespace {
 
   void testSaturatedCommandTarget(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ClientPeer requester{memory, model, clients, ClientRole::control};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
@@ -150,7 +154,7 @@ namespace {
 
   void testClosureResync(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     PaneService panes{memory, poller, limits, PaneLaunchOptions{.socket = "/unused/response-capacity.sock"}};
@@ -188,7 +192,7 @@ namespace {
 
   void testCommandRouting(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ClientPeer requester{memory, model, clients, ClientRole::control};
     ClientPeer target{memory, model, clients, ClientRole::interactive};
@@ -269,7 +273,7 @@ namespace {
 
   void testFocusAndLayouts(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ClientLayouts layouts{memory};
     ClientPeer requester{memory, model, clients, ClientRole::control};
@@ -356,7 +360,7 @@ namespace {
 
   void testPluginDelivery(ConcurrentMemory& memory) {
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     PluginDelivery delivery{limits};
     ClientPeer target{memory, model, clients, ClientRole::interactive};

@@ -35,6 +35,10 @@ import telar.runtime.core.execution_service;
 import telar.runtime.workspaces.git_probe;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -164,7 +168,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     LimitService limits;
     ControlledGitProbe probe;
     GitService service{limits, probe};

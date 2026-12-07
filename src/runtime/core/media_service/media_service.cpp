@@ -11,6 +11,10 @@ import telar.wire.agents;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -327,7 +331,7 @@ namespace telar::runtime {
         worker_(std::in_place) {}
 
   template <EventLoop Poller, typename Limits, HistoryEventSink History>
-  void MediaService<Poller, Limits, History>::start(RuntimeModel& model, const ClientStore& clients, Panes& service) {
+  void MediaService<Poller, Limits, History>::start(RuntimeModel& model, const Clients& clients, Panes& service) {
     if (pending_) {
       return;
     }
@@ -370,7 +374,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, typename Limits, HistoryEventSink History>
-  void MediaService<Poller, Limits, History>::collect(RuntimeModel& model, ClientStore& clients, Panes& service) {
+  void MediaService<Poller, Limits, History>::collect(RuntimeModel& model, Clients& clients, Panes& service) {
     if (pending_) {
       worker_.collect([&](const Processor::Result& result) {
         apply(model, clients, service, result);
@@ -441,7 +445,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, typename Limits, HistoryEventSink History>
-  bool MediaService<Poller, Limits, History>::wanted(const ClientStore& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept {
+  bool MediaService<Poller, Limits, History>::wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept {
     return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
       const auto* attachment = client == nullptr ? nullptr : client->attachment(pane);
 
@@ -472,7 +476,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, typename Limits, HistoryEventSink History>
-  void MediaService<Poller, Limits, History>::apply(RuntimeModel& model, ClientStore& clients, Panes& service, const Processor::Result& result) {
+  void MediaService<Poller, Limits, History>::apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result) {
     pending_ = false;
     for (const auto& entry : std::span{result.entries}.first(result.count)) {
       entry.media->complete();
@@ -508,7 +512,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, typename Limits, HistoryEventSink History>
-  void MediaService<Poller, Limits, History>::stageTransfers(ClientStore& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage) {
+  void MediaService<Poller, Limits, History>::stageTransfers(Clients& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage) {
     if (storage.revision() == 0) {
       return;
     }

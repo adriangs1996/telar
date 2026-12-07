@@ -24,6 +24,10 @@ import telar.wire.runtime;
 import telar.wire.vocabulary;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;
@@ -73,7 +77,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer client{memory, model, clients, ClientRole::control};
     const ProcessInspector inspector;
     Service service{memory, inspector, FakeProcesses{}, FakeHost{}};
@@ -120,7 +124,7 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     RuntimeModel model{memory};
-    ClientStore clients{memory};
+    Clients clients{memory};
     ClientPeer client{memory, model, clients, ClientRole::control};
     const ProcessInspector inspector;
     Service service{memory, inspector, FakeProcesses{}, FakeHost{}};

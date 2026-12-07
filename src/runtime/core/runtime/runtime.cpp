@@ -27,6 +27,10 @@ import telar.runtime.agents.observation.processor;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime {
 
   namespace {
 
@@ -476,7 +480,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  bool AgentService<Poller, History>::focused(const ClientStore& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept {
+  bool AgentService<Poller, History>::focused(const Clients& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept {
     return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
       return client != nullptr && client->role == ClientRole::interactive && !client->connection.flags().closing && layouts.focusedPane(client->identity) == pane;
     });
@@ -605,7 +609,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void AgentService<Poller, History>::refresh(RuntimeModel& model, Panes& panes, const ClientStore& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now) {
+  void AgentService<Poller, History>::refresh(RuntimeModel& model, Panes& panes, const Clients& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now) {
     agents_.removeIf([&](const Agent& agent) {
       return findPane(model.panes, {.id = agent.pane, .generation = agent.generation}) == nullptr || (!agent.evidence.choose(wallMilliseconds()) && agent.observed_at != 0);
     });
@@ -665,7 +669,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void AgentService<Poller, History>::deliverSounds(ClientStore& clients) noexcept {
+  void AgentService<Poller, History>::deliverSounds(Clients& clients) noexcept {
     for (const auto& notification : sounds_.queued()) {
       broadcast(clients, [](const ClientSession& client) {
         return client.subscribed;
@@ -879,7 +883,7 @@ namespace telar::runtime {
     previous_ = now;
   }
 
-  void PluginDelivery::publish(ClientStore& clients, const NotificationBody& body) {
+  void PluginDelivery::publish(Clients& clients, const NotificationBody& body) {
     const Notification notification{body};
     ds::Array<Byte, validation_bytes> validation{};
     std::span<Byte> remaining{validation.viewMut()};
@@ -924,7 +928,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  tbc::val_a<const ConfigureTerminalColors*> WorkspaceService<Poller, History>::ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<ClientStore> clients, std::uint64_t workspace) noexcept {
+  tbc::val_a<const ConfigureTerminalColors*> WorkspaceService<Poller, History>::ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
     const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
 
@@ -932,7 +936,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  bool WorkspaceService<Poller, History>::ownerBarePrompt(const WorkspaceStore& workspaces, const ClientStore& clients, std::uint64_t workspace) noexcept {
+  bool WorkspaceService<Poller, History>::ownerBarePrompt(const WorkspaceStore& workspaces, const Clients& clients, std::uint64_t workspace) noexcept {
     const auto* found = workspaces.find(workspace);
     const auto* owner = found != nullptr && found->geometry_client ? clients.find(*found->geometry_client) : nullptr;
 
@@ -940,7 +944,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::open(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const OpenPane& request) {
+  void WorkspaceService<Poller, History>::open(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const OpenPane& request) {
     ds::Option<std::uint64_t> pane;
     bool created = false;
 
@@ -992,7 +996,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createWorkspace(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateWorkspace& request) {
+  void WorkspaceService<Poller, History>::createWorkspace(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateWorkspace& request) {
     LaunchDirectory directory;
     const auto launch = resolveLaunchDirectory(model, requireClient(clients, client_id), request.launch, directory);
 
@@ -1006,12 +1010,12 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateTab& request) {
+  void WorkspaceService<Poller, History>::createTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateTab& request) {
     createTab(model, panes, clients, Asked{.client_id = client_id}, request);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreateTab& request) {
+  void WorkspaceService<Poller, History>::createTab(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreateTab& request) {
     const auto [client_id, kind] = asked;
 
     if (!acquireGeometry(model.panes, model.metrics, requireClient(clients, client_id), require(model.workspaces, request.workspace))) {
@@ -1055,7 +1059,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const ClientStore& clients, const LaunchTab& request, std::uint64_t origin) {
+  std::uint64_t WorkspaceService<Poller, History>::launchBackground(RuntimeModel& model, Panes& panes, const Clients& clients, const LaunchTab& request, std::uint64_t origin) {
     if (request.launch.cwd_source != 0) {
       throw RequestError{FailureCode::invalid_request, "A background tab requires an explicit working directory"};
     }
@@ -1093,7 +1097,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request) {
+  void WorkspaceService<Poller, History>::launchTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const LaunchTab& request) {
     const auto pane = launchBackground(model, panes, clients, request, client_id);
     const auto& launched = Panes::require(model.panes, pane);
 
@@ -1101,12 +1105,12 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createPane(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreatePane& request) {
+  void WorkspaceService<Poller, History>::createPane(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreatePane& request) {
     createPane(model, panes, clients, Asked{.client_id = client_id}, request);
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createPane(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreatePane& request) {
+  void WorkspaceService<Poller, History>::createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request) {
     const auto [client_id, kind] = asked;
 
     const auto* workspace = model.workspaces.find(request.location.workspace.id);
@@ -1121,7 +1125,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, ClientStore& clients, EditorRequest asked, const NvimProvision& provision) {
+  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const NvimProvision& provision) {
     const auto client_id = asked.client_id;
     const auto& request = asked.request;
     // The program, the flag that makes it speak its UI protocol on its pipes, telar's own
@@ -1164,7 +1168,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createExplorer(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateExplorerPane& request) {
+  void WorkspaceService<Poller, History>::createExplorer(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request) {
     const auto location = request.location;
     const auto* workspace = model.workspaces.find(location.workspace.id);
     const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
@@ -1282,7 +1286,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::collectExited(RuntimeModel& model, Panes& panes, ClientStore& clients) {
+  void WorkspaceService<Poller, History>::collectExited(RuntimeModel& model, Panes& panes, Clients& clients) {
     for (std::size_t slot = 0; slot < model.panes.items().size(); ++slot) {
       auto* pane = model.panes.items()[slot];
       if (pane == nullptr || !pane->output_closed || !pane->exit_status || pane->observers != 0) {
@@ -1315,7 +1319,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::holdTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const HoldTab& request) {
+  void WorkspaceService<Poller, History>::holdTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const HoldTab& request) {
     TELAR_TRACE("runtime.holdTab");
     const auto* workspace = model.workspaces.find(request.location.workspace.id);
     if (request.location.workspace.kind != WorkspaceLocation::Kind::workspace || workspace == nullptr || workspace->tab(request.location.tab_id) == nullptr) {
@@ -1337,7 +1341,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::releaseHeldTabs(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id) {
+  void WorkspaceService<Poller, History>::releaseHeldTabs(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id) {
     while (auto* client = clients.find(client_id)) {
       const auto location = client->held_tabs.pop();
       if (!location) {
@@ -1358,7 +1362,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::closeWorkspace(RuntimeModel& model, ClientStore& clients, std::uint64_t identity) {
+  void WorkspaceService<Poller, History>::closeWorkspace(RuntimeModel& model, Clients& clients, std::uint64_t identity) {
     const auto* workspace = model.workspaces.find(identity);
 
     while (workspace != nullptr && !workspace->tabs.empty()) {
@@ -1371,7 +1375,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::tabSnapshot(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const RequestTabSnapshot& request) {
+  void WorkspaceService<Poller, History>::tabSnapshot(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request) {
     const auto* workspace = model.workspaces.find(request.location.workspace.id);
     const auto* tab = workspace == nullptr ? nullptr : workspace->tab(request.location.tab_id);
     if (request.location.workspace.kind != WorkspaceLocation::Kind::workspace || tab == nullptr || (!firstPane(model.panes, *tab) && !tabHeld(clients, request.location))) {
@@ -1426,7 +1430,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::deliverNotices(ClientStore& clients) noexcept {
+  void WorkspaceService<Poller, History>::deliverNotices(Clients& clients) noexcept {
     if (overflowed_) {
       for (auto* client : clients.items()) {
         if (client != nullptr && client->workspace && client->connection.flags().negotiated && !client->connection.flags().closing) {
@@ -1454,7 +1458,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::releaseEmptyTab(RuntimeModel& model, Panes& panes, ClientStore& clients, TabLocation location) {
+  void WorkspaceService<Poller, History>::releaseEmptyTab(RuntimeModel& model, Panes& panes, Clients& clients, TabLocation location) {
     const auto* workspace = model.workspaces.find(location.workspace.id);
     const auto* tab = workspace == nullptr ? nullptr : workspace->tab(location.tab_id);
     if (tab == nullptr || !tab->panes.empty() || tabHeld(clients, location)) {
@@ -1478,7 +1482,7 @@ namespace telar::runtime {
 
   template <EventLoop Poller, HistoryEventSink History>
   template <typename Seen>
-  void WorkspaceService<Poller, History>::broadcastTabClosed(ClientStore& clients, const TabClosed& closed, const Seen& seen) noexcept {
+  void WorkspaceService<Poller, History>::broadcastTabClosed(Clients& clients, const TabClosed& closed, const Seen& seen) noexcept {
     deliver(clients, [&](const ClientSession& client) {
       return client.connection.flags().negotiated && client.workspace == closed.location.workspace.id;
     },
@@ -1534,7 +1538,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::leaveEmptyViews(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t workspace) noexcept {
+  void WorkspaceService<Poller, History>::leaveEmptyViews(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t workspace) noexcept {
     for (const auto* pane : model.panes.items()) {
       if (pane != nullptr && pane->location.workspace.id == workspace && pane->exit_status) {
         return;
@@ -1576,7 +1580,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  std::uint64_t WorkspaceService<Poller, History>::createRoot(RuntimeModel& model, Panes& panes, ClientStore& clients, const WorkspaceOpening& opening) {
+  std::uint64_t WorkspaceService<Poller, History>::createRoot(RuntimeModel& model, Panes& panes, Clients& clients, const WorkspaceOpening& opening) {
     const auto& [client_id, launch, size, name, replace_view] = opening;
 
     if (model.next_tab_id == 0 || model.workspaces.nextCounter() == 0) {
@@ -1631,7 +1635,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  std::uint64_t WorkspaceService<Poller, History>::createAt(RuntimeModel& model, Panes& panes, ClientStore& clients, const TabOpening& opening) {
+  std::uint64_t WorkspaceService<Poller, History>::createAt(RuntimeModel& model, Panes& panes, Clients& clients, const TabOpening& opening) {
     const auto& [client_id, location, requested, size, kind] = opening;
     auto launch = requested;
 
@@ -1773,7 +1777,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::launch(RuntimeModel& model, LaunchServices services, ClientStore& clients, std::uint64_t client_id, const LaunchWorktree& request) {
+  void WorktreeService<Poller, History>::launch(RuntimeModel& model, LaunchServices services, Clients& clients, std::uint64_t client_id, const LaunchWorktree& request) {
     constexpr std::size_t workspace_title_bytes = 128;
     constexpr std::size_t command_label_bytes = 48;
 
@@ -1826,7 +1830,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::forget(RuntimeModel& model, Workspaces& workspaces, ClientStore& clients, std::uint64_t client_id, const ForgetWorktree& request) {
+  void WorktreeService<Poller, History>::forget(RuntimeModel& model, Workspaces& workspaces, Clients& clients, std::uint64_t client_id, const ForgetWorktree& request) {
     if (const auto workspace = require(model.worktrees, request.worktree).workspace) {
       workspaces.closeWorkspace(model, clients, *workspace);
     }

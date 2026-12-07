@@ -6,8 +6,12 @@ import telar.runtime.transport.connection;
 import telar.base.ds;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
 
-  void ClientControl::list(ClientStore& clients, std::uint64_t requester_id, const QueryClients& request) {
+namespace telar::runtime {
+
+  void ClientControl::list(Clients& clients, std::uint64_t requester_id, const QueryClients& request) {
     ds::Array<ClientDescriptor, client_capacity> entries;
     std::size_t count = 0;
 
@@ -29,7 +33,7 @@ namespace telar::runtime {
     requireClient(clients, requester_id).connection.send(ClientList{.request_id = request.request_id, .entries = std::span{entries}.first(count)});
   }
 
-  void ClientControl::detach(ClientStore& clients, std::uint64_t requester_id, const DetachClient& request) {
+  void ClientControl::detach(Clients& clients, std::uint64_t requester_id, const DetachClient& request) {
     auto& requester = requireClient(clients, requester_id);
 
     requireRole(requester, ClientRole::control);
@@ -45,7 +49,7 @@ namespace telar::runtime {
     }
   }
 
-  void ClientControl::requestCommand(ClientStore& clients, std::uint64_t requester_id, const RequestClientCommand& request) {
+  void ClientControl::requestCommand(Clients& clients, std::uint64_t requester_id, const RequestClientCommand& request) {
     auto& requester = requireClient(clients, requester_id);
 
     requireRole(requester, ClientRole::control);
@@ -70,7 +74,7 @@ namespace telar::runtime {
     requester.pending_command = PendingClientCommand{.target = target->id, .request_id = request.request_id, .action = request.action, .target_id = request.target_id};
   }
 
-  void ClientControl::completeCommand(ClientStore& clients, std::uint64_t sender_id, const CompleteClientCommand& completion) {
+  void ClientControl::completeCommand(Clients& clients, std::uint64_t sender_id, const CompleteClientCommand& completion) {
     const auto& sender = requireClient(clients, sender_id);
 
     requireRole(sender, ClientRole::interactive);
@@ -92,7 +96,7 @@ namespace telar::runtime {
     requester->pending_command.reset();
   }
 
-  void ClientControl::requestFocus(const PaneStore& panes, ClientStore& clients, std::uint64_t requester_id, const RequestPaneFocus& request) {
+  void ClientControl::requestFocus(const PaneStore& panes, Clients& clients, std::uint64_t requester_id, const RequestPaneFocus& request) {
     auto& requester = requireClient(clients, requester_id);
 
     requireRole(requester, ClientRole::control);
@@ -125,7 +129,7 @@ namespace telar::runtime {
     requester.pending_focus = PendingPaneFocus{.target = target->id, .request_id = request.request_id, .pane_id = pane->id, .pane_generation = pane->generation};
   }
 
-  void ClientControl::completeFocus(ClientStore& clients, std::uint64_t sender_id, const CompletePaneFocus& completion) {
+  void ClientControl::completeFocus(Clients& clients, std::uint64_t sender_id, const CompletePaneFocus& completion) {
     const auto& sender = requireClient(clients, sender_id);
 
     requireRole(sender, ClientRole::interactive);
@@ -144,7 +148,7 @@ namespace telar::runtime {
     requester->connection.flagsMut().closing = true;
   }
 
-  void ClientControl::notify(ClientStore& clients, std::uint64_t requester_id, const ShowNotification& request) {
+  void ClientControl::notify(Clients& clients, std::uint64_t requester_id, const ShowNotification& request) {
     NotificationShown confirmation{.request_id = request.request_id};
     const auto offset = requireClient(clients, requester_id).connection.reserve(confirmation);
 
@@ -152,7 +156,7 @@ namespace telar::runtime {
     requireClient(clients, requester_id).connection.complete(offset, confirmation);
   }
 
-  std::uint8_t ClientControl::publish(ClientStore& clients, const NotificationBody& body) {
+  std::uint8_t ClientControl::publish(Clients& clients, const NotificationBody& body) {
     Notification notification;
 
     static_cast<NotificationBody&>(notification) = body;
@@ -162,7 +166,7 @@ namespace telar::runtime {
         notification));
   }
 
-  void ClientControl::abandon(ClientStore& clients, std::uint64_t departed) noexcept {
+  void ClientControl::abandon(Clients& clients, std::uint64_t departed) noexcept {
     for (auto* client : clients.items()) {
       if (client == nullptr || client->id == departed) {
         continue;
@@ -191,7 +195,7 @@ namespace telar::runtime {
     return client != nullptr && !client->connection.flags().closing && client->role == ClientRole::interactive && client->identity != 0;
   }
 
-  ClientSession* ClientControl::resolve(ClientStore& clients, ClientRoute target) noexcept {
+  ClientSession* ClientControl::resolve(Clients& clients, ClientRoute target) noexcept {
     auto* client = clients.find(target.id);
 
     return client != nullptr && client->generation == target.generation ? client : nullptr;
@@ -201,7 +205,7 @@ namespace telar::runtime {
     return ClientRoute{.id = client.id, .generation = client.generation};
   }
 
-  ClientSession* ClientControl::focusOrigin(ClientStore& clients, std::uint64_t pane_id) noexcept {
+  ClientSession* ClientControl::focusOrigin(Clients& clients, std::uint64_t pane_id) noexcept {
     ClientSession* selected = nullptr;
 
     for (auto* client : clients.items()) {

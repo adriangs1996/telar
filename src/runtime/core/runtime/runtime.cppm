@@ -80,6 +80,10 @@ import telar.runtime.traffic.tap.protocol;
 import telar.runtime.workspaces.git_probe;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // The workers runRuntime builds for the runtime (telar.runtime.server.server); the services below are
 // instantiated for them.
 namespace telar::runtime {
@@ -155,7 +159,7 @@ export {
       void interrupt(RuntimeModel& model, Panes& panes, ClientSession& client, const InterruptAgent& request, bool focused);
 
       // Whether an attached window focuses a pane.
-      static bool focused(const ClientStore& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept;
+      static bool focused(const Clients& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept;
 
       [[nodiscard]] bool blocked(const Pane& pane) const noexcept;
 
@@ -173,12 +177,12 @@ export {
 
       void observeScreen(Pane& pane, const AgentSignal& signal, ObservationTime time);
 
-      void refresh(RuntimeModel& model, Panes& panes, const ClientStore& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
+      void refresh(RuntimeModel& model, Panes& panes, const Clients& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
 
       Agent& ensure(Pane& pane);
 
       // Sends the agent sounds reported since the last delivery to subscribed clients.
-      void deliverSounds(ClientStore& clients) noexcept;
+      void deliverSounds(Clients& clients) noexcept;
 
       // The agent sounds reported since the last delivery.
       [[nodiscard]] std::span<const AgentSoundNotification> sounds() const noexcept;
@@ -313,7 +317,7 @@ export {
       // Generic over the caller's plugin event source; the metrics it reads are reported in the
       // implementation unit.
       template <plugins::EventSource Source>
-      [[tbc::generic]] inline void collect(ClientStore& clients, Source& source) {
+      [[tbc::generic]] inline void collect(Clients& clients, Source& source) {
         source.collect([&](const plugins::EffectBatch& batch) {
           for (const auto& notification : std::span{batch.notifications}.first(batch.count)) {
             publish(clients, notification);
@@ -327,7 +331,7 @@ export {
       // Reports the work the plugins dropped since the last collection as limits.
       void reportMetrics(const plugins::TapMetrics& now);
 
-      static void publish(ClientStore& clients, const NotificationBody& body);
+      static void publish(Clients& clients, const NotificationBody& body);
 
       void reportGrowth(std::uint64_t current, std::uint64_t previous, const LimitReach& reach);
 
@@ -355,14 +359,14 @@ export {
       static Tab& requireTab(WorkspaceStore& workspaces, TabLocation location);
 
       // The colors of a workspace's geometry owner, which its new panes take.
-      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<ClientStore> clients, std::uint64_t workspace) noexcept;
+      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept;
 
       // Whether a workspace's geometry owner draws telar's editor, so its new panes' shells print no prompt.
-      static bool ownerBarePrompt(const WorkspaceStore& workspaces, const ClientStore& clients, std::uint64_t workspace) noexcept;
+      static bool ownerBarePrompt(const WorkspaceStore& workspaces, const Clients& clients, std::uint64_t workspace) noexcept;
 
-      void open(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const OpenPane& request);
+      void open(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const OpenPane& request);
 
-      void createWorkspace(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateWorkspace& request);
+      void createWorkspace(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateWorkspace& request);
 
       // Who asks for a pane, and what the pane is to be: a terminal that runs the request's
       // launch, or an editor on it.
@@ -377,24 +381,24 @@ export {
         PaneKind kind = PaneKind::terminal;
       };
 
-      void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateTab& request);
-      void createTab(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreateTab& request);
+      void createTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateTab& request);
+      void createTab(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreateTab& request);
 
       // A tab launched without a client, in the colors of its workspace's geometry owner. The
       // clients that view its workspace, but `origin` (zero for none), are told of it.
-      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const ClientStore& clients, const LaunchTab& request, std::uint64_t origin);
+      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const Clients& clients, const LaunchTab& request, std::uint64_t origin);
 
-      void launchTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const LaunchTab& request);
+      void launchTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const LaunchTab& request);
 
-      void createPane(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreatePane& request);
-      void createPane(RuntimeModel& model, Panes& panes, ClientStore& clients, Asked asked, const CreatePane& request);
+      void createPane(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreatePane& request);
+      void createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request);
 
       // An editor pane on the request's files, in a tab of its own or beside a tab's panes.
-      void createEditor(RuntimeModel& model, Panes& panes, ClientStore& clients, EditorRequest asked, const NvimProvision& provision);
+      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const NvimProvision& provision);
 
       // An explorer pane beside a tab's panes, with the windows the request gives it. A tab has
       // one at most: a second is refused.
-      void createExplorer(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const CreateExplorerPane& request);
+      void createExplorer(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request);
 
       void renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request);
 
@@ -404,17 +408,17 @@ export {
 
       static void closePane(RuntimeModel& model, const ClientSession& client, const ClosePane& request);
 
-      void collectExited(RuntimeModel& model, Panes& panes, ClientStore& clients);
+      void collectExited(RuntimeModel& model, Panes& panes, Clients& clients);
 
-      void holdTab(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id, const HoldTab& request);
+      void holdTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const HoldTab& request);
 
-      void releaseHeldTabs(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t client_id);
+      void releaseHeldTabs(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id);
 
       void closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request);
 
-      void closeWorkspace(RuntimeModel& model, ClientStore& clients, std::uint64_t identity);
+      void closeWorkspace(RuntimeModel& model, Clients& clients, std::uint64_t identity);
 
-      static void tabSnapshot(RuntimeModel& model, ClientStore& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
+      static void tabSnapshot(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
 
       static void workspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request);
 
@@ -424,7 +428,7 @@ export {
       [[gnu::noinline]] static void publishList(const RuntimeModel& model, ClientSession& client);
 
       // Marks the clients viewing the workspaces changed since the last delivery for a resync.
-      void deliverNotices(ClientStore& clients) noexcept;
+      void deliverNotices(Clients& clients) noexcept;
 
     private:
       struct Notice {
@@ -436,16 +440,16 @@ export {
       // Queues a workspace change for the clients that view it but did not make it.
       void notify(std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
 
-      void releaseEmptyTab(RuntimeModel& model, Panes& panes, ClientStore& clients, TabLocation location);
+      void releaseEmptyTab(RuntimeModel& model, Panes& panes, Clients& clients, TabLocation location);
 
       // Tells each client viewing the closed tab's workspace, after `seen` notes it; one whose queue
       // is full resynchronizes the workspace instead.
       template <typename Seen>
-      static void broadcastTabClosed(ClientStore& clients, const TabClosed& closed, const Seen& seen) noexcept;
+      static void broadcastTabClosed(Clients& clients, const TabClosed& closed, const Seen& seen) noexcept;
 
       static TabClosed removeTab(RuntimeModel& model, TabLocation location);
 
-      void leaveEmptyViews(RuntimeModel& model, Panes& panes, ClientStore& clients, std::uint64_t workspace) noexcept;
+      void leaveEmptyViews(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t workspace) noexcept;
 
       void retainFinalText(ExitedPanes& exited, PaneRef<TerminalBody> pane) noexcept;
 
@@ -459,7 +463,7 @@ export {
         bool replace_view = false;
       };
 
-      std::uint64_t createRoot(RuntimeModel& model, Panes& panes, ClientStore& clients, const WorkspaceOpening& opening);
+      std::uint64_t createRoot(RuntimeModel& model, Panes& panes, Clients& clients, const WorkspaceOpening& opening);
 
       static std::uint64_t nextTabIdentity(const RuntimeModel& model);
 
@@ -472,7 +476,7 @@ export {
         PaneKind kind = PaneKind::terminal;
       };
 
-      std::uint64_t createAt(RuntimeModel& model, Panes& panes, ClientStore& clients, const TabOpening& opening);
+      std::uint64_t createAt(RuntimeModel& model, Panes& panes, Clients& clients, const TabOpening& opening);
 
       static ds::Option<std::uint64_t> firstPane(const PaneStore& panes, const Workspace& workspace) noexcept;
 
@@ -526,9 +530,9 @@ export {
         Panes& panes;
       };
 
-      void launch(RuntimeModel& model, LaunchServices services, ClientStore& clients, std::uint64_t client_id, const LaunchWorktree& request);
+      void launch(RuntimeModel& model, LaunchServices services, Clients& clients, std::uint64_t client_id, const LaunchWorktree& request);
 
-      static void forget(RuntimeModel& model, Workspaces& workspaces, ClientStore& clients, std::uint64_t client_id, const ForgetWorktree& request);
+      static void forget(RuntimeModel& model, Workspaces& workspaces, Clients& clients, std::uint64_t client_id, const ForgetWorktree& request);
 
       // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
       // pages that each cost a page fault after a pane's fork() (see Connection::read).
@@ -1008,7 +1012,7 @@ export {
       ProxyClientConfiguration proxy_;
       LocalListener listener_;
       RuntimeModel model_;
-      ClientStore clients_;
+      Clients clients_;
       LimitService limits_;
       RuntimeClipboardService<> runtime_clipboard_;
       AttachmentStaging attachments_;

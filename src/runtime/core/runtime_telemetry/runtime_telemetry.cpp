@@ -12,6 +12,10 @@ import telar.base.ds;
 import telar.sys.apple;
 #else
 import telar.runtime.host.proc_file;
+
+namespace telar::runtime {
+  using namespace state::memory;
+}
 #endif
 
 namespace telar::runtime::diagnostics {
@@ -357,7 +361,7 @@ namespace telar::runtime::diagnostics {
 
   // The sample reads counters that only a diagnostics build keeps.
 #if TELAR_DIAGNOSTICS
-  void writeRuntimeSample(Line& line, RuntimeModel& model, const ClientStore& clients) { // NOLINT(misc-const-correctness): each pane's media is sampled through its shared handle, a mutation tbc sees through the model
+  void writeRuntimeSample(Line& line, RuntimeModel& model, const Clients& clients) { // NOLINT(misc-const-correctness): each pane's media is sampled through its shared handle, a mutation tbc sees through the model
     std::size_t tabs = 0;
     std::size_t attachments = 0;
     std::size_t outstanding_frames = 0;
