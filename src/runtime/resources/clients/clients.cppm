@@ -36,6 +36,10 @@ export namespace telar::runtime::resources {
 
     [[nodiscard]] const state::memory::Clients& table() const noexcept;
 
+    // The sessions, for a resource that answers, attaches and tells its clients (workspaces): what
+    // a session keeps of another resource is that resource's to write.
+    [[nodiscard]] state::memory::Clients& sessions() noexcept;
+
     static void list(state::memory::Clients& clients, std::uint64_t requester_id, const QueryClients& request);
 
     static void detach(state::memory::Clients& clients, std::uint64_t requester_id, const DetachClient& request);

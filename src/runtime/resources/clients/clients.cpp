@@ -49,6 +49,10 @@ namespace telar::runtime::resources {
     return clients_;
   }
 
+  state::memory::Clients& Clients::sessions() noexcept {
+    return clients_;
+  }
+
   void Clients::list(state::memory::Clients& clients, std::uint64_t requester_id, const QueryClients& request) {
     ds::Array<ClientDescriptor, client_capacity> entries;
     std::size_t count = 0;

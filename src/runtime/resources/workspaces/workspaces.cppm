@@ -5,6 +5,7 @@ module;
 export module telar.runtime.resources.workspaces;
 
 import std;
+import telar.runtime.dispatch;
 import telar.runtime.resources.editor.provision;
 import telar.runtime.state.memory.geometry_lease;
 import telar.sys.posix;
@@ -73,6 +74,9 @@ export {
 
     class Workspaces {
     public:
+      static constexpr std::string_view owner = "workspaces";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       explicit Workspaces(ConcurrentMemory& memory);
 
       static Workspace& require(WorkspaceStore& workspaces, WorkspaceLocation location);

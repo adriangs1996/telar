@@ -1756,7 +1756,6 @@
       "telar.runtime.resources.search.paths",
       "telar.runtime.resources.search.text_search",
       "telar.runtime.resources.workspaces",
-      "telar.runtime.resources.workspaces.close_exited_panes",
       "telar.runtime.resources.worktrees",
       "telar.runtime.resources.worktrees.git_probe"
     ],

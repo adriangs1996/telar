@@ -622,12 +622,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const LaunchTab& message) {
-    workspaces_.launchTab(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const LaunchWorktree& message) {
     worktree_launches_.launch(model_, {.workspaces = workspaces_, .panes = panes_}, clients_, identity, message);
   }
@@ -667,12 +661,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::on(resources::clients::DropUnreachable /*listener*/, const state::memory::events::ClientUnreachable& event) {
     dropClient(event.client);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::on(resources::workspaces::CloseExitedPanes /*listener*/, const state::memory::events::PaneExited& event) {
-    workspaces_.closeExited(model_, panes_, clients_, event.pane);
   }
 
   template <EventLoop Poller, typename Background>
@@ -1136,21 +1124,8 @@ namespace telar::runtime {
   // machine it connects to. It is small and comes once a connection, so it is written here.
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const KeepPlaces& message) {
-    static_cast<void>(requireClient(clients_, identity));
-    client_layouts_.keepPlaces(message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateExplorerPane& message) {
     workspaces_.createExplorer(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryPlaces& message) {
-    client_layouts_.publishPlaces(message.request_id, requireClient(clients_, identity));
   }
 
   namespace {
@@ -1383,66 +1358,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ClosePane& message) {
-    Workspaces::closePane(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateWorkspace& message) {
-    workspaces_.createWorkspace(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RenameWorkspace& message) {
-    workspaces_.renameWorkspace(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateTab& message) {
-    workspaces_.createTab(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RenameTab& message) {
-    workspaces_.renameTab(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CloseTab& message) {
-    workspaces_.closeTab(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const HoldTab& message) {
-    workspaces_.holdTab(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const MoveTab& message) {
-    workspaces_.moveTab(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestTabSnapshot& message) {
-    Workspaces::sendTabSnapshot(model_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestWorkspaceSnapshot& message) {
-    Workspaces::sendWorkspaceSnapshot(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const PaneResize& message) {
     panes_.resize(model_, requireClient(clients_, identity), message);
   }
@@ -1485,12 +1400,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompletePaneFocus& message) {
     Control::completeFocus(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const UpdateClientLayout& message) {
-    client_layouts_.retain(model_, requireClient(clients_, identity).identity, message);
   }
 
   template <EventLoop Poller, typename Background>

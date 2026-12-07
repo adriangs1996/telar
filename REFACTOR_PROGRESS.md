@@ -218,6 +218,12 @@ Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
   un terminal por `resources::panes::Terminals` (el recurso y la tabla, dos campos que tbc presta
   por separado, como los de `RuntimeModel`). El worktree externo que nombra un informe de progreso
   se registra por `resources::worktrees::Checkouts` (tabla de worktrees y revisión de workspaces).
+- workspaces (Refactor): `RuntimeModel` (dueño workspaces) es el layout de los workspaces con las
+  tablas donde coloca panes: `resources::Panes::launch`, `attach`, `detachAll` y `remove` lo toman
+  entero, así que solo una entrada de workspaces lo escribe; las de panes toman su tabla
+  (`state::memory::Panes`). `ClientLayouts` también es de workspaces. `resources::Clients::sessions()`
+  da la tabla de sesiones a quien responde, adjunta y avisa a sus clientes (workspaces); lo que una
+  sesión guarda de otro recurso lo escribe ese recurso.
 - `state::memory::events::AgentReported`: `agents/report` lo anuncia; lo oyen
   `files/note_agent_touches` (lo que toca una herramienta, `Passes<TouchNote>` al servicio de
   ficheros) y `review/note_writes` (sin `run`: `reviewWrite` es la orquestación de review, que el

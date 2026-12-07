@@ -858,7 +858,14 @@ export {
 
     // The runtime's data apart from its clients, whose table is separate so that a call can borrow one
     // client and the model at once, as Rust borrows two fields of a struct.
+    // The workspaces' layout (workspaces, tabs, their ids and revision) with the tables it places
+    // panes in. Only the workspaces write it: a pane is launched, attached and removed through
+    // resources::Panes, whose methods take the model whole, and the panes' own entries borrow
+    // their table alone (state::memory::Panes).
     struct RuntimeModel {
+      static constexpr std::string_view owner = "workspaces";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       explicit RuntimeModel(ConcurrentMemory& memory, GraphicsLimits graphics = {});
 
       GraphicsLimits graphics_limits;
@@ -896,6 +903,9 @@ export {
 
     class ClientLayouts {
     public:
+      static constexpr std::string_view owner = "workspaces";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       explicit ClientLayouts(ConcurrentMemory& memory);
 
       void retain(const RuntimeModel& model, std::uint64_t identity, const UpdateClientLayout& update);

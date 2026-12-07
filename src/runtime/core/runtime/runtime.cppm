@@ -72,7 +72,6 @@ import telar.runtime.resources.editor.opening;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.resources.agents.observe_panes;
-import telar.runtime.resources.workspaces.close_exited_panes;
 import telar.runtime.resources.workspaces;
 import telar.runtime.host.host_metrics;
 import telar.runtime.traffic.proxy.client_configuration;
@@ -383,7 +382,6 @@ export {
 
       void on(resources::review::NoteWrites listener, const state::memory::events::AgentReported& event);
       void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
-      void on(resources::workspaces::CloseExitedPanes listener, const state::memory::events::PaneExited& event);
       void on(resources::clients::DropUnreachable listener, const state::memory::events::ClientUnreachable& event);
 
       // The state an entry of the loop borrows for the request of one client
@@ -526,6 +524,30 @@ export {
           requires std::same_as<Grant, dispatch::Calls<resources::panes::Screens>>
         [[tbc::generic]] inline auto lend() {
           return resources::panes::Screens{runtime.model_.panes};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::Workspaces>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.workspaces_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<RuntimeModel>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.model_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<RuntimeModel>>
+        [[tbc::generic]] inline const auto& lend() {
+          return runtime.model_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<ClientLayouts>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.client_layouts_;
         }
 
         template <typename Grant>
@@ -684,8 +706,6 @@ export {
 
 
 
-      void handle(std::uint64_t identity, const LaunchTab& message);
-
 
       void handle(std::uint64_t identity, const LaunchWorktree& message);
 
@@ -712,10 +732,6 @@ export {
       void handle(std::uint64_t identity, const CreateExplorerPane& message);
       // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
       // The explorer's requests on files, each answered on the files worker.
-
-      void handle(std::uint64_t identity, const KeepPlaces& message);
-
-      void handle(std::uint64_t identity, const QueryPlaces& message);
       // What an editor told the runtime besides what it drew, to the client that drives it.
       void relay(PaneRef<NvimBody> pane);
       void readClipboard(PaneRef<NvimBody> pane, bool asked);
@@ -723,26 +739,6 @@ export {
       void answerBuffers(PaneRef<NvimBody> pane);
       // Tells every window the files an editor wrote, which it lists again.
       void tellWritten(PaneRef<NvimBody> pane);
-
-      void handle(std::uint64_t identity, const ClosePane& message);
-
-      void handle(std::uint64_t identity, const CreateWorkspace& message);
-
-      void handle(std::uint64_t identity, const RenameWorkspace& message);
-
-      void handle(std::uint64_t identity, const CreateTab& message);
-
-      void handle(std::uint64_t identity, const RenameTab& message);
-
-      void handle(std::uint64_t identity, const CloseTab& message);
-
-      void handle(std::uint64_t identity, const HoldTab& message);
-
-      void handle(std::uint64_t identity, const MoveTab& message);
-
-      void handle(std::uint64_t identity, const RequestTabSnapshot& message);
-
-      void handle(std::uint64_t identity, const RequestWorkspaceSnapshot& message);
 
       void handle(std::uint64_t identity, const PaneResize& message);
 
@@ -763,8 +759,6 @@ export {
 
       void handle(std::uint64_t identity, const CompletePaneFocus& message);
 
-
-      void handle(std::uint64_t identity, const UpdateClientLayout& message);
 
       void deliverHistoryChanges();
 
