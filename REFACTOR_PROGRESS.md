@@ -5,7 +5,7 @@ antes de seguir.
 
 ## Fase actual
 
-Fase 3: recursos hechos (clients, shutdown, limits, monitor, clipboard). Falta la verificación de la fase.
+Fase 4 en curso (files, worktrees, completion, search, editor, review). Fase 3 cerrada.
 
 ## Hecho
 
@@ -154,6 +154,12 @@ Pendiente de history, con motivo:
   `expire_pending` (OnInterval) sigue en `Runtime::publish` hasta que nazca OnInterval en la
   composición (fase 6).
 
+## Verificación de la fase 3
+
+- `tools/cpp build dev src/runtime/all src/cli/all`: limpio.
+- `ctest -L '^(runtime|cli)\.'`: 1050/1052; fallan `machines-launch-cli-tests` y
+  `machine-setup-cli-tests`, los mismos que fallaban antes del refactor (base).
+
 ## Fase 6, obligatorio además de borrar core/
 
 - Regla 6 del brief: cada estado de disco detrás de un concept (`HistoryDatabase`, la base de
@@ -161,7 +167,7 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Verificación de la fase 3 (`-L '^(runtime|cli)\.'`), luego fase 4.
+1. Fase 4: files, worktrees, completion, search, editor, review.
 
 ## Verificación de la fase 1
 
