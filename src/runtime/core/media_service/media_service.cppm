@@ -471,9 +471,9 @@ export {
   namespace telar::runtime {
 
     // The runtime's pool and media service, which name the services above.
-    extern template class BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>;
+    extern template class BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, SuggestionService>;
 
-    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits, BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>>;
+    extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits, BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, SuggestionService>>;
     extern template class MediaService<NativeEventLoop<ConcurrentMemory>, resources::Limits>;
 
   }

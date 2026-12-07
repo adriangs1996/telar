@@ -24,25 +24,25 @@ namespace telar::runtime {
 
 // Interface: runtime/path_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     // Kept whole: tests instantiate it with their own fake Index and Memory (path_service_test's GatedPathIndex).
     template <ConcurrentAllocator Memory, typename Index = PathIndex>
       requires PathSearchIndex<Index, Memory>
-    class [[tbc::generic]] PathService {
+    class [[tbc::generic]] Paths {
     public:
-      inline explicit PathService(Memory& memory)
+      inline explicit Paths(Memory& memory)
           : memory_(memory),
             slots_() {}
 
-      inline ~PathService() {
+      inline ~Paths() {
         stop();
       }
 
-      PathService(const PathService&) = delete;
-      PathService& operator=(const PathService&) = delete;
-      PathService(PathService&&) = delete;
-      PathService& operator=(PathService&&) = delete;
+      Paths(const Paths&) = delete;
+      Paths& operator=(const Paths&) = delete;
+      Paths(Paths&&) = delete;
+      Paths& operator=(Paths&&) = delete;
 
       inline void stop() noexcept {
         for (auto& slot : slots_.viewMut()) {
@@ -223,7 +223,7 @@ export {
     };
 
     template <ConcurrentAllocator Memory>
-    PathService(Memory& memory) -> PathService<Memory>;
+    Paths(Memory& memory) -> Paths<Memory>;
 
   }
 }

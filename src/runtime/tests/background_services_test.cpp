@@ -171,7 +171,7 @@ namespace {
     std::ofstream{root / ".hidden" / "ignored.cpp"} << "fixture";
     std::filesystem::create_directory_symlink(root, root / "cycle");
 
-    PathIndex index{memory};
+    resources::search::PathIndex index{memory};
     const FindPaths cached_query{.request_id = 1, .root = directory.data(), .query = "rt", .limit = 10};
 
     check(!index.canQueryInline(cached_query));

@@ -8,7 +8,7 @@ import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
-export namespace telar::runtime {
+export namespace telar::runtime::resources::search {
 
   // What a search program wrote of one matching line, read into the places and the text it
   // names. The programs differ only in what stands between the fields: `path NUL line:column:text`
@@ -26,9 +26,9 @@ export namespace telar::runtime {
   // Searches the text of the files under a directory, with ripgrep where the host has it and
   // with git in a repository where it does not. It runs on a worker's thread: the search is a
   // child process, ended when it found enough, took too long or was cancelled.
-  class FileTextSearch {
+  class TextSearch {
   public:
-    explicit FileTextSearch(ConcurrentMemory& memory);
+    explicit TextSearch(ConcurrentMemory& memory);
 
     // Sends the TextResults of `request`. Throws RequestError for a root that cannot be
     // searched, and when the search was cancelled before it found anything.

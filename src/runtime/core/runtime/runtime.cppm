@@ -94,7 +94,7 @@ namespace telar::runtime {
 // instantiated for them.
 namespace telar::runtime {
 
-  using RuntimeBackground = BackgroundPool<BackgroundService, PathService<ConcurrentMemory>, EditorService, SuggestionService>;
+  using RuntimeBackground = BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, SuggestionService>;
 
 }
 

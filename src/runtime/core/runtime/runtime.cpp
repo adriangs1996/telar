@@ -3755,7 +3755,7 @@ namespace telar::runtime {
     const std::string_view text{listed.text.data(), listed.text.size()};
     const auto wanted = query->query.view();
     const auto limit = std::min<std::size_t>(query->limit, FindPaths::maximum_limit);
-    FuzzyMatch<ConcurrentMemory> matcher{memory_};
+    resources::search::FuzzyMatch<ConcurrentMemory> matcher{memory_};
     ds::Array<Ranked, FindPaths::maximum_limit> ranked{};
     std::size_t count = 0;
     bool truncated = false;

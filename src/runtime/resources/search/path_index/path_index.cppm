@@ -17,7 +17,7 @@ import telar.base.ds;
 
 // Interface: paths/fuzzy_match.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     template <Allocator Memory>
     class FuzzyMatch {
@@ -66,7 +66,7 @@ export {
 
 // Interface: paths/index_storage.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     struct IndexedPath {
       std::uint32_t offset;
@@ -169,7 +169,7 @@ export {
 
 // Interface: paths/index_builder.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     class PathIndexBuilder {
     public:
@@ -219,7 +219,7 @@ export {
 
 // Interface: paths/path_index.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     // A path query's text, and the matches it answers with at most.
     inline constexpr std::size_t path_query_bytes = 64;
@@ -346,7 +346,7 @@ export {
 
 // Interface: paths/query_task.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::search {
 
     template <typename Index, typename Memory>
     concept PathSearchIndex = Allocator<Memory> && requires(Index& index, const FindPaths& request, EncodedReply<Memory>& reply) {

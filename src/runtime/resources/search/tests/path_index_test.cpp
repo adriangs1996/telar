@@ -21,6 +21,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::search;
 
   struct Found {
     std::string path;

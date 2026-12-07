@@ -508,7 +508,7 @@ export {
 
     private:
       RemoteEditor editor_;
-      FileTextSearch search_;
+      resources::search::TextSearch search_;
     };
 
   }

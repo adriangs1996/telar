@@ -102,7 +102,7 @@ namespace {
     ConcurrentMemory& memory = adapter;
     const ExecutablePath cli{"telar"};
     BackgroundService history{memory, ":memory:"};
-    PathService paths{memory};
+    resources::search::Paths paths{memory};
     EditorService editor{memory};
     // The suggestion engine, when the test gives one, is the shell script it names.
     const ds::Array<std::string_view, 2> engine_arguments{"/bin/sh", engine};

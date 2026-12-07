@@ -16,6 +16,8 @@ namespace {
 
   using namespace telar;
   using namespace telar::runtime;
+  using namespace telar::runtime::resources;
+  using namespace telar::runtime::resources::search;
 
   struct Line {
     std::string path;
@@ -33,7 +35,7 @@ namespace {
 
   Found search(ConcurrentMemory& memory, std::string_view root, std::string_view query, std::uint16_t limit = 50) {
     const std::atomic<bool> cancelled{false};
-    FileTextSearch search{memory};
+    TextSearch search{memory};
     EncodedReply reply{memory};
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};

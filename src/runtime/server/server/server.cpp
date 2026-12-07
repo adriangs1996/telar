@@ -433,7 +433,7 @@ namespace telar::runtime::cli {
     // Queued halves borrow the proxy's capture quota, so workers must release them before the proxy is destroyed.
     const plugins::ShutdownGuard stop_plugins{plugin_service};
     BackgroundService background_service{memory, paths.history.data(), configuration.history_filters};
-    PathService path_service{memory};
+    resources::search::Paths path_service{memory};
     EditorService editor_service{memory};
     const auto engine_arguments = configuration.engine.views();
     const auto selected_arguments = options.engine_argument_count == 0 ? engine_arguments.span() : std::span{options.engine_arguments}.first(options.engine_argument_count);

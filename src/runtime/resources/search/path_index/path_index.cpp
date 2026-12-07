@@ -8,7 +8,7 @@ import telar.runtime.workspaces.git_status;
 import telar.sys.posix;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::search {
 
   namespace {
 

@@ -501,7 +501,7 @@ Path indexing publishes partial results while its build worker runs. Four client
 can own independent indexes with 512K entries and 32 MiB of path bytes each.
 Queries retain only the published prefix; refresh, root replacement and disconnect
 cancel a build before its storage is reused. Small completed indexes retain the
-bounded inline query path. `PathSearchIndex` allows compile-time injection for
+bounded inline query path. `resources::search::PathSearchIndex` allows compile-time injection for
 controlled scheduling tests.
 
 Flow subscriptions, transparent TLS and asynchronous Lua stream hooks are

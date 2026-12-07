@@ -14,7 +14,7 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.base.text;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::search {
 
   namespace {
 
@@ -77,13 +77,13 @@ namespace telar::runtime {
     return FileTextLine{.path = path, .line = *line, .column = *column, .text = shown(rest.substr(column_end + 1))};
   }
 
-  FileTextSearch::FileTextSearch(ConcurrentMemory& memory)
+  TextSearch::TextSearch(ConcurrentMemory& memory)
       : memory_(memory),
         line_(memory),
         text_(memory),
         found_(memory) {}
 
-  bool FileTextSearch::feed(std::span<const Byte> bytes, std::size_t limit) {
+  bool TextSearch::feed(std::span<const Byte> bytes, std::size_t limit) {
     for (const auto byte : bytes) {
       const auto character = static_cast<char>(byte);
       if (character != '\n') {
@@ -128,7 +128,7 @@ namespace telar::runtime {
     return true;
   }
 
-  void FileTextSearch::find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+  void TextSearch::find(const FindText& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
     if (!request.root.starts_with('/')) {
       throw RequestError{FailureCode::invalid_request, "A text search needs an absolute directory"};
     }

@@ -106,7 +106,7 @@ namespace {
 
   void testProgressiveQueries() {
     GatedPathMemory memory;
-    PathService<GatedPathMemory, GatedPathIndex> paths{memory};
+    resources::search::Paths<GatedPathMemory, GatedPathIndex> paths{memory};
     ds::Array<unsigned, 5> partial{};
     ds::Array<unsigned, 5> final{};
     ds::Array<std::uint64_t, 5> last_request{};
@@ -177,7 +177,7 @@ namespace {
 
   void testRebuildAndDisconnect() {
     GatedPathMemory memory;
-    PathService<GatedPathMemory, GatedPathIndex> paths{memory};
+    resources::search::Paths<GatedPathMemory, GatedPathIndex> paths{memory};
     unsigned replies = 0;
     bool final = false;
     ds::Array<Byte, 8192> scratch;
@@ -249,7 +249,7 @@ namespace {
 
   void testPublishedStorage() {
     SystemAllocator memory;
-    PathIndexStorage storage{memory};
+    resources::search::PathIndexStorage storage{memory};
     constexpr std::string_view path = "src/runtime.cpp";
     constexpr std::size_t count = 16 * 1024;
     std::jthread builder{[&] {
