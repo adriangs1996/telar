@@ -276,7 +276,8 @@ packaging/release/macos.sh build /tmp/stage   # pinned C++ toolchain, libghostty
 packaging/release/sign-macos.sh /tmp/stage    # ad hoc without MACOS_SIGNING_IDENTITY
 packaging/release/macos.sh package /tmp/stage dist
 packaging/release/linux-headless.sh dist   # Alpine, after install-alpine-deps.sh
-packaging/release/linux.sh dist "dist/telar-linux-$(uname -m)-headless.tar.gz"   # Ubuntu 24.04, after install-linux-deps.sh
+packaging/release/linux.sh build /tmp/linux-stage   # Ubuntu 24.04, after install-linux-deps.sh
+packaging/release/linux.sh package /tmp/linux-stage "dist/telar-linux-$(uname -m)-headless.tar.gz" dist
 ```
 
 `GHOSTTY_VT_ROOT` reuses an existing libghostty-vt build and

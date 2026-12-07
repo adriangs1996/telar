@@ -5,13 +5,15 @@ name: tbc
 on:
   push:
     branches: [main]
-    paths: [".clang-format", "lib/tbc/**", "tools/cpp", "tools/bootstrap-cpp.py", "tools/toolchain/**", ".github/actions/cpp-toolchain/**", ".github/workflows/tbc.yml"]
+    paths: [".clang-format", "lib/tbc/**", "tools/cpp", "tools/bootstrap-cpp.py", "tools/toolchain/**", ".github/actions/cpp-toolchain/**", ".github/actions/save-latest/**", ".github/workflows/tbc.yml"]
   pull_request:
-    paths: [".clang-format", "lib/tbc/**", "tools/cpp", "tools/bootstrap-cpp.py", "tools/toolchain/**", ".github/actions/cpp-toolchain/**", ".github/workflows/tbc.yml"]
+    paths: [".clang-format", "lib/tbc/**", "tools/cpp", "tools/bootstrap-cpp.py", "tools/toolchain/**", ".github/actions/cpp-toolchain/**", ".github/actions/save-latest/**", ".github/workflows/tbc.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  # To delete the Lean builds the latest one supersedes (.github/actions/save-latest).
+  actions: write
 
 concurrency:
   group: tbc-${{ github.workflow }}-${{ github.ref }}
@@ -73,10 +75,11 @@ jobs:
 
       - name: Save the Lean build
         if: always() && steps.lean-build.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: ./.github/actions/save-latest
         with:
           path: lib/tbc/formal/.lake
-          key: tbc-lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.preset }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
+          key: ${{ steps.lean-build.outputs.cache-primary-key }}
+          prefix: tbc-lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.preset }}-
 
       - name: Check formatting and generic diagnostics
         if: matrix.preset == 'debug'

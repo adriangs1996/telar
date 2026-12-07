@@ -1,0 +1,21 @@
+name: Save the managed Qt
+description: Save what ../action.yml restores, once the configure step has built it
+inputs:
+  key:
+    description: The key output of the managed-qt step
+    required: true
+  hit:
+    description: The hit output of the managed-qt step
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # The same paths ../action.yml restores.
+    - if: inputs.hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          .qt-cache/*/install
+          .qt-cache/*/complete
+        key: ${{ inputs.key }}

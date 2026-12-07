@@ -45,6 +45,7 @@ class BmiLauncher(unittest.TestCase):
 
         self.assertEqual(self.bmi.stat().st_mtime, 1)
         self.assertFalse(Path(f'{self.bmi}.new').exists())
+        self.assertFalse(Path(f'{self.map}.new').exists())
 
     def test_changed_bmi_replaces_the_old_one(self):
         self.assertEqual(self.compile('interface'), 0)
@@ -62,6 +63,7 @@ class BmiLauncher(unittest.TestCase):
 
         self.assertEqual(self.bmi.read_text(), 'interface')
         self.assertFalse(Path(f'{self.bmi}.new').exists())
+        self.assertFalse(Path(f'{self.map}.new').exists())
 
     def test_compilation_without_a_bmi_runs_unchanged(self):
         result = subprocess.run([str(LAUNCHER), 'sh', '-c', 'echo "$@"', 'sh', '-c', 'unit.cpp'],

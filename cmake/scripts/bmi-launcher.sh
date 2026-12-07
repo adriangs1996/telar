@@ -27,6 +27,7 @@ done
 
 "$@"
 status=$?
+rm -f "$map.new"
 if [ $status -ne 0 ]; then
   rm -f "$bmi.new"
   exit $status

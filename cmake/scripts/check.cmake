@@ -1,8 +1,8 @@
 # Runs one quality check of cmake/TelarChecks.cmake over a configured tree:
 #   cmake -DCHECK=<check> -DBUILD_DIRECTORY=<tree> [-DJOBS=<n>] [-DFIX=ON] [-DFULL=ON] [-DDEEP=ON]
 #         [-DTBC_LINTER=<path>] -P cmake/scripts/check.cmake
-# CHECK is lint, analyze, lifetime, blank_lines, interface_bodies or standard_containers; its scope is
-# the list of sources <tree>/checks/<check>.txt, which configuring the tree writes. The last four are
+# CHECK is lint, analyze, lifetime, blank_lines, interface_bodies, standard_containers or safety; its
+# scope is the list of sources <tree>/checks/<check>.txt, which configuring the tree writes. The last five are
 # tbc-lint's, and several of them joined with +, as lifetime+interface_bodies+blank_lines, run in one
 # pass that parses each source once and applies to it the checks whose scope lists it. lint runs clang-tidy
 # without its static analyzer, and analyze runs only the analyzer over lint's scope: it takes most of
@@ -16,7 +16,7 @@ cmake_minimum_required(VERSION 3.25)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 include("${root}/lib/tbc/cmake/tbcLifetimeCheck.cmake")
 
-set(checks lint analyze lifetime bounds blank_lines interface_bodies standard_containers)
+set(checks lint analyze lifetime bounds blank_lines interface_bodies standard_containers safety)
 string(REPLACE "+" ";" selected "${CHECK}")
 list(LENGTH selected selected_count)
 foreach(check IN LISTS selected)

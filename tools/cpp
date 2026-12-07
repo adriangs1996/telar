@@ -70,6 +70,9 @@ def vt():
         build = ROOT / '.dependencies-cache/ghostty' / identity.hexdigest()
         prefix = build / 'install'
         os.environ['ZIG_GLOBAL_CACHE_DIR'] = str(CACHE / 'zig-cache')
+        # Zig stages fetched archives in its cache's tmp without creating it (install-zig.sh), and a
+        # Zig restored from a CI cache was installed elsewhere.
+        (CACHE / 'zig-cache/tmp').mkdir(parents=True, exist_ok=True)
         complete = build / '.complete'
         if not complete.exists() or not all((prefix / path).is_file() for path in
                                             ('lib/libghostty-vt.a', 'include/ghostty/vt.h', 'include/ghostty/wuffs-v0.4.h')):

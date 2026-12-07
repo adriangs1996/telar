@@ -1,0 +1,33 @@
+name: Managed Qt
+description: Restore the managed Qt installation built with this job's toolchain, under the key every workflow shares
+inputs:
+  configuration:
+    description: The CMake build type the Qt was built for, Debug or Release
+    required: true
+outputs:
+  key:
+    description: The key to save the Qt under once the configure step has built it
+    value: ${{ steps.qt.outputs.cache-primary-key }}
+  hit:
+    description: Whether the Qt was restored for this exact key
+    value: ${{ steps.qt.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # The compiler, CMake, architecture and SDK that reach Qt's build, which its key carries. Run
+    # after ../cpp-toolchain, which sets CXX.
+    - id: toolchain
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        { "$CXX" --version; cmake --version; uname -m; if [[ "$RUNNER_OS" == macOS ]]; then xcrun --show-sdk-path; fi; } > "$RUNNER_TEMP/qt-toolchain"
+        echo "key=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$RUNNER_TEMP/qt-toolchain")" >> "$GITHUB_OUTPUT"
+
+    # Qt's installation and completion stamp, about 200 MB, not its 2-4 GB build tree.
+    - id: qt
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: |
+          .qt-cache/*/install
+          .qt-cache/*/complete
+        key: qt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.configuration }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('tools/toolchain/manifest.json', 'tools/bootstrap-cpp.py', 'cmake/TelarToolchain.cmake', 'cmake/managed_toolchain.cmake', 'src/gui/cmake/qt.cmake', 'src/gui/cmake/qt/**') }}

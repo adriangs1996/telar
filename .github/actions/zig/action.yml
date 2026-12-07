@@ -1,0 +1,36 @@
+name: Zig
+description: Restore the pinned Zig that builds libghostty-vt, which tools/cpp vt otherwise downloads from ziglang.org
+inputs:
+  install:
+    description: On a miss, download Zig and save it, as release-caches.yml does on main for every release to restore
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # ziglang.org serves the 50 MB archive slowly to hosted runners, 6 to 16 minutes, so the
+    # installation tools/cpp vt keeps under .toolchain is cached. Zig is static: the Alpine
+    # container of the headless release uses the same one.
+    - id: version
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: echo "zig=$(python3 -c 'import json; print(json.load(open("tools/toolchain/manifest.json"))["versions"]["zig"])')" >> "$GITHUB_OUTPUT"
+
+    - id: zig
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: .toolchain/zig-${{ steps.version.outputs.zig }}
+        key: zig-${{ runner.os }}-${{ runner.arch }}-${{ steps.version.outputs.zig }}-${{ hashFiles('packaging/release/install-zig.sh') }}
+
+    - if: inputs.install == 'true' && steps.zig.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        packaging/release/install-zig.sh ".toolchain/zig-${{ steps.version.outputs.zig }}" "${{ steps.version.outputs.zig }}"
+        touch ".toolchain/zig-${{ steps.version.outputs.zig }}/.complete"
+
+    - if: inputs.install == 'true' && steps.zig.outputs.cache-hit != 'true'
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: .toolchain/zig-${{ steps.version.outputs.zig }}
+        key: ${{ steps.zig.outputs.cache-primary-key }}
