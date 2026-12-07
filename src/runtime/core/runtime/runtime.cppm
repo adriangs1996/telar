@@ -5,7 +5,6 @@ module;
 export module telar.runtime.core.runtime;
 
 import std;
-import telar.sys.posix;
 import telar.tbc;
 
 import telar.runtime.state.memory.client_layouts;
@@ -62,7 +61,6 @@ import telar.runtime.resources.completion.shell_words;
 import telar.config.core;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
-import telar.base.memory.containers;
 import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
@@ -71,11 +69,11 @@ import telar.runtime.resources.clients.drop_unreachable;
 import telar.runtime.resources.review.note_writes;
 import telar.runtime.resources.files.touches;
 import telar.runtime.resources.editor.opening;
-import telar.runtime.resources.editor.prepare;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.resources.agents.observe_panes;
 import telar.runtime.resources.workspaces.close_exited_panes;
+import telar.runtime.resources.workspaces;
 import telar.runtime.host.host_metrics;
 import telar.runtime.traffic.proxy.client_configuration;
 import telar.runtime.terminal.shell_integration.git_context;
@@ -101,29 +99,6 @@ namespace telar::runtime {
 
   using RuntimeBackground = BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>;
 
-}
-
-// Interface: runtime/launch_directory.cppm
-export {
-  namespace telar::runtime {
-
-    using LaunchDirectoryScope = std::variant<std::monostate, WorkspaceLocation, TabLocation>;
-
-    // Storage for a launch's working directory taken from the model, so that the launch borrows none of
-    // the model a launch then changes.
-    inline constexpr std::size_t launch_directory_bytes = 4096;
-
-    using LaunchDirectory = FixedText<launch_directory_bytes>;
-
-    // A copy of a directory in `storage`, for a launch's cwd: assigning it replaces what that field
-    // viewed, as Rust's `launch.cwd = own(&mut storage, directory)` does.
-    tbc::val_a<std::string_view> ownDirectory(tbc::mut_a<LaunchDirectory> storage, std::string_view directory);
-
-    // The launch with the directory of the pane it names as its source, or its `~` resolved to this
-    // runtime's home, copied into `directory`.
-    tbc::val_a<Launch> resolveLaunchDirectory(const RuntimeModel& model, const ClientSession& client, tbc::val_a<Launch> launch, tbc::mut_a<LaunchDirectory> directory, LaunchDirectoryScope scope = {});
-
-  }
 }
 
 // Interface: runtime/options.cppm
@@ -208,174 +183,6 @@ export {
   }
 }
 
-// Interface: runtime/workspace_service.cppm
-export {
-  namespace telar::runtime {
-
-    template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
-    class WorkspaceService {
-    public:
-      using Panes = resources::Panes<Poller, History>;
-
-      explicit WorkspaceService(ConcurrentMemory& memory);
-
-      static Workspace& require(WorkspaceStore& workspaces, WorkspaceLocation location);
-
-      static Tab& requireTab(WorkspaceStore& workspaces, TabLocation location);
-
-      // The colors of a workspace's geometry owner, which its new panes take.
-      static tbc::val_a<const ConfigureTerminalColors*> ownerColors(const WorkspaceStore& workspaces, tbc::ref_a<Clients> clients, std::uint64_t workspace) noexcept;
-
-      // Whether a workspace's geometry owner draws telar's editor, so its new panes' shells print no prompt.
-      static bool ownerBarePrompt(const WorkspaceStore& workspaces, const Clients& clients, std::uint64_t workspace) noexcept;
-
-      void open(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const OpenPane& request);
-
-      void createWorkspace(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateWorkspace& request);
-
-      // Who asks for a pane, and what the pane is to be: a terminal that runs the request's
-      // launch, or an editor on it.
-      // A client's request for an editor pane.
-      struct EditorRequest {
-        std::uint64_t client_id = 0;
-        const CreateNvimPane& request;
-      };
-
-      struct Asked {
-        std::uint64_t client_id = 0;
-        PaneKind kind = PaneKind::terminal;
-      };
-
-      void createTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateTab& request);
-      void createTab(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreateTab& request);
-
-      // A tab launched without a client, in the colors of its workspace's geometry owner. The
-      // clients that view its workspace, but `origin` (zero for none), are told of it.
-      std::uint64_t launchBackground(RuntimeModel& model, Panes& panes, const Clients& clients, const LaunchTab& request, std::uint64_t origin);
-
-      void launchTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const LaunchTab& request);
-
-      void createPane(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreatePane& request);
-      void createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request);
-
-      // An editor pane on the request's files, in a tab of its own or beside a tab's panes.
-      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Prepared& prepared);
-
-      // An explorer pane beside a tab's panes, with the windows the request gives it. A tab has
-      // one at most: a second is refused.
-      void createExplorer(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const CreateExplorerPane& request);
-
-      void renameWorkspace(RuntimeModel& model, ClientSession& client, const RenameWorkspace& request);
-
-      void renameTab(RuntimeModel& model, ClientSession& client, const RenameTab& request);
-
-      void moveTab(RuntimeModel& model, ClientSession& client, const MoveTab& request);
-
-      static void closePane(RuntimeModel& model, const ClientSession& client, const ClosePane& request);
-
-      // Takes a pane whose program exited out of its tab, and the tab out of its workspace once empty.
-      void closeExited(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t identity);
-
-      void holdTab(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id, const HoldTab& request);
-
-      void releaseHeldTabs(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t client_id);
-
-      void closeTab(RuntimeModel& model, ClientSession& client, const CloseTab& request);
-
-      void closeWorkspace(RuntimeModel& model, Clients& clients, std::uint64_t identity);
-
-      static void tabSnapshot(RuntimeModel& model, Clients& clients, std::uint64_t client_id, const RequestTabSnapshot& request);
-
-      static void workspaceSnapshot(RuntimeModel& model, ClientSession& client, const RequestWorkspaceSnapshot& request);
-
-      // Not inlined: StateProjection::prepare runs for every lane of every client write and publishes the
-      // list only when it changed; its locals in that frame would put each write on stack pages that cost
-      // a page fault after a pane's fork() (see Connection::read).
-      [[gnu::noinline]] static void publishList(const RuntimeModel& model, ClientSession& client);
-
-      // Marks the clients viewing the workspaces changed since the last delivery for a resync.
-      void deliverNotices(Clients& clients) noexcept;
-
-    private:
-      struct Notice {
-        std::uint64_t workspace = 0;
-        std::uint64_t origin = 0;
-        ds::Option<std::uint64_t> previous;
-      };
-
-      // Queues a workspace change for the clients that view it but did not make it.
-      void notify(std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
-
-      void releaseEmptyTab(RuntimeModel& model, Panes& panes, Clients& clients, TabLocation location);
-
-      // Tells each client viewing the closed tab's workspace, after `seen` notes it; one whose queue
-      // is full resynchronizes the workspace instead.
-      template <typename Seen>
-      static void broadcastTabClosed(Clients& clients, const TabClosed& closed, const Seen& seen) noexcept;
-
-      static TabClosed removeTab(RuntimeModel& model, TabLocation location);
-
-      void leaveEmptyViews(RuntimeModel& model, Panes& panes, Clients& clients, std::uint64_t workspace) noexcept;
-
-      void retainFinalText(ExitedPanes& exited, PaneRef<TerminalBody> pane) noexcept;
-
-      // How a client opens a workspace: the pane it starts with, its name, and whether the client leaves
-      // the panes it shows for it.
-      struct WorkspaceOpening {
-        std::uint64_t client_id = 0;
-        Launch launch;
-        TerminalSize size{};
-        std::string_view name;
-        bool replace_view = false;
-      };
-
-      std::uint64_t createRoot(RuntimeModel& model, Panes& panes, Clients& clients, const WorkspaceOpening& opening);
-
-      static std::uint64_t nextTabIdentity(const RuntimeModel& model);
-
-      // A pane launched into a tab whose workspace the client takes the geometry of.
-      struct TabOpening {
-        std::uint64_t client_id = 0;
-        TabLocation location;
-        Launch launch;
-        TerminalSize size{};
-        PaneKind kind = PaneKind::terminal;
-      };
-
-      std::uint64_t createAt(RuntimeModel& model, Panes& panes, Clients& clients, const TabOpening& opening);
-
-      static ds::Option<std::uint64_t> firstPane(const PaneStore& panes, const Workspace& workspace) noexcept;
-
-      static ds::Option<std::uint64_t> firstPane(const PaneStore& panes, const Tab& tab) noexcept;
-
-      static void createDirectories(std::string_view path);
-
-      enum class GenerationField : std::uint8_t {
-        included,
-        omitted,
-      };
-
-      static void sendOpened(ClientSession& client, std::uint64_t request, const Pane& pane, bool created, GenerationField generation = GenerationField::included);
-
-      // Says what a pane is before the message that first names it to a client, which takes a
-      // pane it was told nothing about for a terminal.
-      static void announceKind(ClientSession& client, const Pane& pane);
-
-      static constexpr std::size_t maximum_tabs = 64;
-      static constexpr std::size_t maximum_panes_per_tab = 64;
-      ConcurrentMemory& memory_;
-      static constexpr std::size_t notice_capacity = 64;
-      ds::Array<Notice, notice_capacity> notices_{};
-      std::size_t notice_count_ = 0;
-      bool overflowed_ = false;
-    };
-
-    extern template class WorkspaceService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
-    extern template class WorkspaceService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
-
-  }
-}
-
 // Interface: runtime/worktree_service.cppm
 export {
   namespace telar::runtime {
@@ -383,7 +190,7 @@ export {
     template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
     class WorktreeService {
     public:
-      using Workspaces = WorkspaceService<Poller, History>;
+      using Workspaces = WorkspaceService;
       using Panes = resources::Panes<Poller, History>;
 
       explicit WorktreeService(ConcurrentMemory& memory);
@@ -454,7 +261,7 @@ export {
     class Runtime {
       using Agents = resources::Agents;
       using Panes = resources::Panes<Poller, Background>;
-      using Workspaces = WorkspaceService<Poller, Background>;
+      using Workspaces = WorkspaceService;
       using Worktrees = WorktreeService<Poller, Background>;
       using Control = resources::Clients;
       using Descents = DescentService<ProcessInspector>;

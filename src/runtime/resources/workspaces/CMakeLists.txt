@@ -1,5 +1,7 @@
 telar_add_domain(runtime resources/workspaces
-  DEPS dispatch state/memory)
+  SOURCES
+    workspaces.cpp
+  DEPS transport dispatch host resources/completion/shell_words nvim terminal traffic/tap agents/observation state/memory resources/clients resources/panes resources/search resources/editor resources/review)
 telar_add_entry(workspaces create)
 telar_add_entry(workspaces rename)
 telar_add_entry(workspaces change_tabs)

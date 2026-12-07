@@ -40,6 +40,7 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.base.text;
@@ -52,7 +53,6 @@ import telar.runtime.core.tests.client_peer;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.core.delivery.client_delivery;
-import telar.runtime.core.runtime;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.workers.request_worker;
 import telar.wire.agents;
@@ -156,7 +156,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/client-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientLayouts layouts{memory};
       Agents agents;
       Metrics metrics;
@@ -253,7 +253,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/shell-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -286,7 +286,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/facts-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       ClientDelivery delivery{memory, model};
@@ -404,7 +404,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/scrollback-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -459,7 +459,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/document-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -596,7 +596,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/attachment-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -716,7 +716,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/sync-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -755,7 +755,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/notice-delivery.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer owner{memory, model, clients, ClientRole::interactive};
       ClientPeer observer{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

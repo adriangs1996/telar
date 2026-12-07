@@ -39,12 +39,12 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.runtime;
 import telar.wire.layout;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
@@ -94,7 +94,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
 
@@ -175,7 +175,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
     const auto identity = model.workspaces.nextId();
@@ -229,7 +229,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer spectator{memory, model, clients, ClientRole::interactive};
     const auto identity = model.workspaces.nextId();
@@ -269,7 +269,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
 
     owner.session().colors.foreground = ds::Array<Byte, 3>{17, 34, 51};
@@ -304,7 +304,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};
 
@@ -340,7 +340,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/launch-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer window{memory, model, clients, ClientRole::interactive};
     const Launch launch{.cwd = "/", .arguments = arguments};
 

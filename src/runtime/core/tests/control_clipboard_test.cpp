@@ -41,6 +41,7 @@ static_assert(true);
 #include <termios.h>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.primitives;
@@ -49,7 +50,6 @@ import telar.runtime.terminal.control.clipboard;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.core.tests.clipboard_task;
 import telar.runtime.terminal.text_reader;
-import telar.runtime.core.runtime;
 import telar.wire.clipboard;
 import telar.wire.pane_io;
 import telar.wire.runtime;
@@ -560,7 +560,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer first{memory, model, clients, ClientRole::interactive};
       ClientPeer second{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -684,7 +684,7 @@ namespace {
       resources::Limits limits;
       NativeEventLoop<ConcurrentMemory> poller{memory};
       resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-close.sock"}};
-      WorkspaceService<decltype(poller)> workspaces{memory};
+      WorkspaceService workspaces{memory};
       ClientPeer client{memory, model, clients, ClientRole::interactive};
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -741,7 +741,7 @@ namespace {
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-reset.sock"}};
-          WorkspaceService<decltype(poller)> workspaces{memory};
+          WorkspaceService workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -863,7 +863,7 @@ namespace {
         resources::Limits limits;
         NativeEventLoop<ConcurrentMemory> poller{memory};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-pressure.sock"}};
-        WorkspaceService<decltype(poller)> workspaces{memory};
+        WorkspaceService workspaces{memory};
         ClientPeer client{memory, model, clients, ClientRole::interactive};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -974,7 +974,7 @@ namespace {
           resources::Limits limits;
           NativeEventLoop<ConcurrentMemory> poller{memory};
           resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/clipboard-capability.sock"}};
-          WorkspaceService<decltype(poller)> workspaces{memory};
+          WorkspaceService workspaces{memory};
           ClientPeer client{memory, model, clients, ClientRole::interactive};
           const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
           const Launch launch{.cwd = "/tmp", .arguments = arguments};

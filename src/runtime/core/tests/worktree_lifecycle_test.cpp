@@ -40,13 +40,13 @@ static_assert(true);
 #include <new>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.host.launch_program;
-import telar.runtime.core.runtime;
 import telar.wire.content;
 import telar.wire.layout;
 import telar.wire.pane_io;
@@ -100,7 +100,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/closure-fixture.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer observer{memory, model, clients, ClientRole::interactive};
     constexpr TerminalSize size{80, 24, 0, 0};

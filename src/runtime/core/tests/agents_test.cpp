@@ -41,13 +41,13 @@ static_assert(true);
 #include <termios.h>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
 import telar.config.runtime;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.runtime;
 import telar.runtime.resources.agents;
 import telar.runtime.core.client_control;
 import telar.wire.agents;
@@ -162,7 +162,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientLayouts layouts{memory};
     resources::panes::Terminals<decltype(panes)> terminals{panes, model.panes};
     TestProcessInspector inspector;
@@ -297,7 +297,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-credentials-test.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
@@ -467,7 +467,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientLayouts layouts{memory};
     resources::Agents agents{memory};
 
@@ -566,7 +566,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
     DescentService<decltype(inspector)> verification{inspector};

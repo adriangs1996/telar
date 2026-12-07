@@ -39,13 +39,13 @@ static_assert(true);
 #include <sys/stat.h>
 
 import std;
+import telar.runtime.resources.workspaces;
 import telar.base.memory.allocators;
 
 import telar.platform.primitives;
 import telar.runtime.diagnostics.line;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
-import telar.runtime.core.runtime;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.wire.clients;
@@ -85,7 +85,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer control{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -179,7 +179,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/input-capacity.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     ClientPeer outsider{memory, model, clients, ClientRole::interactive};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

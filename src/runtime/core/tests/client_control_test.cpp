@@ -51,6 +51,7 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.core.client_control;
 import telar.runtime.resources.clients;
 import telar.runtime.core.runtime;
+import telar.runtime.resources.workspaces;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.wire.clients;
@@ -160,7 +161,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> poller{memory};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/response-capacity.sock"}};
-    WorkspaceService<decltype(poller)> workspaces{memory};
+    WorkspaceService workspaces{memory};
     ClientPeer owner{memory, model, clients, ClientRole::interactive};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
