@@ -26,7 +26,6 @@ import telar.runtime.terminal.control;
 #if (TELAR_DIAGNOSTICS)
 #endif
 
-import telar.runtime.agents.snapshot;
 
 import telar.runtime.agents.description_generator;
 
@@ -279,35 +278,6 @@ export {
 
     template <typename History, typename Paths, typename Editor, typename Suggestions>
     BackgroundPool(ConcurrentMemory& memory, History& history, Paths& paths, Editor& editor, Suggestions& suggestions) -> BackgroundPool<History, Paths, Editor, Suggestions>;
-
-  }
-}
-
-// Interface: runtime/description_queue.cppm
-export {
-  namespace telar::runtime {
-
-    // Which agents' sessions get a generated title. It holds no agents; each call is given the registry.
-    class DescriptionQueue {
-    public:
-      void enable(bool enabled) noexcept;
-
-      [[nodiscard]] bool enabled() const noexcept;
-
-      // How many descriptions are pending, which project reads before it changes an agent.
-      static std::size_t pending(const AgentRegistry<ConcurrentMemory>& agents) noexcept;
-
-      void project(std::size_t pending, Agent& agent) noexcept;
-
-      ds::Option<DescriptionRequest> nextDescription(AgentRegistry<ConcurrentMemory>& agents);
-
-      static ds::Option<HistorySessionTitle> completeDescription(AgentRegistry<ConcurrentMemory>& agents, const DescriptionResult& result);
-
-    private:
-      static constexpr std::size_t description_queue_capacity = 8;
-      std::uint64_t description_revision_ = 0;
-      bool descriptions_enabled_ = false;
-    };
 
   }
 }

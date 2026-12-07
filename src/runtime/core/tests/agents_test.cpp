@@ -48,6 +48,7 @@ import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.core.tests.client_peer;
 import telar.runtime.core.runtime;
+import telar.runtime.resources.agents;
 import telar.runtime.core.client_control;
 import telar.wire.agents;
 import telar.wire.layout;
@@ -164,7 +165,7 @@ namespace {
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
-    AgentService<decltype(poller)> agents{memory};
+    AgentService agents{memory};
     DescentService<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -298,7 +299,7 @@ namespace {
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
-    AgentService<decltype(poller)> agents{memory};
+    AgentService agents{memory};
     DescentService<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     ClientPeer other_client{memory, model, clients, ClientRole::control};
@@ -467,7 +468,7 @@ namespace {
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-description-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
-    AgentService<decltype(poller)> agents{memory};
+    AgentService agents{memory};
 
     agents.enableDescriptions(true);
     ClientPeer reporter{memory, model, clients, ClientRole::control};
@@ -566,7 +567,7 @@ namespace {
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     TestProcessInspector inspector;
-    AgentService<decltype(poller)> agents{memory};
+    AgentService agents{memory};
     DescentService<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};

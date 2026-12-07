@@ -5,6 +5,7 @@ module;
 
 module telar.runtime.core.delivery.client_delivery;
 
+import telar.base.memory.containers;
 import telar.ghostty.vt;
 import telar.sys.process;
 
@@ -626,20 +627,6 @@ namespace telar::runtime {
     constexpr std::size_t maximum_bytes = 4096;
 
     return cwd.size() <= maximum_bytes && !cwd.contains('\0') ? cwd : std::string_view{};
-  }
-
-  void labelDirectory(FixedText<max_pane_directory_bytes>& label, std::string_view cwd) {
-    const auto home = processHome();
-    if (!home.empty() && cwd.starts_with(home) && (cwd.size() == home.size() || cwd[home.size()] == '/')) {
-      ds::Array<char, max_pane_directory_bytes> shortened{'~'};
-      const auto suffix = utf8Prefix(cwd.substr(home.size()), max_pane_directory_bytes - 1);
-
-      std::ranges::copy(suffix, shortened.viewMut().subspan(1).begin());
-      label.assign({shortened.data(), suffix.size() + 1});
-      return;
-    }
-
-    label.assign(utf8Prefix(cwd, max_pane_directory_bytes));
   }
 
   ClientDelivery::ClientDelivery(ConcurrentMemory& memory, RuntimeModel& model)

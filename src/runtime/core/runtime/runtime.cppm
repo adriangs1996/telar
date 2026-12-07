@@ -8,14 +8,13 @@ import std;
 import telar.sys.posix;
 import telar.tbc;
 
-import telar.runtime.agents.screen_inference;
-import telar.runtime.agents.snapshot;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;
 import telar.runtime.resources.panes;
+import telar.runtime.resources.agents;
 
 import telar.runtime.agents.description_generator;
 import telar.runtime.core.persistence.session_store;
@@ -64,7 +63,6 @@ import telar.config.core;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
-import telar.platform.events;
 import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
@@ -101,149 +99,6 @@ namespace telar::runtime {
 
   using RuntimeBackground = BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>;
 
-}
-
-// Interface: agents/snapshot.cppm
-export {
-  namespace telar::runtime {
-
-    class AgentSnapshotBuilder {
-    public:
-      // Not inlined: StateProjection::prepare runs for every lane of every client write and publishes the
-      // agents only when they changed; its locals in that frame would put each write on stack pages that
-      // cost a page fault after a pane's fork() (see Connection::read).
-      [[gnu::noinline]] void publish(ClientSession& client, const RuntimeModel& model, const AgentRegistry<ConcurrentMemory>& registry);
-
-    private:
-      // The lengths the snapshot cuts its labels and titles to.
-      static constexpr std::size_t label_bytes = 48;
-      static constexpr std::size_t title_bytes = 96;
-
-      // Each pane's directory as `labelDirectory` says it.
-      ds::Array<FixedText<max_pane_directory_bytes>, AgentRegistry<ConcurrentMemory>::capacity> directories_;
-      ds::Array<FixedText<title_bytes>, AgentRegistry<ConcurrentMemory>::capacity> placeholders_;
-    };
-
-  }
-}
-
-// Interface: runtime/agent_service.cppm
-export {
-  namespace telar::runtime {
-
-    template <EventLoop Poller, HistoryEventSink History = DiscardedHistory>
-    class AgentService {
-    public:
-      using Panes = resources::Panes<Poller, History>;
-
-      explicit AgentService(ConcurrentMemory& memory);
-
-      void enableDescriptions(bool enabled) noexcept;
-
-      void observeInput(const Pane& pane, std::span<const Byte> bytes);
-
-      ds::Option<DescriptionRequest> nextDescription();
-
-      ds::Option<HistorySessionTitle> completeDescription(const DescriptionResult& result);
-
-      // Returns what the pane's agent is known as once the report is taken: a report need not say.
-      AgentProvider report(RuntimeModel& model, ClientSession& client, const ReportAgent& request);
-
-      void reportSession(RuntimeModel& model, ClientSession& client, const ReportAgentSession& request);
-
-      void reportTitle(RuntimeModel& model, ClientSession& client, const ReportAgentTitle& request);
-
-      [[nodiscard]] ds::Option<SessionFileRequest> nextSessionFile(std::chrono::steady_clock::time_point now) const;
-
-      void completeSessionFile(const SessionFileResult& result, std::chrono::steady_clock::time_point now);
-
-      bool reportProgress(RuntimeModel& model, ClientSession& client, const ReportAgentProgress& request);
-
-      tbc::mut_a<Pane> validateCommand(tbc::mut_a<RuntimeModel> model, ClientSession& client, const ReportAgentCommand& request);
-
-      // Sends text to a pane, which its caller says no attached window focuses.
-      void sendText(RuntimeModel& model, Panes& panes, ClientSession& client, const SendPaneText& request, bool focused);
-
-      void acknowledge(const AcknowledgeAgent& request) noexcept;
-
-      // Interrupts a pane's agent, which its caller says no attached window focuses.
-      void interrupt(RuntimeModel& model, Panes& panes, ClientSession& client, const InterruptAgent& request, bool focused);
-
-      // Whether an attached window focuses a pane.
-      static bool focused(const Clients& clients, const ClientLayouts& layouts, std::uint64_t pane) noexcept;
-
-      [[nodiscard]] bool blocked(const Pane& pane) const noexcept;
-
-      void query(const RuntimeModel& model, ClientSession& client);
-
-      [[nodiscard]] std::uint64_t revision() const noexcept;
-
-      [[nodiscard]] const Agent* find(std::uint64_t pane, std::uint64_t generation) const noexcept;
-
-      [[nodiscard]] const AgentRegistry<ConcurrentMemory>& registry() const noexcept;
-
-      void observeProcess(Pane& pane, ds::Option<ProcessIdentity> identity, AgentProvider provider);
-
-      void observeProcess(Pane& pane, const ProcessProbeResult& observation);
-
-      void observeScreen(Pane& pane, const AgentSignal& signal, ObservationTime time);
-
-      void refresh(RuntimeModel& model, Panes& panes, const Clients& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
-
-      Agent& ensure(Pane& pane);
-
-      // Sends the agent sounds reported since the last delivery to subscribed clients.
-      void deliverSounds(Clients& clients) noexcept;
-
-      // The agent sounds reported since the last delivery.
-      [[nodiscard]] std::span<const AgentSoundNotification> sounds() const noexcept;
-
-    private:
-      // Stamps an agent whose projection changed, named by its pane: it may queue for a description and
-      // takes the next sequence. The table lends one entry at a time, so the caller holds none across it.
-      void projected(std::uint64_t pane, std::uint64_t generation) noexcept;
-
-      // Whether a change of status calls for a sound.
-      static bool alerts(const Agent& agent, AgentStatus previous) noexcept;
-
-      // Ends an interrupt once its pane settles; whether the agent's projection changed.
-      static bool settleInterrupt(Panes& panes, bool focused, PaneRef<TerminalBody> pane, Agent& agent, std::chrono::steady_clock::time_point now);
-
-      static Pane& require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation);
-
-      tbc::mut_a<Pane> authorize(tbc::mut_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider);
-
-      // Queues an agent's sound, delivered once no client is borrowed.
-      // Agent sounds queued while a client is borrowed, delivered to the subscribed clients afterwards.
-      class SoundQueue {
-      public:
-        void push(const Agent& agent) noexcept;
-
-        [[nodiscard]] std::span<const AgentSoundNotification> queued() const noexcept;
-
-        void clear() noexcept;
-
-      private:
-        static constexpr std::size_t capacity = 32;
-
-        ds::Array<AgentSoundNotification, capacity> entries_{};
-        std::size_t count_ = 0;
-      };
-
-      AgentRegistry<ConcurrentMemory> agents_;
-      DescriptionQueue descriptions_;
-      AgentSnapshotBuilder snapshots_;
-      PromptBudget prompt_budget_;
-      std::uint64_t sequence_ = 0;
-      std::uint64_t session_watch_revision_ = 0;
-      bool has_session_files_ = false;
-      SoundQueue sounds_;
-    };
-
-    extern template class AgentService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
-    extern template class AgentService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
-
-  }
 }
 
 // Interface: runtime/launch_directory.cppm
@@ -595,7 +450,7 @@ export {
     template <EventLoop Poller, typename Background>
       requires BackgroundExecutor<Background, ConcurrentMemory>
     class Runtime {
-      using Agents = AgentService<Poller, Background>;
+      using Agents = AgentService;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = WorkspaceService<Poller, Background>;
       using Worktrees = WorktreeService<Poller, Background>;

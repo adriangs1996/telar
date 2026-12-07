@@ -799,6 +799,10 @@ export {
       return delivered;
     }
 
+    // A pane's directory as a card labels it, the user's home shown as `~`: the pane facts and
+    // the agent snapshot say it the same way.
+    void labelDirectory(FixedText<max_pane_directory_bytes>& label, std::string_view cwd);
+
     // Whether a live client holds a tab.
     bool tabHeld(const Clients& clients, TabLocation location) noexcept;
 

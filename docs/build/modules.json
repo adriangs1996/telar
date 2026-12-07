@@ -969,6 +969,7 @@
     "src/runtime/plugins/tap_configuration/tap_configuration.cppm": "telar.runtime.plugins.tap_configuration",
     "src/runtime/plugins/worker/worker.cppm": "telar.runtime.plugins.worker",
     "src/runtime/resources/agents/acknowledge/acknowledge.cppm": "telar.runtime.resources.agents.acknowledge",
+    "src/runtime/resources/agents/agents.cppm": "telar.runtime.resources.agents",
     "src/runtime/resources/agents/interrupt/interrupt.cppm": "telar.runtime.resources.agents.interrupt",
     "src/runtime/resources/agents/list/list.cppm": "telar.runtime.resources.agents.list",
     "src/runtime/resources/agents/observe_panes/observe_panes.cppm": "telar.runtime.resources.agents.observe_panes",
@@ -1717,6 +1718,7 @@
       "telar.runtime.plugins.worker"
     ],
     "src/runtime/resources": [
+      "telar.runtime.resources.agents",
       "telar.runtime.resources.agents.observe_panes",
       "telar.runtime.resources.clients",
       "telar.runtime.resources.clients.drop_unreachable",

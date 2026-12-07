@@ -24,7 +24,6 @@ import telar.runtime.terminal.control.clipboard;
 import telar.runtime.terminal.text_reader;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
-import telar.base.memory.containers;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.nvim.frames;
 import telar.runtime.transport.connection;
@@ -283,10 +282,6 @@ export {
 // Interface: runtime/delivery/client_delivery.cppm
 export {
   namespace telar::runtime {
-
-    // A pane's directory as a card labels it, the user's home shown as `~`: the pane facts and
-    // the agent snapshot say it the same way.
-    void labelDirectory(FixedText<max_pane_directory_bytes>& label, std::string_view cwd);
 
     template <typename Source>
     concept RuntimeStateSource = requires(Source& source, ClientSession& client, const RuntimeModel& model, DeliveryLane lane) {

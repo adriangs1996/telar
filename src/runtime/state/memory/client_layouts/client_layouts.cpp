@@ -6,6 +6,7 @@ module telar.runtime.state.memory.client_layouts;
 import telar.sys.process;
 import telar.sys.posix;
 import telar.base.text.utf8;
+import telar.platform.paths;
 import telar.platform.events;
 import telar.base.ds;
 
@@ -1120,6 +1121,20 @@ namespace telar::runtime {
     }
 
     return nullptr;
+  }
+
+  void labelDirectory(FixedText<max_pane_directory_bytes>& label, std::string_view cwd) {
+    const auto home = processHome();
+    if (!home.empty() && cwd.starts_with(home) && (cwd.size() == home.size() || cwd[home.size()] == '/')) {
+      ds::Array<char, max_pane_directory_bytes> shortened{'~'};
+      const auto suffix = utf8Prefix(cwd.substr(home.size()), max_pane_directory_bytes - 1);
+
+      std::ranges::copy(suffix, shortened.viewMut().subspan(1).begin());
+      label.assign({shortened.data(), suffix.size() + 1});
+      return;
+    }
+
+    label.assign(utf8Prefix(cwd, max_pane_directory_bytes));
   }
 
 }
