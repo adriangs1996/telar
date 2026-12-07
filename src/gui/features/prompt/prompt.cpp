@@ -312,7 +312,7 @@ namespace telar::gui::features::prompt {
     return true;
   }
 
-  void hold(PaneLine& line, std::string_view command, std::uint16_t column, std::int64_t now) {
+  void hold(PaneLine& line, std::uint16_t column, std::string_view command, std::int64_t now) {
     line.line.hold(command, column);
     line.held_since = now;
   }
