@@ -20,7 +20,7 @@ export namespace tbc_lint {
   // The name of a unit's tbc-core file: its source path with '/' spelled '%', as its stamp's.
   [[nodiscard]] std::string coreFileName(std::string_view source);
 
-  // Writes the tbc-core form of every function the main file defines to one file per unit.
+  // Writes the tbc-core form of every function the main file defines and a line-range sidecar per unit.
   class core_emitter final : public clang::ast_matchers::MatchFinder::MatchCallback {
   public:
     explicit core_emitter(std::string output);
@@ -32,6 +32,7 @@ export namespace tbc_lint {
   private:
     std::string output_;
     std::string text_;
+    std::string locations_;
     // How many functions of the unit took each identifier.
     llvm::StringMap<unsigned> identifiers_;
   };

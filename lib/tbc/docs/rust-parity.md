@@ -38,6 +38,15 @@ the C++ runtime. The heuristics of `lifetime_analysis.cpp` and the other
 analyses are not trusted: they produce diagnostics and the certificate, and the
 checker validates the certificate.
 
+The verified checker should eventually decide acceptance for the entire safe
+subset; the C++ analysis can stay as an inference engine and diagnostic tool.
+Use the full [`spec-verify` corpus gate](../tests/spec/README.md#verifier-migration-gate)
+to track the handoff. Passing that gate is necessary, not sufficient: the
+verifier must also cover declarations and call contracts, check the production
+scope without approximations, and have a justified link from C++ lowering to
+the semantics it proves. Until then, keep the legacy checks authoritative and
+keep optimizer attributes separate from the handoff.
+
 ### What is guaranteed
 
 | ID | Guarantee | Rust counterpart | Enforced by |

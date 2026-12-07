@@ -94,6 +94,15 @@ if(TBC_BUILD_LINTER)
     add_test(NAME tbc-spec-${mode} COMMAND ${tbc_spec_command} "--mode=${mode}")
     set_tests_properties(tbc-spec-${mode} PROPERTIES TIMEOUT 180 LABELS "spec")
   endforeach()
+  if(TARGET tbc-verify)
+    add_custom_target(spec-verify
+      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/spec_runner.py"
+        "--linter=$<TARGET_FILE:tbc-lint>" "--sysroot=${CMAKE_OSX_SYSROOT}" "--verify=${TBC_VERIFY}"
+      DEPENDS tbc-lint tbc-verify
+      USES_TERMINAL
+      VERBATIM)
+  endif()
+
   add_custom_target(spec-check
     COMMAND ${tbc_spec_command} --mode=all
     DEPENDS tbc-lint $<$<TARGET_EXISTS:tbc-plugin>:tbc-plugin>

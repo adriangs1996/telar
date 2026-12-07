@@ -2,6 +2,7 @@
 
 Pending expectations are not successes: --mode all fails until every case matches.
 No fixture is linked or executed, including examples containing undefined behavior.
+With --verify, compare function verdicts rather than diagnostic codes.
 """
 
 import argparse
@@ -12,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 PROJECT = Path(__file__).resolve().parent.parent
 REPOSITORY = PROJECT.parent.parent
@@ -122,15 +124,83 @@ def run(command):
     return subprocess.run(command, cwd=PROJECT, capture_output=True, text=True, timeout=40)
 
 
+def coverage_rows(locations, verdicts):
+    rows = []
+    for location, verdict in zip(locations.splitlines(), verdicts.splitlines(), strict=True):
+        start, end = map(int, location.split("\t"))
+        status, identifier, detail = verdict.split("\t", 2)
+        if status not in {"accepted", "rejected", "approximate", "approximate-rejected", "unsupported", "skipped"}:
+            raise ValueError(f"Unknown verifier coverage status: {status}")
+        rows.append((start, end, status, identifier, detail))
+    return rows
+
+
+def verifier_outcome(case, rows):
+    bodies = [row for row in rows if case.start <= row[0] <= case.end]
+    if not bodies:
+        return "no-body"
+    expected_lines = {line for line, _ in case.expected}
+    if any(not any(start <= line <= end for start, end, *_ in bodies) for line in expected_lines):
+        return "diagnostic-outside-body"
+    if any(status not in {"accepted", "rejected"} for _, _, status, _, _ in bodies):
+        return "not-precise"
+    if not expected_lines:
+        return "unexpected-reject" if any(row[2] == "rejected" for row in bodies) else "match"
+    for line in expected_lines:
+        enclosing = [row for row in bodies if row[0] <= line <= row[1]]
+        smallest = min(end - start for start, end, *_ in enclosing)
+        if not all(status == "rejected" for start, end, status, *_ in enclosing if end - start == smallest):
+            return "unexpected-accept"
+    return "match"
+
+
+def compare_verifier(options, by_source, selected, flags):
+    counts = Counter()
+    with tempfile.TemporaryDirectory(prefix="tbc-spec-verifier-") as temporary:
+        scratch = Path(temporary)
+        scope = scratch / "none.txt"
+        scope.touch()
+        for source, cases in sorted(by_source.items()):
+            units = [source, *companion_units(source)]
+            result = run([options.linter, "--checks=safety", f"--scope=safety={scope}", f"--emit-core={scratch}",
+                          *map(str, units), "--", *flags])
+            if result.returncode or has_foreign_errors(result.stderr):
+                raise ValueError(f"Cannot lower {source.name}:\n{result.stderr}")
+            for unit in units:
+                core = scratch / (str(unit).replace("%", "%%").replace("/", "%") + ".core")
+                checked = run([options.verify, "coverage", str(core)])
+                if checked.returncode or checked.stderr:
+                    raise ValueError(f"Cannot verify {unit.name}:\n{checked.stderr}")
+                rows = coverage_rows(core.with_suffix(".core.locations").read_text(), checked.stdout)
+                if unit == source:
+                    source_rows = rows
+            for case in cases:
+                if case.name not in selected:
+                    continue
+                outcome = verifier_outcome(case, source_rows)
+                counts[outcome] += 1
+                if outcome != "match":
+                    bodies = [row for row in source_rows if case.start <= row[0] <= case.end]
+                    statuses = Counter(row[2] for row in bodies)
+                    reasons = sorted({row[4] for row in bodies if row[2] not in {"accepted", "rejected"}})
+                    print(f"{case.name}: {outcome} {dict(statuses)} {', '.join(reasons)}".rstrip())
+    summary = ", ".join(f"{status}={count}" for status, count in sorted(counts.items()))
+    print(f"Verifier corpus: {sum(counts.values())} cases; {summary}")
+    return int(counts["match"] != len(selected))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", required=True)
+    parser.add_argument("--compiler", help="Required for the diagnostic modes")
     parser.add_argument("--linter", required=True)
     parser.add_argument("--plugin", default="")
     parser.add_argument("--sysroot", default="")
     parser.add_argument("--mode", choices=("validate", "implemented", "all"), default="validate")
     parser.add_argument("--case", default="*", help="Select case IDs with a shell-style pattern")
+    parser.add_argument("--verify", metavar="TBC_VERIFY", help="Compare the verified checker against the selected corpus cases instead")
     options = parser.parse_args(argv)
+    if not options.verify and not options.compiler:
+        parser.error("--compiler is required unless --verify is given")
     cases = load_cases()
     selected = {case.name for case in cases if fnmatchcase(case.name, options.case)}
     if not selected:
@@ -143,6 +213,8 @@ def main(argv=None):
     flags = ["-std=c++23", f"-I{PROJECT / 'include'}", "-Wno-return-stack-address"]
     if options.sysroot:
         flags += ["-isysroot", options.sysroot]
+    if options.verify:
+        return compare_verifier(options, by_source, selected, flags)
     validate_flags = list(flags)
     if options.plugin:
         validate_flags += [f"-fplugin={options.plugin}", "-fplugin-arg-tbc-checks=none", "-Werror=unknown-attributes"]

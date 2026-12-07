@@ -71,6 +71,30 @@ class SpecRunnerTest(unittest.TestCase):
         output = f"{self.source}:5:3: error: escaped [tbc-dangling-borrow]\n"
         self.assertFalse(spec_runner.has_foreign_errors(output))
 
+    def test_verifier_matches_only_precise_results(self):
+        locations = "4\t8\n"
+        for status, expected in (
+            ("rejected", "match"),
+            ("accepted", "unexpected-accept"),
+            ("approximate-rejected", "not-precise"),
+            ("skipped", "not-precise"),
+        ):
+            with self.subTest(status=status):
+                rows = spec_runner.coverage_rows(locations, f"{status}\texample\tdetail\n")
+                self.assertEqual(spec_runner.verifier_outcome(self.case, rows), expected)
+
+    def test_rejection_of_an_unrelated_body_does_not_match(self):
+        rows = spec_runner.coverage_rows("2\t3\n4\t8\n", "rejected\thelper\tHelper\naccepted\tmain\tMain\n")
+        self.assertEqual(spec_runner.verifier_outcome(self.case, rows), "unexpected-accept")
+
+    def test_verifier_does_not_cover_declaration_diagnostics(self):
+        rows = spec_runner.coverage_rows("6\t8\n", "rejected\tother\tOther\n")
+        self.assertEqual(spec_runner.verifier_outcome(self.case, rows), "diagnostic-outside-body")
+
+    def test_verifier_rejects_mismatched_source_map(self):
+        with self.assertRaises(ValueError):
+            spec_runner.coverage_rows("4\t8\n", "")
+
     def test_metadata_has_provenance_and_both_outcomes(self):
         cases = spec_runner.load_cases()
         self.assertTrue(all(case.fields["STATUS"] == "implemented" for case in cases))

@@ -41,6 +41,21 @@ examples. All 639 cases are implemented regressions (`0` pending). The original 
 cases, 60 storage-place cases, 2 system-macro cases, 2 elided-contract cases,
 4 retention-path cases, 3 static-result cases, 2 opaque-constructor cases, 18 elision, self-field and labeled-field cases, 2 deduced-result cases, 73 declaration cases, 10 cross-unit cases, 12 constness cases, 8 shorthand cases, 4 exclusive-aliasing cases (`aliasing.cpp`), 34 borrow-rule, move, drop-check, outlives, and soundness cases (`borrow_rules.cpp`), and 155 Rust parity cases (`rust_parity.cpp`).
 
+## Verifier migration gate
+
+In the standalone TBC build with tests and Lean enabled, build the `spec-verify`
+target to compare all corpus cases without running the legacy borrow analysis.
+Use `spec_runner.py --verify /path/to/tbc-verify --linter /path/to/tbc-lint`
+with `--case PATTERN` to narrow the report (and `--sysroot` when needed).
+
+An accepted case matches only if its emitted bodies are all precisely accepted.
+A negative case also needs a precise rejection of the body enclosing each
+expected diagnostic line. Skipped bodies, lossy lowering, and diagnostics with
+no enclosing lowered body are reported separately from verdict disagreements.
+Any gap makes the target fail. This is a function-verdict comparison, not a
+check of diagnostic codes, a proof of the lowering, or a proof that callees
+outside the case meet their contracts.
+
 ## Source inventory
 
 | Fixture | Cases | Project evidence and intended distinction |

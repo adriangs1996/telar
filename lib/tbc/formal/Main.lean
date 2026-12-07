@@ -71,12 +71,15 @@ inductive Verdict where
   | rejected
   deriving DecidableEq, Repr, Inhabited
 
+def approximationReasons (f : Func) (approx : List String) : List String :=
+  (approx ++ syntheticCallees f).eraseDups
+
 /-- Single verdict implementation shared by `check`, `calls`, and `frame`. -/
 def verdict (f : Func) (approx : List String) : Verdict :=
   if !f.check then
     .rejected
   else
-    let reasons := (approx ++ syntheticCallees f).eraseDups
+    let reasons := approximationReasons f approx
     if reasons.isEmpty then .accepted else .approximate reasons
 
 def isApproximate (f : Func) (approx : List String) : Bool :=
@@ -103,6 +106,24 @@ def check (paths : List String) : IO UInt32 := do
         IO.println s!"unsupported {name} {display}: {reason}"
         rejected := true
   pure (if rejected then 1 else 0)
+
+/-- One row per emitted item, in source-map order. Lossy rejections are not parity evidence. -/
+def coverage (path : String) : IO UInt32 := do
+  for item in ← load path do
+    match item with
+    | .func f approx =>
+      match verdict f approx with
+      | .accepted => IO.println s!"accepted\t{f.name}\t{f.display}"
+      | .approximate reasons => IO.println s!"approximate\t{f.name}\t{String.intercalate ", " reasons}"
+      | .rejected =>
+        let reasons := approximationReasons f approx
+        if reasons.isEmpty then
+          IO.println s!"rejected\t{f.name}\t{f.display}"
+        else
+          IO.println s!"approximate-rejected\t{f.name}\t{String.intercalate ", " reasons}"
+    | .skipped name _ reason => IO.println s!"skipped\t{name}\t{reason}"
+    | .unsupported name _ reason => IO.println s!"unsupported\t{name}\t{reason}"
+  pure 0
 
 /-- The items of a file with the text `tbc` wrote of each: an item begins on a line that begins with
 `(`, and its other lines are indented. -/
@@ -493,6 +514,7 @@ def runHeap (path name : String) (args : List String) : IO UInt32 := do
 
 def main : List String → IO UInt32
   | "check" :: paths => check paths
+  | ["coverage", path] => coverage path
   | "explain" :: paths => explain paths
   | "calls" :: args => auditCalls args
   | "frame" :: paths => frame paths
@@ -503,5 +525,5 @@ def main : List String → IO UInt32
   | ["run-heap", path, name] => runHeap path name []
   | "run-heap" :: path :: name :: args => runHeap path name args
   | _ => do
-    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify calls [--deny-std-containers] FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG... | tbc-verify run-heap FILE NAME ARG..."
+    IO.eprintln "usage: tbc-verify check FILE... | tbc-verify coverage FILE | tbc-verify calls [--deny-std-containers] FILE... | tbc-verify frame FILE... | tbc-verify print-lean [--program NAME] FILE... | tbc-verify match [--program NAME] FILE... | tbc-verify run FILE NAME ARG... | tbc-verify run-heap FILE NAME ARG..."
     pure 2

@@ -543,6 +543,10 @@ namespace tbc_lint {
       return;
     }
 
+    const auto& sources = *result.SourceManager;
+
+    locations_ += std::to_string(sources.getExpansionLineNumber(function->getBeginLoc())) + '\t' + std::to_string(sources.getExpansionLineNumber(function->getEndLoc())) + '\n';
+
     // Record skipped template instantiations and implicit definitions explicitly so call audits
     // distinguish skipped same-unit definitions from external callees.
     if (function->isTemplateInstantiation() || function->isImplicit()) {
@@ -580,5 +584,16 @@ namespace tbc_lint {
     out << text_;
     text_.clear();
     identifiers_.clear();
+
+    const auto location_path = output_ + ".locations";
+    llvm::raw_fd_ostream locations(location_path, error);
+
+    if (error) {
+      llvm::errs() << "tbc: cannot write " << location_path << ": " << error.message() << '\n';
+      return;
+    }
+
+    locations << locations_;
+    locations_.clear();
   }
 }
