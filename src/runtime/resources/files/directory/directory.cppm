@@ -1,6 +1,7 @@
 export module telar.runtime.resources.files.directory;
 
 import std;
+import telar.runtime.dispatch;
 
 import telar.runtime.transport.connection;
 import telar.wire.files;
@@ -18,6 +19,9 @@ export namespace telar::runtime::resources::files {
   // for crosses to the client.
   class Directory {
   public:
+    static constexpr std::string_view owner = "files";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
     // The entries of a directory it keeps to order them; one with more lists these.
     static constexpr std::size_t kept_entries = std::size_t{32} * 1024;
     // How long one request measures before it answers with what it has.

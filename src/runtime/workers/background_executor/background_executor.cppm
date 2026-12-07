@@ -33,6 +33,9 @@ export {
       std::size_t editor_candidate_count = 0;
       const std::atomic<bool>* cancelled = nullptr;
       bool persistent_client = false;
+
+      // Whether the request was withdrawn while it ran; never, where no one can withdraw it.
+      [[nodiscard]] const std::atomic<bool>& cancellation() const noexcept;
     };
 
   }

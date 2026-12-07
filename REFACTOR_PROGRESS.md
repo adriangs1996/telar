@@ -154,6 +154,29 @@ Pendiente de history, con motivo:
   `expire_pending` (OnInterval) sigue en `Runtime::publish` hasta que nazca OnInterval en la
   composición (fase 6).
 
+## Fase 4: files
+
+- `src/runtime/files` → `resources/files` (módulos debajo del recurso; `service/` es
+  `files.cppm`). Renombres: `FileService`→`resources::Files`, `FileContent`→`files::Content`,
+  `DirectoryReader`→`files::Directory`, `FileMoves`/`FileMove`→`files::Moves`/`files::Move`,
+  `FileChanger`→`files::Changer` (carpeta `operations`→`changer`), `RepositoryReader`→
+  `files::Repository`, `TouchIndex`→`files::Touches`, carpeta `entry`→`identity`.
+- Checker, regla 12: un módulo solo de funciones (`files/identity`) no declara tipo principal.
+- **Hilos de fondo por entradas**: `WorkerLane<Resource>` (core, junto a `HistoryReadLane`)
+  decodifica, busca la entrada en la tabla y llama a `Entry::run(resource, msg, reply, context)`;
+  sustituye al `switch` por tag de `FileService::process`. Lo usarán search, completion y editor.
+  `RequestContext::cancellation()` sustituye las dos copias del `atomic never`.
+- `Place::shared`: estado que se sincroniza solo y cualquier hilo toma (`files::Touches`: lo anota
+  el hilo de observación, lo responde el worker). `Calls<R>` sobre un recurso que declara `place`
+  se comprueba por ese place (worktrees/list llama a `resources::Files` en su worker); sin place,
+  solo desde el loop.
+- Borrados 12 `Runtime::handle` que solo hacían `submitBackground` (files y QueryWorktrees).
+- **Pendiente**: ChangeFiles tiene una parte en el loop (avisa a los editores de los movimientos,
+  `held_changes_`) que sigue como `Runtime::handle`; open_explorer abre panes: ambas esperan
+  a `resources::Panes`.
+- `files-bench` pasa por `WorkerLane`, como el runtime. Ojo: `build.sh` (`src/runtime/all`) no
+  construye las sondas de `src/runtime/tools`; la verificación de fase construye también `all`.
+
 ## Verificación de la fase 3
 
 - `tools/cpp build dev src/runtime/all src/cli/all`: limpio.

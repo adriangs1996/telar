@@ -2,6 +2,8 @@ export module telar.runtime.resources.files;
 
 import std;
 
+import telar.runtime.dispatch;
+
 import telar.runtime.resources.files.content;
 import telar.runtime.resources.files.directory;
 import telar.runtime.resources.files.changer;
@@ -9,9 +11,9 @@ import telar.runtime.resources.files.repository;
 import telar.runtime.resources.files.touches;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
+import telar.wire.files;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
-import telar.base.ds;
 
 export namespace telar::runtime::resources {
 
@@ -19,14 +21,54 @@ export namespace telar::runtime::resources {
   // listing waits for no text search, and a directory that takes long to read holds no pane back.
   class Files {
   public:
+    // A worker's thread answers them, and another reaches the touches, which lock their own.
+    static constexpr std::string_view owner = "files";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
     explicit Files(ConcurrentMemory& memory);
 
-    // Answers the request `payload` encodes: a listing, a measure, a repository's changes or worktrees, a
-    // preview, or a change to the files.
-    void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {});
+    // Sends the RepositoryWorktrees of the repository `request.path` is in, for the worktrees.
+    void listWorktrees(const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
 
     // Who touched which file: the runtime notes there what its panes do, from its own thread.
     [[nodiscard]] files::Touches& touches() noexcept;
+
+    // The part of the files an entry declared it writes.
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Writes<files::Directory>>
+    [[tbc::generic]] inline files::Directory& lend() noexcept {
+      return directory_;
+    }
+
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Writes<files::Content>>
+    [[tbc::generic]] inline files::Content& lend() noexcept {
+      return content_;
+    }
+
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Writes<files::Repository>>
+    [[tbc::generic]] inline files::Repository& lend() noexcept {
+      return repository_;
+    }
+
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Writes<files::Changer>>
+    [[tbc::generic]] inline files::Changer& lend() noexcept {
+      return changer_;
+    }
+
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Writes<files::Touches>>
+    [[tbc::generic]] inline files::Touches& lend() noexcept {
+      return touches_;
+    }
+
+    template <typename Grant>
+      requires std::same_as<Grant, dispatch::Calls<Files>>
+    [[tbc::generic]] inline Files& lend() noexcept {
+      return *this;
+    }
 
   private:
     files::Directory directory_;
@@ -34,8 +76,6 @@ export namespace telar::runtime::resources {
     files::Repository repository_;
     files::Changer changer_;
     files::Touches touches_;
-    // Where a request's operations are decoded.
-    ds::Vec<Byte, ConcurrentMemory> decode_;
   };
 
 }

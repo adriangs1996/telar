@@ -5,6 +5,8 @@ module;
 export module telar.runtime.core.media_service;
 
 import std;
+import telar.runtime.dispatch;
+import telar.runtime.dispatch.entry_table;
 import telar.tbc;
 
 import telar.runtime.history.event;
@@ -127,6 +129,49 @@ export {
 
     private:
       BackgroundService& service_;
+    };
+
+  }
+}
+
+// Interface: runtime/worker_lane.cppm
+export {
+  namespace telar::runtime {
+
+    // A worker's requests, decoded and run by their entries on the resource that lends what they
+    // declared: the entry table picks the entry, so no tag is matched by hand.
+    // Kept whole: the resource is any of the workers', which the pool names.
+    template <typename Resource>
+    class [[tbc::generic]] WorkerLane {
+    public:
+      inline WorkerLane(ConcurrentMemory& memory, Resource& resource, std::size_t decode_bytes)
+          : resource_(resource),
+            decode_(memory) {
+        decode_.resize(decode_bytes);
+      }
+
+      inline void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {}) {
+        if (payload.empty()) {
+          throw RequestError{FailureCode::invalid_request, "An empty request names no entry"};
+        }
+
+        const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+          if constexpr (Entry::thread == dispatch::Thread::workers && Entry::template runs_with<Resource, const Message&, EncodedReply<ConcurrentMemory>&, const RequestContext&>) {
+            DecodeStorage storage{decode_.viewMut()};
+
+            Entry::run(resource_, Codec::decode<Message>(payload, storage), reply, context);
+          } else {
+            throw RequestError{FailureCode::invalid_request, "Not a request this worker answers"};
+          }
+        });
+        if (!known) {
+          throw RequestError{FailureCode::invalid_request, "Not a request this worker answers"};
+        }
+      }
+
+    private:
+      Resource& resource_;
+      ds::Vec<Byte, ConcurrentMemory> decode_;
     };
 
   }
@@ -268,7 +313,8 @@ export {
       RequestWorker<ConcurrentMemory, Editor> editor_;
       RequestWorker<ConcurrentMemory, Suggestions> suggestions_;
       resources::Files file_service_;
-      RequestWorker<ConcurrentMemory, resources::Files> files_;
+      WorkerLane<resources::Files> file_lane_;
+      RequestWorker<ConcurrentMemory, WorkerLane<resources::Files>> files_;
       ObservationWorker<Worktrees> worktrees_;
       std::atomic<std::uint64_t> history_submission_failures_{0};
     };

@@ -1,6 +1,7 @@
 export module telar.runtime.resources.files.repository;
 
 import std;
+import telar.runtime.dispatch;
 
 import telar.runtime.transport.connection;
 import telar.runtime.workspaces.git_status;
@@ -68,6 +69,9 @@ export namespace telar::runtime::resources::files {
   // runs: hardened, and ended when it takes too long. It runs on a worker's thread.
   class Repository {
   public:
+    static constexpr std::string_view owner = "files";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
     static constexpr auto status_time = std::chrono::seconds{10};
     static constexpr auto inspection_time = std::chrono::seconds{5};
     // How long the base found for a commit stands before git is asked again: the base is a

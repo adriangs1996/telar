@@ -1,6 +1,7 @@
 export module telar.runtime.resources.files.changer;
 
 import std;
+import telar.runtime.dispatch;
 
 import telar.runtime.transport.connection;
 import telar.wire.files;
@@ -18,6 +19,9 @@ export namespace telar::runtime::resources::files {
   // of the account, which is how it is taken back. It runs on a worker's thread.
   class Changer {
   public:
+    static constexpr std::string_view owner = "files";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
     static constexpr auto git_time = std::chrono::seconds{30};
     // The names an operation tries beside a target that exists.
     static constexpr unsigned beside_attempts = 99;

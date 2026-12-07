@@ -24,6 +24,8 @@ export namespace telar::runtime::dispatch {
   enum class Place : std::uint8_t {
     memory,
     disk,
+    // State that synchronizes itself, which any thread borrows (a [[tbc::sync]] class).
+    shared,
   };
 
   // ---- Triggers: what runs an entry. Every one starts with On.
@@ -83,6 +85,7 @@ export namespace telar::runtime::dispatch {
   template <typename Resource>
   struct Calls {
     static constexpr bool calls = true;
+    using Callee = Resource;
   };
 
   // The session of the client that sent the request, which its entry may write (a subscription).
@@ -242,24 +245,29 @@ export namespace telar::runtime::dispatch {
       requires requires { State::place; }
     struct Placed<Reads<State>> : Placed<Writes<State>> {};
 
-    // The class of a state decides the thread: the loop borrows memory, the others disk.
+    template <typename Resource>
+      requires requires { Resource::place; }
+    struct Placed<Calls<Resource>> : Placed<Writes<Resource>> {};
+
+    // The class of a state decides the thread: the loop borrows memory, the others disk; any
+    // borrows shared state.
     template <Thread Where, typename Grant>
     consteval bool placedOn() {
       if constexpr (requires { Placed<Grant>::place; }) {
-        return (Placed<Grant>::place == Place::memory) == (Where == Thread::loop);
+        return Placed<Grant>::place == Place::shared || (Placed<Grant>::place == Place::memory) == (Where == Thread::loop);
       } else {
         return true;
       }
     }
 
     // Only the owner writes a state; another resource is called through its interface, which
-    // lives on the loop.
+    // lives on the loop unless it names its place.
     template <typename Entry, typename Grant>
     consteval bool owned() {
       if constexpr (requires { Grant::writes; }) {
         return Grant::State::owner == Entry::resource;
       } else if constexpr (requires { Grant::calls; }) {
-        return Entry::thread == Thread::loop;
+        return requires { Grant::Callee::place; } || Entry::thread == Thread::loop;
       } else {
         return true;
       }

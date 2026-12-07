@@ -782,9 +782,8 @@ namespace telar::runtime {
     DecodeStorage storage{scratch.viewMut()};
 
     if (!payload.empty() && static_cast<ClientTag>(payload.front()) == ClientTag::find_text) {
-      static const std::atomic<bool> never{false};
 
-      search_.find(Codec::decode<FindText>(payload, storage), context.cancelled == nullptr ? never : *context.cancelled, reply);
+      search_.find(Codec::decode<FindText>(payload, storage), context.cancellation(), reply);
       return;
     }
 

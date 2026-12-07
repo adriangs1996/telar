@@ -3502,36 +3502,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ListDirectory& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const MeasureDirectory& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryChanges& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryWorktrees& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const InspectFile& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const ChangeFiles& message) {
     const auto& client = requireClient(clients_, identity);
     const bool edits = std::ranges::any_of(model_.panes.items(), [](auto* stored) {
@@ -3572,48 +3542,6 @@ namespace telar::runtime {
     }
 
     submitBackground(background_, client, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const UndoFileChanges& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CommitChanges& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const LocateHome& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadFile& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const WriteFile& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const EndFileWrite& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryTouches& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>

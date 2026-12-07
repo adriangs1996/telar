@@ -1,6 +1,7 @@
 export module telar.runtime.resources.files.touches;
 
 import std;
+import telar.runtime.dispatch;
 
 import telar.runtime.transport.connection;
 import telar.wire.files;
@@ -29,6 +30,9 @@ export namespace telar::runtime::resources::files {
   // an explorer asks, on the files worker, and never by reading a directory.
   class Touches {
   public:
+    static constexpr std::string_view owner = "files";
+    static constexpr dispatch::Place place = dispatch::Place::shared;
+
     // The notes that wait for an explorer to ask, the touches kept, and how old one may be.
     static constexpr std::size_t pending_notes = 128;
     static constexpr std::size_t kept_touches = 512;

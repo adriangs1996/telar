@@ -851,19 +851,7 @@ export {
       void handle(std::uint64_t identity, const ReviewComment& message);
       void handle(std::uint64_t identity, const FindText& message);
       // The explorer's requests on files, each answered on the files worker.
-      void handle(std::uint64_t identity, const ListDirectory& message);
-      void handle(std::uint64_t identity, const MeasureDirectory& message);
-      void handle(std::uint64_t identity, const QueryChanges& message);
-      void handle(std::uint64_t identity, const QueryWorktrees& message);
-      void handle(std::uint64_t identity, const InspectFile& message);
       void handle(std::uint64_t identity, const ChangeFiles& message);
-      void handle(std::uint64_t identity, const UndoFileChanges& message);
-      void handle(std::uint64_t identity, const CommitChanges& message);
-      void handle(std::uint64_t identity, const LocateHome& message);
-      void handle(std::uint64_t identity, const ReadFile& message);
-      void handle(std::uint64_t identity, const WriteFile& message);
-      void handle(std::uint64_t identity, const EndFileWrite& message);
-      void handle(std::uint64_t identity, const QueryTouches& message);
 
       void handle(std::uint64_t identity, const KeepPlaces& message);
 

@@ -1,6 +1,12 @@
 export module telar.runtime.resources.files.change_files;
 
 import telar.runtime.dispatch;
+import telar.runtime.resources.files.directory;
+import telar.runtime.resources.files.repository;
+import telar.runtime.resources.files.changer;
+import telar.runtime.transport.connection;
+import telar.runtime.workers.background_executor;
+import telar.base.memory.allocators;
 import telar.wire.files;
 
 export namespace telar::runtime::resources::files {
@@ -9,6 +15,12 @@ export namespace telar::runtime::resources::files {
   struct ChangeFiles {
     using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::QueryChanges, telar::ChangeFiles, telar::UndoFileChanges, telar::CommitChanges>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
+    using Access = dispatch::Access<dispatch::Writes<Directory>, dispatch::Writes<Repository>, dispatch::Writes<Changer>>;
+
+    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::QueryChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::ChangeFiles& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::CommitChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 
 }

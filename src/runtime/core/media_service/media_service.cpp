@@ -45,7 +45,9 @@ namespace telar::runtime {
         editor_(memory, editor),
         suggestions_(memory, suggestions),
         file_service_(memory),
-        files_(memory, file_service_),
+        // The operations of the largest ChangeFiles, decoded.
+        file_lane_(memory, file_service_, std::size_t{16} * 1024),
+        files_(memory, file_lane_),
         worktrees_(std::in_place, memory) {
   }
 
