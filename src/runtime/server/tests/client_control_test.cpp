@@ -52,7 +52,7 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.resources.agents.deferred_reports;
 import telar.runtime.resources.clients;
-import telar.runtime.server.runtime;
+import telar.runtime.server.composition;
 import telar.runtime.resources.workspaces;
 import telar.testing;
 import telar.testing.test_memory;

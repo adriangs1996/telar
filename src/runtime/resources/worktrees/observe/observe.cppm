@@ -13,7 +13,7 @@ export namespace telar::runtime::resources::worktrees {
   // Keeps the worktrees in step with the panes: registers the checkouts panes entered, notes a
   // command that exited and a workspace that closed, and asks git of the one checked longest ago.
   struct Observe {
-    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
+    using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>, dispatch::OnFinished<WorktreeProbeResult>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Worktrees>, dispatch::Writes<runtime::Worktrees>, dispatch::Reads<PaneStore>, dispatch::Reads<WorkspaceStore>, dispatch::Passes<WorktreeProbeRequest>>;
 
@@ -27,6 +27,12 @@ export namespace telar::runtime::resources::worktrees {
 
       resources::Worktrees::refresh(worktrees, panes, workspaces);
       resource.observe(worktrees, pass);
+    }
+
+    // What the workers found of a worktree they probed.
+    template <typename Pass>
+    [[tbc::generic]] inline static void run(resources::Worktrees& resource, runtime::Worktrees& worktrees, const PaneStore& /*panes*/, const WorkspaceStore& /*workspaces*/, Pass& /*pass*/, const WorktreeProbeResult& result) {
+      resource.observed(worktrees, result);
     }
   };
 

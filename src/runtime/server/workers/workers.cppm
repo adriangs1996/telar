@@ -220,6 +220,11 @@ export {
 
       std::uint64_t takeHistoryFailures() noexcept;
 
+      // Whether the history's workers answer request `tag`.
+      [[nodiscard]] [[tbc::hot_path]] static inline bool answersHistory(ClientTag tag) noexcept {
+        return dispatch::Entries::thread(tag) == dispatch::Thread::history;
+      }
+
       bool observeWorktree(const resources::worktrees::WorktreeProbeRequest& request);
 
       // Kept here: the consumer is the caller's callable, an open set no unit can instantiate ahead.

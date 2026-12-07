@@ -25,6 +25,9 @@ export namespace telar::runtime::resources::clients {
 
   struct Connection {};
 
+  // A descriptor of the workers, ready once one of them answered.
+  struct Replied {};
+
 }
 
 export namespace telar::runtime::resources {

@@ -24,9 +24,17 @@ export namespace telar::runtime::resources::workspaces {
   // panes; a refusal goes to the client that asked. The request it was kept as is taken from the
   // editor's openings (resources::editor::Opening::take).
   struct OpenEditor {
-    using Triggers = dispatch::Triggers<dispatch::OnFinished<editor::Answered>>;
+    using Triggers = dispatch::Triggers<dispatch::OnEvent<state::memory::events::WorkerAnswered>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Writes<resources::Workspaces>, dispatch::Writes<RuntimeModel>, dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Calls<resources::Clients>, dispatch::Calls<editor::Opening>>;
+
+    // The editor's worker answered an editor pane's request.
+    template <typename Panes>
+    [[tbc::generic]] inline static void run(resources::Workspaces& workspaces, RuntimeModel& model, Panes& panes, resources::Clients& clients, editor::Opening& openings, const state::memory::events::WorkerAnswered& answer) noexcept {
+      if (answer.request == ClientTag::create_nvim_pane) {
+        run(workspaces, model, panes, clients, openings, editor::Answered{.client = answer.client, .payload = answer.payload});
+      }
+    }
 
     template <typename Panes>
     [[tbc::generic]] inline static void run(resources::Workspaces& workspaces, RuntimeModel& model, Panes& panes, resources::Clients& clients, editor::Opening& openings, const editor::Answered& answer) noexcept {

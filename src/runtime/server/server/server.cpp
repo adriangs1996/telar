@@ -20,7 +20,7 @@ import telar.runtime.plugins.service;
 import telar.runtime.plugins.tap_configuration;
 import telar.runtime.traffic.proxy.runtime;
 import telar.runtime.server.workers;
-import telar.runtime.server.runtime;
+import telar.runtime.server.composition;
 import telar.runtime.traffic.capture;
 import telar.runtime.traffic.control_backend;
 import telar.runtime.traffic.proxy_control;
@@ -479,7 +479,7 @@ namespace telar::runtime::cli {
     };
 
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> polled{poller};
-    Runtime runtime{memory, polled, background, runtime_options, proxy.clientConfiguration()};
+    Composition runtime{memory, polled, background, runtime_options, proxy.clientConfiguration()};
 
     runtime.run(proxy, plugin_service);
   }

@@ -22,7 +22,7 @@ import telar.config.runtime;
 import telar.platform.process;
 import telar.runtime.host.event_loop;
 import telar.runtime.server.workers;
-import telar.runtime.server.runtime;
+import telar.runtime.server.composition;
 import telar.runtime.resources.completion.suggestions.generator;
 import telar.runtime.terminal.shell_integration;
 import telar.testing;
@@ -132,7 +132,7 @@ namespace {
     options.shell_integration = scripts;
     options.capture_output = capture;
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> polled{poller};
-    Runtime runtime{memory, polled, background, options};
+    Composition runtime{memory, polled, background, options};
 
     runtime.run();
     return 0;

@@ -789,6 +789,13 @@ export {
       std::uint64_t client = 0;
     };
 
+    // A worker answered client `client`'s request `request`, with `payload`, the encoded reply.
+    struct WorkerAnswered {
+      std::uint64_t client = 0;
+      ClientTag request{};
+      std::span<const std::uint8_t> payload;
+    };
+
   }
 
   namespace telar::runtime {

@@ -1,9 +1,19 @@
+module;
+#include "telar_base/diagnostics/config.hpp"
+#include "telar_platform/trace_macro.hpp"
+
 export module telar.runtime.dispatch;
 
 import std;
 import telar.tbc;
 
+import telar.base.diagnostics;
 import telar.base.ds;
+import telar.base.text.json;
+import telar.platform.error;
+import telar.platform.primitives;
+import telar.vocabulary;
+import telar.wire.runtime;
 import telar.wire.vocabulary;
 
 // The vocabulary an entry declares itself with and the table that runs every entry. An entry is
@@ -648,6 +658,200 @@ export namespace telar::runtime::dispatch {
 
   private:
     Poller& poller_;
+  };
+
+  // Runs what each entry waits for, with the state `World` lends (the composition, which owns
+  // it): a ready descriptor, a signal, a client's request, an event an entry announced, and the
+  // periodic work of each wake. `Table` is the entry table. `World` gives:
+  // - `lender(identity)`: the grants of an entry, for the request of client `identity` (0 for none);
+  // - `finished()`: a ready descriptor of its own (Finished) is collected;
+  // - `stopping()`: whether the loop ends;
+  // - `admit(identity, message, payload)`: whether a request runs now;
+  // - `submit(identity, message)`: a request whose entry runs off the loop goes to its thread;
+  // - `fail(identity, failure)` and `reach(limit)`: a request failed, and the limit it reached;
+  // - `counters()`: the runtime's diagnostic counters.
+  // A loop holds only the world: it is made where it runs.
+  template <typename Table, typename World>
+  class [[tbc::generic]] Loop {
+  public:
+    explicit Loop(tbc::mut_a<World> world) noexcept
+        : world_(world) {}
+
+    // Hands a ready event to the entries its source names; false once the world stops.
+    template <typename Event>
+    [[tbc::generic]] [[gnu::always_inline]] inline bool route(const Event& event) {
+      if (event.kind == decltype(event.kind)::signal) {
+        Table::signaled(event.descriptor, [&]<typename Entry> {
+          auto lender = world_.lender(0);
+
+          Entry::run(lender);
+        });
+
+        return !world_.stopping();
+      }
+
+      if (Table::finished(event.token)) {
+        world_.finished();
+        return true;
+      }
+
+      const auto identity = Table::identity(event.token);
+
+      Table::readable(event.token, [&]<typename Entry, typename Source> {
+        auto lender = world_.lender(0);
+
+        if constexpr (Entry::template runs_with<decltype(lender), Source, std::uint64_t, const Event&>) {
+          Entry::run(lender, Source{}, identity, event);
+        } else {
+          Entry::run(lender, Source{}, identity, event, announcer());
+        }
+      });
+
+      return true;
+    }
+
+    // Runs the periodic entries of each phase of a wake; how long the loop may sleep after.
+    [[tbc::generic]] [[gnu::always_inline]] inline std::chrono::nanoseconds wake(std::chrono::steady_clock::time_point now) {
+      TELAR_TRACE("runtime.publish");
+      // The longest a wake waits.
+      constexpr auto idle_wait = std::chrono::milliseconds{100};
+      std::chrono::nanoseconds timeout = std::chrono::milliseconds{std::min<std::int64_t>(idle_wait.count(), Table::nearest_interval)};
+
+      timeout = std::min(timeout, phase<Phase::gather>(now));
+      timeout = std::min(timeout, phase<Phase::refresh>(now));
+      timeout = std::min(timeout, phase<Phase::settle>(now));
+      timeout = std::min(timeout, phase<Phase::deliver>(now));
+      timeout = std::min(timeout, phase<Phase::serve>(now));
+      return std::min(timeout, phase<Phase::start>(now));
+    }
+
+    // Delivers a fact in place to each entry that listens. A worker's result is announced as an
+    // event is (OnFinished); one its entry takes to write, as the review's, is handed on as it
+    // came.
+    template <typename Event>
+    [[tbc::generic]] [[gnu::always_inline]] inline void announce(Event&& event) {
+      auto& announced = event;
+
+      Table::template announce<std::remove_cvref_t<Event>>([&]<typename Entry>() {
+        auto lender = world_.lender(0);
+
+        if constexpr (Entry::template runs_with<decltype(lender), decltype(announced)>) {
+          Entry::run(lender, announced);
+        } else {
+          Entry::run(lender, announced, announcer());
+        }
+      });
+    }
+
+    // What an entry that announces is given to announce with: the world, shared with the grants
+    // the entry holds, as each listener of the event borrows it in turn.
+    struct [[tbc::shared]] Announcer {
+      tbc::mut_a<World> world;
+
+      template <typename Event>
+      [[tbc::generic]] [[gnu::always_inline]] inline void operator()(Event&& event) const {
+        Loop{world}.announce(event);
+      }
+    };
+
+    [[tbc::generic]] [[gnu::always_inline]] inline Announcer announcer() noexcept {
+      return Announcer{world_};
+    }
+
+    // Runs the request a client sent by its entry: decoded, on the loop with what the entry
+    // borrows or handed to its thread. A request that fails answers its client.
+    [[tbc::generic]] inline void serve(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
+      TELAR_TRACE("runtime.dispatch");
+      TELAR_DIAGNOSTIC(accumulate(world_.counters().client_messages));
+      const bool recognized = Table::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
+        request<Entry, Message>(identity, payload, storage);
+      });
+
+      if (!recognized) {
+        throw EncodingError{"Unknown request tag"};
+      }
+    }
+
+    // What an entry that runs requests (Calls<Requests>) is lent.
+    struct Requests {
+      World& world;
+
+      [[tbc::generic]] [[gnu::always_inline]] inline void run(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
+        Loop{world}.serve(identity, payload, storage);
+      }
+    };
+
+  private:
+    template <Phase When>
+    [[tbc::generic]] [[gnu::always_inline]] inline std::chrono::nanoseconds phase(std::chrono::steady_clock::time_point now) {
+      auto timeout = std::chrono::nanoseconds::max();
+
+      Table::template intervals<When>([&]<typename Entry> {
+        auto lender = world_.lender(0);
+        const auto next = [&] {
+          if constexpr (Entry::template runs_with<decltype(lender), std::chrono::steady_clock::time_point>) {
+            return Entry::run(lender, now);
+          } else {
+            return Entry::run(lender, now, announcer());
+          }
+        };
+
+        if constexpr (std::same_as<decltype(next()), void>) {
+          next();
+        } else {
+          timeout = std::min(timeout, next());
+        }
+      });
+
+      return timeout;
+    }
+
+    template <typename Entry, typename Message>
+    [[tbc::generic]] inline void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
+      const auto message = [&] {
+        TELAR_DIAGNOSTIC(TimedScope timing{world_.counters().decode});
+        return Codec::decode<Message>(payload, storage);
+      }();
+
+      std::uint64_t request_id = 0;
+
+      if constexpr (requires { message.request_id; }) {
+        request_id = message.request_id;
+      }
+
+      try {
+        if (!world_.admit(identity, message, payload)) {
+          return;
+        }
+
+        if constexpr (Entry::thread == Thread::loop) {
+          auto lender = world_.lender(identity);
+
+          if constexpr (Entry::template runs_with<decltype(lender), const Message&>) {
+            Entry::run(lender, message);
+          } else {
+            Entry::run(lender, message, announcer());
+          }
+        } else {
+          world_.submit(identity, message);
+        }
+      } catch (const RequestError& error) {
+        if (error.code() == FailureCode::resource_limit) {
+          world_.reach(LimitReach{.name = "runtime.request_capacity", .route = "request"});
+        }
+
+        world_.fail(identity, RequestFailed{.request_id = request_id, .code = error.code(), .message = error.what()});
+      } catch (const JsonError& error) {
+        world_.fail(identity, RequestFailed{.request_id = request_id, .code = FailureCode::invalid_request, .message = error.what()});
+      } catch (const SystemError& error) {
+        world_.fail(identity, RequestFailed{.request_id = request_id, .code = FailureCode::spawn_failed, .message = error.what()});
+      } catch (const std::bad_alloc&) {
+        world_.reach(LimitReach{.name = "runtime.memory", .route = "request"});
+        world_.fail(identity, RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = "Runtime memory or capacity limit reached"});
+      }
+    }
+
+    tbc::mut_a<World> world_;
   };
 
 }

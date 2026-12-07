@@ -2,7 +2,7 @@ module;
 #include "telar_base/diagnostics/config.hpp"
 #include "telar_platform/trace_macro.hpp"
 
-export module telar.runtime.server.runtime;
+export module telar.runtime.server.composition;
 
 import std;
 import telar.tbc;
@@ -51,7 +51,6 @@ import telar.wire.files;
 import telar.wire.monitor;
 import telar.wire.nvim;
 import telar.runtime.host.process_table;
-import telar.wire.pane_io;
 import telar.wire.review;
 import telar.wire.runtime;
 import telar.runtime.resources.review.sessions;
@@ -72,7 +71,6 @@ import telar.runtime.resources.files.touches;
 import telar.runtime.resources.editor.opening;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
-import telar.runtime.resources.agents.observe_panes;
 import telar.runtime.resources.workspaces;
 import telar.runtime.host.host_metrics;
 import telar.runtime.traffic.proxy.client_configuration;
@@ -219,24 +217,29 @@ export {
 export {
   namespace telar::runtime {
 
-    // The runtime owns the model, the client table and the services, and lends each service the tables
-    // a call needs. A request names its client by identity, and a handler looks the client up again after
-    // any call that can change the table, as Rust code holds an index across a mutation, not a reference.
+    // The composition: owns the model, the client table and every resource, and lends each entry
+    // what its Access declares (Lender). dispatch::Loop runs the entries; the composition gives it
+    // the hooks it asks for. A request names its client by identity, and code looks the client up
+    // again after any call that can change the table, as Rust code holds an index across a
+    // mutation, not a reference.
+    // Shared by what the loop lends: an entry's grants, its announcer and the requests it runs
+    // borrow it at once, as a Rust world behind a RefCell.
     template <EventLoop Poller, typename Background>
       requires BackgroundExecutor<Background, ConcurrentMemory>
-    class Runtime {
+    class [[tbc::shared]] Composition {
       using Agents = resources::Agents;
       // The poller every resource watches its descriptors with: its tokens name their source
-      // (dispatch::Polled, which the composition wraps the native poller in).
+      // (dispatch::Polled, which server wraps the native poller in).
       using Polled = Poller;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = resources::Workspaces;
-      using Control = resources::Clients;
       using Descents = DescentService<ProcessInspector>;
-      using Frames = Connection<ConcurrentMemory>::Frames;
+      using Loop = dispatch::Loop<dispatch::Entries, Composition>;
+
+      friend Loop;
 
     public:
-      explicit Runtime(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy = {});
+      explicit Composition(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy = {});
 
       void run();
 
@@ -249,7 +252,7 @@ export {
       }
 
       // Generic over the caller's capture and plugin event sources, the proxy and the plugin service in
-      // production; each ready event is routed in the implementation unit.
+      // production; each ready event goes to its entries in the implementation unit.
       template <CaptureEventSource Captures, plugins::EventSource Plugins>
       [[tbc::generic]] inline void run(Captures& captures, Plugins& plugins) {
         TELAR_TRACE("runtime.run");
@@ -273,13 +276,13 @@ export {
 
           delivery.collect(clients_, plugins);
           const auto now = Clock::now();
-          auto timeout = publish(now);
+          auto timeout = wake(now);
 
           TELAR_DIAGNOSTIC(model_.metrics.system = metrics_.diagnostics());
           TELAR_DIAGNOSTIC(timeout = std::min(timeout, telemetry_.tick(model_, clients_, memory_, diagnostics::TelemetryServices{.captures = captures, .background = background_}, Clock::now())));
 
           for (const auto& event : poller_.wait(timeout, ready.viewMut())) {
-            if (!route(event)) {
+            if (!deliver(event)) {
               break;
             }
           }
@@ -299,88 +302,43 @@ export {
     private:
       using Clock = std::chrono::steady_clock;
 
-      // Hands a ready event to what its source names; false once a stop signal arrives.
-      bool route(const Event& event);
+      // Hands a ready event to its entries; false once a stop signal arrives.
+      bool deliver(const Event& event);
 
-      // The sources whose entries still run here, as the runtime's own until their resource takes them.
+      // Runs the wake's periodic entries and the saved session's tick; how long the loop may sleep.
+      std::chrono::nanoseconds wake(Clock::time_point now);
 
-      // Lets a client go, as clients/drop_unreachable does.
-      void dropClient(std::uint64_t identity) noexcept;
+      // ---- What dispatch::Loop asks of the composition.
 
-      template <typename Entry, typename Message>
-      void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
-
-      // Delivers a fact in place to each entry that listens: by its run, or by the runtime's own
-      // `on` while the entry's resource still lives here.
-      // A worker's result is announced as an event is (dispatch::OnFinished); one its entry
-      // takes to write, as the review's, is handed on as it came.
-      template <typename Event>
-      [[tbc::generic]] inline void announce(Event&& event) {
-        auto& announced = event;
-
-        dispatch::Entries::announce<std::remove_cvref_t<Event>>([&]<typename Entry>() {
-          if constexpr (Entry::template runs_with<Lender, decltype(announced)>) {
-            Lender lender{*this, 0};
-
-            Entry::run(lender, announced);
-          } else if constexpr (Entry::template runs_with<Lender, decltype(announced), decltype(announcer())>) {
-            Lender lender{*this, 0};
-
-            Entry::run(lender, announced, announcer());
-          } else {
-            on(typename Entry::Type{}, announced);
-          }
-        });
+      [[nodiscard]] [[tbc::generic]] inline auto lender(std::uint64_t identity) noexcept {
+        return Lender{*this, identity};
       }
 
-      // What an entry that announces is given to announce with.
-      [[tbc::generic]] inline auto announcer() noexcept {
-        return [this](auto&& event) {
-          announce(event);
-        };
-      }
+      // The saved session's worker, the proxy's captures or the plugins finished some work.
+      void finished();
 
-      void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
+      [[nodiscard]] bool stopping() const noexcept;
 
-      // The requests clients send, run by their entries, for clients/serve.
-      struct Requests {
-        Runtime& runtime;
+      // Whether a client's request runs now: its first request decides the client's role, and an
+      // agent's report waits for its pane to be observed first, or is refused if it is not its
+      // pane's agent's.
+      template <typename Message>
+      bool admit(std::uint64_t identity, const Message& message, std::span<const Byte> payload);
 
-        [[tbc::generic]] inline void run(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage) {
-          runtime.dispatch(identity, payload, storage);
-        }
-      };
+      template <typename Message>
+      void submit(std::uint64_t identity, const Message& message);
 
-      // Runs the periodic entries of a phase of the wake; the soonest one of them needs the loop
-      // again.
-      template <dispatch::Phase When>
-      [[tbc::generic]] inline std::chrono::nanoseconds wake(std::chrono::steady_clock::time_point now) {
-        auto timeout = std::chrono::nanoseconds::max();
+      // A failed request answers its client unless the request dropped it.
+      void fail(std::uint64_t identity, const RequestFailed& failure);
 
-        dispatch::Entries::intervals<When>([&]<typename Entry> {
-          Lender lender{*this, 0};
-          const auto next = [&] {
-            if constexpr (Entry::template runs_with<Lender, std::chrono::steady_clock::time_point, decltype(announcer())>) {
-              return Entry::run(lender, now, announcer());
-            } else {
-              return Entry::run(lender, now);
-            }
-          };
+      void reach(const LimitReach& limit);
 
-          if constexpr (std::same_as<decltype(next()), void>) {
-            next();
-          } else {
-            timeout = std::min(timeout, next());
-          }
-        });
-
-        return timeout;
-      }
+      [[nodiscard]] diagnostics::RuntimeCounters& counters() noexcept;
 
       // The state an entry of the loop borrows for the request of one client
       // (dispatch::Access asks for each grant).
       struct Lender {
-        Runtime& runtime;
+        Composition& runtime;
         std::uint64_t identity;
 
         template <typename Grant>
@@ -512,7 +470,7 @@ export {
         template <typename Grant>
           requires std::same_as<Grant, dispatch::Calls<dispatch::Requests>>
         [[tbc::generic]] inline auto lend() {
-          return Requests{runtime};
+          return typename Loop::Requests{runtime};
         }
 
         template <typename Grant>
@@ -732,8 +690,12 @@ export {
         template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<resources::review::ReviewRequest>>
         [[tbc::generic]] inline auto lend() {
+          // The review's worker is handed the worktrees and agents only this thread knows; whoever
+          // asked is told when too many wait.
           return [&owner = runtime](resources::review::ReviewRequest&& request) {
-            owner.askReview(std::move(request));
+            resources::panes::Editors<Panes> editors{owner.panes_, owner.model_.panes};
+
+            owner.review_.ask(std::move(request), {.panes = owner.model_.panes, .agents = owner.agents_, .manifests = owner.model_.manifests, .worktrees = owner.model_.worktrees}, editors, owner.clients_);
           };
         }
 
@@ -826,51 +788,10 @@ export {
         }
       };
 
-      // A failed request answers its client unless the request dropped it.
-      // Observes the reporter's pane before its deferred report is answered; a report that cannot wait for
-      // it is dropped.
-      void observeReporter(std::uint64_t identity, ReporterIdentity reporter);
-
-      void fail(std::uint64_t identity, const RequestFailed& failure);
-
-      void dispatch(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
-
-      void handle(std::uint64_t identity, const VerifyPaneDescent& message);
-
-      // Values for a completion: found where the pane's shell runs, from its own PATH and
-      // directory when its integration reported them.
-
-      // A command's completion spec, for a command the pane's shell runs. A remote shell's
-      // commands are its host's, which this runtime cannot tell.
-
-      void deliverHistoryChanges();
-
       template <typename Message>
       static void submitBackground(Background& background, const ClientSession& client, const Message& message, RequestContext context = {});
 
-      static bool isHistoryRequest(ClientTag tag) noexcept;
-
-      void collectBackground();
-
-      // Hands the review's worker a request, with the worktrees and agents only this thread
-      // knows; whoever asked is told when too many wait.
-      void askReview(resources::review::ReviewRequest&& request);
-
-      [[nodiscard]] resources::Review::Sight reviewSight() const noexcept;
-      // A pane `ssh` reached: its files, its shell's words and what its providers offer come from its host.
-
-      void deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload);
-      // Tells the editors where the files an answered change moved went: a buffer that shows one
-      // follows it.
-      void followMoves(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) noexcept;
-      // Runs the changes that wait no more for the editors to answer of what they move.
-
-      // An opened editor reported to the client that asked, as failed unless it opened beside the
-      // pane it was asked from.
-      static void deliverEditorReply(const PaneStore& panes, ClientSession& client, std::span<const Byte> payload);
-
-      std::chrono::nanoseconds publish(Clock::time_point now);
-
+      // Says goodbye to the clients, saves the session and ends the panes.
       void stop() noexcept;
 
       ConcurrentMemory& memory_;
@@ -921,9 +842,9 @@ export {
 
     template <EventLoop Poller, typename Background>
       requires BackgroundExecutor<Background, ConcurrentMemory>
-    Runtime(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy = {}) -> Runtime<Poller, Background>;
+    Composition(ConcurrentMemory& memory, Poller& poller, Background& background, const RuntimeOptions& options, ProxyClientConfiguration proxy = {}) -> Composition<Poller, Background>;
 
-    extern template class Runtime<dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries>, RuntimeBackground>;
+    extern template class Composition<dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries>, RuntimeBackground>;
 
   }
 }
