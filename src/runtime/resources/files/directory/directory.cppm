@@ -1,4 +1,4 @@
-export module telar.runtime.files.directory;
+export module telar.runtime.resources.files.directory;
 
 import std;
 

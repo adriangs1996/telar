@@ -1,5 +1,5 @@
 // The files the changes of the clients moved.
-export module telar.runtime.files.moves;
+export module telar.runtime.resources.files.moves;
 
 import std;
 

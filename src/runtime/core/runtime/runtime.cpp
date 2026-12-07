@@ -4,7 +4,7 @@ module;
 
 module telar.runtime.core.runtime;
 
-import telar.runtime.files.touches;
+import telar.runtime.resources.files.touches;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;

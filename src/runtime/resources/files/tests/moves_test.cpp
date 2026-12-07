@@ -2,7 +2,7 @@ import std;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
-import telar.runtime.files.moves;
+import telar.runtime.resources.files.moves;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;

@@ -42,7 +42,7 @@ import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.history.event;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.nvim.editor;
-import telar.runtime.files.moves;
+import telar.runtime.resources.files.moves;
 import telar.runtime.nvim.provision;
 import telar.base.ds;
 import telar.runtime.resources.limits;

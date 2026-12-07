@@ -32,8 +32,8 @@ import telar.runtime.core.execution_service;
 
 import telar.runtime.paths.query_task;
 
-import telar.runtime.files.service;
-import telar.runtime.files.touches;
+import telar.runtime.resources.files;
+import telar.runtime.resources.files.touches;
 
 import telar.runtime.workspaces.git_probe;
 

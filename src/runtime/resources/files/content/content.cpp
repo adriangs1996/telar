@@ -1,9 +1,9 @@
-module telar.runtime.files.content;
+module telar.runtime.resources.files.content;
 
 import std;
 import telar.sys.posix;
 import telar.platform.primitives;
-import telar.runtime.files.entry;
+import telar.runtime.resources.files.entry;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;

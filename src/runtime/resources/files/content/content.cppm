@@ -1,4 +1,4 @@
-export module telar.runtime.files.content;
+export module telar.runtime.resources.files.content;
 
 import std;
 import telar.runtime.transport.connection;

@@ -1,12 +1,12 @@
-export module telar.runtime.files.service;
+export module telar.runtime.resources.files;
 
 import std;
 
-import telar.runtime.files.content;
-import telar.runtime.files.directory;
-import telar.runtime.files.operations;
-import telar.runtime.files.repository;
-import telar.runtime.files.touches;
+import telar.runtime.resources.files.content;
+import telar.runtime.resources.files.directory;
+import telar.runtime.resources.files.operations;
+import telar.runtime.resources.files.repository;
+import telar.runtime.resources.files.touches;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.vocabulary;

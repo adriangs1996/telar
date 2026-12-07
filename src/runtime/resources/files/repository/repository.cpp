@@ -1,10 +1,10 @@
-module telar.runtime.files.repository;
+module telar.runtime.resources.files.repository;
 
 import std;
 import telar.sys.posix;
 import telar.platform.error;
 import telar.platform.primitives;
-import telar.runtime.files.entry;
+import telar.runtime.resources.files.entry;
 import telar.runtime.transport.connection;
 import telar.runtime.workspaces.git_status;
 import telar.wire.files;

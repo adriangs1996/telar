@@ -1,4 +1,4 @@
-export module telar.runtime.files.touches;
+export module telar.runtime.resources.files.touches;
 
 import std;
 

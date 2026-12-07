@@ -1,4 +1,4 @@
-module telar.runtime.files.moves;
+module telar.runtime.resources.files.moves;
 
 import std;
 import telar.wire.files;

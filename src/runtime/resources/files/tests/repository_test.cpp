@@ -6,7 +6,7 @@ import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.platform.fs;
-import telar.runtime.files.repository;
+import telar.runtime.resources.files.repository;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;

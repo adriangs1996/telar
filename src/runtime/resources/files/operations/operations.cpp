@@ -1,4 +1,4 @@
-module telar.runtime.files.operations;
+module telar.runtime.resources.files.operations;
 
 import std;
 import telar.tbc;
@@ -8,7 +8,7 @@ import telar.platform.fs;
 import telar.platform.paths;
 import telar.platform.primitives;
 import telar.platform.process;
-import telar.runtime.files.entry;
+import telar.runtime.resources.files.entry;
 import telar.runtime.transport.connection;
 import telar.wire.files;
 import telar.wire.vocabulary;

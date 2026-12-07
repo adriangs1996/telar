@@ -1,4 +1,4 @@
-module telar.runtime.files.entry;
+module telar.runtime.resources.files.entry;
 
 import std;
 import telar.sys.posix;

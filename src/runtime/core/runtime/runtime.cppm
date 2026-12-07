@@ -35,7 +35,7 @@ import telar.runtime.core.runtime_telemetry;
 import telar.runtime.traffic.tap.exchange;
 
 import telar.runtime.workers.background_executor;
-import telar.runtime.files.moves;
+import telar.runtime.resources.files.moves;
 
 import telar.wire.vocabulary;
 import telar.wire.agents;

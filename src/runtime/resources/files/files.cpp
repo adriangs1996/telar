@@ -1,7 +1,7 @@
-module telar.runtime.files.service;
+module telar.runtime.resources.files;
 
 import std;
-import telar.runtime.files.entry;
+import telar.runtime.resources.files.entry;
 import telar.runtime.transport.connection;
 import telar.runtime.workers.background_executor;
 import telar.wire.files;
