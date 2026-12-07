@@ -234,4 +234,9 @@ namespace telar::runtime {
 
   template class BackgroundPool<BackgroundService, resources::search::Paths<ConcurrentMemory>, EditorService, resources::completion::Suggestions>;
 
+  EditorService::EditorService(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration)
+      : editor_(memory),
+        provision_(memory, data_home, configuration),
+        search_(memory) {}
+
 }

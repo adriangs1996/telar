@@ -1,4 +1,4 @@
-module telar.runtime.core.execution_service;
+module telar.runtime.resources.panes.executions;
 
 import telar.platform.error;
 import telar.sys.posix;

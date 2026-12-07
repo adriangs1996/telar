@@ -3,9 +3,10 @@ telar_add_domain(runtime server
   SOURCES
     runtime/runtime.cpp
     server/server.cpp
+    telemetry/telemetry.cpp
     workers/workers.cpp
   DEPS diagnostics transport dispatch server/config host traffic/proxy/client_configuration workers resources/completion/suggestions terminal/shell_integration resources/completion/shell_words workspaces nvim terminal history agents traffic/tap agents/observation state/memory resources/monitor resources/limits resources/clipboard resources/clients resources/history resources/panes resources/files resources/worktrees resources/completion resources/search resources/editor resources/agents resources/workspaces resources/review dispatch/entry_table traffic/exchange_capture traffic/redirect state/disk
-       traffic traffic/proxy plugins core)
+       traffic traffic/proxy plugins)
 
 if(BUILD_TESTING)
   # A case that drives a runtime host ends within the timeout even if a process it started hangs.

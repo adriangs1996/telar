@@ -59,7 +59,7 @@ import telar.runtime.host.event_loop;
 import telar.runtime.resources.panes;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
-import telar.runtime.core.runtime_telemetry;
+import telar.runtime.server.telemetry;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.clients;
 import telar.runtime.resources.panes.send_input;

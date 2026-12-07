@@ -1,7 +1,9 @@
 telar_add_domain(runtime resources/clients
   SOURCES
+    admission/admission.cpp
     clients.cpp
-  DEPS transport dispatch state/memory)
+    delivery/delivery.cpp
+  DEPS diagnostics transport dispatch host nvim terminal state/memory resources/limits)
 telar_add_entry(clients attach)
 telar_add_entry(clients list)
 telar_add_entry(clients detach)

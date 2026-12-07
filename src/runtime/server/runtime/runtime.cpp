@@ -4,6 +4,8 @@ module;
 
 module telar.runtime.server.runtime;
 
+import telar.runtime.resources.clients.delivery;
+
 import telar.runtime.resources.workspaces.open_editor;
 import telar.runtime.resources.review.deliver_results;
 import telar.platform.events;
@@ -559,7 +561,6 @@ namespace telar::runtime {
   void Runtime<Poller, Background>::on(resources::clients::DropUnreachable /*listener*/, const state::memory::events::ClientUnreachable& event) {
     dropClient(event.client);
   }
-
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>

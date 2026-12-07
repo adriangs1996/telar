@@ -19,7 +19,6 @@ import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.process;
 import telar.runtime.host.event_loop;
-import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.server.workers;
 import telar.runtime.server.runtime;
 import telar.runtime.resources.completion.suggestions.generator;

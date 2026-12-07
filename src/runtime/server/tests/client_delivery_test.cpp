@@ -52,7 +52,7 @@ import telar.runtime.terminal.control;
 import telar.runtime.server.tests.client_peer;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
-import telar.runtime.core.delivery.client_delivery;
+import telar.runtime.resources.clients.delivery;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.workers.request_worker;
 import telar.wire.agents;

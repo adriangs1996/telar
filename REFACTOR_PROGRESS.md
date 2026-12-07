@@ -68,6 +68,14 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 
 Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
 
+### Hallazgo ajeno al refactor
+
+`runtime.resources.files.transfer.an_arrival_is_part_of_the_last_change_and_goes_back_with_it`
+falla desde el 7-dic: el test manda a la papelera real del usuario (`~/.Trash/report.txt`, con
+nombres "beside" al chocar) y, tras `Changer::beside_attempts` ejecuciones, todos los nombres
+están cogidos y `intoTrash` devuelve EEXIST. No lo toca este refactor; no borro la papelera del
+usuario. Arreglo propuesto (fuera de alcance): que el test use un home de prueba.
+
 ### Plan de la fase 6 (orden de commits)
 
 1. Tokens por entrada: `dispatch::Polled<Poller, Table>` envuelve el poller de la composición y

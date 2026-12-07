@@ -24,7 +24,7 @@ import std;
 import telar.base.memory.allocators;
 import telar.platform.primitives;
 
-import telar.runtime.core.delivery.client_delivery;
+import telar.runtime.resources.clients.delivery;
 import telar.runtime.terminal.control;
 import telar.testing;
 import telar.runtime.state.memory.client_layouts;

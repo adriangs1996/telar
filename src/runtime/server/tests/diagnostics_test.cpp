@@ -37,7 +37,7 @@ import telar.runtime.terminal.control;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.diagnostics.operation;
-import telar.runtime.core.runtime_telemetry;
+import telar.runtime.server.telemetry;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.platform.fs;
 import telar.runtime.terminal.text_reader;

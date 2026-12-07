@@ -1,7 +1,7 @@
 module;
 #include "telar_base/diagnostics/config.hpp"
 
-module telar.runtime.core.runtime_telemetry;
+module telar.runtime.server.telemetry;
 
 import telar.sys.process;
 import telar.base.text;

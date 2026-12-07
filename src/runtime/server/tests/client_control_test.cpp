@@ -68,7 +68,7 @@ import telar.runtime.transport.connection;
 import telar.runtime.traffic.tap.protocol;
 import telar.base.ds;
 #if (TELAR_DIAGNOSTICS)
-import telar.runtime.core.runtime_telemetry;
+import telar.runtime.server.telemetry;
 import telar.runtime.resources.limits;
 
 namespace telar::runtime {

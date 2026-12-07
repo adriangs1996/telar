@@ -3,7 +3,7 @@ module;
 
 #include "telar_base/diagnostics/config.hpp"
 
-module telar.runtime.core.delivery.client_delivery;
+module telar.runtime.resources.clients.delivery;
 
 import telar.base.memory.containers;
 import telar.ghostty.vt;
@@ -758,12 +758,5 @@ namespace telar::runtime {
 
     return false;
   }
-
-  EditorService::EditorService(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration)
-      : editor_(memory),
-        provision_(memory, data_home, configuration),
-        search_(memory) {}
-
-
 
 }

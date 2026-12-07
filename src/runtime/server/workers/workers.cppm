@@ -35,7 +35,9 @@ import telar.runtime.transport.connection;
 import telar.base.ds;
 import telar.runtime.resources.search.paths;
 import telar.runtime.server.worker_lane;
-import telar.runtime.core.delivery.client_delivery;
+import telar.runtime.resources.editor.remote_editor;
+import telar.runtime.resources.editor.provision;
+import telar.runtime.resources.search.text_search;
 import telar.runtime.resources.completion.suggestions;
 
 namespace telar::runtime {
@@ -259,6 +261,49 @@ export {
 
     template <typename History, typename Paths, typename Editor, typename Suggestions>
     BackgroundPool(ConcurrentMemory& memory, History& history, Paths& paths, Editor& editor, Suggestions& suggestions) -> BackgroundPool<History, Paths, Editor, Suggestions>;
+
+  }
+}
+
+// Interface: runtime/editor_service.cppm
+export {
+  namespace telar::runtime {
+
+    class EditorService {
+    public:
+      // `data_home` is where Neovim is provisioned; `configuration`, the editor's configuration,
+      // $XDG_CONFIG_HOME/telar/editor, the directory its Neovim reads, which a client's
+      // NvimConfiguration replaces, empty to refuse one (Provision).
+      explicit EditorService(ConcurrentMemory& memory, std::string_view data_home = {}, std::string_view configuration = {});
+
+      // The editors it reuses, which an entry declared it writes.
+      template <typename Grant>
+        requires std::same_as<Grant, dispatch::Writes<resources::editor::RemoteEditor>>
+      [[tbc::generic]] inline resources::editor::RemoteEditor& lend() noexcept {
+        return editor_;
+      }
+
+      // The Neovim editor panes start, and their configuration: on this worker, one started
+      // after a configuration was taken reads it.
+      template <typename Grant>
+        requires std::same_as<Grant, dispatch::Writes<resources::editor::Provision>>
+      [[tbc::generic]] inline resources::editor::Provision& lend() noexcept {
+        return provision_;
+      }
+
+      // A search of text is a child process to wait for, as asking an editor is: it shares the
+      // editor's worker.
+      template <typename Grant>
+        requires std::same_as<Grant, dispatch::Writes<resources::search::TextSearch>>
+      [[tbc::generic]] inline resources::search::TextSearch& lend() noexcept {
+        return search_;
+      }
+
+    private:
+      resources::editor::RemoteEditor editor_;
+      resources::editor::Provision provision_;
+      resources::search::TextSearch search_;
+    };
 
   }
 }

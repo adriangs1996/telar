@@ -47,7 +47,7 @@ import telar.base.memory.containers;
 import telar.platform.primitives;
 import telar.runtime.terminal.control;
 import telar.runtime.server.tests.client_peer;
-import telar.runtime.core.execution_service;
+import telar.runtime.resources.panes.executions;
 import telar.wire.clients;
 import telar.wire.execution;
 import telar.wire.runtime;

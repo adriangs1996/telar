@@ -2,7 +2,7 @@ module;
 
 #include "telar_base/diagnostics/config.hpp"
 
-export module telar.runtime.core.runtime_telemetry;
+export module telar.runtime.server.telemetry;
 
 import std;
 import telar.sys.posix;
