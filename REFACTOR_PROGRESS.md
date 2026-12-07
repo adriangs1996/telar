@@ -66,9 +66,29 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 
 ## Fase actual
 
-Fase 5, panes: hechos Move (`a91219afe`), Rename (`ff25fd6d0`) y Refactor (el commit siguiente,
-"Run the panes' requests through their entries"). Sigue la deuda de la lista, un commit por recurso,
-y después agents y workspaces.
+Fase 5 casi cerrada. Hechos: panes (Move, Rename, Refactor), la deuda de la lista (vacía: ninguna
+casilla abierta), agents (Move `2b70cdb49`, Rename `47b031356`, Refactor `d18279a7d`), workspaces
+(Move `b3d7d8135`, Rename `c15d932e6`, Refactor en `0311984c0` y `10bf1e54b`), la orquestación de
+review (`c078bc1e2`) y history record_command (`d2486d6f0`).
+
+En curso, último paso de workspaces: `workspaces/open_editor` (`OnFinished<editor::Answered>`), que
+saca `Runtime::openEditor`: coloca el pane del editor que preparó su worker y toma la petición
+guardada por `Calls<editor::Opening>`.
+
+Quedan en el Runtime (`runtime.cppm`) tres `handle`, todos de servicios de `core/` que se mueven en
+la fase 6:
+- `ExecutionRequest` (`panes/execute_command`): `ExecutionService` (`core/execution_service`).
+- `VerifyPaneDescent` (`panes/verify_descent`): `DescentService` (`descents_`) y su `schedule`.
+- `CompleteClipboardDesktop` (`panes/paste`): ya corre su entrada; el Runtime le presta el callback
+  de interés de lectura de `media_` (`MediaService`, `core/media_service`).
+Y dos `on` de oyentes sin `run`: `agents/observe_panes` con `PtyServiced` (`observations_`, camino
+caliente) y `clients/drop_unreachable` (`dropClient`).
+
+Fase 6, lo siguiente: mover lo que queda de `core/` a su recurso o dominio (`media_service`,
+`execution_service`, `client_control`, `delivery`, `persistence`, `runtime_telemetry`,
+`worker_lane`, `attachment_staging`), con los tres `handle` y los dos `on` de arriba; borrar
+`core/` y la clase `Runtime` (el loop y su `Lender` quedan en el nivel que componga los recursos);
+pasar las reglas del checker a error; y la regla 6 (disco detrás de un concept con `Result<>`).
 
 ### Diseño del Refactor de panes (decidido)
 
