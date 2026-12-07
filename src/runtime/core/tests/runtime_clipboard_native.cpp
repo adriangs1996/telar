@@ -79,7 +79,7 @@ void nativeClipboardTests(ConcurrentMemory& memory) {
 
   isolated.clear();
   isolated.setText("Text: á\n");
-  service.read(clients, client.session().id, {.request_id = 1});
+  service.read(clients, client.session(), {.request_id = 1});
   collect();
   auto chunk = client.receive<RuntimeClipboardChunk>();
   const std::string_view expected = "Text: á\n";
@@ -91,7 +91,7 @@ void nativeClipboardTests(ConcurrentMemory& memory) {
   std::vector<Byte> image(runtime_clipboard_chunk_bytes * 2 + 73, 0x55);
 
   isolated.setPng(std::as_bytes(std::span{image}));
-  service.read(clients, client.session().id, {.request_id = 2});
+  service.read(clients, client.session(), {.request_id = 2});
   collect();
   std::size_t offset = 0;
 
@@ -101,7 +101,7 @@ void nativeClipboardTests(ConcurrentMemory& memory) {
     check(std::equal(chunk.bytes.begin(), chunk.bytes.end(), image.begin() + offset));
     offset += chunk.bytes.size();
     if (offset < image.size()) {
-      service.read(clients, client.session().id, {.request_id = 3, .transfer_id = 2, .offset = offset});
+      service.read(clients, client.session(), {.request_id = 3, .transfer_id = 2, .offset = offset});
     }
   } while (offset < image.size());
 

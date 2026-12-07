@@ -5,7 +5,7 @@ antes de seguir.
 
 ## Fase actual
 
-Fase 3 en curso: clients, shutdown y limits hechos. Siguen monitor y clipboard.
+Fase 3: recursos hechos (clients, shutdown, limits, monitor, clipboard). Falta la verificación de la fase.
 
 ## Hecho
 
@@ -138,6 +138,22 @@ Pendiente de history, con motivo:
 - `telar_add_entry` toma `<e>.cpp` al configurar: tras crear uno, tocar el CMakeLists del recurso.
 - Visto una vez: el build murió con "Segmentation fault" (sin fichero); al repetir, limpio.
 
+## Fase 3: monitor y clipboard (hecho)
+
+- monitor: `resources::Monitor<Processes, Host>` (antes `MonitorService`), dueño de sus colas.
+  Entradas query y control_process con `Writes<Monitor<…>>` + `RequestingClient`.
+- clipboard: `resources::Clipboard` (antes `ClipboardService`, de client_delivery, con sus dos
+  ayudantes de envío), `resources::HostClipboard<Reader>` (antes `RuntimeClipboardService`),
+  `resources::HostClipboardReader`, `resources::clipboard::AttachmentStaging` (bajo el recurso).
+- read y stage_attachment: `Writes<HostClipboard<>>`/`Writes<AttachmentStaging>`,
+  `Reads<state::memory::Clients>` (expire solo lee las sesiones para ver si el dueño de una
+  transferencia sigue ahí) y `RequestingClient`. `read`/`stage` reciben la sesión en vez del id.
+- **Pendiente para la fase 5**: copy, paste (y CompleteClipboardDesktop) siguen como
+  `Runtime::handle`: escriben panes (`panes_.copySelection`, `pasteClipboard`, `flushInput`,
+  `media_`) y su entrada necesita `Calls<resources::Panes>`, que no existe hasta la fase 5.
+  `expire_pending` (OnInterval) sigue en `Runtime::publish` hasta que nazca OnInterval en la
+  composición (fase 6).
+
 ## Fase 6, obligatorio además de borrar core/
 
 - Regla 6 del brief: cada estado de disco detrás de un concept (`HistoryDatabase`, la base de
@@ -145,7 +161,7 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Fase 3: monitor y clipboard (clients, shutdown y limits hechos).
+1. Verificación de la fase 3 (`-L '^(runtime|cli)\.'`), luego fase 4.
 
 ## Verificación de la fase 1
 

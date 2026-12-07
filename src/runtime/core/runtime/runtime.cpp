@@ -3975,18 +3975,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReadRuntimeClipboard& message) {
-    runtime_clipboard_.read(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const StageAttachment& message) {
-    attachments_.stage(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClipboardDesktop& message) {
     auto& sender = requireClient(clients_, identity);
     if (const auto pane = resources::Clipboard::complete(model_.panes, sender, message)) {

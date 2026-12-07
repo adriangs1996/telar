@@ -735,6 +735,24 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<state::memory::Clients>>
+        [[tbc::generic]] inline auto& lend() {
+          return std::as_const(runtime.clients_);
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::HostClipboard<>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.runtime_clipboard_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::clipboard::AttachmentStaging>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.attachments_;
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.shutdown_;
@@ -887,9 +905,7 @@ export {
 
       void handle(std::uint64_t identity, const PaneResize& message);
 
-      void handle(std::uint64_t identity, const ReadRuntimeClipboard& message);
 
-      void handle(std::uint64_t identity, const StageAttachment& message);
 
       void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
 

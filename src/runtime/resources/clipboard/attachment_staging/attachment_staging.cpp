@@ -83,9 +83,8 @@ namespace telar::runtime::resources::clipboard {
     }
   }
 
-  void AttachmentStaging::stage(Clients& clients, std::uint64_t client_id, const StageAttachment& request) {
+  void AttachmentStaging::stage(const Clients& clients, ClientSession& client, const StageAttachment& request) {
     expire(clients, Clock::now());
-    auto& client = requireClient(clients, client_id);
 
     if (request.transfer_id == 0) {
       begin(client, request);

@@ -129,10 +129,10 @@ namespace {
       resources::HostClipboard<Reader> service;
 
       Reader::blocked = true;
-      service.read(clients, first.session().id, {.request_id = 1});
+      service.read(clients, first.session(), {.request_id = 1});
       // Submitting a blocked native read must return without blocking the runtime.
       rejected([&] {
-        service.read(clients, other.session().id, {.request_id = 2});
+        service.read(clients, other.session(), {.request_id = 2});
       },
           FailureCode::resource_limit);
       Reader::blocked = false;
@@ -147,17 +147,17 @@ namespace {
       }
 
       rejected([&] {
-        service.read(clients, other.session().id, {.request_id = 3, .transfer_id = 1, .offset = chunk.bytes.size()});
+        service.read(clients, other.session(), {.request_id = 3, .transfer_id = 1, .offset = chunk.bytes.size()});
       },
           FailureCode::invalid_request);
       rejected([&] {
-        service.read(clients, first.session().id, {.request_id = 3, .transfer_id = 1, .offset = 7});
+        service.read(clients, first.session(), {.request_id = 3, .transfer_id = 1, .offset = 7});
       },
           FailureCode::invalid_request);
       std::size_t received = chunk.bytes.size();
 
       while (received < Reader::size) {
-        service.read(clients, first.session().id, {.request_id = 4, .transfer_id = 1, .offset = received});
+        service.read(clients, first.session(), {.request_id = 4, .transfer_id = 1, .offset = received});
         chunk = first.receive<RuntimeClipboardChunk>();
         check(chunk.offset == received && chunk.request_id == 4 && chunk.total_bytes == Reader::size);
         for (std::size_t index = 0; index < chunk.bytes.size(); ++index) {
@@ -169,27 +169,27 @@ namespace {
 
       check(Reader::calls == 1);
       rejected([&] {
-        service.read(clients, first.session().id, {.request_id = 5, .transfer_id = 1, .offset = received});
+        service.read(clients, first.session(), {.request_id = 5, .transfer_id = 1, .offset = received});
       },
           FailureCode::invalid_request);
 
-      service.read(clients, first.session().id, {.request_id = 6});
+      service.read(clients, first.session(), {.request_id = 6});
       collectCompleted(service, clients);
       first.receive<RuntimeClipboardChunk>();
       service.expire(clients, decltype(service)::Clock::now() + std::chrono::seconds{31});
       rejected([&] {
-        service.read(clients, first.session().id, {.request_id = 7, .transfer_id = 6, .offset = runtime_clipboard_chunk_bytes});
+        service.read(clients, first.session(), {.request_id = 7, .transfer_id = 6, .offset = runtime_clipboard_chunk_bytes});
       },
           FailureCode::invalid_request);
 
       Reader::size = 0;
-      service.read(clients, other.session().id, {.request_id = 8});
+      service.read(clients, other.session(), {.request_id = 8});
       collectCompleted(service, clients);
       chunk = other.receive<RuntimeClipboardChunk>();
       check(chunk.total_bytes == 0 && chunk.bytes.empty());
 
       Reader::fail = true;
-      service.read(clients, first.session().id, {.request_id = 9});
+      service.read(clients, first.session(), {.request_id = 9});
       collectCompleted(service, clients);
       const auto failure = first.receive<RequestFailed>();
 
@@ -197,16 +197,16 @@ namespace {
       Reader::fail = false;
 
       Reader::size = runtime_clipboard_chunk_bytes + 1;
-      service.read(clients, first.session().id, {.request_id = 10});
+      service.read(clients, first.session(), {.request_id = 10});
       collectCompleted(service, clients);
       first.receive<RuntimeClipboardChunk>();
       first.session().connection.flagsMut().closing = true;
-      service.read(clients, other.session().id, {.request_id = 11});
+      service.read(clients, other.session(), {.request_id = 11});
       collectCompleted(service, clients);
       other.receive<RuntimeClipboardChunk>();
       ++other.session().generation;
       rejected([&] {
-        service.read(clients, other.session().id, {.request_id = 12, .transfer_id = 11, .offset = runtime_clipboard_chunk_bytes});
+        service.read(clients, other.session(), {.request_id = 12, .transfer_id = 11, .offset = runtime_clipboard_chunk_bytes});
       },
           FailureCode::invalid_request);
     }

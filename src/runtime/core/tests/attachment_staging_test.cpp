@@ -84,7 +84,7 @@ namespace {
   std::string stageWhole(resources::clipboard::AttachmentStaging& staging, Clients& clients, ClientPeer& peer, std::uint64_t request, std::size_t size) {
     const auto bytes = png(size);
 
-    staging.stage(clients, peer.session().id, {.request_id = request, .total_bytes = bytes.size(), .bytes = bytes});
+    staging.stage(clients, peer.session(), {.request_id = request, .total_bytes = bytes.size(), .bytes = bytes});
     const auto staged = peer.receive<AttachmentStaged>();
 
     check(staged.request_id == request && staged.transfer_id == request && staged.received == bytes.size() && !staged.path.empty());
@@ -109,23 +109,23 @@ namespace {
     const auto head = std::span<const Byte>{bytes}.first(attachment_chunk_bytes);
     const auto tail = std::span<const Byte>{bytes}.subspan(attachment_chunk_bytes);
 
-    staging.stage(clients, first.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = head});
+    staging.stage(clients, first.session(), {.request_id = 1, .total_bytes = bytes.size(), .bytes = head});
     auto staged = first.receive<AttachmentStaged>();
 
     check(staged.request_id == 1 && staged.transfer_id == 1 && staged.received == head.size() && staged.path.empty());
     rejected([&] {
-      staging.stage(clients, other.session().id, {.request_id = 2, .total_bytes = 16, .bytes = std::span<const Byte>{png(16)}});
+      staging.stage(clients, other.session(), {.request_id = 2, .total_bytes = 16, .bytes = std::span<const Byte>{png(16)}});
     },
         FailureCode::resource_limit);
     rejected([&] {
-      staging.stage(clients, other.session().id, {.request_id = 2, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = tail});
+      staging.stage(clients, other.session(), {.request_id = 2, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = tail});
     },
         FailureCode::invalid_request);
     rejected([&] {
-      staging.stage(clients, first.session().id, {.request_id = 2, .transfer_id = 1, .offset = 7, .total_bytes = bytes.size(), .bytes = tail});
+      staging.stage(clients, first.session(), {.request_id = 2, .transfer_id = 1, .offset = 7, .total_bytes = bytes.size(), .bytes = tail});
     },
         FailureCode::invalid_request);
-    staging.stage(clients, first.session().id, {.request_id = 3, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = tail});
+    staging.stage(clients, first.session(), {.request_id = 3, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = tail});
     staged = first.receive<AttachmentStaged>();
     const std::string path{staged.path};
     const auto name = path.substr(path.rfind('/') + 1);
@@ -140,14 +140,14 @@ namespace {
     check(written.size() == bytes.size() && std::memcmp(written.data(), bytes.data(), bytes.size()) == 0);
     check(::stat(path.c_str(), &state) == 0 && (state.st_mode & 0777) == 0600);
     rejected([&] {
-      staging.stage(clients, first.session().id, {.request_id = 4, .transfer_id = 1, .offset = bytes.size(), .total_bytes = bytes.size() + 1, .bytes = tail.first(1)});
+      staging.stage(clients, first.session(), {.request_id = 4, .transfer_id = 1, .offset = bytes.size(), .total_bytes = bytes.size() + 1, .bytes = tail.first(1)});
     },
         FailureCode::invalid_request);
 
     const std::vector<Byte> text(16, Byte{'x'});
 
     rejected([&] {
-      staging.stage(clients, first.session().id, {.request_id = 5, .total_bytes = text.size(), .bytes = text});
+      staging.stage(clients, first.session(), {.request_id = 5, .total_bytes = text.size(), .bytes = text});
     },
         FailureCode::invalid_request);
   }
@@ -163,17 +163,17 @@ namespace {
     const auto bytes = png(64);
     const auto head = std::span<const Byte>{bytes}.first(32);
 
-    staging.stage(clients, first.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = head});
+    staging.stage(clients, first.session(), {.request_id = 1, .total_bytes = bytes.size(), .bytes = head});
     first.receive<AttachmentStaged>();
     check(entries(directory.path()).size() == 1);
     staging.expire(clients, resources::clipboard::AttachmentStaging::Clock::now() + resources::clipboard::AttachmentStaging::idle_timeout + std::chrono::seconds{1});
     check(entries(directory.path()).empty());
     rejected([&] {
-      staging.stage(clients, first.session().id, {.request_id = 2, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = std::span<const Byte>{bytes}.subspan(32)});
+      staging.stage(clients, first.session(), {.request_id = 2, .transfer_id = 1, .offset = head.size(), .total_bytes = bytes.size(), .bytes = std::span<const Byte>{bytes}.subspan(32)});
     },
         FailureCode::invalid_request);
 
-    staging.stage(clients, first.session().id, {.request_id = 3, .total_bytes = bytes.size(), .bytes = head});
+    staging.stage(clients, first.session(), {.request_id = 3, .total_bytes = bytes.size(), .bytes = head});
     first.receive<AttachmentStaged>();
     first.session().connection.flagsMut().closing = true;
     stageWhole(staging, clients, other, 4, 64);
@@ -214,7 +214,7 @@ namespace {
       resources::clipboard::AttachmentStaging staging{path};
 
       rejected([&] {
-        staging.stage(clients, peer.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
+        staging.stage(clients, peer.session(), {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
       },
           FailureCode::internal);
     }
@@ -223,7 +223,7 @@ namespace {
     resources::clipboard::AttachmentStaging shared{directory.path()};
 
     rejected([&] {
-      shared.stage(clients, peer.session().id, {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
+      shared.stage(clients, peer.session(), {.request_id = 1, .total_bytes = bytes.size(), .bytes = bytes});
     },
         FailureCode::internal);
     check(::chmod(directory.path().data(), 0700) == 0);

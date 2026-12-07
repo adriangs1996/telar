@@ -4,6 +4,7 @@ module;
 export module telar.runtime.resources.clipboard;
 
 import std;
+import telar.runtime.dispatch;
 import telar.tbc;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
@@ -74,6 +75,9 @@ export {
     template <typename Reader = HostClipboardReader>
     class [[tbc::generic]] HostClipboard {
     public:
+      static constexpr std::string_view owner = "clipboard";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       using Clock = std::chrono::steady_clock;
       static constexpr auto transfer_timeout = std::chrono::seconds{30};
 
@@ -83,9 +87,8 @@ export {
           : worker_(std::in_place, std::forward<Arguments>(reader)...) {}
 
       // A transfer whose owner left, closed or timed out ends before the request is weighed.
-      inline void read(Clients& clients, std::uint64_t client_id, const ReadRuntimeClipboard& request) {
+      inline void read(const Clients& clients, ClientSession& client, const ReadRuntimeClipboard& request) {
         expire(clients, Clock::now());
-        auto& client = requireClient(clients, client_id);
 
         if (request.transfer_id != 0) {
           if (pending_ || owner_ != client.id || generation_ != client.generation ||

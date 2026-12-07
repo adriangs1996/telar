@@ -1,6 +1,7 @@
 export module telar.runtime.resources.clipboard.attachment_staging;
 
 import std;
+import telar.runtime.dispatch;
 import telar.base.ds;
 import telar.platform.primitives;
 import telar.runtime.state.memory.clients;
@@ -21,6 +22,9 @@ export namespace telar::runtime::resources::clipboard {
   // arrives, and all go with the runtime.
   class AttachmentStaging {
   public:
+    static constexpr std::string_view owner = "clipboard";
+    static constexpr dispatch::Place place = dispatch::Place::memory;
+
     using Clock = std::chrono::steady_clock;
 
     // How long an image may wait for its next chunk before it is abandoned.
@@ -42,7 +46,7 @@ export namespace telar::runtime::resources::clipboard {
     AttachmentStaging& operator=(AttachmentStaging&&) = delete;
 
     // A transfer whose owner left, closed or went idle ends before the request is weighed.
-    void stage(Clients& clients, std::uint64_t client_id, const StageAttachment& request);
+    void stage(const Clients& clients, ClientSession& client, const StageAttachment& request);
     void expire(const Clients& clients, Clock::time_point now) noexcept;
 
   private:
