@@ -117,6 +117,10 @@ Fase 5 cerrada (ver "Hecho"); la lista de deuda está vacía. Fase 6 en curso.
   - El checker deduce el nombre de los módulos `resources/<r>/<x>/<x>.cppm` por su ruta (regla
     12) en vez de pedirlos en `docs/build/modules.json` (166 líneas menos).
   Fuera del runtime, el lado cliente (schema, `handshake::since`, contrato) sigue la receta.
+  - Una request de los workers tampoco toca `server/workers`: `BackgroundPool::submit` elige el
+    worker por el recurso de su entrada (`EntryList::resourceOf<Message>()`), no por listas de
+    mensajes (`FileRequest` y la del editor se van). Una lectura nueva del historial va al
+    escritor salvo que se añada a `HistoryRead`, que es una optimización del lector.
 
 ### Hallazgo ajeno al refactor
 

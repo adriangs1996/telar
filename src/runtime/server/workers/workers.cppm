@@ -131,12 +131,6 @@ export {
     template <typename Message>
     concept HistoryRead = std::same_as<Message, QueryHistory> || std::same_as<Message, ReadHistoryOutput> || std::same_as<Message, HistoryStatsQuery> || std::same_as<Message, QueryHistoryCommandStats> || std::same_as<Message, QueryHistoryWorkspaces>;
 
-    // A request on the files of the machine, which the files worker answers.
-    template <typename Message>
-    concept FileRequest = std::same_as<Message, ListDirectory> || std::same_as<Message, MeasureDirectory> || std::same_as<Message, QueryChanges> || std::same_as<Message, QueryWorktrees> || std::same_as<Message, InspectFile> || std::same_as<Message, ChangeFiles> ||
-                          std::same_as<Message, UndoFileChanges> || std::same_as<Message, CommitChanges> || std::same_as<Message, LocateHome> ||
-                          std::same_as<Message, ReadFile> || std::same_as<Message, WriteFile> || std::same_as<Message, EndFileWrite> || std::same_as<Message, QueryTouches>;
-
     // The workers behind history, paths, editors, suggestions, files and worktrees, which the runtime's
     // services and their own workers share: each queue it holds is synchronized, and what it hands a
     // consumer lives for the callback. The files service is the pool's own: nothing else asks it.
@@ -167,14 +161,18 @@ export {
       // Kept here: the message is any of the protocol's, an open set no unit can instantiate ahead.
       template <typename Message>
       [[tbc::generic]] inline void submit(std::uint64_t client, const Message& message, const RequestContext& context = {}) {
-        if constexpr (std::same_as<Message, OpenEditor> || std::same_as<Message, FindText> || std::same_as<Message, NvimConfiguration> || std::same_as<Message, CreateNvimPane>) {
+        // The worker is the resource's whose entry runs the request, so a request added to a
+        // resource reaches its worker with no case here.
+        constexpr auto resource = dispatch::Entries::template resourceOf<Message>();
+
+        if constexpr (resource == "editor" || resource == "search") {
           // A search of text is a child process to wait for, as asking an editor is. A
           // configuration and the Neovim of a new pane share the worker: one prepared after a
           // configuration was taken starts on it.
           editor_.submit(client, message, context);
-        } else if constexpr (std::same_as<Message, SuggestCommand>) {
+        } else if constexpr (resource == "completion") {
           suggestions_.submit(client, message, context);
-        } else if constexpr (FileRequest<Message>) {
+        } else if constexpr (resource == "files" || resource == "worktrees") {
           files_.submit(client, message, context);
         } else if constexpr (std::same_as<Message, QueryHistory>) {
           try {

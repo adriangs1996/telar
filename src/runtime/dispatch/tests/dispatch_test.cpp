@@ -134,6 +134,12 @@ namespace {
     check(!Passing::request(MessageSchema<QueryHistoryWorkspaces>::tag, consume) && entry.empty());
     check(Passing::passed(MessageSchema<QueryHistoryWorkspaces>::tag, consume) && entry == "history");
     check(!Passing::passed(ClientTag::query_history, consume));
+
+    // The worker of a request is its entry's resource's: the one it was passed on to, first.
+    using Handing = dispatch::EntryList<dispatch::Entry<"panes", Hand>, SearchEntry, dispatch::Entry<"files", Tail>>;
+    static_assert(Handing::resourceOf<QueryHistoryWorkspaces>() == "files");
+    static_assert(Handing::resourceOf<QueryHistory>() == "history");
+    static_assert(Handing::resourceOf<RuntimeStop>().empty());
   }
 
   void testSources() {

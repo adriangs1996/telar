@@ -472,6 +472,17 @@ export namespace telar::runtime::dispatch {
       return threads[std::to_underlying(tag)];
     }
 
+    // The folder of the resource whose entry runs `Message` off the loop: the one it was passed on
+    // to, or the one that takes it. Empty for a message no entry takes.
+    template <typename Message>
+    static consteval std::string_view resourceOf() {
+      std::string_view found;
+
+      ((found = found.empty() && takes<typename Entries::Passed, Message>() ? Entries::resource : found), ...);
+      ((found = found.empty() && takes<typename Entries::Messages, Message>() ? Entries::resource : found), ...);
+      return found;
+    }
+
     // Whether `predicate.template operator()<Message, Thread>()` holds for every request.
     template <typename Predicate>
     static consteval bool everyRequest(Predicate predicate) {
@@ -573,6 +584,13 @@ export namespace telar::runtime::dispatch {
     [[gnu::always_inline]] inline static bool requestOf(ClientTag tag, Consumer& consume) {
       return [&]<typename... Requested>(std::tuple<Requested...>*) {
         return ((tag == MessageSchema<typename Requested::Type>::tag && (consume.template operator()<Entry, typename Requested::Type>(), true)) || ...);
+      }(static_cast<List*>(nullptr));
+    }
+
+    template <typename List, typename Message>
+    static consteval bool takes() {
+      return []<typename... Requested>(std::tuple<Requested...>*) {
+        return (std::same_as<typename Requested::Type, Message> || ...);
       }(static_cast<List*>(nullptr));
     }
 
