@@ -3,13 +3,15 @@ name: C++ runtime
 on:
   workflow_dispatch:
   pull_request:
-    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', 'docs/build/interface-bodies-allowlist.txt', '.clang-tidy']
+    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', 'docs/build/interface-bodies-allowlist.txt', '.clang-tidy']
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', 'docs/build/interface-bodies-allowlist.txt', '.clang-tidy']
+    paths: ['CMakeLists.txt', 'CMakePresets.json', 'src/CMakeLists.txt', 'src/runtime/**', 'src/cli/**', 'src/gateway/**', 'lib/**', 'cmake/**', 'tools/check-cpp-*.py', 'tools/tests/**', 'justfile', 'tools/cpp', 'tools/bootstrap-cpp.py', 'tools/toolchain/**', '.github/actions/cpp-toolchain/**', '.github/actions/save-latest/**', '.github/workflows/runtime-cpp.yml', 'packaging/release/**', 'docs/build/interface-bodies-allowlist.txt', '.clang-tidy']
 
 permissions:
   contents: read
+  # To delete the caches the latest one supersedes (.github/actions/save-latest).
+  actions: write
 
 concurrency:
   group: runtime-cpp-${{ github.ref }}
@@ -125,8 +127,9 @@ jobs:
 
       # Lake's build of tbc-verify, per configuration. Lake checks each module against the hash of its
       # source, so one restored from an older key is rebuilt where a file changed.
-      - name: Cache the Lean build
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - name: Restore the Lean build
+        id: lean-build
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: lib/tbc/formal/.lake
           key: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
@@ -147,6 +150,14 @@ jobs:
         run: |
           (cd lib/tbc/formal && "$HOME/.elan/bin/lake" build tbc-verify)
           tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DTBC_VERIFY="$PWD/lib/tbc/formal/.lake/build/bin/tbc-verify" -P cmake/scripts/heap.cmake
+
+      - name: Save the Lean build
+        if: steps.lean-build.outputs.cache-hit != 'true'
+        uses: ./.github/actions/save-latest
+        with:
+          path: lib/tbc/formal/.lake
+          key: ${{ steps.lean-build.outputs.cache-primary-key }}
+          prefix: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-
 
       # clang-tidy over the units of this tree, in the configuration `just lint` checks, with tbc's
       # plugin, which keeps each unit from walking what it imports.

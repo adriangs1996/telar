@@ -22,6 +22,7 @@ on:
       - 'tools/bootstrap-cpp.py'
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
+      - '.github/actions/save-latest/**'
       - '.github/actions/managed-qt/**'
   push:
     branches: [main]
@@ -44,10 +45,13 @@ on:
       - 'tools/bootstrap-cpp.py'
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
+      - '.github/actions/save-latest/**'
       - '.github/actions/managed-qt/**'
 
 permissions:
   contents: read
+  # To delete the caches the latest one supersedes (.github/actions/save-latest).
+  actions: write
 
 concurrency:
   group: gui-cpp-${{ github.ref }}
@@ -165,9 +169,10 @@ jobs:
         if: matrix.configuration == 'Release'
         uses: ./.github/actions/lean
 
-      - name: Cache the Lean build
+      - name: Restore the Lean build
+        id: lean-build
         if: matrix.configuration == 'Release'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: lib/tbc/formal/.lake
           key: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-${{ hashFiles('lib/tbc/formal/**/*.lean', 'lib/tbc/formal/lakefile.toml', 'lib/tbc/formal/lake-manifest.json', 'lib/tbc/formal/lean-toolchain') }}
@@ -179,6 +184,14 @@ jobs:
           tools/cpp exec -- cmake -DBUILD_DIRECTORY=out/ci -DLAKE="$HOME/.elan/bin/lake" -DJOBS="$CPP_JOBS" \
             -DREQUIRED_PRECISE_FILE=cmake/scripts/certify-required-precise-gui.txt \
             -P cmake/scripts/certify.cmake
+
+      - name: Save the Lean build
+        if: matrix.configuration == 'Release' && steps.lean-build.outputs.cache-hit != 'true'
+        uses: ./.github/actions/save-latest
+        with:
+          path: lib/tbc/formal/.lake
+          key: ${{ steps.lean-build.outputs.cache-primary-key }}
+          prefix: lean-${{ runner.os }}-${{ runner.arch }}-${{ matrix.configuration }}-
 
       # tbc's plugin, which keeps each unit of the lint from walking what it imports. It fails the job
       # on every system when it does not build, as the lint below does not on Linux.

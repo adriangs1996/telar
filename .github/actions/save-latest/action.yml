@@ -1,0 +1,38 @@
+name: Save the latest cache
+description: Save a cache entry and delete this ref's older entries under the same prefix, so a ref keeps one
+inputs:
+  path:
+    description: The paths to save, as actions/cache/save takes them
+    required: true
+  key:
+    description: The key to save under
+    required: true
+  prefix:
+    description: The prefix of the key that the entries this one supersedes share
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.key }}
+
+    # Every push of a branch or pull request would otherwise leave an entry, which only another
+    # run of the same ref can read, until the repository's 10 GB fill and GitHub evicts what was
+    # read least recently: the release's caches, which a run reads every few days. Deleting needs
+    # the job's `actions: write`, which a fork's pull request does not get; its entries then wait
+    # for GitHub's seven days.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ inputs.key }}
+        PREFIX: ${{ inputs.prefix }}
+      run: |
+        gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json key --jq '.[].key' |
+          while read -r key; do
+            if [ "$key" != "$KEY" ]; then
+              gh cache delete "$key" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" ||
+                echo "::warning::could not delete the superseded cache $key"
+            fi
+          done
