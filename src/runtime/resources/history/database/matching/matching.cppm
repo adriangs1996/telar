@@ -1,4 +1,4 @@
-export module telar.runtime.history.matching;
+export module telar.runtime.resources.history.database.matching;
 
 import std;
 import telar.base.memory.allocators;

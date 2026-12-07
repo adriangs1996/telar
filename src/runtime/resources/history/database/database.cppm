@@ -1,4 +1,4 @@
-export module telar.runtime.history.store;
+export module telar.runtime.resources.history.database;
 
 import std;
 import telar.sys.posix;
@@ -8,10 +8,10 @@ import telar.runtime.sqlite;
 import telar.runtime.workers.background_executor;
 
 import telar.runtime.history.event;
-import telar.runtime.history.index;
-import telar.runtime.history.matching;
-import telar.runtime.history.directory_keys;
-import telar.runtime.history.privacy;
+import telar.runtime.resources.history.database.index;
+import telar.runtime.resources.history.database.matching;
+import telar.runtime.resources.history.database.directory_keys;
+import telar.runtime.resources.history.database.privacy;
 
 import telar.base.memory.allocators;
 import telar.base.memory.containers;

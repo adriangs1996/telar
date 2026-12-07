@@ -25,7 +25,7 @@ import std;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.runtime.history.event;
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.transport.connection;
 import telar.wire.history;
 import telar.wire.vocabulary;
@@ -164,7 +164,7 @@ namespace {
   };
 
   constexpr std::array<std::string_view, 16> nouns{
-      "src/runtime/history/store.cpp",
+      "src/runtime/resources/history/database.cpp",
       "feature/login-page",
       "main",
       "deployment.yaml",

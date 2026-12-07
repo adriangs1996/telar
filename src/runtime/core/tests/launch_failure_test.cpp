@@ -57,7 +57,7 @@ import telar.platform.fs;
 import telar.platform.process;
 import telar.wire.vocabulary;
 import telar.runtime.history.event;
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.sqlite;
 import telar.runtime.core.model.client_layouts;
 import telar.runtime.host.event_loop;

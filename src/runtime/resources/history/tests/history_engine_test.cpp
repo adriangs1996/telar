@@ -9,7 +9,7 @@ import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.runtime.history.event;
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.sqlite;
 import telar.runtime.transport.connection;
 import telar.wire.history;

@@ -29,7 +29,7 @@ import telar.platform.primitives;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.runtime.history.event;
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.workers.request_worker;
 import telar.runtime.core.media_service;
 import telar.platform.error;

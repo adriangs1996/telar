@@ -1,4 +1,4 @@
-module telar.runtime.history.store;
+module telar.runtime.resources.history.database;
 
 import std;
 import telar.sys.posix;

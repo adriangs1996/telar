@@ -11,7 +11,7 @@ import telar.runtime.history.event;
 import telar.runtime.workers.request_worker;
 import telar.runtime.workspaces.worktrees.git_probe;
 
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.workers.background_executor;
 import telar.wire.vocabulary;
 import telar.wire.editor;

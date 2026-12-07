@@ -4,7 +4,7 @@ import std;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.containers;
-import telar.runtime.history.directory_keys;
+import telar.runtime.resources.history.database.directory_keys;
 import telar.base.ds;
 
 // What the history's directory keys do when resolving a directory hangs, as on a network mount

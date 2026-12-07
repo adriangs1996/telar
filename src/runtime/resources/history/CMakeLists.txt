@@ -1,5 +1,15 @@
 telar_add_domain(runtime resources/history
-  DEPS dispatch)
+  SOURCES
+    database/command_stats.cpp
+    database/directory_keys/directory_keys.cpp
+    database/index/index.cpp
+    database/match_pool/match_pool.cpp
+    database/matching/matching.cpp
+    database/privacy/privacy.cpp
+    database/schema.cpp
+    database/database.cpp
+    database/writers.cpp
+  DEPS transport dispatch sqlite workers history)
 telar_add_entry(history query)
 telar_add_entry(history query_workspaces)
 telar_add_entry(history query_stats)
@@ -9,3 +19,7 @@ telar_add_entry(history import_entries)
 telar_add_entry(history delete_entries)
 telar_add_entry(history rewrite)
 telar_add_entry(history watch)
+
+if(BUILD_TESTING)
+  telar_add_domain_tests(resources/history LINK telar::base telar::config telar::platform telar::wire)
+endif()

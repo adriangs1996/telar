@@ -1,4 +1,4 @@
-export module telar.runtime.history.directory_keys;
+export module telar.runtime.resources.history.database.directory_keys;
 
 import std;
 import telar.tbc;

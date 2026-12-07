@@ -1,4 +1,4 @@
-export module telar.runtime.history.privacy;
+export module telar.runtime.resources.history.database.privacy;
 
 import std;
 import telar.tbc;

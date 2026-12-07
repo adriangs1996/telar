@@ -1,4 +1,4 @@
-export module telar.runtime.history.index;
+export module telar.runtime.resources.history.database.index;
 
 import std;
 import telar.tbc;
@@ -6,8 +6,8 @@ import telar.base.memory.allocators;
 import telar.base.ds;
 import telar.wire.vocabulary;
 import telar.wire.history;
-import telar.runtime.history.matching;
-import telar.runtime.history.match_pool;
+import telar.runtime.resources.history.database.matching;
+import telar.runtime.resources.history.database.match_pool;
 
 // The history in memory, for the searches a person types: one compact record per run and one per
 // distinct command, so a keystroke matches each command once and filters its runs without SQL.

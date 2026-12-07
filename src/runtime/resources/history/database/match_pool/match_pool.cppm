@@ -1,4 +1,4 @@
-export module telar.runtime.history.match_pool;
+export module telar.runtime.resources.history.database.match_pool;
 
 import std;
 import telar.tbc;

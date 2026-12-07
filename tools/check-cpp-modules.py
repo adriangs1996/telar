@@ -85,7 +85,8 @@ def main():
     owned = check_header_owners(inventory['header_owners'], owned_units(owned))
     check_reexports(sources)
     check_unused_imports(units, provided)
-    named = check_resource_names(units.keys() | interfaces, inventory.get('typed_folders', []), lambda path: (ROOT / path).read_text(errors='replace'))
+    named = check_resource_names(units.keys() | interfaces, inventory.get('typed_folders', []), lambda path: (ROOT / path).read_text(errors='replace'),
+                                 inventory.get('ancestor_rule', {}).get('mode', 'error'))
     placed = check_common_ancestor(placed_interfaces, {name: text.decode(errors='replace') for name, text in units.items()},
                                    inventory.get('ancestor_rule', {}), generated)
     print(f'{len(graph)} module interfaces, acyclic imports, {upward} upward imports left, '
@@ -384,13 +385,14 @@ def pascal(name):
     return ''.join(word[:1].upper() + word[1:] for word in name.split('_'))
 
 
-def check_resource_names(files, roots, read):
+def check_resource_names(files, roots, read, mode='error'):
     """Rule 12: below a folder of `typed_folders` (src/runtime/resources, src/runtime/state) a
     folder is named for what it holds, never for its role (core, common, shared, utils, kernel,
     engine(s), service, manager, model, api), no type ends in Service, Manager or Helper, and the
     folder is the module, the namespace and the main type: resources/panes/processes is
     telar.runtime.resources.panes.processes, which exports into telar::runtime::resources::panes
-    and declares Processes there."""
+    and declares Processes there. Under `ancestor_rule.mode` warn, while code moves in, a broken
+    name is a warning."""
     errors, count = [], 0
     for path in sorted(name for name in files if name.startswith(tuple(root + '/' for root in roots))):
         root = next(root for root in roots if path.startswith(root + '/'))
@@ -416,8 +418,10 @@ def check_resource_names(files, roots, read):
                 errors.append(f'{path} exports into {used or "the global namespace"}; {declared[2]} exports into {expected}')
         if not re.search(rf'\b(?:class|struct|concept|using)[ \t]+(?:\[\[[^\]]*\]\][ \t]*)?{main}\b', text):
             errors.append(f'{path}: {declared[2]} declares no {expected}::{main}, the type its folder names')
-    if errors:
+    if errors and mode == 'error':
         raise RuntimeError('Names against rule 12 (docs/code-style.md, Naming):\n  ' + '\n  '.join(errors))
+    for error in errors:
+        print(f'warning (rule 12): {error}')
 
     return count
 

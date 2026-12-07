@@ -1,4 +1,4 @@
-module telar.runtime.history.privacy;
+module telar.runtime.resources.history.database.privacy;
 
 import std;
 import telar.tbc;

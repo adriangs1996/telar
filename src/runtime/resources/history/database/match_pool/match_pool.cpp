@@ -1,4 +1,4 @@
-module telar.runtime.history.match_pool;
+module telar.runtime.resources.history.database.match_pool;
 
 import std;
 import telar.platform.thread;

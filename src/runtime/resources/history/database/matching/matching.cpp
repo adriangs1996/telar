@@ -1,4 +1,4 @@
-module telar.runtime.history.matching;
+module telar.runtime.resources.history.database.matching;
 
 import std;
 import telar.base.history;

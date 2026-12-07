@@ -17,7 +17,7 @@ import telar.base.text.utf8;
 import telar.platform.primitives;
 import telar.testing;
 import telar.runtime.agents.description_generator;
-import telar.runtime.history.store;
+import telar.runtime.resources.history.database;
 import telar.runtime.sqlite;
 import telar.runtime.workers.request_worker;
 import telar.wire.vocabulary;

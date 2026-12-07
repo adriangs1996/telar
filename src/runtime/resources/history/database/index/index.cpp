@@ -1,4 +1,4 @@
-module telar.runtime.history.index;
+module telar.runtime.resources.history.database.index;
 
 import std;
 import telar.base.history;

@@ -1,4 +1,4 @@
-module telar.runtime.history.directory_keys;
+module telar.runtime.resources.history.database.directory_keys;
 
 import std;
 import telar.sys.posix;
