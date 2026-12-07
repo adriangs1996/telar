@@ -177,6 +177,21 @@ Pendiente de history, con motivo:
 - `files-bench` pasa por `WorkerLane`, como el runtime. Ojo: `build.sh` (`src/runtime/all`) no
   construye las sondas de `src/runtime/tools`; la verificación de fase construye también `all`.
 
+## Fase 4: search
+
+- `src/runtime/paths` → `resources/search` (`query_task`→`path_index`, `text_search`), y
+  `PathService` (de media_service) → `search/paths`. Renombres: `PathService`→`search::Paths`,
+  `FileTextSearch`→`search::TextSearch`; el índice de rutas pasa a `telar::runtime::resources::search`.
+- find_paths corre en el **loop** (el brief no fija hilo; el handler ya hacía allí `tryQuery` y
+  encolaba): `Writes<search::Paths<…>>` + `RequestingClient`. El pool expone `paths()` en vez de
+  `tryPaths`, y su `submit` ya no conoce FindPaths.
+- find_text corre en el worker del editor, que presta `Writes<search::TextSearch>`;
+  `EditorService::process` corre la entrada con `runWorkerEntry` y si no, abre el editor (hasta
+  que editor/open_from_pane tenga su `run`).
+- `WorkerLane` y `runWorkerEntry` pasan a un módulo de core propio, `telar.runtime.core.worker_lane`.
+- Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
+  (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
+
 ## Verificación de la fase 3
 
 - `tools/cpp build dev src/runtime/all src/cli/all`: limpio.

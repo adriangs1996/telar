@@ -58,6 +58,11 @@ namespace telar::runtime {
   }
 
   template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees>
+  Paths& BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::paths() noexcept {
+    return path_service_;
+  }
+
+  template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees>
   bool BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::suggestionsAvailable() const noexcept {
     return suggestion_service_.available();
   }

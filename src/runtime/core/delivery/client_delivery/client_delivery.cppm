@@ -29,6 +29,7 @@ import telar.runtime.nvim.frames;
 import telar.runtime.workers.background_executor;
 import telar.runtime.transport.connection;
 import telar.base.ds;
+import telar.runtime.dispatch;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -505,6 +506,14 @@ export {
       explicit EditorService(ConcurrentMemory& memory);
 
       void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {});
+
+      // A search of text is a child process to wait for, as asking an editor is: it shares the
+      // editor's worker.
+      template <typename Grant>
+        requires std::same_as<Grant, dispatch::Writes<resources::search::TextSearch>>
+      [[tbc::generic]] inline resources::search::TextSearch& lend() noexcept {
+        return search_;
+      }
 
     private:
       RemoteEditor editor_;

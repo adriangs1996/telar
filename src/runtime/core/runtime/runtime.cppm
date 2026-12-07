@@ -587,7 +587,7 @@ export {
       { executor.editorBusy() } noexcept -> std::same_as<bool>;
       { executor.takeHistoryFailures() } noexcept -> std::same_as<std::uint64_t>;
     } && submits_worker_requests<Executor> && requires(Executor& executor, Connection<Memory>& reply, const FindPaths& paths, const WorktreeProbeRequest& request, void (*consume)(const WorktreeProbeResult&)) {
-      { executor.tryPaths(std::uint64_t{}, paths, reply) } -> std::same_as<bool>;
+      { executor.paths() } noexcept;
       { executor.observeWorktree(request) } -> std::same_as<bool>;
       { executor.collectWorktrees(consume) } -> std::same_as<void>;
     };
@@ -754,6 +754,12 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::search::Paths<ConcurrentMemory>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.background_.paths();
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.shutdown_;
@@ -818,7 +824,6 @@ export {
       // The request shares the names the pane's shell reported, region `a`.
       tbc::val_a<WordRequest> makeWordRequest(const ClientSession& client, std::uint64_t request_id, CompletionProvider provider, std::string_view prefix, tbc::holds<const TerminalBody&, tbc::lt::a> pane) const;
 
-      void handle(std::uint64_t identity, const FindPaths& message);
 
       void handle(std::uint64_t identity, const OpenEditor& message);
 
@@ -850,7 +855,6 @@ export {
       void handle(std::uint64_t identity, const NvimCardAction& message);
       void handle(std::uint64_t identity, const QueryReview& message);
       void handle(std::uint64_t identity, const ReviewComment& message);
-      void handle(std::uint64_t identity, const FindText& message);
       // The explorer's requests on files, each answered on the files worker.
       void handle(std::uint64_t identity, const ChangeFiles& message);
 

@@ -934,6 +934,7 @@
     "src/runtime/core/tests/protocol_peer/protocol_peer.cppm": "telar.runtime.core.tests.protocol_peer",
     "src/runtime/core/tests/runtime_host/runtime_host.cppm": "telar.runtime.core.tests.runtime_host",
     "src/runtime/core/tests/wire_session/wire_session.cppm": "telar.runtime.core.tests.wire_session",
+    "src/runtime/core/worker_lane/worker_lane.cppm": "telar.runtime.core.worker_lane",
     "src/runtime/diagnostics/line/line.cppm": "telar.runtime.diagnostics.line",
     "src/runtime/diagnostics/operation/operation.cppm": "telar.runtime.diagnostics.operation",
     "src/runtime/diagnostics/runtime_counters/runtime_counters.cppm": "telar.runtime.diagnostics.runtime_counters",

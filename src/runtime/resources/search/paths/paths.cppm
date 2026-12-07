@@ -31,6 +31,10 @@ export {
       requires PathSearchIndex<Index, Memory>
     class [[tbc::generic]] Paths {
     public:
+      // Its slots, which the loop fills and its index's threads answer.
+      static constexpr std::string_view owner = "search";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       inline explicit Paths(Memory& memory)
           : memory_(memory),
             slots_() {}

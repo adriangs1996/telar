@@ -54,6 +54,7 @@ import telar.runtime.workspaces.git_status;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.search.paths;
+import telar.runtime.core.worker_lane;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -133,49 +134,6 @@ export {
   }
 }
 
-// Interface: runtime/worker_lane.cppm
-export {
-  namespace telar::runtime {
-
-    // A worker's requests, decoded and run by their entries on the resource that lends what they
-    // declared: the entry table picks the entry, so no tag is matched by hand.
-    // Kept whole: the resource is any of the workers', which the pool names.
-    template <typename Resource>
-    class [[tbc::generic]] WorkerLane {
-    public:
-      inline WorkerLane(ConcurrentMemory& memory, Resource& resource, std::size_t decode_bytes)
-          : resource_(resource),
-            decode_(memory) {
-        decode_.resize(decode_bytes);
-      }
-
-      inline void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {}) {
-        if (payload.empty()) {
-          throw RequestError{FailureCode::invalid_request, "An empty request names no entry"};
-        }
-
-        const bool known = dispatch::Entries::request(static_cast<ClientTag>(payload.front()), [&]<typename Entry, typename Message> {
-          if constexpr (Entry::thread == dispatch::Thread::workers && Entry::template runs_with<Resource, const Message&, EncodedReply<ConcurrentMemory>&, const RequestContext&>) {
-            DecodeStorage storage{decode_.viewMut()};
-
-            Entry::run(resource_, Codec::decode<Message>(payload, storage), reply, context);
-          } else {
-            throw RequestError{FailureCode::invalid_request, "Not a request this worker answers"};
-          }
-        });
-        if (!known) {
-          throw RequestError{FailureCode::invalid_request, "Not a request this worker answers"};
-        }
-      }
-
-    private:
-      Resource& resource_;
-      ds::Vec<Byte, ConcurrentMemory> decode_;
-    };
-
-  }
-}
-
 // Interface: runtime/background_pool.cppm
 export {
   namespace telar::runtime {
@@ -225,9 +183,7 @@ export {
       // Kept here: the message is any of the protocol's, an open set no unit can instantiate ahead.
       template <typename Message>
       [[tbc::generic]] inline void submit(std::uint64_t client, const Message& message, const RequestContext& context = {}) {
-        if constexpr (std::same_as<Message, FindPaths>) {
-          path_service_.submit(client, message);
-        } else if constexpr (std::same_as<Message, OpenEditor> || std::same_as<Message, FindText>) {
+        if constexpr (std::same_as<Message, OpenEditor> || std::same_as<Message, FindText>) {
           // A search of text is a child process to wait for, as asking an editor is.
           editor_.submit(client, message, context);
         } else if constexpr (std::same_as<Message, SuggestCommand>) {
@@ -260,11 +216,8 @@ export {
         files_.collect(consumer);
       }
 
-      // Kept here: the reply is the caller's, an open set no unit can instantiate ahead.
-      template <typename Reply>
-      [[tbc::generic]] inline bool tryPaths(std::uint64_t client, const FindPaths& request, Reply& reply) {
-        return path_service_.tryQuery(client, request, reply);
-      }
+      // The index of paths, which the loop asks first and which answers on its own threads.
+      [[nodiscard]] Paths& paths() noexcept;
 
       // Kept here: the consumer is the caller's callable, an open set no unit can instantiate ahead.
       template <typename Consumer>

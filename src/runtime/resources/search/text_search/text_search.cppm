@@ -7,6 +7,7 @@ import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.base.ds;
+import telar.runtime.dispatch;
 
 export namespace telar::runtime::resources::search {
 
@@ -28,6 +29,9 @@ export namespace telar::runtime::resources::search {
   // child process, ended when it found enough, took too long or was cancelled.
   class TextSearch {
   public:
+    static constexpr std::string_view owner = "search";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
     explicit TextSearch(ConcurrentMemory& memory);
 
     // Sends the TextResults of `request`. Throws RequestError for a root that cannot be

@@ -2697,15 +2697,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const FindPaths& message) {
-    auto& client = requireClient(clients_, identity);
-    if (!background_.tryPaths(client.id, message, client.connection)) {
-      submitBackground(background_, client, message);
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const OpenEditor& message) {
     // Generation 0 names whatever generation the pane has, as an editor asked from a client
     // that predates generations does.
@@ -3492,12 +3483,6 @@ namespace telar::runtime {
     }
 
     client.connection.send(RequestCompleted{.request_id = message.request_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const FindText& message) {
-    submitBackground(background_, requireClient(clients_, identity), message);
   }
 
   template <EventLoop Poller, typename Background>
