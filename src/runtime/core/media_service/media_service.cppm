@@ -17,6 +17,7 @@ import telar.runtime.resources.history;
 import telar.runtime.workers.background_executor;
 import telar.wire.vocabulary;
 import telar.wire.editor;
+import telar.wire.nvim;
 import telar.wire.files;
 import telar.wire.history;
 import telar.platform.primitives;
@@ -184,8 +185,10 @@ export {
       // Kept here: the message is any of the protocol's, an open set no unit can instantiate ahead.
       template <typename Message>
       [[tbc::generic]] inline void submit(std::uint64_t client, const Message& message, const RequestContext& context = {}) {
-        if constexpr (std::same_as<Message, OpenEditor> || std::same_as<Message, FindText>) {
-          // A search of text is a child process to wait for, as asking an editor is.
+        if constexpr (std::same_as<Message, OpenEditor> || std::same_as<Message, FindText> || std::same_as<Message, NvimConfiguration> || std::same_as<Message, CreateNvimPane>) {
+          // A search of text is a child process to wait for, as asking an editor is. A
+          // configuration and the Neovim of a new pane share the worker: one prepared after a
+          // configuration was taken starts on it.
           editor_.submit(client, message, context);
         } else if constexpr (std::same_as<Message, SuggestCommand>) {
           suggestions_.submit(client, message, context);

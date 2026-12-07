@@ -16,7 +16,6 @@ import telar.runtime.host.process_probe;
 import telar.runtime.core.media_service;
 import telar.runtime.core.execution_service;
 import telar.runtime.resources.panes;
-import telar.runtime.resources.editor.provision;
 
 import telar.runtime.agents.description_generator;
 import telar.runtime.core.persistence.session_store;
@@ -72,6 +71,8 @@ import telar.runtime.history.event;
 import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
+import telar.runtime.resources.editor.opening;
+import telar.runtime.resources.editor.prepare;
 import telar.runtime.diagnostics.runtime_counters;
 import telar.runtime.dispatch.entry_table;
 import telar.runtime.resources.agents.observe_panes;
@@ -301,9 +302,6 @@ export {
       bool shell_completion_configuration = false;
       // Where the user's completion specs live: the configuration's own directory.
       std::string_view configuration_directory;
-      // The editor's configuration, $XDG_CONFIG_HOME/telar/editor: the directory its Neovim
-      // reads, which a client's NvimConfiguration replaces. Empty refuses one.
-      std::string_view editor_configuration;
       // review.db: what the person viewed and wrote in reviews. Empty keeps it in memory, for as
       // long as the runtime runs.
       std::string_view review;
@@ -405,7 +403,7 @@ export {
       void createPane(RuntimeModel& model, Panes& panes, Clients& clients, Asked asked, const CreatePane& request);
 
       // An editor pane on the request's files, in a tab of its own or beside a tab's panes.
-      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Provision& provision);
+      void createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Prepared& prepared);
 
       // An explorer pane beside a tab's panes, with the windows the request gives it. A tab has
       // one at most: a second is refused.
@@ -828,6 +826,45 @@ export {
           };
         }
 
+        // The editor's worker, which takes one request at a time.
+        struct [[tbc::generic]] EditorLane {
+          Background& background;
+
+          [[tbc::generic]] inline void operator()(const ClientSession& client, const OpenEditor& request, const RequestContext& context) const {
+            submitBackground(background, client, request, context);
+          }
+
+          [[nodiscard]] [[tbc::generic]] inline bool busy() const noexcept {
+            return background.editorBusy();
+          }
+        };
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<CreateNvimPane>>
+        [[tbc::generic]] inline auto lend() {
+          return [&background = runtime.background_](const ClientSession& client, const CreateNvimPane& request) {
+            submitBackground(background, client, request);
+          };
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::editor::Opening>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.editor_opening_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<OpenEditor>>
+        [[tbc::generic]] inline auto lend() {
+          return EditorLane{runtime.background_};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<ProcessInspector>>
+        [[tbc::generic]] inline auto& lend() {
+          return std::as_const(runtime.process_inspector_);
+        }
+
         template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<resources::worktrees::WorktreeProbeRequest>>
         [[tbc::generic]] inline auto lend() {
@@ -934,29 +971,13 @@ export {
       // integration reported them, this runtime's PATH otherwise.
       // The request shares the names the pane's shell reported, region `a`.
 
-
-      void handle(std::uint64_t identity, const OpenEditor& message);
-
       void handle(std::uint64_t identity, const SuggestCommand& message);
 
       void handle(std::uint64_t identity, const OpenPane& message);
 
       void handle(std::uint64_t identity, const CreatePane& message);
-      void handle(std::uint64_t identity, const CreateNvimPane& message);
 
       void handle(std::uint64_t identity, const CreateExplorerPane& message);
-      void handle(std::uint64_t identity, const NvimInput& message);
-      void handle(std::uint64_t identity, const NvimPaste& message);
-      void handle(std::uint64_t identity, const NvimMouse& message);
-      void handle(std::uint64_t identity, const NvimFocus& message);
-      void handle(std::uint64_t identity, const NvimPromptReply& message);
-      void handle(std::uint64_t identity, const NvimOpen& message);
-      void handle(std::uint64_t identity, const NvimNavigate& message);
-      void handle(std::uint64_t identity, const NvimMenuSelect& message);
-      void handle(std::uint64_t identity, const NvimBuffers& message);
-      void handle(std::uint64_t identity, const NvimPreview& message);
-      void handle(std::uint64_t identity, const NvimList& message);
-      void handle(std::uint64_t identity, const NvimConfiguration& message);
       // The review: an editor's, an older window's measure, which does nothing, a window's clicks, and the CLI's.
       void handle(std::uint64_t identity, const NvimReview& message);
       void handle(std::uint64_t identity, const NvimSlotMeasured& message);
@@ -1080,6 +1101,8 @@ export {
 
       // A background worker's reply to `client_id`'s request: history failures become limits, the
       // rest goes to the client, which a failed send drops.
+      // Starts the editor pane whose Neovim the editor's worker prepared, or tells its client why not.
+      void openEditor(std::uint64_t client_id, std::span<const Byte> payload) noexcept;
       void deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload);
       // Tells the editors where the files an answered change moved went: a buffer that shows one
       // follows it.
@@ -1152,12 +1175,10 @@ export {
       ShellGitService shell_git_;
       // Where telar keeps its own files, and the Neovim and configuration found there for the
       // editor pane being made.
-      ds::String<ConcurrentMemory> data_home_;
-      resources::editor::Provision editor_provision_;
+      resources::editor::Opening editor_opening_;
       // The agents and panes the editors were last told of.
       std::uint64_t editors_agents_revision_ = 0;
       std::uint64_t editors_workspace_revision_ = 0;
-      ds::String<ConcurrentMemory> editor_configuration_;
       resources::Completion completion_;
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.

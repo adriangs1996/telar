@@ -3,6 +3,7 @@ export module telar.runtime.resources.editor.provision;
 import std;
 import telar.base.ds;
 import telar.base.memory.allocators;
+import telar.runtime.dispatch;
 import telar.wire.vocabulary;
 import telar.wire.nvim;
 
@@ -35,10 +36,25 @@ export namespace telar::runtime::resources::editor {
     // user's own `nvim`.
     static constexpr std::string_view own_name = "telar/editor";
 
-    explicit Provision(ConcurrentMemory& memory);
+    // Kept by the editor's worker, which writes the configuration and provisions each Neovim in
+    // the order they were asked: one started after a configuration reads it.
+    static constexpr std::string_view owner = "editor";
+    static constexpr dispatch::Place place = dispatch::Place::disk;
+
+    // `data_home` is where telar keeps its own files; `configuration`, where the editor's
+    // configuration is kept, empty for none.
+    explicit Provision(ConcurrentMemory& memory, std::string_view data_home = {}, std::string_view configuration = {});
 
     // Looks at the host as it is now: a Neovim added since the last pane is found by the next.
     void resolve(const NvimHost& host);
+
+    // As resolve, on this runtime's host: $TELAR_NVIM, then the Neovim telar provisioned under
+    // the data directory, then the one telar's package brought beside its programs.
+    void resolve();
+
+    // Makes the configuration hold `files` and nothing else (mirrorNvimConfiguration). Refused,
+    // as an invalid request, without a configuration directory or with a path it may not hold.
+    void configure(std::span<const NvimConfigurationFile> files);
 
     // The program to start: a path, or `nvim` to be found along the PATH.
     [[nodiscard]] std::string_view program() const noexcept;
@@ -48,6 +64,8 @@ export namespace telar::runtime::resources::editor {
 
   private:
     ConcurrentMemory& memory_;
+    ds::String<ConcurrentMemory> data_home_;
+    ds::String<ConcurrentMemory> configuration_;
     ds::String<ConcurrentMemory> program_;
     ds::String<ConcurrentMemory> init_;
   };

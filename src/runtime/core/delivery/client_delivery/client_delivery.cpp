@@ -772,8 +772,9 @@ namespace telar::runtime {
     return false;
   }
 
-  EditorService::EditorService(ConcurrentMemory& memory)
+  EditorService::EditorService(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration)
       : editor_(memory),
+        provision_(memory, data_home, configuration),
         search_(memory) {}
 
 

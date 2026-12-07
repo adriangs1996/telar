@@ -6,6 +6,7 @@ import telar.platform.error;
 import telar.platform.fs;
 import telar.platform.primitives;
 import telar.platform.process;
+import telar.platform.paths;
 import telar.base.ds;
 import telar.wire.vocabulary;
 import telar.wire.nvim;
@@ -78,10 +79,40 @@ namespace telar::runtime::resources::editor {
     return pinned_version;
   }
 
-  Provision::Provision(ConcurrentMemory& memory)
+  Provision::Provision(ConcurrentMemory& memory, std::string_view data_home, std::string_view configuration)
       : memory_(memory),
+        data_home_(memory, data_home),
+        configuration_(memory, configuration),
         program_(memory),
         init_(memory) {}
+
+  void Provision::resolve() {
+    // A variable of the runtime's environment, kept: what the next one read returns may be
+    // where this one was.
+    const ds::String<ConcurrentMemory> configured{memory_, process_environment.lookup("TELAR_NVIM")};
+    // A Neovim that came in telar's own package: under share/, beside the directory of its
+    // programs.
+    ds::String<ConcurrentMemory> packaged{memory_, "../share/telar/nvim/"};
+
+    packaged.append(pinned_version);
+    packaged.append("/bin/nvim");
+
+    const auto shipped = ExecutablePath::sibling({packaged.view()});
+
+    resolve({.data_home = data_home_.view(), .configured = configured.view(), .shipped = shipped ? shipped->view() : std::string_view{}});
+  }
+
+  void Provision::configure(std::span<const NvimConfigurationFile> files) {
+    if (configuration_.empty()) {
+      throw RequestError{FailureCode::invalid_request, "This runtime has no directory for the editor's configuration"};
+    }
+
+    try {
+      static_cast<void>(mirrorNvimConfiguration(memory_, configuration_.view(), files));
+    } catch (const std::invalid_argument&) {
+      throw RequestError{FailureCode::invalid_request, "A path of the editor's configuration is not one it may hold"};
+    }
+  }
 
   void Provision::resolve(const NvimHost& host) {
     program_.assign(host.configured);

@@ -18,7 +18,6 @@ import telar.platform.paths;
 import telar.plugins;
 import telar.runtime.terminal.text_reader;
 import telar.runtime.terminal.command_capture.tracker;
-import telar.base.editors;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
 import telar.runtime.resources.completion.suggestions.generator;
@@ -1119,7 +1118,7 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Provision& provision) {
+  void WorkspaceService<Poller, History>::createEditor(RuntimeModel& model, Panes& panes, Clients& clients, EditorRequest asked, const resources::editor::Prepared& prepared) {
     const auto client_id = asked.client_id;
     const auto& request = asked.request;
     // The program, the flag that makes it speak its UI protocol on its pipes, telar's own
@@ -1130,11 +1129,11 @@ namespace telar::runtime {
     ds::Array<char, cursor_capacity> cursor{};
     std::size_t count = 0;
 
-    arguments.atMut(count++) = provision.program();
+    arguments.atMut(count++) = prepared.program;
     arguments.atMut(count++) = "--embed";
     // Never the user's configuration: telar's own, or none when it could not be written.
     arguments.atMut(count++) = "-u";
-    arguments.atMut(count++) = provision.ownInit().empty() ? std::string_view{"NONE"} : provision.ownInit();
+    arguments.atMut(count++) = prepared.init.empty() ? std::string_view{"NONE"} : prepared.init;
 
     if (request.line != 0 && !request.files.empty()) {
       // Two numbers the runtime writes itself: nothing a client sent is run as a command.
@@ -1870,9 +1869,7 @@ namespace telar::runtime {
         monitor_(memory, process_inspector_, ProcessTable{memory}, NativeHostDetail{}),
         workspace_git_(limits_, memory),
         shell_git_(memory),
-        data_home_(memory, options.data_home),
-        editor_provision_(memory),
-        editor_configuration_(memory, options.editor_configuration),
+        editor_opening_(memory),
         completion_(memory, options.configuration_directory, {.enabled = options.shell_completion, .user_configuration = options.shell_completion_configuration, .cache_directory = options.data_home, .control_directory = options.ssh_control}, {.enabled = !options.ssh_control.empty(), .control_directory = options.ssh_control}),
         agent_files_(memory),
         file_moves_(memory),
@@ -2035,6 +2032,7 @@ namespace telar::runtime {
     }
 
     background_.cancel(identity);
+    editor_opening_.forget(identity);
     deferred_reports_.cancel(*client);
     client->connection.flagsMut().closing = true;
     const int descriptor = client->connection.descriptor();
@@ -2411,49 +2409,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const OpenEditor& message) {
-    // Generation 0 names whatever generation the pane has, as an editor asked from a client
-    // that predates generations does.
-    const auto* source = message.pane_generation == 0 ? model_.panes.find(message.pane_id) : findPane(model_.panes, {.id = message.pane_id, .generation = message.pane_generation});
-    if (source == nullptr) {
-      throw RequestError{FailureCode::pane_not_found, "Could not request editor reuse"};
-    }
-
-    if (source->exit_status || source->close_requested) {
-      throw RequestError{FailureCode::pane_exited, "Could not request editor reuse"};
-    }
-
-    if (background_.editorBusy()) {
-      throw RequestError{FailureCode::resource_limit, "Could not request editor reuse"};
-    }
-
-    RequestContext context;
-    const auto editor = identifyEditor(message.editor);
-    if (editor != EditorKind::unsupported) {
-      for (const auto* stored : model_.panes.items()) {
-        // An editor to reuse is the program in the foreground of a terminal.
-        const auto pane = asTerminal(stored);
-        if (!pane || pane->core.exit_status || pane->core.close_requested || pane->core.location.workspace.id != source->location.workspace.id || pane->core.location.tab_id != source->location.tab_id || identifyEditor(pane->core.process_cache.identified.name.view()) != editor) {
-          continue;
-        }
-
-        [[tbc::unsafe("tcgetpgrp takes the descriptor the pane's process owns and reads no memory")]] const auto group = ::tcgetpgrp(pane->body.process->descriptor());
-        const auto process = group > 0 ? process_inspector_.identity(group) : ds::none;
-        if (process && context.editor_candidate_count < context.editor_candidates.size()) {
-          context.editor_candidates.atMut(context.editor_candidate_count++) = {.pane = pane->core.id, .generation = pane->core.generation, .process = *process};
-        }
-      }
-    }
-
-    auto& client = requireClient(clients_, identity);
-
-    submitBackground(background_, client, message, context);
-    client.editor_source = source->id;
-    client.editor_generation = source->generation;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const SuggestCommand& message) {
     auto& client = requireClient(clients_, identity);
 
@@ -2514,87 +2469,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreatePane& message) {
     workspaces_.createPane(model_, panes_, clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CreateNvimPane& message) {
-    // A variable of the runtime's environment, kept: what the next one read returns may be
-    // where this one was.
-    const auto variable = [&](std::string_view name) {
-      return ds::String<ConcurrentMemory>{memory_, process_environment.lookup(name)};
-    };
-
-    const auto configured = variable("TELAR_NVIM");
-
-    // A Neovim that came in telar's own package: under share/, beside the directory of its
-    // programs.
-    ds::String<ConcurrentMemory> packaged{memory_, "../share/telar/nvim/"};
-
-    packaged.append(resources::editor::pinnedNeovim());
-    packaged.append("/bin/nvim");
-
-    const auto shipped = ExecutablePath::sibling({packaged.view()});
-
-    editor_provision_.resolve({.data_home = data_home_.view(), .configured = configured.view(), .shipped = shipped ? shipped->view() : std::string_view{}});
-    workspaces_.createEditor(model_, panes_, clients_, {.client_id = identity, .request = message}, editor_provision_);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimInput& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.input(textView(message.keys));
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimPaste& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.paste(textView(message.text));
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimMouse& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.mouse(message);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimFocus& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      editor.focus(message.focused);
-      return true;
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimPromptReply& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.answer({.id = message.prompt_id, .accepted = message.accepted, .index = message.index, .text = message.text});
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimOpen& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.open({.path = message.path, .line = message.line, .column = message.column, .in = message.in});
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimNavigate& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.navigate(message.direction);
-    });
   }
 
   namespace {
@@ -2685,7 +2559,7 @@ namespace telar::runtime {
 
     ds::formatTo(json, R"({{"kind":"action","id":"{}","slot":"{}","action":"{}"}})", id, slotName(message.kind), actionName(message.action));
 
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
+    panes_.editorRequest(model_.panes, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
       return editor.review(json.view());
     });
   }
@@ -3151,72 +3025,8 @@ namespace telar::runtime {
     }
   }
 
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimMenuSelect& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.selectMenu(message.item, message.accept);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimBuffers& message) {
-    const auto& client = requireClient(clients_, identity);
-    auto pane = requireNvim(model_.panes, message.pane_id);
-
-    if (client.attachment(message.pane_id) == nullptr) {
-      throw RequestError{FailureCode::pane_not_found, "The editor's buffers are listed for a client that shows it"};
-    }
-
-    // One question at a time: a newer one takes the place of the one before.
-    auto& query = pane.body.buffer_query.emplace();
-
-    query.client = client.id;
-    query.request_id = message.request_id;
-    query.limit = message.limit;
-    query.query.assign(message.query);
-    panes_.editorRequest(model_, client, message.pane_id, [&](NvimEditor& editor) {
-      return editor.listBuffers(message.request_id);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimPreview& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.preview({.path = message.path, .line = message.line, .column = message.match_column}, {.row = message.row, .column = message.column, .columns = message.columns, .rows = message.rows}, message.match_bytes);
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimList& message) {
-    panes_.editorRequest(model_, requireClient(clients_, identity), message.pane_id, [&](NvimEditor& editor) {
-      return editor.list(message.places);
-    });
-  }
-
   // A client's editor configuration replaces this machine's: the window brings its own to each
   // machine it connects to. It is small and comes once a connection, so it is written here.
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const NvimConfiguration& message) {
-    auto& client = requireClient(clients_, identity);
-
-    if (editor_configuration_.empty()) {
-      throw RequestError{FailureCode::invalid_request, "This runtime has no directory for the editor's configuration"};
-    }
-
-    try {
-      static_cast<void>(resources::editor::mirrorNvimConfiguration(memory_, editor_configuration_.view(), message.files));
-    } catch (const std::invalid_argument&) {
-      throw RequestError{FailureCode::invalid_request, "A path of the editor's configuration is not one it may hold"};
-    }
-
-    client.connection.send(RequestCompleted{.request_id = message.request_id});
-  }
-
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const KeepPlaces& message) {
@@ -3769,10 +3579,54 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
+  void Runtime<Poller, Background>::openEditor(std::uint64_t client_id, std::span<const Byte> payload) noexcept {
+    const auto prepared = payload.front() == EncodedReply<ConcurrentMemory>::handed_back ? resources::editor::Prepared::read(payload.subspan(1)) : ds::none;
+    // The request the reply names: what was prepared, or what the worker refused.
+    std::uint64_t request_id = 0;
+
+    try {
+      request_id = prepared ? prepared->request_id : Codec::decode<RequestFailed>(payload).request_id;
+    } catch (const std::exception&) {
+      return;
+    }
+
+    const auto kept = editor_opening_.take(client_id, request_id);
+    auto* client = clients_.find(client_id);
+    if (!kept || client == nullptr || client->connection.flags().closing) {
+      return;
+    }
+
+    if (!prepared) {
+      client->connection.sendPayload(payload);
+      return;
+    }
+
+    ds::Array<std::string_view, max_nvim_files> names{};
+
+    try {
+      workspaces_.createEditor(model_, panes_, clients_, {.client_id = client_id, .request = resources::editor::Opening::Kept::request(*kept, names)}, *prepared);
+    } catch (const RequestError& error) {
+      fail(client_id, RequestFailed{.request_id = request_id, .code = error.code(), .message = error.what()});
+    } catch (const SystemError& error) {
+      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::spawn_failed, .message = error.what()});
+    } catch (const std::bad_alloc&) {
+      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::resource_limit, .message = "Runtime memory or capacity limit reached"});
+    } catch (const std::exception& error) {
+      fail(client_id, RequestFailed{.request_id = request_id, .code = FailureCode::invalid_request, .message = error.what()});
+    }
+  }
+
+  template <EventLoop Poller, typename Background>
+    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::deliverBackgroundReply(std::uint64_t client_id, ClientTag request_tag, std::span<const Byte> payload) {
     // Before the client is looked for: the files moved whether or not it is still here.
     if ((request_tag == ClientTag::change_files || request_tag == ClientTag::undo_file_changes) && file_moves_.waiting()) {
       followMoves(client_id, request_tag, payload);
+    }
+
+    if (request_tag == ClientTag::create_nvim_pane) {
+      openEditor(client_id, payload);
+      return;
     }
 
     if (request_tag == ClientTag::report_agent_command) {

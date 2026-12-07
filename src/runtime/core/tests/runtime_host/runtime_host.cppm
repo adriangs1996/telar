@@ -103,7 +103,7 @@ namespace {
     const ExecutablePath cli{"telar"};
     BackgroundService history{memory, ":memory:"};
     resources::search::Paths paths{memory};
-    EditorService editor{memory};
+    EditorService editor{memory, data_home, editor_configuration};
     // The suggestion engine, when the test gives one, is the shell script it names.
     const ds::Array<std::string_view, 2> engine_arguments{"/bin/sh", engine};
     resources::completion::Suggestions suggestions{memory, resources::completion::suggestions::SuggestionOptions{.arguments = engine.empty() ? std::span<const std::string_view>{} : std::span<const std::string_view>{engine_arguments}}};
@@ -118,7 +118,6 @@ namespace {
         .cli_executable = cli.view(),
         .session = {.path = session_path, .resume_agents = resume},
         .data_home = data_home,
-        .editor_configuration = editor_configuration,
     };
 
     options.control_policy.clipboard_write = clipboard_write == "deny" ? control::Access::deny : clipboard_write == "ask" ? control::Access::ask

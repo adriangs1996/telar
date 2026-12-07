@@ -18,12 +18,12 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [ ] worktrees launch (LaunchWorktree): crea un workspace (`WorkspaceService`); sale con la interfaz de workspaces
 - [ ] worktrees forget (ForgetWorktree): cierra su workspace; sale con la interfaz de workspaces
 - [x] worktrees: sondeo, refresco y detección: `worktrees/observe` (`OnInterval<100>`). La detección guarda por ranura de la tabla de panes la revisión de cwd que miró (antes `Pane::worktree_checked_cwd`, que escribía en la tabla de panes); la sonda va a los workers por `Passes<WorktreeProbeRequest>`
-- [ ] editor send_input (NvimInput, NvimPaste, NvimMouse, NvimFocus)
-- [ ] editor navigate (NvimNavigate)
-- [ ] editor answer_prompts (NvimMenuSelect, NvimPromptReply)
-- [ ] editor list_buffers (NvimBuffers, NvimList, NvimPreview)
-- [ ] editor open (CreateNvimPane, NvimOpen)
-- [ ] editor open_from_pane: el paso del loop de OpenEditor (editores candidatos en la pestaña)
+- [x] editor send_input (NvimInput, NvimPaste, NvimMouse, NvimFocus): por `resources::panes::Editors::request`
+- [x] editor navigate (NvimNavigate)
+- [x] editor answer_prompts (NvimMenuSelect, NvimPromptReply)
+- [x] editor list_buffers (NvimBuffers, NvimList, NvimPreview): NvimBuffers por `Editors::queryBuffers` (la consulta pendiente vive en el pane)
+- [x] editor open (CreateNvimPane, NvimOpen): CreateNvimPane pasa por el worker del editor (`editor/prepare`); colocar el pane sigue en `WorkspaceService::createEditor` hasta workspaces
+- [x] editor open_from_pane: el paso del loop es `editor/find_editors`, que pasa la request (`OnPassed`) a `open_from_pane`
 - [ ] editor read_nvim_output (OnReadable)
 - [ ] completion CompleteWords y el reparto de lo encontrado (OnFinished<WordResult>)
 - [ ] completion suggest_command: el paso del loop (leer la pantalla y montar el prompt)
@@ -37,11 +37,19 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [ ] review: la orquestación (`askReview`, `reviewed`, `askReviewNext`, `deliverReview`, avisos al
       editor) sale del Runtime a `resources/review` y llama a editor, agents y panes por sus interfaces
 - [ ] agents ReportAgentCommand (hoy `History::recordAgentCommand` desde el adaptador)
-- [ ] editor configure (NvimConfiguration). Decidido por el usuario, opción A: la entrada guarda
-      la configuración en memoria (loop) y la escritura a disco va al worker del editor (FIFO).
-      Antes: comprobar que el arranque de Neovim (CreateNvimPane/NvimOpen y la provisión) pasa por
-      ese worker después de la escritura, y si no, hacer que pase. Test: configuración seguida de
-      apertura inmediata arranca Neovim con la configuración nueva. Se salda con la deuda del editor.
+- [x] editor configure (NvimConfiguration), opción A. Comprobado: el arranque de Neovim no pasaba
+      por el worker (CreateNvimPane provisionaba y lanzaba en el loop). Ahora pasa:
+      - `editor/configure` (workers) escribe la configuración.
+      - `editor/open` (loop) guarda una copia de CreateNvimPane en `editor::Opening` y la pasa a
+        `editor/prepare` (workers, `OnPassed`), que provisiona Neovim (escribe el init.lua de telar)
+        en la misma cola FIFO y devuelve programa e init al loop (`EncodedReply::handBack`, un tag 0
+        que ningún mensaje del servidor usa). El loop lanza el pane al recibirlo.
+      - `Provision` es estado de disco del editor (lo presta `EditorService`, con `data_home` y el
+        directorio de la configuración); `RuntimeOptions::editor_configuration` desaparece.
+      - NvimOpen no arranca Neovim: abre un fichero en uno que ya corre.
+      - Test `nvim_pane_wire.editor_asked_after_a_configuration_starts_on_it`.
+      - Efecto lateral: mientras una configuración o una apertura esperan en la cola, OpenEditor se
+        rechaza por ocupado (`editorBusy` cuenta toda la cola del worker), como con otro OpenEditor.
 
 ## Fase actual
 

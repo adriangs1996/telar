@@ -218,12 +218,12 @@ export {
       // client asked of Neovim, then writes it. A client that is not attached asks nothing, as
       // with a terminal's input; an editor that takes no more is closed.
       template <typename Request>
-      inline void editorRequest(RuntimeModel& model, const ClientSession& client, std::uint64_t pane_id, Request&& request) {
+      inline void editorRequest(PaneStore& panes, const ClientSession& client, std::uint64_t pane_id, Request&& request) {
         if (client.attachment(pane_id) == nullptr) {
           return;
         }
 
-        auto pane = requireNvim(model.panes, pane_id);
+        auto pane = requireNvim(panes, pane_id);
         if (pane.core.close_requested || pane.core.output_closed) {
           return;
         }
@@ -868,6 +868,33 @@ export {
       [[nodiscard]] inline bool any() const noexcept {
         return std::ranges::any_of(panes_.items(), [](const Pane* stored) {
           return static_cast<bool>(asNvim(stored));
+        });
+      }
+
+      // Hands the editor of `pane_id` to `request` for a client that shows it (Panes::editorRequest).
+      template <typename Request>
+      inline void request(const ClientSession& client, std::uint64_t pane_id, Request&& request) {
+        resource_.editorRequest(panes_, client, pane_id, std::forward<Request>(request));
+      }
+
+      // Asks the editor of `request.pane_id` for its buffers, for a client that shows it; the
+      // answer goes to that client as Neovim gives it. One question at a time: a newer one takes
+      // the place of the one before.
+      inline void queryBuffers(const ClientSession& client, const NvimBuffers& request) {
+        auto pane = requireNvim(panes_, request.pane_id);
+
+        if (client.attachment(request.pane_id) == nullptr) {
+          throw RequestError{FailureCode::pane_not_found, "The editor's buffers are listed for a client that shows it"};
+        }
+
+        auto& query = pane.body.buffer_query.emplace();
+
+        query.client = client.id;
+        query.request_id = request.request_id;
+        query.limit = request.limit;
+        query.query.assign(request.query);
+        this->request(client, request.pane_id, [&](NvimEditor& editor) {
+          return editor.listBuffers(request.request_id);
         });
       }
 

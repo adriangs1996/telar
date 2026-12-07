@@ -434,7 +434,9 @@ namespace telar::runtime::cli {
     const plugins::ShutdownGuard stop_plugins{plugin_service};
     BackgroundService background_service{memory, paths.history.data(), configuration.history_filters};
     resources::search::Paths path_service{memory};
-    EditorService editor_service{memory};
+    const auto config_home = RuntimePaths<ConcurrentMemory>::configHome(memory, process_environment);
+    const auto editor_configuration = editorConfiguration(memory, config_home.view());
+    EditorService editor_service{memory, paths.data_home, editor_configuration.view()};
     const auto engine_arguments = configuration.engine.views();
     const auto selected_arguments = options.engine_argument_count == 0 ? engine_arguments.span() : std::span{options.engine_arguments}.first(options.engine_argument_count);
     resources::completion::Suggestions suggestion_service{memory, resources::completion::suggestions::SuggestionOptions{.arguments = selected_arguments, .timeout = configuration.engine.timeout, .idle_timeout = configuration.engine.idle_timeout}};
@@ -446,9 +448,7 @@ namespace telar::runtime::cli {
     poller.watchSignal(SIGINT);
     poller.watchSignal(SIGCHLD);
     // Without a configuration file, completion specs still come from the configuration directory.
-    const auto config_home = RuntimePaths<ConcurrentMemory>::configHome(memory, process_environment);
     const auto configuration_directory = configuration.configuration_directory.view();
-    const auto editor_configuration = editorConfiguration(memory, config_home.view());
 
     const auto review = reviewDatabase(memory, paths.history);
 
@@ -472,7 +472,6 @@ namespace telar::runtime::cli {
         .shell_completion = configuration.shell_completion,
         .shell_completion_configuration = configuration.shell_completion_rc,
         .configuration_directory = configuration_directory.empty() ? std::string_view{config_home} : configuration_directory,
-        .editor_configuration = editor_configuration.view(),
         .review = review.view(),
         .review_configuration = configuration.configuration_file.view(),
         .review_profile = options.profile,

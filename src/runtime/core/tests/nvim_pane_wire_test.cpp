@@ -1126,6 +1126,31 @@ namespace {
     check(!std::filesystem::exists(editor.parent_path() / "config.lua") && std::filesystem::exists(editor / "init.lua"), "and nothing is touched");
   }
 
+  // An editor asked right after a configuration starts on it: the editor's worker takes the
+  // configuration and prepares the editor's Neovim in the order they came, so the configuration is
+  // answered, and written, before the editor opens.
+  void testEditorAskedAfterAConfigurationStartsOnIt() {
+    EditorHost editor_host;
+    ProtocolPeer peer{editor_host.host->socket()};
+    const auto terminal = openTerminal(peer);
+    const std::filesystem::path editor = editor_host.host->directory() + "/config/telar/editor";
+    const ds::Array files{NvimConfigurationFile{.path = "init.lua", .content = bytes("vim.g.mine = 1\n")}};
+
+    peer.send(NvimConfiguration{.request_id = 30, .files = files});
+    peer.send(CreateNvimPane{.request_id = 31, .location = terminal.location, .size = size, .cwd = "/tmp"});
+    peer.deadline(std::chrono::seconds{10});
+    const auto first = peer.receiveAny<RequestCompleted, PaneKindNotice, PaneOpened>();
+
+    check(std::holds_alternative<RequestCompleted>(first) && std::get<RequestCompleted>(first).request_id == 30, "the configuration is answered before the editor opens");
+
+    const auto opened = peer.receive<PaneOpened>();
+    std::ifstream written{editor / "init.lua"};
+    const std::string text{std::istreambuf_iterator<char>{written}, std::istreambuf_iterator<char>{}};
+
+    check(opened.request_id == 31 && opened.created, "then the editor opens");
+    check(text == "vim.g.mine = 1\n", "on the configuration it was sent");
+  }
+
   void testClosingEndsTheEditor() {
     EditorHost editor_host;
     ProtocolPeer peer{editor_host.host->socket()};
@@ -1265,6 +1290,7 @@ namespace {
   const telar::testing::Case case_theme{"nvim_pane_wire.editor_takes_the_windows_theme", testEditorTakesTheWindowsTheme};
   const telar::testing::Case case_session{"nvim_pane_wire.editor_returns_with_the_session", testEditorReturnsWithTheSession};
   const telar::testing::Case case_configuration_replaces{"nvim_pane_wire.configuration_replaces_the_machines", testConfigurationReplacesTheMachines};
+  const telar::testing::Case case_editor_after_configuration{"nvim_pane_wire.editor_asked_after_a_configuration_starts_on_it", testEditorAskedAfterAConfigurationStartsOnIt};
   const telar::testing::Case case_close{"nvim_pane_wire.closing_ends_the_editor", testClosingEndsTheEditor};
   const telar::testing::Case case_review_focused{"nvim_pane_wire.review_to_a_focused_agent_stays_pending", testReviewToAFocusedAgentStaysPending};
   const telar::testing::Case case_review_changed{"nvim_pane_wire.review_to_a_changed_pane_stays_pending", testReviewToAChangedPaneStaysPending};
