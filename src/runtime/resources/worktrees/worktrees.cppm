@@ -84,4 +84,25 @@ export namespace telar::runtime::resources {
     worktrees::Detection<worktrees::WorktreeDetectionProbe> detection_;
   };
 
+  namespace worktrees {
+
+    // The worktrees as an agent's report names one: lent by the loop with the table and the
+    // workspaces' revision, which a worktree registered changes, as resources::Clients lends the
+    // sessions.
+    class Checkouts {
+    public:
+      Checkouts(tbc::mut_a<runtime::Worktrees> worktrees, tbc::mut_a<std::uint64_t> workspace_revision) noexcept;
+
+      // The worktree `cwd` is in; else the checkout at `path` an agent of `pane` said it works in,
+      // registered as an external worktree of the pane's workspace; else 0. `branch` names it, or
+      // the last part of its path.
+      std::uint64_t resolve(const Pane& pane, std::string_view cwd, std::string_view path, std::string_view branch);
+
+    private:
+      tbc::mut_a<runtime::Worktrees> worktrees_;
+      tbc::mut_a<std::uint64_t> workspace_revision_;
+    };
+
+  }
+
 }

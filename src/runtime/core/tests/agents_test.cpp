@@ -164,6 +164,7 @@ namespace {
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-agent-test.sock"}};
     WorkspaceService<decltype(poller)> workspaces{memory};
     ClientLayouts layouts{memory};
+    resources::panes::Terminals<decltype(panes)> terminals{panes, model.panes};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
     DescentService<decltype(inspector)> verification{inspector};
@@ -181,25 +182,25 @@ namespace {
     inspector.descendant = true;
     verifyAndWait(verification, model, clients, reporter, VerifyPaneDescent{2, pane.core.id, pane.core.generation});
     check(reporter.receive<RequestCompleted>().request_id == 2);
-    agents.report(model, reporter.session(), ReportAgent{.request_id = 3, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude, .state = AgentReportState::working, .session = "session-one"});
+    agents.report(model.panes, reporter.session(), ReportAgent{.request_id = 3, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude, .state = AgentReportState::working, .session = "session-one"});
     reporter.receive<RequestCompleted>();
     const auto now = std::chrono::steady_clock::now();
 
     agents.observeProcess(pane.core, inspector.current, inspector.active);
-    agents.refresh(model, panes, clients, layouts, now);
+    agents.refresh(terminals, clients, layouts, now);
     agents.query(model, reporter.session());
     auto snapshot = reporter.receive<AgentSnapshot>();
 
     check(snapshot.entries.size() == 1 && snapshot.entries[0].status == AgentStatus::working);
     ReportAgent file_report{.request_id = 30, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude, .state = AgentReportState::working, .session = "session-one", .session_file = "/tmp/first-transcript"};
 
-    agents.report(model, reporter.session(), file_report);
+    agents.report(model.panes, reporter.session(), file_report);
     reporter.receive<RequestCompleted>();
     const auto first_probe = agents.nextSessionFile(now);
 
     check(first_probe.hasValue());
     file_report.session_file = "/tmp/second-transcript";
-    agents.report(model, reporter.session(), file_report);
+    agents.report(model.panes, reporter.session(), file_report);
     reporter.receive<RequestCompleted>();
     SessionFileResult obsolete{.request = *first_probe, .offset = 10, .title = FixedText<96>{}};
 
@@ -221,14 +222,14 @@ namespace {
     completed.title.getMut().assign("Wrong generation");
     agents.completeSessionFile(completed, now);
     check(agents.find(pane.core.id, pane.core.generation)->title.view() == "Current title");
-    agents.reportTitle(model, reporter.session(), ReportAgentTitle{.request_id = 31, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude});
+    agents.reportTitle(model.panes, reporter.session(), ReportAgentTitle{.request_id = 31, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .provider = AgentProvider::claude});
     reporter.receive<RequestCompleted>();
 
     const std::vector<Byte> blocked_input(TerminalBody::input_limit, 'a');
 
     pane.body.input.append(blocked_input);
 
-    agents.interrupt(model, panes, reporter.session(), InterruptAgent{4, pane.core.id, pane.core.generation}, false);
+    agents.interrupt(model.manifests, terminals, reporter.session(), InterruptAgent{4, pane.core.id, pane.core.generation}, false);
     check(reporter.receive<RequestCompleted>().request_id == 4);
     check(pane.body.input.size() == blocked_input.size());
     limits.deliver(model, clients);
@@ -238,19 +239,19 @@ namespace {
 #endif
     pane.body.input.clear();
     feedAgent(pane.body.terminal, "\x1b]0;◐ Working\x1b\\\x1b[22;1H❯ ", *pane.body.media);
-    agents.refresh(model, panes, clients, layouts, now + std::chrono::seconds{4});
+    agents.refresh(terminals, clients, layouts, now + std::chrono::seconds{4});
     agents.query(model, reporter.session());
     check(reporter.receive<AgentSnapshot>().entries[0].status == AgentStatus::working);
     feedAgent(pane.body.terminal, "\x1b]0;✳ Idle\x1b\\", *pane.body.media);
-    agents.refresh(model, panes, clients, layouts, now + std::chrono::seconds{5});
-    agents.refresh(model, panes, clients, layouts, now + std::chrono::milliseconds{5600});
+    agents.refresh(terminals, clients, layouts, now + std::chrono::seconds{5});
+    agents.refresh(terminals, clients, layouts, now + std::chrono::milliseconds{5600});
     agents.query(model, reporter.session());
     // The turn telar stopped is idle, with no result to read.
     check(reporter.receive<AgentSnapshot>().entries[0].status == AgentStatus::ready, "a turn telar interrupted reads as done");
     inspector.active = AgentProvider::codex;
     ++inspector.current.started_seconds;
     agents.observeProcess(pane.core, inspector.current, inspector.active);
-    agents.refresh(model, panes, clients, layouts, now + std::chrono::seconds{7});
+    agents.refresh(terminals, clients, layouts, now + std::chrono::seconds{7});
     agents.query(model, reporter.session());
     snapshot = reporter.receive<AgentSnapshot>();
     check(snapshot.entries[0].provider == AgentProvider::codex && snapshot.entries[0].status == AgentStatus::unknown);
@@ -325,7 +326,7 @@ namespace {
     };
 
     check(rejected([&] {
-      agents.report(model, reporter.session(), report);
+      agents.report(model.panes, reporter.session(), report);
     },
         FailureCode::foreign_process));
     reporter.session().peer_identity = inspector.current;
@@ -356,13 +357,13 @@ namespace {
 
     inspector.descendant = false;
     for (unsigned index = 0; index < 3; ++index) {
-      agents.report(model, reporter.session(), report);
+      agents.report(model.panes, reporter.session(), report);
       reporter.receive<RequestCompleted>();
     }
 
     check(inspector.descent_checks == 1);
     check(rejected([&] {
-      agents.report(model, other_client.session(), report);
+      agents.report(model.panes, other_client.session(), report);
     },
         FailureCode::foreign_process));
 
@@ -370,7 +371,7 @@ namespace {
 
     ++wrong_generation.pane_generation;
     check(rejected([&] {
-      agents.report(model, reporter.session(), wrong_generation);
+      agents.report(model.panes, reporter.session(), wrong_generation);
     },
         FailureCode::pane_not_found));
     auto wrong_pane = report;
@@ -378,14 +379,14 @@ namespace {
     wrong_pane.pane_id = other_pane.core.id;
     wrong_pane.pane_generation = other_pane.core.generation;
     check(rejected([&] {
-      agents.report(model, reporter.session(), wrong_pane);
+      agents.report(model.panes, reporter.session(), wrong_pane);
     },
         FailureCode::foreign_process));
     auto wrong_provider = report;
 
     wrong_provider.provider = AgentProvider::codex;
     check(rejected([&] {
-      agents.report(model, reporter.session(), wrong_provider);
+      agents.report(model.panes, reporter.session(), wrong_provider);
     },
         FailureCode::foreign_process));
 
@@ -393,11 +394,11 @@ namespace {
     check(reporter.receive<RequestFailed>().code == FailureCode::foreign_process);
     check(reporter.session().verified_pane == 0 && reporter.session().verified_generation == 0);
     check(rejected([&] {
-      agents.report(model, reporter.session(), report);
+      agents.report(model.panes, reporter.session(), report);
     },
         FailureCode::foreign_process));
     report.provider = AgentProvider::unknown;
-    agents.report(model, other_client.session(), report);
+    agents.report(model.panes, other_client.session(), report);
     other_client.receive<RequestCompleted>();
   }
 
@@ -481,11 +482,11 @@ namespace {
       identity = reporter.receive<PaneOpened>().pane_id;
       const auto pane = telar::runtime::requireTerminal(model.panes, identity);
 
-      agents.report(model, reporter.session(), ReportAgent{.request_id = 1, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .state = AgentReportState::ready});
+      agents.report(model.panes, reporter.session(), ReportAgent{.request_id = 1, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .state = AgentReportState::ready});
       reporter.receive<RequestCompleted>();
       agents.observeInput(pane.core, {reinterpret_cast<const Byte*>(prompt.data()), prompt.size()});
       check(agents.find(pane.core.id, pane.core.generation)->description_phase == DescriptionPhase::waiting_work);
-      agents.report(model, reporter.session(), ReportAgent{.request_id = 1, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .state = AgentReportState::working});
+      agents.report(model.panes, reporter.session(), ReportAgent{.request_id = 1, .pane_id = pane.core.id, .pane_generation = pane.core.generation, .state = AgentReportState::working});
       reporter.receive<RequestCompleted>();
     }
 
@@ -516,12 +517,12 @@ namespace {
     request = agents.nextDescription();
     check(request.hasValue());
     check(agents.find(identities.back(), telar::runtime::requireTerminal(model.panes, identities.back()).core.generation)->title_state == AgentTitleState::pending);
-    agents.reportTitle(model, reporter.session(), ReportAgentTitle{.request_id = 1, .pane_id = request->identity.pane, .pane_generation = request->identity.generation, .title = "Agent title"});
+    agents.reportTitle(model.panes, reporter.session(), ReportAgentTitle{.request_id = 1, .pane_id = request->identity.pane, .pane_generation = request->identity.generation, .title = "Agent title"});
     reporter.receive<RequestCompleted>();
     result.identity = request->identity;
     check(!agents.completeDescription(result));
     check(agents.find(request->identity.pane, request->identity.generation)->title.view() == "Agent title");
-    agents.reportTitle(model, reporter.session(), ReportAgentTitle{.request_id = 1, .pane_id = request->identity.pane, .pane_generation = request->identity.generation, .title = {}});
+    agents.reportTitle(model.panes, reporter.session(), ReportAgentTitle{.request_id = 1, .pane_id = request->identity.pane, .pane_generation = request->identity.generation, .title = {}});
     reporter.receive<RequestCompleted>();
     check(agents.find(request->identity.pane, request->identity.generation)->description_phase == DescriptionPhase::finished);
 
@@ -588,7 +589,7 @@ namespace {
     });
 
     expectCode(FailureCode::foreign_process, [&] {
-      agents.report(model, reporter.session(), report);
+      agents.report(model.panes, reporter.session(), report);
     });
 
     expectCode(FailureCode::pane_not_found, [&] {

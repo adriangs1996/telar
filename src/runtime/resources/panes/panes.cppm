@@ -988,6 +988,15 @@ export {
       tbc::mut_a<PaneStore> panes_;
     };
 
+    // The terminal panes as the agents type into them: the panes, which admit and write a terminal's
+    // input, lent with the table the terminals live in, two fields a call borrows apart as Rust's
+    // disjoint field borrows. `Resource` is the Panes the composition built.
+    template <typename Resource>
+    struct [[tbc::generic]] Terminals {
+      tbc::mut_a<Resource> resource;
+      tbc::mut_a<PaneStore> table;
+    };
+
     // Hands `use` the directory of terminal `pane_id` and the text of its last `rows` rows, at most
     // `bytes` of it; false when it is no terminal.
     template <typename Use>

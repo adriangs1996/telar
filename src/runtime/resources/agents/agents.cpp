@@ -4,9 +4,7 @@ module;
 module telar.runtime.resources.agents;
 
 import telar.config.core;
-import telar.runtime.agents.observation.processor;
 import telar.runtime.state.memory.slot_store;
-import telar.wire.worktrees;
 
 namespace telar::runtime::resources {
 
@@ -275,8 +273,8 @@ namespace telar::runtime::resources {
     return agents::Descriptions::completeDescription(agents_, result);
   }
 
-  AgentProvider Agents::report(RuntimeModel& model, ClientSession& client, const ReportAgent& request) {
-    auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
+  AgentProvider Agents::report(const PaneStore& panes, ClientSession& client, const ReportAgent& request) {
+    const auto& pane = authorize(panes, client, request.pane_id, request.pane_generation, request.provider);
     auto* existing = agents_.findMut(pane.id, pane.generation);
     if (existing == nullptr && request.state == AgentReportState::continuing) {
       client.connection.send(RequestCompleted{.request_id = request.request_id});
@@ -314,16 +312,16 @@ namespace telar::runtime::resources {
     return agent.provider != AgentProvider::unknown ? agent.provider : agent.evidence.reporter;
   }
 
-  void Agents::reportSession(RuntimeModel& model, ClientSession& client, const ReportAgentSession& request) {
-    auto& pane = require(model.panes, request.pane_id, request.pane_generation);
+  void Agents::reportSession(const PaneStore& panes, ClientSession& client, const ReportAgentSession& request) {
+    const auto& pane = require(panes, request.pane_id, request.pane_generation);
 
     ensure(pane).setSession(request.session);
     agents_.changed();
     client.connection.send(RequestCompleted{.request_id = request.request_id});
   }
 
-  void Agents::reportTitle(RuntimeModel& model, ClientSession& client, const ReportAgentTitle& request) {
-    auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
+  void Agents::reportTitle(const PaneStore& panes, ClientSession& client, const ReportAgentTitle& request) {
+    const auto& pane = authorize(panes, client, request.pane_id, request.pane_generation, request.provider);
     auto& agent = ensure(pane);
 
     agent.evidence.claim(request.provider);
@@ -379,26 +377,15 @@ namespace telar::runtime::resources {
     }
   }
 
-  bool Agents::reportProgress(RuntimeModel& model, ClientSession& client, const ReportAgentProgress& request) {
-    auto& pane = authorize(model.panes, client, request.pane_id, request.pane_generation, request.provider);
+  bool Agents::reportProgress(const PaneStore& panes, worktrees::Checkouts& checkouts, ClientSession& client, const ReportAgentProgress& request) {
+    const auto& pane = authorize(panes, client, request.pane_id, request.pane_generation, request.provider);
     auto& agent = ensure(pane);
 
     agent.evidence.claim(request.provider);
     const bool applied = agent.progress.apply(request);
 
     if (!request.cwd.empty()) {
-      const auto* worktree = model.worktrees.containing(request.cwd);
-      if (worktree != nullptr) {
-        agent.worktree = worktree->id;
-      } else if (!request.work_tree_path.empty()) {
-        const auto branch = request.work_tree_branch.empty() ? request.work_tree_path.substr(request.work_tree_path.rfind('/') + 1) : request.work_tree_branch;
-        const auto result = model.worktrees.registerEntry(RegisterWorktree{.source = model.worktrees.sourceFor(pane.location.workspace.id), .created_by = pane.id, .origin = WorktreeOrigin::external, .path = request.work_tree_path, .branch = branch});
-
-        agent.worktree = result.worktree;
-        ++model.workspace_revision;
-      } else {
-        agent.worktree = 0;
-      }
+      agent.worktree = checkouts.resolve(pane, request.cwd, request.work_tree_path, request.work_tree_branch);
     }
 
     agents_.changed();
@@ -406,8 +393,8 @@ namespace telar::runtime::resources {
     return applied;
   }
 
-  tbc::mut_a<Pane> Agents::validateCommand(tbc::mut_a<RuntimeModel> model, ClientSession& client, const ReportAgentCommand& request) {
-    return authorize(model.panes, client, request.pane_id, request.pane_generation, model.manifests.named(request.provider));
+  tbc::ref_a<Pane> Agents::validateCommand(tbc::ref_a<PaneStore> panes, const AgentManifests& manifests, ClientSession& client, const ReportAgentCommand& request) {
+    return authorize(panes, client, request.pane_id, request.pane_generation, manifests.named(request.provider));
   }
 
   void Agents::acknowledge(const AcknowledgeAgent& request) noexcept {
@@ -539,7 +526,7 @@ namespace telar::runtime::resources {
     }
   }
 
-  Agent& Agents::ensure(Pane& pane) {
+  Agent& Agents::ensure(const Pane& pane) {
     auto& agent = agents_.ensure(pane.id, pane.generation);
 
     agent.session_id = pane.history_session;
@@ -576,8 +563,8 @@ namespace telar::runtime::resources {
     return (agent.status == AgentStatus::done && previous == AgentStatus::working) || (agent.status == AgentStatus::blocked && previous != AgentStatus::blocked) || (agent.status == AgentStatus::failed && previous != AgentStatus::failed);
   }
 
-  Pane& Agents::require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
-    auto& pane = telar::runtime::requirePaneGeneration(panes, identity, generation);
+  const Pane& Agents::require(const PaneStore& panes, std::uint64_t identity, std::uint64_t generation) {
+    const auto& pane = telar::runtime::requirePaneGeneration(panes, identity, generation);
     if (generation == 0 || pane.exit_status) {
       throw RequestError{FailureCode::pane_not_found, "Pane not found"};
     }
@@ -585,9 +572,9 @@ namespace telar::runtime::resources {
     return pane;
   }
 
-  tbc::mut_a<Pane> Agents::authorize(tbc::mut_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider) {
+  tbc::ref_a<Pane> Agents::authorize(tbc::ref_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider) {
     TELAR_TRACE("agents.authorize");
-    auto& pane = require(panes, pane_id, generation);
+    const auto& pane = require(panes, pane_id, generation);
 
     if (provider == AgentProvider::unknown) {
       return pane;

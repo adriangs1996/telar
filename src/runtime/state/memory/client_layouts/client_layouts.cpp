@@ -870,6 +870,25 @@ namespace telar::runtime {
     return pane;
   }
 
+  tbc::ref_a<Pane> requirePane(tbc::ref_a<PaneStore> panes, std::uint64_t identity) {
+    const auto* pane = panes.find(identity);
+    if (pane == nullptr) {
+      throw RequestError{FailureCode::pane_not_found, "Pane does not exist"};
+    }
+
+    return *pane;
+  }
+
+  tbc::ref_a<Pane> requirePaneGeneration(tbc::ref_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation) {
+    const auto& pane = requirePane(panes, identity);
+
+    if (generation != 0 && findPane(panes, {.id = identity, .generation = generation}) == nullptr) {
+      throw RequestError{FailureCode::pane_not_found, "Pane generation no longer exists"};
+    }
+
+    return pane;
+  }
+
   tbc::val_a<PaneRef<TerminalBody>> requireTerminal(tbc::mut_a<PaneStore> panes, std::uint64_t identity) {
     return requireTerminal(requirePane(panes, identity));
   }

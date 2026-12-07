@@ -750,6 +750,14 @@ export {
       std::uint64_t pane = 0;
     };
 
+    // An agent reported what it does: `event` is its line, lent while the report is taken, and
+    // `provider` who the pane's agent is known as.
+    struct AgentReported {
+      std::uint64_t pane = 0;
+      AgentProvider provider = AgentProvider::unknown;
+      std::string_view event;
+    };
+
     // A client could not be sent even the failure of its request: it is let go.
     struct ClientUnreachable {
       std::uint64_t client = 0;
@@ -820,9 +828,13 @@ export {
     // The pane a request names.
     tbc::mut_a<Pane> requirePane(tbc::mut_a<PaneStore> panes, std::uint64_t identity);
 
+    tbc::ref_a<Pane> requirePane(tbc::ref_a<PaneStore> panes, std::uint64_t identity);
+
     // Generation 0 names whatever generation the pane has, as requests from clients that predate
     // generations do.
     tbc::mut_a<Pane> requirePaneGeneration(tbc::mut_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation);
+
+    tbc::ref_a<Pane> requirePaneGeneration(tbc::ref_a<PaneStore> panes, std::uint64_t identity, std::uint64_t generation);
 
     // The terminal a request names by id: a request that only a terminal answers is refused for
     // a pane of another kind, and for an id that names none.

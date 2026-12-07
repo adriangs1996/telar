@@ -39,7 +39,7 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
       Las entradas montan la `ReviewRequest` y la pasan con `Passes<ReviewRequest>`, que hoy presta
       el Runtime (`askReview`: worktrees, agents, evidencias). La orquestación sale con agents y
       workspaces, porque llama a los dos (`startReviewer` abre un pane en un workspace)
-- [ ] agents ReportAgentCommand: la parte de history es `history/record_agent_command` (`OnPassed`, hilo de history; `BackgroundService::process` busca primero las pasadas). Queda el paso del loop (validar el pane del agente), con agents/report
+- [x] agents ReportAgentCommand: `agents/report` valida el pane y la pasa (`Passes`) a `history/record_agent_command` (`OnPassed`, hilo de history; `BackgroundService::process` busca primero las pasadas)
 - [x] editor configure (NvimConfiguration), opción A. Comprobado: el arranque de Neovim no pasaba
       por el worker (CreateNvimPane provisionaba y lanzaba en el loop). Ahora pasa:
       - `editor/configure` (workers) escribe la configuración.
@@ -203,6 +203,7 @@ interfaz pública.
 | PastePaneClipboard | clipboard/paste | panes/paste | Escribe la entrada del pane (admisión, modo bracketed); la política del portapapeles la llama |
 | CompleteClipboardDesktop | clipboard/paste | panes/paste | Completa la lectura pendiente del control de portapapeles del terminal del pane |
 | KeepExplorer | files/open_explorer | panes/keep_explorer | Guarda las ventanas y el directorio del explorador, que viven en el pane |
+| SendPaneText | panes/send_input | agents/send_text | La lógica es de agents (presupuesto de prompts, agente bloqueado, quién lo manda); escribe en el pane por `resources::panes::Terminals` |
 
 Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
 `files/release_held_changes`. Su lógica es de ficheros (seguir movimientos, retener cambios) y
@@ -212,6 +213,17 @@ Se quedan en su recurso aunque tocan panes: `files/hold_changes` (ChangeFiles) y
 - `completion/build_prompt` lee la pantalla de un terminal por `resources::panes::Screens`
   (`panes.cppm`): leer texto del terminal escribe el terminal (dispone sus filas), que es de panes.
   La lógica (montar el prompt, decidir si se pide) es de completion.
+- agents (Refactor): `resources::Agents` (dueño agents, lugar memory) ya no recibe `RuntimeModel`:
+  lee `PaneStore`, `WorkspaceStore`, `AgentManifests` y `runtime::Worktrees` (`Reads`). Escribe en
+  un terminal por `resources::panes::Terminals` (el recurso y la tabla, dos campos que tbc presta
+  por separado, como los de `RuntimeModel`). El worktree externo que nombra un informe de progreso
+  se registra por `resources::worktrees::Checkouts` (tabla de worktrees y revisión de workspaces).
+- `state::memory::events::AgentReported`: `agents/report` lo anuncia; lo oyen
+  `files/note_agent_touches` (lo que toca una herramienta, `Passes<TouchNote>` al servicio de
+  ficheros) y `review/note_writes` (sin `run`: `reviewWrite` es la orquestación de review, que el
+  Runtime atiende hasta workspaces).
+- `agents/observe_panes` corre `InputSent`; `PtyServiced` lo sigue atendiendo el Runtime
+  (`observations_`, las observaciones de cada pane), en el camino caliente: sale en la fase 6.
 - `state::memory::events::ClientUnreachable`: un recurso que no puede mandar a un cliente ni el
   fallo de su request lo anuncia; `clients/drop_unreachable` lo escucha. Soltar un cliente sigue en
   el Runtime (`dropClient` desconecta sus ejecuciones y panes) hasta la fase 6.

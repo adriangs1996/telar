@@ -1,5 +1,6 @@
 module telar.runtime.resources.worktrees;
 
+import telar.wire.worktrees;
 import telar.base.diagnostics;
 import telar.runtime.workspaces.git_status;
 
@@ -115,6 +116,27 @@ namespace telar::runtime::resources {
 
   int Worktrees::detectionDescriptor() const noexcept {
     return detection_.descriptor();
+  }
+
+
+  worktrees::Checkouts::Checkouts(tbc::mut_a<runtime::Worktrees> worktrees, tbc::mut_a<std::uint64_t> workspace_revision) noexcept
+      : worktrees_(worktrees),
+        workspace_revision_(workspace_revision) {}
+
+  std::uint64_t worktrees::Checkouts::resolve(const Pane& pane, std::string_view cwd, std::string_view path, std::string_view branch) {
+    if (const auto* worktree = worktrees_.containing(cwd)) {
+      return worktree->id;
+    }
+
+    if (path.empty()) {
+      return 0;
+    }
+
+    const auto name = branch.empty() ? path.substr(path.rfind('/') + 1) : branch;
+    const auto result = worktrees_.registerEntry(RegisterWorktree{.source = worktrees_.sourceFor(pane.location.workspace.id), .created_by = pane.id, .origin = WorktreeOrigin::external, .path = path, .branch = name});
+
+    ++workspace_revision_;
+    return result.worktree;
   }
 
 }

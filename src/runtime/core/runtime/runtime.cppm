@@ -68,6 +68,8 @@ import telar.runtime.host.event_loop;
 import telar.runtime.state.memory.slot_store;
 import telar.runtime.dispatch;
 import telar.runtime.resources.clients.drop_unreachable;
+import telar.runtime.resources.review.note_writes;
+import telar.runtime.resources.files.touches;
 import telar.runtime.resources.editor.opening;
 import telar.runtime.resources.editor.prepare;
 import telar.runtime.diagnostics.runtime_counters;
@@ -572,7 +574,7 @@ export {
         };
       }
 
-      void on(resources::agents::ObservePanes listener, const state::memory::events::InputSent& event);
+      void on(resources::review::NoteWrites listener, const state::memory::events::AgentReported& event);
       void on(resources::agents::ObservePanes listener, const state::memory::events::PtyServiced& event);
       void on(resources::workspaces::CloseExitedPanes listener, const state::memory::events::PaneExited& event);
       void on(resources::clients::DropUnreachable listener, const state::memory::events::ClientUnreachable& event);
@@ -720,6 +722,60 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::Agents>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.agents_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<AgentManifests>>
+        [[tbc::generic]] inline const auto& lend() {
+          return runtime.model_.manifests;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<ClientLayouts>>
+        [[tbc::generic]] inline const auto& lend() {
+          return runtime.client_layouts_;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<telar::runtime::Worktrees>>
+        [[tbc::generic]] inline const auto& lend() {
+          return runtime.model_.worktrees;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<resources::worktrees::Checkouts>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::worktrees::Checkouts{runtime.model_.worktrees, runtime.model_.workspace_revision};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::panes::Terminals>>>
+        [[tbc::generic]] inline auto lend() {
+          return resources::panes::Terminals<decltype(runtime.panes_)>{runtime.panes_, runtime.model_.panes};
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<ReportAgentCommand>>
+        [[tbc::generic]] inline auto lend() {
+          return [&background = runtime.background_](const ClientSession& client, const ReportAgentCommand& request, const RequestContext& context) {
+            submitBackground(background, client, request, context);
+          };
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Passes<resources::files::TouchNote>>
+        [[tbc::generic]] inline auto lend() {
+          return [&background = runtime.background_](const resources::files::TouchNote& note) {
+            if constexpr (requires { background.noteTouch(note); }) {
+              background.noteTouch(note);
+            }
+          };
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Passes<resources::review::ReviewRequest>>
         [[tbc::generic]] inline auto lend() {
           return [&owner = runtime](resources::review::ReviewRequest&& request) {
@@ -832,22 +888,6 @@ export {
 
       void handle(std::uint64_t identity, const VerifyPaneDescent& message);
 
-      void handle(std::uint64_t identity, const ReportAgent& message);
-
-      void handle(std::uint64_t identity, const ReportAgentTitle& message);
-
-      void handle(std::uint64_t identity, const ReportAgentSession& message);
-
-      void handle(std::uint64_t identity, const ReportAgentProgress& message);
-
-      void handle(std::uint64_t identity, const InterruptAgent& message);
-
-      void handle(std::uint64_t, const AcknowledgeAgent& message);
-
-      void handle(std::uint64_t identity, const QueryAgents&);
-
-      void handle(std::uint64_t identity, const ReportAgentCommand& message);
-
       // Values for a completion: found where the pane's shell runs, from its own PATH and
       // directory when its integration reported them.
 
@@ -904,8 +944,6 @@ export {
       void handle(std::uint64_t identity, const CompleteClipboardDesktop& message);
 
       void handle(std::uint64_t identity, const ReadPaneTheme& message);
-
-      void handle(std::uint64_t identity, const SendPaneText& message);
 
       void handle(std::uint64_t identity, const DetachPane& message);
 

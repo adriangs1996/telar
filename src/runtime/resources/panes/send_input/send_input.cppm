@@ -19,10 +19,10 @@ import telar.wire.vocabulary;
 export namespace telar::runtime::resources::panes {
 
   // Writes to a pane's program: keys, or a command typed at its prompt. Each byte it queues is
-  // announced, so an agent's observer sees what reached it. SendPaneText goes through the agents,
-  // which decide how a line reaches the agent a pane runs.
+  // announced, so an agent's observer sees what reached it. SendPaneText is agents/send_text: the
+  // agents decide how a line reaches the agent a pane runs.
   struct SendInput {
-    using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::PaneInput, telar::PaneCommand, telar::RunPaneCommand, dispatch::Control<telar::SendPaneText>>>;
+    using Triggers = dispatch::Triggers<dispatch::OnRequest<telar::PaneInput, telar::PaneCommand, telar::RunPaneCommand>>;
     using Announces = dispatch::Announces<state::memory::events::InputSent>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
     using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>, dispatch::Calls<resources::Clients>, dispatch::RequestingClient<state::memory::ClientSession>>;

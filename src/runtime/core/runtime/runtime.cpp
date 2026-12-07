@@ -4,8 +4,6 @@ module;
 
 module telar.runtime.core.runtime;
 
-import telar.runtime.resources.files.touches;
-import telar.runtime.agents.snapshot;
 import telar.platform.events;
 import telar.wire.clients;
 import telar.runtime.nvim.editor;
@@ -48,9 +46,6 @@ namespace telar::runtime {
 
   namespace {
 
-    // What an agent's line starts with when it names the tool it runs.
-    constexpr std::string_view agent_tool_mark = "» ";
-
     // A null manifests option means the built-in ones, the option's default.
     const AgentManifests& manifestsOf(const RuntimeOptions& options) noexcept {
       if (options.manifests == nullptr) {
@@ -59,11 +54,6 @@ namespace telar::runtime {
 
       return *options.manifests;
     }
-
-    std::uint64_t secondsNow() noexcept {
-      return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
-    }
-
 
   }
 
@@ -1576,76 +1566,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportAgent& message) {
-    const auto provider = agents_.report(model_, requireClient(clients_, identity), message);
-
-    // The line of a tool names what the agent touches: the explorer's files keep it for who asks.
-    if constexpr (requires(Background& background, const resources::files::TouchNote& note) { background.noteTouch(note); }) {
-      if (const auto pane = asTerminal(model_.panes.find(message.pane_id)); pane && message.event.starts_with(agent_tool_mark)) {
-        background_.noteTouch({.pane = message.pane_id, .actor = TouchActor::agent, .provider = provider, .text = message.event, .directory = std::string_view{pane->core.cwd}, .seconds = secondsNow()});
-      }
-    }
-
-    reviewWrite(message.pane_id, message.event);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportAgentTitle& message) {
-    agents_.reportTitle(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportAgentSession& message) {
-    agents_.reportSession(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportAgentProgress& message) {
-    if (!agents_.reportProgress(model_, requireClient(clients_, identity), message)) {
-      limits_.report(LimitReach{.name = "agents.max_tasks", .noun = "tasks", .value = AgentProgress::task_capacity, .requested = AgentProgress::task_capacity + 1, .route = "agents"});
-    }
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const InterruptAgent& message) {
-    const bool focused = Agents::focused(clients_, client_layouts_, message.pane_id);
-
-    agents_.interrupt(model_, panes_, requireClient(clients_, identity), message, focused);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t /*identity*/, const AcknowledgeAgent& message) {
-    agents_.acknowledge(message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryAgents& /*message*/) {
-    requireClient(clients_, identity).agent_snapshot_requested = true;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ReportAgentCommand& message) {
-    auto& client = requireClient(clients_, identity);
-    const auto& pane = agents_.validateCommand(model_, client, message);
-    const auto location = pane.location;
-    const auto history_session = pane.history_session;
-    const auto* workspace = model_.workspaces.find(location.workspace.id);
-
-    background_.submit(client.id, message, RequestContext{.location = location, .history_session = history_session, .workspace_path = workspace == nullptr ? std::string_view{} : std::string_view{workspace->path}, .received_at_ms = client.deferred_report.reportTime().milliseconds});
-    client.connection.send(RequestCompleted{.request_id = message.request_id});
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::on(resources::agents::ObservePanes /*listener*/, const state::memory::events::InputSent& event) {
-    agents_.observeInput(event.pane, event.bytes);
+  void Runtime<Poller, Background>::on(resources::review::NoteWrites /*listener*/, const state::memory::events::AgentReported& event) {
+    reviewWrite(event.pane, event.event);
   }
 
   template <EventLoop Poller, typename Background>
@@ -2103,7 +2025,10 @@ namespace telar::runtime {
     try {
       const auto driver = asNvim(model_.panes.find(editor))->body.driver;
 
-      agents_.sendText(model_, panes_, requireClient(clients_, driver), request, Agents::focused(clients_, client_layouts_, delivery.pane));
+      const bool focused = Agents::focused(clients_, client_layouts_, delivery.pane);
+      resources::panes::Terminals<decltype(panes_)> terminals{panes_, model_.panes};
+
+      agents_.sendText(model_.workspaces, model_.worktrees, terminals, requireClient(clients_, driver), request, focused);
       return true;
     } catch (const RequestError& error) {
       const auto code = error.code();
@@ -2459,14 +2384,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const SendPaneText& message) {
-    const bool focused = Agents::focused(clients_, client_layouts_, message.pane_id);
-
-    agents_.sendText(model_, panes_, requireClient(clients_, identity), message, focused);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const DetachPane& message) {
     panes_.detach(model_, clients_, {.client = identity, .pane = message.pane_id});
   }
@@ -2803,7 +2720,9 @@ namespace telar::runtime {
     try {
       observations_.refresh(model_, agents_);
       answerDeferredReports();
-      agents_.refresh(model_, panes_, clients_, client_layouts_);
+      resources::panes::Terminals<decltype(panes_)> terminals{panes_, model_.panes};
+
+      agents_.refresh(terminals, clients_, client_layouts_);
       agent_files_.tick(agents_, now);
       descriptions_.tick(agents_);
     } catch (const std::bad_alloc&) { // NOLINT(bugprone-empty-catch): a service that runs out of memory tries again on the next wake

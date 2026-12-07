@@ -10,6 +10,7 @@ telar_add_entry(review open)
 telar_add_entry(review query)
 telar_add_entry(review comment)
 telar_add_entry(review act_on_cards)
+telar_add_entry(review note_writes)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/review LINK telar::base telar::platform telar::wire telar::render

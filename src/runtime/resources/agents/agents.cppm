@@ -2,6 +2,7 @@ export module telar.runtime.resources.agents;
 
 import std;
 import telar.tbc;
+import telar.runtime.dispatch;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;
@@ -17,6 +18,7 @@ import telar.runtime.history.event;
 import telar.runtime.host.process_probe;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
+import telar.runtime.resources.worktrees;
 import telar.runtime.transport.connection;
 import telar.platform.primitives;
 import telar.client;
@@ -76,6 +78,9 @@ export namespace telar::runtime::resources {
 
   class Agents {
   public:
+    static constexpr std::string_view owner = "agents";
+    static constexpr dispatch::Place place = dispatch::Place::memory;
+
     explicit Agents(ConcurrentMemory& memory);
 
     void enableDescriptions(bool enabled) noexcept;
@@ -87,24 +92,25 @@ export namespace telar::runtime::resources {
     ds::Option<HistorySessionTitle> completeDescription(const DescriptionResult& result);
 
     // Returns what the pane's agent is known as once the report is taken: a report need not say.
-    AgentProvider report(RuntimeModel& model, ClientSession& client, const ReportAgent& request);
+    AgentProvider report(const PaneStore& panes, ClientSession& client, const ReportAgent& request);
 
-    void reportSession(RuntimeModel& model, ClientSession& client, const ReportAgentSession& request);
+    void reportSession(const PaneStore& panes, ClientSession& client, const ReportAgentSession& request);
 
-    void reportTitle(RuntimeModel& model, ClientSession& client, const ReportAgentTitle& request);
+    void reportTitle(const PaneStore& panes, ClientSession& client, const ReportAgentTitle& request);
 
     [[nodiscard]] ds::Option<SessionFileRequest> nextSessionFile(std::chrono::steady_clock::time_point now) const;
 
     void completeSessionFile(const SessionFileResult& result, std::chrono::steady_clock::time_point now);
 
-    bool reportProgress(RuntimeModel& model, ClientSession& client, const ReportAgentProgress& request);
+    // Whether the progress fit; the worktree an agent works in is found, or registered, in `checkouts`.
+    bool reportProgress(const PaneStore& panes, worktrees::Checkouts& checkouts, ClientSession& client, const ReportAgentProgress& request);
 
-    tbc::mut_a<Pane> validateCommand(tbc::mut_a<RuntimeModel> model, ClientSession& client, const ReportAgentCommand& request);
+    tbc::ref_a<Pane> validateCommand(tbc::ref_a<PaneStore> panes, const AgentManifests& manifests, ClientSession& client, const ReportAgentCommand& request);
 
     // Sends text to a pane, which its caller says no attached window focuses.
     template <typename Panes>
-    [[tbc::generic]] inline void sendText(RuntimeModel& model, Panes& panes, ClientSession& client, const SendPaneText& request, bool focused) {
-      auto& pane = telar::runtime::requirePaneGeneration(model.panes, request.pane_id, request.pane_generation);
+    [[tbc::generic]] inline void sendText(const WorkspaceStore& workspaces, const runtime::Worktrees& worktrees, Panes& terminals, ClientSession& client, const SendPaneText& request, bool focused) {
+      const auto& pane = telar::runtime::requirePaneGeneration(std::as_const(terminals.table), request.pane_id, request.pane_generation);
       if (pane.exit_status || pane.output_closed) {
         throw RequestError{FailureCode::pane_exited, "Pane already exited"};
       }
@@ -120,7 +126,7 @@ export namespace telar::runtime::resources {
       constexpr std::size_t prompt_prefix_bytes = 192;
       ds::Array<char, prompt_prefix_bytes> prefix{};
       std::size_t length = 0;
-      const auto* sender = request.sender ? model.panes.find(*request.sender) : nullptr;
+      const auto* sender = request.sender ? std::as_const(terminals.table).find(*request.sender) : nullptr;
       if (request.mode == PaneTextMode::prompt && sender != nullptr) {
         if (!prompt_budget_.spend(sender->id, pane.id, std::chrono::steady_clock::now())) {
           throw RequestError{FailureCode::prompt_rate_limited, "Prompt budget for this pane is spent; wait for its answer"};
@@ -128,11 +134,11 @@ export namespace telar::runtime::resources {
 
         std::string_view name = "a telar pane";
 
-        if (const auto* workspace = model.workspaces.find(sender->location.workspace.id)) {
+        if (const auto* workspace = workspaces.find(sender->location.workspace.id)) {
           name = workspace->displayName();
         }
 
-        for (const auto* worktree : model.worktrees.items()) {
+        for (const auto* worktree : worktrees.items()) {
           if (worktree != nullptr && worktree->workspace == sender->location.workspace.id) {
             name = worktree->branch.view();
             break;
@@ -145,7 +151,7 @@ export namespace telar::runtime::resources {
         length = std::min(static_cast<std::size_t>(written.size), prefix.size());
       }
 
-      panes.sendText(model.panes, client, request, {prefix.data(), length}, [this](const Pane& target, std::span<const Byte> bytes) {
+      terminals.resource.sendText(terminals.table, client, request, {prefix.data(), length}, [this](const Pane& target, std::span<const Byte> bytes) {
         observeInput(target, bytes);
       });
     }
@@ -154,9 +160,9 @@ export namespace telar::runtime::resources {
 
     // Interrupts a pane's agent, which its caller says no attached window focuses.
     template <typename Panes>
-    [[tbc::generic]] inline void interrupt(RuntimeModel& model, Panes& panes, ClientSession& client, const InterruptAgent& request, bool focused) {
+    [[tbc::generic]] inline void interrupt(const AgentManifests& manifests, Panes& terminals, ClientSession& client, const InterruptAgent& request, bool focused) {
       // An interrupt is a key typed into a terminal.
-      auto pane = telar::runtime::requireTerminalGeneration(model.panes, request.pane_id, request.pane_generation);
+      auto pane = telar::runtime::requireTerminalGeneration(terminals.table, request.pane_id, request.pane_generation);
       if (pane.core.exit_status) {
         throw RequestError{FailureCode::pane_exited, "Pane already exited"};
       }
@@ -176,7 +182,7 @@ export namespace telar::runtime::resources {
         throw RequestError{FailureCode::agent_not_working, "Agent is not working"};
       }
 
-      const auto* manifest = model.manifests.find(agent->provider);
+      const auto* manifest = manifests.find(agent->provider);
       if (manifest == nullptr || manifest->interrupt == AgentInterruptKey::none) {
         throw RequestError{FailureCode::interrupt_unsupported, "Agent declares no interrupt key"};
       }
@@ -185,12 +191,13 @@ export namespace telar::runtime::resources {
       const bool control_c = manifest->interrupt == AgentInterruptKey::control_c;
       const auto bytes = pane.body.terminal.encodeKey(control_c ? GHOSTTY_KEY_C : GHOSTTY_KEY_ESCAPE, control_c ? GHOSTTY_MODS_CTRL : 0, encoded.viewMut());
       const std::size_t repeats = manifest->interrupt == AgentInterruptKey::escape_twice ? 2 : 1;
-      if (panes.admitInput(pane, bytes.size() * repeats)) {
+
+      if (terminals.resource.admitInput(pane, bytes.size() * repeats)) {
         for (std::size_t index = 0; index < repeats; ++index) {
           enqueueInput(pane, bytes);
         }
 
-        panes.flushInput(pane);
+        terminals.resource.flushInput(pane);
       }
 
       agent->report(ReportAgent{.state = AgentReportState::settling, .event = "Interrupted by telar"});
@@ -220,12 +227,13 @@ export namespace telar::runtime::resources {
     void observeScreen(Pane& pane, const AgentSignal& signal, ObservationTime time);
 
     template <typename Panes>
-    [[tbc::generic]] inline void refresh(RuntimeModel& model, Panes& panes, const Clients& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
+    [[tbc::generic]] inline void refresh(Panes& terminals, const Clients& clients, const ClientLayouts& layouts, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
       agents_.removeIf([&](const Agent& agent) {
-        return findPane(model.panes, {.id = agent.pane, .generation = agent.generation}) == nullptr || (!agent.evidence.choose(wallMilliseconds()) && agent.observed_at != 0);
+        return findPane(std::as_const(terminals.table), {.id = agent.pane, .generation = agent.generation}) == nullptr || (!agent.evidence.choose(wallMilliseconds()) && agent.observed_at != 0);
       });
 
-      for (auto* pane : model.panes.items()) {
+      for (std::size_t index = 0; index < terminals.table.items().size(); ++index) {
+        auto* pane = terminals.table.items()[index];
         if (pane == nullptr || pane->exit_status) {
           continue;
         }
@@ -245,7 +253,7 @@ export namespace telar::runtime::resources {
 
         // An interrupt settles on what the terminal shows after it.
         const auto terminal = asTerminal(pane);
-        const bool settled = agent->interrupt_at && terminal && settleInterrupt(panes, focused(clients, layouts, pane->id), *terminal, *agent, now);
+        const bool settled = agent->interrupt_at && terminal && settleInterrupt(terminals.resource, focused(clients, layouts, pane->id), *terminal, *agent, now);
         const auto current_time = wallMilliseconds();
 
         const auto previous = agent->status;
@@ -271,7 +279,7 @@ export namespace telar::runtime::resources {
       }
     }
 
-    Agent& ensure(Pane& pane);
+    Agent& ensure(const Pane& pane);
 
     // Sends the agent sounds reported since the last delivery to subscribed clients.
     void deliverSounds(Clients& clients) noexcept;
@@ -305,6 +313,7 @@ export namespace telar::runtime::resources {
         if (observation.restored_draft && !agent.interrupt_draft_cleared && !focused) {
           ds::Array<Byte, encoded_key_bytes> encoded{};
           const auto bytes = pane.body.terminal.encodeKey(GHOSTTY_KEY_C, GHOSTTY_MODS_CTRL, encoded.viewMut());
+
           if (panes.admitInput(pane, bytes.size())) {
             enqueueInput(pane, bytes);
             panes.flushInput(pane);
@@ -351,9 +360,9 @@ export namespace telar::runtime::resources {
       return false;
     }
 
-    static Pane& require(PaneStore& panes, std::uint64_t identity, std::uint64_t generation);
+    static const Pane& require(const PaneStore& panes, std::uint64_t identity, std::uint64_t generation);
 
-    tbc::mut_a<Pane> authorize(tbc::mut_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider);
+    tbc::ref_a<Pane> authorize(tbc::ref_a<PaneStore> panes, const ClientSession& client, std::uint64_t pane_id, std::uint64_t generation, AgentProvider provider);
 
     // Queues an agent's sound, delivered once no client is borrowed.
     // Agent sounds queued while a client is borrowed, delivered to the subscribed clients afterwards.
