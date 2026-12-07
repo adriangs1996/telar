@@ -45,7 +45,15 @@ export {
         if constexpr (Entry::thread == dispatch::Thread::workers && Entry::template runs_with<Resource, const Message&, EncodedReply<ConcurrentMemory>&, const RequestContext&>) {
           DecodeStorage storage{decode};
 
-          Entry::run(resource, Codec::decode<Message>(payload, storage), reply, context);
+          const auto message = Codec::decode<Message>(payload, storage);
+
+          // An entry on a disk state returns its failure, which its request is answered with.
+          if constexpr (std::is_void_v<decltype(Entry::run(resource, message, reply, context))>) {
+            Entry::run(resource, message, reply, context);
+          } else {
+            dispatch::answer(Entry::run(resource, message, reply, context), message, reply);
+          }
+
           ran = true;
         }
       });

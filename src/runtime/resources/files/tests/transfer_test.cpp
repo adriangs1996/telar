@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 import std;
+import telar.runtime.dispatch;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
@@ -52,7 +53,7 @@ namespace {
   bool refused(const Work& work) {
     try {
       work();
-    } catch (const RequestError&) {
+    } catch (const std::bad_expected_access<dispatch::DiskError>&) {
       return true;
     }
 
@@ -71,7 +72,7 @@ namespace {
     std::vector<Byte> scratch(1024);
     DecodeStorage storage{scratch};
 
-    content.read(request, reply);
+    content.read(request, reply).value();
 
     const auto read = Codec::decode<FileChunk>(reply.payload(), storage);
 
@@ -131,7 +132,7 @@ namespace {
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
 
-    changer.write(request, reply);
+    changer.write(request, reply).value();
 
     const auto written = Codec::decode<FileWritten>(reply.payload(), storage);
 
@@ -148,7 +149,7 @@ namespace {
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
 
-    changer.end(request, reply);
+    changer.end(request, reply).value();
 
     const auto ended = Codec::decode<FileWriteEnded>(reply.payload(), storage);
 
@@ -218,7 +219,7 @@ namespace {
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
 
-    changer.undo(UndoFileChanges{.request_id = 3}, reply);
+    changer.undo(UndoFileChanges{.request_id = 3}, reply).value();
 
     const auto undone = Codec::decode<FilesChanged>(reply.payload(), storage);
 
@@ -235,7 +236,7 @@ namespace {
     const auto two = arrive(changer, memory, {.request_id = 6, .target = other, .offset = 0, .bytes = bytes("two")});
 
     check(finish(changer, memory, {.request_id = 7, .partial = two.partial, .target = other, .keep = true, .joins = true}).outcome == FileOutcome::done);
-    changer.undo(UndoFileChanges{.request_id = 8}, reply);
+    changer.undo(UndoFileChanges{.request_id = 8}, reply).value();
     check(!std::filesystem::exists(target) && !std::filesystem::exists(other), "what joined goes back with what it joined");
 
     const auto kept = arrive(changer, memory, {.request_id = 9, .target = target, .offset = 0, .bytes = bytes("kept")});
@@ -245,7 +246,7 @@ namespace {
     const auto last = arrive(changer, memory, {.request_id = 11, .target = late, .offset = 0, .bytes = bytes("last")});
 
     check(finish(changer, memory, {.request_id = 12, .partial = last.partial, .target = late, .keep = true}).outcome == FileOutcome::done);
-    changer.undo(UndoFileChanges{.request_id = 13}, reply);
+    changer.undo(UndoFileChanges{.request_id = 13}, reply).value();
     check(std::filesystem::exists(target) && !std::filesystem::exists(late), "an arrival of its own goes back alone");
   }
 
@@ -264,7 +265,7 @@ namespace {
     std::vector<Byte> scratch(8192);
     DecodeStorage storage{scratch};
 
-    reader.list(ListDirectory{.request_id = 2, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, reply);
+    reader.list(ListDirectory{.request_id = 2, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, reply).value();
 
     const auto listing = Codec::decode<DirectoryContents>(reply.payload(), storage);
 

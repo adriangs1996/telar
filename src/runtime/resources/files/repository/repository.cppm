@@ -84,15 +84,15 @@ export namespace telar::runtime::resources::files {
 
     // Sends the RepositoryChanges of the repository `request.path` is in; one with an empty root
     // for a path outside any, or where git does not run.
-    void changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
     // Sends the RepositoryWorktrees of the repository `request.path` is in, as `git worktree list`
     // names them; one with an empty root for a path outside any, or where git does not run.
-    void worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
-    // Sends the FileInspection of `request.path`. Throws RequestError for a path that is not
+    // Sends the FileInspection of `request.path`. Fails (DiskError) for a path that is not
     // absolute or does not exist.
-    void inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
   private:
     using Clock = std::chrono::steady_clock;
@@ -163,5 +163,16 @@ export namespace telar::runtime::resources::files {
     ds::Vec<char, ConcurrentMemory> head_;
     ds::Vec<char, ConcurrentMemory> diff_;
   };
+
+  // What the files' entries ask of the repositories a path is in, each failure in the
+  // signature: files::Repository, or what a test stands in for it.
+  template <typename Repositories>
+  concept Versioned = requires(Repositories& repositories, const QueryChanges& changes, const QueryWorktrees& worktrees, const InspectFile& inspected, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    { repositories.changes(changes, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { repositories.worktrees(worktrees, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { repositories.inspect(inspected, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+  };
+
+  static_assert(Versioned<Repository>);
 
 }

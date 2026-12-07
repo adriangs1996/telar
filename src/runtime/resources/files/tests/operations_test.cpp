@@ -82,14 +82,14 @@ namespace {
     const std::atomic<bool> cancelled{false};
     EncodedReply reply{memory};
 
-    changer.change(ChangeFiles{.request_id = 3, .overwrite = overwrite, .operations = operations}, cancelled, reply);
+    changer.change(ChangeFiles{.request_id = 3, .overwrite = overwrite, .operations = operations}, cancelled, reply).value();
     return decode(reply, 3);
   }
 
   Changed undo(Changer& changer, ConcurrentMemory& memory) {
     EncodedReply reply{memory};
 
-    changer.undo(UndoFileChanges{.request_id = 5}, reply);
+    changer.undo(UndoFileChanges{.request_id = 5}, reply).value();
     return decode(reply, 5);
   }
 

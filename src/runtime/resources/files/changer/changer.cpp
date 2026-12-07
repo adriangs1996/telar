@@ -746,34 +746,36 @@ namespace telar::runtime::resources::files {
     return applied;
   }
 
-  void Changer::change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.joins) {
-      journal_.clear();
-    }
-
-    // Every operation first, then the results: a result views its path, which stays where it is
-    // once nothing more is kept.
-    ds::Vec<Applied, ConcurrentMemory> applied{memory_};
-    ds::Array<FileResult, FileLimits::maximum_results> results{};
-
-    applied.reserve(request.operations.size());
-    for (const auto& operation : request.operations) {
-      // The directories above one it makes, where the request asks for them: they stay when the
-      // change is taken back, as the ones a file written with them had made do.
-      if (request.parents && operation.kind == FileOperationKind::create_directory && acceptable(operation.target)) {
-        const Path parent{memory_, parentOf(trimmed(operation.target))};
-
-        static_cast<void>(createDirectories(parent));
+  dispatch::DiskResult<> Changer::change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.joins) {
+        journal_.clear();
       }
 
-      applied.push(apply(operation, request.overwrite, cancelled));
-    }
+      // Every operation first, then the results: a result views its path, which stays where it is
+      // once nothing more is kept.
+      ds::Vec<Applied, ConcurrentMemory> applied{memory_};
+      ds::Array<FileResult, FileLimits::maximum_results> results{};
 
-    for (std::size_t index = 0; index < applied.size(); ++index) {
-      results.atMut(index) = {.outcome = applied[index].outcome, .path = applied[index].path.view()};
-    }
+      applied.reserve(request.operations.size());
+      for (const auto& operation : request.operations) {
+        // The directories above one it makes, where the request asks for them: they stay when the
+        // change is taken back, as the ones a file written with them had made do.
+        if (request.parents && operation.kind == FileOperationKind::create_directory && acceptable(operation.target)) {
+          const Path parent{memory_, parentOf(trimmed(operation.target))};
 
-    reply.send(FilesChanged{.request_id = request.request_id, .undoable = !journal_.empty(), .results = results.view().first(applied.size())});
+          static_cast<void>(createDirectories(parent));
+        }
+
+        applied.push(apply(operation, request.overwrite, cancelled));
+      }
+
+      for (std::size_t index = 0; index < applied.size(); ++index) {
+        results.atMut(index) = {.outcome = applied[index].outcome, .path = applied[index].path.view()};
+      }
+
+      reply.send(FilesChanged{.request_id = request.request_id, .undoable = !journal_.empty(), .results = results.view().first(applied.size())});
+    });
   }
 
   FileOutcome Changer::revert(const Record& record) const {
@@ -829,18 +831,20 @@ namespace telar::runtime::resources::files {
     return FileOutcome::done;
   }
 
-  void Changer::undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply) {
-    ds::Array<FileResult, FileLimits::maximum_results> results{};
-    const auto count = std::min<std::size_t>(journal_.size(), results.size());
+  dispatch::DiskResult<> Changer::undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      ds::Array<FileResult, FileLimits::maximum_results> results{};
+      const auto count = std::min<std::size_t>(journal_.size(), results.size());
 
-    for (std::size_t index = 0; index < count; ++index) {
-      const auto& record = journal_[journal_.size() - 1 - index];
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto& record = journal_[journal_.size() - 1 - index];
 
-      results.atMut(index) = {.outcome = revert(record), .path = record.first.view()};
-    }
+        results.atMut(index) = {.outcome = revert(record), .path = record.first.view()};
+      }
 
-    reply.send(FilesChanged{.request_id = request.request_id, .undoable = false, .results = results.view().first(count)});
-    journal_.clear();
+      reply.send(FilesChanged{.request_id = request.request_id, .undoable = false, .results = results.view().first(count)});
+      journal_.clear();
+    });
   }
 
   namespace {
@@ -876,67 +880,69 @@ namespace telar::runtime::resources::files {
 
   }
 
-  void Changer::write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
-    if (!acceptable(request.target) || nameOf(request.target).size() > FileLimits::name_bytes) {
-      throw RequestError{FailureCode::invalid_request, "A file arrives at a plain absolute path"};
-    }
-
-    Path partial{memory_, request.partial};
-    FileDescriptor file;
-
-    if (request.partial.empty()) {
-      if (request.offset != 0) {
-        throw RequestError{FailureCode::invalid_request, "The first bytes of a file go at its start"};
+  dispatch::DiskResult<> Changer::write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!acceptable(request.target) || nameOf(request.target).size() > FileLimits::name_bytes) {
+        throw RequestError{FailureCode::invalid_request, "A file arrives at a plain absolute path"};
       }
 
-      static_cast<void>(abandon(arriving_idle));
-      if (arriving_.size() == arriving_limit) {
-        throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
+      Path partial{memory_, request.partial};
+      FileDescriptor file;
+
+      if (request.partial.empty()) {
+        if (request.offset != 0) {
+          throw RequestError{FailureCode::invalid_request, "The first bytes of a file go at its start"};
+        }
+
+        static_cast<void>(abandon(arriving_idle));
+        if (arriving_.size() == arriving_limit) {
+          throw RequestError{FailureCode::invalid_request, "Too many files arrive at once"};
+        }
+
+        if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
+          throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
+        }
+
+        partialFor(partial, request.target);
+        // Exclusive: what exists is never written over, and a link there is not followed.
+        file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
+      } else if (partialOf(request.partial, request.target)) {
+        file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
+      } else {
+        throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
       }
 
-      if (const Path parent{memory_, parentOf(request.target)}; request.parents && !createDirectories(parent)) {
-        throw RequestError{FailureCode::invalid_request, "The directory the file goes in could not be made"};
+      struct stat status{};
+      const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
+      if (!regular) {
+        throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
       }
 
-      partialFor(partial, request.target);
-      // Exclusive: what exists is never written over, and a link there is not followed.
-      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_CREAT, O_EXCL, O_NOFOLLOW, O_CLOEXEC), new_file)};
-    } else if (partialOf(request.partial, request.target)) {
-      file = FileDescriptor{openPath(partial, combineFlags(O_WRONLY, O_APPEND, O_NOFOLLOW, O_CLOEXEC))};
-    } else {
-      throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
-    }
-
-    struct stat status{};
-    const bool regular = file && sys::fstat(file.get(), status) == 0 && S_ISREG(status.st_mode);
-    if (!regular) {
-      throw RequestError{FailureCode::invalid_request, "The directory does not take the file that arrives"};
-    }
-
-    // A chunk that came twice, or out of turn, would leave a file that is not the one sent.
-    if (std::cmp_not_equal(status.st_size, request.offset)) {
-      throw RequestError{FailureCode::invalid_request, "The bytes do not go where the file that arrives ends"};
-    }
-
-    if (const int failure = writeDescriptor(file.get(), request.bytes); failure != 0) {
-      throw RequestError{FailureCode::invalid_request, "The file that arrives could not be written"};
-    }
-
-    // The file is known as arriving until it ends, with when it last did.
-    bool known = false;
-
-    for (auto& waited : arriving_.viewMut()) {
-      if (waited.partial.view() == partial.view()) {
-        waited.touched = Clock::now();
-        known = true;
+      // A chunk that came twice, or out of turn, would leave a file that is not the one sent.
+      if (std::cmp_not_equal(status.st_size, request.offset)) {
+        throw RequestError{FailureCode::invalid_request, "The bytes do not go where the file that arrives ends"};
       }
-    }
 
-    if (!known && arriving_.size() < arriving_limit) {
-      arriving_.push({.partial = Path{memory_, partial.view()}, .touched = Clock::now()});
-    }
+      if (const int failure = writeDescriptor(file.get(), request.bytes); failure != 0) {
+        throw RequestError{FailureCode::invalid_request, "The file that arrives could not be written"};
+      }
 
-    reply.send(FileWritten{.request_id = request.request_id, .partial = partial.view(), .size = request.offset + request.bytes.size()});
+      // The file is known as arriving until it ends, with when it last did.
+      bool known = false;
+
+      for (auto& waited : arriving_.viewMut()) {
+        if (waited.partial.view() == partial.view()) {
+          waited.touched = Clock::now();
+          known = true;
+        }
+      }
+
+      if (!known && arriving_.size() < arriving_limit) {
+        arriving_.push({.partial = Path{memory_, partial.view()}, .touched = Clock::now()});
+      }
+
+      reply.send(FileWritten{.request_id = request.request_id, .partial = partial.view(), .size = request.offset + request.bytes.size()});
+    });
   }
 
   std::size_t Changer::abandon(std::chrono::milliseconds idle) {
@@ -955,82 +961,86 @@ namespace telar::runtime::resources::files {
     return before - arriving_.size();
   }
 
-  void Changer::end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply) {
-    if (!acceptable(request.target) || !partialOf(request.partial, request.target)) {
-      throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
-    }
+  dispatch::DiskResult<> Changer::end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!acceptable(request.target) || !partialOf(request.partial, request.target)) {
+        throw RequestError{FailureCode::invalid_request, "That is no file arriving at this target"};
+      }
 
-    const Path partial{memory_, request.partial};
+      const Path partial{memory_, request.partial};
 
-    arriving_.retain([&](const Arriving& file) {
-      return file.partial.view() != request.partial;
+      arriving_.retain([&](const Arriving& file) {
+        return file.partial.view() != request.partial;
+      });
+
+      if (!request.keep) {
+        // What a transfer that stopped left behind: only what this runtime wrote under that name.
+        unlinkPath(partial);
+        reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::done});
+        return;
+      }
+
+      Path target{memory_, request.target};
+      bool renamed = false;
+
+      if (!statOf(partial)) {
+        reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::missing});
+        return;
+      }
+
+      // An arrival is a change of its own unless it joins the one before it.
+      if (!request.joins) {
+        journal_.clear();
+      }
+
+      if (statOf(target) && !clear(target, request.overwrite, renamed)) {
+        reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::refused});
+        return;
+      }
+
+      const auto published = renameAt(AT_FDCWD, partial, AT_FDCWD, target, RenameMode::create_only);
+      if (published != 0) {
+        reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = outcomeOf(sys::lastError())});
+        return;
+      }
+
+      const auto made = statOf(target);
+
+      remember(Step::created, target.view(), {}, made ? static_cast<std::uint64_t>(made->st_ino) : 0);
+      reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = renamed ? FileOutcome::renamed : FileOutcome::done, .path = target.view()});
     });
-
-    if (!request.keep) {
-      // What a transfer that stopped left behind: only what this runtime wrote under that name.
-      unlinkPath(partial);
-      reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::done});
-      return;
-    }
-
-    Path target{memory_, request.target};
-    bool renamed = false;
-
-    if (!statOf(partial)) {
-      reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::missing});
-      return;
-    }
-
-    // An arrival is a change of its own unless it joins the one before it.
-    if (!request.joins) {
-      journal_.clear();
-    }
-
-    if (statOf(target) && !clear(target, request.overwrite, renamed)) {
-      reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = FileOutcome::refused});
-      return;
-    }
-
-    const auto published = renameAt(AT_FDCWD, partial, AT_FDCWD, target, RenameMode::create_only);
-    if (published != 0) {
-      reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = outcomeOf(sys::lastError())});
-      return;
-    }
-
-    const auto made = statOf(target);
-
-    remember(Step::created, target.view(), {}, made ? static_cast<std::uint64_t>(made->st_ino) : 0);
-    reply.send(FileWriteEnded{.request_id = request.request_id, .outcome = renamed ? FileOutcome::renamed : FileOutcome::done, .path = target.view()});
   }
 
-  void Changer::commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.path.starts_with('/')) {
-      throw RequestError{FailureCode::invalid_request, "A commit needs an absolute directory"};
-    }
-
-    const ds::Array<std::string_view, 3> commit{"commit", "-m", request.message};
-    if (git(request.path, commit.view(), cancelled) != 0) {
-      throw RequestError{FailureCode::invalid_request, "git did not commit: nothing is staged, or a hook refused it"};
-    }
-
-    const ds::Array<std::string_view, 3> last{"log", "-1", "--format=%h%x09%s"};
-    std::string_view name;
-    std::string_view subject;
-
-    if (git(request.path, last.view(), cancelled) == 0) {
-      auto line = output_.view();
-
-      line = line.substr(0, line.find('\n'));
-
-      const auto tab = line.find('\t');
-      // No tab is past any commit's name too.
-      if (tab <= FileLimits::commit_bytes) {
-        name = line.substr(0, tab);
-        subject = line.substr(tab + 1, FileLimits::subject_bytes);
+  dispatch::DiskResult<> Changer::commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.path.starts_with('/')) {
+        throw RequestError{FailureCode::invalid_request, "A commit needs an absolute directory"};
       }
-    }
 
-    reply.send(ChangesCommitted{.request_id = request.request_id, .commit = name, .subject = subject});
+      const ds::Array<std::string_view, 3> commit{"commit", "-m", request.message};
+      if (git(request.path, commit.view(), cancelled) != 0) {
+        throw RequestError{FailureCode::invalid_request, "git did not commit: nothing is staged, or a hook refused it"};
+      }
+
+      const ds::Array<std::string_view, 3> last{"log", "-1", "--format=%h%x09%s"};
+      std::string_view name;
+      std::string_view subject;
+
+      if (git(request.path, last.view(), cancelled) == 0) {
+        auto line = output_.view();
+
+        line = line.substr(0, line.find('\n'));
+
+        const auto tab = line.find('\t');
+        // No tab is past any commit's name too.
+        if (tab <= FileLimits::commit_bytes) {
+          name = line.substr(0, tab);
+          subject = line.substr(tab + 1, FileLimits::subject_bytes);
+        }
+      }
+
+      reply.send(ChangesCommitted{.request_id = request.request_id, .commit = name, .subject = subject});
+    });
   }
 
 }

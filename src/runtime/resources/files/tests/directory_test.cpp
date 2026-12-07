@@ -2,6 +2,7 @@
 #include <unistd.h>
 
 import std;
+import telar.runtime.dispatch;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
@@ -33,7 +34,7 @@ namespace {
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};
 
-    reader.list(ListDirectory{.request_id = 7, .path = path, .skip = skip, .limit = limit}, reply);
+    reader.list(ListDirectory{.request_id = 7, .path = path, .skip = skip, .limit = limit}, reply).value();
 
     const auto listing = Codec::decode<DirectoryContents>(reply.payload(), storage);
     Listed listed{.total = listing.total, .skip = listing.skip};
@@ -109,7 +110,7 @@ namespace {
       std::vector<Byte> scratch(64 * 1024);
       DecodeStorage storage{scratch};
 
-      reader.list(ListDirectory{.request_id = 9, .path = root, .skip = skip, .limit = 2}, reply);
+      reader.list(ListDirectory{.request_id = 9, .path = root, .skip = skip, .limit = 2}, reply).value();
 
       const auto listing = Codec::decode<DirectoryContents>(reply.payload(), storage);
       Listed listed{.total = listing.total, .skip = listing.skip};
@@ -151,8 +152,8 @@ namespace {
     const auto refused = [&](std::string_view path) {
       try {
         list(memory, path);
-      } catch (const RequestError& error) {
-        return error.code() == FailureCode::invalid_request;
+      } catch (const std::bad_expected_access<dispatch::DiskError>& error) {
+        return error.error().code() == FailureCode::invalid_request;
       }
 
       return false;
@@ -185,7 +186,7 @@ namespace {
     std::vector<Byte> scratch(256 * 1024);
     DecodeStorage storage{scratch};
 
-    reader.measure(MeasureDirectory{.request_id = 9, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, cancelled, reply);
+    reader.measure(MeasureDirectory{.request_id = 9, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, cancelled, reply).value();
 
     const auto sizes = Codec::decode<DirectorySizes>(reply.payload(), storage);
 
@@ -198,8 +199,8 @@ namespace {
     bool refused = false;
 
     try {
-      reader.measure(MeasureDirectory{.request_id = 10, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, already, reply);
-    } catch (const RequestError&) {
+      reader.measure(MeasureDirectory{.request_id = 10, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, already, reply).value();
+    } catch (const std::bad_expected_access<dispatch::DiskError>&) {
       refused = true;
     }
 
@@ -226,7 +227,7 @@ namespace {
     DecodeStorage storage{scratch};
     std::uint64_t request = 0;
     const auto measured = [&](std::string_view name) {
-      reader.measure(MeasureDirectory{.request_id = ++request, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, cancelled, reply);
+      reader.measure(MeasureDirectory{.request_id = ++request, .path = root, .skip = 0, .limit = FileLimits::maximum_entries}, cancelled, reply).value();
 
       for (const auto& size : Codec::decode<DirectorySizes>(reply.payload(), storage).sizes) {
         if (size.name == name) {

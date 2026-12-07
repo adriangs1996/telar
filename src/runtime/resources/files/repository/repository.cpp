@@ -412,81 +412,83 @@ namespace telar::runtime::resources::files {
     kept.read = now;
   }
 
-  void Repository::changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.path.starts_with('/')) {
-      throw RequestError{FailureCode::invalid_request, "A repository's changes need an absolute directory"};
-    }
-
-    record_.clear();
-    oversized_ = false;
-    text_.clear();
-    changes_.clear();
-    cursor_ = 0;
-    root_.clear();
-    branch_.clear();
-    commit_.clear();
-    upstream_.clear();
-    unpushed_ = 0;
-    base_.clear();
-    ahead_ = 0;
-    truncated_ = false;
-
-    const auto deadline = Clock::now() + status_time;
-
-    try {
-      GitRepository git{memory_, request.path, deadline, cancelled};
-
-      root_.assign(git.run({"rev-parse", "--show-toplevel"}));
-      static_cast<void>(git.stream({"status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignored=traditional"}, [&](std::span<const Byte> bytes) {
-        return feed(bytes, [&](std::string_view record) {
-          return keep(record);
-        });
-      },
-          deadline));
-      measureBase(git);
-
-      const auto counted = [&](std::span<const Byte> bytes) {
-        return feed(bytes, [&](std::string_view record) {
-          count(record);
-          return true;
-        });
-      };
-
-      // The lines of what the working tree changed, then of what the index holds.
-      if (!changes_.empty()) {
-        record_.clear();
-        static_cast<void>(git.stream({"diff", "--numstat", "-z", "--no-renames"}, counted, deadline));
-        record_.clear();
-        static_cast<void>(git.stream({"diff", "--cached", "--numstat", "-z", "--no-renames"}, counted, deadline));
+  dispatch::DiskResult<> Repository::changes(const QueryChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.path.starts_with('/')) {
+        throw RequestError{FailureCode::invalid_request, "A repository's changes need an absolute directory"};
       }
-    } catch (const SystemError&) {
-      // Without git every path shows as committed.
+
+      record_.clear();
+      oversized_ = false;
+      text_.clear();
+      changes_.clear();
+      cursor_ = 0;
       root_.clear();
-    } catch (const RequestError&) {
-      // Outside a repository, or out of time: what was read by then is what there is.
-      if (changes_.empty()) {
+      branch_.clear();
+      commit_.clear();
+      upstream_.clear();
+      unpushed_ = 0;
+      base_.clear();
+      ahead_ = 0;
+      truncated_ = false;
+
+      const auto deadline = Clock::now() + status_time;
+
+      try {
+        GitRepository git{memory_, request.path, deadline, cancelled};
+
+        root_.assign(git.run({"rev-parse", "--show-toplevel"}));
+        static_cast<void>(git.stream({"status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=normal", "--ignored=traditional"}, [&](std::span<const Byte> bytes) {
+          return feed(bytes, [&](std::string_view record) {
+            return keep(record);
+          });
+        },
+            deadline));
+        measureBase(git);
+
+        const auto counted = [&](std::span<const Byte> bytes) {
+          return feed(bytes, [&](std::string_view record) {
+            count(record);
+            return true;
+          });
+        };
+
+        // The lines of what the working tree changed, then of what the index holds.
+        if (!changes_.empty()) {
+          record_.clear();
+          static_cast<void>(git.stream({"diff", "--numstat", "-z", "--no-renames"}, counted, deadline));
+          record_.clear();
+          static_cast<void>(git.stream({"diff", "--cached", "--numstat", "-z", "--no-renames"}, counted, deadline));
+        }
+      } catch (const SystemError&) {
+        // Without git every path shows as committed.
         root_.clear();
-      } else {
-        truncated_ = true;
+      } catch (const RequestError&) {
+        // Outside a repository, or out of time: what was read by then is what there is.
+        if (changes_.empty()) {
+          root_.clear();
+        } else {
+          truncated_ = true;
+        }
       }
-    }
 
-    ds::Vec<FileChange, ConcurrentMemory> listed{memory_};
+      ds::Vec<FileChange, ConcurrentMemory> listed{memory_};
 
-    listed.reserve(changes_.size());
-    for (const auto& change : changes_) {
-      listed.push({.path = pathOf(change), .staged = change.staged, .unstaged = change.unstaged, .added = change.added, .removed = change.removed});
-    }
+      listed.reserve(changes_.size());
+      for (const auto& change : changes_) {
+        listed.push({.path = pathOf(change), .staged = change.staged, .unstaged = change.unstaged, .added = change.added, .removed = change.removed});
+      }
 
-    reply.send(RepositoryChanges{
-        .request_id = request.request_id,
-        .path = request.path,
-        .root = root_.view().size() > FileLimits::path_bytes ? std::string_view{} : root_.view(),
-        .branch = valid(branch_.view()) ? branch_.view() : std::string_view{},
-        .base = valid(base_.view()) ? base_.view() : std::string_view{},
-        .ahead = ahead_,
-        .truncated = truncated_,
-        .changes = listed.view(),
+      reply.send(RepositoryChanges{
+          .request_id = request.request_id,
+          .path = request.path,
+          .root = root_.view().size() > FileLimits::path_bytes ? std::string_view{} : root_.view(),
+          .branch = valid(branch_.view()) ? branch_.view() : std::string_view{},
+          .base = valid(base_.view()) ? base_.view() : std::string_view{},
+          .ahead = ahead_,
+          .truncated = truncated_,
+          .changes = listed.view(),
+      });
     });
   }
 
@@ -603,111 +605,115 @@ namespace telar::runtime::resources::files {
     }
   }
 
-  void Repository::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.path.starts_with('/')) {
-      throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
-    }
+  dispatch::DiskResult<> Repository::worktrees(const QueryWorktrees& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.path.starts_with('/')) {
+        throw RequestError{FailureCode::invalid_request, "A repository's worktrees need an absolute directory"};
+      }
 
-    record_.clear();
-    oversized_ = false;
-    listing_.clear();
-
-    const auto deadline = Clock::now() + status_time;
-    bool cut = false;
-
-    try {
-      GitRepository git{memory_, request.path, deadline, cancelled};
-
-      // `-z` ends each record with a NUL, so that no path can write a record of its own. Outside
-      // a repository git lists nothing.
-      static_cast<void>(git.stream({"worktree", "list", "--porcelain", "-z"}, [&](std::span<const Byte> bytes) {
-        return feed(bytes, [&](std::string_view record) {
-          return listing_.take(record);
-        });
-      },
-          deadline));
-    } catch (const SystemError&) {
+      record_.clear();
+      oversized_ = false;
       listing_.clear();
-    } catch (const RequestError&) {
-      // Outside a repository, with a git too old for `-z`, or out of time: what was read by
-      // then is what there is.
-      cut = !listing_.empty();
-    }
 
-    ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory_};
+      const auto deadline = Clock::now() + status_time;
+      bool cut = false;
 
-    WorktreeListing::list(listing_, listed);
-    reply.send(RepositoryWorktrees{
-        .request_id = request.request_id,
-        .path = request.path,
-        .truncated = cut || listing_.truncated(),
-        .worktrees = listed.view(),
+      try {
+        GitRepository git{memory_, request.path, deadline, cancelled};
+
+        // `-z` ends each record with a NUL, so that no path can write a record of its own. Outside
+        // a repository git lists nothing.
+        static_cast<void>(git.stream({"worktree", "list", "--porcelain", "-z"}, [&](std::span<const Byte> bytes) {
+          return feed(bytes, [&](std::string_view record) {
+            return listing_.take(record);
+          });
+        },
+            deadline));
+      } catch (const SystemError&) {
+        listing_.clear();
+      } catch (const RequestError&) {
+        // Outside a repository, with a git too old for `-z`, or out of time: what was read by
+        // then is what there is.
+        cut = !listing_.empty();
+      }
+
+      ds::Vec<RepositoryWorktree, ConcurrentMemory> listed{memory_};
+
+      WorktreeListing::list(listing_, listed);
+      reply.send(RepositoryWorktrees{
+          .request_id = request.request_id,
+          .path = request.path,
+          .truncated = cut || listing_.truncated(),
+          .worktrees = listed.view(),
+      });
     });
   }
 
-  void Repository::inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    if (!request.path.starts_with('/') || request.path.size() < 2) {
-      throw RequestError{FailureCode::invalid_request, "A preview needs an absolute path"};
-    }
-
-    struct stat status{};
-
-    if (lstatPath(request.path, status) != 0) {
-      throw RequestError{FailureCode::invalid_request, "The path does not exist"};
-    }
-
-    const auto kind = kindOf(status.st_mode);
-    const auto size = static_cast<std::uint64_t>(std::max<off_t>(0, status.st_size));
-    ds::Array<char, FileLimits::path_bytes> target{};
-    std::size_t target_size = 0;
-
-    if (kind == FileKind::link) {
-      const auto read = readlinkPath(request.path, target.viewMut());
-
-      target_size = read < 0 ? 0 : static_cast<std::size_t>(read);
-    }
-
-    head_.clear();
-
-    auto head = kind == FileKind::file ? readHead(head_, request.path, size) : Head{};
-
-    // The last commit that changed it, and the diff of what is not committed.
-    Commit commit;
-    ds::String<ConcurrentMemory> subject{memory_};
-
-    diff_.clear();
-
-    const auto place = placeOf(request.path);
-    const auto deadline = Clock::now() + inspection_time;
-
-    try {
-      GitRepository git{memory_, place.directory, deadline, cancelled};
-
-      commit = lastCommit(git, place.name, subject);
-      if (kind == FileKind::file) {
-        head.truncated = readDiff(git, place.name, deadline, diff_) || head.truncated;
+  dispatch::DiskResult<> Repository::inspect(const InspectFile& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      if (!request.path.starts_with('/') || request.path.size() < 2) {
+        throw RequestError{FailureCode::invalid_request, "A preview needs an absolute path"};
       }
-    } catch (const SystemError&) {  // NOLINT(bugprone-empty-catch): without git a preview shows the file alone
-    } catch (const RequestError&) { // NOLINT(bugprone-empty-catch): outside a repository a preview shows the file alone
-    }
 
-    const auto diff = hunksOf(std::string_view{diff_.data(), diff_.size()});
-    const std::string_view link{target.data(), target_size};
+      struct stat status{};
 
-    reply.send(FileInspection{
-        .request_id = request.request_id,
-        .path = request.path,
-        .kind = kind,
-        .size = size,
-        .identity = identityOf(status),
-        .target = link.contains('\0') ? std::string_view{} : link,
-        .binary = head.binary,
-        .truncated = head.truncated,
-        .text = std::string_view{head_.data(), head_.size()},
-        .commit = std::string_view{commit.hash.data(), commit.size},
-        .committed_seconds = commit.seconds,
-        .subject = valid(subject.view()) ? subject.view() : std::string_view{},
-        .diff = valid(diff) ? diff : std::string_view{},
+      if (lstatPath(request.path, status) != 0) {
+        throw RequestError{FailureCode::invalid_request, "The path does not exist"};
+      }
+
+      const auto kind = kindOf(status.st_mode);
+      const auto size = static_cast<std::uint64_t>(std::max<off_t>(0, status.st_size));
+      ds::Array<char, FileLimits::path_bytes> target{};
+      std::size_t target_size = 0;
+
+      if (kind == FileKind::link) {
+        const auto read = readlinkPath(request.path, target.viewMut());
+
+        target_size = read < 0 ? 0 : static_cast<std::size_t>(read);
+      }
+
+      head_.clear();
+
+      auto head = kind == FileKind::file ? readHead(head_, request.path, size) : Head{};
+
+      // The last commit that changed it, and the diff of what is not committed.
+      Commit commit;
+      ds::String<ConcurrentMemory> subject{memory_};
+
+      diff_.clear();
+
+      const auto place = placeOf(request.path);
+      const auto deadline = Clock::now() + inspection_time;
+
+      try {
+        GitRepository git{memory_, place.directory, deadline, cancelled};
+
+        commit = lastCommit(git, place.name, subject);
+        if (kind == FileKind::file) {
+          head.truncated = readDiff(git, place.name, deadline, diff_) || head.truncated;
+        }
+      } catch (const SystemError&) {  // NOLINT(bugprone-empty-catch): without git a preview shows the file alone
+      } catch (const RequestError&) { // NOLINT(bugprone-empty-catch): outside a repository a preview shows the file alone
+      }
+
+      const auto diff = hunksOf(std::string_view{diff_.data(), diff_.size()});
+      const std::string_view link{target.data(), target_size};
+
+      reply.send(FileInspection{
+          .request_id = request.request_id,
+          .path = request.path,
+          .kind = kind,
+          .size = size,
+          .identity = identityOf(status),
+          .target = link.contains('\0') ? std::string_view{} : link,
+          .binary = head.binary,
+          .truncated = head.truncated,
+          .text = std::string_view{head_.data(), head_.size()},
+          .commit = std::string_view{commit.hash.data(), commit.size},
+          .committed_seconds = commit.seconds,
+          .subject = valid(subject.view()) ? subject.view() : std::string_view{},
+          .diff = valid(diff) ? diff : std::string_view{},
+      });
     });
   }
 

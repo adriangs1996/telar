@@ -17,9 +17,22 @@ export namespace telar::runtime::resources::files {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Content>, dispatch::Writes<Changer>, dispatch::Writes<Directory>>;
 
-    static void run(Content& content, Changer& changer, Directory& directory, const telar::ReadFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Content& content, Changer& changer, Directory& directory, const telar::WriteFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Content& content, Changer& changer, Directory& directory, const telar::EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Reading Contents, Changing Changes, Listing Lister>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Contents& content, Changes& /*changer*/, Lister& /*directory*/, const telar::ReadFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      return content.read(request, reply);
+    }
+
+    template <Reading Contents, Changing Changes, Listing Lister>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Contents& /*content*/, Changes& changer, Lister& /*directory*/, const telar::WriteFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      return changer.write(request, reply);
+    }
+
+    template <Reading Contents, Changing Changes, Listing Lister>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Contents& /*content*/, Changes& changer, Lister& directory, const telar::EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      // What is below a directory changes without the directory changing: no size stands.
+      directory.forget();
+      return changer.end(request, reply);
+    }
   };
 
 }

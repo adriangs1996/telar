@@ -15,7 +15,10 @@ export namespace telar::runtime::resources::worktrees {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Calls<resources::Files>>;
 
-    static void run(resources::Files& files, const telar::QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <WorktreeListing Repositories>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Repositories& files, const telar::QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return files.listWorktrees(request, reply, context);
+    }
   };
 
 }

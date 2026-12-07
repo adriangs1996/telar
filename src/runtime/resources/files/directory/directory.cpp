@@ -155,21 +155,23 @@ namespace telar::runtime::resources::files {
     read_ = identity;
   }
 
-  void Directory::list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply) {
-    // The first page reads the directory as it is now, which is what reading it again asks for.
-    read(request.path, request.skip != 0);
+  dispatch::DiskResult<> Directory::list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      // The first page reads the directory as it is now, which is what reading it again asks for.
+      read(request.path, request.skip != 0);
 
-    ds::Array<DirectoryEntry, FileLimits::maximum_entries> entries{};
-    const auto first = std::min<std::size_t>(request.skip, items_.size());
-    const auto count = std::min<std::size_t>(request.limit, items_.size() - first);
+      ds::Array<DirectoryEntry, FileLimits::maximum_entries> entries{};
+      const auto first = std::min<std::size_t>(request.skip, items_.size());
+      const auto count = std::min<std::size_t>(request.limit, items_.size() - first);
 
-    for (std::size_t index = 0; index < count; ++index) {
-      const auto& item = items_[first + index];
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto& item = items_[first + index];
 
-      entries.atMut(index) = {.name = nameOf(item), .kind = item.kind, .directory = item.directory, .size = item.size, .identity = item.identity};
-    }
+        entries.atMut(index) = {.name = nameOf(item), .kind = item.kind, .directory = item.directory, .size = item.size, .identity = item.identity};
+      }
 
-    reply.send(DirectoryContents{.request_id = request.request_id, .path = request.path, .skip = static_cast<std::uint32_t>(first), .total = total_, .entries = entries.view().first(count)});
+      reply.send(DirectoryContents{.request_id = request.request_id, .path = request.path, .skip = static_cast<std::uint32_t>(first), .total = total_, .entries = entries.view().first(count)});
+    });
   }
 
   void Directory::add(int parent, std::string_view name, std::size_t depth, Measure& measure) { // NOLINT(misc-no-recursion): a tree is walked measured_depth directories deep at most
@@ -247,56 +249,58 @@ namespace telar::runtime::resources::files {
     static_cast<void>(sizes_.assign(seen.inode, Sized{.seen = seen, .bytes = measure.bytes - before, .measured = now}));
   }
 
-  void Directory::measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
-    // Told to end before it began, it reads nothing: the listing held is left for whoever
-    // asked for it.
-    if (cancelled.load(std::memory_order_relaxed)) {
-      throw RequestError{FailureCode::resource_limit, gave_way};
-    }
-
-    read(request.path, true);
-
-    const FileDescriptor directory{openPath(path_.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
-    if (!directory) {
-      refuse(sys::lastError());
-    }
-
-    ds::Array<DirectorySize, FileLimits::maximum_entries> sizes{};
-    std::size_t measured = 0;
-    const auto first = std::min<std::size_t>(request.skip, items_.size());
-    const auto count = std::min<std::size_t>(request.limit, items_.size() - first);
-    const auto deadline = Clock::now() + measure_time;
-
-    for (std::size_t index = 0; index < count; ++index) {
-      const auto& item = items_[first + index];
-      if (item.kind != FileKind::directory) {
-        continue;
+  dispatch::DiskResult<> Directory::measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    return dispatch::onDisk([&] {
+      // Told to end before it began, it reads nothing: the listing held is left for whoever
+      // asked for it.
+      if (cancelled.load(std::memory_order_relaxed)) {
+        throw RequestError{FailureCode::resource_limit, gave_way};
       }
 
-      const auto name = nameOf(item);
-      Measure measure{.deadline = deadline, .cancelled = cancelled};
+      read(request.path, true);
 
-      counted_.clear();
-
-      const bool late = cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline;
-      if (late) {
-        measure.complete = false;
+      const FileDescriptor directory{openPath(path_.view(), combineFlags(O_RDONLY, O_DIRECTORY, O_CLOEXEC))};
+      if (!directory) {
+        refuse(sys::lastError());
       }
 
-      if (struct stat status{}; !late && fstatAtPath(directory.get(), name, status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
-        addSized(directory.get(), name, seenAs<Seen>(status), 0, measure);
+      ds::Array<DirectorySize, FileLimits::maximum_entries> sizes{};
+      std::size_t measured = 0;
+      const auto first = std::min<std::size_t>(request.skip, items_.size());
+      const auto count = std::min<std::size_t>(request.limit, items_.size() - first);
+      const auto deadline = Clock::now() + measure_time;
+
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto& item = items_[first + index];
+        if (item.kind != FileKind::directory) {
+          continue;
+        }
+
+        const auto name = nameOf(item);
+        Measure measure{.deadline = deadline, .cancelled = cancelled};
+
+        counted_.clear();
+
+        const bool late = cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline;
+        if (late) {
+          measure.complete = false;
+        }
+
+        if (struct stat status{}; !late && fstatAtPath(directory.get(), name, status, AT_SYMLINK_NOFOLLOW) == 0 && S_ISDIR(status.st_mode)) {
+          addSized(directory.get(), name, seenAs<Seen>(status), 0, measure);
+        }
+
+        sizes.atMut(measured++) = {.name = name, .bytes = measure.bytes, .complete = measure.complete};
       }
 
-      sizes.atMut(measured++) = {.name = name, .bytes = measure.bytes, .complete = measure.complete};
-    }
+      // Told to end on its way, it answers as one told before it began: what it finished is
+      // remembered, and the window asks again for what it still shows.
+      if (cancelled.load(std::memory_order_relaxed)) {
+        throw RequestError{FailureCode::resource_limit, gave_way};
+      }
 
-    // Told to end on its way, it answers as one told before it began: what it finished is
-    // remembered, and the window asks again for what it still shows.
-    if (cancelled.load(std::memory_order_relaxed)) {
-      throw RequestError{FailureCode::resource_limit, gave_way};
-    }
-
-    reply.send(DirectorySizes{.request_id = request.request_id, .path = request.path, .sizes = sizes.view().first(measured)});
+      reply.send(DirectorySizes{.request_id = request.request_id, .path = request.path, .sizes = sizes.view().first(measured)});
+    });
   }
 
 }

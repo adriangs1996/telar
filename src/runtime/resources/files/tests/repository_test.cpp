@@ -1,6 +1,7 @@
 #include <cstdlib>
 
 import std;
+import telar.runtime.dispatch;
 import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
@@ -87,7 +88,7 @@ namespace {
     std::vector<Byte> scratch(512 * 1024);
     DecodeStorage storage{scratch};
 
-    reader.changes(QueryChanges{.request_id = 11, .path = root + "/docs"}, cancelled, reply);
+    reader.changes(QueryChanges{.request_id = 11, .path = root + "/docs"}, cancelled, reply).value();
 
     const auto changes = Codec::decode<RepositoryChanges>(reply.payload(), storage);
     std::vector<Change> listed;
@@ -109,7 +110,7 @@ namespace {
 
     TemporaryDirectory plain{"/tmp/telar-plain-XXXXXX"};
 
-    reader.changes(QueryChanges{.request_id = 12, .path = plain.path()}, cancelled, reply);
+    reader.changes(QueryChanges{.request_id = 12, .path = plain.path()}, cancelled, reply).value();
 
     const auto outside = Codec::decode<RepositoryChanges>(reply.payload(), storage);
 
@@ -132,7 +133,7 @@ namespace {
     DecodeStorage storage{scratch};
     std::uint64_t request = 0;
     const auto measured = [&] {
-      reader.changes(QueryChanges{.request_id = ++request, .path = root}, cancelled, reply);
+      reader.changes(QueryChanges{.request_id = ++request, .path = root}, cancelled, reply).value();
 
       const auto changes = Codec::decode<RepositoryChanges>(reply.payload(), storage);
 
@@ -184,7 +185,7 @@ namespace {
     std::vector<Byte> scratch(512 * 1024);
     DecodeStorage storage{scratch};
     const auto inspect = [&](const std::string& path) {
-      reader.inspect(InspectFile{.request_id = 13, .path = path}, cancelled, reply);
+      reader.inspect(InspectFile{.request_id = 13, .path = path}, cancelled, reply).value();
       return Codec::decode<FileInspection>(reply.payload(), storage);
     };
 
@@ -210,8 +211,8 @@ namespace {
 
     try {
       inspect(root + "/missing");
-    } catch (const RequestError& error) {
-      refused = error.code() == FailureCode::invalid_request;
+    } catch (const std::bad_expected_access<dispatch::DiskError>& error) {
+      refused = error.error().code() == FailureCode::invalid_request;
     }
 
     check(refused, "a path that does not exist is refused");
@@ -246,7 +247,7 @@ namespace {
 
     // Asked from a directory of a linked worktree: git lists them all, the repository's own first.
     std::filesystem::create_directories(feature + "/docs");
-    reader.worktrees(QueryWorktrees{.request_id = 21, .path = feature + "/docs"}, cancelled, reply);
+    reader.worktrees(QueryWorktrees{.request_id = 21, .path = feature + "/docs"}, cancelled, reply).value();
 
     const auto listed = Codec::decode<RepositoryWorktrees>(reply.payload(), storage);
 
@@ -273,7 +274,7 @@ namespace {
 
     TemporaryDirectory plain{"/tmp/telar-plain-XXXXXX"};
 
-    reader.worktrees(QueryWorktrees{.request_id = 22, .path = plain.path()}, cancelled, reply);
+    reader.worktrees(QueryWorktrees{.request_id = 22, .path = plain.path()}, cancelled, reply).value();
 
     const auto outside = Codec::decode<RepositoryWorktrees>(reply.payload(), storage);
 

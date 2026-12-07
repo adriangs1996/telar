@@ -16,9 +16,21 @@ export namespace telar::runtime::resources::files {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Directory>, dispatch::Writes<Repository>>;
 
-    static void run(Directory& directory, Repository& repository, const telar::ListDirectory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Directory& directory, Repository& repository, const telar::MeasureDirectory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Directory& directory, Repository& repository, const telar::InspectFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Listing Lister, Versioned Repositories>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& directory, Repositories& /*repository*/, const telar::ListDirectory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      return directory.list(request, reply);
+    }
+
+    template <Listing Lister, Versioned Repositories>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& directory, Repositories& /*repository*/, const telar::MeasureDirectory& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return directory.measure(request, context.cancellation(), reply);
+    }
+
+    template <Listing Lister, Versioned Repositories>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& /*directory*/, Repositories& repository, const telar::InspectFile& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return repository.inspect(request, context.cancellation(), reply);
+    }
+
     static void run(Directory& directory, Repository& repository, const telar::LocateHome& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
   };
 

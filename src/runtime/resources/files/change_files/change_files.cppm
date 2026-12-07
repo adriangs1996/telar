@@ -18,10 +18,28 @@ export namespace telar::runtime::resources::files {
     static constexpr dispatch::Thread thread = dispatch::Thread::workers;
     using Access = dispatch::Access<dispatch::Writes<Directory>, dispatch::Writes<Repository>, dispatch::Writes<Changer>>;
 
-    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::QueryChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::ChangeFiles& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
-    static void run(Directory& directory, Repository& repository, Changer& changer, const telar::CommitChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    template <Listing Lister, Versioned Repositories, Changing Changes>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& /*directory*/, Repositories& repository, Changes& /*changer*/, const telar::QueryChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return repository.changes(request, context.cancellation(), reply);
+    }
+
+    template <Listing Lister, Versioned Repositories, Changing Changes>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& directory, Repositories& /*repository*/, Changes& changer, const telar::ChangeFiles& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      // What is below a directory changes without the directory changing: no size stands.
+      directory.forget();
+      return changer.change(request, context.cancellation(), reply);
+    }
+
+    template <Listing Lister, Versioned Repositories, Changing Changes>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& directory, Repositories& /*repository*/, Changes& changer, const telar::UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& /*context*/) {
+      directory.forget();
+      return changer.undo(request, reply);
+    }
+
+    template <Listing Lister, Versioned Repositories, Changing Changes>
+    [[tbc::generic]] inline static dispatch::DiskResult<> run(Lister& /*directory*/, Repositories& /*repository*/, Changes& changer, const telar::CommitChanges& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+      return changer.commit(request, context.cancellation(), reply);
+    }
   };
 
 }

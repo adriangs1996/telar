@@ -20,8 +20,8 @@ namespace telar::runtime::resources {
     return touches_;
   }
 
-  void Files::listWorktrees(const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
-    repository_.worktrees(request, context.cancellation(), reply);
+  dispatch::DiskResult<> Files::listWorktrees(const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+    return repository_.worktrees(request, context.cancellation(), reply);
   }
 
 }

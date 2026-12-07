@@ -30,26 +30,26 @@ export namespace telar::runtime::resources::files {
 
     // Applies the operations of `request` in order and sends its FilesChanged. An operation that
     // fails leaves the ones after it to run; once `cancelled` is set, the rest fail.
-    void change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> change(const ChangeFiles& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
     // Takes back what the last `change` did, its last step first, and sends its FilesChanged. A
     // step whose result was changed since is left alone and says so.
-    void undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> undo(const UndoFileChanges& request, EncodedReply<ConcurrentMemory>& reply);
 
-    // Commits what the index holds and sends its ChangesCommitted. Throws RequestError when git
+    // Commits what the index holds and sends its ChangesCommitted. Fails (DiskError) when git
     // refuses.
-    void commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> commit(const CommitChanges& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
     // Takes bytes of a file that arrives from another machine and sends its FileWritten. The
     // first chunk makes the partial, beside the target and under a name of the runtime's own; a
-    // later one goes at the end of the partial it names. Throws RequestError for a target that
+    // later one goes at the end of the partial it names. Fails (DiskError) for a target that
     // is no plain absolute path, a partial that is not one of this target, and an offset that is
     // not where the partial ends.
-    void write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> write(const WriteFile& request, EncodedReply<ConcurrentMemory>& reply);
 
     // Ends a file that arrived and sends its FileWriteEnded: the partial takes the target's
     // name, as a new file of the last change, which `undo` takes back with it; or it is removed.
-    void end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> end(const EndFileWrite& request, EncodedReply<ConcurrentMemory>& reply);
 
     // Removes the files that were arriving and that no chunk reached for `idle`: a window that
     // closed, or whose connection ended, ends no transfer itself. Returns how many. Every file
@@ -115,5 +115,18 @@ export namespace telar::runtime::resources::files {
     // What git wrote last.
     ds::String<ConcurrentMemory> output_;
   };
+
+  // What the files' entries change on disk, each failure in the signature: files::Changer, or
+  // what a test stands in for it.
+  template <typename Changes>
+  concept Changing = requires(Changes& changes, const ChangeFiles& changed, const UndoFileChanges& undone, const CommitChanges& committed, const WriteFile& written, const EndFileWrite& ended, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    { changes.change(changed, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { changes.undo(undone, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { changes.commit(committed, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { changes.write(written, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { changes.end(ended, reply) } -> std::same_as<dispatch::DiskResult<>>;
+  };
+
+  static_assert(Changing<Changer>);
 
 }

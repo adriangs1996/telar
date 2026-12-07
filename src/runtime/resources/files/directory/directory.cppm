@@ -35,14 +35,14 @@ export namespace telar::runtime::resources::files {
 
     explicit Directory(ConcurrentMemory& memory);
 
-    // Sends the DirectoryContents of `request`. Throws RequestError for a path that is not an
+    // Sends the DirectoryContents of `request`. Fails (DiskError) for a path that is not an
     // absolute directory this account may read.
-    void list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply);
+    [[nodiscard]] dispatch::DiskResult<> list(const ListDirectory& request, EncodedReply<ConcurrentMemory>& reply);
 
     // Sends the DirectorySizes of the directories in the page `request` names, measured until
     // `measure_time` passed: the ones it did not finish say so. With `cancelled` set, before it
-    // begins or on its way, it throws RequestError: its sizes gave way to another request.
-    void measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
+    // begins or on its way, it fails (DiskError): its sizes gave way to another request.
+    [[nodiscard]] dispatch::DiskResult<> measure(const MeasureDirectory& request, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply);
 
     // Forgets the sizes it remembers: the files changed under them.
     void forget() noexcept;
@@ -114,5 +114,16 @@ export namespace telar::runtime::resources::files {
     // The sizes remembered, by inode.
     ds::Map<std::uint64_t, Sized, ConcurrentMemory> sizes_;
   };
+
+  // What the files' entries do with the directories they list, each failure in the signature:
+  // files::Directory, or what a test stands in for it.
+  template <typename Lister>
+  concept Listing = requires(Lister& lister, const ListDirectory& listed, const MeasureDirectory& measured, const std::atomic<bool>& cancelled, EncodedReply<ConcurrentMemory>& reply) {
+    { lister.list(listed, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    { lister.measure(measured, cancelled, reply) } -> std::same_as<dispatch::DiskResult<>>;
+    lister.forget();
+  };
+
+  static_assert(Listing<Directory>);
 
 }

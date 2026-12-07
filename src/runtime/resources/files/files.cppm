@@ -28,7 +28,7 @@ export namespace telar::runtime::resources {
     explicit Files(ConcurrentMemory& memory);
 
     // Sends the RepositoryWorktrees of the repository `request.path` is in, for the worktrees.
-    void listWorktrees(const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
+    [[nodiscard]] dispatch::DiskResult<> listWorktrees(const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context);
 
     // Who touched which file: the runtime notes there what its panes do, from its own thread.
     [[nodiscard]] files::Touches& touches() noexcept;
@@ -77,5 +77,14 @@ export namespace telar::runtime::resources {
     files::Changer changer_;
     files::Touches touches_;
   };
+
+  // What the worktrees ask of the files, each failure in the signature: resources::Files, or what
+  // a test stands in for it.
+  template <typename Repositories>
+  concept WorktreeListing = requires(Repositories& files, const QueryWorktrees& request, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context) {
+    { files.listWorktrees(request, reply, context) } -> std::same_as<dispatch::DiskResult<>>;
+  };
+
+  static_assert(WorktreeListing<Files>);
 
 }
