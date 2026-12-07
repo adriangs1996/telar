@@ -167,11 +167,11 @@ namespace {
     const auto* entry = model.worktrees.containing(pane.core.cwd);
 
     check(entry != nullptr && entry->source == 7 && entry->branch.view() == "external" && entry->origin == WorktreeOrigin::external);
-    const auto revision = model.workspace_revision;
+    const auto revision = model.workspaceRevision();
 
     ++pane.core.cwd_revision;
     service.tick(model);
-    check(model.workspace_revision == revision);
+    check(model.workspaceRevision() == revision);
 
     for (unsigned index = 0; index < 47; ++index) {
       const auto path = "/external/" + std::to_string(index);

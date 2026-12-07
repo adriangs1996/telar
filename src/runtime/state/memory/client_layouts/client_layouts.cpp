@@ -708,6 +708,7 @@ namespace telar::runtime {
         entry->coordinator = request.coordinator;
       }
 
+      ++revision_;
       return {.request_id = request.request_id, .worktree = entry->id, .created = false};
     }
 
@@ -719,6 +720,7 @@ namespace telar::runtime {
     auto entry = ds::makeBox<Worktree>(memory_, memory_, identity, request);
 
     entries_.insert(identity, std::move(entry));
+    ++revision_;
     return {.request_id = request.request_id, .worktree = identity, .created = true};
   }
 
@@ -732,6 +734,11 @@ namespace telar::runtime {
 
   void Worktrees::remove(std::uint64_t identity) noexcept {
     entries_.erase(identity);
+    ++revision_;
+  }
+
+  void Worktrees::changed() noexcept {
+    ++revision_;
   }
 
   Worktree* Worktrees::containing(std::string_view path) noexcept {

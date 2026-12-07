@@ -1072,6 +1072,7 @@
     "src/runtime/resources/worktrees/git_probe/git_probe.cppm": "telar.runtime.resources.worktrees.git_probe",
     "src/runtime/resources/worktrees/launch/launch.cppm": "telar.runtime.resources.worktrees.launch",
     "src/runtime/resources/worktrees/list/list.cppm": "telar.runtime.resources.worktrees.list",
+    "src/runtime/resources/worktrees/worktrees.cppm": "telar.runtime.resources.worktrees",
     "src/runtime/review/diff/diff.cppm": "telar.runtime.review.diff",
     "src/runtime/review/flags/flags.cppm": "telar.runtime.review.flags",
     "src/runtime/review/service/service.cppm": "telar.runtime.review.service",
@@ -1712,7 +1713,7 @@
       "telar.runtime.resources.search.path_index",
       "telar.runtime.resources.search.paths",
       "telar.runtime.resources.search.text_search",
-      "telar.runtime.resources.worktrees.detection",
+      "telar.runtime.resources.worktrees",
       "telar.runtime.resources.worktrees.git_probe"
     ],
     "src/runtime/review": [

@@ -47,6 +47,7 @@ import telar.runtime.terminal.command_capture.tracker;
 import telar.runtime.history.event;
 import telar.base.ds;
 import telar.runtime.state.memory.limits;
+import telar.runtime.dispatch;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -668,8 +669,12 @@ export {
       ds::Option<std::uint64_t> command_pane;
     };
 
+    // The worktrees, which only the worktrees resource registers, measures and forgets.
     class Worktrees {
     public:
+      static constexpr std::string_view owner = "worktrees";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       explicit Worktrees(ConcurrentMemory& memory);
 
       WorktreeRegistered registerEntry(const RegisterWorktree& request, std::uint64_t restored_identity = 0);
@@ -684,12 +689,21 @@ export {
 
       [[nodiscard]] std::uint64_t sourceFor(std::uint64_t workspace) const noexcept;
 
+      // Advances when an entry joins, leaves or changes what clients show of it.
+      [[tbc::hot_path]] [[nodiscard]] inline std::uint64_t revision() const noexcept {
+        return revision_;
+      }
+
+      // Notes that an entry changed what clients show of it.
+      void changed() noexcept;
+
       static constexpr std::size_t capacity = 64;
 
     private:
       static constexpr std::size_t reserved_for_telar = 16;
       ConcurrentMemory& memory_;
       SlotStore<Worktree, capacity, ConcurrentMemory> entries_;
+      std::uint64_t revision_ = 0;
     };
 
   }
@@ -799,6 +813,11 @@ export {
       std::uint64_t pane_revision = 1;
       std::uint64_t next_pane_generation = 1;
       std::uint64_t input_sequence = 0;
+
+      // What clients show of the workspaces changed: their own, or their worktrees'.
+      [[tbc::hot_path]] [[nodiscard]] inline std::uint64_t workspaceRevision() const noexcept {
+        return workspace_revision + worktrees.revision();
+      }
     };
 
   }

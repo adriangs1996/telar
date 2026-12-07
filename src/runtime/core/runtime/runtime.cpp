@@ -16,7 +16,6 @@ import telar.platform.process;
 import telar.platform.error;
 import telar.platform.paths;
 import telar.plugins;
-import telar.runtime.workspaces.git_status;
 import telar.runtime.terminal.text_reader;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.base.editors;
@@ -58,23 +57,6 @@ namespace telar::runtime {
     constexpr std::size_t encoded_key_bytes = 128;
 
     constexpr std::int64_t milliseconds_per_second = 1000;
-
-    // Applies a measured probe of a worktree's checkout; whether what clients show of it changed.
-    bool applyMeasurement(Worktree& entry, const resources::worktrees::WorktreeProbeResult& result) noexcept {
-      entry.probe_failures = 0;
-      const bool pending = result.dirty || result.files != 0 || result.ahead != 0;
-
-      entry.had_changes |= pending;
-      const auto state = !pending && entry.had_changes ? WorktreeState::integrated : WorktreeState::active;
-      const bool changed = entry.state != state || entry.diff_added != result.added || entry.diff_removed != result.removed || entry.diff_files != result.files || entry.commits_ahead != result.ahead;
-
-      entry.state = state;
-      entry.diff_added = result.added;
-      entry.diff_removed = result.removed;
-      entry.diff_files = result.files;
-      entry.commits_ahead = result.ahead;
-      return changed;
-    }
 
     struct ResolvedAgentLocation {
       const Pane* pane;
@@ -203,9 +185,9 @@ namespace telar::runtime {
       }
     }
 
-    client.connection.send(AgentSnapshot{.revision = registry.revision() + model.workspace_revision, .entries = std::span{entries}.first(count)});
+    client.connection.send(AgentSnapshot{.revision = registry.revision() + model.workspaceRevision(), .entries = std::span{entries}.first(count)});
     client.agent_revision = registry.revision();
-    client.agent_workspace_revision = model.workspace_revision;
+    client.agent_workspace_revision = model.workspaceRevision();
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1429,8 +1411,8 @@ namespace telar::runtime {
       }
     }
 
-    client.connection.send(WorkspaceList{.revision = model.workspace_revision, .entries = std::span<const WorkspaceListEntry>{entries}.first(count), .worktrees = std::span{worktrees}.first(worktree_count)});
-    client.workspace_revision = model.workspace_revision;
+    client.connection.send(WorkspaceList{.revision = model.workspaceRevision(), .entries = std::span<const WorkspaceListEntry>{entries}.first(count), .worktrees = std::span{worktrees}.first(worktree_count)});
+    client.workspace_revision = model.workspaceRevision();
   }
 
   template <EventLoop Poller, HistoryEventSink History>
@@ -1760,25 +1742,8 @@ namespace telar::runtime {
   template class WorkspaceService<NativeEventLoop<ConcurrentMemory>, DiscardedHistory>;
 
   template <EventLoop Poller, HistoryEventSink History>
-  WorktreeService<Poller, History>::WorktreeService(ConcurrentMemory& memory, resources::Limits& limits)
-      : memory_(memory),
-        limits_(limits) {}
-
-  template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::registerEntry(RuntimeModel& model, ClientSession& client, const RegisterWorktree& request) {
-    Workspaces::require(model.workspaces, WorkspaceLocation{.id = request.source});
-    if (request.created_by) {
-      const auto* pane = findPane(model.panes, {.id = *request.created_by, .generation = client.verified_generation});
-      if (pane == nullptr || pane->exit_status || !verifiedFor(client, *pane)) {
-        throw RequestError{FailureCode::foreign_process, "Only a process inside the pane may register for it"};
-      }
-    }
-
-    const auto result = model.worktrees.registerEntry(request);
-
-    ++model.workspace_revision;
-    client.connection.send(result);
-  }
+  WorktreeService<Poller, History>::WorktreeService(ConcurrentMemory& memory)
+      : memory_(memory) {}
 
   template <EventLoop Poller, HistoryEventSink History>
   void WorktreeService<Poller, History>::launch(RuntimeModel& model, LaunchServices services, Clients& clients, std::uint64_t client_id, const LaunchWorktree& request) {
@@ -1847,115 +1812,6 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  template <typename Background>
-  void WorktreeService<Poller, History>::observe(const RuntimeModel& model, Background& background) {
-    if (observing_) {
-      return;
-    }
-
-    const auto now = std::chrono::steady_clock::now();
-    const Worktree* selected = nullptr;
-
-    for (const auto* entry : model.worktrees.items()) {
-      if (entry == nullptr || entry->state == WorktreeState::gone) {
-        continue;
-      }
-
-      const auto interval = entry->command_state == CommandState::running && entry->probe_failures < 2 ? std::chrono::seconds{5} : std::chrono::seconds{30};
-      if (now - entry->checked_at < interval) {
-        continue;
-      }
-
-      if (selected == nullptr || selected->checked_at > entry->checked_at) {
-        selected = entry;
-      }
-    }
-
-    if (selected == nullptr) {
-      return;
-    }
-
-    resources::worktrees::WorktreeProbeRequest request{};
-
-    request.identity = selected->id;
-    request.path.assign(selected->path);
-    request.base = selected->base;
-    if (background.observeWorktree(request)) {
-      observing_ = selected->id;
-    }
-  }
-
-  template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::observed(RuntimeModel& model, const resources::worktrees::WorktreeProbeResult& result) {
-    if (observing_ != result.identity) {
-      return;
-    }
-
-    observing_.reset();
-    auto* entry = model.worktrees.find(result.identity);
-    if (result.timeout != resources::worktrees::GitProbeTimeout::none && (entry == nullptr || entry->probe_failures == 0)) {
-      const auto timeout = result.timeout == resources::worktrees::GitProbeTimeout::status ? git_status_timeout : resources::worktrees::git_distance_timeout;
-      const auto* const name = result.timeout == resources::worktrees::GitProbeTimeout::status ? "gitstatus.status_timeout" : "gitstatus.base_distance_timeout";
-
-      limits_.report(LimitReach{.name = name, .noun = "milliseconds", .value = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count())});
-    }
-
-    if (entry == nullptr) {
-      return;
-    }
-
-    entry->checked_at = std::chrono::steady_clock::now();
-    bool changed = false;
-
-    if (!result.present) {
-      changed = entry->state != WorktreeState::gone;
-      entry->state = WorktreeState::gone;
-    } else {
-      if (!result.branch.view().empty() && result.branch.view() != entry->branch.view()) {
-        entry->branch = result.branch;
-        changed = true;
-      }
-
-      if (entry->base.view().empty() && !result.base.view().empty()) {
-        entry->base = result.base;
-        changed = true;
-      }
-
-      if (result.measured) {
-        changed |= applyMeasurement(*entry, result);
-      } else {
-        entry->probe_failures = std::min(entry->probe_failures + 1, 2U);
-      }
-    }
-
-    model.workspace_revision += static_cast<std::uint64_t>(changed);
-  }
-
-  template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::refresh(RuntimeModel& model) noexcept {
-    for (auto* entry : model.worktrees.items()) {
-      if (entry == nullptr) {
-        continue;
-      }
-
-      if (entry->command_pane) {
-        const auto* pane = model.panes.find(*entry->command_pane);
-        if (pane != nullptr && pane->exit_status) {
-          entry->command_exit = *pane->exitCode();
-          entry->command_state = CommandState::exited;
-          entry->command_pane.reset();
-          ++model.workspace_revision;
-        }
-      }
-
-      if (entry->workspace && model.workspaces.find(*entry->workspace) == nullptr) {
-        entry->workspace.reset();
-        ++model.workspace_revision;
-      }
-    }
-  }
-
-  template <EventLoop Poller, HistoryEventSink History>
   Worktree& WorktreeService<Poller, History>::require(Worktrees& worktrees, std::uint64_t identity) {
     auto* entry = worktrees.find(identity);
     if (entry == nullptr) {
@@ -1990,7 +1846,8 @@ namespace telar::runtime {
         client_layouts_(memory),
         panes_(memory, poller_, limits_, PaneLaunchOptions{.socket = options.socket, .proxy = proxy, .control_policy = options.control_policy, .shell_integration = options.shell_integration, .ssh_integration = options.ssh_integration, .ssh_control = options.ssh_control, .agent_plans = options.agent_plans}, background),
         workspaces_(memory),
-        worktrees_(memory, limits_),
+        worktree_launches_(memory),
+        worktrees_(limits_),
         executions_(memory, poller_, limits_),
         process_inspector_(manifestsOf(options)),
         agents_(memory),
@@ -2040,7 +1897,7 @@ namespace telar::runtime {
       poller_.watch(descriptor, eventToken(EventSource::worker, 0));
     }
 
-    poller_.watch(worktree_detection_.descriptor(), eventToken(EventSource::worker, 0));
+    poller_.watch(worktrees_.detectionDescriptor(), eventToken(EventSource::worker, 0));
     poller_.watch(agent_files_.descriptor(), eventToken(EventSource::worker, 0));
     if (descriptions_.descriptor() >= 0) {
       poller_.watch(descriptions_.descriptor(), eventToken(EventSource::worker, 0));
@@ -2446,14 +2303,8 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RegisterWorktree& message) {
-    Worktrees::registerEntry(model_, requireClient(clients_, identity), message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const LaunchWorktree& message) {
-    worktrees_.launch(model_, {.workspaces = workspaces_, .panes = panes_}, clients_, identity, message);
+    worktree_launches_.launch(model_, {.workspaces = workspaces_, .panes = panes_}, clients_, identity, message);
   }
 
   template <EventLoop Poller, typename Background>
@@ -2959,12 +2810,12 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::tellEditorsAgents() {
     // A pane added or moved changes the workspaces: an editor made since is told too.
-    if (agents_.revision() == editors_agents_revision_ && model_.workspace_revision == editors_workspace_revision_) {
+    if (agents_.revision() == editors_agents_revision_ && model_.workspaceRevision() == editors_workspace_revision_) {
       return;
     }
 
     editors_agents_revision_ = agents_.revision();
-    editors_workspace_revision_ = model_.workspace_revision;
+    editors_workspace_revision_ = model_.workspaceRevision();
 
     ds::String<ConcurrentMemory> json{memory_, "["};
     bool first = true;
@@ -3997,7 +3848,7 @@ namespace telar::runtime {
       deliverShellWords({.client = result.client, .request = result.request}, result.words.view(), result.truncated);
     });
 
-    worktree_detection_.collect(model_);
+    worktrees_.collectDetected(model_);
     agent_files_.collect(agents_);
     descriptions_.collect(agents_);
     if (const auto failures = background_.takeHistoryFailures()) {
@@ -4005,7 +3856,7 @@ namespace telar::runtime {
     }
 
     background_.collectWorktrees([&](const resources::worktrees::WorktreeProbeResult& result) {
-      worktrees_.observed(model_, result);
+      worktrees_.observed(model_.worktrees, result);
     });
 
     reviews_.collect([&](ReviewResult& result) {
@@ -4309,7 +4160,7 @@ namespace telar::runtime {
       agents_.refresh(model_, panes_, clients_, client_layouts_);
       agent_files_.tick(agents_, now);
       descriptions_.tick(agents_);
-      worktree_detection_.tick(model_);
+      worktrees_.detect(model_);
     } catch (const std::bad_alloc&) { // NOLINT(bugprone-empty-catch): a service that runs out of memory tries again on the next wake
     } catch (const RequestError&) {   // NOLINT(bugprone-empty-catch): a service that runs out of capacity tries again on the next wake
     }
@@ -4442,8 +4293,8 @@ namespace telar::runtime {
 
     refreshServices(now);
 
-    Worktrees::refresh(model_);
-    worktrees_.observe(model_, background_);
+    resources::Worktrees::refresh(model_.worktrees, model_.panes, model_.workspaces);
+    worktrees_.observe(model_.worktrees, background_);
     workspaces_.collectExited(model_, panes_, clients_);
     timeout = std::min(timeout, session_.tick(model_, client_layouts_, agents_, now));
     timeout = std::min(timeout, metrics_.tick(now));

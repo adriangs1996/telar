@@ -73,14 +73,12 @@ export {
           }
 
           try {
-            const auto registered = model.worktrees.registerEntry(RegisterWorktree{
+            model.worktrees.registerEntry(RegisterWorktree{
                 .source = model.worktrees.sourceFor(pane->location.workspace.id),
                 .origin = WorktreeOrigin::external,
                 .path = std::string_view{pane->cwd}.substr(0, result.root_length),
                 .branch = result.branch.view(),
             });
-
-            model.workspace_revision += registered.created;
           } catch (const RequestError&) { // NOLINT(bugprone-empty-catch): a checkout the catalog refuses stays unlisted, as one never detected
           }
         });

@@ -192,6 +192,26 @@ Pendiente de history, con motivo:
 - Fuera de alcance, preexistente: `ninja all` falla en el moc de `src/gui/tests/quick_test.cpp`
   (sin tocar en esta rama). La verificación construye `src/runtime/tools/all src/runtime/tests/all`.
 
+## Fase 4: worktrees
+
+- `workspaces/worktrees` (sonda git) → `resources/worktrees/git_probe`; la detección sale de
+  client_control a `resources/worktrees/detection`. Renombres: `WorktreeGitProbe`→`worktrees::GitProbe`,
+  `WorktreeDetectionService`→`worktrees::Detection`; el resto de nombres de la sonda pasa a
+  `resources::worktrees`.
+- La tabla `Worktrees` (state/memory) declara owner `worktrees` y lleva su propia revisión, como
+  `ClientLayouts::revision()` y `Agents::revision()`: `registerEntry`, `remove` y `changed()` la
+  avanzan. `RuntimeModel::workspaceRevision()` = `workspace_revision` + la de los worktrees, y la
+  leen todos los que leían `workspace_revision`. Así quien cambia solo worktrees no escribe el
+  contador de workspaces.
+- `resources::Worktrees` (owner `worktrees`) guarda el sondeo (observe/observed), el refresco de
+  comandos y workspaces cerrados, y la detección. add corre por su entrada (`Writes<Worktrees>`,
+  `Reads<WorkspaceStore>`, `Reads<PaneStore>`, `RequestingClient`).
+- launch y forget siguen en `WorktreeService` (sin sondeo ni registro): abren y cierran workspaces y
+  panes, que tienen interfaz pública en la fase 5. **Desviación**: el brief hace nacer la interfaz
+  de panes en la fase 4; abrir un pane hoy pasa por `WorkspaceService`/`PaneService`, plantillas
+  del Runtime sobre el poller y el historial, y sacarlas es el trabajo de panes y workspaces.
+  open_explorer, launch, forget y el paso del loop de suggest_command esperan a esa interfaz.
+
 ## Fase 4: completion
 
 - `terminal/shell_completion` → `completion/shell_words`, `suggestions` → `completion/suggestions`

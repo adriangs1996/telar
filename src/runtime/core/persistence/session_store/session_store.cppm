@@ -820,7 +820,7 @@ export {
       }
 
       inline bool changed(const RuntimeModel& model, const ClientLayouts& layouts, const Agents& agents) noexcept {
-        const ds::Array revisions{model.workspace_revision, layouts.revision(), agents.revision()};
+        const ds::Array revisions{model.workspaceRevision(), layouts.revision(), agents.revision()};
         bool changed = revisions != revisions_;
 
         revisions_ = revisions;

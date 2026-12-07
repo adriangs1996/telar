@@ -30,7 +30,6 @@ import telar.runtime.state.memory.shutdown;
 
 import telar.runtime.host.local_listener;
 import telar.runtime.resources.worktrees.git_probe;
-import telar.runtime.resources.worktrees.detection;
 
 import telar.runtime.core.runtime_telemetry;
 import telar.runtime.traffic.tap.exchange;
@@ -88,6 +87,7 @@ import telar.runtime.resources.clipboard;
 import telar.runtime.resources.search.paths;
 import telar.runtime.resources.completion.suggestions;
 import telar.runtime.resources.completion;
+import telar.runtime.resources.worktrees;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -529,9 +529,7 @@ export {
       using Workspaces = WorkspaceService<Poller, History>;
       using Panes = PaneService<Poller, History>;
 
-      explicit WorktreeService(ConcurrentMemory& memory, resources::Limits& limits);
-
-      static void registerEntry(RuntimeModel& model, ClientSession& client, const RegisterWorktree& request);
+      explicit WorktreeService(ConcurrentMemory& memory);
 
       // The services a worktree's launch opens its workspace and pane with.
       struct LaunchServices {
@@ -543,21 +541,10 @@ export {
 
       static void forget(RuntimeModel& model, Workspaces& workspaces, Clients& clients, std::uint64_t client_id, const ForgetWorktree& request);
 
-      // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack
-      // pages that each cost a page fault after a pane's fork() (see Connection::read).
-      template <typename Background>
-      [[gnu::noinline]] void observe(const RuntimeModel& model, Background& background);
-
-      void observed(RuntimeModel& model, const resources::worktrees::WorktreeProbeResult& result);
-
-      static void refresh(RuntimeModel& model) noexcept;
-
     private:
       static Worktree& require(Worktrees& worktrees, std::uint64_t identity);
 
-      ds::Option<std::uint64_t> observing_;
       ConcurrentMemory& memory_;
-      resources::Limits& limits_;
     };
 
     extern template class WorktreeService<NativeEventLoop<ConcurrentMemory>, RuntimeBackground>;
@@ -775,6 +762,18 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<telar::runtime::Worktrees>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.model_.worktrees;
+        }
+
+        template <typename Grant>
+          requires std::same_as<Grant, dispatch::Reads<WorkspaceStore>>
+        [[tbc::generic]] inline auto& lend() {
+          return std::as_const(runtime.model_.workspaces);
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.shutdown_;
@@ -800,7 +799,6 @@ export {
 
       void handle(std::uint64_t identity, const LaunchTab& message);
 
-      void handle(std::uint64_t identity, const RegisterWorktree& message);
 
       void handle(std::uint64_t identity, const LaunchWorktree& message);
 
@@ -1076,7 +1074,8 @@ export {
       ClientLayouts client_layouts_;
       Panes panes_;
       Workspaces workspaces_;
-      Worktrees worktrees_;
+      Worktrees worktree_launches_;
+      resources::Worktrees worktrees_;
       ExecutionService<Poller> executions_;
       ProcessInspector process_inspector_;
       Agents agents_;
@@ -1102,7 +1101,6 @@ export {
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.
       // This runtime's PATH, read once: nothing in the runtime changes it.
-      resources::worktrees::Detection<resources::worktrees::WorktreeDetectionProbe> worktree_detection_;
       AgentFileService<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.
       resources::files::Moves file_moves_;

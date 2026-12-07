@@ -1,0 +1,120 @@
+module telar.runtime.resources.worktrees;
+
+import telar.base.diagnostics;
+import telar.runtime.workspaces.git_status;
+
+namespace telar::runtime::resources {
+
+  namespace {
+
+    // Applies a measured probe of a worktree's checkout; whether what clients show of it changed.
+    bool applyMeasurement(Worktree& entry, const worktrees::WorktreeProbeResult& result) noexcept {
+      entry.probe_failures = 0;
+      const bool pending = result.dirty || result.files != 0 || result.ahead != 0;
+
+      entry.had_changes |= pending;
+      const auto state = !pending && entry.had_changes ? WorktreeState::integrated : WorktreeState::active;
+      const bool changed = entry.state != state || entry.diff_added != result.added || entry.diff_removed != result.removed || entry.diff_files != result.files || entry.commits_ahead != result.ahead;
+
+      entry.state = state;
+      entry.diff_added = result.added;
+      entry.diff_removed = result.removed;
+      entry.diff_files = result.files;
+      entry.commits_ahead = result.ahead;
+      return changed;
+    }
+
+  }
+
+  Worktrees::Worktrees(Limits& limits)
+      : limits_(limits) {}
+
+  void Worktrees::observed(runtime::Worktrees& worktrees, const worktrees::WorktreeProbeResult& result) {
+    if (observing_ != result.identity) {
+      return;
+    }
+
+    observing_.reset();
+    auto* entry = worktrees.find(result.identity);
+    if (result.timeout != worktrees::GitProbeTimeout::none && (entry == nullptr || entry->probe_failures == 0)) {
+      const auto timeout = result.timeout == worktrees::GitProbeTimeout::status ? git_status_timeout : worktrees::git_distance_timeout;
+      const auto* const name = result.timeout == worktrees::GitProbeTimeout::status ? "gitstatus.status_timeout" : "gitstatus.base_distance_timeout";
+
+      limits_.report(LimitReach{.name = name, .noun = "milliseconds", .value = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count())});
+    }
+
+    if (entry == nullptr) {
+      return;
+    }
+
+    entry->checked_at = std::chrono::steady_clock::now();
+    bool changed = false;
+
+    if (!result.present) {
+      changed = entry->state != WorktreeState::gone;
+      entry->state = WorktreeState::gone;
+    } else {
+      if (!result.branch.view().empty() && result.branch.view() != entry->branch.view()) {
+        entry->branch = result.branch;
+        changed = true;
+      }
+
+      if (entry->base.view().empty() && !result.base.view().empty()) {
+        entry->base = result.base;
+        changed = true;
+      }
+
+      if (result.measured) {
+        changed |= applyMeasurement(*entry, result);
+      } else {
+        entry->probe_failures = std::min(entry->probe_failures + 1, 2U);
+      }
+    }
+
+    if (changed) {
+      worktrees.changed();
+    }
+  }
+
+  void Worktrees::refresh(runtime::Worktrees& worktrees, const PaneStore& panes, const WorkspaceStore& workspaces) noexcept {
+    bool changed = false;
+
+    for (auto* entry : worktrees.items()) {
+      if (entry == nullptr) {
+        continue;
+      }
+
+      if (entry->command_pane) {
+        const auto* pane = panes.find(*entry->command_pane);
+        if (pane != nullptr && pane->exit_status) {
+          entry->command_exit = *pane->exitCode();
+          entry->command_state = CommandState::exited;
+          entry->command_pane.reset();
+          changed = true;
+        }
+      }
+
+      if (entry->workspace && workspaces.find(*entry->workspace) == nullptr) {
+        entry->workspace.reset();
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      worktrees.changed();
+    }
+  }
+
+  void Worktrees::detect(RuntimeModel& model) {
+    detection_.tick(model);
+  }
+
+  void Worktrees::collectDetected(RuntimeModel& model) {
+    detection_.collect(model);
+  }
+
+  int Worktrees::detectionDescriptor() const noexcept {
+    return detection_.descriptor();
+  }
+
+}

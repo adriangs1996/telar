@@ -459,14 +459,14 @@ export {
           return probe_interval;
         }
 
-        if (now < next_check_ && checked_revision_ == model.workspace_revision) {
+        if (now < next_check_ && checked_revision_ == model.workspaceRevision()) {
           return next_check_ - now;
         }
 
         const Workspace* oldest = nullptr;
 
         next_check_ = now + probe_interval;
-        checked_revision_ = model.workspace_revision;
+        checked_revision_ = model.workspaceRevision();
         for (const auto* workspace : model.workspaces.items()) {
           if (workspace == nullptr) {
             continue;

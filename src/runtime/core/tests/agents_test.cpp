@@ -69,6 +69,7 @@ import telar.runtime.host.event_loop;
 import telar.runtime.core.execution_service;
 import telar.base.ds;
 import telar.runtime.resources.limits;
+import telar.runtime.resources.worktrees.add;
 
 namespace telar::runtime {
   using namespace state::memory;
@@ -347,7 +348,7 @@ namespace {
     const RegisterWorktree from_exited{.request_id = 9, .source = pane.core.location.workspace.id, .created_by = pane.core.id, .path = "/tmp", .branch = "exited"};
 
     check(rejected([&] {
-      WorktreeService<decltype(poller)>::registerEntry(model, reporter.session(), from_exited);
+      resources::worktrees::Add::run(model.worktrees, model.workspaces, model.panes, reporter.session(), from_exited);
     },
         FailureCode::foreign_process));
     pane.core.exit_status.reset();

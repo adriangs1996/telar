@@ -437,7 +437,7 @@ export {
 
           return false;
         case DeliveryLane::agents:
-          if (client.agent_snapshot_requested || (client.subscribed && (client.agent_revision != agents_.revision() || client.agent_workspace_revision != model.workspace_revision))) {
+          if (client.agent_snapshot_requested || (client.subscribed && (client.agent_revision != agents_.revision() || client.agent_workspace_revision != model.workspaceRevision()))) {
             agents_.query(model, client);
             client.agent_snapshot_requested = false;
             return true;
@@ -451,7 +451,7 @@ export {
           return queued != client.connection.queuedBytes();
         }
         case DeliveryLane::workspaces:
-          if (client.subscribed && client.workspace_revision != model.workspace_revision) {
+          if (client.subscribed && client.workspace_revision != model.workspaceRevision()) {
             workspaces_.publishList(model, client);
             return true;
           }
