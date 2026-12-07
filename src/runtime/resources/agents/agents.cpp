@@ -6,6 +6,10 @@ module telar.runtime.resources.agents;
 import telar.config.core;
 import telar.runtime.state.memory.slot_store;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace telar::runtime::resources {
 
   namespace {
@@ -47,27 +51,27 @@ namespace telar::runtime::resources {
 
   }
 
-  void agents::Descriptions::enable(bool enabled) noexcept {
+  void agents::Describing::enable(bool enabled) noexcept {
     descriptions_enabled_ = enabled;
   }
 
-  bool agents::Descriptions::enabled() const noexcept {
+  bool agents::Describing::enabled() const noexcept {
     return descriptions_enabled_;
   }
 
-  std::size_t agents::Descriptions::pending(const AgentRegistry<ConcurrentMemory>& agents) noexcept {
+  std::size_t agents::Describing::pending(const AgentRegistry<ConcurrentMemory>& agents) noexcept {
     return static_cast<std::size_t>(std::ranges::count_if(agents.records(), [](const auto& entry) {
       return entry->hasPendingDescription();
     }));
   }
 
-  void agents::Descriptions::project(std::size_t pending, Agent& agent) noexcept {
+  void agents::Describing::project(std::size_t pending, Agent& agent) noexcept {
     if (descriptions_enabled_ && agent.description_phase == DescriptionPhase::waiting_work && pending < description_queue_capacity) {
       agent.queueDescription();
     }
   }
 
-  ds::Option<DescriptionRequest> agents::Descriptions::nextDescription(AgentRegistry<ConcurrentMemory>& agents) {
+  ds::Option<DescriptionRequest> agents::Describing::nextDescription(AgentRegistry<ConcurrentMemory>& agents) {
     std::size_t pending = 0;
 
     for (const auto& agent : agents.records()) {
@@ -123,7 +127,7 @@ namespace telar::runtime::resources {
     return request;
   }
 
-  ds::Option<HistorySessionTitle> agents::Descriptions::completeDescription(AgentRegistry<ConcurrentMemory>& agents, const DescriptionResult& result) {
+  ds::Option<HistorySessionTitle> agents::Describing::completeDescription(AgentRegistry<ConcurrentMemory>& agents, const DescriptionResult& result) {
     auto* agent = agents.findMut(result.identity.pane, result.identity.generation);
     if (agent == nullptr || agent->description_phase != DescriptionPhase::running || agent->session_id != result.identity.session || agent->description_revision != result.identity.revision) {
       return ds::none;
@@ -270,7 +274,7 @@ namespace telar::runtime::resources {
   }
 
   ds::Option<HistorySessionTitle> Agents::completeDescription(const DescriptionResult& result) {
-    return agents::Descriptions::completeDescription(agents_, result);
+    return agents::Describing::completeDescription(agents_, result);
   }
 
   AgentProvider Agents::report(const PaneStore& panes, ClientSession& client, const ReportAgent& request) {
@@ -549,7 +553,7 @@ namespace telar::runtime::resources {
   }
 
   void Agents::projected(std::uint64_t pane, std::uint64_t generation) noexcept {
-    const auto pending = agents::Descriptions::pending(agents_);
+    const auto pending = agents::Describing::pending(agents_);
 
     if (auto* agent = agents_.findMut(pane, generation)) {
       descriptions_.project(pending, *agent);

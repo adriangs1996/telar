@@ -4,6 +4,10 @@ import telar.runtime.dispatch;
 import telar.runtime.resources.editor.opening;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::editor {
 
   // An editor a client that left was opening is no longer its to wait for.

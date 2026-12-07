@@ -33,7 +33,7 @@ namespace telar::runtime {
 
 // Interface: runtime/delivery/attachment_delivery.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::clients {
 
     // Which of a client's attachments can deliver, found once per write. It keeps the attachments' indexes,
     // not the attachments or their panes, so the client and the model are lent to each call, and the
@@ -115,7 +115,7 @@ export {
 
 // Interface: runtime/response_projection.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::clients {
 
     class ResponseProjection {
     public:
@@ -278,14 +278,14 @@ export {
 
 // Interface: runtime/delivery/client_delivery.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::clients {
 
     template <typename Source>
     concept RuntimeStateSource = requires(Source& source, ClientSession& client, const RuntimeModel& model, DeliveryLane lane) {
       { source.prepare(client, model, lane) } -> std::same_as<bool>;
     };
 
-    class ClientDelivery {
+    class Delivery {
     public:
       using Clock = std::chrono::steady_clock;
 
@@ -294,7 +294,7 @@ export {
         ds::Option<std::uint64_t> detach_pane;
       };
 
-      explicit ClientDelivery(ConcurrentMemory& memory, RuntimeModel& model);
+      explicit Delivery(ConcurrentMemory& memory, RuntimeModel& model);
 
       // Kept here: the source is the runtime's StateProjection over its own services, or a test's fake.
       template <RuntimeStateSource Source>
@@ -388,7 +388,7 @@ export {
 
 // Interface: runtime/delivery/state_projection.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::clients {
 
     // Kept whole: tests instantiate it with their own fake services (client_delivery_test's Agents and Metrics).
     template <typename Workspaces, typename Agents, typename Metrics, typename Layouts, typename Proxy>
@@ -499,8 +499,8 @@ export {
             panes_(panes) {}
 
       // Writes the client `identity`; how soon it needs the loop again.
-      inline std::chrono::nanoseconds write(state::memory::Clients& clients, std::uint64_t identity, ClientDelivery::Clock::time_point now) {
-        const auto result = ClientDelivery{memory_, model_}.write(requireClient(clients, identity), source_, now);
+      inline std::chrono::nanoseconds write(state::memory::Clients& clients, std::uint64_t identity, Delivery::Clock::time_point now) {
+        const auto result = Delivery{memory_, model_}.write(requireClient(clients, identity), source_, now);
         if (result.detach_pane) {
           panes_.release(model_, clients, {.client = identity, .pane = *result.detach_pane});
         }

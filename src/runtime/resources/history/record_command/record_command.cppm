@@ -4,6 +4,10 @@ import telar.runtime.dispatch;
 import telar.runtime.resources.history.database;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::history {
 
   // Keeps a command a pane's shell ran, once it ended.

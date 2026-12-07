@@ -13,7 +13,7 @@ export namespace telar::runtime::resources::agents {
   struct CollectSessionFiles {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<SessionFilesRead>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<AgentFileService>>, dispatch::Writes<resources::Agents>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::agents::SessionFiles>>, dispatch::Writes<resources::Agents>>;
 
     template <typename Files>
     [[tbc::generic]] inline static void run(Files& files, resources::Agents& agents, SessionFilesRead /*source*/, std::uint64_t /*identity*/, const Event& /*event*/) {

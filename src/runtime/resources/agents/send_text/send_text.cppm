@@ -8,6 +8,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.pane_io;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // Types text into a pane no window focuses: a prompt from another pane's agent spends its

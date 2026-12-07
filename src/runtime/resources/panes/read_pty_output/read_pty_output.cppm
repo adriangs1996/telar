@@ -13,6 +13,10 @@ import telar.runtime.host.event_loop;
 import telar.runtime.resources.panes;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // What a terminal pane's program wrote, read into its terminal: the hottest path of telar.

@@ -8,6 +8,10 @@ import telar.runtime.resources.worktrees;
 import telar.runtime.resources.worktrees.git_probe;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::worktrees {
 
   // Keeps the worktrees in step with the panes: registers the checkouts panes entered, notes a

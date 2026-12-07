@@ -30,7 +30,7 @@ namespace telar::runtime {
 
 // Interface: runtime/description_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::agents {
 
     template <typename Agents>
     concept DescriptionObserver = requires(Agents& agents, const DescriptionResult& result) {
@@ -42,9 +42,9 @@ export {
     // Generates session descriptions on a worker; the agents it describes are lent to each call.
     // Kept whole: Agents is resources::Agents, from a module that imports this one.
     template <ConcurrentAllocator Memory, DescriptionObserver Agents, HistoryEventSink History>
-    class [[tbc::generic]] DescriptionService {
+    class [[tbc::generic]] Descriptions {
     public:
-      inline explicit DescriptionService(Memory& memory, History& history, const DescriptionOptions& options)
+      inline explicit Descriptions(Memory& memory, History& history, const DescriptionOptions& options)
           : history_(history) {
         if (!options.arguments.empty()) {
           worker_.emplace(std::in_place, memory, options);

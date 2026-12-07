@@ -9,6 +9,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.files;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Opens an explorer pane beside a tab's panes; a tab has one at most.

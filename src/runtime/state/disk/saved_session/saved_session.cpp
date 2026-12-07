@@ -6,7 +6,7 @@ import telar.platform.fs;
 import telar.sys.posix;
 import telar.base.ds;
 
-namespace telar::runtime::checkpoint {
+namespace telar::runtime::state::disk {
 
   namespace {
 

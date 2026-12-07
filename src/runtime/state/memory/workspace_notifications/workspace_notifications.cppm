@@ -16,7 +16,7 @@ namespace telar::runtime {
 
 // Interface: runtime/workspace_notifications.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     void notifyWorkspaceObservers(Clients& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous = {}) noexcept;
 

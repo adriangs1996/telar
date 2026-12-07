@@ -49,19 +49,19 @@ export {
 }
 
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::workspaces {
 
     template <EventLoop Poller>
-    class [[tbc::generic]] ExecutionService {
+    class [[tbc::generic]] Executions {
     public:
-      explicit ExecutionService(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits);
+      explicit Executions(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits);
 
-      ~ExecutionService();
+      ~Executions();
 
-      ExecutionService(const ExecutionService&) = delete;
-      ExecutionService& operator=(const ExecutionService&) = delete;
-      ExecutionService(ExecutionService&&) = delete;
-      ExecutionService& operator=(ExecutionService&&) = delete;
+      Executions(const Executions&) = delete;
+      Executions& operator=(const Executions&) = delete;
+      Executions(Executions&&) = delete;
+      Executions& operator=(Executions&&) = delete;
 
       void request(RuntimeModel& model, ClientSession& client, const ExecutionRequest& request);
 
@@ -106,14 +106,14 @@ export {
     };
 
     template <EventLoop Poller>
-    inline ExecutionService<Poller>::ExecutionService(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits)
+    inline Executions<Poller>::Executions(tbc::mut_a<ConcurrentMemory> memory, tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits)
         : memory_(memory),
           poller_(poller),
           limits_(limits),
           executions_(memory) {}
 
     template <EventLoop Poller>
-    ExecutionService<Poller>::~ExecutionService() {
+    Executions<Poller>::~Executions() {
       for (auto* execution : executions_.items()) {
         if (execution != nullptr) {
           unwatch(poller_, *execution);
@@ -122,7 +122,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::request(RuntimeModel& model, ClientSession& client, const ExecutionRequest& request) {
+    inline void Executions<Poller>::request(RuntimeModel& model, ClientSession& client, const ExecutionRequest& request) {
       TELAR_TRACE("execution.request");
       if (request.action == ExecutionAction::list) {
         list(client, request);
@@ -179,7 +179,7 @@ export {
 
     template <EventLoop Poller>
     template <typename Source>
-    inline void ExecutionService<Poller>::event(std::uint64_t identity, const Event& event) {
+    inline void Executions<Poller>::event(std::uint64_t identity, const Event& event) {
       auto* execution = executions_.find(identity);
       if (execution == nullptr || !execution->process) {
         return;
@@ -222,7 +222,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline bool ExecutionService<Poller>::refresh(RuntimeModel& model) noexcept {
+    inline bool Executions<Poller>::refresh(RuntimeModel& model) noexcept {
       bool running = false;
 
       for (auto* execution : executions_.items()) {
@@ -254,7 +254,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::disconnect(std::uint64_t client_id) {
+    inline void Executions<Poller>::disconnect(std::uint64_t client_id) {
       for (auto* execution : executions_.items()) {
         if (execution != nullptr && execution->input_owner == client_id) {
           execution->input_owner.reset();
@@ -265,7 +265,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline Execution<ConcurrentMemory>* ExecutionService<Poller>::find(std::uint64_t identity) const noexcept {
+    inline Execution<ConcurrentMemory>* Executions<Poller>::find(std::uint64_t identity) const noexcept {
       for (auto* execution : executions_.items()) {
         if (execution != nullptr && execution->id == identity) {
           return execution;
@@ -276,7 +276,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline Execution<ConcurrentMemory>& ExecutionService<Poller>::start(RuntimeModel& model, std::uint64_t client_id, const ExecutionRequest& request) {
+    inline Execution<ConcurrentMemory>& Executions<Poller>::start(RuntimeModel& model, std::uint64_t client_id, const ExecutionRequest& request) {
       if (executions_.size() == capacity) {
         limits_.report(LimitReach{.name = "executions.capacity", .noun = "retained executions", .value = capacity, .requested = capacity + 1});
         throw RequestError{FailureCode::resource_limit, "ExecutionLimitReached"};
@@ -313,7 +313,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline std::uint64_t ExecutionService<Poller>::administration(RuntimeModel& model) {
+    inline std::uint64_t Executions<Poller>::administration(RuntimeModel& model) {
       if (model.workspaces.find(administration_) != nullptr) {
         return administration_;
       }
@@ -336,7 +336,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::releaseAdministration(RuntimeModel& model) noexcept {
+    inline void Executions<Poller>::releaseAdministration(RuntimeModel& model) noexcept {
       if (administration_ == 0) {
         return;
       }
@@ -357,7 +357,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::receiveInput(Execution<ConcurrentMemory>& execution, std::uint64_t client_id, const ExecutionRequest& request) {
+    inline void Executions<Poller>::receiveInput(Execution<ConcurrentMemory>& execution, std::uint64_t client_id, const ExecutionRequest& request) {
       if (execution.input_owner != client_id) {
         throw RequestError{FailureCode::invalid_request, "ExecutionInputOwned"};
       }
@@ -387,7 +387,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::flushInput(Poller& poller, Execution<ConcurrentMemory>& execution) {
+    inline void Executions<Poller>::flushInput(Poller& poller, Execution<ConcurrentMemory>& execution) {
       if (!execution.process || execution.process->input() < 0) {
         return;
       }
@@ -416,7 +416,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::closeInput(Poller& poller, Execution<ConcurrentMemory>& execution) noexcept {
+    inline void Executions<Poller>::closeInput(Poller& poller, Execution<ConcurrentMemory>& execution) noexcept {
       if (execution.process && execution.process->input() >= 0) {
         poller.remove(execution.process->input());
         execution.process.getMut().closeInput();
@@ -425,7 +425,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::unwatch(Poller& poller, Execution<ConcurrentMemory>& execution) noexcept {
+    inline void Executions<Poller>::unwatch(Poller& poller, Execution<ConcurrentMemory>& execution) noexcept {
       if (!execution.process) {
         return;
       }
@@ -438,7 +438,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::send(ClientSession& client, const Execution<ConcurrentMemory>& execution, const ExecutionRequest& request, bool started) {
+    inline void Executions<Poller>::send(ClientSession& client, const Execution<ConcurrentMemory>& execution, const ExecutionRequest& request, bool started) {
       const auto state = started && execution.state == ExecutionState::running ? ExecutionState::starting : execution.state;
       ds::Array<Byte, ExecutionReply::maximum_output_bytes> output; // NOLINT(cppcoreguidelines-pro-type-member-init): the stream's read writes the bytes it returns, so zeroing 4 KiB per reply is work no read needs
       ds::Array<Byte, ExecutionReply::maximum_output_bytes> error;  // NOLINT(cppcoreguidelines-pro-type-member-init): the stream's read writes the bytes it returns, so zeroing 4 KiB per reply is work no read needs
@@ -469,7 +469,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ExecutionService<Poller>::list(ClientSession& client, const ExecutionRequest& request) {
+    inline void Executions<Poller>::list(ClientSession& client, const ExecutionRequest& request) {
       const Execution<ConcurrentMemory>* selected = nullptr;
 
       for (const auto* execution : executions_.items()) {

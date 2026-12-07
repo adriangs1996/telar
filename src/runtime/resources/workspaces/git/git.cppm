@@ -33,18 +33,18 @@ namespace telar::runtime {
 
 // Interface: runtime/workspace_git_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::workspaces {
 
     // Kept whole: tests instantiate it with their own fake Probe (workspace_git_test's ControlledGitProbe).
     template <WorkspaceGitObserver Probe>
-    class [[tbc::generic]] WorkspaceGitService {
+    class [[tbc::generic]] Git {
     public:
       using Clock = std::chrono::steady_clock;
       static constexpr auto probe_interval = std::chrono::seconds{5};
 
       // The probe is built in place on its worker from the arguments.
       template <typename... Arguments>
-      inline explicit WorkspaceGitService(resources::Limits& limits, Arguments&&... probe)
+      inline explicit Git(resources::Limits& limits, Arguments&&... probe)
           : limits_(limits),
             worker_(std::in_place, std::forward<Arguments>(probe)...) {}
 

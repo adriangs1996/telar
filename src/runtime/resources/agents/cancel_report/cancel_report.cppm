@@ -6,6 +6,10 @@ import telar.runtime.resources.clients;
 import telar.runtime.resources.agents.deferred_reports;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // A report a client that left held back is not replayed.

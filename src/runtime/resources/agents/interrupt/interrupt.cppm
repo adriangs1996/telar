@@ -9,6 +9,10 @@ import telar.runtime.state.memory.clients;
 import telar.config.runtime;
 import telar.wire.agents;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // Interrupts a pane's agent, with the key its manifest declares, unless a window focuses the pane.

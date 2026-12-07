@@ -16,7 +16,7 @@ namespace telar::runtime {
 
 // Interface: runtime/geometry_lease.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     // The panes of a workspace whose geometry a client takes follow that client's colors.
     bool acquireGeometry(PaneStore& panes, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, const ClientSession& client, Workspace& workspace);

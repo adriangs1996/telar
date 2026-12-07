@@ -342,7 +342,7 @@ namespace {
     NoObservationFailures limits;
     DirectoryOnlyProbe probe;
     CaptureHistory history;
-    PaneObservationService<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
+    resources::agents::Observations<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
     const ds::Array<Byte, 1> editing{'x'};
     const ds::Array<Byte, 1> submitted{'\r'};
 
@@ -376,7 +376,7 @@ namespace {
     NoObservationFailures limits;
     DirectoryOnlyProbe probe;
     CaptureHistory history;
-    PaneObservationService<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
+    resources::agents::Observations<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
     const auto now = std::chrono::steady_clock::now();
 
     service.refresh(model, agents);
@@ -405,7 +405,7 @@ namespace {
     ProcessInspector inspector;
     ProcessProbe probe{inspector};
     CaptureHistory history;
-    PaneObservationService<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
+    resources::agents::Observations<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
 
     for (unsigned index = 1; index <= 2; ++index) {
       auto observer = std::allocate_shared<PaneObserver>(AllocatorRef<PaneObserver, ConcurrentMemory>{memory}, memory, TerminalSize{20, 4, 8, 16});
@@ -438,7 +438,7 @@ namespace {
     ProcessInspector inspector;
     ProcessProbe probe{inspector};
     CaptureHistory history;
-    PaneObservationService<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
+    resources::agents::Observations<decltype(agents), decltype(limits), decltype(probe), decltype(history)> service{limits, model.manifests, probe, history};
     auto observer = std::allocate_shared<PaneObserver>(AllocatorRef<PaneObserver, ConcurrentMemory>{memory}, memory, TerminalSize{20, 4, 8, 16});
 
     observer->configureHistory({.id = {1}, .pane = 1, .workspace_path = "/tmp", .shell = "/bin/zsh"});

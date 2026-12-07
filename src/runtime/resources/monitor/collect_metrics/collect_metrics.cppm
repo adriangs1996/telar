@@ -12,7 +12,7 @@ export namespace telar::runtime::resources::monitor {
   struct CollectMetrics {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<MetricsRead>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<HostMetricsService>>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::monitor::HostMetrics>>>;
 
     template <typename Metrics>
     [[tbc::generic]] inline static void run(Metrics& metrics, MetricsRead /*source*/, std::uint64_t /*identity*/, const Event& /*event*/) {

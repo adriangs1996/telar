@@ -9,7 +9,7 @@ import telar.platform.net;
 import telar.wire.layout;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::state::memory {
 
   void notifyWorkspaceObservers(Clients& clients, std::uint64_t workspace, std::uint64_t origin, ds::Option<std::uint64_t> previous) noexcept { // NOLINT(misc-const-correctness): the clients are written through the store's slots, a mutation tbc sees through the store
     for (auto* client : clients.items()) {

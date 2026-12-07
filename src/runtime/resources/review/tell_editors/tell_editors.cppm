@@ -10,6 +10,10 @@ import telar.runtime.resources.review;
 import telar.runtime.state.memory.client_layouts;
 import telar.config.runtime;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::review {
 
   // Tells the editors the agents they can send a review to, when those changed.

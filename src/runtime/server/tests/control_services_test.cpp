@@ -149,7 +149,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
-    ExecutionService executions{memory, poller, limits};
+    resources::workspaces::Executions executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ClientPeer outsider{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", "cat; printf error >&2; exit 17"};
@@ -273,7 +273,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
-    ExecutionService executions{memory, poller, limits};
+    resources::workspaces::Executions executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> done{"/usr/bin/true"};
     const auto start = [&](std::uint64_t identity) {
@@ -306,7 +306,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
-    ExecutionService executions{memory, poller, limits};
+    resources::workspaces::Executions executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     ds::Array<char, 64> home{};
 
@@ -342,7 +342,7 @@ namespace {
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
-    ExecutionService executions{memory, poller, limits};
+    resources::workspaces::Executions executions{memory, poller, limits};
     ClientPeer owner{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> echo{"/bin/cat"};
 

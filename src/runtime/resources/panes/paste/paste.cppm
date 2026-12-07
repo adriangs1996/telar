@@ -15,6 +15,10 @@ import telar.wire.clipboard;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Types a client's clipboard into a pane, and finishes a paste the desktop answered. It lives

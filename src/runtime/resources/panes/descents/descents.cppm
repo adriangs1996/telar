@@ -26,15 +26,15 @@ namespace telar::runtime {
 
 // descent_service
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::panes {
 
     // Checks on a worker that a client's process descends from a pane. A request is held in its client
     // until the caller schedules the held checks.
     // Kept whole: tests instantiate it with their own fake Inspector (agents_test's TestProcessInspector).
     template <LineageInspector Inspector>
-    class [[tbc::generic]] DescentService {
+    class [[tbc::generic]] Descents {
     public:
-      inline explicit DescentService(const Inspector& inspector)
+      inline explicit Descents(const Inspector& inspector)
           : worker_(std::in_place, inspector) {}
 
       inline static void verify(const PaneStore& panes, ClientSession& client, const VerifyPaneDescent& request) {

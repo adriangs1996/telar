@@ -11,6 +11,10 @@ import telar.wire.clients;
 import telar.base.ds;
 import telar.runtime.state.memory.limits;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace telar::runtime::resources {
 
   namespace {

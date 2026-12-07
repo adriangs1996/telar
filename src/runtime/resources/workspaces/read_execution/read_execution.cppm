@@ -13,7 +13,7 @@ export namespace telar::runtime::resources::workspaces {
   struct ReadExecution {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<ExecutionOutput>, dispatch::OnReadable<ExecutionError>, dispatch::OnReadable<ExecutionInput>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<ExecutionService>>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::workspaces::Executions>>>;
 
     template <typename Executions, typename Source>
     [[tbc::generic]] inline static void run(Executions& executions, Source /*source*/, std::uint64_t execution, const Event& event) {

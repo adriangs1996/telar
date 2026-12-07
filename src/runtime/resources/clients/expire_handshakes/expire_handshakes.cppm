@@ -11,7 +11,7 @@ export namespace telar::runtime::resources::clients {
   struct ExpireHandshakes {
     using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::gather>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<ClientAdmission>>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::clients::Admission>>>;
 
     template <typename Admission>
     [[tbc::generic]] inline static void run(Admission& admission, std::chrono::steady_clock::time_point now) {

@@ -17,7 +17,7 @@ namespace {
   public:
     explicit Encoder(std::uint16_t version)
         : version_(version) {
-      raw(checkpoint::magic);
+      raw(state::disk::magic);
       integer(version);
       for (int counter = 0; counter < 4; ++counter) {
         integer(std::uint64_t{100});
@@ -43,12 +43,12 @@ namespace {
       return raw(text);
     }
 
-    Encoder& kind(checkpoint::Kind kind) {
+    Encoder& kind(state::disk::Kind kind) {
       return integer(static_cast<Byte>(kind));
     }
 
     Encoder& workspace(std::uint64_t id, std::string_view label) {
-      kind(checkpoint::Kind::workspace).integer(id).text16("/tmp").text16("Workspace").integer(std::uint64_t{7}).text16(label);
+      kind(state::disk::Kind::workspace).integer(id).text16("/tmp").text16("Workspace").integer(std::uint64_t{7}).text16(label);
       return *this;
     }
 
@@ -57,7 +57,7 @@ namespace {
     // pane it is from version 11, the windows of an explorer from version 13 and what its agent
     // last said from version 14.
     Encoder& pane(std::uint64_t id, std::uint16_t count, std::string_view arguments, bool dropped = false, Byte pane_kind = 1, std::string_view explorer = {}, std::string_view final_message = {}) { // NOLINT(readability-function-size): one branch per version that changed the record
-      kind(checkpoint::Kind::pane).integer(id).integer(std::uint64_t{1}).integer(std::uint64_t{7}).text16("/tmp");
+      kind(state::disk::Kind::pane).integer(id).integer(std::uint64_t{1}).integer(std::uint64_t{7}).text16("/tmp");
       integer(std::uint16_t{80}).integer(std::uint16_t{24}).integer(count);
       if (version_ >= 9) {
         integer(static_cast<std::uint32_t>(arguments.size())).raw(arguments);
@@ -94,7 +94,7 @@ namespace {
     }
 
     Encoder& worktree(std::uint64_t id) {
-      kind(checkpoint::Kind::worktree).integer(id).integer(std::uint64_t{2}).integer(std::uint64_t{1}).integer(std::uint64_t{0});
+      kind(state::disk::Kind::worktree).integer(id).integer(std::uint64_t{2}).integer(std::uint64_t{1}).integer(std::uint64_t{0});
       integer(static_cast<Byte>(WorktreeOrigin::telar)).text16("/tmp/worktree").text16("feature").text16("main").text16("Title").text16("Brief");
       if (version_ >= 7) {
         text16("dispatcher");
@@ -108,7 +108,7 @@ namespace {
     }
 
     std::span<const Byte> finish() {
-      bytes_.push_back(static_cast<Byte>(checkpoint::Kind::end));
+      bytes_.push_back(static_cast<Byte>(state::disk::Kind::end));
       return bytes_;
     }
 
@@ -120,21 +120,21 @@ namespace {
   constexpr std::string_view cat{"/bin/cat\0", 9};
 
   struct Decoded {
-    std::vector<checkpoint::WorkspaceRecord> workspaces;
-    std::vector<checkpoint::PaneRecord> panes;
-    std::vector<checkpoint::WorktreeRecord> worktrees;
+    std::vector<state::disk::WorkspaceRecord> workspaces;
+    std::vector<state::disk::PaneRecord> panes;
+    std::vector<state::disk::WorktreeRecord> worktrees;
   };
 
   Decoded decode(std::span<const Byte> bytes) {
     Decoded decoded;
-    checkpoint::Reader reader{bytes};
+    state::disk::Reader reader{bytes};
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, checkpoint::WorkspaceRecord>) {
+      if constexpr (std::same_as<Record, state::disk::WorkspaceRecord>) {
         decoded.workspaces.push_back(record);
-      } else if constexpr (std::same_as<Record, checkpoint::PaneRecord>) {
+      } else if constexpr (std::same_as<Record, state::disk::PaneRecord>) {
         decoded.panes.push_back(record);
-      } else if constexpr (std::same_as<Record, checkpoint::WorktreeRecord>) {
+      } else if constexpr (std::same_as<Record, state::disk::WorktreeRecord>) {
         decoded.worktrees.push_back(record);
       }
     });
@@ -154,13 +154,13 @@ namespace {
 
   void testWorktreeRoundTrip() {
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{}};
     CoordinatorReference coordinator{.pane_id = 3, .pane_generation = 4};
 
     coordinator.session_id.fill(9);
-    writer.append(checkpoint::WorktreeRecord{12, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
+    writer.append(state::disk::WorktreeRecord{12, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
     // A record after the worktree reads back only when the worktree's fields all did.
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "After", 6, "Shell"});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "After", 6, "Shell"});
     const auto decoded = decode(writer.finish());
 
     check(decoded.worktrees.size() == 1 && decoded.workspaces.size() == 1 && decoded.workspaces.front().name == "After");
@@ -203,11 +203,11 @@ namespace {
 
   std::vector<Byte> panes(std::uint64_t count) {
     std::vector<Byte> buffer(1024 * 1024);
-    checkpoint::Writer writer{buffer, checkpoint::Counters{}};
+    state::disk::Writer writer{buffer, state::disk::Counters{}};
 
-    writer.append(checkpoint::WorkspaceRecord{1, "/tmp", "Panes", 7, "Shell"});
+    writer.append(state::disk::WorkspaceRecord{1, "/tmp", "Panes", 7, "Shell"});
     for (std::uint64_t id = 1; id <= count; ++id) {
-      writer.append(checkpoint::PaneRecord{id, 1, 7, "/tmp", 80, 24, 1, cat});
+      writer.append(state::disk::PaneRecord{id, 1, 7, "/tmp", 80, 24, 1, cat});
     }
 
     const auto bytes = writer.finish();
@@ -219,7 +219,7 @@ namespace {
   // before panes had kinds holds terminals, and a kind this runtime does not run is passed over
   // with the rest of the session intact.
   void testPaneKinds() {
-    Encoder current{checkpoint::current_version};
+    Encoder current{state::disk::current_version};
     constexpr std::string_view editor{"nvim\0--embed\0notes.md\0", 22};
     const auto decoded = decode(current.workspace(1, "Shells").pane(2, 3, editor, false, std::to_underlying(PaneKind::nvim)).pane(3, 1, cat).pane(4, 1, cat, false, 9).finish());
 
@@ -231,7 +231,7 @@ namespace {
 
     // An explorer is read with its windows; and a pane of a kind unknown is passed over with
     // whatever its record ends with, so the pane after it reads.
-    Encoder windows{checkpoint::current_version};
+    Encoder windows{state::disk::current_version};
     constexpr std::string_view explorer{"explorer\0", 9};
     const auto stood = decode(windows.workspace(1, "Shells").pane(2, 1, explorer, false, std::to_underlying(PaneKind::explorer), "windows").pane(4, 1, cat, false, 9, "unknown").pane(5, 1, cat).finish());
 
@@ -243,7 +243,7 @@ namespace {
 
     // What a pane's agent last said ends its record, lines and all; a pane of a kind unknown is
     // passed over with it, and a checkpoint from before it was kept has none.
-    Encoder said{checkpoint::current_version};
+    Encoder said{state::disk::current_version};
     const auto spoken = decode(said.workspace(1, "Shells").pane(2, 1, cat, false, 1, {}, "Parser fixed.\nTwo tests added.").pane(4, 1, cat, false, 9, {}, "unknown").pane(5, 1, cat).finish());
 
     check(spoken.panes.size() == 2 && spoken.panes[0].final_message == "Parser fixed.\nTwo tests added." && spoken.panes[1].id == 5 && spoken.panes[1].final_message.empty(), "what an agent last said, and the pane after one passed over");
@@ -252,7 +252,7 @@ namespace {
 
     check(decode(silent.workspace(1, "Shells").pane(2, 1, cat).finish()).panes.at(0).final_message.empty(), "a pane of a checkpoint before final messages has none");
 
-    Encoder control{checkpoint::current_version};
+    Encoder control{state::disk::current_version};
 
     check(rejected(control.workspace(1, "Shells").pane(2, 1, cat, false, 1, {}, "bell\a").finish()), "a final message with a control byte was read");
   }
@@ -277,13 +277,13 @@ namespace {
     };
 
     for (const auto& malformed : panes) {
-      Encoder encoder{checkpoint::current_version};
+      Encoder encoder{state::disk::current_version};
 
       encoder.workspace(1, "Shell").pane(2, malformed.count, malformed.arguments);
       check(rejected(encoder.finish()), malformed.name);
     }
 
-    Encoder unknown{checkpoint::current_version};
+    Encoder unknown{state::disk::current_version};
 
     unknown.workspace(1, "Shell").integer(Byte{9});
     check(rejected(unknown.finish()), "an unknown record kind");
@@ -291,21 +291,21 @@ namespace {
 
   void testPlacesRoundTrip() {
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{}};
     const std::string_view payload = "places";
     std::vector<Byte> read;
 
-    writer.append(checkpoint::PlacesRecord{.payload = {reinterpret_cast<const Byte*>(payload.data()), payload.size()}}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the bytes of a text
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "After", 6, "Shell"});
+    writer.append(state::disk::PlacesRecord{.payload = {reinterpret_cast<const Byte*>(payload.data()), payload.size()}}); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the bytes of a text
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "After", 6, "Shell"});
 
     const auto bytes = writer.finish();
-    checkpoint::Reader reader{bytes};
+    state::disk::Reader reader{bytes};
     std::size_t after = 0;
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, checkpoint::PlacesRecord>) {
+      if constexpr (std::same_as<Record, state::disk::PlacesRecord>) {
         read.assign(record.payload.begin(), record.payload.end());
-      } else if constexpr (std::same_as<Record, checkpoint::WorkspaceRecord>) {
+      } else if constexpr (std::same_as<Record, state::disk::WorkspaceRecord>) {
         ++after;
       }
     });
@@ -322,18 +322,18 @@ namespace {
   void testInvalidRecordLeftOut() {
     using namespace std::string_view_literals;
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{}};
 
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Before", 6, "Shell"});
-    writer.append(checkpoint::WorkspaceRecord{7, "/tmp\0evil"sv, "Invalid", 8, "Shell"});
-    writer.append(checkpoint::WorkspaceRecord{9, "/tmp", "After", 10, "Shell"});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Before", 6, "Shell"});
+    writer.append(state::disk::WorkspaceRecord{7, "/tmp\0evil"sv, "Invalid", 8, "Shell"});
+    writer.append(state::disk::WorkspaceRecord{9, "/tmp", "After", 10, "Shell"});
 
     const auto bytes = writer.finish();
-    checkpoint::Reader reader{bytes};
+    state::disk::Reader reader{bytes};
     std::vector<std::uint64_t> read;
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, checkpoint::WorkspaceRecord>) {
+      if constexpr (std::same_as<Record, state::disk::WorkspaceRecord>) {
         read.push_back(record.id);
       }
     });

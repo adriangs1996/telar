@@ -55,7 +55,7 @@ namespace telar::runtime {
 
 // Interface: model/pane.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     // What a pane whose program runs on a PTY has of its own: the terminal the program writes
     // to and what the runtime reads of it. It changes nothing of what every pane has: what
@@ -584,7 +584,7 @@ export {
 
 // Interface: model/workspace.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     struct Tab {
       explicit Tab(ConcurrentMemory& memory, std::uint64_t identity, std::string_view name);
@@ -629,7 +629,7 @@ export {
 
 // Interface: model/worktrees.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     struct Worktree {
       explicit Worktree(ConcurrentMemory& memory, std::uint64_t identity, const RegisterWorktree& request);
@@ -710,7 +710,7 @@ export {
 
 // Interface: model/runtime_model.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
   }
 
@@ -798,7 +798,7 @@ export {
 
   }
 
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     // The runtime's tables. Functions take the ones they read or change, so the borrows they keep of one
     // table are not disturbed by another, as Rust's disjoint field borrows are.
@@ -935,7 +935,7 @@ export {
 
 // Interface: model/client_layouts.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     class ClientLayouts {
     public:

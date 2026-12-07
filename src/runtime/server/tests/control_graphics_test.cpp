@@ -755,7 +755,7 @@ namespace {
         NativeEventLoop<ConcurrentMemory> native_poller{memory};
         dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
         resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/unused/control-resize-failure.sock"}};
-        MediaService<decltype(poller), decltype(limits)> service{poller, limits};
+        resources::panes::Media<decltype(poller), decltype(limits)> service{poller, limits};
         const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
         const Launch launch{.cwd = "/tmp", .arguments = arguments};
         const TabLocation location{.workspace = {.id = 7}, .tab_id = 1};

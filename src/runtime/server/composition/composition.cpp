@@ -84,7 +84,7 @@ namespace telar::runtime {
         // that finds the socket finds the session set aside.
         admissions_(poller_, limits_, options.socket, [&memory, &options] {
           if (options.fresh && !options.session.path.empty()) {
-            checkpoint::FileStore<ConcurrentMemory>::setAside(memory, options.session.path);
+            state::disk::FileStore<ConcurrentMemory>::setAside(memory, options.session.path);
           }
         }),
         client_layouts_(memory),
@@ -189,13 +189,13 @@ namespace telar::runtime {
       }
     }
 
-    const auto reporter = reporterOf(model_.manifests, message);
+    const auto reporter = resources::agents::reporterOf(model_.manifests, message);
     if (!reporter) {
       return true;
     }
 
     const auto decision = deferred_reports_.evaluate(model_.panes, agents_, requireClient(clients_, identity), *reporter, payload);
-    if (decision == ReportDecision::rejected) {
+    if (decision == resources::agents::ReportDecision::rejected) {
       std::uint64_t request_id = 0;
 
       if constexpr (requires { message.request_id; }) {
@@ -206,7 +206,7 @@ namespace telar::runtime {
       return false;
     }
 
-    if (decision == ReportDecision::deferred) {
+    if (decision == resources::agents::ReportDecision::deferred) {
       // A report that cannot wait for its pane to be observed is dropped.
       try {
         observations_.observe(model_, agents_, reporter->pane);
@@ -281,7 +281,7 @@ namespace telar::runtime {
 
       try {
         client->connection.send(RuntimeStopping{});
-        client->connection.write(ResponseProjection{memory_, model_});
+        client->connection.write(resources::clients::ResponseProjection{memory_, model_});
       } catch (...) { // NOLINT(bugprone-empty-catch): the goodbye is best effort; the client is dropped either way
       }
 

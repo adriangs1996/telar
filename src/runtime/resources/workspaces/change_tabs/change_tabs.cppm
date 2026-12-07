@@ -9,6 +9,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.layout;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Creates, renames, closes, moves, holds and launches a workspace's tabs.

@@ -825,7 +825,7 @@ namespace {
     const ds::Array<std::string_view, 3> arguments{"/bin/sh", "-c", "cat >/dev/null; echo Fix the parser"};
     RecordedTitles history;
     DescribedAgents agents;
-    DescriptionService<ConcurrentMemory, DescribedAgents, RecordedTitles> descriptions{memory, history, DescriptionOptions{arguments, std::chrono::seconds{5}}};
+    resources::agents::Descriptions<ConcurrentMemory, DescribedAgents, RecordedTitles> descriptions{memory, history, DescriptionOptions{arguments, std::chrono::seconds{5}}};
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
 
     descriptions.tick(agents);

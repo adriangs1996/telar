@@ -25,7 +25,7 @@ namespace telar::runtime {
 
 // agent_file_service
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::agents {
 
     template <typename Agents>
     concept SessionFileObserver = requires(Agents& agents, const SessionFileResult& result, std::chrono::steady_clock::time_point now) {
@@ -36,9 +36,9 @@ export {
     // Reads agents' session files on a worker; the agents are lent to each call.
     // Kept whole: Agents is resources::Agents, from a module that imports this one.
     template <ConcurrentAllocator Memory, SessionFileObserver Agents>
-    class [[tbc::generic]] AgentFileService {
+    class [[tbc::generic]] SessionFiles {
     public:
-      inline explicit AgentFileService(Memory& memory)
+      inline explicit SessionFiles(Memory& memory)
           : worker_(std::in_place, memory) {}
 
       // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack

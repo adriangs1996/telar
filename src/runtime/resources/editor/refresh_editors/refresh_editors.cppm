@@ -17,6 +17,10 @@ import telar.wire.editor;
 import telar.config.runtime;
 import telar.runtime.state.memory.slot_store;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::editor {
 
   // What an editor needs between events: what it told the runtime besides what it drew, to the

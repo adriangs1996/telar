@@ -22,7 +22,7 @@ import telar.runtime.diagnostics.runtime_counters;
 
 // metrics_service
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::monitor {
 
     // Samples the host on the metrics worker. It owns its probe, built from the arguments; a reference
     // type as `Probe` lends one instead.
@@ -60,13 +60,13 @@ export {
     // Kept whole: tests instantiate it with their own fake Probe (metrics_test's FakeHostMetrics).
     template <typename Probe>
       requires HostMetricsProbe<std::remove_reference_t<Probe>>
-    class [[tbc::generic]] HostMetricsService {
+    class [[tbc::generic]] HostMetrics {
     public:
       using Clock = std::chrono::steady_clock;
       static constexpr auto sample_interval = std::chrono::seconds{2};
 
       template <typename... Arguments>
-      inline explicit HostMetricsService(Clock::time_point started, Arguments&&... probe)
+      inline explicit HostMetrics(Clock::time_point started, Arguments&&... probe)
           : worker_(std::in_place, std::forward<Arguments>(probe)...),
             next_sample_(started + sample_interval) {}
 

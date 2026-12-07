@@ -14,6 +14,10 @@ import telar.platform.paths;
 import telar.base.ds;
 import telar.runtime.transport.connection;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace telar::runtime::resources {
 
   namespace {

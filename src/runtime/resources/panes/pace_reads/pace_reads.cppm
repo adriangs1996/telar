@@ -7,6 +7,10 @@ import telar.runtime.resources.panes;
 import telar.runtime.resources.panes.media;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // How much more a terminal pane reads follows what its clients took of its frames: once its
@@ -14,7 +18,7 @@ export namespace telar::runtime::resources::panes {
   struct PaceReads {
     using Triggers = dispatch::Triggers<dispatch::OnEvent<state::memory::events::PtyServiced>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<MediaService>>, dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::panes::Media>>, dispatch::Calls<dispatch::Of<resources::Panes>>, dispatch::Writes<state::memory::Panes>>;
 
     template <typename Media, typename Resource>
     [[tbc::generic]] inline static void run(Media& media, Resource& resource, state::memory::Panes& panes, const state::memory::events::PtyServiced& event) {

@@ -11,6 +11,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.terminal.shell_integration.git_context;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Reaps the panes whose child exited, then gives each terminal what it needs between events: its

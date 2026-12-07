@@ -32,7 +32,7 @@ namespace telar::runtime {
 
 // deferred_reports
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::agents {
 
     enum class ReportDecision : std::uint8_t {
       accepted,

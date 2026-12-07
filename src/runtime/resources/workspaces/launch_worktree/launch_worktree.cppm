@@ -10,6 +10,10 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.resources.worktrees;
 import telar.wire.worktrees;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Opens a worktree's workspace with a tab that runs a program in it, and closes it when the

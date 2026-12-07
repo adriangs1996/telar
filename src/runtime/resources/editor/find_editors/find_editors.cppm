@@ -10,6 +10,10 @@ import telar.runtime.workers.background_executor;
 import telar.wire.editor;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::editor {
 
   // Finds, in the tab of the pane an OpenEditor comes from, the editors it may open the file in,

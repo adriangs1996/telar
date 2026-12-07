@@ -11,6 +11,10 @@ import telar.runtime.resources.workspaces;
 import telar.runtime.state.memory.client_layouts;
 import telar.config.runtime;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::review {
 
   // Hands out what the review's worker answered: to the editors, the windows that drive them, the

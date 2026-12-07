@@ -8,6 +8,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.pane_io;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Lets a client stop following a pane: the workspace's geometry and views it held go with it.

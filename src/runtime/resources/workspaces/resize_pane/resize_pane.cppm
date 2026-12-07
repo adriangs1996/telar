@@ -7,6 +7,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.pane_io;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Gives a pane the size its client shows it at: the client that holds the workspace's geometry

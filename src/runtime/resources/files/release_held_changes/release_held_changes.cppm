@@ -9,6 +9,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.files;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::files {
 
   // Passes on to the workers each held change whose editors all answered or are gone, or whose

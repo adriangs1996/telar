@@ -171,7 +171,7 @@ namespace {
     resources::panes::Terminals<decltype(panes)> terminals{panes, model.panes};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
-    DescentService<decltype(inspector)> verification{inspector};
+    resources::panes::Descents<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 
@@ -306,7 +306,7 @@ namespace {
     ClientLayouts layouts{memory};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
-    DescentService<decltype(inspector)> verification{inspector};
+    resources::panes::Descents<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     ClientPeer other_client{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
@@ -576,7 +576,7 @@ namespace {
     resources::Workspaces workspaces{memory};
     TestProcessInspector inspector;
     resources::Agents agents{memory};
-    DescentService<decltype(inspector)> verification{inspector};
+    resources::panes::Descents<decltype(inspector)> verification{inspector};
     ClientPeer reporter{memory, model, clients, ClientRole::control};
     const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
 

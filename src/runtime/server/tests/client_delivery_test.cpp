@@ -164,8 +164,8 @@ namespace {
       Agents agents;
       Metrics metrics;
       ProxyClientConfiguration proxy;
-      StateProjection source{workspaces, agents, metrics, layouts, proxy};
-      ClientDelivery delivery{memory, model};
+      resources::clients::StateProjection source{workspaces, agents, metrics, layouts, proxy};
+      resources::clients::Delivery delivery{memory, model};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
 
@@ -267,16 +267,16 @@ namespace {
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
 
-      check(!AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
+      check(!resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
 
       pane.body.shell_state.shell = IntegratedShell::zsh;
       pane.body.shell_state.phase = ShellPhase::prompt;
       ++pane.body.shell_revision;
-      check(AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
+      check(resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
       const auto state = peer.receive<PaneShell>();
 
       check(state.pane_id == pane.core.id && state.shell == IntegratedShell::zsh && state.phase == ShellPhase::prompt);
-      check(!AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
+      check(!resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::shell, now, timeout));
     }
 
     // The command, the directory and the repository of a pane follow the list that names it, and
@@ -294,7 +294,7 @@ namespace {
       resources::Workspaces workspaces{memory};
       ClientPeer peer{memory, model, clients, ClientRole::interactive};
       auto& client = peer.session();
-      ClientDelivery delivery{memory, model};
+      resources::clients::Delivery delivery{memory, model};
       NoState state;
       const ds::Array<std::string_view, 1> arguments{"/bin/cat"};
       const auto now = std::chrono::steady_clock::now();
@@ -420,11 +420,11 @@ namespace {
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
 
-      check(AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
+      check(resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
       const auto first = peer.receive<PaneScrollback>();
 
       check(first.pane_id == pane.core.id && first.generation == pane.body.terminal.scrollbackGeneration() && first.trimmed == 0);
-      check(!AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
+      check(!resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
 
       const std::size_t limit = 1;
 
@@ -445,7 +445,7 @@ namespace {
       const auto trimmed = pane.body.terminal.scrollbackTrimmed();
 
       check(trimmed > 0);
-      check(AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
+      check(resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::scrollback, now, timeout));
       const auto dropped = peer.receive<PaneScrollback>();
 
       check(dropped.trimmed == trimmed && dropped.generation == first.generation);
@@ -476,7 +476,7 @@ namespace {
       const auto now = std::chrono::steady_clock::now();
       auto timeout = std::chrono::nanoseconds::max();
       const auto deliver = [&] {
-        return AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::document, now, timeout);
+        return resources::clients::AttachmentDelivery{model, client}.prepare(model, client, DeliveryLane::document, now, timeout);
       };
 
       // Reads as the pane's read loop does: no more than the media worker holds at once.
@@ -624,7 +624,7 @@ namespace {
 
       client.next_attachment = 1;
       for (const auto index : {1, 2, 0}) {
-        AttachmentDelivery delivery{model, client};
+        resources::clients::AttachmentDelivery delivery{model, client};
 
         check(delivery.prepare(model, client, DeliveryLane::cells, now, timeout));
         const auto frame = peer.receive<PaneFrame>();
@@ -634,7 +634,7 @@ namespace {
       }
 
       for (const auto index : {1, 2, 0}) {
-        AttachmentDelivery delivery{model, client};
+        resources::clients::AttachmentDelivery delivery{model, client};
 
         check(delivery.prepare(model, client, DeliveryLane::cwd, now, timeout));
         check(peer.receive<PaneCwd>().pane_id == ids[index]);
@@ -644,7 +644,7 @@ namespace {
       auto& reattached = panes.attach(model, client, ids[1], {80, 24, 0, 0});
 
       check(reattached.slot == 1 && client.next_attachment == 1);
-      AttachmentDelivery rotated{model, client};
+      resources::clients::AttachmentDelivery rotated{model, client};
 
       check(rotated.prepare(model, client, DeliveryLane::foreground, now, timeout));
       check(peer.receive<PaneForeground>().pane_id == ids[1] && client.next_attachment == 2);
@@ -670,7 +670,7 @@ namespace {
         attachment.getMut().graphics.abandon(0);
       }
 
-      ClientDelivery delivery{memory, model};
+      resources::clients::Delivery delivery{memory, model};
       NoState state;
       const auto pane = telar::runtime::requireTerminal(model.panes, ids[0]);
       const auto blocked_bytes = fillSocket(client.connection.descriptor());
@@ -736,7 +736,7 @@ namespace {
       auto timeout = std::chrono::nanoseconds::max();
       const auto start = std::chrono::steady_clock::now() + std::chrono::minutes{1};
       const auto frame = [&](std::chrono::steady_clock::time_point now) {
-        AttachmentDelivery delivery{model, client};
+        resources::clients::AttachmentDelivery delivery{model, client};
 
         if (!delivery.prepare(model, client, DeliveryLane::cells, now, timeout)) {
           return false;
@@ -785,7 +785,7 @@ namespace {
       workspaces.renameWorkspace(model, owner.session(), RenameWorkspace{.request_id = 1003, .workspace = watched, .name = "Renamed"});
       owner.receive<WorkspaceSnapshot>();
       workspaces.deliverNotices(clients);
-      ClientDelivery delivery{memory, model};
+      resources::clients::Delivery delivery{memory, model};
       NoState state;
 
       delivery.write(observer.session(), state, std::chrono::steady_clock::now());

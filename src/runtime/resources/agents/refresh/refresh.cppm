@@ -19,6 +19,10 @@ import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
 import telar.platform.events;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // What the agents need between events: their panes observed, the reports held back for an
@@ -28,7 +32,7 @@ export namespace telar::runtime::resources::agents {
   struct Refresh {
     using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::refresh>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<Observing>>, dispatch::Writes<resources::Agents>, dispatch::Calls<dispatch::Of<DeferredReports>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<dispatch::Of<ClientAdmission>>, dispatch::Calls<resources::Clients>, dispatch::Calls<dispatch::Of<resources::panes::Terminals>>, dispatch::Reads<ClientLayouts>, dispatch::Calls<dispatch::Of<AgentFileService>>, dispatch::Calls<dispatch::Of<DescriptionService>>, dispatch::Calls<ConcurrentMemory>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<Observing>>, dispatch::Writes<resources::Agents>, dispatch::Calls<dispatch::Of<DeferredReports>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<dispatch::Of<resources::clients::Admission>>, dispatch::Calls<resources::Clients>, dispatch::Calls<dispatch::Of<resources::panes::Terminals>>, dispatch::Reads<ClientLayouts>, dispatch::Calls<dispatch::Of<resources::agents::SessionFiles>>, dispatch::Calls<dispatch::Of<resources::agents::Descriptions>>, dispatch::Calls<ConcurrentMemory>>;
 
     template <typename Observations, typename Reports, typename Requests, typename Admission, typename Terminals, typename Files, typename Descriptions>
     [[tbc::generic]] inline static void run(Observations& observing, resources::Agents& agents, Reports& reports, Requests& requests, Admission& admission, resources::Clients& clients, Terminals& terminals, const ClientLayouts& layouts, Files& files, Descriptions& descriptions, ConcurrentMemory& memory, std::chrono::steady_clock::time_point now) {

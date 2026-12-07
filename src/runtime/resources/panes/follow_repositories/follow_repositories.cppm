@@ -7,6 +7,10 @@ import telar.runtime.resources.panes;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.terminal.shell_integration.git_context;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Keeps the repository the worker read where a pane's shell is: the branch the commands it runs

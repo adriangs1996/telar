@@ -38,7 +38,7 @@ namespace telar::runtime {
 
 // observation_service
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::agents {
 
     template <typename Agents>
     concept AgentObservationSink = requires(Agents& agents, Pane& pane, AgentSignal signal, ObservationTime time) {
@@ -56,11 +56,11 @@ export {
     // Kept whole: tests instantiate it with their own fakes (observation_test's UnusedAgents and DirectoryOnlyProbe).
     template <typename Agents, ObservationLimitSink Limits, PaneProcessProbe Probe, HistoryEventSink History>
       requires AgentObservationSink<Agents>
-    class [[tbc::generic]] PaneObservationService {
+    class [[tbc::generic]] Observations {
       using Processor = ObservationProcessor<Probe, History>;
 
     public:
-      inline explicit PaneObservationService(Limits& limits, const AgentManifests& manifests, Probe& probe, History& history)
+      inline explicit Observations(Limits& limits, const AgentManifests& manifests, Probe& probe, History& history)
           : limits_(limits),
             worker_(std::in_place, manifests, probe, history) {}
 

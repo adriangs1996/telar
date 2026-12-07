@@ -13,6 +13,10 @@ import telar.runtime.host.event_loop;
 import telar.runtime.resources.panes;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::editor {
 
   // What an editor pane's Neovim said on its pipes, read into its editor, and what waits for its

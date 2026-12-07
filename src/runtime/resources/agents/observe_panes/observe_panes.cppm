@@ -7,6 +7,10 @@ import telar.runtime.resources.agents;
 import telar.runtime.resources.agents.observations;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // Follows what reaches a pane's agent and what it answers: its prompts, its status, observed

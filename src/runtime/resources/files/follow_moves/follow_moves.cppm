@@ -8,6 +8,10 @@ import telar.runtime.resources.panes;
 import telar.runtime.state.memory.client_layouts;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::files {
 
   // Tells the editors where the files an answered change moved went: a buffer that shows one

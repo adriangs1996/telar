@@ -31,20 +31,20 @@ namespace telar::runtime {
 }
 
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::clients {
 
     template <EventLoop Poller>
-    class [[tbc::generic]] ClientAdmission {
+    class [[tbc::generic]] Admission {
     public:
       // Listens on `socket`; `locked` runs as LocalListener's does, before any client can reach it.
-      ClientAdmission(tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, std::string_view socket, ds::Function<void()> locked = {});
+      Admission(tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, std::string_view socket, ds::Function<void()> locked = {});
 
-      ~ClientAdmission();
+      ~Admission();
 
-      ClientAdmission(const ClientAdmission&) = delete;
-      ClientAdmission& operator=(const ClientAdmission&) = delete;
-      ClientAdmission(ClientAdmission&&) = delete;
-      ClientAdmission& operator=(ClientAdmission&&) = delete;
+      Admission(const Admission&) = delete;
+      Admission& operator=(const Admission&) = delete;
+      Admission(Admission&&) = delete;
+      Admission& operator=(Admission&&) = delete;
 
       // Takes the connections waiting on the socket and starts their handshake, beside the
       // `clients` admitted.
@@ -101,7 +101,7 @@ export {
     };
 
     template <EventLoop Poller>
-    inline ClientAdmission<Poller>::ClientAdmission(tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, std::string_view socket, ds::Function<void()> locked)
+    inline Admission<Poller>::Admission(tbc::mut_a<Poller> poller, tbc::mut_a<resources::Limits> limits, std::string_view socket, ds::Function<void()> locked)
         : poller_(poller),
           limits_(limits),
           listener_(socket, std::move(locked)) {
@@ -109,7 +109,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::accept(std::size_t clients) {
+    inline void Admission<Poller>::accept(std::size_t clients) {
       constexpr unsigned accept_batch = 16;
 
       for (unsigned index = 0; index < accept_batch; ++index) {
@@ -141,7 +141,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::watch(ClientSession& client, std::uint64_t handle) {
+    inline void Admission<Poller>::watch(ClientSession& client, std::uint64_t handle) {
       client.event_identity = handle;
       if (handle > Poller::maximum_identity) {
         throw std::bad_alloc{};
@@ -151,12 +151,12 @@ export {
     }
 
     template <EventLoop Poller>
-    ClientAdmission<Poller>::~ClientAdmission() {
+    Admission<Poller>::~Admission() {
       clear();
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::follow(ClientSession& client) {
+    inline void Admission<Poller>::follow(ClientSession& client) {
       const auto token = Poller::template token<resources::clients::Connection>(client.event_identity);
       const bool enabled = client.connection.hasOutput();
       if (enabled != client.connection.flags().write_interest) {
@@ -172,12 +172,12 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::forget(const ClientSession& client) noexcept {
+    inline void Admission<Poller>::forget(const ClientSession& client) noexcept {
       poller_.remove(client.connection.descriptor());
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::begin(std::size_t clients, FileDescriptor descriptor) {
+    inline void Admission<Poller>::begin(std::size_t clients, FileDescriptor descriptor) {
       constexpr std::size_t maximum_clients = client_capacity;
       std::size_t reserved = 0;
 
@@ -213,7 +213,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::expire(std::chrono::steady_clock::time_point now) noexcept {
+    inline void Admission<Poller>::expire(std::chrono::steady_clock::time_point now) noexcept {
       // The rest is shorter than the longest wait: the next wake ends it.
       if (resting_ && listener_.waitDescriptor() >= 0) {
         try {
@@ -235,7 +235,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::clear() noexcept {
+    inline void Admission<Poller>::clear() noexcept {
       for (std::size_t slot = 0; slot < capacity; ++slot) {
         if (pending_[slot]) {
           drop(slot);
@@ -244,7 +244,7 @@ export {
     }
 
     template <EventLoop Poller>
-    inline ds::Option<FileDescriptor> ClientAdmission<Poller>::advance(std::uint64_t identity, const Event& event) {
+    inline ds::Option<FileDescriptor> Admission<Poller>::advance(std::uint64_t identity, const Event& event) {
       const auto slot = identity % capacity;
       if (!pending_[slot] || event.token != token(slot) || event.descriptor != pending_[slot]->descriptor()) {
         return ds::none;
@@ -286,12 +286,12 @@ export {
     }
 
     template <EventLoop Poller>
-    inline std::uint64_t ClientAdmission<Poller>::token(std::size_t slot) const noexcept {
+    inline std::uint64_t Admission<Poller>::token(std::size_t slot) const noexcept {
       return Poller::template token<resources::clients::Handshake>((generations_[slot] * capacity) + slot);
     }
 
     template <EventLoop Poller>
-    inline void ClientAdmission<Poller>::drop(std::size_t slot) noexcept {
+    inline void Admission<Poller>::drop(std::size_t slot) noexcept {
       poller_.remove(pending_[slot]->descriptor());
       pending_.atMut(slot).reset();
       --count_;

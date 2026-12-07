@@ -10,6 +10,10 @@ import telar.runtime.state.memory.clients;
 import telar.wire.pane_io;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Configures a pane's terminal: its colors and the desktop it reports, and reads its theme in the

@@ -20,6 +20,10 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::clients {
 
   // Reads a client's requests and writes what it is owed: when its connection is ready, and on
@@ -29,7 +33,7 @@ export namespace telar::runtime::resources::clients {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<Connection>, dispatch::OnInterval<100, dispatch::Phase::serve>>;
     using Announces = dispatch::Announces<state::memory::events::ClientUnreachable>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Writes<state::memory::Clients>, dispatch::Calls<dispatch::Of<ClientAdmission>>, dispatch::Calls<dispatch::Of<ClientWriter>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<ConcurrentMemory>, dispatch::Counts<diagnostics::RuntimeCounters>>;
+    using Access = dispatch::Access<dispatch::Writes<state::memory::Clients>, dispatch::Calls<dispatch::Of<resources::clients::Admission>>, dispatch::Calls<dispatch::Of<ClientWriter>>, dispatch::Calls<dispatch::Requests>, dispatch::Calls<ConcurrentMemory>, dispatch::Counts<diagnostics::RuntimeCounters>>;
     using Clock = std::chrono::steady_clock;
 
     template <typename Admission, typename Writer, typename Requests, typename Announce>

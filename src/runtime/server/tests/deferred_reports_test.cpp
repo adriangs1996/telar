@@ -60,7 +60,7 @@ namespace {
     RuntimeModel model{memory};
     Clients clients{memory};
     RecordedAgents agents;
-    DeferredReports<RecordedAgents> reports;
+    resources::agents::DeferredReports<RecordedAgents> reports;
     ClientPeer first{memory, model, clients, ClientRole::control};
     ClientPeer second{memory, model, clients, ClientRole::control};
     ReporterIdentity reporter{1, 1, AgentProvider::codex};
@@ -97,11 +97,11 @@ namespace {
           consume(client, std::span<const Byte>{payload});
         }
 
-        DeferredReports<RecordedAgents>::close(client, payload);
+        resources::agents::DeferredReports<RecordedAgents>::close(client, payload);
       }
     }
 
-    ReportDecision evaluate(ClientSession& client, std::span<const Byte> payload) {
+    resources::agents::ReportDecision evaluate(ClientSession& client, std::span<const Byte> payload) {
       return reports.evaluate(model.panes, agents, client, reporter, payload);
     }
   };
@@ -111,12 +111,12 @@ namespace {
     auto& client = fixture.first.session();
     const ds::Array<Byte, 2> payload{1, 2};
 
-    check(fixture.evaluate(client, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::deferred);
     unsigned answered = 0;
     const auto receive = [&](auto& session, auto bytes) {
       ++answered;
       check(std::ranges::equal(bytes, payload));
-      check(fixture.evaluate(session, bytes) == ReportDecision::rejected);
+      check(fixture.evaluate(session, bytes) == resources::agents::ReportDecision::rejected);
     };
 
     fixture.answerDue(ObservationTime::now(), receive);
@@ -125,10 +125,10 @@ namespace {
     fixture.answerDue(ObservationTime::now(), receive);
     check(answered == 1 && !client.connection.flags().read_paused);
     check(fixture.pane().rejected_reporter == ds::Option{RejectedReporter{42, 42, 70}});
-    check(fixture.evaluate(client, payload) == ReportDecision::rejected);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::rejected);
 
     client.verified_lineage = {.processes = {42}, .count = 1, .descends = true};
-    check(fixture.evaluate(client, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::deferred);
     fixture.reports.cancel(client);
   }
 
@@ -139,15 +139,15 @@ namespace {
     ds::Array<Byte, 2> payload{3, 4};
 
     fixture.pane().process_recheck_running = true;
-    check(fixture.evaluate(second, payload) == ReportDecision::deferred);
-    check(fixture.evaluate(first, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(second, payload) == resources::agents::ReportDecision::deferred);
+    check(fixture.evaluate(first, payload) == resources::agents::ReportDecision::deferred);
     payload.fill(0);
     std::vector<std::uint64_t> order;
     const auto receive = [&](auto& client, auto bytes) {
       order.push_back(client.id);
       check(bytes.size() == 2 && bytes[0] == 3 && bytes[1] == 4);
       check(client.deferred_report.reportTime().nanoseconds == client.deferred_report.observed.nanoseconds);
-      check(fixture.evaluate(client, bytes) == ReportDecision::accepted);
+      check(fixture.evaluate(client, bytes) == resources::agents::ReportDecision::accepted);
     };
 
     fixture.pane().process_rechecks = 1;
@@ -163,7 +163,7 @@ namespace {
     auto& client = fixture.first.session();
     const ds::Array<Byte, 1> payload{7};
 
-    check(fixture.evaluate(client, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::deferred);
     auto now = client.deferred_report.observed;
 
     now.nanoseconds += 2'000'000'000;
@@ -172,11 +172,11 @@ namespace {
     fixture.answerDue(now, [&](auto& session, auto bytes) {
       ++answered;
       check(!session.deferred_report.answer_rechecked);
-      check(fixture.evaluate(session, bytes) == ReportDecision::rejected);
+      check(fixture.evaluate(session, bytes) == resources::agents::ReportDecision::rejected);
     });
 
     check(answered == 1 && !fixture.pane().rejected_reporter);
-    check(fixture.evaluate(client, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::deferred);
     fixture.pane().exit_status = 0;
     fixture.answerDue(ObservationTime::now(), [&](auto&, auto) {
       ++answered;
@@ -185,7 +185,7 @@ namespace {
     check(answered == 2);
 
     fixture.pane().exit_status.reset();
-    check(fixture.evaluate(client, payload) == ReportDecision::deferred);
+    check(fixture.evaluate(client, payload) == resources::agents::ReportDecision::deferred);
     fixture.reports.cancel(client);
     ++fixture.pane().process_rechecks;
     fixture.answerDue(ObservationTime::now(), [&](auto&, auto) {

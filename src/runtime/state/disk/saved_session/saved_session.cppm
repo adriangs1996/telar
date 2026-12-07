@@ -28,9 +28,13 @@ import telar.config.runtime;
 import telar.runtime.terminal.command_capture.tracker;
 import telar.wire.content;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: persistence/records.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     inline constexpr std::string_view magic = "TELARCKP";
     // 12 added the places of the explorer; 13 the windows of a pane that is one; 14 what the
@@ -154,7 +158,7 @@ export {
 }
 
 // The bounds a checkpoint's records keep within, which the reader, the writer and the restore check.
-namespace telar::runtime::checkpoint {
+namespace telar::runtime::state::disk {
   inline constexpr std::size_t maximum_path_bytes = 4096;
   inline constexpr std::size_t maximum_name_bytes = 256;
   inline constexpr std::size_t maximum_label_bytes = 128;
@@ -171,7 +175,7 @@ namespace telar::runtime::checkpoint {
 
 // Interface: persistence/file_store.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     template <Allocator Memory>
     class FileStore {
@@ -209,7 +213,7 @@ export {
 
 // Interface: persistence/options.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     struct Options {
       std::string_view path;
@@ -224,7 +228,7 @@ export {
 
 // Interface: persistence/reader.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     class Reader {
     public:
@@ -319,7 +323,7 @@ export {
 
 // Interface: persistence/restore.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     // The service that launches the restored panes and writes the input that resumes their agents.
     template <typename Panes>
@@ -637,7 +641,7 @@ export {
 
 // Interface: persistence/writer.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     // Writes a checkpoint into the caller's buffer, region `a`, which the finished bytes view.
     class Writer {
@@ -702,7 +706,7 @@ export {
 
 // Interface: persistence/snapshot.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     template <typename Source>
     concept AgentSource = requires(const Source& source, std::uint64_t identity) {
@@ -864,28 +868,28 @@ export {
 
 // Interface: persistence/session_store.cppm
 export {
-  namespace telar::runtime::checkpoint {
+  namespace telar::runtime::state::disk {
 
     // Kept whole: generic over the agents, resources::Agents, which imports this module.
     template <AgentSource Agents>
-    class [[tbc::generic]] SessionStore {
+    class [[tbc::generic]] SavedSession {
       using Clock = std::chrono::steady_clock;
 
     public:
-      inline explicit SessionStore(ConcurrentMemory& memory)
+      inline explicit SavedSession(ConcurrentMemory& memory)
           : memory_(memory),
             buffer_(memory) {}
 
-      inline ~SessionStore() {
+      inline ~SavedSession() {
         if (worker_) {
           worker_.getMut().wait([](int) {});
         }
       }
 
-      SessionStore(const SessionStore&) = delete;
-      SessionStore& operator=(const SessionStore&) = delete;
-      SessionStore(SessionStore&&) = delete;
-      SessionStore& operator=(SessionStore&&) = delete;
+      SavedSession(const SavedSession&) = delete;
+      SavedSession& operator=(const SavedSession&) = delete;
+      SavedSession(SavedSession&&) = delete;
+      SavedSession& operator=(SavedSession&&) = delete;
 
       template <PaneLauncher Panes>
       inline void configure(RuntimeModel& model, Panes& panes, ClientLayouts& layouts, Options options) {

@@ -10,6 +10,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.base.ds;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources {
 
   // What the worktrees' git says of them, and the checkouts panes enter, each found on a thread

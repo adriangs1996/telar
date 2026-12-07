@@ -146,7 +146,7 @@ namespace {
     Result next;
   };
 
-  using GitService = WorkspaceGitService<ControlledGitProbe&>;
+  using GitService = resources::workspaces::Git<ControlledGitProbe&>;
 
   void collect(RuntimeModel& model, GitService& service, GitService::Clock::time_point now) {
     pollfd completion{.fd = service.descriptor(), .events = POLLIN, .revents = 0};

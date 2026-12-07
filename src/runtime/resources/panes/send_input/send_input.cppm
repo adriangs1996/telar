@@ -16,6 +16,10 @@ import telar.wire.pane_io;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Writes to a pane's program: keys, or a command typed at its prompt. Each byte it queues is

@@ -91,7 +91,7 @@ namespace {
     check(sampler.latest()->cpu_percent == 100 && sampler.latest()->memory_used_decigib == 65535);
 
     FakeHostMetrics probe;
-    HostMetricsReader<FakeHostMetrics&> reader{probe};
+    resources::monitor::HostMetricsReader<FakeHostMetrics&> reader{probe};
     const auto retained = reader.observe(sampler);
 
     check(retained.latest() == sampler.latest() && retained.revision() == sampler.revision());
@@ -110,8 +110,8 @@ namespace {
     FakeHostMetrics probe;
 
     probe.next = HostCounters{.busy_ticks = 2, .total_ticks = 10, .memory_used_bytes = 4 * gib, .memory_total_bytes = 16 * gib, .cpu_count = 8, .battery_percent = 81};
-    const HostMetricsService<FakeHostMetrics>::Clock::time_point started{};
-    HostMetricsService<FakeHostMetrics&> metrics{started, probe};
+    const resources::monitor::HostMetrics<FakeHostMetrics>::Clock::time_point started{};
+    resources::monitor::HostMetrics<FakeHostMetrics&> metrics{started, probe};
 
     metrics.publish(client.session());
     client.session().subscribed = true;

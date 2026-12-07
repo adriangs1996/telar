@@ -12,6 +12,10 @@ import telar.runtime.state.memory.clients;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::clients {
 
   // Hands on what the workers answered: the worktrees they probed, the changes of the history, and
@@ -20,7 +24,7 @@ export namespace telar::runtime::resources::clients {
   struct DeliverReplies {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<Replied>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Workers>, dispatch::Calls<resources::Limits>, dispatch::Writes<state::memory::Clients>, dispatch::Reads<PaneStore>, dispatch::Calls<dispatch::Of<ClientAdmission>>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Workers>, dispatch::Calls<resources::Limits>, dispatch::Writes<state::memory::Clients>, dispatch::Reads<PaneStore>, dispatch::Calls<dispatch::Of<resources::clients::Admission>>>;
 
     template <typename Workers, typename Admission, typename Announce>
     [[tbc::generic]] inline static void run(Workers& workers, resources::Limits& limits, state::memory::Clients& clients, const PaneStore& panes, Admission& admission, Replied /*source*/, std::uint64_t /*identity*/, const Event& /*event*/, const Announce& announce) {

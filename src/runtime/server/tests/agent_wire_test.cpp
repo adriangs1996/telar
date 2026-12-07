@@ -307,10 +307,10 @@ namespace {
   ds::Option<std::pair<std::string, std::string>> checkpointedAgent(const RuntimeHost& host, std::uint64_t pane) {
     const auto bytes = readFile(host.directory() + "/session.ckpt");
     ds::Option<std::pair<std::string, std::string>> found;
-    telar::runtime::checkpoint::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
+    telar::runtime::state::disk::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, telar::runtime::checkpoint::PaneRecord>) {
+      if constexpr (std::same_as<Record, telar::runtime::state::disk::PaneRecord>) {
         if (record.id == pane) {
           found.emplace(std::string{record.session}, std::string{record.title});
         }
@@ -324,10 +324,10 @@ namespace {
   std::string checkpointedMessage(const RuntimeHost& host, std::uint64_t pane) {
     const auto bytes = readFile(host.directory() + "/session.ckpt");
     std::string found;
-    telar::runtime::checkpoint::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
+    telar::runtime::state::disk::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, telar::runtime::checkpoint::PaneRecord>) {
+      if constexpr (std::same_as<Record, telar::runtime::state::disk::PaneRecord>) {
         if (record.id == pane) {
           found = record.final_message;
         }

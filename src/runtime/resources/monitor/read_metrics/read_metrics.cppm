@@ -11,7 +11,7 @@ export namespace telar::runtime::resources::monitor {
   struct ReadMetrics {
     using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::settle>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<HostMetricsService>>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::monitor::HostMetrics>>>;
 
     template <typename Metrics>
     [[tbc::generic]] inline static std::chrono::nanoseconds run(Metrics& metrics, std::chrono::steady_clock::time_point now) {

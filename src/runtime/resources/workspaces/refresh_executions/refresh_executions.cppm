@@ -6,13 +6,17 @@ import telar.runtime.dispatch;
 import telar.runtime.resources.workspaces.executions;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Notes the executions that finished; while one runs, the loop comes back sooner.
   struct RefreshExecutions {
     using Triggers = dispatch::Triggers<dispatch::OnInterval<100, dispatch::Phase::refresh>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<ExecutionService>>, dispatch::Writes<RuntimeModel>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::workspaces::Executions>>, dispatch::Writes<RuntimeModel>>;
 
     template <typename Executions>
     [[tbc::generic]] inline static std::chrono::nanoseconds run(Executions& executions, RuntimeModel& model, std::chrono::steady_clock::time_point now) {

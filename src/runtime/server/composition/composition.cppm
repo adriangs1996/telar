@@ -106,7 +106,7 @@ export {
     struct RuntimeOptions {
       std::string_view socket;
       std::string_view cli_executable;
-      checkpoint::Options session;
+      state::disk::Options session;
       bool fresh = false;
       bool capture_output = false;
       const AgentManifests* manifests = &builtinManifests();
@@ -233,7 +233,7 @@ export {
       using Polled = Poller;
       using Panes = resources::Panes<Poller, Background>;
       using Workspaces = resources::Workspaces;
-      using Descents = DescentService<ProcessInspector>;
+      using Descents = resources::panes::Descents<ProcessInspector>;
       using Loop = dispatch::Loop<dispatch::Entries, Composition>;
 
       friend Loop;
@@ -420,19 +420,19 @@ export {
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<AgentFileService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::agents::SessionFiles>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.agent_files_;
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DescriptionService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::agents::Descriptions>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.descriptions_;
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DescentService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::panes::Descents>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.descents_;
         }
@@ -444,13 +444,13 @@ export {
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<HostMetricsService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::monitor::HostMetrics>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.metrics_;
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<WorkspaceGitService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::workspaces::Git>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.workspace_git_;
         }
@@ -462,9 +462,9 @@ export {
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ClientWriter>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::clients::ClientWriter>>>
         [[tbc::generic]] inline auto lend() {
-          return ClientWriter{runtime.memory_, runtime.model_, StateProjection{runtime.workspaces_, runtime.agents_, runtime.metrics_, runtime.client_layouts_, runtime.proxy_}, runtime.panes_};
+          return resources::clients::ClientWriter{runtime.memory_, runtime.model_, resources::clients::StateProjection{runtime.workspaces_, runtime.agents_, runtime.metrics_, runtime.client_layouts_, runtime.proxy_}, runtime.panes_};
         }
 
         template <typename Grant>
@@ -474,7 +474,7 @@ export {
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ClientAdmission>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::clients::Admission>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.admissions_;
         }
@@ -486,19 +486,19 @@ export {
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<DeferredReports>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::agents::DeferredReports>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.deferred_reports_;
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<ExecutionService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::workspaces::Executions>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.executions_;
         }
 
         template <typename Grant>
-          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<MediaService>>>
+          requires std::same_as<Grant, dispatch::Calls<dispatch::Of<resources::panes::Media>>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.media_;
         }
@@ -804,23 +804,23 @@ export {
       resources::Limits limits_;
       resources::HostClipboard<> runtime_clipboard_;
       resources::clipboard::AttachmentStaging attachments_;
-      ClientAdmission<Polled> admissions_;
+      resources::clients::Admission<Polled> admissions_;
       ClientLayouts client_layouts_;
       Panes panes_;
       Workspaces workspaces_;
       resources::Worktrees worktrees_;
-      ExecutionService<Polled> executions_;
+      resources::workspaces::Executions<Polled> executions_;
       ProcessInspector process_inspector_;
       Agents agents_;
       ProcessProbe<ProcessInspector> process_probe_;
-      PaneObservationService<Agents, resources::Limits, ProcessProbe<ProcessInspector>, Background> observations_;
-      MediaService<Polled, resources::Limits, Background> media_;
-      DeferredReports<Agents> deferred_reports_;
+      resources::agents::Observations<Agents, resources::Limits, ProcessProbe<ProcessInspector>, Background> observations_;
+      resources::panes::Media<Polled, resources::Limits, Background> media_;
+      resources::agents::DeferredReports<Agents> deferred_reports_;
       Descents descents_;
-      checkpoint::SessionStore<Agents> session_;
-      HostMetricsService<NativeHostMetrics> metrics_;
+      state::disk::SavedSession<Agents> session_;
+      resources::monitor::HostMetrics<NativeHostMetrics> metrics_;
       resources::Monitor<ProcessTable, NativeHostDetail> monitor_;
-      WorkspaceGitService<WorkspaceGitProbe> workspace_git_;
+      resources::workspaces::Git<WorkspaceGitProbe> workspace_git_;
       ShellGitService shell_git_;
       // Where telar keeps its own files, and the Neovim and configuration found there for the
       // editor pane being made.
@@ -830,12 +830,12 @@ export {
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.
       // This runtime's PATH, read once: nothing in the runtime changes it.
-      AgentFileService<ConcurrentMemory, Agents> agent_files_;
+      resources::agents::SessionFiles<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.
       resources::files::Moves file_moves_;
       // The changes that move files, until the editors were told what they move.
       resources::files::HeldChanges held_changes_;
-      DescriptionService<ConcurrentMemory, Agents, Background> descriptions_;
+      resources::agents::Descriptions<ConcurrentMemory, Agents, Background> descriptions_;
       resources::Review review_;
       [[no_unique_address]] diagnostics::RuntimeTelemetry telemetry_;
     };

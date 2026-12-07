@@ -13,6 +13,10 @@ import telar.config.runtime;
 import telar.wire.agents;
 import telar.wire.runtime;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::agents {
 
   // Takes an agent's report of what it is and does. A command it ran is kept by the history

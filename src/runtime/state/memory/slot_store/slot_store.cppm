@@ -18,7 +18,7 @@ import telar.base.ds;
 
 // Interface: model/client_role.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     enum class ClientRole : std::uint8_t {
       undecided,
@@ -45,7 +45,7 @@ export {
 
 // Interface: model/exited_panes.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     class ExitedPanes {
     public:
@@ -78,7 +78,7 @@ export {
 
 // Interface: model/held_tabs.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     class HeldTabs {
     public:
@@ -104,7 +104,7 @@ export {
 
 // Interface: model/identity_counter.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     void advanceIdentityCounter(std::uint64_t& counter, std::uint64_t next) noexcept;
 
@@ -113,7 +113,7 @@ export {
 
 // Interface: model/pane_launch.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     struct PaneLaunch {
       TerminalSize size;
@@ -128,7 +128,7 @@ export {
 
 // Interface: model/slot_store.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::state::memory {
 
     // Kept whole: a container over the caller's value, from modules that import this one (Pane, Execution...).
     template <typename Value, std::size_t Capacity, Allocator Memory>

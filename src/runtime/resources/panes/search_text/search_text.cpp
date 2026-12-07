@@ -7,6 +7,10 @@ import telar.wire.vocabulary;
 import telar.wire.runtime;
 import telar.runtime.state.memory.slot_store;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace telar::runtime::resources::panes {
 
   namespace {

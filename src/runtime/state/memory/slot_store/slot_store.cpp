@@ -1,7 +1,7 @@
 module telar.runtime.state.memory.slot_store;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::state::memory {
 
   PaneText ExitedPanes::Record::response(const ReadPane& request) const noexcept {
     std::string_view text{bytes.view().first(length)};

@@ -11,6 +11,10 @@ import telar.wire.content;
 import telar.wire.review;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace telar::runtime::resources {
 
   Review::Review(tbc::mut_a<ConcurrentMemory> memory, const review::ReviewOptions& options)

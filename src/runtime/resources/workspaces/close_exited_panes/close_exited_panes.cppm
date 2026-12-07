@@ -7,6 +7,10 @@ import telar.runtime.resources.panes;
 import telar.runtime.resources.workspaces;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::workspaces {
 
   // Takes a pane whose program exited out of its tab, and the tab out of its workspace once empty.

@@ -11,6 +11,10 @@ import telar.wire.editor;
 import telar.base.memory.allocators;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources {
 
   // The words a line completes with: this host's own (files, commands, branches…), its shell's,

@@ -5,6 +5,10 @@ import telar.tbc;
 import telar.runtime.dispatch;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Tells the others of each pane whose program exited, whose output was all read and that nothing

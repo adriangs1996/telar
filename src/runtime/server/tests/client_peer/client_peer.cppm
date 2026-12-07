@@ -104,7 +104,7 @@ export {
 
     template <typename... Messages>
     std::variant<Messages...> receiveAny() {
-      session().connection.write(telar::runtime::ResponseProjection{memory_, model_});
+      session().connection.write(telar::runtime::resources::clients::ResponseProjection{memory_, model_});
       telar::ds::Array<telar::Byte, telar::frame_prefix_size> prefix;
 
       readExact(prefix.viewMut());
@@ -132,7 +132,7 @@ export {
   private:
     void readExact(std::span<telar::Byte> bytes) {
       while (!bytes.empty()) {
-        session().connection.write(telar::runtime::ResponseProjection{memory_, model_});
+        session().connection.write(telar::runtime::resources::clients::ResponseProjection{memory_, model_});
         const auto count = ::read(peer_.get(), bytes.data(), bytes.size());
         if (count < 0 && errno == EINTR) {
           continue;

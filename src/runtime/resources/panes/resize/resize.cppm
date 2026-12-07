@@ -5,6 +5,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.wire.pane_io;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // The rows of a pane a client shows. Its size is the workspaces' (workspaces/resize_pane): the

@@ -12,6 +12,10 @@ import telar.runtime.state.memory.slot_store;
 import telar.wire.files;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;

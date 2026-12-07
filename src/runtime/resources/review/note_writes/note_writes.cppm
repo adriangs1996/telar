@@ -4,6 +4,10 @@ import telar.runtime.dispatch;
 import telar.runtime.resources.review;
 import telar.runtime.state.memory.client_layouts;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::review {
 
   // Gives the review a hunk an agent's tool wrote, for the turn that wrote it.

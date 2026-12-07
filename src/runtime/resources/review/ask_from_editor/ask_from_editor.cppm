@@ -12,6 +12,10 @@ import telar.runtime.state.memory.client_layouts;
 import telar.config.runtime;
 import telar.base.memory.allocators;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::review {
 
   // Hands the review's worker a request an editor made.

@@ -6,6 +6,10 @@ import telar.runtime.resources.clients;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::panes {
 
   // Advances each client's search of a pane's text a step, before the clients are written; a

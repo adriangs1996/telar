@@ -37,7 +37,7 @@ export namespace telar::runtime::resources {
   namespace agents {
 
     // Which agents' sessions get a generated title. It holds no agents; each call is given the registry.
-    class Descriptions {
+    class Describing {
     public:
       void enable(bool enabled) noexcept;
 
@@ -383,7 +383,7 @@ export namespace telar::runtime::resources {
     };
 
     AgentRegistry<ConcurrentMemory> agents_;
-    agents::Descriptions descriptions_;
+    agents::Describing descriptions_;
     agents::Snapshots snapshots_;
     PromptBudget prompt_budget_;
     std::uint64_t sequence_ = 0;

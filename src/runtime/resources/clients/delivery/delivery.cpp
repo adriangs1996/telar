@@ -23,7 +23,7 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-namespace telar::runtime {
+namespace telar::runtime::resources::clients {
 
   namespace {
 
@@ -629,11 +629,11 @@ namespace telar::runtime {
     return cwd.size() <= maximum_bytes && !cwd.contains('\0') ? cwd : std::string_view{};
   }
 
-  ClientDelivery::ClientDelivery(ConcurrentMemory& memory, RuntimeModel& model)
+  Delivery::Delivery(ConcurrentMemory& memory, RuntimeModel& model)
       : memory_(memory),
         model_(model) {}
 
-  bool ClientDelivery::resync(ClientSession& client) {
+  bool Delivery::resync(ClientSession& client) {
     if (!client.workspace_resync) {
       return false;
     }
@@ -647,7 +647,7 @@ namespace telar::runtime {
     return true;
   }
 
-  bool ClientDelivery::clipboard(ClientSession& client) {
+  bool Delivery::clipboard(ClientSession& client) {
     if (client.clipboard.pending()) {
       client.connection.send(client.clipboard.message());
       client.clipboard.delivered();
@@ -668,7 +668,7 @@ namespace telar::runtime {
     return false;
   }
 
-  bool ClientDelivery::paneList(ClientSession& client, Clock::time_point now) {
+  bool Delivery::paneList(ClientSession& client, Clock::time_point now) {
     if (!client.subscribed || (client.pane_revision == model_.panes.revision && client.pane_workspace_revision == model_.workspaceRevision())) {
       return false;
     }
@@ -705,7 +705,7 @@ namespace telar::runtime {
     return true;
   }
 
-  bool ClientDelivery::paneFacts(ClientSession& client) {
+  bool Delivery::paneFacts(ClientSession& client) {
     if (!client.subscribed) {
       return false;
     }
@@ -735,7 +735,7 @@ namespace telar::runtime {
     return false;
   }
 
-  bool ClientDelivery::foreground(ClientSession& client) {
+  bool Delivery::foreground(ClientSession& client) {
     if (!client.subscribed) {
       return false;
     }

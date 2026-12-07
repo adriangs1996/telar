@@ -9,6 +9,10 @@ import telar.runtime.state.memory.workspace_notifications;
 import telar.runtime.diagnostics.line;
 
 namespace telar::runtime {
+  using namespace state::memory;
+}
+
+namespace telar::runtime::state::memory {
 
   bool acquireGeometry(PaneStore& panes, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, const ClientSession& client, Workspace& workspace) { // NOLINT(misc-const-correctness): the panes are written through the store's slots, a mutation tbc sees through the store
     if (workspace.geometry_client) {

@@ -164,15 +164,15 @@ namespace {
   }
 
   std::span<const Byte> checkpointFixture(std::span<Byte> buffer) {
-    checkpoint::Writer writer{buffer, checkpoint::Counters{70, 80, 300, 900}};
+    state::disk::Writer writer{buffer, state::disk::Counters{70, 80, 300, 900}};
 
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Restored", 7, "Shells"});
-    writer.append(checkpoint::TabRecord{5, 8, "Missing"});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Restored", 7, "Shells"});
+    writer.append(state::disk::TabRecord{5, 8, "Missing"});
     constexpr char arguments[] = "/bin/sh\0-c\0read value\0";
 
-    writer.append(checkpoint::PaneRecord{257, 5, 7, "/tmp", 90, 30, 3, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::PaneRecord{1, 5, 7, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::PaneRecord{258, 5, 8, "/telar-missing-checkpoint-directory", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::PaneRecord{257, 5, 7, "/tmp", 90, 30, 3, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::PaneRecord{1, 5, 7, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::PaneRecord{258, 5, 8, "/telar-missing-checkpoint-directory", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
     return writer.finish();
   }
 
@@ -180,7 +180,7 @@ namespace {
     ds::Array<Byte, 4096> buffer;
     const auto fixture = checkpointFixture(buffer.viewMut());
     std::size_t count = 0;
-    checkpoint::Reader reader{fixture};
+    state::disk::Reader reader{fixture};
 
     reader.read([&](const auto&) {
       ++count;
@@ -192,7 +192,7 @@ namespace {
       bool rejected = false;
 
       try {
-        checkpoint::Reader truncated{fixture.first(length)};
+        state::disk::Reader truncated{fixture.first(length)};
 
         truncated.read([](const auto&) {});
       } catch (const EncodingError&) {
@@ -206,7 +206,7 @@ namespace {
     bool trailing_rejected = false;
 
     try {
-      checkpoint::Reader trailing{std::span{buffer}.first(fixture.size() + 1)};
+      state::disk::Reader trailing{std::span{buffer}.first(fixture.size() + 1)};
 
       trailing.read([](const auto&) {});
     } catch (const EncodingError&) {
@@ -216,11 +216,11 @@ namespace {
     check(trailing_rejected);
 
     for (std::size_t capacity = 43; capacity < fixture.size(); ++capacity) {
-      checkpoint::Writer bounded{buffer.viewMut().first(capacity), {}};
+      state::disk::Writer bounded{buffer.viewMut().first(capacity), {}};
 
-      bounded.append(checkpoint::WorkspaceRecord{1, "/tmp", "Example", 1, ""});
+      bounded.append(state::disk::WorkspaceRecord{1, "/tmp", "Example", 1, ""});
       const auto encoded = bounded.finish();
-      checkpoint::Reader valid{encoded};
+      state::disk::Reader valid{encoded};
 
       valid.read([](const auto&) {});
       check(encoded.size() <= capacity);
@@ -230,7 +230,7 @@ namespace {
       bool rejected = false;
 
       try {
-        checkpoint::Writer tiny{buffer.viewMut().first(capacity), {}};
+        state::disk::Writer tiny{buffer.viewMut().first(capacity), {}};
       } catch (const EncodingError&) {
         rejected = true;
       }
@@ -249,7 +249,7 @@ namespace {
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
-    checkpoint::Restore restore{memory, model, panes, layouts, false};
+    state::disk::Restore restore{memory, model, panes, layouts, false};
 
     restore.apply(fixture);
     check(model.panes.size() == 2);
@@ -273,7 +273,7 @@ namespace {
     std::strcpy(directory.dataMut(), "/tmp/telar-checkpoint-test-XXXXXX");
     check(::mkdtemp(directory.dataMut()) != nullptr);
     const auto path = std::string{directory.data()} + "/session.ckpt";
-    checkpoint::FileStore file{memory, path};
+    state::disk::FileStore file{memory, path};
     ds::Vec<Byte, ConcurrentMemory> loaded{memory};
 
     check(!file.load(loaded));
@@ -338,7 +338,7 @@ namespace {
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
     SnapshotAgents agents;
-    checkpoint::Snapshot<SnapshotAgents> snapshot;
+    state::disk::Snapshot<SnapshotAgents> snapshot;
     const auto expect = [&](bool changed) {
       check(snapshot.changed(model, layouts, agents) == changed);
       check(!snapshot.changed(model, layouts, agents));
@@ -347,7 +347,7 @@ namespace {
     expect(true);
 
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Restore restore{memory, model, panes, layouts, false};
+    state::disk::Restore restore{memory, model, panes, layouts, false};
 
     restore.apply(checkpointFixture(buffer.viewMut()));
     expect(true);
@@ -406,12 +406,12 @@ namespace {
   void testLargePaneIdentity(ConcurrentMemory& memory) {
     constexpr std::uint64_t identity = UINT64_MAX - 2;
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{2, 2, identity + 1, 10}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{2, 2, identity + 1, 10}};
 
-    writer.append(checkpoint::WorkspaceRecord{1, "/tmp", "Large identity", 1, ""});
+    writer.append(state::disk::WorkspaceRecord{1, "/tmp", "Large identity", 1, ""});
     constexpr char arguments[] = "/bin/sh\0-c\0printf 'restored'; read value\0";
 
-    writer.append(checkpoint::PaneRecord{identity, 1, 1, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::PaneRecord{identity, 1, 1, "/tmp", 80, 24, 3, {arguments, sizeof(arguments) - 1}});
     RuntimeModel model{memory};
     Clients clients{memory};
     resources::Limits limits;
@@ -419,7 +419,7 @@ namespace {
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
-    checkpoint::Restore restore{memory, model, panes, layouts, false};
+    state::disk::Restore restore{memory, model, panes, layouts, false};
 
     restore.apply(writer.finish());
     const auto pane = asTerminal(model.panes.find(identity));
@@ -438,21 +438,21 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{10, 10, 10, 10}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{10, 10, 10, 10}};
     constexpr char arguments[] = "/bin/cat\0";
     CoordinatorReference coordinator{.pane_id = 3, .pane_generation = 4};
 
     coordinator.session_id.fill(7);
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Worktree workspace", 6, "Shell"});
-    writer.append(checkpoint::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::WorktreeRecord{9, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Worktree workspace", 6, "Shell"});
+    writer.append(state::disk::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::WorktreeRecord{9, 5, RegisterWorktree{.source = 2, .created_by = 1, .origin = WorktreeOrigin::external, .path = "/tmp/worktree", .branch = "feature", .base = "main", .title = "A title", .brief = "A brief", .dispatched_from = "dispatcher", .coordinator = coordinator}});
     RuntimeModel model{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts layouts{memory};
-    checkpoint::Restore restore{memory, model, panes, layouts, false};
+    state::disk::Restore restore{memory, model, panes, layouts, false};
 
     restore.apply(writer.finish());
     const auto* worktree = model.worktrees.find(9);
@@ -491,9 +491,9 @@ namespace {
     SnapshotAgents agents;
 
     {
-      checkpoint::SessionStore<SnapshotAgents> store{memory};
+      state::disk::SavedSession<SnapshotAgents> store{memory};
 
-      store.configure(model, panes, layouts, checkpoint::Options{.path = path});
+      store.configure(model, panes, layouts, state::disk::Options{.path = path});
       store.finish(model, layouts, agents);
     }
 
@@ -517,7 +517,7 @@ namespace {
     corrupt.back()[0] = 'X';
     corrupt.emplace_back(fixture.begin(), fixture.end());
     // A version this runtime does not write yet.
-    corrupt.back()[checkpoint::magic.size()] = static_cast<Byte>(checkpoint::current_version + 1);
+    corrupt.back()[state::disk::magic.size()] = static_cast<Byte>(state::disk::current_version + 1);
     corrupt.emplace_back(fixture.begin(), fixture.end() - 7);
 
     for (const auto& bytes : corrupt) {
@@ -539,9 +539,9 @@ namespace {
       SnapshotAgents agents;
 
       {
-        checkpoint::SessionStore<SnapshotAgents> store{memory};
+        state::disk::SavedSession<SnapshotAgents> store{memory};
 
-        store.configure(model, panes, layouts, checkpoint::Options{.path = path});
+        store.configure(model, panes, layouts, state::disk::Options{.path = path});
         check(model.panes.size() == 0 && model.workspaces.size() == 0);
         store.finish(model, layouts, agents);
       }
@@ -552,7 +552,7 @@ namespace {
       check(evidence == bytes, "the unreadable session was not kept aside");
       std::ifstream saved{path, std::ios::binary};
       const std::vector<Byte> written{std::istreambuf_iterator<char>{saved}, {}};
-      checkpoint::Reader reader{written};
+      state::disk::Reader reader{written};
 
       reader.read([](const auto&) {});
       std::filesystem::remove_all(root);
@@ -569,7 +569,7 @@ namespace {
           layouts(memory) {}
 
     void restore(ConcurrentMemory& memory, std::span<const Byte> bytes, bool resume_agents) {
-      checkpoint::Restore restore{memory, model, panes, layouts, resume_agents};
+      state::disk::Restore restore{memory, model, panes, layouts, resume_agents};
 
       restore.apply(bytes);
     }
@@ -644,7 +644,7 @@ namespace {
     {
       // Three panes: two shells whose agents share a session, and the agent itself as a program.
       ds::Array<Byte, 4096> base_buffer;
-      checkpoint::Writer writer{base_buffer.viewMut(), checkpoint::Counters{10, 10, 10, 10}};
+      state::disk::Writer writer{base_buffer.viewMut(), state::disk::Counters{10, 10, 10, 10}};
       const auto typed = [&](std::string_view name) {
         return "/bin/sh\0-c\0read -r line; printf %s \"$line\" > '"s + root + "/" + std::string{name} + "'; exec cat\0"s;
       };
@@ -653,10 +653,10 @@ namespace {
       const auto second = typed("typed-second");
       const auto direct = claude + '\0';
 
-      writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Agents", 6, "Shells"});
-      writer.append(checkpoint::PaneRecord{1, 5, 6, "/tmp", 80, 24, 3, first});
-      writer.append(checkpoint::PaneRecord{2, 5, 6, "/tmp", 80, 24, 3, second});
-      writer.append(checkpoint::PaneRecord{3, 5, 6, "/tmp", 80, 24, 1, direct});
+      writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Agents", 6, "Shells"});
+      writer.append(state::disk::PaneRecord{1, 5, 6, "/tmp", 80, 24, 3, first});
+      writer.append(state::disk::PaneRecord{2, 5, 6, "/tmp", 80, 24, 3, second});
+      writer.append(state::disk::PaneRecord{3, 5, 6, "/tmp", 80, 24, 1, direct});
       RestoredSession live{memory};
 
       live.restore(memory, writer.finish(), false);
@@ -676,7 +676,7 @@ namespace {
 
       std::size_t dropped = 0;
 
-      session = checkpoint::Snapshot<LiveAgents>::encode(live.model, live.layouts, agents, buffer, dropped);
+      session = state::disk::Snapshot<LiveAgents>::encode(live.model, live.layouts, agents, buffer, dropped);
       check(dropped == 0);
     }
 
@@ -711,10 +711,10 @@ namespace {
     std::size_t dropped = 0;
     std::vector<std::tuple<std::uint64_t, std::string, std::string>> kept;
     std::size_t messages = 0;
-    checkpoint::Reader reader{checkpoint::Snapshot<SnapshotAgents>::encode(restored.model, restored.layouts, SnapshotAgents{}, again, dropped)};
+    state::disk::Reader reader{state::disk::Snapshot<SnapshotAgents>::encode(restored.model, restored.layouts, SnapshotAgents{}, again, dropped)};
 
     reader.read([&]<typename Record>(const Record& record) {
-      if constexpr (std::same_as<Record, checkpoint::PaneRecord>) {
+      if constexpr (std::same_as<Record, state::disk::PaneRecord>) {
         if (!record.session.empty()) {
           kept.emplace_back(record.id, std::string{record.session}, std::string{record.title});
           messages += static_cast<std::size_t>(record.final_message == "Parser fixed.\nTwo tests added.");
@@ -744,9 +744,9 @@ namespace {
     SnapshotAgents agents;
 
     session.restore(memory, checkpointFixture(buffer.viewMut()), false);
-    checkpoint::SessionStore<SnapshotAgents> store{memory};
+    state::disk::SavedSession<SnapshotAgents> store{memory};
 
-    store.configure(session.model, session.panes, session.layouts, checkpoint::Options{.path = path});
+    store.configure(session.model, session.panes, session.layouts, state::disk::Options{.path = path});
     check(::mkdir(path.c_str(), 0700) == 0);
     const auto start = std::chrono::steady_clock::now();
     const auto settle = [&] {
@@ -768,10 +768,10 @@ namespace {
     check(std::filesystem::is_regular_file(path), "the failed checkpoint was never written again");
     const auto bytes = fileText(path);
     std::size_t panes = 0;
-    checkpoint::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
+    state::disk::Reader reader{std::span{reinterpret_cast<const Byte*>(bytes.data()), bytes.size()}};
 
     reader.read([&]<typename Record>(const Record&) {
-      panes += std::same_as<Record, checkpoint::PaneRecord>;
+      panes += std::same_as<Record, state::disk::PaneRecord>;
     });
 
     check(panes == 2);
@@ -783,12 +783,12 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{10, 10, 10, 10}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{10, 10, 10, 10}};
     constexpr char arguments[] = "/bin/cat\0";
 
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Kept", 6, "Shell"});
-    writer.append(checkpoint::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::WorktreeRecord{9, 5, RegisterWorktree{.source = 5, .path = "/relative-worktree", .branch = "feature"}});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Kept", 6, "Shell"});
+    writer.append(state::disk::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::WorktreeRecord{9, 5, RegisterWorktree{.source = 5, .path = "/relative-worktree", .branch = "feature"}});
     const auto encoded = writer.finish();
     // The writer refuses a relative path, so the record is edited in place, as an older release or
     // a damaged file could hold it.
@@ -811,14 +811,14 @@ namespace {
     telar::testing::TestMemory adapter;
     ConcurrentMemory& memory = adapter;
     ds::Array<Byte, 4096> buffer;
-    checkpoint::Writer writer{buffer.viewMut(), checkpoint::Counters{10, 10, 10, 10}};
+    state::disk::Writer writer{buffer.viewMut(), state::disk::Counters{10, 10, 10, 10}};
     constexpr char arguments[] = "/bin/cat\0";
 
-    writer.append(checkpoint::WorkspaceRecord{5, "/tmp", "Kept", 6, "Shell"});
-    writer.append(checkpoint::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::WorkspaceRecord{7, "/telar-missing-workspace", "Gone", 8, "Shell"});
-    writer.append(checkpoint::PaneRecord{2, 7, 8, "/telar-missing-checkpoint-directory", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
-    writer.append(checkpoint::WorktreeRecord{9, 7, RegisterWorktree{.source = 5, .path = "/tmp/telar-gone-worktree", .branch = "feature"}});
+    writer.append(state::disk::WorkspaceRecord{5, "/tmp", "Kept", 6, "Shell"});
+    writer.append(state::disk::PaneRecord{1, 5, 6, "/tmp", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::WorkspaceRecord{7, "/telar-missing-workspace", "Gone", 8, "Shell"});
+    writer.append(state::disk::PaneRecord{2, 7, 8, "/telar-missing-checkpoint-directory", 80, 24, 1, {arguments, sizeof(arguments) - 1}});
+    writer.append(state::disk::WorktreeRecord{9, 7, RegisterWorktree{.source = 5, .path = "/tmp/telar-gone-worktree", .branch = "feature"}});
     RestoredSession restored{memory};
 
     restored.restore(memory, writer.finish(), false);
@@ -857,16 +857,16 @@ namespace {
     check(layouts.revision() != before, "places that changed are a session to write");
 
     // A session is written with them, and one restored from it keeps them.
-    std::vector<Byte> buffer(checkpoint::maximum_bytes);
+    std::vector<Byte> buffer(state::disk::maximum_bytes);
     std::size_t dropped = 0;
-    const auto session = checkpoint::Snapshot<SnapshotAgents>::encode(model, layouts, SnapshotAgents{}, buffer, dropped);
+    const auto session = state::disk::Snapshot<SnapshotAgents>::encode(model, layouts, SnapshotAgents{}, buffer, dropped);
     RuntimeModel restored_model{memory};
     resources::Limits limits;
     NativeEventLoop<ConcurrentMemory> native_poller{memory};
     dispatch::Polled<NativeEventLoop<ConcurrentMemory>, dispatch::Entries> poller{native_poller};
     resources::Panes panes{memory, poller, limits, resources::panes::LaunchOptions{.socket = "/tmp/unused-checkpoint-test.sock"}};
     ClientLayouts restored{memory};
-    checkpoint::Restore restore{memory, restored_model, panes, restored, false};
+    state::disk::Restore restore{memory, restored_model, panes, restored, false};
 
     restore.apply(session);
     check(dropped == 0 && !restored.places().empty() && std::ranges::equal(restored.places(), layouts.places()));

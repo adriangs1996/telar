@@ -13,6 +13,10 @@ import telar.runtime.resources.clients.admission;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::clients {
 
   // Advances a connection's handshake; one it accepts becomes a client, its connection watched.
@@ -20,7 +24,7 @@ export namespace telar::runtime::resources::clients {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<Handshake>>;
     using Announces = dispatch::Announces<state::memory::events::ClientUnreachable>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<ClientAdmission>>, dispatch::Writes<state::memory::Clients>, dispatch::Calls<ConcurrentMemory>, dispatch::Reads<ProcessInspector>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::clients::Admission>>, dispatch::Writes<state::memory::Clients>, dispatch::Calls<ConcurrentMemory>, dispatch::Reads<ProcessInspector>>;
 
     template <typename Admission, typename Announce>
     [[tbc::generic]] inline static void run(Admission& admission, state::memory::Clients& clients, ConcurrentMemory& memory, const ProcessInspector& inspector, Handshake /*source*/, std::uint64_t identity, const Event& event, const Announce& announce) {

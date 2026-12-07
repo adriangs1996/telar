@@ -7,6 +7,10 @@ import telar.runtime.resources.files.touches;
 import telar.runtime.state.memory.client_layouts;
 import telar.wire.files;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::files {
 
   // Keeps the files an agent's tool names, for who asks the explorer: the line of a tool starts

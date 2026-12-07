@@ -14,6 +14,10 @@ import telar.wire.editor;
 import telar.wire.runtime;
 import telar.wire.vocabulary;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 export namespace telar::runtime::resources::completion {
 
   // Sends the words, and the specs, the completion's threads found to the client that asked. A

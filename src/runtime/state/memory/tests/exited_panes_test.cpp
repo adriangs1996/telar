@@ -3,6 +3,10 @@ import telar.testing;
 import telar.runtime.state.memory.slot_store;
 import telar.wire.content;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 namespace {
 
   using telar::testing::check;

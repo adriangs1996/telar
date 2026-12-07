@@ -44,16 +44,16 @@ namespace telar::runtime {
 
 // Interface: runtime/media_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::panes {
 
     // Decodes pane media on a worker. The model, the clients and the pane service are lent to each call.
     template <EventLoop Poller, typename Limits, HistoryEventSink History = DiscardedHistory>
-    class [[tbc::generic]] MediaService {
+    class [[tbc::generic]] Media {
       using Processor = MediaProcessor;
       using Panes = resources::Panes<Poller, History>;
 
     public:
-      explicit MediaService(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits);
+      explicit Media(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits);
 
       void start(RuntimeModel& model, const Clients& clients, Panes& service);
 
@@ -94,13 +94,13 @@ export {
     };
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline MediaService<Poller, Limits, History>::MediaService(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits)
+    inline Media<Poller, Limits, History>::Media(tbc::mut_a<Poller> poller, tbc::mut_a<Limits> limits)
         : poller_(poller),
           limits_(limits),
           worker_(std::in_place) {}
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::start(RuntimeModel& model, const Clients& clients, Panes& service) {
+    inline void Media<Poller, Limits, History>::start(RuntimeModel& model, const Clients& clients, Panes& service) {
       if (pending_) {
         return;
       }
@@ -143,7 +143,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::collect(RuntimeModel& model, Clients& clients, Panes& service) {
+    inline void Media<Poller, Limits, History>::collect(RuntimeModel& model, Clients& clients, Panes& service) {
       if (pending_) {
         worker_.collect([&](const Processor::Result& result) {
           apply(model, clients, service, result);
@@ -152,7 +152,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::updateReadInterest(PaneRef<TerminalBody> pane) {
+    inline void Media<Poller, Limits, History>::updateReadInterest(PaneRef<TerminalBody> pane) {
       if (pane.core.output_closed) {
         return;
       }
@@ -165,7 +165,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::finish(RuntimeModel& model) noexcept {
+    inline void Media<Poller, Limits, History>::finish(RuntimeModel& model) noexcept {
       for (auto* stored : model.panes.items()) {
         const auto pane = asTerminal(stored); // NOLINT(misc-const-correctness): the pane's media is cancelled through its shared handle, a mutation tbc sees through the pane
         if (pane) {
@@ -209,12 +209,12 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline int MediaService<Poller, Limits, History>::descriptor() const noexcept {
+    inline int Media<Poller, Limits, History>::descriptor() const noexcept {
       return worker_.descriptor();
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline bool MediaService<Poller, Limits, History>::wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept {
+    inline bool Media<Poller, Limits, History>::wanted(const Clients& clients, std::uint64_t pane, ImageKey key, bool shared) noexcept {
       return std::ranges::any_of(clients.items(), [&](const ClientSession* client) {
         const auto* attachment = client == nullptr ? nullptr : client->attachment(pane);
 
@@ -223,7 +223,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<Processor::Request> request) noexcept {
+    inline void Media<Poller, Limits, History>::enqueueRetired(tbc::mut_a<RuntimeModel> model, tbc::mut_a<Processor::Request> request) noexcept {
       auto* link = &model.retired_media;
 
       while (*link && request.count < request.entries.size()) {
@@ -245,7 +245,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result) {
+    inline void Media<Poller, Limits, History>::apply(RuntimeModel& model, Clients& clients, Panes& service, const Processor::Result& result) {
       pending_ = false;
       for (const auto& entry : std::span{result.entries}.first(result.count)) {
         entry.media->complete();
@@ -281,7 +281,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::stageTransfers(Clients& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage) {
+    inline void Media<Poller, Limits, History>::stageTransfers(Clients& clients, [[maybe_unused]] diagnostics::RuntimeCounters& metrics, std::uint64_t pane, const GraphicsStorage<MediaAllocator<ConcurrentMemory>>& storage) {
       if (storage.revision() == 0) {
         return;
       }
@@ -295,7 +295,7 @@ export {
     }
 
     template <EventLoop Poller, typename Limits, HistoryEventSink History>
-    inline void MediaService<Poller, Limits, History>::reportLimits(const GraphicsLimits& graphics, MediaTerminal& terminal) {
+    inline void Media<Poller, Limits, History>::reportLimits(const GraphicsLimits& graphics, MediaTerminal& terminal) {
       auto& storage = terminal.graphicsMut();
       if (const auto images = storage.takeTrimmedImages()) {
         limits_.report(LimitReach{.name = "graphics.images_per_screen", .noun = "images", .value = graphics_image_count, .requested = images});

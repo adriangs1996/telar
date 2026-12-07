@@ -77,7 +77,7 @@ namespace {
     model.panes.insert(1, ds::makeBox<Pane>(memory, memory, 1, TabLocation{}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits}));
     const auto pane = requireTerminal(model.panes, 1);
     GatedLineageInspector inspector;
-    DescentService<decltype(inspector)> service{inspector};
+    resources::panes::Descents<decltype(inspector)> service{inspector};
     ClientPeer first{memory, model, clients, ClientRole::control};
     ClientPeer second{memory, model, clients, ClientRole::control};
 
@@ -151,7 +151,7 @@ namespace {
     model.panes.insert(1, ds::makeBox<Pane>(memory, memory, 1, TabLocation{}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits}));
     const auto generation = model.panes.find(1)->generation;
     FirstGatedInspector inspector;
-    DescentService<decltype(inspector)> service{inspector};
+    resources::panes::Descents<decltype(inspector)> service{inspector};
     ClientPeer first{memory, model, clients, ClientRole::control};
     ClientPeer second{memory, model, clients, ClientRole::control};
 

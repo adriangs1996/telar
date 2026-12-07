@@ -13,7 +13,7 @@ export namespace telar::runtime::resources::agents {
   struct CollectDescriptions {
     using Triggers = dispatch::Triggers<dispatch::OnReadable<Described>>;
     static constexpr dispatch::Thread thread = dispatch::Thread::loop;
-    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<DescriptionService>>, dispatch::Writes<resources::Agents>>;
+    using Access = dispatch::Access<dispatch::Calls<dispatch::Of<resources::agents::Descriptions>>, dispatch::Writes<resources::Agents>>;
 
     template <typename Descriptions>
     [[tbc::generic]] inline static void run(Descriptions& descriptions, resources::Agents& agents, Described /*source*/, std::uint64_t /*identity*/, const Event& /*event*/) {

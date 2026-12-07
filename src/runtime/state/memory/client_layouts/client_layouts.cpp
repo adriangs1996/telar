@@ -14,7 +14,7 @@ namespace telar::runtime {
   using namespace state::memory;
 }
 
-namespace telar::runtime {
+namespace telar::runtime::state::memory {
 
   namespace {
 

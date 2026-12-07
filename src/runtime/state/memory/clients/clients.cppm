@@ -24,6 +24,10 @@ import telar.platform.primitives;
 import telar.render.document;
 import telar.base.ds;
 
+namespace telar::runtime {
+  using namespace state::memory;
+}
+
 // Interface: model/pending_clipboard.cppm
 export {
   namespace telar::runtime::state::memory {
