@@ -1,0 +1,29 @@
+name: Save the build tree
+description: Save the build tree ../action.yml restores, with the sources it was built from, as this ref's only tree of the job
+inputs:
+  name:
+    description: The name ../action.yml was given
+    required: true
+  key:
+    description: The key output of the build-tree step
+    required: true
+  hit:
+    description: The hit output of the build-tree step
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - if: inputs.hit != 'true'
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        python3 tools/ci-tree.py record out/ci
+        du -sh out/ci
+
+    - if: inputs.hit != 'true'
+      uses: ./.github/actions/save-latest
+      with:
+        path: out/ci
+        key: ${{ inputs.key }}
+        prefix: tree-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-

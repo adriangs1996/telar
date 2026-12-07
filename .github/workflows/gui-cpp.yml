@@ -23,6 +23,8 @@ on:
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
       - '.github/actions/save-latest/**'
+      - '.github/actions/build-tree/**'
+      - 'tools/ci-tree.py'
       - '.github/actions/managed-qt/**'
   push:
     branches: [main]
@@ -46,6 +48,8 @@ on:
       - 'tools/toolchain/**'
       - '.github/actions/cpp-toolchain/**'
       - '.github/actions/save-latest/**'
+      - '.github/actions/build-tree/**'
+      - 'tools/ci-tree.py'
       - '.github/actions/managed-qt/**'
 
 permissions:
@@ -75,6 +79,11 @@ jobs:
       - name: Install Linux desktop SDK
         if: runner.os == 'Linux'
         run: sudo packaging/release/install-linux-deps.sh
+
+      - id: tree
+        uses: ./.github/actions/build-tree
+        with:
+          name: gui-${{ matrix.configuration }}
 
       - id: cpp
         uses: ./.github/actions/cpp-toolchain
@@ -208,6 +217,15 @@ jobs:
         if: matrix.configuration == 'Debug'
         continue-on-error: ${{ runner.os == 'Linux' }}
         run: tools/cpp exec -- cmake -DCHECK=lint -DBUILD_DIRECTORY=out/ci -DJOBS="$CPP_JOBS" -P cmake/scripts/check.cmake
+
+      # Whatever the checks found: the next run builds and checks only what changed since.
+      - name: Save the build tree
+        if: '!cancelled()'
+        uses: ./.github/actions/build-tree/save
+        with:
+          name: gui-${{ matrix.configuration }}
+          key: ${{ steps.tree.outputs.key }}
+          hit: ${{ steps.tree.outputs.hit }}
 
   # The window with a runtime beside it and a real Neovim: the editor pane's case, the path
   # search and the links, which no other job opens a window for. The link tests need a build

@@ -1,0 +1,28 @@
+name: Build tree
+description: Restore the build tree the last run of this job built, on this ref or on main, so the job builds only what changed
+inputs:
+  name:
+    description: What tells this job's tree apart from the others, such as the workflow and the configuration
+    required: true
+outputs:
+  key:
+    description: The key to save the tree under with ./save
+    value: ${{ steps.tree.outputs.cache-primary-key }}
+  hit:
+    description: Whether the tree was restored for this exact commit
+    value: ${{ steps.tree.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: tree
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: out/ci
+        key: tree-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+        restore-keys: tree-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-
+
+    # The checkout dated every source now, after every object of the tree.
+    - if: steps.tree.outputs.cache-matched-key != ''
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: python3 tools/ci-tree.py restore out/ci
