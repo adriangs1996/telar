@@ -4134,36 +4134,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryMonitor& message) {
-    monitor_.query(identity, message, Clock::now());
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestProcessSignal& message) {
-    monitor_.act({
-        .client = identity,
-        .request_id = message.request_id,
-        .process = message.process,
-        .signal = message.signal,
-        .peer = requireClient(clients_, identity).peer_identity,
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestProcessPriority& message) {
-    monitor_.act({
-        .client = identity,
-        .request_id = message.request_id,
-        .process = message.process,
-        .nice = message.nice,
-        .peer = requireClient(clients_, identity).peer_identity,
-    });
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompletePaneFocus& message) {
     Control::completeFocus(clients_, identity, message);
   }

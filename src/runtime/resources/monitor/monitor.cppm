@@ -5,6 +5,7 @@ export module telar.runtime.resources.monitor;
 
 import std;
 import telar.tbc;
+import telar.runtime.dispatch;
 import telar.runtime.workers.request_worker;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
@@ -225,6 +226,10 @@ export {
       requires ProcessTableProbe<Processes> && HostDetailProbe<Host>
     class [[tbc::generic]] Monitor {
     public:
+      // The monitor's queues, which only its entries fill.
+      static constexpr std::string_view owner = "monitor";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
       using Clock = std::chrono::steady_clock;
       static constexpr auto sample_interval = std::chrono::seconds{2};
       static constexpr auto warm_interval = std::chrono::seconds{1};

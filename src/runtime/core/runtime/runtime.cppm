@@ -728,6 +728,12 @@ export {
         }
 
         template <typename Grant>
+          requires std::same_as<Grant, dispatch::Writes<resources::Monitor<ProcessTable, NativeHostDetail>>>
+        [[tbc::generic]] inline auto& lend() {
+          return runtime.monitor_;
+        }
+
+        template <typename Grant>
           requires std::same_as<Grant, dispatch::Writes<state::memory::Shutdown>>
         [[tbc::generic]] inline auto& lend() {
           return runtime.shutdown_;
@@ -922,9 +928,6 @@ export {
 
 
       void handle(std::uint64_t identity, const RequestPaneFocus& message);
-      void handle(std::uint64_t identity, const QueryMonitor& message);
-      void handle(std::uint64_t identity, const RequestProcessSignal& message);
-      void handle(std::uint64_t identity, const RequestProcessPriority& message);
 
       void handle(std::uint64_t identity, const CompletePaneFocus& message);
 
