@@ -169,7 +169,20 @@ namespace telar::runtime {
   }
 
   void BackgroundService::processInternal(const InternalRequest& request) {
-    history_.record(request);
+    const auto event = request.view();
+    if (event.kind != HistoryEventKind::command_finished) {
+      history_.record(request);
+      return;
+    }
+
+    // A command's end is announced, here on the history's thread, to the entries that keep it.
+    const state::memory::events::CommandFinished finished{.event = event};
+
+    history_.record([&](resources::History& history) {
+      dispatch::Entries::announce<state::memory::events::CommandFinished>([&]<typename Entry>() {
+        Entry::run(history, finished);
+      });
+    });
   }
 
   bool BackgroundService::acceptsInternal(const HistoryEventView& event) const noexcept {

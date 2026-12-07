@@ -31,17 +31,9 @@ namespace telar::runtime::resources {
   }
 
   void History::record(const HistoryEvent& event) {
-    sample();
-    TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
-    if (database_) {
-      try {
-        database_.getMut().record(event.view());
-        return;
-      } catch (...) { // NOLINT(bugprone-empty-catch): a record the database cannot write is counted below as a failed write
-      }
-    }
-
-    TELAR_DIAGNOSTIC(timing.fail());
+    record([&](History& history) {
+      history.database_.getMut().record(event.view());
+    });
   }
 
   bool History::accepts(const HistoryEventView& event) const noexcept {

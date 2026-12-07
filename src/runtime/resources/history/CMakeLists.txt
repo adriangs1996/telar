@@ -21,6 +21,7 @@ telar_add_entry(history delete_entries)
 telar_add_entry(history rewrite)
 telar_add_entry(history watch)
 telar_add_entry(history record_agent_command)
+telar_add_entry(history record_command)
 
 if(BUILD_TESTING)
   telar_add_domain_tests(resources/history LINK runtime-agents telar::base telar::config telar::platform telar::wire)

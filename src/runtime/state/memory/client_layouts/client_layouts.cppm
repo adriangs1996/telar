@@ -734,6 +734,12 @@ export {
   // The facts that describe a change of the tables, which the resource that made it announces.
   namespace telar::runtime::state::memory::events {
 
+    // A pane's command ended, as its history session saw it. Announced on the history's thread,
+    // when the event the observation worker queued reaches it.
+    struct CommandFinished {
+      HistoryEventView event;
+    };
+
     // Bytes went to a pane's program: those of the message that sent them, lent while it is delivered.
     struct InputSent {
       const Pane& pane;

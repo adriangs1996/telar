@@ -28,7 +28,12 @@ Se salda justo después de panes en la fase 5, antes de agents y workspaces, un 
 - [x] completion CompleteWords y el reparto de lo encontrado: `completion/deliver_words` (`OnFinished<WordResult>`, `OnFinished<ShellCompletionResult>`); un cliente que no acepta ni el fallo se anuncia con `ClientUnreachable`, que suelta `clients/drop_unreachable`
 - [x] completion suggest_command: el paso del loop es `completion/build_prompt`, que lee la pantalla por `resources::panes::Screens` y pasa la request (`OnPassed`) a `suggest_command`
 - [x] history watch (WatchHistory) y la publicación de cambios: `history/watch` declara `Watch` (escribe la sesión que pide, excepción de la regla 4) y `PublishChanges` (`OnFinished<HistoryChanged>`, `Calls<resources::Clients>` → `tellHistoryWatchers`). `resources/history` sube en las capas por encima de `resources/clients`; `description_test` pasa a `resources/history/tests` (el checker lo pide)
-- [ ] history record_command (OnEvent<CommandFinished>): va con agents. El fin de un comando lo ve la observación de agents (`processor.cppm`, `recordHistory`), que nace como evento en esa fase
+- [x] history record_command (OnEvent<CommandFinished>): el worker de observación encola el fin de
+      un comando en la historia (`recordHistory`, sin pasar por el loop, como antes); en el hilo de
+      history, `BackgroundService::processInternal` anuncia `state::memory::events::CommandFinished`
+      y `history/record_command` lo guarda con el `Database` que presta `History::record(keep)`. Los
+      demás eventos de una sesión (inicio, comando empezado, fin de sesión) se guardan como antes.
+      Comprobado: con `run` vacío fallan 2 tests de runtime.core
 - [x] history `Reader`: decidido no separarlo. La regla 4 solo veta `Writes<T>` a quien no es dueño y las consultas son de history. Separarlo pide envolver en un `[[tbc::shared]]` la conexión que comparten los carriles de una historia en memoria, que usan todos los writers: coste sin regla que lo pida
 - [x] review open (NvimReview): el editor pasa a quien lo conduce por `Editors::drive`
 - [x] review query (QueryReview)

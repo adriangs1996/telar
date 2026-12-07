@@ -56,6 +56,23 @@ export namespace telar::runtime::resources {
     // A pane's event, which the writer keeps.
     void record(const HistoryEvent& event);
 
+    // Runs `keep`, which writes an event to the database this history lends (dispatch::Access);
+    // a database that is closed, or fails it, counts a failed write.
+    template <typename Keep>
+    [[tbc::generic]] inline void record(Keep&& keep) {
+      sample();
+      TELAR_DIAGNOSTIC(diagnostics::OperationTimer timing{&counters_.writes});
+      if (database_) {
+        try {
+          keep(*this);
+          return;
+        } catch (...) { // NOLINT(bugprone-empty-catch): a record the database cannot write is counted below as a failed write
+        }
+      }
+
+      TELAR_DIAGNOSTIC(timing.fail());
+    }
+
     bool accepts(const HistoryEventView& event) const noexcept;
 
     // The writer's queue emptied: what it gathered commits now.
