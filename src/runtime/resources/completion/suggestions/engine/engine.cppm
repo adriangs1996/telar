@@ -1,4 +1,4 @@
-export module telar.runtime.suggestions.engine;
+export module telar.runtime.resources.completion.suggestions.engine;
 
 import std;
 import telar.tbc;

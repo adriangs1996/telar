@@ -6,8 +6,8 @@
 import std;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.terminal.shell_completion;
-import telar.runtime.terminal.shell_completion.tests.ssh_host;
+import telar.runtime.resources.completion.shell_words;
+import telar.runtime.resources.completion.shell_words.tests.ssh_host;
 import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.ds;

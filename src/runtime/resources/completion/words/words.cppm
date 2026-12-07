@@ -1,4 +1,4 @@
-export module telar.runtime.terminal.shell_integration.words;
+export module telar.runtime.resources.completion.words;
 
 import std;
 import telar.sys.posix;

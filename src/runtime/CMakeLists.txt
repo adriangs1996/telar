@@ -73,12 +73,12 @@ configure_file(terminal/shell_integration/scripts.inc.in "${CMAKE_CURRENT_BINARY
 # So are the scripts that complete a line as the pane's shell would.
 foreach(script IN ITEMS zsh bash fish)
   string(TOUPPER "${script}" script_name)
-  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/terminal/shell_completion/complete.${script}" TELAR_COMPLETION_${script_name})
-  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/terminal/shell_completion/complete.${script}")
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/completion/shell_words/complete.${script}" TELAR_COMPLETION_${script_name})
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/completion/shell_words/complete.${script}")
 endforeach()
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/terminal/shell_completion/remote/remote.sh" TELAR_COMPLETION_REMOTE)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/terminal/shell_completion/remote/remote.sh")
-configure_file(terminal/shell_completion/scripts.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/shell_completion_scripts.inc" @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/resources/completion/shell_words/remote/remote.sh" TELAR_COMPLETION_REMOTE)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/completion/shell_words/remote/remote.sh")
+configure_file(resources/completion/shell_words/scripts.inc.in "${CMAKE_CURRENT_BINARY_DIR}/generated/shell_completion_scripts.inc" @ONLY)
 # What an embedded Neovim is taught is compiled in too: telar's side of the conversation, and
 # the modules of integrations/nvim it loads without anything installed on the host.
 file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../integrations/nvim/lua/telar" telar_nvim_modules)
@@ -144,8 +144,8 @@ else()
 endif()
 
 # The domains of docs/build/modules.json (process_layers), lowest first.
-foreach(domain IN ITEMS diagnostics transport dispatch server/config suggestions host sqlite workers
-    terminal/shell_integration terminal/shell_completion workspaces workspaces/worktrees nvim metrics terminal history review
+foreach(domain IN ITEMS diagnostics transport dispatch server/config host sqlite workers resources/completion/suggestions
+    terminal/shell_integration resources/completion/words resources/completion/shell_words workspaces workspaces/worktrees nvim metrics terminal history review
     terminal/command_capture terminal/graphics agents traffic/tap agents/observation
     state/memory resources/history resources/monitor resources/limits resources/shutdown resources/clipboard resources/clients
     resources/files resources/worktrees resources/completion resources/search resources/editor resources/review

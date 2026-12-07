@@ -4,7 +4,7 @@ module;
 #include <sys/stat.h>
 #include <unistd.h>
 
-export module telar.runtime.terminal.shell_completion.tests.ssh_host;
+export module telar.runtime.resources.completion.shell_words.tests.ssh_host;
 
 import std;
 import telar.testing;

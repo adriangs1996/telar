@@ -1,9 +1,9 @@
 # The integration tests of the runtime: each reaches domains that no single domain builds on.
 # The tests of one domain live in its own tests/ folder (tools/check-cpp-modules.py, rule 9).
 telar_add_tests(runtime-tests LABEL runtime.integration DIRECTORY .
-  LINK runtime-agents runtime-resources-history runtime-history runtime-sqlite runtime-workspaces-editors runtime-terminal-graphics runtime-resources-search runtime-host runtime-suggestions runtime-transport runtime-workers runtime-traffic
+  LINK runtime-agents runtime-resources-history runtime-history runtime-sqlite runtime-workspaces-editors runtime-terminal-graphics runtime-resources-search runtime-host runtime-resources-completion-suggestions runtime-transport runtime-workers runtime-traffic
     runtime-traffic-exchange_capture runtime-traffic-tap runtime-workspaces runtime-workspaces-worktrees
-    runtime-terminal-command_capture runtime-terminal-shell_completion runtime-terminal-shell_integration runtime-terminal-shell_completion-tests-support
+    runtime-terminal-command_capture runtime-resources-completion-shell_words runtime-terminal-shell_integration runtime-resources-completion-shell_words-tests-support
     telar::base telar::config telar::platform telar::vocabulary telar::wire)
 
 # End-to-end checks of the built programs, labelled runtime.e2e.

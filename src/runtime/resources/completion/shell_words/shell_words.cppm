@@ -1,4 +1,4 @@
-export module telar.runtime.terminal.shell_completion;
+export module telar.runtime.resources.completion.shell_words;
 
 import std;
 import telar.sys.posix;
@@ -8,7 +8,7 @@ import telar.tbc;
 import telar.wire.vocabulary;
 import telar.wire.editor;
 import telar.platform.process;
-import telar.runtime.terminal.shell_integration.words;
+import telar.runtime.resources.completion.words;
 import telar.runtime.workers.request_worker;
 import telar.base.memory.allocators;
 import telar.base.memory.containers;

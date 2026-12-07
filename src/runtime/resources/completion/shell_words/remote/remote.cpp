@@ -1,4 +1,4 @@
-module telar.runtime.terminal.shell_completion.remote;
+module telar.runtime.resources.completion.shell_words.remote;
 
 import std;
 import telar.sys.posix;

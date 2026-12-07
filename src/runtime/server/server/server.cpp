@@ -14,7 +14,6 @@ import telar.platform.process;
 import telar.runtime.server.config.loader;
 import telar.runtime.terminal.kitty;
 import telar.runtime.history.event;
-import telar.runtime.workers.background_executor;
 import telar.runtime.plugins.service;
 import telar.runtime.plugins.tap_configuration;
 import telar.runtime.traffic.proxy.runtime;
@@ -29,7 +28,7 @@ import telar.plugins;
 import telar.runtime.host.event_loop;
 import telar.runtime.terminal.shell_integration;
 import telar.runtime.traffic.tap.protocol;
-import telar.runtime.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.engine;
 import telar.runtime.host.name_resolutions;
 import telar.base.ds;
 #ifdef __APPLE__
@@ -40,6 +39,7 @@ import telar.runtime.traffic.redirect.ingress;
 import telar.runtime.traffic.redirect.record;
 import telar.runtime.traffic.redirect.pf_rules;
 import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 #endif
 
 namespace telar::runtime::cli {

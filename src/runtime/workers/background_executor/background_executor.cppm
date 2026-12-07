@@ -3,11 +3,8 @@ export module telar.runtime.workers.background_executor;
 import std;
 
 import telar.runtime.host.process_probe;
-import telar.runtime.suggestions.engine;
-import telar.runtime.transport.connection;
 import telar.wire.vocabulary;
 import telar.wire.editor;
-import telar.base.memory.allocators;
 import telar.base.ds;
 
 // Interface: runtime/request_context.cppm
@@ -41,25 +38,3 @@ export {
   }
 }
 
-// Interface: runtime/suggestion_service.cppm
-export {
-  namespace telar::runtime {
-
-    class SuggestionService {
-    public:
-      explicit SuggestionService(ConcurrentMemory& memory, SuggestionOptions options);
-
-      bool available() const noexcept;
-
-      void process(std::span<const Byte> payload, EncodedReply<ConcurrentMemory>& reply, const RequestContext& context = {});
-
-      void idle() noexcept;
-
-      void stop() noexcept;
-
-    private:
-      SuggestionEngine engine_;
-    };
-
-  }
-}

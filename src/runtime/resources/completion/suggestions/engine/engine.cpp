@@ -1,7 +1,7 @@
 module;
 #include "telar_platform/trace_macro.hpp"
 
-module telar.runtime.suggestions.engine;
+module telar.runtime.resources.completion.suggestions.engine;
 
 import telar.tbc;
 import std;

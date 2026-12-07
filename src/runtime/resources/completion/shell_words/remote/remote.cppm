@@ -1,4 +1,4 @@
-export module telar.runtime.terminal.shell_completion.remote;
+export module telar.runtime.resources.completion.shell_words.remote;
 
 import std;
 

@@ -11,6 +11,7 @@ import telar.wire.agents;
 import telar.base.ds;
 import telar.runtime.resources.limits;
 import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 
 namespace telar::runtime {
   using namespace state::memory;

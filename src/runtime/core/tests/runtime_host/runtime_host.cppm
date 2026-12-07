@@ -18,16 +18,16 @@ import std;
 import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.process;
-import telar.runtime.workers.background_executor;
 import telar.runtime.host.event_loop;
 import telar.runtime.core.delivery.client_delivery;
 import telar.runtime.core.media_service;
 import telar.runtime.core.runtime;
-import telar.runtime.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.engine;
 import telar.runtime.terminal.shell_integration;
 import telar.testing;
 import telar.base.ds;
 import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 
 using telar::testing::check;
 

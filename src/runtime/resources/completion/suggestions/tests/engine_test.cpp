@@ -3,7 +3,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.base.memory.allocators;
 import telar.platform.fs;
-import telar.runtime.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.engine;
 import telar.runtime.transport.connection;
 import telar.wire.editor;
 import telar.wire.vocabulary;

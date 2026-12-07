@@ -8,8 +8,7 @@
 import std;
 import telar.testing;
 import telar.testing.test_memory;
-import telar.runtime.terminal.shell_integration.token;
-import telar.runtime.terminal.shell_integration.words;
+import telar.runtime.resources.completion.words;
 import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.ds;
@@ -207,21 +206,6 @@ namespace {
     std::filesystem::remove_all(home);
   }
 
-  void testTokenParse() {
-    const auto valid = std::string(16, 'a') + "0123456789abcdef";
-    const auto token = ShellToken::parse(valid);
-
-    check(token && token->text() == valid && token->signs(valid));
-
-    // A remote shell announces the token: anything but 32 lowercase hexadecimal digits is refused.
-    check(!ShellToken::parse(valid.substr(1)), "a short token was accepted");
-    check(!ShellToken::parse(valid + "0"), "a long token was accepted");
-    check(!ShellToken::parse({}));
-    check(!ShellToken::parse(std::string(16, 'A') + "0123456789abcdef"), "uppercase digits were accepted");
-    check(!ShellToken::parse(std::string(31, 'a') + "g"), "a non-hexadecimal digit was accepted");
-    check(!ShellToken::parse(std::string(31, 'a') + "\x1b"), "a control byte was accepted");
-  }
-
   // A FIFO named like a makefile, as a cloned repository can hold, and a package.json past the
   // size the reader takes: neither blocks the completion worker nor is read.
   void testIgnoresSpecialAndOversizedFiles() {
@@ -401,7 +385,6 @@ namespace {
   const telar::testing::Case case_reference_words{"shell_words.reference_words", testReferenceWords};
   const telar::testing::Case case_justfile_dividers{"shell_words.justfile_dividers", testJustfileDividers};
   const telar::testing::Case case_ssh_includes{"shell_words.ssh_includes", testSshIncludes};
-  const telar::testing::Case case_token_parse{"shell_words.token_parse", testTokenParse};
   const telar::testing::Case case_ignores_special_and_oversized_files{"shell_words.ignores_special_and_oversized_files", testIgnoresSpecialAndOversizedFiles};
   const telar::testing::Case case_cuts_descriptions_at_characters{"shell_words.cuts_descriptions_at_characters", testCutsDescriptionsAtCharacters};
   const telar::testing::Case case_drops_long_alias_expansions{"shell_words.drops_long_alias_expansions", testDropsLongAliasExpansions};

@@ -17,7 +17,7 @@ import telar.testing;
 import telar.testing.test_memory;
 import telar.ebnf.matcher;
 import telar.runtime.terminal.shell_integration.git_context;
-import telar.runtime.terminal.shell_integration.words;
+import telar.runtime.resources.completion.words;
 import telar.wire.editor;
 import telar.wire.vocabulary;
 import telar.base.ds;

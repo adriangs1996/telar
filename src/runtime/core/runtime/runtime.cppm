@@ -62,8 +62,8 @@ import telar.base.text.json;
 import telar.runtime.traffic.exchange_capture.pipeline;
 import telar.runtime.host.stream_read_buffer;
 import telar.runtime.core.delivery.client_delivery;
-import telar.runtime.terminal.shell_integration.words;
-import telar.runtime.terminal.shell_completion;
+import telar.runtime.resources.completion.words;
+import telar.runtime.resources.completion.shell_words;
 import telar.config.core;
 import telar.base.diagnostics;
 import telar.base.memory.allocators;
@@ -85,6 +85,7 @@ import telar.runtime.resources.limits;
 import telar.runtime.resources.monitor;
 import telar.runtime.resources.clipboard;
 import telar.runtime.resources.search.paths;
+import telar.runtime.resources.completion.suggestions;
 
 namespace telar::runtime {
   using namespace state::memory;

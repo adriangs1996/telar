@@ -22,7 +22,7 @@ import telar.runtime.terminal.command_capture.tracker;
 import telar.base.editors;
 import telar.base.text.utf8;
 import telar.runtime.host.launch_program;
-import telar.runtime.suggestions.engine;
+import telar.runtime.resources.completion.suggestions.engine;
 import telar.runtime.diagnostics.line;
 import telar.runtime.agents.observation.processor;
 import telar.base.ds;
