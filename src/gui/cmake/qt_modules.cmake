@@ -284,6 +284,9 @@ function(telar_add_qt_test_moc target)
     get_filename_component(stem "${abs_source}" NAME_WE)
     set(moc_fragment "${gen_dir}/${stem}.moc")
 
+    # The depfile names the headers and BMIs the parse read, so a fragment is generated again
+    # when an interface it imports changes, not when a library's implementation does; the
+    # target's dependencies order it after the BMIs it reads.
     add_custom_command(
       OUTPUT "${moc_fragment}"
       COMMAND "${TELAR_QT_MOC}"
@@ -292,8 +295,10 @@ function(telar_add_qt_test_moc target)
         "--build-root=${CMAKE_BINARY_DIR}"
         ${cxx_mod_args}
         "--moc-out=${moc_fragment}"
+        "--depfile=${moc_fragment}.d"
         "${abs_source}"
-      DEPENDS "${abs_source}" ${qt_test_MODULE_DEPS} "${TELAR_QT_MOC}"
+      DEPENDS "${abs_source}" "${TELAR_QT_MOC}"
+      DEPFILE "${moc_fragment}.d"
       COMMENT "telar-moc --fragment ${stem}.cpp"
       VERBATIM)
 
