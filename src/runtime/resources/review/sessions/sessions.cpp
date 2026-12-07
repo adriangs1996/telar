@@ -1,6 +1,7 @@
 module telar.runtime.resources.review.sessions;
 
 import std;
+import telar.runtime.dispatch;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.base.text;
@@ -2051,6 +2052,8 @@ namespace telar::runtime::resources::review {
         fail(request, result, FailureCode::invalid_request, refusal.what());
       } catch (const RequestError& error) {
         fail(request, result, error.code(), error.what());
+      } catch (const std::bad_expected_access<dispatch::DiskError>& error) {
+        fail(request, result, error.error().code(), "The review's database failed; see the runtime's log.");
       } catch (const std::exception&) {
         fail(request, result, FailureCode::internal, "The review failed; see the runtime's log.");
       }
@@ -2108,7 +2111,7 @@ namespace telar::runtime::resources::review {
     Text active{memory_};
 
     if (source_text.empty()) {
-      active.assign(store_.active(root.view()));
+      active.assign(store_.active(root.view()).value());
       source_text = active.view();
     }
 
@@ -2389,7 +2392,7 @@ namespace telar::runtime::resources::review {
     }
 
     session.viewed.clear();
-    store_.viewed(session.key.view(), session.viewed);
+    store_.viewed(session.key.view(), session.viewed).value();
     session.order.clear();
 
     const auto files = session.set.files();
@@ -2629,7 +2632,9 @@ namespace telar::runtime::resources::review {
   std::uint32_t Sessions::pendingOf(std::string_view key) {
     std::uint32_t pending = 0;
 
-    for (const auto& comment : store_.comments(key)) {
+    const auto kept = store_.comments(key).value();
+
+    for (const auto& comment : kept) {
       pending += comment.state == ReviewCommentState::pending && comment.author_kind == ReviewAuthor::you ? 1U : 0U;
     }
 
@@ -2671,8 +2676,8 @@ namespace telar::runtime::resources::review {
     }
 
     json.key("summary").open().field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
-    appendBlockers(memory_, json, store_.comments(session.key.view()));
-    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view())).view());
+    appendBlockers(memory_, json, store_.comments(session.key.view()).value());
+    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view()).value()).view());
     if (session.partial) {
       json.flag("partial", true);
     }
@@ -2681,7 +2686,7 @@ namespace telar::runtime::resources::review {
     json.close();
     json.close();
     pushEditor(result, pane, json.view());
-    store_.setActive(session.root.view(), session.source.view());
+    store_.setActive(session.root.view(), session.source.view()).value();
     // A review lens on the worktree lists the source opened now.
     result.changed.assign(session.root.view());
     showing(pane, session, path);
@@ -2693,8 +2698,8 @@ namespace telar::runtime::resources::review {
     json.open().field("kind", "summary").field("key", session.key.view());
     appendFiles(json, session.set, session.viewed.view());
     json.field("hunks", session.order.size()).field("viewed", session.viewedCount()).field("pending", pendingOf(session.key.view()));
-    appendBlockers(memory_, json, store_.comments(session.key.view()));
-    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view())).view());
+    appendBlockers(memory_, json, store_.comments(session.key.view()).value());
+    json.key("requests").raw(requestsOf(session.key.view(), store_.comments(session.key.view()).value()).view());
     appendEvidence(json, session.evidence);
     json.close();
     for (const auto& shown : panes_.view()) {
@@ -2757,7 +2762,7 @@ namespace telar::runtime::resources::review {
     json.key("comments").openArray();
 
     const auto pending = pendingOf(session.key.view());
-    const ShownFile shown{.pane = pane, .comments = store_.comments(session.key.view()), .content = content.view(), .now = now};
+    const ShownFile shown{.pane = pane, .comments = store_.comments(session.key.view()).value(), .content = content.view(), .now = now};
 
     for (const auto& comment : shown.comments) {
       if (comment.path != path) {
@@ -3055,7 +3060,7 @@ namespace telar::runtime::resources::review {
       return;
     }
 
-    const auto comments = store_.comments(session.key.view());
+    const auto comments = store_.comments(session.key.view()).value();
     const auto found = std::ranges::find(comments, root, &resources::review::sessions::StoredComment::id);
 
     if (found == comments.end()) {
@@ -3248,9 +3253,9 @@ namespace telar::runtime::resources::review {
     const auto id = readNumber(parsed, "id", true);
 
     if (id && session.indexOf(*id) != 0) {
-      store_.markViewed(session.key.view(), *id, readFlag(parsed, "viewed"));
+      store_.markViewed(session.key.view(), *id, readFlag(parsed, "viewed")).value();
       session.viewed.clear();
-      store_.viewed(session.key.view(), session.viewed);
+      store_.viewed(session.key.view(), session.viewed).value();
     }
 
     refreshPanes(session, request.now, result);
@@ -3266,7 +3271,7 @@ namespace telar::runtime::resources::review {
     if (operation == "delete") {
       deleteComment(session, *id, result);
     } else if (operation == "resolve" || operation == "reopen") {
-      const auto comments = store_.comments(session.key.view());
+      const auto comments = store_.comments(session.key.view()).value();
       const auto comment = std::ranges::find(comments, *id, &resources::review::sessions::StoredComment::id);
       const bool can = comment != comments.end() && (operation == "resolve" ? resolvable(*comment) : comment->state == ReviewCommentState::resolved);
 
@@ -3274,9 +3279,9 @@ namespace telar::runtime::resources::review {
         throw Refusal{operation == "resolve" ? "Only an open thread can be resolved." : "Only a resolved thread can be reopened."};
       }
 
-      store_.setState(*id, operation == "resolve" ? ReviewCommentState::resolved : ReviewCommentState::pending, {});
+      store_.setState(*id, operation == "resolve" ? ReviewCommentState::resolved : ReviewCommentState::pending, {}).value();
     } else {
-      store_.setState(*id, operation == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {});
+      store_.setState(*id, operation == "accept" ? ReviewCommentState::pending : ReviewCommentState::dismissed, {}).value();
     }
 
     refreshPanes(session, request.now, result);
@@ -3285,13 +3290,15 @@ namespace telar::runtime::resources::review {
   void Sessions::deleteComment(const Session& session, std::uint64_t id, ReviewResult& result) {
     std::uint64_t parent = 0;
 
-    for (const auto& comment : store_.comments(session.key.view())) {
+    const auto kept = store_.comments(session.key.view()).value();
+
+    for (const auto& comment : kept) {
       if (comment.id == id) {
         parent = comment.parent;
       }
     }
 
-    store_.remove(id);
+    store_.remove(id).value();
     for (const auto& shown : panes_.view()) {
       if (shown.key.view() == session.key.view()) {
         withdrawCard(shown.pane, parent == 0 ? id : parent, id, result);
@@ -3306,7 +3313,9 @@ namespace telar::runtime::resources::review {
     Text sent_to{memory_};
     bool suggests = false;
 
-    for (const auto& comment : store_.comments(session.key.view())) {
+    const auto kept = store_.comments(session.key.view()).value();
+
+    for (const auto& comment : kept) {
       if (id && comment.id == *id) {
         suggests = factsOf(memory_, comment.document, suggestion).suggests && comment.from != 0;
         sent_to.assign(comment.sent_to);
@@ -3317,7 +3326,7 @@ namespace telar::runtime::resources::review {
       throw Refusal{"No suggestion of this review has that id."};
     }
 
-    store_.setState(*id, ReviewCommentState::applied, sent_to.view());
+    store_.setState(*id, ReviewCommentState::applied, sent_to.view()).value();
     refreshPanes(session, request.now, result);
   }
 
@@ -3341,7 +3350,7 @@ namespace telar::runtime::resources::review {
   }
 
   bool Sessions::owns(const Session& session, std::uint64_t id) {
-    return std::ranges::contains(store_.comments(session.key.view()), id, &resources::review::sessions::StoredComment::id);
+    return std::ranges::contains(store_.comments(session.key.view()).value(), id, &resources::review::sessions::StoredComment::id);
   }
 
   // Stages or unstages one hunk: the patch is the runtime's own, from git's diff of the index,
@@ -3421,7 +3430,7 @@ namespace telar::runtime::resources::review {
         throw Refusal{"No such comment in this review."};
       }
 
-      store_.edit(*edit, source.view(), document.view());
+      store_.edit(*edit, source.view(), document.view()).value();
       refreshPanes(session, request.now, result);
       return;
     }
@@ -3434,7 +3443,9 @@ namespace telar::runtime::resources::review {
     if (parent != 0) {
       bool known = false;
 
-      for (const auto& comment : store_.comments(session.key.view())) {
+      const auto kept = store_.comments(session.key.view()).value();
+
+      for (const auto& comment : kept) {
         if (comment.id == parent && comment.parent == 0) {
           first = comment.from;
           last = comment.to;
@@ -3451,22 +3462,23 @@ namespace telar::runtime::resources::review {
       throw Refusal{"A comment is on a line of the file."};
     }
 
-    store_.add(
-        session.key.view(),
-        resources::review::sessions::StoredComment{
-            .parent = parent,
-            .path = path.view(),
-            .from = first,
-            .to = last,
-            .author_kind = ReviewAuthor::you,
-            .author = "you",
-            .state = ReviewCommentState::pending,
-            .created_at = request.now,
-            .source = source.view(),
-            .document = document.view(),
-            .anchor_hash = linesHash(content.view(), first, last),
-        }
-    );
+    static_cast<void>(store_.add(
+                                session.key.view(),
+                                resources::review::sessions::StoredComment{
+                                    .parent = parent,
+                                    .path = path.view(),
+                                    .from = first,
+                                    .to = last,
+                                    .author_kind = ReviewAuthor::you,
+                                    .author = "you",
+                                    .state = ReviewCommentState::pending,
+                                    .created_at = request.now,
+                                    .source = source.view(),
+                                    .document = document.view(),
+                                    .anchor_hash = linesHash(content.view(), first, last),
+                                }
+    )
+            .value());
     refreshPanes(session, request.now, result);
   }
 
@@ -3702,7 +3714,7 @@ namespace telar::runtime::resources::review {
     if (ids) {
       ids->eachElement([&](const JsonValue& value) {
         if (const auto id = parseExact<std::uint64_t>(value.encoded()); id && owns(session, *id)) {
-          store_.setState(*id, ReviewCommentState::sent, recipient.view());
+          store_.setState(*id, ReviewCommentState::sent, recipient.view()).value();
           ++count;
         }
       });
@@ -3742,7 +3754,7 @@ namespace telar::runtime::resources::review {
     }
 
     if (const auto ids = parsed.field("ids")) {
-      const auto comments = store_.comments(session.key.view());
+      const auto comments = store_.comments(session.key.view()).value();
 
       ids->eachElement([&](const JsonValue& value) {
         const auto id = parseExact<std::uint64_t>(value.encoded()).valueOr(0);
@@ -4044,7 +4056,7 @@ namespace telar::runtime::resources::review {
     // The pending comments, in the order of their files in the review and their lines.
     Text excerpt{memory_};
     std::uint32_t number = 0;
-    const auto comments = store_.comments(session.key.view());
+    const auto comments = store_.comments(session.key.view()).value();
 
     for (const auto& file : session.set.files()) {
       const auto path = session.set.text(file.path);
@@ -4134,20 +4146,21 @@ namespace telar::runtime::resources::review {
 
     // The question is kept as a comment of its own, so the answer has a thread to land in.
     const auto id = store_.add(
-        session.key.view(),
-        resources::review::sessions::StoredComment{
-            .path = path.view(),
-            .from = first,
-            .to = last,
-            .author_kind = ReviewAuthor::you,
-            .author = "you",
-            .state = ReviewCommentState::sent,
-            .created_at = request.now,
-            .source = clean.view(),
-            .document = document.view(),
-            .anchor_hash = linesHash(content.view(), first, last),
-        }
-    );
+                              session.key.view(),
+                              resources::review::sessions::StoredComment{
+                                  .path = path.view(),
+                                  .from = first,
+                                  .to = last,
+                                  .author_kind = ReviewAuthor::you,
+                                  .author = "you",
+                                  .state = ReviewCommentState::sent,
+                                  .created_at = request.now,
+                                  .source = clean.view(),
+                                  .document = document.view(),
+                                  .anchor_hash = linesHash(content.view(), first, last),
+                              }
+    )
+                        .value();
 
     sent.push(id);
     out.clear();
@@ -4198,7 +4211,7 @@ namespace telar::runtime::resources::review {
     ds::Vec<ReviewFileRow, ConcurrentMemory> file_rows{memory_};
     ds::Vec<ReviewHunkRow, ConcurrentMemory> hunk_rows{memory_};
     ds::Vec<ReviewCommentRow, ConcurrentMemory> comment_rows{memory_};
-    const auto comments = store_.comments(session.key.view());
+    const auto comments = store_.comments(session.key.view()).value();
     ds::Vec<std::string_view, ConcurrentMemory> blockers{memory_};
 
     blockerPaths(memory_, comments, blockers);
@@ -4281,7 +4294,9 @@ namespace telar::runtime::resources::review {
   void Sessions::replyTo(const Session& session, const ReviewRequest& request, Text& path, resources::review::sessions::StoredComment& stored) {
     bool known = false;
 
-    for (const auto& comment : store_.comments(session.key.view())) {
+    const auto kept = store_.comments(session.key.view()).value();
+
+    for (const auto& comment : kept) {
       if (comment.id == request.reply_to) {
         path.assign(comment.path);
         stored.from = comment.from;
@@ -4360,7 +4375,7 @@ namespace telar::runtime::resources::review {
     render(source.view(), document);
     stored.document = document.view();
 
-    const auto id = store_.add(session.key.view(), stored);
+    const auto id = store_.add(session.key.view(), stored).value();
 
     encode(result.reply, ReviewCommented{.request_id = request.request_id, .id = id});
     remember(session);

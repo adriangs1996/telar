@@ -3,6 +3,7 @@
 export module telar.runtime.resources.review.sessions.database;
 
 import std;
+import telar.runtime.dispatch;
 import telar.base.ds;
 import telar.base.memory.allocators;
 import telar.tbc;
@@ -45,25 +46,25 @@ export namespace telar::runtime::resources::review::sessions {
     // `path` is a file, created private to the user, or `:memory:`.
     Database(ConcurrentMemory& memory, const char* path);
 
-    void markViewed(std::string_view key, std::uint64_t hunk, bool viewed);
+    [[nodiscard]] dispatch::DiskResult<> markViewed(std::string_view key, std::uint64_t hunk, bool viewed);
     // The viewed hunk ids of a review, appended to `hunks`.
-    void viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks);
+    [[nodiscard]] dispatch::DiskResult<> viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks);
 
     // Stores a new comment of review `key`; its id, created_at and state come from `comment`
     // except the id, which the store gives.
-    std::uint64_t add(std::string_view key, const StoredComment& comment);
-    void edit(std::uint64_t id, std::string_view source, std::string_view document);
-    void setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to);
+    [[nodiscard]] dispatch::DiskResult<std::uint64_t> add(std::string_view key, const StoredComment& comment);
+    [[nodiscard]] dispatch::DiskResult<> edit(std::uint64_t id, std::string_view source, std::string_view document);
+    [[nodiscard]] dispatch::DiskResult<> setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to);
     // Removes a comment and its replies.
-    void remove(std::uint64_t id);
+    [[nodiscard]] dispatch::DiskResult<> remove(std::uint64_t id);
     // The comments of review `key`, oldest first; they view this store until the next call.
-    std::span<const StoredComment> comments(std::string_view key);
+    [[nodiscard]] dispatch::DiskResult<std::span<const StoredComment>> comments(std::string_view key);
     // The review `key` a comment belongs to, empty for none; it views this store until the next call.
-    std::string_view keyOf(std::uint64_t id);
+    [[nodiscard]] dispatch::DiskResult<std::string_view> keyOf(std::uint64_t id);
 
     // The source last opened in the worktree `root`.
-    void setActive(std::string_view root, std::string_view source);
-    std::string_view active(std::string_view root);
+    [[nodiscard]] dispatch::DiskResult<> setActive(std::string_view root, std::string_view source);
+    [[nodiscard]] dispatch::DiskResult<std::string_view> active(std::string_view root);
 
   private:
     ConcurrentMemory& memory_;
@@ -72,5 +73,23 @@ export namespace telar::runtime::resources::review::sessions {
     // Each views `text_`, so the store is pinned: SqliteConnection cannot move.
     tbc::val_self<ds::Vec<StoredComment, ConcurrentMemory>> comments_;
   };
+
+  // What the review keeps in review.db, each failure of the disk in the signature:
+  // sessions::Database, or what a test stands in for it.
+  template <typename Store>
+  concept Storage = requires(Store& store, std::string_view text, std::uint64_t id, bool viewed, ReviewCommentState state, const StoredComment& comment, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks) {
+    { store.markViewed(text, id, viewed) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.viewed(text, hunks) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.add(text, comment) } -> std::same_as<dispatch::DiskResult<std::uint64_t>>;
+    { store.edit(id, text, text) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.setState(id, state, text) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.remove(id) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.comments(text) } -> std::same_as<dispatch::DiskResult<std::span<const StoredComment>>>;
+    { store.keyOf(id) } -> std::same_as<dispatch::DiskResult<std::string_view>>;
+    { store.setActive(text, text) } -> std::same_as<dispatch::DiskResult<>>;
+    { store.active(text) } -> std::same_as<dispatch::DiskResult<std::string_view>>;
+  };
+
+  static_assert(Storage<Database>);
 
 }

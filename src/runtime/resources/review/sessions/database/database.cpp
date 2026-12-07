@@ -96,184 +96,204 @@ namespace telar::runtime::resources::review::sessions {
     database_.execute(schema);
   }
 
-  void Database::markViewed(std::string_view key, std::uint64_t hunk, bool viewed) {
-    Statement statement{database_, viewed ? "INSERT OR IGNORE INTO viewed (review, hunk) VALUES (?1, ?2)" : "DELETE FROM viewed WHERE review = ?1 AND hunk = ?2"};
+  dispatch::DiskResult<> Database::markViewed(std::string_view key, std::uint64_t hunk, bool viewed) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, viewed ? "INSERT OR IGNORE INTO viewed (review, hunk) VALUES (?1, ?2)" : "DELETE FROM viewed WHERE review = ?1 AND hunk = ?2"};
 
-    statement.bind(1, key);
-    statement.bind(2, stored(hunk));
-    static_cast<void>(statement.next());
+      statement.bind(1, key);
+      statement.bind(2, stored(hunk));
+      static_cast<void>(statement.next());
+    });
   }
 
-  void Database::viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks) {
-    Statement statement{database_, "SELECT hunk FROM viewed WHERE review = ?1"};
+  dispatch::DiskResult<> Database::viewed(std::string_view key, ds::Vec<std::uint64_t, ConcurrentMemory>& hunks) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "SELECT hunk FROM viewed WHERE review = ?1"};
 
-    statement.bind(1, key);
-    while (statement.next()) {
-      hunks.push(loaded(statement.integer(0)));
-    }
+      statement.bind(1, key);
+      while (statement.next()) {
+        hunks.push(loaded(statement.integer(0)));
+      }
+    });
   }
 
-  std::uint64_t Database::add(std::string_view key, const StoredComment& comment) {
-    Statement statement{
-        database_,
-        "INSERT INTO comments (review, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash) "
-        "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-    };
+  dispatch::DiskResult<std::uint64_t> Database::add(std::string_view key, const StoredComment& comment) {
+    return dispatch::onDisk([&]() -> std::uint64_t {
+      Statement statement{
+          database_,
+          "INSERT INTO comments (review, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash) "
+          "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+      };
 
-    statement.bind(comment_parameter::review, key);
-    statement.bind(comment_parameter::parent, stored(comment.parent));
-    statement.bind(comment_parameter::path, comment.path);
-    statement.bind(comment_parameter::line_from, std::int64_t{comment.from});
-    statement.bind(comment_parameter::line_to, std::int64_t{comment.to});
-    statement.bind(comment_parameter::author_kind, std::int64_t{std::to_underlying(comment.author_kind)});
-    statement.bind(comment_parameter::author, comment.author);
-    statement.bind(comment_parameter::author_pane, stored(comment.author_pane));
-    statement.bind(comment_parameter::state, std::int64_t{std::to_underlying(comment.state)});
-    statement.bind(comment_parameter::sent_to, comment.sent_to);
-    statement.bind(comment_parameter::created_at, stored(comment.created_at));
-    statement.bind(comment_parameter::source, comment.source);
-    statement.bind(comment_parameter::document, comment.document);
-    statement.bind(comment_parameter::anchor_hash, stored(comment.anchor_hash));
-    static_cast<void>(statement.next());
+      statement.bind(comment_parameter::review, key);
+      statement.bind(comment_parameter::parent, stored(comment.parent));
+      statement.bind(comment_parameter::path, comment.path);
+      statement.bind(comment_parameter::line_from, std::int64_t{comment.from});
+      statement.bind(comment_parameter::line_to, std::int64_t{comment.to});
+      statement.bind(comment_parameter::author_kind, std::int64_t{std::to_underlying(comment.author_kind)});
+      statement.bind(comment_parameter::author, comment.author);
+      statement.bind(comment_parameter::author_pane, stored(comment.author_pane));
+      statement.bind(comment_parameter::state, std::int64_t{std::to_underlying(comment.state)});
+      statement.bind(comment_parameter::sent_to, comment.sent_to);
+      statement.bind(comment_parameter::created_at, stored(comment.created_at));
+      statement.bind(comment_parameter::source, comment.source);
+      statement.bind(comment_parameter::document, comment.document);
+      statement.bind(comment_parameter::anchor_hash, stored(comment.anchor_hash));
+      static_cast<void>(statement.next());
 
-    Statement last{database_, "SELECT last_insert_rowid()"};
+      Statement last{database_, "SELECT last_insert_rowid()"};
 
-    static_cast<void>(last.next());
-    return loaded(last.integer(0));
+      static_cast<void>(last.next());
+      return loaded(last.integer(0));
+    });
   }
 
-  void Database::edit(std::uint64_t id, std::string_view source, std::string_view document) { // NOLINT(bugprone-easily-swappable-parameters): a comment's Markdown, then the document it renders to
-    Statement statement{database_, "UPDATE comments SET source = ?2, document = ?3 WHERE id = ?1"};
+  dispatch::DiskResult<> Database::edit(std::uint64_t id, std::string_view source, std::string_view document) { // NOLINT(bugprone-easily-swappable-parameters): a comment's Markdown, then the document it renders to
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "UPDATE comments SET source = ?2, document = ?3 WHERE id = ?1"};
 
-    statement.bind(1, stored(id));
-    statement.bind(2, source);
-    statement.bind(3, document);
-    static_cast<void>(statement.next());
+      statement.bind(1, stored(id));
+      statement.bind(2, source);
+      statement.bind(3, document);
+      static_cast<void>(statement.next());
+    });
   }
 
-  void Database::setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to) {
-    Statement statement{database_, "UPDATE comments SET state = ?2, sent_to = ?3 WHERE id = ?1"};
+  dispatch::DiskResult<> Database::setState(std::uint64_t id, ReviewCommentState state, std::string_view sent_to) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "UPDATE comments SET state = ?2, sent_to = ?3 WHERE id = ?1"};
 
-    statement.bind(1, stored(id));
-    statement.bind(2, std::int64_t{std::to_underlying(state)});
-    statement.bind(3, sent_to);
-    static_cast<void>(statement.next());
+      statement.bind(1, stored(id));
+      statement.bind(2, std::int64_t{std::to_underlying(state)});
+      statement.bind(3, sent_to);
+      static_cast<void>(statement.next());
+    });
   }
 
-  void Database::remove(std::uint64_t id) {
-    Statement statement{database_, "DELETE FROM comments WHERE id = ?1 OR parent = ?1"};
+  dispatch::DiskResult<> Database::remove(std::uint64_t id) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "DELETE FROM comments WHERE id = ?1 OR parent = ?1"};
 
-    statement.bind(1, stored(id));
-    static_cast<void>(statement.next());
+      statement.bind(1, stored(id));
+      static_cast<void>(statement.next());
+    });
   }
 
-  std::span<const StoredComment> Database::comments(std::string_view key) {
-    // Each text is kept as an offset into `text_` while it grows, then turned into a view.
-    struct Piece {
-      std::size_t offset = 0;
-      std::size_t size = 0;
-    };
+  dispatch::DiskResult<std::span<const StoredComment>> Database::comments(std::string_view key) {
+    return dispatch::onDisk([&] {
+      // Each text is kept as an offset into `text_` while it grows, then turned into a view.
+      struct Piece {
+        std::size_t offset = 0;
+        std::size_t size = 0;
+      };
 
-    struct Pieces {
-      Piece path;
-      Piece author;
-      Piece sent_to;
-      Piece source;
-      Piece document;
-    };
+      struct Pieces {
+        Piece path;
+        Piece author;
+        Piece sent_to;
+        Piece source;
+        Piece document;
+      };
 
-    Statement statement{
-        database_,
-        "SELECT id, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash "
-        "FROM comments WHERE review = ?1 ORDER BY id",
-    };
+      Statement statement{
+          database_,
+          "SELECT id, parent, path, line_from, line_to, author_kind, author, author_pane, state, sent_to, created_at, source, document, anchor_hash "
+          "FROM comments WHERE review = ?1 ORDER BY id",
+      };
 
-    ds::Vec<Pieces, ConcurrentMemory> pieces{memory_};
+      ds::Vec<Pieces, ConcurrentMemory> pieces{memory_};
 
-    text_.clear();
-    comments_.clear();
-    statement.bind(1, key);
+      text_.clear();
+      comments_.clear();
+      statement.bind(1, key);
 
-    // Takes the row per call: the loop advances the statement between calls.
-    const auto keep = [&text = text_](const Statement& row, int column) {
-      const auto value = row.text(column);
-      const Piece piece{.offset = text.size(), .size = value.size()};
+      // Takes the row per call: the loop advances the statement between calls.
+      const auto keep = [&text = text_](const Statement& row, int column) {
+        const auto value = row.text(column);
+        const Piece piece{.offset = text.size(), .size = value.size()};
 
-      text.extend(std::span<const char>{value});
-      return piece;
-    };
+        text.extend(std::span<const char>{value});
+        return piece;
+      };
 
-    while (statement.next()) {
-      const auto kind = statement.integer(comment_column::author_kind);
-      const auto state = statement.integer(comment_column::state);
+      while (statement.next()) {
+        const auto kind = statement.integer(comment_column::author_kind);
+        const auto state = statement.integer(comment_column::state);
 
-      comments_.push({
-          .id = loaded(statement.integer(comment_column::id)),
-          .parent = loaded(statement.integer(comment_column::parent)),
-          .from = static_cast<std::uint32_t>(statement.integer(comment_column::line_from)),
-          .to = static_cast<std::uint32_t>(statement.integer(comment_column::line_to)),
-          .author_kind = kind >= 0 && std::cmp_less_equal(kind, std::to_underlying(ReviewAuthor::reviewer)) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
-          .author_pane = loaded(statement.integer(comment_column::author_pane)),
-          .state = state >= 0 && std::cmp_less_equal(state, std::to_underlying(ReviewCommentState::resolved)) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
-          .created_at = loaded(statement.integer(comment_column::created_at)),
-          .anchor_hash = loaded(statement.integer(comment_column::anchor_hash)),
-      });
+        comments_.push({
+            .id = loaded(statement.integer(comment_column::id)),
+            .parent = loaded(statement.integer(comment_column::parent)),
+            .from = static_cast<std::uint32_t>(statement.integer(comment_column::line_from)),
+            .to = static_cast<std::uint32_t>(statement.integer(comment_column::line_to)),
+            .author_kind = kind >= 0 && std::cmp_less_equal(kind, std::to_underlying(ReviewAuthor::reviewer)) ? static_cast<ReviewAuthor>(kind) : ReviewAuthor::you,
+            .author_pane = loaded(statement.integer(comment_column::author_pane)),
+            .state = state >= 0 && std::cmp_less_equal(state, std::to_underlying(ReviewCommentState::resolved)) ? static_cast<ReviewCommentState>(state) : ReviewCommentState::pending,
+            .created_at = loaded(statement.integer(comment_column::created_at)),
+            .anchor_hash = loaded(statement.integer(comment_column::anchor_hash)),
+        });
 
-      const auto path = keep(statement, comment_column::path);
-      const auto author = keep(statement, comment_column::author);
-      const auto sent_to = keep(statement, comment_column::sent_to);
-      const auto source = keep(statement, comment_column::source);
-      const auto document = keep(statement, comment_column::document);
+        const auto path = keep(statement, comment_column::path);
+        const auto author = keep(statement, comment_column::author);
+        const auto sent_to = keep(statement, comment_column::sent_to);
+        const auto source = keep(statement, comment_column::source);
+        const auto document = keep(statement, comment_column::document);
 
-      pieces.push({.path = path, .author = author, .sent_to = sent_to, .source = source, .document = document});
-    }
+        pieces.push({.path = path, .author = author, .sent_to = sent_to, .source = source, .document = document});
+      }
 
-    const std::string_view all{text_.data(), text_.size()};
+      const std::string_view all{text_.data(), text_.size()};
 
-    for (std::size_t index = 0; index < comments_.size(); ++index) {
-      const auto& piece = pieces[index];
-      auto& comment = comments_.atMut(index);
+      for (std::size_t index = 0; index < comments_.size(); ++index) {
+        const auto& piece = pieces[index];
+        auto& comment = comments_.atMut(index);
 
-      comment.path = all.substr(piece.path.offset, piece.path.size);
-      comment.author = all.substr(piece.author.offset, piece.author.size);
-      comment.sent_to = all.substr(piece.sent_to.offset, piece.sent_to.size);
-      comment.source = all.substr(piece.source.offset, piece.source.size);
-      comment.document = all.substr(piece.document.offset, piece.document.size);
-    }
-
-    return comments_.view();
+        comment.path = all.substr(piece.path.offset, piece.path.size);
+        comment.author = all.substr(piece.author.offset, piece.author.size);
+        comment.sent_to = all.substr(piece.sent_to.offset, piece.sent_to.size);
+        comment.source = all.substr(piece.source.offset, piece.source.size);
+        comment.document = all.substr(piece.document.offset, piece.document.size);
+      }
+    }).transform([this] {
+      return comments_.view();
+    });
   }
 
-  std::string_view Database::keyOf(std::uint64_t id) {
-    Statement statement{database_, "SELECT review FROM comments WHERE id = ?1"};
+  dispatch::DiskResult<std::string_view> Database::keyOf(std::uint64_t id) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "SELECT review FROM comments WHERE id = ?1"};
 
-    statement.bind(1, stored(id));
-    text_.clear();
-    if (statement.next()) {
-      text_.extend(std::span<const char>{statement.text(0)});
-    }
-
-    return {text_.data(), text_.size()};
+      statement.bind(1, stored(id));
+      text_.clear();
+      if (statement.next()) {
+        text_.extend(std::span<const char>{statement.text(0)});
+      }
+    }).transform([this] {
+      return std::string_view{text_.data(), text_.size()};
+    });
   }
 
-  void Database::setActive(std::string_view root, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): a worktree, then the source it reviews
-    Statement statement{database_, "INSERT OR REPLACE INTO active (root, source) VALUES (?1, ?2)"};
+  dispatch::DiskResult<> Database::setActive(std::string_view root, std::string_view source) { // NOLINT(bugprone-easily-swappable-parameters): a worktree, then the source it reviews
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "INSERT OR REPLACE INTO active (root, source) VALUES (?1, ?2)"};
 
-    statement.bind(1, root);
-    statement.bind(2, source);
-    static_cast<void>(statement.next());
+      statement.bind(1, root);
+      statement.bind(2, source);
+      static_cast<void>(statement.next());
+    });
   }
 
-  std::string_view Database::active(std::string_view root) {
-    Statement statement{database_, "SELECT source FROM active WHERE root = ?1"};
+  dispatch::DiskResult<std::string_view> Database::active(std::string_view root) {
+    return dispatch::onDisk([&] {
+      Statement statement{database_, "SELECT source FROM active WHERE root = ?1"};
 
-    statement.bind(1, root);
-    text_.clear();
-    if (statement.next()) {
-      text_.extend(std::span<const char>{statement.text(0)});
-    }
-
-    return {text_.data(), text_.size()};
+      statement.bind(1, root);
+      text_.clear();
+      if (statement.next()) {
+        text_.extend(std::span<const char>{statement.text(0)});
+      }
+    }).transform([this] {
+      return std::string_view{text_.data(), text_.size()};
+    });
   }
 
 }
