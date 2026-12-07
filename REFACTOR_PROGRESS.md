@@ -5,8 +5,7 @@ antes de seguir.
 
 ## Fase actual
 
-Fase 2 (history): mover, renombrar y refactorizar commiteados. Siguiente: fase 3 (monitor, limits,
-shutdown, clipboard, clients).
+Fase 3 en curso: clients hecho. Siguen monitor, limits, shutdown, clipboard.
 
 ## Hecho
 
@@ -105,6 +104,22 @@ Pendiente de history, con motivo:
 - La regla 12 pasa a modo `warn` con `ancestor_rule.mode` mientras el código se mueve (si no, el
   commit "mover" no puede pasar el checker, porque los namespaces cambian en "renombrar").
 
+## Fase 3: clients (hecho)
+
+- `core/model` → `state/memory` (dominio bajo `resources/`). `state/memory/clients`: `ClientSession`,
+  `Attachment`, `SentDocuments`, `PendingClipboard`, `requireClient` y la tabla
+  `state::memory::Clients` (clase sobre `SlotStore`, `owner = "clients"`, `Place::memory`).
+- `resources::Clients` (`resources/clients/clients.cppm`, interfaz pública): lo que era
+  `ClientControl` (incluye `requestFocus`/`completeFocus`, que workspaces llamará en la fase 5).
+- Entradas attach, detach, list, notify, run_command con `Access` y `run`. `Runtime::request`
+  ejecuta toda entrada de `Thread::loop` que declare `run`, con un `Lender` que presta cada grant
+  (`Writes<state::memory::Clients>` → `clients_`, `RequestingClient<ClientSession>` → el cliente de
+  la request). Cada recurso que migre añade sus grants al `Lender` y borra sus `handle`.
+- Transición: los ficheros de core que nombran un cliente llevan
+  `namespace telar::runtime { using namespace state::memory; }` (local al fichero). Se va con core.
+- `.gitignore` ignoraba toda carpeta `state/`; ahora solo `/state/` (la de la raíz).
+- `client_control_test.cpp` sigue en `core/tests`: también conduce el `Runtime`.
+
 ## Fase 6, obligatorio además de borrar core/
 
 - Regla 6 del brief: cada estado de disco detrás de un concept (`HistoryDatabase`, la base de
@@ -112,7 +127,7 @@ Pendiente de history, con motivo:
 
 ## Siguiente
 
-1. Fase 3: monitor, limits, shutdown, clipboard, clients.
+1. Fase 3: monitor, limits, shutdown, clipboard (clients hecho).
 
 ## Verificación de la fase 1
 

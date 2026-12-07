@@ -49,6 +49,7 @@ import telar.runtime.core.tests.client_peer;
 import telar.runtime.state.memory.client_layouts;
 import telar.runtime.state.memory.clients;
 import telar.runtime.core.client_control;
+import telar.runtime.resources.clients;
 import telar.runtime.core.runtime;
 import telar.testing;
 import telar.testing.test_memory;
@@ -91,7 +92,7 @@ namespace {
       requester.session().connection.send(RequestCompleted{.request_id = index + 1});
     }
 
-    ClientControl::notify(clients, requester.session().id, ShowNotification{.request_id = 128, .notification = NotificationBody{.title = "Capacity", .message = "Reserved"}});
+    resources::Clients::notify(clients, requester.session().id, ShowNotification{.request_id = 128, .notification = NotificationBody{.title = "Capacity", .message = "Reserved"}});
     check(requester.session().connection.responseDepth() == 128);
     check(requester.session().connection.droppedResponses() == 1);
     check(observer.receive<Notification>().message == "Reserved");
@@ -108,7 +109,7 @@ namespace {
     bool refused = false;
 
     try {
-      ClientControl::notify(clients, requester.session().id, ShowNotification{.request_id = 129, .notification = NotificationBody{.title = "Capacity", .message = "Refused"}});
+      resources::Clients::notify(clients, requester.session().id, ShowNotification{.request_id = 129, .notification = NotificationBody{.title = "Capacity", .message = "Refused"}});
     } catch (const ResponseQueueFull&) {
       refused = true;
     }
@@ -139,7 +140,7 @@ namespace {
     bool refused = false;
 
     try {
-      ClientControl::requestCommand(clients, requester.session().id, request);
+      resources::Clients::requestCommand(clients, requester.session().id, request);
     } catch (const RequestError& error) {
       refused = error.code() == FailureCode::invalid_request && std::string_view{error.what()} == "ResponseQueueFull";
     }
@@ -201,7 +202,7 @@ namespace {
     target.session().identity = 123;
     impostor.session().identity = 456;
 
-    ClientControl::list(clients, requester.session().id, QueryClients{.request_id = 1});
+    resources::Clients::list(clients, requester.session().id, QueryClients{.request_id = 1});
     const auto list = requester.receive<ClientList>();
 
     check(list.entries.size() == 2);
@@ -214,7 +215,7 @@ namespace {
     request.route = ClientRoute{target.session().id, target.session().generation};
     request.action = ClientAction::sidebar_resize;
     request.value = 40;
-    ClientControl::requestCommand(clients, requester.session().id, request);
+    resources::Clients::requestCommand(clients, requester.session().id, request);
     const auto forwarded = target.receive<ClientCommand>();
 
     check(forwarded.route.id == requester.session().id);
@@ -224,23 +225,23 @@ namespace {
 
     static_cast<ClientCommand&>(completion) = forwarded;
     completion.status = ClientCommandStatus::applied;
-    ClientControl::completeCommand(clients, impostor.session().id, completion);
+    resources::Clients::completeCommand(clients, impostor.session().id, completion);
     check(requester.session().pending_command.hasValue());
     completion.action = ClientAction::sidebar_hide;
-    ClientControl::completeCommand(clients, target.session().id, completion);
+    resources::Clients::completeCommand(clients, target.session().id, completion);
     check(requester.session().pending_command.hasValue());
 
     completion.action = request.action;
-    ClientControl::completeCommand(clients, target.session().id, completion);
+    resources::Clients::completeCommand(clients, target.session().id, completion);
     const auto result = requester.receive<ClientCommandResult>();
 
     check(result.request_id == 2 && result.route.id == target.session().id);
     check(!requester.session().pending_command);
 
     request.request_id = 3;
-    ClientControl::requestCommand(clients, requester.session().id, request);
+    resources::Clients::requestCommand(clients, requester.session().id, request);
     target.receive<ClientCommand>();
-    ClientControl::abandon(clients, target.session().id);
+    resources::Clients::abandon(clients, target.session().id);
     check(requester.receive<RequestFailed>().request_id == 3);
     check(!requester.session().pending_command);
 
@@ -254,19 +255,19 @@ namespace {
     bool rejected = false;
 
     try {
-      ClientControl::requestCommand(clients, requester.session().id, request);
+      resources::Clients::requestCommand(clients, requester.session().id, request);
     } catch (const RequestError&) {
       rejected = true;
     }
 
     check(rejected);
 
-    ClientControl::notify(clients, requester.session().id, ShowNotification{.request_id = 4, .notification = NotificationBody{.title = "Build", .message = "Finished"}});
+    resources::Clients::notify(clients, requester.session().id, ShowNotification{.request_id = 4, .notification = NotificationBody{.title = "Build", .message = "Finished"}});
     check(requester.receive<NotificationShown>().delivered_clients == 2);
     check(replacement.receive<Notification>().message == "Finished");
     check(impostor.receive<Notification>().title == "Build");
 
-    ClientControl::detach(clients, requester.session().id, DetachClient{.request_id = 5, .client_id = replacement.session().id, .client_generation = replacement.session().generation});
+    resources::Clients::detach(clients, requester.session().id, DetachClient{.request_id = 5, .client_id = replacement.session().id, .client_generation = replacement.session().generation});
     check(requester.receive<RequestCompleted>().request_id == 5);
     check(replacement.session().connection.flags().closing);
   }
@@ -301,16 +302,16 @@ namespace {
     target.session().last_input_pane = pane_id;
     target.session().last_input_sequence = 7;
 
-    ClientControl::requestFocus(model.panes, clients, requester.session().id, RequestPaneFocus{.request_id = 1, .pane_id = pane_id, .pane_generation = pane_generation, .direction = PaneDirection::right});
+    resources::Clients::requestFocus(model.panes, clients, requester.session().id, RequestPaneFocus{.request_id = 1, .pane_id = pane_id, .pane_generation = pane_generation, .direction = PaneDirection::right});
     const auto forwarded = target.receive<PaneFocusCommand>();
 
     check(forwarded.requester.id == requester.session().id && forwarded.pane_id == pane_id);
     CompletePaneFocus completion{.requester = forwarded.requester, .request_id = 1, .pane_id = pane_id, .pane_generation = pane_generation + 1, .outcome = PaneFocusOutcome::focused, .focused_pane_id = pane_id};
 
-    ClientControl::completeFocus(clients, target.session().id, completion);
+    resources::Clients::completeFocus(clients, target.session().id, completion);
     check(requester.session().pending_focus.hasValue());
     completion.pane_generation = pane_generation;
-    ClientControl::completeFocus(clients, target.session().id, completion);
+    resources::Clients::completeFocus(clients, target.session().id, completion);
     check(requester.receive<PaneFocusResult>().focused_pane_id == pane_id);
     check(requester.session().connection.flags().closing);
 

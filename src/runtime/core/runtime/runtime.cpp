@@ -5,6 +5,7 @@ module;
 module telar.runtime.core.runtime;
 
 import telar.runtime.files.touches;
+import telar.wire.clients;
 import telar.runtime.nvim.editor;
 import telar.runtime.nvim.frames;
 import telar.runtime.nvim.provision;
@@ -894,7 +895,7 @@ namespace telar::runtime {
       return;
     }
 
-    ClientControl::publish(clients, notification);
+    resources::Clients::publish(clients, notification);
   }
 
   void PluginDelivery::reportGrowth(std::uint64_t current, std::uint64_t previous, const LimitReach& reach) {
@@ -2371,9 +2372,14 @@ namespace telar::runtime {
         }
       }
 
-      // An entry of a background thread goes to its worker, unless the runtime still handles it
-      // itself while its resource moves.
-      if constexpr (Entry::thread != dispatch::Thread::loop && !requires { handle(identity, message); }) {
+      // An entry that runs on the loop runs here with the state it borrows; one of a background
+      // thread goes to its worker, unless the runtime still handles it itself while its resource
+      // moves.
+      if constexpr (Entry::thread == dispatch::Thread::loop && requires { Entry::Type::run(std::declval<typename Entry::Type::Access>(), message); }) {
+        Lender lender{*this, identity};
+
+        Entry::run(lender, message);
+      } else if constexpr (Entry::thread != dispatch::Thread::loop && !requires { handle(identity, message); }) {
         submitBackground(background_, client, message, RequestContext{.persistent_client = client.role == ClientRole::interactive});
       } else {
         handle(identity, message);
@@ -4132,48 +4138,6 @@ namespace telar::runtime {
 
   template <EventLoop Poller, typename Background>
     requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestRuntimeState& message) {
-    auto& client = requireClient(clients_, identity);
-    if (client.identity != 0 && client.identity != message.client_identity) {
-      throw EncodingError{"Subscribed client identity cannot change"};
-    }
-
-    if (client.subscribed) {
-      return;
-    }
-
-    client.identity = message.client_identity;
-    client.subscribed = true;
-    client.workspace_revision = 0;
-    client.agent_snapshot_requested = true;
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const QueryClients& message) {
-    Control::list(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const DetachClient& message) {
-    Control::detach(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestClientCommand& message) {
-    Control::requestCommand(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompleteClientCommand& message) {
-    Control::completeCommand(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const RequestPaneFocus& message) {
     Control::requestFocus(model_.panes, clients_, identity, message);
   }
@@ -4212,12 +4176,6 @@ namespace telar::runtime {
     requires BackgroundExecutor<Background, ConcurrentMemory>
   void Runtime<Poller, Background>::handle(std::uint64_t identity, const CompletePaneFocus& message) {
     Control::completeFocus(clients_, identity, message);
-  }
-
-  template <EventLoop Poller, typename Background>
-    requires BackgroundExecutor<Background, ConcurrentMemory>
-  void Runtime<Poller, Background>::handle(std::uint64_t identity, const ShowNotification& message) {
-    Control::notify(clients_, identity, message);
   }
 
   template <EventLoop Poller, typename Background>

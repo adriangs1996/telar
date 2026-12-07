@@ -986,6 +986,7 @@
     "src/runtime/resources/agents/list/list.cppm": "telar.runtime.resources.agents.list",
     "src/runtime/resources/agents/report/report.cppm": "telar.runtime.resources.agents.report",
     "src/runtime/resources/clients/attach/attach.cppm": "telar.runtime.resources.clients.attach",
+    "src/runtime/resources/clients/clients.cppm": "telar.runtime.resources.clients",
     "src/runtime/resources/clients/detach/detach.cppm": "telar.runtime.resources.clients.detach",
     "src/runtime/resources/clients/list/list.cppm": "telar.runtime.resources.clients.list",
     "src/runtime/resources/clients/notify/notify.cppm": "telar.runtime.resources.clients.notify",
@@ -1697,7 +1698,8 @@
       "telar.runtime.plugins.worker"
     ],
     "src/runtime/resources": [
-      "telar.runtime.resources.history"
+      "telar.runtime.resources.history",
+      "telar.runtime.resources.clients"
     ],
     "src/runtime/review": [
       "telar.runtime.review.service",

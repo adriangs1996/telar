@@ -4,6 +4,7 @@ module;
 export module telar.runtime.state.memory.clients;
 
 import std;
+import telar.runtime.dispatch;
 import telar.runtime.agents.description_generator;
 import telar.runtime.terminal.graphics.synchronizer;
 import telar.runtime.host.process_probe;
@@ -232,7 +233,15 @@ export {
 export {
   namespace telar::runtime::state::memory {
 
-    using Clients = SlotStore<ClientSession, client_capacity, ConcurrentMemory>;
+    // The clients the runtime serves, which only the clients resource adds, drops and admits;
+    // the others reach a client through it or as the client that sent their request.
+    class Clients : public SlotStore<ClientSession, client_capacity, ConcurrentMemory> {
+    public:
+      static constexpr std::string_view owner = "clients";
+      static constexpr dispatch::Place place = dispatch::Place::memory;
+
+      using SlotStore::SlotStore;
+    };
 
     // The stored client with an identity, which a request names.
     ClientSession& requireClient(const Clients& clients, std::uint64_t identity);

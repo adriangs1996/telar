@@ -24,6 +24,7 @@ import telar.config.runtime;
 import telar.runtime.plugins.service;
 import telar.runtime.core.attachment_staging;
 import telar.runtime.core.client_control;
+import telar.runtime.resources.clients;
 
 import telar.runtime.host.local_listener;
 import telar.runtime.workspaces.worktrees.git_probe;
@@ -36,7 +37,6 @@ import telar.runtime.files.moves;
 
 import telar.wire.vocabulary;
 import telar.wire.agents;
-import telar.wire.clients;
 import telar.wire.clipboard;
 import telar.wire.content;
 import telar.wire.editor;
@@ -603,7 +603,7 @@ export {
       using Panes = PaneService<Poller, Background>;
       using Workspaces = WorkspaceService<Poller, Background>;
       using Worktrees = WorktreeService<Poller, Background>;
-      using Control = ClientControl;
+      using Control = resources::Clients;
       using Descents = DescentService<ProcessInspector>;
       using Frames = Connection<ConcurrentMemory>::Frames;
 
@@ -698,6 +698,24 @@ export {
 
       template <typename Entry, typename Message>
       void request(std::uint64_t identity, std::span<const Byte> payload, DecodeStorage& storage);
+
+      // The state an entry of the loop borrows for the request of one client
+      // (dispatch::Access asks for each grant).
+      struct Lender {
+        Runtime& runtime;
+        std::uint64_t identity;
+
+        template <typename Grant>
+        [[tbc::generic]] inline auto& lend() {
+          if constexpr (std::same_as<Grant, dispatch::Writes<state::memory::Clients>>) {
+            return runtime.clients_;
+          } else if constexpr (std::same_as<Grant, dispatch::RequestingClient<state::memory::ClientSession>>) {
+            return requireClient(runtime.clients_, identity);
+          } else {
+            static_assert(false, "The runtime lends no such state");
+          }
+        }
+      };
 
       // A failed request answers its client unless the request dropped it.
       // Observes the reporter's pane before its deferred report is answered; a report that cannot wait for
@@ -877,15 +895,10 @@ export {
 
       void handle(std::uint64_t identity, const ConfigureFrameInterval& message);
 
-      void handle(std::uint64_t identity, const RequestRuntimeState& message);
 
-      void handle(std::uint64_t identity, const QueryClients& message);
 
-      void handle(std::uint64_t identity, const DetachClient& message);
 
-      void handle(std::uint64_t identity, const RequestClientCommand& message);
 
-      void handle(std::uint64_t identity, const CompleteClientCommand& message);
 
       void handle(std::uint64_t identity, const RequestPaneFocus& message);
       void handle(std::uint64_t identity, const QueryMonitor& message);
@@ -894,7 +907,6 @@ export {
 
       void handle(std::uint64_t identity, const CompletePaneFocus& message);
 
-      void handle(std::uint64_t identity, const ShowNotification& message);
 
       void handle(std::uint64_t identity, const UpdateClientLayout& message);
 

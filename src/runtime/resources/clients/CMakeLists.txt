@@ -1,5 +1,7 @@
 telar_add_domain(runtime resources/clients
-  DEPS dispatch)
+  SOURCES
+    clients.cpp
+  DEPS transport dispatch state/memory)
 telar_add_entry(clients attach)
 telar_add_entry(clients list)
 telar_add_entry(clients detach)

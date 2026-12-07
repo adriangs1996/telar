@@ -4,7 +4,7 @@ telar_add_domain(runtime state/memory
     client_layouts/client_layouts.cpp
     clients/clients.cpp
     slot_store/slot_store.cpp
-  DEPS diagnostics transport host nvim terminal/shell_integration terminal history terminal/command_capture terminal/graphics agents
+  DEPS diagnostics transport dispatch host terminal/shell_integration nvim terminal history terminal/command_capture terminal/graphics agents
        agents/observation)
 
 if(BUILD_TESTING)

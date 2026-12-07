@@ -25,9 +25,7 @@ import telar.runtime.agents.observation.processor;
 import telar.runtime.workspaces.worktrees.git_probe;
 import telar.wire.vocabulary;
 import telar.wire.agents;
-import telar.wire.clients;
 import telar.wire.clipboard;
-import telar.wire.layout;
 import telar.wire.pane_io;
 import telar.wire.runtime;
 import telar.wire.worktrees;
@@ -41,7 +39,6 @@ import telar.base.memory.allocators;
 import telar.config.runtime;
 import telar.platform.events;
 import telar.runtime.agents.description_generator;
-import telar.runtime.state.memory.slot_store;
 import telar.runtime.history.event;
 import telar.runtime.host.host_metrics;
 import telar.platform.process;
@@ -99,52 +96,6 @@ export {
     private:
       ObservationWorker<SessionFileReader<Memory>> worker_;
       bool pending_ = false;
-    };
-
-  }
-}
-
-// Interface: runtime/client_control.cppm
-export {
-  namespace telar::runtime {
-
-    // Requests between clients. Each call is given the client table and the requester's identity, and
-    // looks up the clients it reaches, as two elements of one Rust map are borrowed one after the other.
-    class ClientControl {
-    public:
-      static void list(Clients& clients, std::uint64_t requester_id, const QueryClients& request);
-
-      static void detach(Clients& clients, std::uint64_t requester_id, const DetachClient& request);
-
-      static void requestCommand(Clients& clients, std::uint64_t requester_id, const RequestClientCommand& request);
-
-      static void completeCommand(Clients& clients, std::uint64_t sender_id, const CompleteClientCommand& completion);
-
-      static void requestFocus(const PaneStore& panes, Clients& clients, std::uint64_t requester_id, const RequestPaneFocus& request);
-
-      static void completeFocus(Clients& clients, std::uint64_t sender_id, const CompletePaneFocus& completion);
-
-      // Shows a notification on the interactive clients and tells the requester how many received it. The
-      // confirmation takes its place in the requester's queue first, so a full queue refuses the request
-      // before anything is shown; its count is filled in by offset once the clients are reached.
-      static void notify(Clients& clients, std::uint64_t requester_id, const ShowNotification& request);
-
-      static std::uint8_t publish(Clients& clients, const NotificationBody& body);
-
-      static void abandon(Clients& clients, std::uint64_t departed) noexcept;
-
-    private:
-      static void requireRole(const ClientSession& client, ClientRole expected);
-
-      static bool routable(const ClientSession* client) noexcept;
-
-      static ClientSession* resolve(Clients& clients, ClientRoute target) noexcept;
-
-      static ClientRoute route(const ClientSession& client) noexcept;
-
-      static ClientSession* focusOrigin(Clients& clients, std::uint64_t pane_id) noexcept;
-
-      static void failAbandoned(ClientSession& client, std::uint64_t request_id) noexcept;
     };
 
   }
