@@ -1,23 +1,12 @@
-#include <QGuiApplication>
-#include <QPointer>
-#include <QQuickWindow>
-#include <QString>
-#include <QTimer>
-#include <QtCore/qobject.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <algorithm>
-#include <memory>
-#include <vector>
+#include "qtest_macros.hpp"
 
+import std;
 import telar.gui.ui.design.controls;
 import telar.gui.tests.frame_fixture;
 import telar.gui.tests.gui_wait;
 import telar.gui.tests.qt_case;
 import telar.gui.qt;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

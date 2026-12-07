@@ -1,28 +1,9 @@
-#include <QByteArray>
-#include <QCoreApplication>
-#include <QEventLoop>
-#include <QFile>
-#include <QIODevice>
-#include <QProcess>
-#include <QString>
-#include <QStringList>
-#include <QTemporaryDir>
-#include <QTimer>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qtypes.h>
-#include <array>
-#include <chrono>
-#include <exception>
-#include <iostream>
-#include <limits>
-#include <optional>
-#include <stdexcept>
-#include <utility>
 
 import telar.testing;
 import telar.base.ds;
 import telar.gui.ui.kit.process.surface_command;
+import std;
+import telar.gui.qt;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

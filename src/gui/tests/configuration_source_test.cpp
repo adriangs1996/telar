@@ -2,44 +2,14 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <array>
+#include "qtest_macros.hpp"
 #include <cerrno>
 #include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <exception>
 #include <fcntl.h>
-#include <initializer_list>
-#include <limits>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string>
-#include <string_view>
-#include <utility>
-
-#include <QCoreApplication>
-#include <QDir>
-#include <QElapsedTimer>
-#include <QFile>
-#include <QFileDevice>
-#include <QGuiApplication>
-#include <QIODevice>
-#include <QObject>
-#include <QSemaphore>
-#include <QSignalSpy>
-#include <QTemporaryDir>
-#include <QThreadPool>
-#include <QTimer>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qstring.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtestsupport_core.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtTest/qtestcase.h>
-#include <memory>
 
 import telar.gui.tests.json_fixture;
 import telar.gui.application;
@@ -56,6 +26,8 @@ import telar.gui.ui.kit.fonts;
 import telar.gui.tests.appearance_fixture;
 import telar.gui.foundation.actions;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace telar::gui::qt {
   namespace {

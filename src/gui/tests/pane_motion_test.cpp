@@ -2,16 +2,9 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QGuiApplication>
-#include <QQuickWindow>
-#include <QRectF>
-#include <QTimer>
-#include <QtTest/QTest>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
 
 import telar.gui.features.workbench;
 import telar.gui.foundation.core;
@@ -21,6 +14,8 @@ import telar.gui.ui.kit.models;
 import telar.gui.tests.frame_fixture;
 import telar.gui.tests.gui_wait;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 

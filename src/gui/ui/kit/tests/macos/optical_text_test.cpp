@@ -5,37 +5,10 @@ static_assert(true);
 
 #include "glyph_rasterizer.h"
 #include "platform/font.h"
-#include <QByteArray>
-#include <QColor>
-#include <QFile>
-#include <QFont>
-#include <QGuiApplication>
-#include <QImage>
-#include <QPainter>
-#include <QPoint>
-#include <QSizeF>
-#include <QString>
-#include <QTemporaryDir>
-#include <QTextLayout>
-#include <QtCore/qiodevicebase.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qtypes.h>
-#include <QtGui/qglyphrun.h>
-#include <QtGui/qrawfont.h>
-#include <QtGui/qrgb.h>
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <exception>
-#include <iostream>
-#include <limits>
-#include <memory>
-#include <span>
-#include <stdexcept>
-#include <vector>
 
 import telar.testing;
 import telar.gui.foundation.fonts;
@@ -43,6 +16,8 @@ import telar.base.ds;
 import telar.gui.foundation.core;
 import telar.gui.ui.kit.fonts;
 import telar.gui.ui.kit.scene.optical_text;
+import std;
+import telar.gui.qt;
 
 extern "C" {
 }

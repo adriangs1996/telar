@@ -2,46 +2,8 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QAbstractItemModel>
-#include <QColor>
-#include <QCoreApplication>
-#include <QEvent>
-#include <QGuiApplication>
-#include <QImage>
-#include <QList>
-#include <QMetaMethod>
-#include <QMetaObject>
-#include <QQmlComponent>
-#include <QQmlContext>
-#include <QQmlEngine>
-#include <QQmlExpression>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QSignalSpy>
-#include <QString>
-#include <QTemporaryFile>
-#include <QTest>
-#include <QTimer>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qnamespace.h>
-#include <QtCore/qobject.h>
-#include <QtCore/qstring.h>
-#include <QtCore/qstringliteral.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtQuick/qquickitemgrabresult.h>
-#include <QtTest/qtestcase.h>
-#include <QtTest/qtestmouse.h>
-#include <algorithm>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
-#include <limits>
-#include <memory>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
 
 import telar.gui.application;
 import telar.gui.features.terminal.graphics;
@@ -65,6 +27,8 @@ import telar.gui.tests.qml_fixture;
 import telar.base.memory.allocators;
 import telar.gui.foundation.model;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -526,7 +490,7 @@ namespace {
 
         const auto segments = visualItems(*track, QStringLiteral("workspaceSegment"));
 
-        QTest::mouseMove(&window, segments.front()->mapRectToScene(segments.front()->boundingRect()).center().toPoint());
+        telar::qt::test::mouseMove(&window, segments.front()->mapRectToScene(segments.front()->boundingRect()).center().toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::PointingHandCursor, fixture_wait_ms);
       }
     }
@@ -1160,7 +1124,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), fixture_wait_ms);
       const auto center = layout->counter().value(QStringLiteral("bounds")).toRectF().center().toPoint();
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, center);
       QTRY_COMPARE_WITH_TIMEOUT(selected.size(), 1, fixture_wait_ms);
       QCOMPARE(selected.front().front().toString(), expected_key);
 
@@ -1294,7 +1258,7 @@ namespace {
       QVERIFY(signal.isValid());
       const QSignalSpy requested{track.get(), signal};
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, more.front()->mapRectToScene(more.front()->boundingRect()).center().toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, more.front()->mapRectToScene(more.front()->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(requested.size(), 1, fixture_wait_ms);
       workspaces.reconcile(workspaceRecords({.count = workspace_count, .active = 0}));
       QVERIFY(track->setProperty("selectedIndex", 0));
@@ -1379,7 +1343,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(first_area() != nullptr, fixture_wait_ms);
       const auto* area = first_area();
 
-      QTest::mouseMove(&window, area->mapRectToScene(area->boundingRect()).center().toPoint());
+      telar::qt::test::mouseMove(&window, area->mapRectToScene(area->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::PointingHandCursor, fixture_wait_ms);
     }
 
@@ -1427,13 +1391,13 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(window.isExposed(), fixture_wait_ms);
       constexpr QPoint inside{60, 20};
 
-      QTest::mouseMove(&window, inside);
+      telar::qt::test::mouseMove(&window, inside);
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::PointingHandCursor, fixture_wait_ms);
 
       QVERIFY(button->setProperty(availability.constData(), false));
       constexpr QPoint moved{62, 20};
 
-      QTest::mouseMove(&window, moved);
+      telar::qt::test::mouseMove(&window, moved);
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::ArrowCursor, fixture_wait_ms);
     }
 
@@ -1498,7 +1462,7 @@ namespace {
       });
       const auto record = last->property("record").toMap();
 
-      QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, last->mapRectToScene(last->boundingRect()).center().toPoint());
+      telar::qt::test::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, last->mapRectToScene(last->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(selected.size(), 1, fixture_wait_ms);
       QCOMPARE(selected.front().front().toString(), record.value(QStringLiteral("key")).toString());
     }

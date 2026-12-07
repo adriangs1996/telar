@@ -2,30 +2,10 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QColor>
-#include <QFont>
-#include <QGuiApplication>
-#include <QImage>
-#include <QObject>
-#include <QQmlContext>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QRegularExpression>
-#include <QString>
-#include <QVariantMap>
-#include <QtCore/qcontainerfwd.h>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qvariant.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <optional>
-#include <span>
-#include <string_view>
 
 import telar.gui.tests.metrics_fixture;
 import telar.gui.application;
@@ -42,6 +22,8 @@ import telar.gui.tests.qml_fixture;
 import telar.gui.foundation.actions;
 import telar.gui.foundation.core;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
 
@@ -200,7 +182,7 @@ namespace {
       QTRY_VERIFY_WITH_TIMEOUT(find_area() != nullptr, wait_ms);
       const auto* area = find_area();
 
-      QTest::mouseMove(&window, area->mapRectToScene(area->boundingRect()).center().toPoint());
+      telar::qt::test::mouseMove(&window, area->mapRectToScene(area->boundingRect()).center().toPoint());
       QTRY_COMPARE_WITH_TIMEOUT(window.cursor().shape(), Qt::PointingHandCursor, wait_ms);
     }
 

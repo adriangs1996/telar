@@ -4,41 +4,19 @@ static_assert(true);
 #endif
 
 #include "telar_platform/open_directory.h"
-#include <algorithm>
-#include <array>
 #include <cerrno>
-#include <charconv>
-#include <chrono>
 #include <climits>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <dirent.h>
-#include <exception>
 #include <fcntl.h>
-#include <limits>
-#include <optional>
-#include <span>
-#include <stdexcept>
-#include <string_view>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <openssl/sha.h>
 #endif
-#include <QFile>
-#include <QIODevice>
 #include <QLatin1StringView>
-#include <QString>
-#include <QTemporaryDir>
-#include <QtCore/qtypes.h>
-#include <filesystem>
-#include <iostream>
-#include <utility>
-
-#ifdef __APPLE__
-#endif
 
 import telar.base.text;
 import telar.gui.tests.plugin_catalog_cases;
@@ -51,6 +29,8 @@ import telar.platform.primitives;
 import telar.wire.vocabulary;
 import telar.base.memory.allocators;
 import telar.gui.ui.kit.config;
+import std;
+import telar.gui.qt;
 
 namespace {
 

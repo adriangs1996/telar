@@ -2,26 +2,16 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QByteArray>
-#include <QCoreApplication>
-#include <QDir>
-#include <QLocalServer>
-#include <QLocalSocket>
-#include <QString>
-#include <QTemporaryDir>
-#include <QtCore/qtmetamacros.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
+#include "qtest_macros.hpp"
 #include <cstddef>
-#include <memory>
-#include <stdexcept>
-#include <string_view>
 
 import telar.gui.foundation.core;
 import telar.gui.ui.app;
 import telar.gui.tests.qt_case;
 import telar.gui.qt;
 import telar.platform.paths;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

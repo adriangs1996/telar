@@ -2,26 +2,10 @@
 // Keep textual ABI declarations and module imports in one clangd parse.
 static_assert(true);
 #endif
-#include <QCoreApplication>
-#include <QIODevice>
-#include <QObject>
-#include <QProcess>
-#include <QString>
-#include <QStringList>
-#include <QtCore/qtmetamacros.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <chrono>
+#include "qtest_macros.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
-#include <memory>
-#include <new>
-#include <optional>
-#include <stdexcept>
-#include <string_view>
-#include <vector>
 
 import telar.gui.tests.allocation_gate;
 import telar.gui.application;
@@ -33,6 +17,8 @@ import telar.gui.ui.app.overlays.notifications;
 import telar.gui.ui.kit.process;
 import telar.gui.tests.qt_case;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

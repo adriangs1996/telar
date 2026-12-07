@@ -3,26 +3,8 @@
 static_assert(true);
 #endif
 
+#include "qtest_macros.hpp"
 #include "platform/window.hpp"
-#include <QCoreApplication>
-#include <QEvent>
-#include <QGuiApplication>
-#include <QImage>
-#include <QObject>
-#include <QPointer>
-#include <QQuickRenderTarget>
-#include <QQuickWindow>
-#include <QRectF>
-#include <QSignalSpy>
-#include <QSize>
-#include <QString>
-#include <QWindow>
-#include <QtCore/qtmetamacros.h>
-#include <QtCore/qtypes.h>
-#include <QtTest/QTest>
-#include <QtTest/qtestcase.h>
-#include <array>
-#include <memory>
 
 import telar.gui.foundation.core;
 import telar.base.ds;
@@ -31,6 +13,8 @@ import telar.gui.ui.app.panes.terminal;
 import telar.gui.ui.kit.fonts;
 import telar.gui.tests.qt_case;
 import telar.gui.qt;
+import std;
+import telar.gui.qt.testing;
 
 namespace {
   using Qt::StringLiterals::operator""_s;

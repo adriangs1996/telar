@@ -9,6 +9,10 @@ namespace telar::qt::test {
     ::QTest::keyClick(window, key, modifier, delay);
   }
 
+  void keyClick(QWindow* window, char key, Qt::KeyboardModifiers modifier, int delay) {
+    ::QTest::keyClick(window, key, modifier, delay);
+  }
+
   void keyPress(QWindow* window, Qt::Key key, Qt::KeyboardModifiers modifier, int delay) {
     ::QTest::keyPress(window, key, modifier, delay);
   }
