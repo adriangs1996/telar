@@ -60,7 +60,7 @@ namespace telar::runtime {
     constexpr std::int64_t milliseconds_per_second = 1000;
 
     // Applies a measured probe of a worktree's checkout; whether what clients show of it changed.
-    bool applyMeasurement(Worktree& entry, const WorktreeProbeResult& result) noexcept {
+    bool applyMeasurement(Worktree& entry, const resources::worktrees::WorktreeProbeResult& result) noexcept {
       entry.probe_failures = 0;
       const bool pending = result.dirty || result.files != 0 || result.ahead != 0;
 
@@ -1875,7 +1875,7 @@ namespace telar::runtime {
       return;
     }
 
-    WorktreeProbeRequest request{};
+    resources::worktrees::WorktreeProbeRequest request{};
 
     request.identity = selected->id;
     request.path.assign(selected->path);
@@ -1886,16 +1886,16 @@ namespace telar::runtime {
   }
 
   template <EventLoop Poller, HistoryEventSink History>
-  void WorktreeService<Poller, History>::observed(RuntimeModel& model, const WorktreeProbeResult& result) {
+  void WorktreeService<Poller, History>::observed(RuntimeModel& model, const resources::worktrees::WorktreeProbeResult& result) {
     if (observing_ != result.identity) {
       return;
     }
 
     observing_.reset();
     auto* entry = model.worktrees.find(result.identity);
-    if (result.timeout != GitProbeTimeout::none && (entry == nullptr || entry->probe_failures == 0)) {
-      const auto timeout = result.timeout == GitProbeTimeout::status ? git_status_timeout : git_distance_timeout;
-      const auto* const name = result.timeout == GitProbeTimeout::status ? "gitstatus.status_timeout" : "gitstatus.base_distance_timeout";
+    if (result.timeout != resources::worktrees::GitProbeTimeout::none && (entry == nullptr || entry->probe_failures == 0)) {
+      const auto timeout = result.timeout == resources::worktrees::GitProbeTimeout::status ? git_status_timeout : resources::worktrees::git_distance_timeout;
+      const auto* const name = result.timeout == resources::worktrees::GitProbeTimeout::status ? "gitstatus.status_timeout" : "gitstatus.base_distance_timeout";
 
       limits_.report(LimitReach{.name = name, .noun = "milliseconds", .value = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count())});
     }
@@ -4004,7 +4004,7 @@ namespace telar::runtime {
       limits_.report(LimitReach{.name = "history.command_persistence", .noun = "failed events", .requested = failures, .route = "history"});
     }
 
-    background_.collectWorktrees([&](const WorktreeProbeResult& result) {
+    background_.collectWorktrees([&](const resources::worktrees::WorktreeProbeResult& result) {
       worktrees_.observed(model_, result);
     });
 

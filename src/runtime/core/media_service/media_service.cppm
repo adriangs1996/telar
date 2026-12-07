@@ -170,7 +170,7 @@ export {
     //   and history_reader_ the reader's.
     // - the service references are written by the constructor alone; history_changes_ and the
     //   diagnostic counts are the runtime thread's alone.
-    template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees = WorktreeGitProbe>
+    template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees = resources::worktrees::GitProbe>
     class [[tbc::shared]] [[tbc::send]] [[tbc::sync]] BackgroundPool {
     public:
       explicit BackgroundPool(ConcurrentMemory& memory, History& history, Paths& paths, Editor& editor, Suggestions& suggestions);
@@ -235,7 +235,7 @@ export {
 
       std::uint64_t takeHistoryFailures() noexcept;
 
-      bool observeWorktree(const WorktreeProbeRequest& request);
+      bool observeWorktree(const resources::worktrees::WorktreeProbeRequest& request);
 
       // Kept here: the consumer is the caller's callable, an open set no unit can instantiate ahead.
       template <typename Consumer>

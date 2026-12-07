@@ -110,7 +110,7 @@ namespace telar::runtime {
   }
 
   template <typename History, typename Paths, typename Editor, typename Suggestions, typename Worktrees>
-  bool BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::observeWorktree(const WorktreeProbeRequest& request) {
+  bool BackgroundPool<History, Paths, Editor, Suggestions, Worktrees>::observeWorktree(const resources::worktrees::WorktreeProbeRequest& request) {
     return worktrees_.submit(request);
   }
 

@@ -12,7 +12,7 @@ import telar.git.checkout;
 import telar.platform.primitives;
 import telar.base.ds;
 
-namespace telar::runtime {
+namespace telar::runtime::resources::worktrees {
 
   GitBaseDistance::GitBaseDistance(ConcurrentMemory& memory, const std::atomic<bool>& cancelled) noexcept
       : memory_(memory),
@@ -109,17 +109,17 @@ namespace telar::runtime {
 
   void WorktreeDetectionProbe::stop() noexcept {}
 
-  WorktreeGitProbe::WorktreeGitProbe(ConcurrentMemory& memory)
+  GitProbe::GitProbe(ConcurrentMemory& memory)
       : memory_(memory),
         status_(memory),
         distance_(memory, cancelled_) {}
 
-  void WorktreeGitProbe::stop() noexcept {
+  void GitProbe::stop() noexcept {
     cancelled_ = true;
     status_.stop();
   }
 
-  WorktreeProbeResult WorktreeGitProbe::observe(const Request& request) noexcept {
+  WorktreeProbeResult GitProbe::observe(const Request& request) noexcept {
     TELAR_TRACE("worktrees.gitProbe");
     Result result{.identity = request.identity};
 
@@ -175,12 +175,12 @@ namespace telar::runtime {
     return result;
   }
 
-  void WorktreeGitProbe::assignBranch(FixedText<probed_branch_bytes>& destination, std::string_view value) {
+  void GitProbe::assignBranch(FixedText<probed_branch_bytes>& destination, std::string_view value) {
     DisplayText16<probed_branch_bytes, false>::validate(value);
     destination.assign(value);
   }
 
-  void WorktreeGitProbe::discoverBase(std::string_view root, FixedText<probed_branch_bytes>& base) {
+  void GitProbe::discoverBase(std::string_view root, FixedText<probed_branch_bytes>& base) {
     LinkedWorktree reader{};
     if (const auto branch = reader.mainBranch(root)) {
       assignBranch(base, *branch);

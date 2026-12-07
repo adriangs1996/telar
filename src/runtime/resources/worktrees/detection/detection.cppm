@@ -22,15 +22,15 @@ namespace telar::runtime {
 
 // Interface: runtime/worktree_detection_service.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::worktrees {
 
     // Kept whole: tests instantiate it with their own fake Probe (worktree_detection_test's GatedWorktreeDetector).
     template <WorktreeDetector Probe>
-    class [[tbc::generic]] WorktreeDetectionService {
+    class [[tbc::generic]] Detection {
     public:
       // The probe is built in place on its worker from the arguments.
       template <typename... Arguments>
-      inline explicit WorktreeDetectionService(Arguments&&... probe)
+      inline explicit Detection(Arguments&&... probe)
           : worker_(std::in_place, std::forward<Arguments>(probe)...) {}
 
       // Not inlined: publish() calls it on every wake, and its locals in publish()'s frame would span stack

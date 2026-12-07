@@ -101,8 +101,8 @@ namespace {
     runGit(memory, root, {"config", "filter.unsafe.clean", dangerous});
     runGit(memory, root, {"config", "core.fsmonitor", dangerous});
     runGit(memory, root, {"config", "diff.external", dangerous});
-    WorktreeGitProbe probe{memory};
-    WorktreeProbeRequest request{};
+    resources::worktrees::GitProbe probe{memory};
+    resources::worktrees::WorktreeProbeRequest request{};
 
     request.identity = 7;
     request.path.assign(root);
@@ -127,7 +127,7 @@ namespace {
     const auto detached = probe.observe(request);
 
     check(detached.present && detached.measured && detached.branch.view() == commit.substr(0, 8));
-    check(detached.added == result.added && detached.ahead == result.ahead && detached.timeout == GitProbeTimeout::none);
+    check(detached.added == result.added && detached.ahead == result.ahead && detached.timeout == resources::worktrees::GitProbeTimeout::none);
     std::ofstream{root + "/.git/HEAD"} << "ref: refs/heads/" << std::string(201, 'x') << '\n';
     const auto invalid_branch = probe.observe(request);
 
@@ -160,8 +160,8 @@ namespace {
     std::ofstream{linked + "/file.txt"} << "one\nfour\n";
     runGit(memory, linked, {"commit", "--quiet", "-am", "Remove lines"});
     std::ofstream{linked + "/other.txt"} << "uncommitted\n";
-    WorktreeGitProbe probe{memory};
-    WorktreeProbeRequest request{};
+    resources::worktrees::GitProbe probe{memory};
+    resources::worktrees::WorktreeProbeRequest request{};
 
     request.identity = 4;
     request.path.assign(linked);

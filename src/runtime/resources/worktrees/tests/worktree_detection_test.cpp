@@ -81,8 +81,8 @@ namespace {
     std::filesystem::remove(metadata / "commondir");
     std::ofstream{metadata / "commondir"} << "../..\n";
 
-    WorktreeDetectionProbe probe;
-    WorktreeDetectionRequest request{.pane = 7, .generation = 11, .cwd_revision = 13};
+    resources::worktrees::WorktreeDetectionProbe probe;
+    resources::worktrees::WorktreeDetectionRequest request{.pane = 7, .generation = 11, .cwd_revision = 13};
 
     request.cwd.assign((linked / "nested").string());
     const auto observation = probe.observe(request);
@@ -96,8 +96,8 @@ namespace {
 
   class GatedWorktreeDetector {
   public:
-    using Request = WorktreeDetectionRequest;
-    using Result = WorktreeDetectionResult;
+    using Request = resources::worktrees::WorktreeDetectionRequest;
+    using Result = resources::worktrees::WorktreeDetectionResult;
 
     Result observe(const Request& request) noexcept {
       released.wait(false, std::memory_order_acquire);
@@ -119,7 +119,7 @@ namespace {
     std::atomic<bool> released{false};
   };
 
-  void collect(RuntimeModel& model, WorktreeDetectionService<GatedWorktreeDetector&>& service) {
+  void collect(RuntimeModel& model, resources::worktrees::Detection<GatedWorktreeDetector&>& service) {
     pollfd completion{.fd = service.descriptor(), .events = POLLIN, .revents = 0};
 
     check(::poll(&completion, 1, 1000) == 1);
@@ -146,7 +146,7 @@ namespace {
     model.panes.insert(1, ds::makeBox<Pane>(memory, memory, 1, TabLocation{.workspace = {.id = 7}, .tab_id = 1}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits}));
     const auto pane = requireTerminal(model.panes, 1);
     GatedWorktreeDetector probe;
-    WorktreeDetectionService<GatedWorktreeDetector&> service{probe};
+    resources::worktrees::Detection<GatedWorktreeDetector&> service{probe};
 
     service.tick(model);
     pane.core.cwd.assign("/tmp/changed");
@@ -209,7 +209,7 @@ namespace {
     model.panes.insert(1, ds::makeBox<Pane>(memory, memory, 1, TabLocation{.workspace = {.id = worktree_workspace}, .tab_id = 1}, command, PaneLaunch{TerminalSize{20, 4, 8, 16}, model.media_budget, model.graphics_limits}));
     const auto pane = requireTerminal(model.panes, 1);
     GatedWorktreeDetector probe;
-    WorktreeDetectionService<GatedWorktreeDetector&> service{probe};
+    resources::worktrees::Detection<GatedWorktreeDetector&> service{probe};
 
     pane.core.cwd.assign("/repository-second");
     ++pane.core.cwd_revision;

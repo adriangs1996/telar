@@ -548,7 +548,7 @@ export {
       template <typename Background>
       [[gnu::noinline]] void observe(const RuntimeModel& model, Background& background);
 
-      void observed(RuntimeModel& model, const WorktreeProbeResult& result);
+      void observed(RuntimeModel& model, const resources::worktrees::WorktreeProbeResult& result);
 
       static void refresh(RuntimeModel& model) noexcept;
 
@@ -589,7 +589,7 @@ export {
       { executor.suggestionsAvailable() } noexcept -> std::same_as<bool>;
       { executor.editorBusy() } noexcept -> std::same_as<bool>;
       { executor.takeHistoryFailures() } noexcept -> std::same_as<std::uint64_t>;
-    } && submits_worker_requests<Executor> && requires(Executor& executor, Connection<Memory>& reply, const FindPaths& paths, const WorktreeProbeRequest& request, void (*consume)(const WorktreeProbeResult&)) {
+    } && submits_worker_requests<Executor> && requires(Executor& executor, Connection<Memory>& reply, const FindPaths& paths, const resources::worktrees::WorktreeProbeRequest& request, void (*consume)(const resources::worktrees::WorktreeProbeResult&)) {
       { executor.paths() } noexcept;
       { executor.observeWorktree(request) } -> std::same_as<bool>;
       { executor.collectWorktrees(consume) } -> std::same_as<void>;
@@ -1102,7 +1102,7 @@ export {
       // The entries of a directory and the providers' words on a host `ssh` reached, beside its
       // shell's words, which shell_words_ asks for: Tab asks for them at once.
       // This runtime's PATH, read once: nothing in the runtime changes it.
-      WorktreeDetectionService<WorktreeDetectionProbe> worktree_detection_;
+      resources::worktrees::Detection<resources::worktrees::WorktreeDetectionProbe> worktree_detection_;
       AgentFileService<ConcurrentMemory, Agents> agent_files_;
       // What the changes of the explorers move, from their request to their answer.
       resources::files::Moves file_moves_;

@@ -8,14 +8,14 @@ import telar.base.memory.allocators;
 import telar.base.memory.containers;
 
 // The bounds of a probed checkout's path and of a branch name, as the wire carries them.
-namespace telar::runtime {
+namespace telar::runtime::resources::worktrees {
   inline constexpr std::size_t probed_path_bytes = 4096;
   inline constexpr std::size_t probed_branch_bytes = 200;
 }
 
 // Interface: worktrees/base_distance.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::worktrees {
 
     inline constexpr auto git_distance_timeout = std::chrono::seconds{10};
 
@@ -50,7 +50,7 @@ export {
 
 // Interface: worktrees/detection_probe.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::worktrees {
 
     struct WorktreeDetectionRequest {
       std::uint64_t pane = 0;
@@ -87,7 +87,7 @@ export {
 
 // Interface: worktrees/git_probe.cppm
 export {
-  namespace telar::runtime {
+  namespace telar::runtime::resources::worktrees {
 
     struct WorktreeProbeRequest {
       std::uint64_t identity = 0;
@@ -115,12 +115,12 @@ export {
       GitProbeTimeout timeout = GitProbeTimeout::none;
     };
 
-    class WorktreeGitProbe {
+    class GitProbe {
     public:
       using Request = WorktreeProbeRequest;
       using Result = WorktreeProbeResult;
 
-      explicit WorktreeGitProbe(ConcurrentMemory& memory);
+      explicit GitProbe(ConcurrentMemory& memory);
 
       void stop() noexcept;
       Result observe(const Request& request) noexcept;
